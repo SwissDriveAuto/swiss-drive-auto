@@ -26,6 +26,7 @@ import { Collider } from './collider.ts';
 import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside, loadVillage, type BuildingStyle } from './village.ts';
+import { BUILDING_LOOKS, nextBuildingStyle, startBuildingStyle } from './scenery.ts';
 import { checkWorld, isWorldManifest, PackageSource, WorldStreamer } from './world-package.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
@@ -135,8 +136,8 @@ let spawns: Spawn[] = [];
 let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'kind';
 /** Roads and paths over the village imagery; `?roads=0` starts without them. */
 let showRoads = params.get('roads') !== '0';
-/** Village building look; `?buildings=plain` starts with the plain two-colour look. */
-let buildingStyle: BuildingStyle = params.get('buildings') === 'plain' ? 'plain' : 'coloured';
+/** Building look; `?buildings=facades|coloured|plain` sets it for one visit, else the stored choice, else facades (set once the settings are read). */
+let buildingStyle: BuildingStyle = 'facades';
 /** Look of a world package's ground (Y): `?ground=game|imagery`, else the stored choice, else the aerial imagery. */
 const groundParam = params.get('ground');
 let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
@@ -210,6 +211,7 @@ document.body.appendChild(settingsPage.root);
 const gear = document.getElementById('settings-button')!;
 gear.addEventListener('click', () => settingsPage.toggle());
 useSettings(settings);
+buildingStyle = startBuildingStyle(params.get('buildings'), settings.options.buildingLook);
 void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
   ?.getLayoutMap?.()
   .then((m) => {
@@ -605,8 +607,21 @@ function onAction(a: Action): void {
         hud.setNote('This village package has no building colours (rebuild it with npm run village:build)');
         break;
       }
-      buildingStyle = village.setBuildingStyle(buildingStyle === 'coloured' ? 'plain' : 'coloured');
-      hud.setNote(buildingStyle === 'coloured' ? 'Buildings coloured: roofs from the aerial imagery, plaster walls' : 'Buildings plain: one wall and one roof colour');
+      buildingStyle = village.setBuildingStyle(nextBuildingStyle(buildingStyle, village.hasFacades));
+      hud.setNote(
+        buildingStyle === 'facades'
+          ? worldPkg && worldPkg.facadeTiles === 0 && worldPkg.buildings > 0
+            ? 'Buildings: facades on the roofs only (rebuild the buildings layer with npm run world:build for windows)'
+            : 'Buildings: facades (windows, wall materials, roof tiles)'
+          : buildingStyle === 'coloured'
+            ? 'Buildings coloured: roofs from the aerial imagery, plaster walls'
+            : 'Buildings plain: one wall and one roof colour',
+      );
+      {
+        const next = { ...settings, options: { ...settings.options, buildingLook: BUILDING_LOOKS.indexOf(buildingStyle) } };
+        useSettings(next);
+        saveSettings(settingsStorage, next);
+      }
       break;
     case 'ground':
       toggleGround();
