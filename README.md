@@ -6,7 +6,7 @@
 
 Concept stage. There is no code yet. The project is defined by its specification, which is still under review.
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.2)
+- [Project specification](docs/PROJECT_SPEC.md) (currently v0.3)
 
 ## Repository layout
 

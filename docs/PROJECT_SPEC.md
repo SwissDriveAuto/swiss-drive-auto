@@ -1,8 +1,10 @@
 # Village Twin — Project Specification
 
 > Working title. A community-built, walkable 3D twin of a Swiss village: "your own Street View, but as a game".
-> Status: concept / v0.2 — 2026-12-13 (added: phone-photo capture, builder mode, facade enrichment, game reuse, open source, area growth)
-> Audience: the project owner and Claude Code running on the dev VM ("Skynet", Linux, RTX 3070 8 GB passed through).
+> Status: concept / v0.3 — 2026-12-13 (architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified)
+> Audience: the project owner, contributors, and their coding agents. Reference dev machine: a Linux VM with an 8 GB GPU.
+
+**How to read this document.** P1 and P2 are the committed plan and are specified concretely. P3 and later are the vision: they set direction and constrain early decisions, but they are not a commitment and will be re-specified when they come up. Sections that are vision-only are marked *(vision)*.
 
 ---
 
@@ -10,46 +12,79 @@
 
 A 3D world of the owner's village (later: region, mountains) that anyone can walk, fly and teleport through in a browser or in VR.
 
-- **Base** is built from free Swisstopo open data (terrain, buildings with roofs, aerial imagery).
-- **Detail** is added by community contributions: 360° captures, photos, photogrammetry / Gaussian-splat scans.
-- **Private layers** (real interiors, custom models) belong to property owners and **never live on the server**.
-- **Time slider**: the same world rendered as it is today, as it looked ~200 years ago, or as a speculative future (e.g. cyberpunk).
-- **360° viewer**: original panoramic captures are also browsable on their own (an open alternative to 360cities).
+- **Base** is built from free swisstopo open data (terrain, buildings with roofs, aerial imagery).
+- **Detail** is added by contributions: phone photos, 360° captures, photogrammetry / Gaussian-splat scans.
+- **Private layers** (real interiors, custom models) belong to property owners and **are never stored on or sent to project servers**.
+- **Time slider** *(vision)*: the same world rendered as it is today, as it looked historically, or as a speculative future (e.g. cyberpunk).
+- **360° viewer** *(vision)*: original panoramic captures of public places are also browsable on their own.
+
+The project is private (owner, family, friends) until the removal and opt-out process of P5 exists. There is no public URL before that.
 
 ## 2. Who uses it and what they see
 
 | Role | Can see | Can do |
 |---|---|---|
-| **Visitor** (anonymous) | Public world: terrain, buildings, public facades, public interiors (e.g. church), public 360° panoramas, time-slider themes | Walk, fly, teleport by place name, VR |
-| **Contributor** (account) | Same as visitor | Upload 360° video/photos and scans; submissions go through automatic anonymisation + moderation before publishing |
-| **Property owner** (verified) | Public world + their own private package, rendered in place, visible only on their device | Load their private house package from a local file; request their facade be replaced (opt-out) |
-| **Moderator / admin** | Everything public + moderation queue | Approve/reject contributions, handle removal requests |
+| **Visitor** (anonymous) | Public world: terrain, buildings with rebuilt facades, public buildings (e.g. church) with real exteriors and interiors, public 360° panoramas, themes | Walk, fly, teleport by place name, VR |
+| **House owner or resident** (no account needed) | Public world + their own private house, rendered in place, on their own device only | Build and edit their house locally with the project tools and their own coding agent; load it into the viewer |
+| **Contributor** (account) *(vision)* | Same as visitor | Submit photos and scans; submissions pass anonymisation and moderation before anything is published |
+| **Verified owner** *(vision)* | Same as visitor | Claim their building: opt in to a photo-real facade, or publish chosen parts of their model |
+| **Moderator / admin** *(vision)* | Everything public + moderation queue | Approve or reject contributions, handle removal requests |
 
-Ownership verification (e.g. land-registry / Grundbuch extract) is required for anything that changes how a specific private building appears publicly (opt-out, claiming the building).
+Rules that follow from the table:
+
+- **Loading a private house needs no verification.** It only changes what that person sees on their own device.
+- **Opt-out needs no proof.** Anyone living in or owning a building can ask for it to be shown in the neutral default look; honouring a wrong request costs nothing. Residents have the same right as owners.
+- **Claiming needs verification.** Anything that makes a specific private building *more* detailed or more real in public (photo-real facade, published interior) requires proof of ownership.
 
 ## 3. Privacy model (core design principle)
 
 ### 3.1 Public layer
-- Real facades **as visible from public street level** may be shown (same scope as Street View).
-- **Automatic blurring** of faces and licence plates on all published imagery and textures. Extra manual review near sensitive sites (schools, hospitals, courts).
-- **No imagery from above head height into private enclosed areas** (gardens behind walls/hedges). Implications:
-  - Insta360 pole height limited to roughly eye level in residential streets.
-  - No own drone imagery over residential areas; use Swisstopo SWISSIMAGE for top-down. Drone captures only for landmarks/public sites (check restricted-zone layer on map.geo.admin.ch first).
-- **Removal "without red tape"**: free online form + postal address. An opted-out building gets a **replacement facade** (historical or generated style) instead of a blur.
-- Raw 360° panoramas: published only in public places, **or** private facades masked automatically using the 3D model (project building geometry into the panorama to know which pixels belong to which building).
 
-### 3.2 Private layer — client-side only
-- Private house models (interiors, real facade if the owner wants it unpublished) are **never stored on the server**.
-- The owner keeps a **house package file** (see §5.3) as the master copy and loads it into the viewer.
-- The viewer caches it in **IndexedDB** (not localStorage — too small). Cache can be wiped by the browser at any time; the file stays the source of truth.
-- Each device (desktop browser, Quest browser) has separate storage → the owner imports the file on each.
-- Optional later: **end-to-end encrypted sync** — server stores an encrypted blob it cannot decrypt (key derived on client). Still zero-knowledge.
+- **Private houses are shown with rebuilt facades, not photos.** The public representation is derived data: wall colour, material class, positions and sizes of openings, parts from the catalog (§5.5). The source photos are inputs; they are not published.
+- **Photo-real exteriors and interiors** only for public buildings (church, town hall, station) and for owners who opt in (verified, §2).
+- **Opt-out** returns a building to the **neutral default look**: plain swisstopo volume with a generic material, identical to buildings nobody has worked on yet, so an opt-out is not visible as such.
+- **Removal "without red tape"**: free online form + postal address, no proof required.
+- **Generated interiors of real private homes** never appear in the `today` theme. They are allowed only in historic and fictional themes and game modes, or when the owner opts in. They are generated from register data and a random seed, never from real data, and are visibly marked "generated".
+- **Imagery that is published** (panoramas, landmark scans): automatic blurring of faces and licence plates, manual review near sensitive sites (schools, hospitals, courts).
+- **No imagery from above head height into private enclosed areas** (gardens behind walls or hedges):
+  - 360° pole height limited to roughly eye level in residential streets.
+  - No own drone imagery over residential areas; use SWISSIMAGE for top-down. Drone captures only for landmarks and public sites (check the restricted-zone layer on map.geo.admin.ch first).
+- **Raw 360° panoramas**: published only in public places, with private facades masked automatically using the 3D model.
+- **Raw contributions** *(vision)*: stored unpublished, access-restricted, stripped of metadata that identifies the contributor's device, and deleted once the derived data has been accepted. The retention period is set before P6.
+
+### 3.2 Private layer
+
+**The guarantee:** a private house (plans, model, photos, edits) is never stored on, or transmitted to, any server operated by the project.
+
+What makes it hold:
+
+- The viewer reads the house from the owner's own machine or from a local file. It never sends house content over the network.
+- The viewer page loads no third-party scripts and no analytics, and ships a content-security policy that restricts where it may connect. The code is open so this can be checked.
+- No language model is built into the application (§4.3).
+
+What is outside the guarantee, and the owner's own choice:
+
+- Using a cloud coding agent on their own house files sends those files to that agent's provider.
+- Where they keep and back up their files.
+
+Practicalities:
+
+- **P1:** the house is served to the browser and to the headset from the owner's own machine over the local network. WebXR requires HTTPS, so the dev server needs a certificate or a local tunnel.
+- **Later:** load a house package file in the browser and cache it in browser storage (OPFS / IndexedDB). The cache can be wiped by the browser at any time; the file stays the source of truth, and each device imports it separately.
+- **Optional, much later:** end-to-end encrypted sync, where the server stores a blob it cannot decrypt.
 
 ### 3.3 Legal
-- Swiss data-protection law (revFADP/nDSG) applies directly; "Google shows it" is not a licence.
+
+- Swiss data-protection law (revFADP/nDSG) applies; "Google shows it" is not a licence.
 - Reference: Swiss Federal Supreme Court, 31 May 2012, 1C_230/2011 (Google Street View).
-- Before charging money or accepting third-party contributions: consult a Swiss data-protection lawyer. Terms of use, contributor licence (e.g. CC BY-SA), privacy policy required.
-- Do **not** use Google Street View imagery or Google Photorealistic 3D Tiles to build/derive content (ToS). Mapillary (CC BY-SA) is usable with attribution.
+- **Private phase:** use by the owner, family and friends, with no public URL.
+- **The gate is the first public URL showing other people's houses**, not the first payment or the first contribution. Before that gate: consult a Swiss data-protection lawyer; have terms of use, contributor licence and privacy policy; have the removal process of P5 working.
+- **Controller:** the owner personally during the private phase. Before going public the controller becomes an organisation (likely an association). Design everything that names a controller (forms, notices, contact address) so that it can be an organisation.
+- Do **not** use Google Street View imagery or Google Photorealistic 3D Tiles to build or derive content (terms of service). Mapillary (CC BY-SA) is usable with attribution, and its share-alike terms then apply to what is derived from it.
+
+### 3.4 The repository stays generic
+
+The code repository contains no personal information: no names, no place narrower than the canton, no coordinates or EGID of a private house, no floor plans or photos. Personal inputs live in a git-ignored `data/personal/` folder. Tests and examples use a fictional sample house. The binding rule is in `AGENTS.md`.
 
 ## 4. Architecture
 
@@ -58,152 +93,238 @@ Ownership verification (e.g. land-registry / Grundbuch extract) is required for 
             │  Terrain + imagery tiles   Building tiles (3D Tiles/glTF) │
             │  Landmark scans (mesh / Gaussian splats)                  │
             │  360° panoramas (equirect)   Theme/style sets (time)      │
-            │  Index: EGID → building, place-name search                │
+            │  Index: building id ↔ EGID, place-name search             │
             └───────────────────────────┬───────────────────────────────┘
-                                        │ HTTPS (static/CDN)
-        ┌───────────────────────────────┼───────────────────────────┐
-        ▼                               ▼                           ▼
-  Web viewer (v1)               Native PC app (later)        Quest standalone (later)
-  Three.js + 3d-tiles-renderer  Unreal + Cesium for Unreal   only if WebXR perf is
-  + splat renderer + WebXR      PC VR via Quest Link          insufficient
-  → desktop, mobile, Quest 2 browser
-        ▲
-        │ local file / IndexedDB (never uploaded)
-  Private house package (.zip: glTF + manifest)
+                                        │ HTTPS (static)
+                                        ▼
+                         Web viewer (three.js + WebXR)
+                  desktop · mobile · Quest 2 browser (minimum spec)
+                                        ▲
+                                        │ local network or local file (never a project server)
+              Private house: plan.json ──build──▶ GLB per floor
+                             ▲
+                             │ import-sh3d · apply-edit · validate   (CLI tools)
+              Owner + their coding agent, on their own machine
 ```
 
-**Key decision:** build **one web client first**. It covers Windows/Linux/Mac (GPU via WebGL/WebGPU), phones, and **Quest 2 VR via the Quest browser (WebXR)**. A native Unreal client is optional later and reads the same data.
+**Key decision:** one web client. It covers desktop (WebGL/WebGPU), phones, and Quest 2 VR through the headset's browser (WebXR).
+
+**Quest 2 is the minimum spec, with a budget.** Starting budget, to be confirmed by measurement (§10, P2 spike):
+
+- 72 fps stable in VR.
+- About 150 draw calls and 300,000 triangles in view.
+- GPU-compressed textures (KTX2); no real-time shadows or post-processing in VR.
+- Gaussian splats are not assumed to work on the headset. Every splat landmark needs a mesh fallback.
+
+**Not part of the plan:** PC VR through Quest Link is optional and needs a Windows machine. A native Unreal or Godot client *(vision)* would consume an **export** of the world data, not the same tiles (§4.1).
 
 ### 4.1 Coordinate system
-- Everything georeferenced in **LV95 (EPSG:2056)** + LN02/LHN95 heights. Render in a local ENU frame centred on the village to avoid float precision issues.
+
+- **Source of truth:** LV95 (EPSG:2056) for position, **LN02** for heights (the height system of the swisstopo products used). Metres.
+- **World frame:** LV95 minus a fixed site origin, treated as flat: `x = E − E0` (east), `y = H` (up), `z = −(N − N0)` (south). No geodesy in the client. This is exact enough for a village and gives an acceptable flat-map world at canton scale.
+- The site origin comes from the site configuration, never from code.
+- Inputs in other systems (phone GPS in WGS84) are converted to LV95 when they are ingested.
+- Earth-centred coordinates (ECEF), which Cesium-based engines expect, are produced only by an export step.
 - Every asset carries its georeference so layers line up automatically.
 
 ### 4.2 Building identity
-- Use the federal building ID **EGID** as the key linking Swisstopo geometry, facade overrides, opt-out status, and private packages.
+
+- Every building has an **internal building id** taken from the source geometry.
+- The federal building ID **EGID** is an attribute linking to the building register, opt-out status and private houses. The relation is many-to-many: outbuildings often have no EGID, and one volume can cover several EGIDs.
+- To verify in P2: whether swissBUILDINGS3D 3.0 (still Beta) carries EGIDs for the canton. Fallback: join register points to footprints.
+
+### 4.3 Agent-driven house workflow
+
+There is no prompt box and no language-model integration in Village Twin. "Edit by prompt" means: the owner asks their own coding agent, which runs the project's tools on the owner's machine.
+
+Design consequences:
+
+- **A documented house schema** (`plan.json`, with a JSON Schema) is the contract.
+- **Command-line tools do the real work**; agents call them and never hand-edit 3D files:
+  - `import-sh3d` — Sweet Home 3D file(s) → `plan.json`.
+  - `validate` — schema and geometry checks (closed rooms, openings inside walls, stairs that reach the next floor).
+  - `apply-edit` — one edit operation (e.g. set a wall's colour, add a window) → updated `plan.json`.
+  - `build` — `plan.json` → one GLB per floor.
+- **`AGENTS.md`** describes the workflow so that any contributor can clone the repository and build their own house with their own agent.
+- **A fictional sample house** in the repository serves as example, test fixture and documentation.
+- The tools are written in TypeScript so that the same builder runs on the command line and, later, in the browser.
 
 ## 5. Data & formats
 
-### 5.1 Base layer (Swisstopo, free OGD)
+### 5.1 Base layer (swisstopo, free OGD)
+
 | Dataset | Use |
 |---|---|
 | swissALTI3D | Terrain (DTM) |
-| SWISSIMAGE | Ground texture / aerial view. **Streamed at lower resolution by default; 10 cm tiles downloaded only on demand** (see below) |
-| swissBUILDINGS3D 3.0 | Buildings, LOD2 roofs |
-| swissTLM3D | Road network (widths, classes), paths, railways — needed for driving / navigation |
+| SWISSIMAGE | Ground texture / aerial view. Low resolution everywhere; 10 cm only on demand (see below) |
+| swissBUILDINGS3D 3.0 (Beta; 2.0 as fallback) | Buildings, LOD2 roofs |
+| swissTLM3D | Road network (widths, classes), paths, railways |
 | swissSURFACE3D (optional) | Vegetation / surface detail |
-| Federal building register (GWR), keyed by EGID | Floors, construction period, number of dwellings → plausible generated interiors, time-slider filtering |
+| Federal building register (GWR) | Floors, construction period, number of dwellings. Check the public-access level of each attribute before use |
 | Swiss place-name search (geo.admin.ch API) | Teleport-by-name |
-| Historical maps ("Zeitreise": Dufour, Siegfried) | Which buildings existed when (time slider) |
+| Historical maps (Dufour, Siegfried) | Extent of settlement over time (not individual buildings; see §5.4) |
 
-Output as **OGC 3D Tiles** (terrain + buildings) for streaming; glTF/GLB for individual models.
+**Download:** through the public swisstopo STAC API, into `data/swisstopo/` (git-ignored). Swisstopo also hosts ready-made 3D Tiles for buildings and vegetation and a terrain service; these are useful for experiments, but fair-use limits apply, so anything beyond private use is served from our own copy.
 
-**Licence:** swisstopo OGD — free for any use incl. commercial and redistribution; the only condition is the source credit "© swisstopo". Fair-use limits apply to their live services, so heavy public traffic must be served from our own copy.
+**Licence:** swisstopo OGD — free for any use including commercial and redistribution, with the source credit "© swisstopo".
+
+**Delivery format**
+
+- **P2:** a hand-rolled, minimal tileset for the 3 × 3 km site: terrain and buildings as a small number of GLB chunks in the world frame (§4.1), wrapped in a 3D Tiles 1.1 tileset so the viewer can load by distance. Only the imagery needs a real resolution pyramid.
+- **Later (P7):** a proper tiling pipeline, when the area outgrows hand-rolled chunks.
+
+**Known weakness:** aerial imagery is not a walkable ground. At eye height 10 cm pixels are a smear with cars and shadows baked in. Road and path surfaces generated from swissTLM3D, vegetation, and rebuilt facades have to carry the ground-level look; how well this works is an open risk to check in P2.
 
 **Area growth and detail levels**
-- Start: 3 × 3 km around the village → 9 × 9 km → eventually the whole Canton of Ticino (~2,800 km²).
-- Terrain + buildings: whole area (comparatively small).
-- Aerial imagery: lower resolution everywhere (streamed or coarse download).
-- **"Initialise neighbourhood"** command: downloads 10 cm SWISSIMAGE (+ high-res terrain) **only for the chosen neighbourhood**, used as the reference for placing detail (driveways, gates, garden walls, roof features). Full 10 cm for all of Ticino would be hundreds of GB — avoid.
+
+- Start: 3 × 3 km around the village → 9 × 9 km → eventually the whole canton (~2,800 km²).
+- Terrain (2 m) and buildings: whole area (comparatively small).
+- Aerial imagery: low resolution everywhere.
+- **"Initialise neighbourhood"** command: downloads 10 cm SWISSIMAGE and 0.5 m terrain **only for the chosen neighbourhood**, as the reference for placing detail (driveways, gates, garden walls, roof features). Full-resolution data for the whole canton would be hundreds of GB — avoid.
 
 ### 5.2 Detail layers
-- **Facade textures**: street photos projected onto LOD2 walls.
-- **Landmark scans**: Gaussian splats (.ply/.spz) or textured meshes (glTF), aligned to LV95. Processed on the VM (Postshot / nerfstudio / Metashape). 8 GB VRAM → capture and train in chunks (one building / street segment at a time).
-- **360° panoramas**: equirectangular JPEG + pose (position, heading) → also viewable standalone.
 
-### 5.3 Private house package (owner-held)
-```
-myhouse.vtpkg  (zip)
-├── manifest.json     # egid, lv95 anchor, rotation, floors[], version, license
-├── exterior.glb      # optional real facade / exterior override
-├── floor_0.glb       # one GLB per floor, Y-up, metres
-├── floor_1.glb
-├── materials/        # optional textures
-└── edits.json        # optional: parametric edit history (wall colours, furniture, windows)
-```
-- Model built **parametrically** from measured floor plans (walls, openings, slabs, stairs) so it stays editable by prompt ("paint wall X sage green", "add 120 cm window on east wall").
-- Viewer replaces the public building with EGID = manifest.egid when a package is loaded.
+- **Rebuilt facades** for private houses (§5.5).
+- **Landmark scans** *(vision)*: Gaussian splats (.ply/.spz) with a textured-mesh fallback (glTF), aligned to LV95. Processed on the dev machine with tools that run on Linux (nerfstudio / gsplat; Metashape is commercial; Postshot would need a Windows machine). 8 GB VRAM → capture and train in chunks (one building or street segment at a time).
+- **360° panoramas** *(vision)*: equirectangular JPEG + pose (position, heading), also viewable standalone. Public places only.
 
-### 5.4 Themes (time slider)
-- `today` (default) · `historic-1820s` · `future-cyberpunk` · …
-- A theme = per-building style assignment + material/decoration set; buildings absent in the period are hidden (from historical maps).
+### 5.3 Private house (owner-held)
+
+The **source** is canonical; meshes are derived and can always be rebuilt.
+
+```
+myhouse/                 # a folder now; zipped as myhouse.vtpkg later
+├── manifest.json        # schema version, building ref (EGID optional), LV95 anchor, rotation, floors[]
+├── plan.json            # canonical parametric source: levels, walls, openings, rooms, stairs, roof, materials
+├── materials/           # optional textures
+└── build/               # derived, never edited by hand
+    ├── floor_0.glb      # one GLB per floor, Y-up, metres
+    ├── floor_1.glb
+    └── exterior.glb     # optional real exterior
+```
+
+- **Parametric:** the model is built from measured plans (walls, openings, slabs, stairs, roof), so it stays editable: "paint wall X sage green" changes one value in `plan.json` and rebuilds the affected mesh.
+- **Sweet Home 3D is an import format, not the source of truth.** `import-sh3d` reads the `Home.xml` inside a `.sh3d` file (walls, openings, levels, colours), one way, into `plan.json`. It accepts one multi-level file or one file per floor. It reads the file format only and reuses no Sweet Home 3D code, which keeps the licence choice open.
+- What Sweet Home 3D does not express well (floor-to-floor heights when floors are separate files, stairs, roofs, sloped ceilings) is added to `plan.json` after import.
+- **Edit history** is the owner's own version control of their house folder. There is no separate edit-history file.
+- When a house is loaded, the viewer replaces the public building it refers to.
+
+### 5.4 Themes (time slider) *(vision)*
+
+- `today` (default) · `historic` · `future-cyberpunk` · …
+- A theme = per-building style assignment + material/decoration set.
+- **Limits of the sources:** the Dufour map (1845–65, 1:100,000) and the Siegfried map (from 1870, 1:50,000 in the Alps) show the extent of settlement, not individual buildings, and nothing before 1845. The building register's construction period is coarse for old buildings. A building-accurate historic theme therefore needs cadastral maps, local archives or manual work, and its period is chosen by what those sources support.
 - Style references: ETH Library e-pics, cantonal archives, local history societies, old postcards.
-- Historical/generated facades double as the **opt-out replacement facade**.
 
-### 5.5 Facade enrichment & generated interiors
-Goal: Swisstopo buildings stop being grey blocks.
-1. Match photo to building (phone GPS + heading in EXIF, or user picks the building).
-2. **Rectify** each facade photo onto the matching LOD2 wall (footprint + height known from Swisstopo → straightened, metric facade image).
-3. **Detect openings and features** with AI segmentation: doors, windows (incl. shutters), garage doors, gates, balconies, fences, downpipes.
-4. Replace flat texture with real geometry: cut openings at measured positions, insert components from the parts catalog (§7) that best match.
-5. Extract **wall colour and material** (plaster / brick / stone / wood) → material from the library, not a raw photo.
-6. Optional **generated interior** so any house can be entered: layout procedurally generated from GWR data (floors, dwellings, construction period) and a random seed — never from real data. Marked visibly as "generated". Opted-out houses also get randomised openings.
+### 5.5 Facade rebuilding *(vision; the public default for private houses)*
 
-Output per building: an edit layer (`building_edits/<EGID>.json` + any custom meshes), not a modified base tile.
+Goal: swisstopo buildings stop being grey blocks without publishing photos of private homes.
 
-## 6. Capture guidelines (contributors)
+1. Match photo to building (phone GPS + heading, or the user picks the building).
+2. **Rectify** each facade photo onto the matching wall (straightened, metric facade image).
+3. **Find openings and features**: doors, windows (incl. shutters), garage doors, gates, balconies.
+4. Replace the flat wall with real geometry: cut openings at measured positions, insert the best-matching components from the parts catalog (§7).
+5. Extract **wall colour and material class** (plaster / brick / stone / wood) → material from the library, not a raw photo.
+
+Start manual or semi-manual (the user marks openings on the rectified image, tools do the geometry). Automate steps 3 and 5 with segmentation models only once the manual path works; each automated step is a research task in its own right on an 8 GB GPU.
+
+Output per building: an edit layer (`building_edits/<building-id>.json` + any custom meshes), not a modified base tile. Source photos stay with the contributor or are deleted after derivation (§3.1).
+
+## 6. Capture guidelines
 
 ### 6.1 Phone photos (default, minimum effort)
+
 A normal phone is enough to model a house exterior well. Per house:
+
 - **One photo straight on per visible facade**, plus **one from each corner at ~45°** (each corner shot shows two facades and helps geometry).
 - Whole wall in frame incl. roofline and ground line; step back across the street rather than tilting the phone up.
 - Wide mode (0.5×) is fine — lens distortion is corrected; avoid panorama mode (it bends straight lines).
 - Overcast light is best (no hard shadows hiding colours); avoid people and cars in frame.
 - Keep location services on so photos carry GPS; otherwise note the house number.
-- Optional: a close-up of the wall surface (≈1 m²) for material/texture capture.
+- Optional: a close-up of the wall surface (≈1 m²) for material capture.
 
-### 6.2 Other sources
-- Insta360: faster for whole streets; slow walking pace, pole at ~eye height, overlapping passes.
+### 6.2 Other sources *(vision)*
+
+- 360° camera: faster for whole streets; slow walking pace, pole at ~eye height, overlapping passes.
 - Landmarks: orbit at several heights; interiors only where public and permitted.
 - Drone: landmarks only, follow FOCA rules, check restricted zones.
 - All uploads → auto face/plate blur → moderation → publish.
 
 ## 7. Builder mode ("Minecraft creative" for real architecture)
-Walk or fly freely and edit the world with tools instead of blocks, like a home-designer app inside the twin.
-- **Paint**: click a wall/roof/surface → pick a colour.
-- **Materials**: pick from a library (brick, natural stone, plaster, wood cladding, roof tiles, paving…). Seeded with CC0 PBR sets (e.g. ambientCG, Poly Haven); contributors add more from their own wall photos → AI converts a photo into a **seamless tileable PBR texture** (colour, normal, roughness).
-- **Parts catalog**: windows, doors, garage doors, gates, fences, shutters, balconies, roof elements — parametric glTF components that resize to fit an opening and snap to the wall grid.
-- **Interiors** (own house / generated ones): walls, furniture placement, floor materials.
-- **Prompts and tools share one edit model**: "paint the facade ochre" and clicking with the paint tool produce the same entry in the building's edit layer; both are undoable.
-- Where edits go: private house → owner's package (`edits.json`, never uploaded); public buildings → proposed edit → moderation → public layer. Community-contributed materials and parts also go through moderation and carry a licence (CC BY-SA or CC0).
-- Inspiration for UX: Sweet Home 3D (open-source home designer), Minecraft creative mode, The Sims build mode.
 
-## 8. Reuse as game worlds (later extension)
+Walk or fly freely and edit the world with tools instead of blocks, like a home-designer app inside the twin.
+
+**P1b (desktop only):**
+
+- **Paint**: click a wall, floor or ceiling of your own house → pick a colour.
+- **Materials**: pick from a small library seeded with CC0 PBR sets (e.g. ambientCG, Poly Haven).
+- **One edit model:** a click with the paint tool and `apply-edit` on the command line produce the same edit operation on `plan.json`. The viewer hands the operation to the local tools; undo in the viewer is an in-memory stack.
+
+**Later *(vision)*:**
+
+- Contributors add materials from their own wall photos → converted into seamless tileable PBR textures.
+- **Parts catalog**: windows, doors, garage doors, gates, fences, shutters, balconies, roof elements — parametric glTF components that resize to fit an opening.
+- **Interiors**: walls, furniture placement, floor materials.
+- Editing in VR.
+- Public buildings: proposed edit → moderation → public layer. Contributed materials and parts carry a licence (CC BY-SA or CC0).
+- Inspiration for UX: Sweet Home 3D, Minecraft creative mode, The Sims build mode.
+
+## 8. Reuse as game worlds *(vision)*
+
 The world uses standard formats so it can be exported as levels for Unreal or Godot.
-- **FPS / zombie mode**: needs collision meshes and navmesh generated from building models. Gaussian splats are visual only (no collision, not destructible) → interactive objects must be meshes.
-- **Destruction** (e.g. bazooka): Unreal Chaos pre-fractured simplified building meshes; buildings with (generated) interiors make it far more interesting.
-- **Driving**: road network from swissTLM3D (widths, classes, junctions) → drivable road meshes.
+
+- **FPS / zombie mode**: needs collision meshes and navmesh generated from building models. Gaussian splats are visual only → interactive objects must be meshes.
+- **Destruction**: pre-fractured simplified building meshes; buildings with generated interiors make it far more interesting.
+- **Driving**: road network from swissTLM3D → drivable road meshes.
 - **Flight sim**: terrain + imagery at large scale — the most natural fit; could also export as scenery for existing sims.
-- **Rule**: game modes use **fictional/historic facades only** — never real, recognisable private houses being attacked or destroyed.
+- **Rule**: game modes use **fictional or historic facades only** — never real, recognisable private houses being attacked or destroyed.
 
 ## 9. Open source & licensing
+
+- **The repository is designed to be cloned:** anyone can build their own house and site locally with their own coding agent, using the documented schema, the tools and `AGENTS.md` (§4.3).
 - Swisstopo data may be redistributed and modified, with "© swisstopo" credited.
-- **Code**: MIT (simplest) or AGPL (forces hosted forks to stay open) — to decide.
-- **Contributed content** (photos, scans, textures, parts): CC BY-SA (or CC0 for textures), contributor agreement at upload.
-- **Storage**: code on GitHub; data (tiles, scans, imagery) on separate object storage / downloads — Git is unsuitable for hundreds of GB.
-- **Privacy constraint**: once data is released openly, forks keep it forever and an opt-out cannot recall it. Opt-outs, blurring and masking must be applied **before** any public data release. Private house packages are never in any repo or release.
+- **Code**: MIT (simplest) or AGPL (forces hosted forks to stay open) — to decide. Avoid depending on GPL code (e.g. Sweet Home 3D's own libraries) while this is open.
+- **Contributed content** *(vision)*: CC BY-SA (or CC0 for textures), contributor agreement at upload.
+- **Storage**: code on GitHub; data (tiles, scans, imagery) on separate object storage — Git is unsuitable for bulk geodata.
+- **Open data releases** *(vision)*: a released dataset cannot be recalled, so an opt-out cannot reach copies already downloaded. Therefore only derived, non-photographic data about private houses is ever released, opt-outs are applied before each release, and photos of private houses are never released. Private houses are never in any repository or release.
 
 ## 10. Roadmap
 
+**Committed**
+
 | Phase | Deliverable | Done when |
 |---|---|---|
-| **P1** | Owner's house as private package + web viewer (walk, fly, edit by prompt) + basic builder tools (paint, materials) | Walk through all floors on desktop and in Quest 2 browser; repaint a wall by tool and by prompt |
-| **P2** | Swisstopo base 3 × 3 km, house placed by EGID; "initialise neighbourhood" with 10 cm aerial | Walk/fly the village with the private house loaded locally |
-| **P3** | Facade pipeline from phone photos for neighbour houses; material library + parts catalog v1 | Neighbour houses show correct openings, colours, materials |
-| **P4** | Landmarks: church exterior + public interior; public 360° panoramas | Church scan aligned; panoramas browsable in-world and standalone |
-| **P5** | Accounts, ownership verification, opt-out + replacement facades | Opt-out request → building swapped |
-| **P6** | Community contributions + moderation (photos, scans, textures, parts, edits); open-source release | External contributor upload published end to end |
-| **P7** | Grow to 9 × 9 km → Ticino; mountains, flying, teleport by name; time-slider themes; generated interiors | Historic 1820s theme for the village |
-| **P8** (opt.) | Game modes (FPS, driving, flight); native Unreal client / PC VR; E2E-encrypted private sync | — |
+| **P1a** | House schema, `import-sh3d`, `validate`, `build`; web viewer with first-person walk on desktop and in WebXR; fictional sample house; `AGENTS.md` workflow | The owner's house, imported from Sweet Home 3D, can be walked on all floors including stairs, on desktop and in the Quest 2 browser at a stable 72 fps |
+| **P1b** | `apply-edit`; desktop paint and material tools sharing the same edit operations | A wall is repainted by tool and by asking the agent, with the same result in `plan.json` |
+| **P2** | Quest 2 spike first (load swisstopo's hosted building tiles for the site and measure against the §4 budget); then the swisstopo base for 3 × 3 km, house placed by its anchor; "initialise neighbourhood" with 10 cm aerial | Walk and fly the village with the private house loaded locally, within budget on Quest 2 |
 
-## 11. P1 — immediate next steps
-1. Owner provides: floor plans with measurements, ceiling heights, wall thickness, door/window sizes + sill heights, stairs, north direction, room photos.
-2. Encode plans as structured data (`plan.json`: walls, openings, rooms per floor).
-3. Generator script: `plan.json` → `floor_N.glb` (Blender Python or three.js/glTF-transform).
-4. Web viewer: first-person walk (WASD/mouse), WebXR mode, load `.vtpkg` from file → IndexedDB.
-5. Prompt-driven edits and builder tools (paint, material) write to `edits.json` and regenerate affected meshes.
+**Vision (not committed; re-specified when reached)**
+
+| Phase | Deliverable |
+|---|---|
+| **P3** | Facade rebuilding from phone photos for neighbouring houses (local only); material library + parts catalog v1 |
+| **P4** | Landmarks: church exterior + public interior; public 360° panoramas (local only) |
+| **P5** | Accounts, opt-out and removal process, verified claiming, organisation as controller, legal review. **First public URL only after this phase** |
+| **P6** | Community contributions + moderation; open data release rules |
+| **P7** | Grow to 9 × 9 km → canton; tiling pipeline; mountains, flying, teleport by name; themes; generated interiors |
+| **P8** | Game modes; native client / PC VR; end-to-end encrypted private sync; possibly paid owner features |
+
+## 11. P1a — immediate next steps
+
+1. Define the house schema (`plan.json` + JSON Schema) and a fictional sample house.
+2. `import-sh3d`: read `Home.xml` from one file per floor or one multi-level file → `plan.json`.
+3. Add what the import cannot provide (floor-to-floor heights, stairs, roof) to the owner's `plan.json`, starting from estimates and corrected as measurements arrive.
+4. `validate` and `build`: `plan.json` → one GLB per floor.
+5. Web viewer: first-person walk (keyboard and mouse), stairs, WebXR mode with teleport and smooth locomotion; served over HTTPS on the local network so the headset can load it.
+6. Measure frame rate on the Quest 2 and record it against the budget.
+
+The owner provides, in `data/personal/`: the Sweet Home 3D files, missing height, stair and roof measurements, the house location, and photos.
 
 ## 12. Open questions
+
 - Final project name and domain.
-- Hosting for public tiles (static CDN vs. self-hosted on VM).
-- Monetisation model for owner features, given private data stays client-side (what exactly is paid for: modelling service, verification, hosting of encrypted sync?).
+- Hosting for public tiles (static CDN vs. self-hosted), and the monthly budget for it.
 - Code licence: MIT or AGPL. Content licence: CC BY-SA vs CC0 for textures.
+- Whether swissBUILDINGS3D 3.0 carries EGIDs for the canton (check in P2).
+- Whether a Windows machine with a GPU is available (only matters for optional PC VR and Windows-only scan tools).
+- Monetisation: possible paid owner features much later; deliberately not designed in.
