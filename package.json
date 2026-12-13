@@ -16,6 +16,7 @@
     "house:build": "node tools/house/main.ts build",
     "village": "node tools/village/main.ts",
     "village:build": "node tools/village/main.ts build",
+    "world:build": "node tools/village/main.ts world",
     "viewer:dev": "vite --config viewer/vite.config.ts",
     "viewer:build": "vite build --config viewer/vite.config.ts",
     "viewer:preview": "vite preview --config viewer/vite.config.ts"

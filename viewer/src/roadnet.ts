@@ -9,6 +9,19 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/village/types.ts';
 import type { Surface } from './vehicle.ts';
 
+/** A rectangle of the world frame (x east, z south), m. */
+export interface Extent {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a village package). */
+export type Bounds = Extent | { min: number; max: number };
+
+export const extentOf = (b: Bounds): Extent => ('min' in b ? { minX: b.min, maxX: b.max, minZ: b.min, maxZ: b.max } : b);
+
 export interface Segment {
   ax: number;
   ay: number;
@@ -111,18 +124,34 @@ export function checkRoadLines(json: unknown): RoadLinesFile {
   return f as RoadLinesFile;
 }
 
+/** What one loaded road file (a whole package's `roads/lines.json`, or one tile of a world package) put into the network. */
+interface TileParts {
+  segments: number[];
+  lines: number[];
+  junctions: number[];
+}
+
+/**
+ * The road network the car drives on. It is made of road files that can be
+ * added and removed while driving (`addTile`, `removeTile`): a world package
+ * loads its road tiles around the player. The files of neighbouring tiles
+ * cut their lines at the shared edge with the same points and say which ends
+ * are real (`caps`, `endOffsets`), so the surface is continuous across them.
+ */
 export class RoadNetwork {
-  readonly segments: Segment[] = [];
+  /** Segments by index; removed ones are undefined (their index is reused). */
+  readonly segments: (Segment | undefined)[] = [];
   readonly cell: number;
   /** Per line its driving surface, or undefined (packages before v0.12, or a line without a profile). */
   private readonly surfaces: (LineSurface | undefined)[] = [];
-  /** Whether the lines carry driving profiles; without them the car drives on the terrain and the bridge decks. */
-  readonly hasProfiles: boolean;
   /** Junction patches (flat x, y, z: centre, then the ring) and the grid cells they cover. */
-  private readonly junctions: Float64Array[] = [];
+  private readonly junctions: (Float64Array | undefined)[] = [];
   private readonly junctionGrid = new Map<string, number[]>();
   private readonly grid = new Map<string, number[]>();
-  /** Bounds of all segments, world x/z. */
+  private readonly tiles = new Map<string, TileParts>();
+  private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
+  private profiled = 0;
+  /** Bounds of all segments ever added, world x/z. */
   readonly min = { x: Infinity, z: Infinity };
   readonly max = { x: -Infinity, z: -Infinity };
 
@@ -131,11 +160,40 @@ export class RoadNetwork {
     return new RoadNetwork(file.lines, 32, file.junctions);
   }
 
-  constructor(lines: readonly RoadCentreline[], cell = 32, junctions: readonly RoadJunction[] = []) {
+  constructor(lines: readonly RoadCentreline[] = [], cell = 32, junctions: readonly RoadJunction[] = []) {
     this.cell = cell;
-    for (const j of junctions) {
+    if (lines.length || junctions.length) this.addTile('', { lines, junctions });
+  }
+
+  /** Whether the lines carry driving profiles; without them the car drives on the terrain and the bridge decks. */
+  get hasProfiles(): boolean {
+    return this.profiled > 0;
+  }
+
+  /** Ids of the road files in the network. */
+  get tileIds(): string[] {
+    return [...this.tiles.keys()];
+  }
+
+  hasTile(id: string): boolean {
+    return this.tiles.has(id);
+  }
+
+  /** Number of segments in the network. */
+  get segmentCount(): number {
+    return this.segments.length - this.free.segments.length;
+  }
+
+  /** Adds the lines and junction patches of one road file under `id` (replacing what was there under that id). */
+  addTile(id: string, file: { lines: readonly RoadCentreline[]; junctions?: readonly RoadJunction[] }): void {
+    if (this.tiles.has(id)) this.removeTile(id);
+    const parts: TileParts = { segments: [], lines: [], junctions: [] };
+    this.tiles.set(id, parts);
+    const cell = this.cell;
+    for (const j of file.junctions ?? []) {
       if (!Array.isArray(j.points) || j.points.length < 12) continue;
-      const i = this.junctions.push(Float64Array.from(j.points)) - 1;
+      const i = this.slot(this.junctions, this.free.junctions, Float64Array.from(j.points));
+      parts.junctions.push(i);
       let x0 = Infinity;
       let x1 = -Infinity;
       let z0 = Infinity;
@@ -149,30 +207,42 @@ export class RoadNetwork {
       for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++)
         for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
           const k = this.key(cx, cz);
-          this.junctionGrid.set(k, [...(this.junctionGrid.get(k) ?? []), i]);
+          const list = this.junctionGrid.get(k);
+          if (list) list.push(i);
+          else this.junctionGrid.set(k, [i]);
         }
     }
+    const lines = file.lines;
     const ends: { line: number; offs: [number, number][]; normals: [number, number][] }[] = [];
-    lines.forEach((l, line) => {
+    const added: Segment[] = [];
+    lines.forEach((l, k) => {
       const p = l.points;
       const prof = Array.isArray(l.profile) && l.profile.length >= 6 ? l.profile : undefined;
       const ext = l.width / 2 + (l.shoulder ?? 0);
-      this.surfaces.push(
+      const line = this.slot(
+        this.surfaces,
+        this.free.lines,
         prof && {
           ext,
-          s: Float64Array.from({ length: prof.length / 3 }, (_, k) => prof[k * 3]!),
-          h: Float64Array.from({ length: prof.length / 3 }, (_, k) => prof[k * 3 + 1]!),
-          b: Float64Array.from({ length: prof.length / 3 }, (_, k) => prof[k * 3 + 2]!),
+          s: Float64Array.from({ length: prof.length / 3 }, (_, i) => prof[i * 3]!),
+          h: Float64Array.from({ length: prof.length / 3 }, (_, i) => prof[i * 3 + 1]!),
+          b: Float64Array.from({ length: prof.length / 3 }, (_, i) => prof[i * 3 + 2]!),
         },
       );
+      parts.lines.push(line);
+      if (prof) this.profiled++;
       // station offsets: left normals, mitred at inner vertices; the ends get theirs below (joins)
       const n = p.length / 3;
-      const normals = Array.from({ length: n - 1 }, (_, k) => leftOf(p[k * 3 + 3]! - p[k * 3]!, p[k * 3 + 5]! - p[k * 3 + 2]!));
-      const offs = Array.from({ length: n }, (_, k) => (k === 0 ? normals[0]! : k === n - 1 ? normals[n - 2]! : mitre(normals[k - 1]!, normals[k]!)));
-      ends.push({ line, offs, normals });
+      const normals = Array.from({ length: n - 1 }, (_, i) => leftOf(p[i * 3 + 3]! - p[i * 3]!, p[i * 3 + 5]! - p[i * 3 + 2]!));
+      const offs = Array.from({ length: n }, (_, i) => (i === 0 ? normals[0]! : i === n - 1 ? normals[n - 2]! : mitre(normals[i - 1]!, normals[i]!)));
+      // the file may give the end offsets (joins) itself
+      const given = l.endOffsets;
+      if (given?.[0]) offs[0] = [given[0][0], given[0][1]];
+      if (given?.[1] && n > 1) offs[n - 1] = [given[1][0], given[1][1]];
+      ends.push({ line: k, offs, normals });
       let s0 = 0;
       for (let i = 3; i + 2 < p.length; i += 3) {
-        const k = i / 3 - 1;
+        const q = i / 3 - 1;
         const length = Math.hypot(p[i]! - p[i - 3]!, p[i + 2]! - p[i - 1]!);
         const s: Segment = {
           ax: p[i - 3]!,
@@ -187,18 +257,27 @@ export class RoadNetwork {
           line,
           s0,
           length,
-          ma: offs[k]!,
-          mb: offs[k + 1]!,
-          first: k === 0,
-          last: k === n - 2,
+          ma: offs[q]!,
+          mb: offs[q + 1]!,
+          first: q === 0,
+          last: q === n - 2,
         };
         s0 += length;
         if (length === 0) continue;
-        this.add(s, prof ? ext + ROAD_BLEND : s.half);
+        if (q === 0 && l.caps) s.capA = l.caps[0];
+        if (q === n - 2 && l.caps) s.capB = l.caps[1];
+        parts.segments.push(this.add(s, prof ? ext + ROAD_BLEND : s.half));
+        added.push(s);
       }
     });
-    this.joinEnds(lines, ends);
-    // dead ends: only there does a line's ground reach past its end (elsewhere the next line or the junction patch takes over)
+    // files without end information (older packages): joins and dead ends from the lines of this file
+    const local = (k: number) => parts.lines[k]!;
+    this.joinEnds(
+      lines,
+      ends.filter((e) => !lines[e.line]!.endOffsets),
+      added,
+      local,
+    );
     const endKey = (x: number, z: number) => `${Math.round(x * 50)},${Math.round(z * 50)}`;
     const meeting = new Map<string, number>();
     for (const l of lines) {
@@ -206,16 +285,75 @@ export class RoadNetwork {
       if (p.length < 6) continue;
       for (const k of [0, p.length - 3]) meeting.set(endKey(p[k]!, p[k + 2]!), (meeting.get(endKey(p[k]!, p[k + 2]!)) ?? 0) + 1);
     }
-    for (const s of this.segments) {
-      if (s.first) s.capA = meeting.get(endKey(s.ax, s.az)) === 1;
-      if (s.last) s.capB = meeting.get(endKey(s.bx, s.bz)) === 1;
+    for (const s of added) {
+      // dead ends: only there does a line's ground reach past its end (elsewhere the next line or the junction patch takes over)
+      if (s.first && s.capA === undefined) s.capA = meeting.get(endKey(s.ax, s.az)) === 1;
+      if (s.last && s.capB === undefined) s.capB = meeting.get(endKey(s.bx, s.bz)) === 1;
     }
-    this.hasProfiles = this.surfaces.some((x) => x);
+  }
+
+  /** Removes the lines and junctions of road file `id`. */
+  removeTile(id: string): void {
+    const parts = this.tiles.get(id);
+    if (!parts) return;
+    this.tiles.delete(id);
+    const c = this.cell;
+    for (const i of parts.segments) {
+      const s = this.segments[i]!;
+      const pad = this.surfaces[s.line] ? this.surfaces[s.line]!.ext + ROAD_BLEND : s.half;
+      this.forCells(s, pad, (k) => {
+        const list = this.grid.get(k);
+        if (!list) return;
+        const at = list.indexOf(i);
+        if (at >= 0) list.splice(at, 1);
+        if (!list.length) this.grid.delete(k);
+      });
+      this.segments[i] = undefined;
+      this.free.segments.push(i);
+    }
+    for (const i of parts.lines) {
+      if (this.surfaces[i]) this.profiled--;
+      this.surfaces[i] = undefined;
+      this.free.lines.push(i);
+    }
+    for (const i of parts.junctions) {
+      const p = this.junctions[i]!;
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      let z0 = Infinity;
+      let z1 = -Infinity;
+      for (let k = 0; k < p.length; k += 3) {
+        x0 = Math.min(x0, p[k]!);
+        x1 = Math.max(x1, p[k]!);
+        z0 = Math.min(z0, p[k + 2]!);
+        z1 = Math.max(z1, p[k + 2]!);
+      }
+      for (let cx = Math.floor(x0 / c); cx <= Math.floor(x1 / c); cx++)
+        for (let cz = Math.floor(z0 / c); cz <= Math.floor(z1 / c); cz++) {
+          const k = this.key(cx, cz);
+          const list = this.junctionGrid.get(k);
+          if (!list) continue;
+          const at = list.indexOf(i);
+          if (at >= 0) list.splice(at, 1);
+          if (!list.length) this.junctionGrid.delete(k);
+        }
+      this.junctions[i] = undefined;
+      this.free.junctions.push(i);
+    }
+  }
+
+  /** Puts `value` in a free slot of `list` (or at its end) and returns the index. */
+  private slot<T>(list: T[], free: number[], value: T): number {
+    const i = free.pop();
+    if (i === undefined) return list.push(value) - 1;
+    list[i] = value;
+    return i;
   }
 
   /** Where exactly two line ends meet and continue within JOIN_TURN, both end stations get the same mitred offset. */
-  private joinEnds(lines: readonly RoadCentreline[], ends: { line: number; offs: [number, number][]; normals: [number, number][] }[]): void {
+  private joinEnds(lines: readonly RoadCentreline[], ends: { line: number; offs: [number, number][]; normals: [number, number][] }[], added: readonly Segment[], local: (k: number) => number): void {
     const at = new Map<string, { line: number; atStart: boolean }[]>();
+    const byLine = new Map(ends.map((e) => [e.line, e]));
     for (const e of ends) {
       const p = lines[e.line]!.points;
       if (p.length < 6) continue;
@@ -232,7 +370,7 @@ export class RoadNetwork {
       const [e1, e2] = pair as [{ line: number; atStart: boolean }, { line: number; atStart: boolean }];
       // unit directions leaving the node along each line
       const out = (e: { line: number; atStart: boolean }): [number, number] => {
-        const nr = ends[e.line]!.normals;
+        const nr = byLine.get(e.line)!.normals;
         const m = e.atStart ? nr[0]! : nr[nr.length - 1]!;
         // the direction of the line is (−nz, nx) for the left normal (nx, nz) = (dz, −dx)
         const d: [number, number] = [-m[1], m[0]];
@@ -245,16 +383,17 @@ export class RoadNetwork {
       const nOut = leftOf(o2[0], o2[1]);
       const off = mitre(nIn, nOut);
       const neg: [number, number] = [-off[0], -off[1]];
-      this.setEndOffset(e1.line, e1.atStart, e1.atStart ? neg : off);
-      this.setEndOffset(e2.line, e2.atStart, e2.atStart ? off : neg);
-    }
-  }
-
-  private setEndOffset(line: number, atStart: boolean, off: [number, number]): void {
-    for (const s of this.segments) {
-      if (s.line !== line) continue;
-      if (atStart && s.first) s.ma = off;
-      if (!atStart && s.last) s.mb = off;
+      for (const [e, o] of [
+        [e1, e1.atStart ? neg : off],
+        [e2, e2.atStart ? off : neg],
+      ] as const) {
+        const line = local(e.line);
+        for (const s of added) {
+          if (s.line !== line) continue;
+          if (e.atStart && s.first) s.ma = o;
+          if (!e.atStart && s.last) s.mb = o;
+        }
+      }
     }
   }
 
@@ -262,20 +401,24 @@ export class RoadNetwork {
     return `${cx},${cz}`;
   }
 
-  private add(s: Segment, pad: number): void {
-    const i = this.segments.push(s) - 1;
+  private forCells(s: Segment, pad: number, fn: (key: string) => void): void {
     const c = this.cell;
     for (let cx = Math.floor((Math.min(s.ax, s.bx) - pad) / c); cx <= Math.floor((Math.max(s.ax, s.bx) + pad) / c); cx++)
-      for (let cz = Math.floor((Math.min(s.az, s.bz) - pad) / c); cz <= Math.floor((Math.max(s.az, s.bz) + pad) / c); cz++) {
-        const k = this.key(cx, cz);
-        const list = this.grid.get(k);
-        if (list) list.push(i);
-        else this.grid.set(k, [i]);
-      }
+      for (let cz = Math.floor((Math.min(s.az, s.bz) - pad) / c); cz <= Math.floor((Math.max(s.az, s.bz) + pad) / c); cz++) fn(this.key(cx, cz));
+  }
+
+  private add(s: Segment, pad: number): number {
+    const i = this.slot(this.segments, this.free.segments, s);
+    this.forCells(s, pad, (k) => {
+      const list = this.grid.get(k);
+      if (list) list.push(i);
+      else this.grid.set(k, [i]);
+    });
     this.min.x = Math.min(this.min.x, s.ax, s.bx);
     this.min.z = Math.min(this.min.z, s.az, s.bz);
     this.max.x = Math.max(this.max.x, s.ax, s.bx);
     this.max.z = Math.max(this.max.z, s.az, s.bz);
+    return i;
   }
 
   /** Calls `fn` once for each segment whose cells meet the square of half side `r` around (x, z). */
@@ -409,7 +552,8 @@ export class RoadNetwork {
   /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined. */
   junctionAt(x: number, z: number): number | undefined {
     for (const i of this.junctionGrid.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) ?? []) {
-      const p = this.junctions[i]!;
+      const p = this.junctions[i];
+      if (!p) continue;
       const n = p.length / 3 - 1;
       for (let k = 0; k < n; k++) {
         const a = 0;
@@ -468,16 +612,17 @@ export class RoadNetwork {
   }
 
   /** Points every `spacing` m along the drivable roads, not on bridges, at least `margin` inside the bounds. */
-  samples(spacing: number, bounds: { min: number; max: number }, margin = 50): { x: number; z: number; yaw: number }[] {
+  samples(spacing: number, bounds: Bounds, margin = 50): { x: number; z: number; yaw: number }[] {
     const out: { x: number; z: number; yaw: number }[] = [];
+    const b = extentOf(bounds);
     for (const s of this.segments) {
-      if (!isDrivable(s) || s.carried) continue;
+      if (!s || !isDrivable(s) || s.carried) continue;
       const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
       for (let d = spacing / 2; d < len; d += spacing) {
         const t = d / len;
         const x = s.ax + (s.bx - s.ax) * t;
         const z = s.az + (s.bz - s.az) * t;
-        if (x < bounds.min + margin || x > bounds.max - margin || z < bounds.min + margin || z > bounds.max - margin) continue;
+        if (x < b.minX + margin || x > b.maxX - margin || z < b.minZ + margin || z > b.maxZ - margin) continue;
         out.push({ x, z, yaw: yawOf(s.bx - s.ax, s.bz - s.az) });
       }
     }

@@ -260,7 +260,14 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const k = profileAt(line.profile, s);
         profile.push(r2(s - a), r2(k.h), r4(k.b));
       }
-      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, points, profile, shoulder: r2(line.ext - line.hw) });
+      // the line's own ends (not where the square cuts it): a dead end is capped, a join has its mitred offset
+      const own = [a < 1e-6, b > line.length - 1e-6] as const;
+      const caps = [0, 1].map((k) => own[k]! && (net.nodes[line.nodes[k]!]?.ends.length ?? 0) === 1) as [boolean, boolean];
+      const endOffsets = [0, 1].map((k) => {
+        const o = own[k] ? line.joinOffset[k] : undefined;
+        return o ? [r4(o[0]), r4(-o[1])] : null;
+      }) as [[number, number] | null, [number, number] | null];
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
     }
   }
   const junctions: RoadJunction[] = [];

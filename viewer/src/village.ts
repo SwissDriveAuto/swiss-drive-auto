@@ -23,6 +23,8 @@ import { Collider, worldGeometries, type CollisionWorld } from './collider.ts';
 import { cutGeometry } from './footprint.ts';
 import { packageUrl } from './manifest.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
+import { checkRoadLines, RoadNetwork } from './roadnet.ts';
+import type { BuildingStyle, Scenery } from './scenery.ts';
 import type { CompositeWorld } from './world.ts';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -48,12 +50,12 @@ export function buildingEgids(extras: Partial<BuildingExtras>): number[] {
   return typeof extras.egid === 'number' ? [extras.egid] : [];
 }
 
-export type BuildingStyle = 'plain' | 'coloured';
+export type { BuildingStyle } from './scenery.ts';
 
 /** The plain look: one colour for all walls, one for all roofs (as in tools/village/buildings.ts). */
 const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
 
-export interface LoadedVillage {
+export interface LoadedVillage extends Scenery {
   manifest: VillageManifest;
   root: Group;
   /** All road chunks (empty when the package has none); toggle its `visible`. */
@@ -75,7 +77,7 @@ export interface LoadedVillage {
 export const MAX_CUT_CORNERS = 32;
 
 /** Makes `material` discard the fragments inside the convex ring `outline` (world x, z). */
-function discardInside(material: Material, outline: readonly Vec2[]): void {
+export function discardInside(material: Material, outline: readonly Vec2[]): void {
   const corners = Array.from({ length: MAX_CUT_CORNERS }, (_, i) => new Vector2(...(outline[Math.min(i, outline.length - 1)] ?? [0, 0])));
   material.onBeforeCompile = (shader) => {
     shader.uniforms.vtCut = { value: corners };
@@ -240,10 +242,22 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
     // the whole terrain, also under the house: spawn points, the car and the beacons stand on it
     return fullOf(part).groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
   };
+  const extent = {
+    minX: Math.min(...manifest.chunks.map((c) => c.minX)),
+    maxX: Math.max(...manifest.chunks.map((c) => c.maxX)),
+    minZ: Math.min(...manifest.chunks.map((c) => c.minZ)),
+    maxZ: Math.max(...manifest.chunks.map((c) => c.maxZ)),
+  };
   const village: LoadedVillage = {
+    kind: 'village',
     manifest,
     root,
     roads,
+    hasRoads: roads.children.length > 0,
+    origin: manifest.origin,
+    extent,
+    lowest: Math.min(...manifest.chunks.map((c) => c.bounds.min[1])),
+    attribution: `Geodata ${manifest.attribution} (${manifest.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`,
     hidden,
     buildings,
     hasBuildingColours,
@@ -262,6 +276,18 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       return village.buildingStyle;
     },
     terrainHeightAt,
+    groundBelow(x, z) {
+      const c = manifest.chunks.find((k) => x >= k.minX && x <= k.maxX && z >= k.minZ && z <= k.maxZ);
+      return c?.bounds.min[1];
+    },
+    async driveRoads() {
+      const lines = manifest.roads?.lines;
+      if (!lines) return 'This village package has no road centrelines: rebuild it with npm run village:build to drive';
+      const res = await fetch(packageUrl(baseUrl, lines.file), { cache: 'no-store' });
+      if (!res.ok) throw new Error(`${lines.file}: HTTP ${res.status}`);
+      const half = manifest.size / 2;
+      return { roads: RoadNetwork.fromFile(checkRoadLines(await res.json())), bounds: { minX: -half, maxX: half, minZ: -half, maxZ: half } };
+    },
     cutTerrain(outline) {
       if (outline.length < 3 || outline.length > MAX_CUT_CORNERS) throw new Error(`village: a terrain cut needs 3 to ${MAX_CUT_CORNERS} corners`);
       cut = outline.map((p): Vec2 => [p[0], p[1]]);

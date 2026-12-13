@@ -1,0 +1,299 @@
+/**
+ * Which tiles of a world package to show and to load (no rendering here, so
+ * it runs under `node:test`).
+ *
+ * - **Terrain levels by screen-space error:** a terrain tile is refined into
+ *   its children while one pixel of its aerial image would cover more than
+ *   `tau` screen pixels at the tile's nearest point (its texel size × the
+ *   camera's focal length in pixels / distance). Tiles outside the view
+ *   refine only at `outOfView` times the error, so turning round never shows
+ *   holes but costs little. A refined tile is merged again only once the
+ *   error has dropped below `tau / hysteresis`, so tiles at the boundary do
+ *   not flicker. `minRefine` forces a level near the camera (the roads need
+ *   the terrain fitted under them).
+ * - **No holes:** a tile is drawn in place of its children until every one of
+ *   them is ready (loaded and uploaded); a tile that is wanted but not ready
+ *   is drawn as its nearest ready ancestor.
+ * - **Budget:** when the wanted tiles would use more memory than the budget,
+ *   the error threshold is raised step by step until they fit. Loaded tiles
+ *   that are not needed are kept as a cache and unloaded least recently used
+ *   first (farthest first among equals) once the budget is exceeded.
+ * - **Layers** (buildings, far buildings, roads, road lines) are loaded within
+ *   a distance of the camera, with the same hysteresis.
+ */
+import type { WorldLayer, WorldManifest } from '../../tools/village/world/types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/village/world/types.ts';
+import { tileFile, tileId, tileXz } from '../../tools/village/world/quadtree.ts';
+
+export interface Box3Like {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface TileNode {
+  id: string;
+  level: number;
+  x: number;
+  y: number;
+  /** World-frame box (heights from the manifest). */
+  box: Box3Like;
+  /** Ground size of one image pixel, m. */
+  texel: number;
+  /** Relative to the package folder. */
+  file: string;
+  /** Estimated GPU memory of the tile when loaded (texture with mipmaps and geometry), bytes. */
+  bytes: number;
+  parent: TileNode | undefined;
+  /** Built children (only when all planned ones are built: `refinable`). */
+  children: TileNode[];
+  refinable: boolean;
+  empty: 'none' | 'part' | 'all';
+}
+
+/** GPU memory of a texture of `size`² RGBA8 with mipmaps, bytes. */
+export const textureBytes = (size: number): number => Math.round((size * size * 4 * 4) / 3);
+/** GPU memory of a terrain tile's geometry (positions, uvs, 16-bit indices, skirt), bytes. */
+export const terrainGeometryBytes = (posts: number): number => {
+  const v = (posts + 1) ** 2 + 4 * posts;
+  return v * 20 + (posts * posts * 6 + 4 * posts * 6) * 2;
+};
+
+export class TileTree {
+  readonly roots: TileNode[] = [];
+  readonly byId = new Map<string, TileNode>();
+  readonly manifest: WorldManifest;
+
+  constructor(manifest: WorldManifest) {
+    this.manifest = manifest;
+    const m = manifest;
+    const flags = new Map<string, number>();
+    for (const t of m.terrain.tiles) {
+      const [level, x, y, minY, maxY, f] = t;
+      const level0 = m.levels[level]!;
+      const xz = tileXz(m.grid, { level, x, y }, m.origin);
+      const id = tileId({ level, x, y });
+      const tex = f & TILE_FLAG_EMPTY ? 256 : level0.texture;
+      const node: TileNode = {
+        id,
+        level,
+        x,
+        y,
+        box: { minX: xz.minX, maxX: xz.maxX, minZ: xz.minZ, maxZ: xz.maxZ, minY, maxY },
+        texel: level0.metresPerPixel,
+        file: tileFile(m.terrain.files, { level, x, y }),
+        bytes: textureBytes(tex) + terrainGeometryBytes(m.posts),
+        parent: undefined,
+        children: [],
+        refinable: (f & TILE_FLAG_REFINABLE) !== 0,
+        empty: f & TILE_FLAG_EMPTY ? 'all' : f & TILE_FLAG_PARTLY_EMPTY ? 'part' : 'none',
+      };
+      flags.set(id, f);
+      this.byId.set(id, node);
+    }
+    for (const node of this.byId.values()) {
+      if (node.level === 0) {
+        this.roots.push(node);
+        continue;
+      }
+      const parent = this.byId.get(tileId({ level: node.level - 1, x: node.x >> 1, y: node.y >> 1 }));
+      if (parent) {
+        node.parent = parent;
+        parent.children.push(node);
+      } else this.roots.push(node); // orphan (parent not built): treat as a root
+    }
+    for (const node of this.byId.values()) if (node.refinable && node.children.length === 0) node.refinable = false;
+  }
+
+  /** The finest built tile containing world point (x, z) whose level is at most `maxLevel`. */
+  finestAt(x: number, z: number, maxLevel = Infinity): TileNode | undefined {
+    let best: TileNode | undefined;
+    let list = this.roots;
+    for (;;) {
+      const n = list.find((t) => x >= t.box.minX && x <= t.box.maxX && z >= t.box.minZ && z <= t.box.maxZ);
+      if (!n || n.level > maxLevel) return best;
+      best = n;
+      list = n.children;
+    }
+  }
+}
+
+export interface View {
+  x: number;
+  y: number;
+  z: number;
+  /** Screen pixels per unit of size at distance 1 (viewport height / (2 tan(fov / 2))). */
+  focal: number;
+  /** Whether the box is (about) in view; undefined means everything is. */
+  inView?: (box: Box3Like) => boolean;
+}
+
+export interface SelectOptions {
+  /** Screen pixels one image pixel may cover before the tile is refined. */
+  tau: number;
+  /** A refined tile merges again only below tau / hysteresis. */
+  hysteresis: number;
+  /** Tiles out of view refine only at this many times the error. */
+  outOfView: number;
+  /** Always refine tiles of a level below `level` within `distance` m of the camera (horizontal). */
+  minRefine?: { level: number; distance: number };
+  /** Budget for the wanted tiles, bytes. */
+  budgetBytes: number;
+}
+
+/** Distance from point (x, y, z) to a box, m (0 inside). */
+export function boxDistance(b: Box3Like, x: number, y: number, z: number): number {
+  const dx = Math.max(b.minX - x, 0, x - b.maxX);
+  const dy = Math.max(b.minY - y, 0, y - b.maxY);
+  const dz = Math.max(b.minZ - z, 0, z - b.maxZ);
+  return Math.hypot(dx, dy, dz);
+}
+
+/** Horizontal distance from (x, z) to a box. */
+export const boxDistanceXz = (b: Box3Like, x: number, z: number): number => Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ));
+
+export interface Selection {
+  /** Tiles to draw: they cover the built area without overlaps. */
+  display: TileNode[];
+  /** Tiles to have loaded, most urgent first (coarse before fine, near before far, in view before out of view). */
+  want: TileNode[];
+  /** The error threshold used (raised from `tau` when over budget). */
+  tau: number;
+  /** Tiles that are refined now (kept for the next frame's hysteresis). */
+  refined: Set<string>;
+  /** Estimated GPU memory of `want`, bytes. */
+  bytes?: number;
+}
+
+/**
+ * Chooses the terrain tiles to draw and to load. `ready(id)` says whether a
+ * tile can be drawn now; `previous` is the last selection's refined set.
+ */
+export function selectTerrain(tree: TileTree, view: View, opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string> = new Set()): Selection {
+  let o = opts;
+  for (let attempt = 0; ; attempt++) {
+    const sel = selectOnce(tree, view, o, ready, previous);
+    const bytes = sel.want.reduce((s, t) => s + t.bytes, 0);
+    if (bytes <= opts.budgetBytes || attempt >= 12) return { ...sel, bytes };
+    // coarser everywhere; after a few steps also a smaller radius of the levels kept for the roads
+    o = { ...o, tau: o.tau * 1.25, ...(attempt >= 4 && o.minRefine ? { minRefine: { ...o.minRefine, distance: o.minRefine.distance * 0.7 } } : {}) };
+  }
+}
+
+function selectOnce(tree: TileTree, view: View, opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string>): Selection {
+  const refined = new Set<string>();
+  const want: { t: TileNode; key: number }[] = [];
+  const display: TileNode[] = [];
+  const shouldRefine = (t: TileNode, inView: boolean): boolean => {
+    if (!t.refinable) return false;
+    const d = boxDistance(t.box, view.x, view.y, view.z);
+    const factor = inView ? 1 : opts.outOfView;
+    const sse = (t.texel * view.focal) / Math.max(d, 1e-3);
+    const was = previous.has(t.id);
+    const threshold = (opts.tau * factor) / (was ? opts.hysteresis : 1);
+    if (sse > threshold) return true;
+    const mr = opts.minRefine;
+    if (mr && t.level < mr.level) {
+      const dh = boxDistanceXz(t.box, view.x, view.z);
+      if (dh < mr.distance * (was ? opts.hysteresis : 1)) return true;
+    }
+    return false;
+  };
+  /** Visits a tile; returns the tiles that cover it for drawing, or undefined when nothing ready covers all of it. */
+  const visit = (t: TileNode): TileNode[] | undefined => {
+    const inView = !view.inView || view.inView(t.box) || boxDistanceXz(t.box, view.x, view.z) < 300;
+    const d = boxDistance(t.box, view.x, view.y, view.z);
+    want.push({ t, key: t.level * 1e6 + (inView ? 0 : 5e5) + Math.min(d, 4.99e5) });
+    if (!shouldRefine(t, inView)) return ready(t.id) ? [t] : undefined;
+    refined.add(t.id);
+    const parts: TileNode[] = [];
+    let covered = true;
+    for (const c of t.children) {
+      const sub = visit(c);
+      if (sub) parts.push(...sub);
+      else covered = false;
+    }
+    if (covered) return parts;
+    // a child is not ready yet: the tile itself stands in for all of them
+    return ready(t.id) ? [t] : undefined;
+  };
+  for (const r of tree.roots) {
+    const cover = visit(r);
+    if (cover) display.push(...cover);
+  }
+  want.sort((a, b) => a.key - b.key);
+  return { display, want: want.map((w) => w.t), tau: opts.tau, refined };
+}
+
+export interface Resident {
+  id: string;
+  bytes: number;
+  /** Frame (or time) the tile was last wanted. */
+  lastUsed: number;
+  /** Distance from the camera, m (farther goes first among equally old tiles). */
+  distance: number;
+}
+
+/**
+ * Which loaded tiles to unload so the total stays within `budgetBytes`: never
+ * those in `keep`; the least recently used first, the farthest first among
+ * equally old ones.
+ */
+export function planUnload(loaded: readonly Resident[], keep: ReadonlySet<string>, budgetBytes: number): string[] {
+  let total = loaded.reduce((s, t) => s + t.bytes, 0);
+  if (total <= budgetBytes) return [];
+  const candidates = loaded.filter((t) => !keep.has(t.id)).sort((a, b) => a.lastUsed - b.lastUsed || b.distance - a.distance);
+  const out: string[] = [];
+  for (const t of candidates) {
+    if (total <= budgetBytes) break;
+    out.push(t.id);
+    total -= t.bytes;
+  }
+  return out;
+}
+
+export interface LayerTile {
+  /** `<x>_<y>` on the layer's grid. */
+  id: string;
+  x: number;
+  y: number;
+  box: Box3Like;
+  file: string;
+  count: number;
+  triangles: number;
+}
+
+/** The tiles of a layer, with their world-frame boxes. */
+export function layerTiles(m: WorldManifest, layer: WorldLayer | undefined): LayerTile[] {
+  if (!layer) return [];
+  return layer.tiles.map(([x, y, minY, maxY, count, triangles]) => {
+    const xz = tileXz(m.grid, { level: layer.level, x, y }, m.origin);
+    const finite = Number.isFinite(minY) && Number.isFinite(maxY);
+    return {
+      id: `${x}_${y}`,
+      x,
+      y,
+      box: { ...xz, minY: finite ? minY : 0, maxY: finite ? maxY : 0 },
+      file: tileFile(layer.files, { level: layer.level, x, y }),
+      count,
+      triangles,
+    };
+  });
+}
+
+/**
+ * The layer tiles to have loaded: those within `radius` m of the camera
+ * (3D distance to their box), or within `radius · hysteresis` when already
+ * loaded. Nearest first.
+ */
+export function selectLayer(tiles: readonly LayerTile[], view: { x: number; y: number; z: number }, radius: number, hysteresis: number, loaded: (id: string) => boolean): LayerTile[] {
+  const out: { t: LayerTile; d: number }[] = [];
+  for (const t of tiles) {
+    const d = boxDistance(t.box, view.x, view.y, view.z);
+    if (d <= radius * (loaded(t.id) ? hysteresis : 1)) out.push({ t, d });
+  }
+  return out.sort((a, b) => a.d - b.d).map((o) => o.t);
+}

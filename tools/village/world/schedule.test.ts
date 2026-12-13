@@ -1,0 +1,96 @@
+/** The incremental job runner of the world build: skips, rebuilds, order, time limit. */
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import type { JobDef, JobResult } from './jobs.ts';
+import { readState, runJobs, writeState, type BuildState, type Job } from './schedule.ts';
+
+describe('world build jobs', () => {
+  let dir: string;
+  before(async () => (dir = await mkdtemp(path.join(tmpdir(), 'vt-schedule-'))));
+  after(() => rm(dir, { recursive: true, force: true }));
+
+  /** a → b, a → c; each writes one file named after it */
+  const jobs = (keys: Record<string, string>, extra: Partial<Record<string, Partial<Job>>> = {}): Job[] =>
+    [
+      { id: 'a', kind: 'k1', key: keys.a!, deps: [], priority: 0 },
+      { id: 'b', kind: 'k2', key: keys.b!, deps: ['a'], priority: 2 },
+      { id: 'c', kind: 'k2', key: keys.c!, deps: ['a'], priority: 1 },
+    ].map((j) => ({ ...j, def: () => ({ kind: 'fill', rect: { minE: 0, minN: 0, maxE: 1, maxN: 1 }, res: 1 }) as JobDef, ...extra[j.id] }));
+
+  const run = async (list: Job[], state: BuildState, opts: { deadlineMs?: number; concurrency?: number } = {}) => {
+    const order: string[] = [];
+    const summary = await runJobs(
+      list,
+      state,
+      dir,
+      async (id) => {
+        order.push(id);
+        await writeFile(path.join(dir, `${id}.out`), id);
+        return { result: { files: [`${id}.out`], bytes: 1 } satisfies JobResult, ms: 5 };
+      },
+      { concurrency: opts.concurrency ?? 1, ...(opts.deadlineMs !== undefined ? { deadlineMs: opts.deadlineMs } : {}), save: () => writeState(dir, state) },
+    );
+    return { summary, order };
+  };
+
+  it('runs dependencies first, then by priority, and saves the state', async () => {
+    const state = await readState(dir);
+    const { summary, order } = await run(jobs({ a: '1', b: '1', c: '1' }), state);
+    assert.deepEqual(order, ['a', 'c', 'b']);
+    assert.equal(summary.built, 3);
+    const saved = await readState(dir);
+    assert.deepEqual(Object.keys(saved.jobs).sort(), ['a', 'b', 'c']);
+  });
+
+  it('skips unchanged jobs on the next run', async () => {
+    const state = await readState(dir);
+    const { summary, order } = await run(jobs({ a: '1', b: '1', c: '1' }), state);
+    assert.deepEqual(order, []);
+    assert.equal(summary.skipped, 3);
+  });
+
+  it('rebuilds a changed job and everything that depends on it, nothing else', async () => {
+    const state = await readState(dir);
+    const { order } = await run(jobs({ a: '1', b: '2', c: '1' }), state);
+    assert.deepEqual(order, ['b']);
+    const again = await run(jobs({ a: '2', b: '2', c: '1' }), await readState(dir));
+    assert.deepEqual(again.order, ['a', 'c', 'b'], 'a changed input reaches its dependants through their hashes');
+  });
+
+  it('rebuilds a job whose output file is missing', async () => {
+    await rm(path.join(dir, 'c.out'));
+    const { order } = await run(jobs({ a: '2', b: '2', c: '1' }), await readState(dir));
+    assert.deepEqual(order, ['c']);
+  });
+
+  it('waits for order-only dependencies without taking their hash', async () => {
+    const later = { c: { deps: [], after: ['a'], priority: -1 } };
+    const first = await run(jobs({ a: '3', b: '2', c: '1' }, later), await readState(dir));
+    assert.deepEqual(first.order, ['a', 'c', 'b'], 'c waits for a although it is more urgent');
+    const { order } = await run(jobs({ a: '4', b: '2', c: '1' }, later), await readState(dir));
+    assert.deepEqual(order, ['a', 'b'], 'c does not take a\'s hash: unchanged');
+  });
+
+  it('stops starting jobs at the time limit and continues on the next run', async () => {
+    const list = jobs({ a: '9', b: '9', c: '9' });
+    const first = await run(list, await readState(dir), { deadlineMs: -1 });
+    assert.deepEqual(first.order, []);
+    assert.equal(first.summary.left, 3);
+    const second = await run(list, await readState(dir));
+    assert.deepEqual(second.order, ['a', 'c', 'b']);
+  });
+
+  it('reports a failed job and skips its dependants', async () => {
+    const state = await readState(dir);
+    const list = jobs({ a: 'x', b: 'x', c: 'x' });
+    const summary = await runJobs(list, state, dir, async (id) => {
+      if (id === 'a') throw new Error('broken input');
+      return { result: { files: [], bytes: 0 }, ms: 1 };
+    }, { concurrency: 2 });
+    assert.deepEqual(summary.failed.map((f) => f.id).sort(), ['a', 'b', 'c']);
+    assert.equal(summary.built, 0);
+  });
+});

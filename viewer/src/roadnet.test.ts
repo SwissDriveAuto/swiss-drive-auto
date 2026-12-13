@@ -7,6 +7,7 @@ import { roadCentrelines, roadMesh } from '../../tools/village/road-mesh.ts';
 import { buildRoadNetwork } from '../../tools/village/road-network.ts';
 import type { RoadLine } from '../../tools/village/roads.ts';
 import { Driving } from './drive.ts';
+import { planRun } from './race.ts';
 import { createRoadMaterials, prepareRoadMesh, roadTextureData } from './road-material.ts';
 import { ROAD_BLEND, RoadNetwork } from './roadnet.ts';
 
@@ -208,5 +209,74 @@ describe('road driving surface', () => {
       return s / size;
     };
     assert.ok(step(size - 1, 0) < 2 * step(size / 2, size / 2 + 1) + 2);
+  });
+});
+
+describe('road tiles (world packages)', () => {
+  const west = { minE: E - 250, minN: N - 250, maxE: E, maxN: N + 250 };
+  const east = { minE: E, minN: N - 250, maxE: E + 250, maxN: N + 250 };
+  const westFile = roadCentrelines(net, west, origin).file;
+  const eastFile = roadCentrelines(net, east, origin).file;
+  const whole = RoadNetwork.fromFile(file);
+
+  it('drives across a tile edge (and a junction on it) as on the whole network', () => {
+    const tiled = new RoadNetwork();
+    tiled.addTile('w', westFile);
+    tiled.addTile('e', eastFile);
+    let worst = 0;
+    let checked = 0;
+    for (const l of file.lines) {
+      const p = l.points;
+      for (let i = 3; i < p.length; i += 3)
+        for (let t = 0; t < 1; t += 0.05) {
+          const x = p[i - 3]! + (p[i]! - p[i - 3]!) * t;
+          const z = p[i - 1]! + (p[i + 2]! - p[i - 1]!) * t;
+          const a = whole.groundAt(x, z, 1e4, terrainWorld(x, z))!;
+          const b = tiled.groundAt(x, z, 1e4, terrainWorld(x, z))!;
+          worst = Math.max(worst, Math.abs(a - b));
+          checked++;
+        }
+    }
+    assert.ok(checked > 100);
+    assert.ok(worst < 0.03, `tiled ground differs by ${worst.toFixed(3)} m`);
+    // just either side of the edge
+    for (const x of [-0.5, 0.5, -3, 3]) {
+      const a = whole.groundAt(x, 0.2, 1e4, terrainWorld(x, 0.2))!;
+      const b = tiled.groundAt(x, 0.2, 1e4, terrainWorld(x, 0.2))!;
+      assert.ok(Math.abs(a - b) < 0.03, `at x ${x}: ${a} vs ${b}`);
+    }
+  });
+
+  it('finds the nearest road across tiles, and forgets an unloaded tile', () => {
+    const tiled = new RoadNetwork();
+    tiled.addTile('w', westFile);
+    const before = tiled.segmentCount;
+    assert.ok(tiled.nearest(150, 5, 30) === undefined, 'the east tile is not loaded');
+    tiled.addTile('e', eastFile);
+    const hit = tiled.nearest(150, 5, 30)!;
+    assert.ok(hit && hit.x > 0);
+    tiled.removeTile('e');
+    assert.equal(tiled.segmentCount, before);
+    assert.equal(tiled.nearest(150, 5, 30), undefined);
+    assert.ok(tiled.nearest(-150, 5, 30));
+    // loading it again gives the same answer (no stale entries)
+    tiled.addTile('e', eastFile);
+    assert.deepEqual(tiled.nearest(150, 5, 30)!.x, hit.x);
+    assert.deepEqual(tiled.tileIds.sort(), ['e', 'w']);
+  });
+
+  it('plans checkpoint runs over the loaded tiles', () => {
+    const tiled = new RoadNetwork();
+    tiled.addTile('w', westFile);
+    tiled.addTile('e', eastFile);
+    const bounds = { minX: -250, maxX: 250, minZ: -250, maxZ: 250 };
+    const run = planRun(tiled, 3, { x: -180, z: 0 }, { bounds, step: 60, count: 4 });
+    assert.ok(run.length >= 4);
+    assert.ok(run.some((p) => p.x > 0) && run.some((p) => p.x < 0), 'checkpoints on both sides of the edge');
+    assert.deepEqual(planRun(tiled, 3, { x: -180, z: 0 }, { bounds, step: 60, count: 4 }), run, 'deterministic');
+    // only the west tile: every checkpoint lies on it
+    const half = new RoadNetwork();
+    half.addTile('w', westFile);
+    assert.ok(planRun(half, 3, { x: -180, z: 0 }, { bounds, step: 60, count: 4 }).every((p) => p.x <= 0.01));
   });
 });

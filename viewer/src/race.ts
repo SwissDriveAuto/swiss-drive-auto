@@ -5,7 +5,7 @@
  * generator so a seed always gives the same run. The timer starts at the
  * gate and stops at the last checkpoint.
  */
-import type { RoadNetwork } from './roadnet.ts';
+import type { Bounds, RoadNetwork } from './roadnet.ts';
 
 export interface Checkpoint {
   x: number;
@@ -31,7 +31,7 @@ export interface RunOptions {
   /** Distance band per checkpoint, m: checkpoint k lies about k · step from the start. */
   step?: number;
   /** The village square's extent in x and z. */
-  bounds: { min: number; max: number };
+  bounds: Bounds;
 }
 
 /** Start gate plus `count` checkpoints, deterministic for (`roads`, `seed`, `start`). Empty when there are no drivable roads. */

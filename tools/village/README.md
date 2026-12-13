@@ -72,6 +72,44 @@ The classes are width ranges (e.g. "4m Strasse" is 4–6 m); the drawn width is 
 - **Centrelines:** `roads/lines.json` (`format: "village-twin-road-lines"`, version 1) lists every network line clipped to the square: class, surface, width, whether it is carried (bridge), and its points in the world frame rounded to centimetres, their y the profile height. Since v0.12 each line also has `profile` (`[s, h, b, …]`: distance along the points, height on the centreline, cross-fall to the left; linear in between, the cross-fall held beyond the edge) and `shoulder`, and the file has `junctions` (each patch as drawn: the node, then its ring). All three are optional; older files without them stay valid (the viewer then drives on the terrain). The viewer's driving mode uses the file for the road surface, placing the car, checkpoints and the minimap.
 - **Manifest:** `roads` lists the line features and their length inside the square per class, the lines left out, the road triangles, and `lines: { file, count, length }` for the centrelines; each chunk with roads has `roads: { file, triangles, length }`; `sources` names swissTLM3D with its release year.
 
+## World package (large areas, loaded by distance)
+
+For an area far larger than the site square (e.g. 40 × 40 km) `village world` builds a **world package**: the same data cut into a quadtree of tiles with levels of detail, which the viewer loads and unloads by distance. It is built incrementally and in parallel, and can be stopped and continued at any time.
+
+```sh
+npm run world:build -- --area data/personal/area-40km.json            # the whole area -> data/world/ (continues where it stopped)
+npm run world:build -- --area data/personal/area-40km.json --max-minutes 60   # stop starting jobs after an hour
+npm run world:build -- --area data/personal/area-40km.json --radius 5000      # only the tiles within 5 km of the site centre
+npm run world:build -- --area data/personal/area-40km.json --only 2600000,1200000,2610000,1210000 --levels 4,5
+VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
+```
+
+`--area` names a file in the format of `site.json` whose `aoi` square is the extent (without it the site's own square is built); the origin stays the site centre of `site.json`, so the house and the start view are where they are in the village package. Other options: `--out` (default `<data-dir>/world`), `--jobs <n>` (default: CPU cores − 2, fewer when free memory is short), `--max-minutes <m>`, `--radius <m>` or `--only <e0,n0,e1,n1>` (LV95) for a sub-area, `--levels 0,1,…` and `--layers terrain,buildings,roads,far`. The build never writes outside `--out`; the village package in `data/village/` is left alone and still works.
+
+### Layout
+
+```
+data/world/
+├── manifest.json                    # format "village-twin-world": grid, levels, every built tile with its heights and flags, totals, progress, sources
+├── build-state.json                 # per job: the hash of its inputs, its result and how long it took (what makes the build incremental)
+├── terrain/<level>/<x>_<y>.glb      # one terrain tile: 250 × 250 posts with a skirt, its aerial image embedded (JPEG), unlit
+├── buildings/<x>_<y>.glb            # the buildings of a 1 km tile merged into one wall and one roof mesh, with a building index in extras
+├── buildings-far/<x>_<y>.glb        # the buildings of a 4 km tile as coloured boxes (10 triangles each)
+├── roads/<x>_<y>.glb                # the road and path surfaces of a 1 km tile (as in the village package)
+├── roads/lines/<x>_<y>.json         # their centrelines, profiles and junctions (the village package's lines.json, per tile)
+└── .cache/                          # intermediate files (fill field, road shards, parsed building sheets, far boxes); not served
+```
+
+- **Quadtree:** the grid's origin is snapped to whole kilometres; roots are 16 km squares, and each level halves the tile: 16, 8, 4, 2, 1 km and 500 m (6 levels). Tile ids are `<level>/<x>_<y>`, x to the east and y to the south from the grid's north-west corner; children are numbered NW, NE, SW, SE.
+- **Levels:** every terrain tile has 250 posts per side and a 2048 px image (roots: 1024 px), so a level halves the post spacing and the pixel size: 64 m / 15.6 m per pixel at the roots, then 32 m / 3.9 m, 16 m / 2 m, 8 m / 0.98 m, 4 m / 0.49 m and 2 m / 0.24 m at the 500 m leaves, the same detail as the centre of the village package. Each level's `geometricError` (half a pixel or a quarter of the post spacing, whichever is larger) is in the manifest. The terrain of the levels with posts of 8 m or less is fitted under the roads (`roadsFitted`), and the viewer draws road surfaces only over those levels.
+- **Which tiles exist:** a tile exists when it overlaps the area and it or its parent has terrain data, so the tree stops one level below the last data and every tile with data has all its children. Tiles (or parts of tiles) without data get heights from a coarse fill field (32 m, holes filled outwards from the data and smoothed) and an artificial ground image: plain grey-beige with a faint 10 m and a clearer 100 m grid, so it is never mistaken for real imagery; the data's edge is blended into it over a few pixels. The manifest flags such tiles (`partly empty`, `empty`).
+- **Tile flags:** per terrain tile the manifest stores `[level, x, y, minY, maxY, flags]`: bits 0–3 which children are built, 16 when all planned children are built (the viewer refines only then), 32 partly without data, 64 entirely without data.
+- **Buildings:** each 1 km tile holds its buildings merged into two meshes (walls, roofs, with the coloured look's vertex colours); `extras` lists every building with its id, EGID(s) and its triangle ranges in both meshes (so the viewer can hide the one the house replaces), and collision groups of 250 m with their bounds. A building belongs to the tile that contains the centre of its bounding box. **Far buildings:** each 4 km tile holds every building as one box: its smallest rectangle around the plan, from 3 m below its lowest point to the middle of its roof, with its wall and roof colour, 10 triangles; the box's 1 km tile is in `TEXCOORD_0.x`, so the viewer hides the boxes where the detailed tile is shown.
+- **Roads:** the road network is built once for the whole area (so every tile agrees on every road), with the profiles on 2 m heights, then cut into shards per 1 km tile (the lines within 40 m of it). Each road tile gets its mesh and its centreline file from its shard; the files say which line ends are real ends (`caps`) and carry the mitre offsets of ends cut by a tile edge, so the viewer joins neighbouring tiles without a seam. Terrain tiles fitted to the roads read the shards of the road tiles they overlap.
+- **Build order:** the fill field and the road network first, then the coarse levels (0–3) by level and distance from the site centre, then the 1 km building and road tiles with their 1 km and 500 m terrain tiles outwards from the centre; the building sheets are parsed after the coarse levels. A partly built package is usable: the manifest is rewritten every 20 s with what is built so far, and a tile whose children are not all built is simply not refined.
+- **Incremental and resumable:** every job (one tile, one sheet, the fill field, the road network) has a key made of its parameters and the fingerprints (sha256 from the swisstopo manifest) of the source files it reads; its hash also covers its dependencies' hashes. A job is skipped when its hash is unchanged and its output files exist; a changed source file rebuilds exactly the tiles that read it and what depends on them. `build-state.json` is saved every 20 s, so an interrupted build loses at most the jobs that were running.
+- **Parallel with bounded memory:** jobs run in worker threads (one job per thread at a time, each thread keeps at most 32 source files open); the default number of threads leaves two cores free and allows about 1.5 GB of memory per thread. Progress, the jobs left per kind and an estimate of the time left are printed every 15 s.
+
 ## Tests
 
 `npm test` runs the tests against tiny synthetic GeoTIFFs, CityGML and a GeoPackage (written with `node:sqlite`) generated at fictional coordinates around E 2'600'000 / N 1'200'000 (`test-helpers.ts`); no real tiles.

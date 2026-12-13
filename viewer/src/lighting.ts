@@ -258,7 +258,9 @@ export class Graphics {
   private oldFog: Fog | undefined;
   private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
-  private readonly swaps: { mesh: Mesh; unlit: Material; photo: Material }[] = [];
+  private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material }>();
+  private readonly photoOf = new Map<Material, Material>();
+  private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
   private indoor = 0;
   private readonly renderer: WebGLRenderer;
@@ -295,12 +297,17 @@ export class Graphics {
     this.apply();
   }
 
-  /** The village square (fog distances, edge fade); call once the village is loaded. */
-  setVillage(size: number, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }): void {
+  /**
+   * The village square (fog distances, edge fade); call once the village is
+   * loaded. A world package covers far more ground: it passes a thinner haze
+   * and a wider edge fade.
+   */
+  setVillage(size: number, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, atmosphere: { fogDensity?: number; edgeWidth?: number } = {}): void {
     this.square = { cx: (bounds.minX + bounds.maxX) / 2, cz: (bounds.minZ + bounds.maxZ) / 2, half: Math.min(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 };
-    // the old look: fog from 0.8 to 2.5 times the square size
-    this.oldFog = new Fog(OLD.sky, size * 0.8, size * 2.5);
-    this.atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensity);
+    this.edgeWidth = atmosphere.edgeWidth ?? ATMOS.edgeWidth;
+    // the old look: fog from 0.8 to 2.5 times the square size (at most 30 km away on a large world)
+    this.oldFog = new Fog(OLD.sky, Math.min(size * 0.8, 12000), Math.min(size * 2.5, 30000));
+    this.atmosFog = new FogExp2(ATMOS.horizon, atmosphere.fogDensity ?? ATMOS.fogDensity);
     this.apply();
   }
 
@@ -310,32 +317,55 @@ export class Graphics {
    * and receive, and fade at the edge like the terrain.
    */
   adoptVillage(root: Object3D, roads: Object3D): void {
-    const photoOf = new Map<Material, Material>();
-    const receivePhoto = (o: Object3D): void =>
-      o.traverse((c) => {
-        const mesh = c as Mesh;
-        if (!mesh.isMesh) return;
-        mesh.receiveShadow = true;
-        mesh.castShadow = false;
-        const mat = mesh.material as Material;
-        if ((mat as MeshBasicMaterial).isMeshBasicMaterial) {
-          let photo = photoOf.get(mat);
-          if (!photo) photoOf.set(mat, (photo = photoMaterial(mat as MeshBasicMaterial, this.uniforms)));
-          this.swaps.push({ mesh, unlit: mat, photo });
-        } else this.patch(mat);
-      });
     for (const child of root.children) {
-      if (child.name.startsWith('terrain/')) receivePhoto(child);
-      else if (child.name.startsWith('buildings/')) {
-        this.adopt(child, { edge: true });
-        // overrides adopt's two-sided casting: the walls are double-sided: let only the faces turned away from the sun cast, so lit walls and roofs never shadow themselves (acne)
-        child.traverse((c) => {
-          if ((c as Mesh).isMesh) ((c as Mesh).material as Material).shadowSide = BackSide;
-        });
+      if (child.name.startsWith('terrain/')) this.adoptTerrain(child);
+      else if (child.name.startsWith('buildings/')) this.adoptBuildings(child);
+    }
+    this.adoptTerrain(roads);
+  }
+
+  /** Terrain or road meshes under `root` (one tile, as it is loaded): the photo material, receiving shadows. */
+  adoptTerrain(root: Object3D): void {
+    root.traverse((c) => {
+      const mesh = c as Mesh;
+      if (!mesh.isMesh) return;
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      const mat = mesh.material as Material;
+      if ((mat as MeshBasicMaterial).isMeshBasicMaterial) {
+        let photo = this.photoOf.get(mat);
+        if (!photo) {
+          photo = photoMaterial(mat as MeshBasicMaterial, this.uniforms);
+          this.photoOf.set(mat, photo);
+        }
+        const swap = { mesh, unlit: mat, photo };
+        this.swaps.add(swap);
+        mesh.material = this.settings.atmosphere ? photo : mat;
+      } else this.patch(mat);
+    });
+  }
+
+  /** Building meshes under `root` (one tile): cast and receive, fade at the edge; `cast: false` for far boxes. */
+  adoptBuildings(root: Object3D, opts: { cast?: boolean } = {}): void {
+    this.adopt(root, { edge: true, cast: opts.cast ?? true });
+    // overrides adopt's two-sided casting: the walls are double-sided: let only the faces turned away from the sun cast, so lit walls and roofs never shadow themselves (acne)
+    root.traverse((c) => {
+      if ((c as Mesh).isMesh) ((c as Mesh).material as Material).shadowSide = BackSide;
+    });
+  }
+
+  /** Forgets the meshes under `root` (a tile being unloaded) and disposes the photo materials made for them. */
+  release(root: Object3D): void {
+    const gone = new Set<Object3D>();
+    root.traverse((c) => gone.add(c));
+    for (const sw of [...this.swaps]) {
+      if (!gone.has(sw.mesh)) continue;
+      this.swaps.delete(sw);
+      if (this.photoOf.get(sw.unlit) === sw.photo && ![...this.swaps].some((o) => o.photo === sw.photo)) {
+        this.photoOf.delete(sw.unlit);
+        sw.photo.dispose();
       }
     }
-    receivePhoto(roads);
-    this.apply();
   }
 
   /**
@@ -400,7 +430,7 @@ export class Graphics {
     this.scene.background = atmos ? new Color(ATMOS.horizon) : new Color(OLD.sky);
     this.scene.fog = atmos ? this.atmosFog : (this.oldFog ?? null);
     const sq = this.square;
-    this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.half ?? 0, atmos && sq ? ATMOS.edgeWidth : 0);
+    this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.half ?? 0, atmos && sq ? this.edgeWidth : 0);
     for (const sw of this.swaps) sw.mesh.material = atmos ? sw.photo : sw.unlit;
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;

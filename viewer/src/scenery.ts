@@ -1,0 +1,61 @@
+/**
+ * What the viewer needs from the scenery around the house: a village package
+ * (village.ts, everything loaded at once) or a world package (world-package.ts,
+ * tiles loaded and unloaded by distance).
+ */
+import type { Camera, Group, Vector3 } from 'three';
+import type { Vec2 } from '../../tools/house/types.ts';
+import type { Extent, RoadNetwork } from './roadnet.ts';
+
+export type BuildingStyle = 'plain' | 'coloured';
+
+/** The road network for driving: all of it (a village), or the tiles around the car (a world). */
+export interface DriveRoads {
+  roads: RoadNetwork;
+  /** Where checkpoint runs may lie. */
+  bounds: Extent;
+  /** Resolves once the road tiles around (x, z) are loaded (a world package); a village has them all. */
+  around?(x: number, z: number): Promise<void>;
+}
+
+export interface Scenery {
+  kind: 'village' | 'world';
+  /** Everything drawn; add it to the scene. */
+  root: Group;
+  /** The road meshes; toggle its `visible`. */
+  roads: Group;
+  /** Whether the package has road meshes. */
+  hasRoads: boolean;
+  /** Site origin (E0, N0), LV95 metres. */
+  origin: { e0: number; n0: number };
+  /** The extent of the package in the world frame. */
+  extent: Extent;
+  /** Lowest terrain height, m (the walker's fall limit is below it). */
+  lowest: number;
+  /** The attribution line (geodata sources). */
+  attribution: string;
+  /** swisstopo buildings left out because the house replaces them (ids). */
+  hidden: string[];
+  /** Buildings loaded now. */
+  readonly buildings: number;
+  /** Whether the package has building colours. */
+  hasBuildingColours: boolean;
+  buildingStyle: BuildingStyle;
+  setBuildingStyle(style: BuildingStyle): BuildingStyle;
+  /** Terrain height at world (x, z), or undefined outside; under the house it is the terrain before the cut. */
+  terrainHeightAt(x: number, z: number): number | undefined;
+  /** Cheap terrain height below (x, z) for the shadow reach (no exact query). */
+  groundBelow(x: number, z: number): number | undefined;
+  /** Removes the terrain inside the convex ring `outline` (world [x, z]) from view and from collision. */
+  cutTerrain(outline: readonly Vec2[]): void;
+  /** Leaves out the buildings with these EGIDs (the house replaces them); call before the first update. */
+  hideEgids?(egids: readonly number[]): void;
+  /** Per frame: loads and unloads tiles for the camera; `focus` is where the player is (walker or car). */
+  update?(camera: Camera, focus: Vector3, now: number): void;
+  /** Lines for the stats overlay. */
+  stats?(): string[];
+  /** The roads to drive on, or why there are none. */
+  driveRoads(): Promise<DriveRoads | string>;
+  /** Resolves when the tiles needed around the camera are loaded (start-up, after a teleport). */
+  settled?(timeoutMs?: number): Promise<void>;
+}

@@ -1,0 +1,423 @@
+/**
+ * Builds (or continues building) a world package: plans the tiles, turns
+ * them into jobs with input fingerprints, runs the jobs in worker threads
+ * (skipping what is unchanged) and writes `manifest.json` from everything
+ * built so far. See tools/village/README.md, "World package".
+ */
+import { mkdir, writeFile } from 'node:fs/promises';
+import { availableParallelism, freemem } from 'node:os';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import type { Rect } from '../../lib/geometry.ts';
+import { rectsOverlap } from '../../lib/geometry.ts';
+import { readEnvelope } from '../citygml.ts';
+import { cellsOf } from '../raster.ts';
+import { datasetYear, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
+import { ATTRIBUTION, type SourceDataset } from '../types.ts';
+import { boxesFile, GENERATOR, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { DEFAULT_SHAPE, planWorld, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
+import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
+import { readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldLayer, type WorldManifest, type WorldTerrainTile } from './types.ts';
+import type { JobMessage, JobReply } from './worker.ts';
+
+/** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1 } as const;
+
+export type Layer = 'terrain' | 'buildings' | 'roads' | 'far';
+
+export interface WorldBuildOptions {
+  files: SwisstopoFiles;
+  /** The site origin (E0, N0), whole metres: the house and the start view. */
+  origin: { e0: number; n0: number };
+  /** The extent of the package, LV95. */
+  area: Rect;
+  out: string;
+  shape?: Partial<WorldShape>;
+  /** Jobs at once (default: cores − 2, fewer when memory is short). */
+  jobs?: number;
+  /** Stop starting new jobs after this many minutes; run again to continue. */
+  maxMinutes?: number;
+  /** Build only the tiles that overlap this rectangle (LV95). */
+  only?: Rect;
+  /** Build only these terrain levels. */
+  levels?: number[];
+  layers?: Layer[];
+  log?: (line: string) => void;
+  now?: Date;
+  /** Runs the jobs in this process instead of worker threads (tests). */
+  inProcess?: boolean;
+}
+
+export interface WorldBuildResult {
+  manifest: WorldManifest;
+  run: RunSummary;
+  plan: WorldPlan;
+}
+
+/** Memory a busy worker may need, bytes (leaf tiles: imagery grid, texture, mesh). */
+const WORKER_MEMORY = 1.5e9;
+
+export function defaultJobs(): number {
+  return Math.max(1, Math.min(availableParallelism() - 2, Math.floor(freemem() / WORKER_MEMORY)));
+}
+
+const fingerprint = (f: { entry: { sha256?: string; size: number; itemDate: string }; file: string }): string => f.entry.sha256 ?? `${path.basename(f.file)}:${f.entry.size}:${f.entry.itemDate}`;
+
+const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
+
+/** The fingerprints of the raster tiles overlapping `rect`, as one string. */
+function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
+  return tiles
+    .filter((t) => rectsOverlap(t.rect, rect))
+    .map(fingerprint)
+    .sort()
+    .join(',');
+}
+
+function sourceOf(dataset: string, collection: string, tiles: readonly { entry: { itemDate: string; item: string } }[]): SourceDataset {
+  return { dataset, collection, dates: [...new Set(tiles.map((t) => datasetYear(t.entry.itemDate)))].sort(), tiles: new Set(tiles.map((t) => t.entry.item)).size };
+}
+
+export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
+  const log = opts.log ?? (() => {});
+  const shape: WorldShape = { ...DEFAULT_SHAPE, ...opts.shape };
+  const { files, origin, area } = opts;
+  if (files.terrain.length === 0) throw new Error('no swissALTI3D tiles cover the area; download them first (npm run swisstopo:download)');
+  // coverage of a rectangle by the terrain sources, by 1 km cells
+  const terrainCells = new Set(files.terrain.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
+  const coverage = (r: Rect): 'none' | 'part' | 'all' => {
+    const cells = cellsOf(r);
+    const n = cells.filter((c) => terrainCells.has(`${c.minE / 1000},${c.minN / 1000}`)).length;
+    return n === 0 ? 'none' : n === cells.length ? 'all' : 'part';
+  };
+  const plan = planWorld(area, origin, coverage, shape);
+  const out = path.resolve(opts.out);
+  const cache = path.join(out, '.cache');
+  await mkdir(cache, { recursive: true });
+  const state = await readState(out);
+
+  const g = plan.grid;
+  const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(g, plan.layerLevel), rows: levelRows(g, plan.layerLevel) };
+  const tlm = files.roads[0];
+  const ctx: JobContext = { out, cache, origin, area, terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}) };
+  const layers = new Set<Layer>(opts.layers ?? ['terrain', 'buildings', 'roads', 'far']);
+  const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
+
+  // ---- global jobs (always part of the run; skipped when unchanged)
+  const jobs: Job[] = [];
+  const gridRect: Rect = { minE: g.originE, maxN: g.originN, maxE: g.originE + g.cols * g.rootSize, minN: g.originN - g.rows * g.rootSize };
+  const FILL_RES = 32;
+  jobs.push({
+    id: 'fill',
+    kind: 'fill',
+    key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${rasterKey(files.terrain, gridRect)}`,
+    deps: [],
+    priority: -3,
+    def: () => ({ kind: 'fill', rect: gridRect, res: FILL_RES }),
+  });
+  const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
+  if (tlm) {
+    // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
+    const hcells = networkCells(area);
+    const heightIds: string[] = [];
+    for (let i = 0; i < hcells.length; i += 16) {
+      const group = hcells.slice(i, i + 16);
+      const id = `heights:${i / 16}`;
+      heightIds.push(id);
+      const r = { minE: group[0]!.e, minN: Math.min(...group.map((c) => c.n)), maxE: Math.max(...group.map((c) => c.e)) + 1000, maxN: Math.max(...group.map((c) => c.n)) + 1000 };
+      jobs.push({
+        id,
+        kind: 'heights',
+        key: `heights:${JOB_VERSIONS.heights}:${JSON.stringify(group)}:${rasterKey(files.terrain, r)}`,
+        deps: [],
+        priority: -2.5,
+        def: () => ({ kind: 'heights', cells: group }),
+      });
+    }
+    jobs.push({
+      id: 'roads',
+      after: heightIds,
+      kind: 'roads',
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
+      deps: [],
+      priority: -2,
+      def: () => ({ kind: 'roads', cells: cellsDef }),
+    });
+  } else log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads');
+  const sheets: (SourceFile & { name: string; env?: Rect })[] = [];
+  if (layers.has('buildings') || layers.has('far')) {
+    for (const f of files.buildings) {
+      const env = await readEnvelope(f.file);
+      if (env && !rectsOverlap(env, area)) continue;
+      const name = path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '');
+      sheets.push({ ...f, name, ...(env ? { env } : {}) });
+    }
+    for (const s of sheets)
+      jobs.push({
+        id: `sheet:${s.name}`,
+        kind: 'sheet',
+        key: `sheet:${JOB_VERSIONS.sheet}:${fingerprint(s)}:${JSON.stringify(layerGrid)}:${JSON.stringify(area)}`,
+        deps: [],
+        // after the coarse terrain levels (usable early), before the fine ones
+        priority: (plan.layerLevel - 0.5) * 1e7,
+        def: () => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid }),
+      });
+  }
+  const shardsOver = (r: Rect): string[] => plan.cells.filter((c) => rectsOverlap(c.rect, r)).map((c) => shardFile(ctx, c.id));
+
+  // ---- terrain tiles
+  if (layers.has('terrain'))
+    for (const t of plan.terrain.values()) {
+      if (opts.levels && !opts.levels.includes(t.t.level)) continue;
+      if (!selected(t.rect)) continue;
+      const level = plan.levels[t.t.level]!;
+      const fitted = level.roadsFitted && !!tlm;
+      // the heights are read with a margin: the tile needs no fill only when data covers that too
+      const full = t.full && coverage(pad(t.rect, level.spacing * 3)) === 'all';
+      const deps = [...(fitted ? ['roads'] : []), 'fill'];
+      jobs.push({
+        id: `terrain:${t.id}`,
+        kind: `terrain:${t.t.level}`,
+        // a tile fully covered by data does not change with the fill field (its hash ignores it, but it still waits for it)
+        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${shape.emptyTexture}:${origin.e0},${origin.n0}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}:${rasterKey(files.imagery, t.rect)}${full ? ':full' : ':fill2'}`,
+        deps: full ? deps.filter((d) => d !== 'fill') : deps,
+        after: full ? ['fill'] : [],
+        priority: t.priority,
+        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, emptyTexture: shape.emptyTexture, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [] }),
+      });
+    }
+
+  // ---- building and road tiles
+  for (const c of plan.cells) {
+    if (!selected(c.rect)) continue;
+    if (layers.has('buildings')) {
+      const deps = sheets.filter((s) => !s.env || rectsOverlap(s.env, c.rect)).map((s) => `sheet:${s.name}`);
+      jobs.push({
+        id: `buildings:${c.id}`,
+        kind: 'buildings',
+        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}`,
+        deps,
+        priority: c.priority + 0.5,
+        def: (result) => ({
+          kind: 'buildings',
+          id: c.id,
+          rect: c.rect,
+          group: 4,
+          parts: deps.filter((d) => ((result(d)?.cells as string[] | undefined) ?? []).includes(c.id)).map((d) => sheetPartFile(ctx, d.slice('sheet:'.length), c.id)),
+        }),
+      });
+    }
+    if (layers.has('roads') && tlm)
+      jobs.push({
+        id: `roads:${c.id}`,
+        kind: 'roads-tile',
+        key: `roads-tile:${JOB_VERSIONS['roads-tile']}:${c.id}:${origin.e0},${origin.n0}`,
+        deps: ['roads'],
+        priority: c.priority + 0.6,
+        def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id) }),
+      });
+  }
+  if (layers.has('far'))
+    for (const f of plan.far) {
+      if (!selected(f.rect)) continue;
+      const k = 2 ** (plan.layerLevel - plan.farLevel);
+      const inside = plan.cells.filter((c) => c.t.x >> (plan.layerLevel - plan.farLevel) === f.t.x && c.t.y >> (plan.layerLevel - plan.farLevel) === f.t.y);
+      const deps = inside.map((c) => `buildings:${c.id}`);
+      jobs.push({
+        id: `far:${f.id}`,
+        kind: 'far',
+        key: `far:${JOB_VERSIONS.far}:${f.id}:${origin.e0},${origin.n0}`,
+        deps,
+        priority: f.priority + 0.7,
+        def: (result) => ({
+          kind: 'far',
+          id: f.id,
+          rect: f.rect,
+          cells: inside.filter((c) => ((result(`buildings:${c.id}`)?.buildings as number | undefined) ?? 0) > 0).map((c) => ({ id: c.id, index: (c.t.y % k) * k + (c.t.x % k), file: boxesFile(ctx, c.id) })),
+        }),
+      });
+    }
+
+  // ---- run
+  const concurrency = opts.jobs ?? defaultJobs();
+  const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;
+  log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols} × ${g.rows} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${jobs.length} jobs in this run, ${concurrency} at once -> ${out}`);
+  // in this process the jobs share one set of open files: one at a time
+  const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
+  let run: RunSummary;
+  try {
+    run = await runJobs(jobs, state, out, exec.run, {
+      concurrency: opts.inProcess ? 1 : concurrency,
+      ...(opts.maxMinutes !== undefined ? { deadlineMs: opts.maxMinutes * 60000 } : {}),
+      log,
+      // the manifest too, so a package being built can be viewed (it lists what is built so far)
+      save: async () => {
+        await writeState(out, state);
+        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date());
+      },
+    });
+  } finally {
+    await exec.close();
+  }
+  for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
+  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date());
+  return { manifest, run, plan };
+}
+
+interface ExecutorHandle {
+  run: (id: string, def: JobDef) => Promise<{ result: JobResult; ms: number }>;
+  close: () => Promise<void>;
+}
+
+function inProcessExecutor(ctx: JobContext): ExecutorHandle {
+  return {
+    run: async (_id, def) => {
+      const { runJob } = await import('./jobs.ts');
+      const t0 = performance.now();
+      const result = await runJob(def, ctx);
+      return { result, ms: performance.now() - t0 };
+    },
+    close: async () => {
+      const { releaseWorker } = await import('./jobs.ts');
+      await releaseWorker();
+    },
+  };
+}
+
+/** A pool of worker threads, one job each at a time. */
+function workerExecutor(ctx: JobContext, size: number): ExecutorHandle {
+  const idle: Worker[] = [];
+  const waiting: ((w: Worker) => void)[] = [];
+  const all: Worker[] = [];
+  const take = (): Promise<Worker> => {
+    const w = idle.pop();
+    if (w) return Promise.resolve(w);
+    if (all.length < size) {
+      const nw = new Worker(new URL('./worker.ts', import.meta.url), { workerData: ctx, resourceLimits: { maxOldGenerationSizeMb: 12288 } });
+      nw.unref();
+      all.push(nw);
+      return Promise.resolve(nw);
+    }
+    return new Promise((resolve) => waiting.push(resolve));
+  };
+  const give = (w: Worker): void => {
+    const next = waiting.shift();
+    if (next) next(w);
+    else idle.push(w);
+  };
+  return {
+    run: async (id, def) => {
+      const w = await take();
+      try {
+        const reply = await new Promise<JobReply>((resolve, reject) => {
+          const onMessage = (m: JobReply) => {
+            if (m.id !== id) return;
+            w.off('message', onMessage);
+            w.off('error', onError);
+            resolve(m);
+          };
+          const onError = (err: Error) => {
+            w.off('message', onMessage);
+            reject(err);
+          };
+          w.on('message', onMessage);
+          w.once('error', onError);
+          w.postMessage({ id, def } satisfies JobMessage);
+        });
+        if (!reply.ok) throw new Error(reply.error);
+        return { result: reply.result, ms: reply.ms };
+      } catch (err) {
+        // a worker that died is replaced
+        const i = all.indexOf(w);
+        if (i >= 0) all.splice(i, 1);
+        void w.terminate();
+        throw err;
+      } finally {
+        if (all.includes(w)) give(w);
+      }
+    },
+    close: async () => {
+      await Promise.all(all.map((w) => w.terminate()));
+    },
+  };
+}
+
+/** Writes manifest.json from the build state: every tile built so far. */
+export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date): Promise<WorldManifest> {
+  const g = plan.grid;
+  const built = (id: string): JobResult | undefined => state.jobs[id]?.result;
+  const tiles: WorldTerrainTile[] = [];
+  let terrainTriangles = 0;
+  let textureBytes = 0;
+  let bytes = 0;
+  const progress = plan.levels.map((l) => ({ level: l.level, planned: 0, built: 0 }));
+  for (const t of plan.terrain.values()) {
+    progress[t.t.level]!.planned++;
+    const r = built(`terrain:${t.id}`);
+    if (!r?.files.length) continue;
+    progress[t.t.level]!.built++;
+    let flags = 0;
+    let all = true;
+    for (const c of t.children) {
+      const cr = built(`terrain:${c}`);
+      if (cr?.files.length) {
+        const [lv, xy] = c.split('/');
+        const [x, y] = xy!.split('_').map(Number);
+        flags |= 1 << childIndex({ level: Number(lv), x: x!, y: y! });
+      } else all = false;
+    }
+    if (all && t.children.length) flags |= TILE_FLAG_REFINABLE;
+    const emptyPosts = (r.emptyPosts as number) ?? 0;
+    const emptyImage = (r.emptyImage as number) ?? 0;
+    if (emptyPosts > 0 || emptyImage > 0.001) flags |= TILE_FLAG_PARTLY_EMPTY;
+    if (emptyPosts >= 1 && emptyImage >= 0.999) flags |= TILE_FLAG_EMPTY;
+    tiles.push([t.t.level, t.t.x, t.t.y, r.minY as number, r.maxY as number, flags]);
+    terrainTriangles += r.triangles as number;
+    textureBytes += r.textureBytes as number;
+  }
+  for (const s of Object.values(state.jobs)) bytes += s.result.bytes;
+  const layer = (level: number, files: string, cells: readonly PlannedTile[], prefix: string, count: string, keep: (r: JobResult) => boolean): WorldLayer | undefined => {
+    const list: WorldLayer['tiles'] = [];
+    for (const c of cells) {
+      const r = built(`${prefix}:${c.id}`);
+      if (!r || !keep(r)) continue;
+      list.push([c.t.x, c.t.y, r.minY as number, r.maxY as number, (r[count] as number) ?? 0, (r.triangles as number) ?? 0]);
+    }
+    return list.length ? { level, files, tiles: list } : undefined;
+  };
+  const buildings = layer(plan.layerLevel, 'buildings/{x}_{y}.glb', plan.cells, 'buildings', 'buildings', (r) => (r.buildings as number) > 0);
+  const buildingsFar = layer(plan.farLevel, 'buildings-far/{x}_{y}.glb', plan.far, 'far', 'buildings', (r) => (r.buildings as number) > 0);
+  const roads = layer(plan.layerLevel, 'roads/{x}_{y}.glb', plan.cells, 'roads', 'lines', (r) => (r.triangles as number) > 0);
+  const roadLines = layer(plan.layerLevel, 'roads/lines/{x}_{y}.json', plan.cells, 'roads', 'lines', (r) => (r.lines as number) > 0);
+  const sum = (l: WorldLayer | undefined, k: 4 | 5) => (l?.tiles ?? []).reduce((s, t) => s + t[k], 0);
+  const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
+  const manifest: WorldManifest = {
+    format: WORLD_FORMAT,
+    version: 1,
+    generator: GENERATOR,
+    created: now.toISOString(),
+    origin: plan.origin,
+    crs: { horizontal: 'EPSG:2056', vertical: 'LN02', frame: 'x = E - E0 (east), y = H (up), z = -(N - N0) (south); metres' },
+    area: { minX: plan.area.minE - plan.origin.e0, maxX: plan.area.maxE - plan.origin.e0, minZ: plan.origin.n0 - plan.area.maxN, maxZ: plan.origin.n0 - plan.area.minN },
+    grid: g,
+    levels: plan.levels,
+    posts: plan.shape.posts,
+    terrain: { files: 'terrain/{level}/{x}_{y}.glb', tiles },
+    ...(buildings ? { buildings } : {}),
+    ...(buildingsFar ? { buildingsFar } : {}),
+    ...(roads ? { roads } : {}),
+    ...(roadLines ? { roadLines } : {}),
+    totals: { terrainTiles: tiles.length, terrainTriangles, buildings: sum(buildings, 4), buildingTriangles: sum(buildings, 5), roadTriangles: sum(roads, 5), textureBytes, bytes },
+    progress,
+    sources: [
+      sourceOf('swissALTI3D', 'ch.swisstopo.swissalti3d', inArea(files.terrain)),
+      sourceOf('SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
+      ...(buildings ? [sourceOf('swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`)))] : []),
+      ...(files.roads[0] && roads ? [sourceOf('swissTLM3D', ROADS_COLLECTION, [files.roads[0]])] : []),
+    ],
+    attribution: ATTRIBUTION,
+  };
+  await writeFile(path.join(out, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
+  return manifest;
+}

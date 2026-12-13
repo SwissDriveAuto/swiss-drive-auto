@@ -1,0 +1,930 @@
+/**
+ * Streams a world package (tools/village/world): terrain tiles of a quadtree,
+ * chosen by screen-space error (tiles.ts), building, far-building and road
+ * tiles by distance. Each frame `update`:
+ *
+ * 1. chooses the terrain tiles to draw and to load, and the layer tiles;
+ * 2. starts loads (at most `maxLoads` at once, most urgent first); a load
+ *    fetches the GLB and parses it, the JPEG decoded off the main thread
+ *    (GLTFLoader's ImageBitmapLoader);
+ * 3. uploads a few parsed tiles' textures to the GPU (`uploadsPerFrame`),
+ *    so no frame takes them all at once;
+ * 4. shows the chosen tiles (a tile stands in for its children until all of
+ *    them are ready: no holes) and unloads the least recently used ones over
+ *    the memory budget, disposing their GPU resources.
+ *
+ * Collision: the terrain is a height field of the finest ready tile under a
+ * point (no triangle BVH); buildings are collision parts of about 250 m,
+ * their BVH built when the walker or the car first comes near.
+ *
+ * Tile sources are pluggable (`TileSource`); a `fallback` source is asked
+ * for files the package does not have and may add terrain tiles beyond the
+ * package's area. That is the hook for streaming swisstopo data beyond the
+ * downloaded area later; this version has no such source.
+ */
+import {
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  Frustum,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  Vector2,
+  Vector3,
+  WebGLCoordinateSystem,
+  type Camera,
+  type Material,
+  type Object3D,
+  type PerspectiveCamera,
+  type Texture,
+  type WebGLRenderer,
+} from 'three';
+import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { Vec2 } from '../../tools/house/types.ts';
+import type { RoadLinesFile } from '../../tools/village/types.ts';
+import { tileFile } from '../../tools/village/world/quadtree.ts';
+import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
+import { WORLD_FORMAT } from '../../tools/village/world/types.ts';
+import { Collider } from './collider.ts';
+import type { Graphics } from './lighting.ts';
+import { packageUrl } from './manifest.ts';
+import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
+import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import type { BuildingStyle, DriveRoads, Scenery } from './scenery.ts';
+import { boxDistance, layerTiles, planUnload, selectLayer, selectTerrain, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
+import type { CompositeWorld } from './world.ts';
+
+// ------------------------------------------------------------------ sources
+
+/** Where tile files come from. */
+export interface TileSource {
+  /** The bytes of a package file (relative path), or undefined when the source does not have it. */
+  fetch(file: string, signal?: AbortSignal): Promise<ArrayBuffer | undefined>;
+}
+
+/**
+ * A source for what the package lacks: tiles beyond its area or never built.
+ * Not implemented in this version (see the file comment).
+ */
+export interface TileFallback extends TileSource {
+  /** Terrain tiles it can supply beyond the manifest's, as manifest tuples (asked once at start). */
+  terrainTiles?(manifest: WorldManifest): WorldTerrainTile[];
+}
+
+/** The package served over HTTP at `baseUrl`. */
+export class PackageSource implements TileSource {
+  private readonly baseUrl: string;
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl;
+  }
+  async fetch(file: string, signal?: AbortSignal): Promise<ArrayBuffer | undefined> {
+    const res = await fetch(packageUrl(this.baseUrl, file), signal ? { signal } : {});
+    if (res.status === 404) return undefined;
+    if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+    return res.arrayBuffer();
+  }
+}
+
+/** Asks `primary` first, then `fallback`. */
+export function chainSources(primary: TileSource, fallback?: TileSource): TileSource {
+  if (!fallback) return primary;
+  return { fetch: async (file, signal) => (await primary.fetch(file, signal)) ?? fallback.fetch(file, signal) };
+}
+
+// ------------------------------------------------------------------ budgets
+
+export interface StreamBudget {
+  /** Screen pixels one image pixel may cover before a terrain tile is refined. */
+  tau: number;
+  /** GPU memory for terrain textures and geometry, bytes (the error threshold rises to stay within it). */
+  terrainBytes: number;
+  /** Detailed buildings within this distance, m. */
+  buildingRadius: number;
+  /** Far-building boxes within this distance, m. */
+  farRadius: number;
+  /** Road meshes within this distance, m (the terrain under them is kept at the levels fitted to the roads). */
+  roadRadius: number;
+  /** Loads at once. */
+  maxLoads: number;
+  /** Tile uploads (texture to the GPU) per frame. */
+  uploadsPerFrame: number;
+}
+
+/** Budgets per graphics quality (desktop GPU of about 8 GB at high; WebXR uses low). */
+export const STREAM_BUDGETS: Record<'low' | 'medium' | 'high', StreamBudget> = {
+  low: { tau: 3, terrainBytes: 600e6, buildingRadius: 1200, farRadius: 6000, roadRadius: 800, maxLoads: 4, uploadsPerFrame: 1 },
+  medium: { tau: 2, terrainBytes: 900e6, buildingRadius: 2000, farRadius: 10000, roadRadius: 1200, maxLoads: 6, uploadsPerFrame: 1 },
+  high: { tau: 1.5, terrainBytes: 1200e6, buildingRadius: 2500, farRadius: 14000, roadRadius: 1500, maxLoads: 6, uploadsPerFrame: 2 },
+};
+
+/** Road centrelines (for driving and the nearest road) within this distance of the player, m. */
+const LINES_RADIUS = 1500;
+const HYSTERESIS = 1.2;
+/** Fitted terrain levels start here (posts of 8 m and finer): roads are drawn only over them. */
+const ROADS_FITTED_LEVEL_DEFAULT = 3;
+
+// ------------------------------------------------------------------ manifest
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export const isWorldManifest = (v: unknown): boolean => isObject(v) && v.format === WORLD_FORMAT;
+
+export function checkWorld(manifest: unknown): WorldManifest {
+  if (!isObject(manifest) || manifest.format !== WORLD_FORMAT) throw new Error('world: not a world manifest');
+  if (manifest.version !== 1) throw new Error(`world: unsupported version ${String(manifest.version)}`);
+  const m = manifest as unknown as WorldManifest;
+  if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');
+  if (!m.terrain.tiles.some((t) => t[0] === 0)) throw new Error('world: no root terrain tile is built yet');
+  for (const pattern of [m.terrain.files, m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
+  return m;
+}
+
+// ------------------------------------------------------------------ loaded items
+
+type ItemKind = 'terrain' | 'buildings' | 'far' | 'roads' | 'lines';
+
+interface Item {
+  key: string;
+  kind: ItemKind;
+  id: string;
+  file: string;
+  box: Box3Like;
+  state: 'loading' | 'parsed' | 'ready' | 'failed' | 'missing';
+  object?: Object3D;
+  textures: Texture[];
+  bytes: number;
+  lastUsed: number;
+  priority: number;
+  abort?: AbortController;
+  /** Terrain: the height field (positions of the posts). */
+  heights?: HeightField;
+  /** Buildings: count shown. */
+  count?: number;
+  /** Far: the hide mask uniform. */
+  hide?: { value: number[] };
+  lines?: RoadLinesFile;
+  /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
+  materials?: Material[];
+}
+
+/** The posts of a terrain tile: heights on a regular grid, triangulated as the build does. */
+export class HeightField {
+  readonly x0: number;
+  readonly z0: number;
+  readonly dx: number;
+  readonly dz: number;
+  readonly n: number;
+  readonly heights: Float32Array;
+  constructor(x0: number, z0: number, dx: number, dz: number, n: number, heights: Float32Array) {
+    this.x0 = x0;
+    this.z0 = z0;
+    this.dx = dx;
+    this.dz = dz;
+    this.n = n;
+    this.heights = heights;
+  }
+
+  /** From a terrain tile's position attribute: (n+1)² posts row by row first, then the skirt. */
+  static fromPositions(pos: ArrayLike<number>, n: number): HeightField {
+    const stride = n + 1;
+    const x0 = pos[0]!;
+    const z0 = pos[2]!;
+    const dx = (pos[n * 3]! - x0) / n;
+    const dz = (pos[n * stride * 3 + 2]! - z0) / n;
+    const h = new Float32Array(stride * stride);
+    for (let k = 0; k < h.length; k++) h[k] = pos[k * 3 + 1]!;
+    return new HeightField(x0, z0, dx, dz, n, h);
+  }
+
+  /** Height at (x, z) on the tile's triangles, or undefined outside it. */
+  at(x: number, z: number): number | undefined {
+    const fx = (x - this.x0) / this.dx;
+    const fz = (z - this.z0) / this.dz;
+    const n = this.n;
+    if (!(fx >= -1e-6 && fz >= -1e-6 && fx <= n + 1e-6 && fz <= n + 1e-6)) return undefined;
+    const i = Math.min(n - 1, Math.max(0, Math.floor(fx)));
+    const j = Math.min(n - 1, Math.max(0, Math.floor(fz)));
+    const u = fx - i;
+    const v = fz - j;
+    const s = n + 1;
+    const h = this.heights;
+    const h00 = h[j * s + i]!;
+    const h10 = h[j * s + i + 1]!;
+    const h01 = h[(j + 1) * s + i]!;
+    const h11 = h[(j + 1) * s + i + 1]!;
+    // triangles (i,j)(i,j+1)(i+1,j) and (i+1,j)(i,j+1)(i+1,j+1): the diagonal runs from (i+1, j) to (i, j+1)
+    return u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+  }
+}
+
+/** Whether (x, z) is inside the convex ring `ring` (positive signed area in x, z). */
+function insideRing(ring: readonly Vec2[], x: number, z: number): boolean {
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    if ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false;
+  }
+  return true;
+}
+
+// ------------------------------------------------------------------ the streamer
+
+export interface WorldOptions {
+  renderer: WebGLRenderer;
+  loader: GLTFLoader;
+  graphics: Graphics;
+  /** Collision parts are added here and removed when their tile is unloaded. */
+  world: CompositeWorld;
+  source: TileSource;
+  fallback?: TileFallback;
+  quality: () => 'low' | 'medium' | 'high';
+  /** Overrides the quality's budget (tests, measurements). */
+  budget?: Partial<StreamBudget>;
+  /** Draws the cut-out of the house into a terrain material (village.ts). */
+  cutMaterial: (material: Material, outline: readonly Vec2[]) => void;
+}
+
+const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
+
+export class WorldStreamer implements Scenery {
+  readonly kind = 'world' as const;
+  readonly manifest: WorldManifest;
+  readonly tree: TileTree;
+  readonly root = new Group();
+  readonly roads = new Group();
+  readonly hasRoads: boolean;
+  readonly origin: { e0: number; n0: number };
+  readonly extent: Extent;
+  readonly lowest: number;
+  readonly attribution: string;
+  private readonly hiddenIds = new Set<string>();
+  readonly hasBuildingColours = true;
+  buildingStyle: BuildingStyle = 'coloured';
+  /** The road network of the loaded centreline tiles (driving, minimap, nearest road). */
+  readonly network = new RoadNetwork();
+
+  private readonly items = new Map<string, Item>();
+  private readonly buildingTiles: LayerTile[];
+  private readonly farTiles: LayerTile[];
+  private readonly roadTiles: LayerTile[];
+  private readonly lineTiles: LayerTile[];
+  private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
+  private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
+  private readonly roadMats;
+  private readonly source: TileSource;
+  private readonly fittedLevel: number;
+  private refined = new Set<string>();
+  private display = new Set<string>();
+  private loading = 0;
+  private frame = 0;
+  private hideEgidSet = new Set<number>();
+  private cut: Vec2[] | undefined;
+  private cutBox: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined;
+  private readonly frustum = new Frustum();
+  private readonly projView = new Matrix4();
+  private readonly camPos = new Vector3();
+  private readonly box = new Box3();
+  private readonly size = new Vector2();
+  private lastFocus = new Vector3();
+  private settleWaiters: { resolve: () => void; until: number }[] = [];
+  private loadedBytes = 0;
+  private counters = { loaded: 0, unloaded: 0, failed: 0 };
+  private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
+  private readonly opts: WorldOptions;
+
+  constructor(manifest: WorldManifest, opts: WorldOptions) {
+    this.opts = opts;
+    const extra = opts.fallback?.terrainTiles?.(manifest) ?? [];
+    this.manifest = extra.length ? { ...manifest, terrain: { ...manifest.terrain, tiles: [...manifest.terrain.tiles, ...extra] } } : manifest;
+    this.tree = new TileTree(this.manifest);
+    this.source = chainSources(opts.source, opts.fallback);
+    this.root.name = 'world';
+    this.roads.name = 'roads';
+    this.root.add(this.roads);
+    this.roadMats = createRoadMaterials(opts.renderer.capabilities.getMaxAnisotropy());
+    const m = this.manifest;
+    this.origin = m.origin;
+    this.extent = { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ };
+    this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
+    this.attribution = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
+    this.buildingTiles = layerTiles(m, m.buildings);
+    this.farTiles = layerTiles(m, m.buildingsFar);
+    this.roadTiles = layerTiles(m, m.roads);
+    this.lineTiles = layerTiles(m, m.roadLines);
+    this.hasRoads = this.roadTiles.length > 0;
+    this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
+    // the terrain collides as a height field: one part over the whole area
+    const big = 1e5;
+    opts.world.add({
+      name: 'terrain',
+      box: { min: { x: this.extent.minX - big, y: -big, z: this.extent.minZ - big }, max: { x: this.extent.maxX + big, y: big, z: this.extent.maxZ + big } },
+      make: () => ({
+        groundAt: (x, z, fromY, depth) => {
+          if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideRing(this.cut, x, z)) return undefined;
+          const h = this.terrainHeightAt(x, z) ?? this.edgeHeight(x, z);
+          return h !== undefined && h <= fromY && h >= fromY - depth ? h : undefined;
+        },
+        pushOut: () => undefined,
+      }),
+    });
+  }
+
+  private get budget(): StreamBudget {
+    return { ...STREAM_BUDGETS[this.opts.quality()], ...this.opts.budget };
+  }
+
+  get hidden(): string[] {
+    return [...this.hiddenIds];
+  }
+
+  get buildings(): number {
+    let n = 0;
+    for (const it of this.items.values()) if (it.kind === 'buildings' && it.state === 'ready' && it.object?.visible) n += it.count ?? 0;
+    return n;
+  }
+
+  // ---------------------------------------------------------------- queries
+
+  /** The finest ready terrain tile under (x, z). */
+  private readyTileAt(x: number, z: number): Item | undefined {
+    let best: Item | undefined;
+    let list = this.tree.roots;
+    for (;;) {
+      const n = list.find((t) => x >= t.box.minX && x <= t.box.maxX && z >= t.box.minZ && z <= t.box.maxZ);
+      if (!n) return best;
+      const it = this.items.get(`terrain:${n.id}`);
+      if (it?.state === 'ready' && it.heights) best = it;
+      else if (best) return best;
+      list = n.children;
+    }
+  }
+
+  terrainHeightAt = (x: number, z: number): number | undefined => this.readyTileAt(x, z)?.heights?.at(x, z);
+
+  /** Beyond the package's area: the height at the nearest point of its edge (an invisible floor, so nobody falls). */
+  private edgeHeight(x: number, z: number): number | undefined {
+    const e = this.extent;
+    const cx = Math.min(e.maxX - 0.5, Math.max(e.minX + 0.5, x));
+    const cz = Math.min(e.maxZ - 0.5, Math.max(e.minZ + 0.5, z));
+    if (cx === x && cz === z) return undefined;
+    return this.terrainHeightAt(cx, cz);
+  }
+
+  groundBelow(x: number, z: number): number | undefined {
+    const n = this.tree.finestAt(x, z);
+    return n?.box.minY;
+  }
+
+  /** Whether (x, z) is outside the package's area (the soft boundary in main.ts uses it). */
+  outside(x: number, z: number, margin = 0): boolean {
+    const e = this.extent;
+    return x < e.minX + margin || x > e.maxX - margin || z < e.minZ + margin || z > e.maxZ - margin;
+  }
+
+  // ---------------------------------------------------------------- the house
+
+  hideEgids(egids: readonly number[]): void {
+    for (const e of egids) this.hideEgidSet.add(e);
+  }
+
+  cutTerrain(outline: readonly Vec2[]): void {
+    this.cut = outline.map((p): Vec2 => [p[0], p[1]]);
+    const xs = this.cut.map((p) => p[0]);
+    const zs = this.cut.map((p) => p[1]);
+    this.cutBox = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+    // tiles already loaded under the house are loaded again with the cut (their materials are set up once)
+    for (const it of [...this.items.values()]) if (it.kind === 'terrain' && it.object && this.overlapsCut(it.box)) this.dispose(it.key);
+    // the far box of the building the house replaces
+    for (const it of this.items.values())
+      if (it.kind === 'far' && it.object && this.overlapsCut(it.box))
+        it.object.traverse((o) => {
+          if ((o as Mesh).isMesh) hideBoxesInside((o as Mesh).geometry, this.cut!);
+        });
+  }
+
+  private overlapsCut(b: Box3Like): boolean {
+    const c = this.cutBox;
+    return !!c && !(c.maxX < b.minX - 1 || c.minX > b.maxX + 1 || c.maxZ < b.minZ - 1 || c.minZ > b.maxZ + 1);
+  }
+
+  private applyCut(it: Item): void {
+    if (!this.cut || !it.object || !this.overlapsCut(it.box)) return;
+    it.object.traverse((o) => {
+      const m = o as Mesh;
+      if (m.isMesh) this.opts.cutMaterial(m.material as Material, this.cut!);
+    });
+  }
+
+  setBuildingStyle(style: BuildingStyle): BuildingStyle {
+    const coloured = style === 'coloured';
+    for (const [mat, plain] of [
+      [this.wallMat, PLAIN.wall],
+      [this.roofMat, PLAIN.roof],
+    ] as const) {
+      mat.vertexColors = coloured;
+      mat.color.set(coloured ? 0xffffff : plain);
+      mat.needsUpdate = true;
+    }
+    this.buildingStyle = style;
+    return style;
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  update(camera: Camera, focus: Vector3, now: number): void {
+    this.frame++;
+    const cam = camera as PerspectiveCamera;
+    cam.getWorldPosition(this.camPos);
+    this.lastFocus.copy(focus);
+    const b = this.budget;
+    const r = this.opts.renderer;
+    const focal = r.getDrawingBufferSize(this.size).y / 2 / Math.tan(((cam.fov ?? 70) * Math.PI) / 360);
+    // this frame's view (the renderer updates matrixWorldInverse only when it renders)
+    this.projView.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix);
+    this.frustum.setFromProjectionMatrix(this.projView, WebGLCoordinateSystem, cam.reversedDepth);
+    const inView = (bx: Box3Like) => {
+      this.box.min.set(bx.minX, bx.minY - 50, bx.minZ);
+      this.box.max.set(bx.maxX, bx.maxY + 50, bx.maxZ);
+      return this.frustum.intersectsBox(this.box);
+    };
+    const ready = (id: string) => this.items.get(`terrain:${id}`)?.state === 'ready';
+    const view = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z, focal, inView };
+    const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes }, ready, this.refined);
+    this.refined = sel.refined;
+    this.display = new Set(sel.display.map((t) => t.id));
+    this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
+
+    // what to have loaded, with priorities (smaller first)
+    const wanted = new Map<string, { kind: ItemKind; id: string; file: string; box: Box3Like; priority: number; bytes: number }>();
+    sel.want.forEach((t: TileNode, i) => {
+      const d = boxDistance(t.box, view.x, view.y, view.z);
+      // coarse levels first (they stand in for the rest), then by distance; the selection order breaks ties
+      wanted.set(`terrain:${t.id}`, { kind: 'terrain', id: t.id, file: t.file, box: t.box, priority: t.level * 400 + d + i * 1e-3 + (inView(t.box) ? 0 : 3000), bytes: t.bytes });
+    });
+    const p = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z };
+    const loaded = (key: string) => this.items.has(key);
+    for (const [kind, tiles, radius, extra] of [
+      ['buildings', this.buildingTiles, b.buildingRadius, 500],
+      ['far', this.farTiles, b.farRadius, 1500],
+      ['roads', this.roadTiles, b.roadRadius, 300],
+    ] as const)
+      for (const t of selectLayer(tiles, p, radius, HYSTERESIS, (id) => loaded(`${kind}:${id}`))) {
+        const d = boxDistance(t.box, p.x, p.y, p.z);
+        wanted.set(`${kind}:${t.id}`, { kind, id: t.id, file: t.file, box: t.box, priority: d + extra + (inView(t.box) ? 0 : 2000), bytes: 0 });
+      }
+    // centrelines around the player (walker or car), not the camera
+    for (const t of selectLayer(this.lineTiles, { x: focus.x, y: focus.y, z: focus.z }, LINES_RADIUS, HYSTERESIS, (id) => loaded(`lines:${id}`))) {
+      const d = boxDistance(t.box, focus.x, t.box.minY, focus.z);
+      wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: d * 0.5, bytes: 0 });
+    }
+    // roots stay
+    for (const r0 of this.tree.roots) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
+
+    // start loads, most urgent first
+    for (const [key, w] of wanted) {
+      const it = this.items.get(key);
+      if (it) {
+        it.lastUsed = this.frame;
+        it.priority = w.priority;
+      }
+    }
+    if (this.loading < b.maxLoads) {
+      const todo = [...wanted.entries()].filter(([k]) => !this.items.has(k)).sort((a, z) => a[1].priority - z[1].priority);
+      for (const [key, w] of todo) {
+        if (this.loading >= b.maxLoads) break;
+        this.startLoad(key, w);
+      }
+    }
+    // a load that is no longer wanted is cancelled
+    for (const it of this.items.values()) if (it.state === 'loading' && !wanted.has(it.key) && it.abort) it.abort.abort();
+
+    // uploads: a few per frame, most urgent first
+    const parsed = [...this.items.values()].filter((it) => it.state === 'parsed').sort((a, z) => a.priority - z.priority);
+    let uploads = 0;
+    const t0 = performance.now();
+    for (const it of parsed) {
+      if (it.kind !== 'lines' && (uploads >= b.uploadsPerFrame || performance.now() - t0 > 6)) break;
+      this.makeReady(it);
+      if (it.textures.length) uploads++;
+    }
+
+    this.applyVisibility(wanted, p);
+    this.unload(wanted, b);
+    for (const w of this.settleWaiters) if (now > w.until || this.isSettled(wanted)) w.resolve();
+    this.settleWaiters = this.settleWaiters.filter((w) => !(now > w.until || this.isSettled(wanted)));
+  }
+
+  private isSettled(wanted: Map<string, unknown>): boolean {
+    for (const key of wanted.keys()) if (this.items.get(key)?.state !== 'ready' && this.items.get(key)?.state !== 'missing' && this.items.get(key)?.state !== 'failed') return false;
+    return true;
+  }
+
+  settled(timeoutMs = 30000): Promise<void> {
+    return new Promise((resolve) => this.settleWaiters.push({ resolve, until: performance.now() + timeoutMs }));
+  }
+
+  private startLoad(key: string, w: { kind: ItemKind; id: string; file: string; box: Box3Like; priority: number }): void {
+    const abort = new AbortController();
+    const it: Item = { key, kind: w.kind, id: w.id, file: w.file, box: w.box, state: 'loading', textures: [], bytes: 0, lastUsed: this.frame, priority: w.priority, abort };
+    this.items.set(key, it);
+    this.loading++;
+    const done = () => {
+      this.loading--;
+      it.abort = undefined;
+    };
+    this.source
+      .fetch(w.file, abort.signal)
+      .then(async (buf) => {
+        if (!buf) {
+          it.state = 'missing';
+          return;
+        }
+        if (it.kind === 'lines') {
+          it.lines = checkRoadLines(JSON.parse(new TextDecoder().decode(buf)));
+          it.bytes = buf.byteLength;
+          it.state = 'parsed';
+          return;
+        }
+        const gltf = await this.opts.loader.parseAsync(buf, '');
+        if (this.items.get(key) !== it) {
+          disposeObject(gltf.scene);
+          return;
+        }
+        it.object = gltf.scene;
+        this.prepare(it);
+        it.state = 'parsed';
+      })
+      .catch((err: unknown) => {
+        if (abort.signal.aborted) {
+          if (this.items.get(key) === it) this.items.delete(key);
+          return;
+        }
+        it.state = 'failed';
+        this.counters.failed++;
+        console.warn(`[world] ${w.file}:`, err);
+      })
+      .finally(done);
+  }
+
+  /** Materials, the house's hidden buildings, the far-box mask: before upload. */
+  private prepare(it: Item): void {
+    const obj = it.object!;
+    obj.name = `${it.kind}/${it.id}`;
+    obj.updateMatrixWorld(true);
+    const aniso = this.opts.renderer.capabilities.getMaxAnisotropy();
+    if (it.kind === 'terrain') {
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        const mat = m.material as MeshBasicMaterial;
+        (it.materials ??= []).push(mat);
+        if (mat.map) {
+          mat.map.anisotropy = aniso;
+          it.textures.push(mat.map);
+          it.bytes += textureBytes((mat.map.image as { width?: number } | undefined)?.width ?? 2048);
+        }
+        const pos = m.geometry.getAttribute('position');
+        it.bytes += m.geometry.index ? m.geometry.index.array.byteLength : 0;
+        it.bytes += pos.array.byteLength * 2;
+        it.heights = HeightField.fromPositions(pos.array, this.manifest.posts);
+      });
+      this.applyCut(it);
+      this.opts.graphics.adoptTerrain(obj);
+    } else if (it.kind === 'buildings') {
+      const extras = findExtras(obj);
+      let walls: Mesh | undefined;
+      let roofs: Mesh | undefined;
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        (m.material as Material).dispose();
+        if (m.userData.kind === 'building-roofs' || m.name === 'roofs') {
+          roofs = m;
+          m.material = this.roofMat;
+        } else {
+          walls = m;
+          m.material = this.wallMat;
+        }
+        it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
+      });
+      let count = 0;
+      if (extras) {
+        for (const b of extras.buildings) {
+          const egids = b.egids ?? (b.egid !== undefined ? [b.egid] : []);
+          if (egids.some((e) => this.hideEgidSet.has(e))) {
+            if (walls) degenerate(walls.geometry, b.walls);
+            if (roofs) degenerate(roofs.geometry, b.roofs);
+            this.hiddenIds.add(b.id);
+          } else count++;
+        }
+        // collision per group of about 250 m, built on first use
+        extras.groups.forEach((g, k) => {
+          this.opts.world.add({
+            name: `buildings/${it.id}/${k}`,
+            box: { min: { x: g.min[0], y: g.min[1], z: g.min[2] }, max: { x: g.max[0], y: g.max[1], z: g.max[2] } },
+            make: () => new Collider([walls && rangeGeometry(walls.geometry, g.walls), roofs && rangeGeometry(roofs.geometry, g.roofs)].filter((x): x is BufferGeometry => !!x)),
+          });
+        });
+      }
+      it.count = count;
+      this.opts.graphics.adoptBuildings(obj);
+    } else if (it.kind === 'far') {
+      const hide = { value: new Array<number>(16).fill(0) };
+      it.hide = hide;
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        (m.material as Material).dispose();
+        const uv = m.geometry.getAttribute('uv');
+        if (uv) {
+          m.geometry.setAttribute('vtCell', uv);
+          m.geometry.deleteAttribute('uv');
+        }
+        m.material = farMaterial(hide);
+        m.castShadow = false;
+        if (this.cut) hideBoxesInside(m.geometry, this.cut);
+        it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
+      });
+      this.opts.graphics.adoptBuildings(obj, { cast: false });
+    } else if (it.kind === 'roads') {
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (m.isMesh) {
+          prepareRoadMesh(m, this.roadMats);
+          it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
+        }
+      });
+      this.opts.graphics.adoptTerrain(obj);
+    }
+    obj.traverse((o) => (o.matrixAutoUpdate = false));
+  }
+
+  /** Uploads the item's textures and puts it in the scene (hidden until chosen). */
+  private makeReady(it: Item): void {
+    if (it.kind === 'lines') {
+      if (it.lines) this.network.addTile(it.id, it.lines);
+      it.state = 'ready';
+      this.counters.loaded++;
+      return;
+    }
+    for (const t of it.textures) this.opts.renderer.initTexture(t);
+    const obj = it.object!;
+    obj.visible = false;
+    if (it.kind === 'roads') this.roads.add(obj);
+    else this.root.add(obj);
+    it.state = 'ready';
+    this.loadedBytes += it.bytes;
+    this.counters.loaded++;
+  }
+
+  private applyVisibility(wanted: Map<string, unknown>, p: { x: number; y: number; z: number }): void {
+    const b = this.budget;
+    // terrain: the chosen cover
+    const shownTerrain: TileNode[] = [];
+    for (const it of this.items.values()) {
+      if (it.state !== 'ready' || !it.object) continue;
+      if (it.kind === 'terrain') {
+        const show = this.display.has(it.id);
+        it.object.visible = show;
+        if (show) shownTerrain.push(this.tree.byId.get(it.id)!);
+      }
+    }
+    // buildings: within the radius; far boxes where the detailed tile is not shown
+    const shownCells = new Set<string>();
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.object) continue;
+      const show = wanted.has(it.key) && boxDistance(it.box, p.x, p.y, p.z) <= b.buildingRadius * HYSTERESIS;
+      it.object.visible = show;
+      if (show) shownCells.add(it.id);
+    }
+    const layer = this.manifest.buildings?.level ?? 4;
+    const farLevel = this.manifest.buildingsFar?.level ?? 2;
+    const k = 2 ** (layer - farLevel);
+    for (const it of this.items.values()) {
+      if (it.kind !== 'far' || it.state !== 'ready' || !it.object || !it.hide) continue;
+      const [fx, fy] = it.id.split('_').map(Number) as [number, number];
+      let all = true;
+      for (let j = 0; j < k; j++)
+        for (let i = 0; i < k; i++) {
+          const h = shownCells.has(`${fx * k + i}_${fy * k + j}`) ? 1 : 0;
+          it.hide.value[j * k + i] = h;
+          if (!h) all = false;
+        }
+      it.object.visible = !all && wanted.has(it.key);
+    }
+    // roads: only over terrain fitted to them
+    for (const it of this.items.values()) {
+      if (it.kind !== 'roads' || it.state !== 'ready' || !it.object) continue;
+      let ok = wanted.has(it.key);
+      if (ok)
+        for (const t of shownTerrain) {
+          const tb = t.box;
+          if (tb.maxX <= it.box.minX || tb.minX >= it.box.maxX || tb.maxZ <= it.box.minZ || tb.minZ >= it.box.maxZ) continue;
+          if (t.level < this.fittedLevel) {
+            ok = false;
+            break;
+          }
+        }
+      it.object.visible = ok;
+    }
+  }
+
+  private unload(wanted: Map<string, unknown>, b: StreamBudget): void {
+    const resident: Resident[] = [];
+    for (const it of this.items.values()) {
+      if (it.state === 'loading') continue;
+      resident.push({ id: it.key, bytes: Math.max(it.bytes, 1), lastUsed: it.lastUsed, distance: boxDistance(it.box, this.camPos.x, this.camPos.y, this.camPos.z) });
+    }
+    const keep = new Set<string>([...wanted.keys()]);
+    for (const id of this.display) keep.add(`terrain:${id}`);
+    // everything not wanted for a while goes once over the budget; layers have their own share
+    const budget = b.terrainBytes * 1.5 + 600e6;
+    const go = planUnload(resident, keep, budget);
+    // and tiles not wanted for 20 s whatever the budget, lines and missing ones included
+    for (const r of resident) if (!keep.has(r.id) && this.frame - r.lastUsed > 1200 && !go.includes(r.id)) go.push(r.id);
+    for (const key of go) this.dispose(key);
+  }
+
+  private dispose(key: string): void {
+    const it = this.items.get(key);
+    if (!it) return;
+    this.items.delete(key);
+    if (it.kind === 'lines') {
+      this.network.removeTile(it.id);
+    } else if (it.object) {
+      it.object.removeFromParent();
+      this.opts.graphics.release(it.object);
+      if (it.kind === 'buildings') {
+        let k = 0;
+        while (this.opts.world.remove(`buildings/${it.id}/${k}`)) k++;
+      }
+      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.plain] : []);
+      for (const m of it.materials ?? []) m.dispose();
+    }
+    if (it.state === 'ready') this.loadedBytes -= it.bytes;
+    this.counters.unloaded++;
+  }
+
+  // ---------------------------------------------------------------- driving
+
+  async driveRoads(): Promise<DriveRoads | string> {
+    if (!this.lineTiles.length) return 'This world package has no road centrelines: build them with npm run world:build to drive';
+    return {
+      roads: this.network,
+      bounds: this.extent,
+      around: (x, z) => this.linesAround(x, z),
+    };
+  }
+
+  /** Resolves once the centreline tiles within 600 m of (x, z) are loaded (or after 10 s). */
+  private linesAround(x: number, z: number): Promise<void> {
+    const near = this.lineTiles.filter((t) => boxDistance(t.box, x, t.box.minY, z) < 600);
+    const until = performance.now() + 10000;
+    return new Promise((resolve) => {
+      const check = () => {
+        if (near.every((t) => ['ready', 'missing', 'failed'].includes(this.items.get(`lines:${t.id}`)?.state ?? '')) || performance.now() > until) resolve();
+        else setTimeout(check, 100);
+      };
+      check();
+    });
+  }
+
+  // ---------------------------------------------------------------- statistics
+
+  /** Level of the terrain tile drawn at (x, z) now, and the finest built there (tests: does loading keep up?). */
+  levelAt(x: number, z: number): { shown: number | undefined; built: number | undefined } {
+    let shown: number | undefined;
+    let list = this.tree.roots;
+    for (;;) {
+      const n = list.find((t) => x >= t.box.minX && x <= t.box.maxX && z >= t.box.minZ && z <= t.box.maxZ);
+      if (!n) break;
+      if (this.display.has(n.id)) shown = n.level;
+      list = n.children;
+    }
+    return { shown, built: this.tree.finestAt(x, z)?.level };
+  }
+
+  /** Counts for the overlay and tests. */
+  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
+    const terrain = this.manifest.levels.map(() => 0);
+    let buildings = 0;
+    let far = 0;
+    let roads = 0;
+    let lines = 0;
+    let parsed = 0;
+    for (const it of this.items.values()) {
+      if (it.state === 'parsed') parsed++;
+      if (it.state !== 'ready') continue;
+      if (it.kind === 'terrain') terrain[Number(it.id.split('/')[0])]!++;
+      else if (it.kind === 'buildings') buildings++;
+      else if (it.kind === 'far') far++;
+      else if (it.kind === 'roads') roads++;
+      else lines++;
+    }
+    return { terrain, shown: this.display.size, buildings, far, roads, lines, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
+  }
+
+  stats(): string[] {
+    const i = this.info();
+    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+function findExtras(obj: Object3D): BuildingTileExtras | undefined {
+  let out: BuildingTileExtras | undefined;
+  obj.traverse((o) => {
+    if (!out && (o.userData as Partial<BuildingTileExtras>).kind === 'buildings' && Array.isArray(o.userData.buildings)) out = o.userData as BuildingTileExtras;
+  });
+  return out;
+}
+
+/** Collapses the triangles [first, first + count) of an indexed geometry to points (not drawn, no collision). */
+function degenerate(g: BufferGeometry, [first, count]: [number, number]): void {
+  const index = g.index;
+  if (!index || count <= 0) return;
+  const a = index.array;
+  for (let t = first; t < first + count; t++) {
+    const v = a[t * 3]!;
+    a[t * 3 + 1] = v;
+    a[t * 3 + 2] = v;
+  }
+  index.needsUpdate = true;
+}
+
+/** A geometry of the triangles [first, first + count) (positions shared, world space: the tiles sit at the origin). */
+function rangeGeometry(g: BufferGeometry, [first, count]: [number, number]): BufferGeometry | undefined {
+  if (count <= 0 || !g.index) return undefined;
+  const out = new BufferGeometry();
+  out.setAttribute('position', g.getAttribute('position'));
+  const idx = g.index.array.slice(first * 3, (first + count) * 3);
+  out.setIndex(new BufferAttribute(idx, 1));
+  return out;
+}
+
+/** Vertices and indices per far box (tools/village/world/jobs.ts `addBox`: four walls of 4 vertices, then the top's 4). */
+const BOX_VERTICES = 20;
+const BOX_INDICES = 30;
+
+/** Collapses the far boxes whose top centre lies within 3 m of the convex ring `ring` (the house's footprint). */
+function hideBoxesInside(g: BufferGeometry, ring: readonly Vec2[]): void {
+  const pos = g.getAttribute('position');
+  const index = g.index;
+  if (!index || pos.count % BOX_VERTICES !== 0) return;
+  const xs = ring.map((p) => p[0]);
+  const zs = ring.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs) - 3, Math.max(...xs) + 3, Math.min(...zs) - 3, Math.max(...zs) + 3];
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  let changed = false;
+  for (let k = 0; k < pos.count / BOX_VERTICES; k++) {
+    let x = 0;
+    let z = 0;
+    for (let v = 16; v < 20; v++) {
+      x += pos.getX(k * BOX_VERTICES + v) / 4;
+      z += pos.getZ(k * BOX_VERTICES + v) / 4;
+    }
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    // inside the ring, or its centre within the footprint's box (a box is larger than the footprint it replaces)
+    if (!insideRing(ring, x, z) && Math.hypot(x - cx, z - cz) > 3) continue;
+    degenerate(g, [(k * BOX_INDICES) / 3, BOX_INDICES / 3]);
+    changed = true;
+  }
+  if (changed) index.needsUpdate = true;
+}
+
+/** Far boxes: vertex colours, and the 1 km cells whose detailed buildings are shown are moved out of view in the vertex shader. */
+function farMaterial(hide: { value: number[] }): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.vtFarHide = hide;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 vtCell;\nuniform float vtFarHide[16];')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nif (vtFarHide[int(vtCell.x + 0.5)] > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);');
+  };
+  m.customProgramCacheKey = () => 'vt-far-boxes';
+  return m;
+}
+
+/** Disposes the geometries, materials and textures under `root`, except the shared materials in `keep`. */
+export function disposeObject(root: Object3D, keep: readonly Material[] = []): void {
+  root.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats) {
+      if (keep.includes(mat)) continue;
+      const map = (mat as MeshBasicMaterial).map;
+      map?.dispose();
+      const img = map?.image as { close?: () => void } | undefined;
+      img?.close?.();
+      mat.dispose();
+    }
+  });
+}

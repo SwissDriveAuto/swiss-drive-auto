@@ -22,9 +22,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import { Collider } from './collider.ts';
-import { IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
-import { loadVillage, type BuildingStyle, type LoadedVillage } from './village.ts';
+import { discardInside, loadVillage, type BuildingStyle } from './village.ts';
+import { checkWorld, isWorldManifest, PackageSource, WorldStreamer } from './world-package.ts';
+import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
@@ -41,7 +43,6 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { DriveHud } from './drive-hud.ts';
-import { checkRoadLines, RoadNetwork } from './roadnet.ts';
 import { nextQuality, parseQuality } from './graphics.ts';
 import { Graphics } from './lighting.ts';
 
@@ -76,7 +77,8 @@ const attributionEl = document.getElementById('attribution')!;
 const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!);
 const driveHud = new DriveHud(document.getElementById('drive')!);
 
-const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `?depth=standard` turns it off
+const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: params.get('depth') !== 'standard' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.xr.enabled = true;
@@ -115,7 +117,10 @@ let plan: Plan | undefined;
 let floors: Floor[] = [];
 let roof: Object3D | undefined;
 let house: Group | undefined;
-let village: LoadedVillage | undefined;
+/** The scenery around the house: a village package (all loaded) or a world package (streamed). */
+let village: Scenery | undefined;
+/** The same, when it is a world package. */
+let worldPkg: WorldStreamer | undefined;
 /** Where the house-local frame sits in the world (identity without a village). */
 let placement: HousePlacement = IDENTITY;
 /** The house's lowest-level outline and door fronts (house-local), for its height on the terrain and its plinth. */
@@ -303,60 +308,96 @@ async function load(): Promise<void> {
   const loader = new GLTFLoader();
   const info: string[] = [];
 
-  if (villageJson) {
+  if (villageJson && isWorldManifest(villageJson)) {
     const egid = houseManifest?.building?.egid;
     const t0 = performance.now();
-    village = await loadVillage(villageJson, VILLAGE_URL, loader, {
+    const m = checkWorld(villageJson);
+    const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: new PackageSource(VILLAGE_URL), quality: () => graphics.quality, cutMaterial: discardInside });
+    if (typeof egid === 'number') w.hideEgids([egid]);
+    village = worldPkg = w;
+    w.roads.visible = showRoads;
+    buildingStyle = w.setBuildingStyle(buildingStyle);
+    scene.add(w.root);
+    const e = w.extent;
+    // a large area: a thinner haze, a wide fade at its edge, a far horizon
+    const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
+    // the haze thins out with the area (the village's 3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
+    graphics.setVillage(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
+    camera.far = 60000;
+    camera.updateProjectionMatrix();
+    flySpeed = VILLAGE_FLY_SPEED;
+    attributionEl.textContent = w.attribution;
+    attributionEl.hidden = false;
+    // the tiles under the house (or the site centre) first: the house stands on them
+    const start = houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
+    rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
+    statusEl.textContent = 'Loading the tiles around the house…';
+    await w.settled(30000);
+    info.push(`world ${((e.maxX - e.minX) / 1000).toFixed(0)} × ${((e.maxZ - e.minZ) / 1000).toFixed(0)} km, ${m.terrain.tiles.length} terrain tiles in ${m.levels.length} levels, first tiles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    if (houseManifest) {
+      placement = placeHouse(houseManifest, m.origin, (x, z) => w.terrainHeightAt(x, z), footprint);
+      if (footprint) {
+        w.cutTerrain(
+          insetConvex(footprint.outline, CUT_INSET).map(([x, z]) => {
+            const p = toWorld(placement, x, 0, z);
+            return [p.x, p.z];
+          }),
+        );
+        // the tiles under the house load again with the cut
+        await w.settled(30000);
+      }
+    }
+  } else if (villageJson) {
+    const egid = houseManifest?.building?.egid;
+    const t0 = performance.now();
+    const v = await loadVillage(villageJson, VILLAGE_URL, loader, {
       hideEgids: typeof egid === 'number' ? [egid] : [],
       anisotropy: renderer.capabilities.getMaxAnisotropy(),
       world,
       onProgress: (done, total) => (statusEl.textContent = `Loading village… ${done}/${total} chunks`),
     });
-    village.roads.visible = showRoads;
-    buildingStyle = village.setBuildingStyle(buildingStyle);
-    scene.add(village.root);
-    const m = village.manifest;
+    village = v;
+    v.roads.visible = showRoads;
+    buildingStyle = v.setBuildingStyle(buildingStyle);
+    scene.add(v.root);
+    const m = v.manifest;
     // a 3 km scene: see across it, fade out the edge
-    graphics.setVillage(m.size, {
-      minX: Math.min(...m.chunks.map((c) => c.minX)),
-      maxX: Math.max(...m.chunks.map((c) => c.maxX)),
-      minZ: Math.min(...m.chunks.map((c) => c.minZ)),
-      maxZ: Math.max(...m.chunks.map((c) => c.maxZ)),
-    });
+    graphics.setVillage(m.size, v.extent);
     camera.far = m.size * 3;
     camera.updateProjectionMatrix();
     flySpeed = VILLAGE_FLY_SPEED;
-    attributionEl.textContent = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
+    attributionEl.textContent = v.attribution;
     attributionEl.hidden = false;
-    info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${village.buildings} buildings${village.hidden.length ? ` (${village.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${v.buildings} buildings${v.hidden.length ? ` (${v.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     if (houseManifest) {
-      placement = placeHouse(houseManifest, m.origin, (x, z) => village!.terrainHeightAt(x, z), footprint);
+      placement = placeHouse(houseManifest, m.origin, (x, z) => v.terrainHeightAt(x, z), footprint);
       if (footprint) {
         // the ground under the house is cut away: no slope pokes through the ground floor
-        village.cutTerrain(
+        v.cutTerrain(
           insetConvex(footprint.outline, CUT_INSET).map(([x, z]) => {
-            const w = toWorld(placement, x, 0, z);
-            return [w.x, w.z];
+            const p = toWorld(placement, x, 0, z);
+            return [p.x, p.z];
           }),
         );
       }
     }
-    graphics.adoptVillage(village.root, village.roads);
+    graphics.adoptVillage(v.root, v.roads);
   }
   if (houseFiles && plan) {
     const surfaces = await loadHouse(houseFiles, plan, loader);
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
-  const lowest = village ? Math.min(...village.manifest.chunks.map((c) => c.bounds.min[1])) : 0;
-  walker = new Walker(world, { killY: lowest - 50 });
+  walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
   if (village) {
-    // fly in over the site centre, looking north at it
-    const ground = village.terrainHeightAt(0, 0) ?? 0;
-    const back = Math.min(400, village.manifest.size / 4);
-    walker.respawnTo.set(0, ground + 2, 0);
+    // fly in over the site centre (a world package: the house), looking north at it
+    const c = worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
+    const ground = village.terrainHeightAt(c.x, c.z) ?? 0;
+    const e = village.extent;
+    const back = Math.min(400, (e.maxZ - e.minZ) / 8);
+    walker.respawnTo.set(c.x, ground + 2, c.z);
     walker.fly = true;
-    teleport(0, ground + 180, back, 0);
+    teleport(c.x, ground + 180, c.z + back, 0);
     desktop.pitch = -Math.atan2(180, back);
     hud.setNote(`Flying over the village: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
   } else {
@@ -495,7 +536,7 @@ function onAction(a: Action): void {
       if (!village) break;
       showRoads = !showRoads;
       village.roads.visible = showRoads;
-      hud.setNote(village.roads.children.length ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This village package has no roads');
+      hud.setNote(village.hasRoads ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This village package has no roads');
       break;
     case 'buildings':
       if (!village) break;
@@ -571,18 +612,23 @@ function localStore(): Storage | undefined {
 /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
 async function makeDriving(): Promise<Driving | string> {
   if (!village) return 'Driving needs a village: start the viewer with VT_VILLAGE_DIR';
-  const lines = village.manifest.roads?.lines;
-  if (!lines) return 'This village package has no road centrelines: rebuild it with npm run village:build to drive';
-  const roads = RoadNetwork.fromFile(checkRoadLines(await fetchJson(`${VILLAGE_URL}${lines.file}`)));
-  const half = village.manifest.size / 2;
+  const dr = await village.driveRoads();
+  if (typeof dr === 'string') return dr;
+  // a world package: wait for the road tiles around the player
+  if (dr.around && walker) {
+    hud.setNote('Loading the roads around you…');
+    await dr.around(walker.position.x, walker.position.z);
+  }
+  const w = walker;
   const d = new Driving(
     {
-      roads,
+      roads: dr.roads,
       terrainHeightAt: village.terrainHeightAt,
       // buildings and the house stop the car; the terrain is its ground, not a wall
       obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
-      bounds: { min: -half, max: half },
-      runStart: { x: 0, z: 0 },
+      bounds: dr.bounds,
+      // a village: runs start at the site centre; a world: where one gets into the car (its road tiles are loaded there)
+      runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },
     },
     localStore(),
   );
@@ -809,8 +855,8 @@ const camPos = new Vector3();
 function heightAboveGround(): number {
   if (!village || !walker?.fly) return 0;
   camera.getWorldPosition(camPos);
-  const c = village.manifest.chunks.find((k) => camPos.x >= k.minX && camPos.x <= k.maxX && camPos.z >= k.minZ && camPos.z <= k.maxZ);
-  return c ? camPos.y - c.bounds.min[1] : 0;
+  const g = village.groundBelow(camPos.x, camPos.z);
+  return g !== undefined ? camPos.y - g : 0;
 }
 
 /** Whether the camera is inside the house (its lowest level's outline, below the top of the house). */
@@ -830,6 +876,24 @@ let houseTop: number | undefined;
 
 let last = performance.now();
 let lastHud = 0;
+let lastEdgeNote = 0;
+/** Haze of a world package (exponential squared fog density, per m): about 40 % at 10 km. */
+const WORLD_FOG = 7e-5;
+
+/** A soft boundary at the edge of a world package: the walker is held inside, with a note. */
+function keepInside(w: WorldStreamer, time: number): void {
+  const p = walker!.position;
+  if (!w.outside(p.x, p.z, 2)) return;
+  const e = w.extent;
+  p.x = Math.min(e.maxX - 2, Math.max(e.minX + 2, p.x));
+  p.z = Math.min(e.maxZ - 2, Math.max(e.minZ + 2, p.z));
+  rig.position.x = p.x;
+  rig.position.z = p.z;
+  if (time - lastEdgeNote > 4000) {
+    lastEdgeNote = time;
+    hud.setNote('Edge of the world package: there is no data beyond');
+  }
+}
 
 renderer.setAnimationLoop((time) => {
   const frameMs = time - last;
@@ -855,6 +919,11 @@ renderer.setAnimationLoop((time) => {
       }
     }
   }
+  if (village?.update) {
+    if (worldPkg && walker && !driving?.active) keepInside(worldPkg, time);
+    rig.updateMatrixWorld(true);
+    village.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
+  }
   graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
   renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -868,6 +937,7 @@ renderer.setAnimationLoop((time) => {
       `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
       `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}  gfx ${graphics.quality}`,
       p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
+      ...(village?.stats?.() ?? []),
       measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
     ]);
   }
@@ -896,7 +966,19 @@ Object.assign(window, {
       return plan;
     },
     get village() {
-      return village && { manifest: village.manifest, buildings: village.buildings, hidden: village.hidden, terrainHeightAt: village.terrainHeightAt };
+      return village && { kind: village.kind, manifest: worldPkg?.manifest ?? (village as { manifest?: unknown }).manifest, buildings: village.buildings, hidden: village.hidden, terrainHeightAt: village.terrainHeightAt, extent: village.extent };
+    },
+    /** Tile counts and memory of a world package (tests). */
+    get world() {
+      return worldPkg?.info();
+    },
+    /** The road network of the loaded centreline tiles of a world package (tests). */
+    get worldRoads() {
+      return worldPkg?.network;
+    },
+    /** Level of the world terrain tile drawn at (x, z), and the finest built there (tests). */
+    worldLevelAt(x: number, z: number) {
+      return worldPkg?.levelAt(x, z);
     },
     get placement() {
       return placement;
