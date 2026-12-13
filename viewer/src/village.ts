@@ -64,7 +64,7 @@ export interface LoadedVillage {
   hasBuildingColours: boolean;
   buildingStyle: BuildingStyle;
   setBuildingStyle(style: BuildingStyle): BuildingStyle;
-  /** Terrain height at world (x, z), or undefined outside the village (or inside the cut). */
+  /** Terrain height at world (x, z), or undefined outside the village; under the house it is the terrain before the cut. */
   terrainHeightAt(x: number, z: number): number | undefined;
   /** Removes the terrain inside the convex ring `outline` (world [x, z], positive signed area) from view and from collision. */
   cutTerrain(outline: readonly Vec2[]): void;
@@ -133,16 +133,13 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   const hide = new Set(opts.hideEgids ?? []);
   const hidden: string[] = [];
   let buildings = 0;
-  const terrainParts: { chunk: VillageChunk; collider?: Collider; mesh: Object3D }[] = [];
+  /** Per terrain chunk: the whole terrain (heights), and for the chunks under the house the terrain with the footprint cut out (collision). */
+  const terrainParts: { chunk: VillageChunk; mesh: Object3D; full?: Collider; cut?: Collider; isCut?: boolean }[] = [];
   /** The house footprint cut out of the terrain (world [x, z]), once known. */
   let cut: readonly Vec2[] | undefined;
-  const colliderOf = (part: (typeof terrainParts)[number]): Collider => {
-    if (!part.collider) {
-      const geometries = worldGeometries([part.mesh]);
-      part.collider = new Collider(cut ? geometries.map((g) => cutGeometry(g, cut!)) : geometries);
-    }
-    return part.collider;
-  };
+  const fullOf = (part: (typeof terrainParts)[number]): Collider => (part.full ??= Collider.fromObjects([part.mesh]));
+  const colliderOf = (part: (typeof terrainParts)[number]): Collider =>
+    part.isCut && cut ? (part.cut ??= new Collider(worldGeometries([part.mesh]).map((g) => cutGeometry(g, cut!)))) : fullOf(part);
 
   const loadChunk = async (c: VillageChunk): Promise<void> => {
     const [terrain, built, road] = await Promise.all([
@@ -159,7 +156,7 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       if (mat.map && opts.anisotropy) mat.map.anisotropy = opts.anisotropy;
     });
     root.add(ground);
-    const part = { chunk: c, mesh: ground as Object3D, collider: undefined as Collider | undefined };
+    const part: (typeof terrainParts)[number] = { chunk: c, mesh: ground };
     terrainParts.push(part);
     // the part's collider is rebuilt when the terrain is cut, so the world asks for the current one each time
     const current: CollisionWorld = {
@@ -241,7 +238,8 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   const terrainHeightAt = (x: number, z: number): number | undefined => {
     const part = terrainParts.find((p) => x >= p.chunk.minX && x <= p.chunk.maxX && z >= p.chunk.minZ && z <= p.chunk.maxZ);
     if (!part) return undefined;
-    return colliderOf(part).groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
+    // the whole terrain, also under the house: spawn points, the car and the beacons stand on it
+    return fullOf(part).groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
   };
   const village: LoadedVillage = {
     manifest,
@@ -273,7 +271,8 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       for (const part of terrainParts) {
         const c = part.chunk;
         if (Math.max(...xs) < c.minX - 30 || Math.min(...xs) > c.maxX + 30 || Math.max(...zs) < c.minZ - 30 || Math.min(...zs) > c.maxZ + 30) continue;
-        part.collider = undefined;
+        part.isCut = true;
+        part.cut = undefined;
         part.mesh.traverse((o) => {
           const m = o as Mesh;
           if (m.isMesh) discardInside(m.material as Material, cut!);
