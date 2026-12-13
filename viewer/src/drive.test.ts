@@ -94,6 +94,25 @@ describe('vehicle', () => {
     assert.ok(fast.r > 2 * right.r, `wider at 25 m/s: ${fast.r.toFixed(1)} m`);
   });
 
+  it('slides a little with the handbrake in a turn', () => {
+    const slip = (handbrake: boolean) => {
+      const v = new Vehicle(env());
+      v.place(0, 0, 0);
+      v.vz = -20;
+      let max = 0;
+      drive(v, 1.2, { throttle: 0, steer: 1, handbrake }, 1 / 60, () => {
+        const heading = v.yaw;
+        const moving = Math.atan2(-v.vx, -v.vz);
+        max = Math.max(max, Math.abs(Math.atan2(Math.sin(moving - heading), Math.cos(moving - heading))));
+      });
+      return { max, speed: v.speed };
+    };
+    const normal = slip(false);
+    const sliding = slip(true);
+    assert.ok(sliding.max > 0.15 && sliding.max > 3 * normal.max, `slip ${sliding.max.toFixed(2)} rad vs ${normal.max.toFixed(2)} rad`);
+    assert.ok(sliding.speed < normal.speed, 'and it slows the car');
+  });
+
   it('is slower and less grippy off the road', () => {
     const top = (surface: Surface) => {
       const v = new Vehicle(env({ surface }));

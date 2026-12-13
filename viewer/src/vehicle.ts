@@ -198,8 +198,14 @@ export class Vehicle {
       const maxRate = (s.grip * CAR.gravity * 0.95) / Math.max(1, Math.abs(vf));
       yawRate = Math.max(-maxRate, Math.min(maxRate, yawRate));
       if (input.handbrake) yawRate *= 1.5;
+      // the body turns; the velocity keeps its direction until the tyres pull it round
+      const wx = vf * fx + vr * rx;
+      const wz = vf * fz + vr * rz;
       this.yaw += yawRate * dt;
-
+      const nfx = -Math.sin(this.yaw);
+      const nfz = -Math.cos(this.yaw);
+      vf = wx * nfx + wz * nfz;
+      vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
       // lateral grip pulls the velocity onto the heading; the handbrake lets it slide
       const hold = s.grip * (input.handbrake ? 1.2 : 10);
       vr *= Math.exp(-hold * dt);
