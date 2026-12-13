@@ -48,7 +48,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 [Full game proposal and development plan](GAME_PROPOSAL.md)
 
 - [ ] Driving test route and performance baseline
-- [ ] Road textures, markings and smooth driving surfaces
+- [x] Road textures, markings and smooth driving surfaces
 - [ ] Lighting, shadows and atmosphere
 - [ ] Selectable cars, handling and camera
 - [ ] Turbo, ramps, jumps and stunt records
