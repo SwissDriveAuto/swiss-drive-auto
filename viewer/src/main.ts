@@ -898,6 +898,10 @@ Object.assign(window, {
       const p = driving.vehicle.position;
       return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
     },
+    /** The stored settings (bindings and options) and whether the settings page is open (tests). */
+    get settings() {
+      return { ...settings, open: settingsPage.isOpen };
+    },
     /** Gamepad state: whether one is active, its name and this frame's intent (tests). */
     get gamepad() {
       return { active: gamepad.active, name: gamepad.name, intent: gamepad.intent };

@@ -115,7 +115,6 @@ export class SettingsPage {
   /** Pad inputs held (for navigation edges) and when navigation may repeat. */
   private navHeld = new Set<string>();
   private navRepeat = 0;
-  private lastFocus: Element | null = null;
 
   constructor(host: SettingsHost) {
     this.host = host;
@@ -158,7 +157,6 @@ export class SettingsPage {
 
   open(tab: Tab = this.tab): void {
     if (this.isOpen) return;
-    this.lastFocus = document.activeElement;
     this.root.hidden = false;
     this.host.onOpen();
     // buttons held while opening (Menu after its long press) do nothing until released
@@ -171,8 +169,8 @@ export class SettingsPage {
     this.cancelCapture();
     this.dialog?.cancel();
     this.root.hidden = true;
-    if (this.lastFocus instanceof HTMLElement) this.lastFocus.focus();
-    else (document.activeElement as HTMLElement | null)?.blur?.();
+    // nothing keeps the focus (the gear button would take Space or Enter meant for the viewer)
+    (document.activeElement as HTMLElement | null)?.blur?.();
     this.host.onClose();
   }
 
@@ -209,6 +207,7 @@ export class SettingsPage {
       b.classList.toggle('active', t === tab);
     }
     this.render();
+    this.panel.scrollTop = 0;
     this.tabs.get(tab)!.focus();
   }
 
@@ -636,12 +635,15 @@ export class SettingsPage {
     }
     if (e.code === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       if (this.dialog) this.dialog.cancel();
       else this.close();
       return;
     }
     if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox')) {
       e.preventDefault();
+      // stopped here, or the viewer (no longer paused) would take the same key press and open the page again
+      e.stopPropagation();
       this.close();
       return;
     }

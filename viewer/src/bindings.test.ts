@@ -206,7 +206,7 @@ describe('gamepad sensitivity options', () => {
 describe('help from the bindings', () => {
   it('shows the defaults and follows a re-mapping', () => {
     const rows = keyHelpRows(defaultBindings(), 'foot');
-    assert.deepEqual(rows[0], { chips: [['W', 'S'], ['↑', '↓']], label: 'Walk forward and back' });
+    assert.deepEqual(rows[0], { chips: [['W', 'S'], ['↑', '↓']], label: 'Walk forward and back', with: [{ chips: [['Shift']], label: 'run' }, { chips: [['Space']], label: 'jump' }] });
     assert.deepEqual(rows.find((r) => r.label.startsWith('Jump to a level'))?.chips, [['1…9'], ['PgUp'], ['PgDn']]);
     const b = assign(defaultBindings(), { id: 'fly', field: 'keys', index: 0 }, 'KeyJ');
     assert.deepEqual(keyHelpRows(b, 'foot').find((r) => r.label.startsWith('Fly'))?.chips, [['J']]);
@@ -215,7 +215,7 @@ describe('help from the bindings', () => {
   it('lists the pad layout per input, on foot and driving', () => {
     const rows = padLayoutRows(defaultBindings());
     assert.deepEqual(rows.find((r) => r.input === 'RT / R2'), { input: 'RT / R2', foot: ['run', 'flying up'], drive: ['throttle'] });
-    assert.deepEqual(rows.find((r) => r.input === 'Menu / Options'), { input: 'Menu / Options', foot: ['help and this layout', 'settings (hold)'], drive: ['help and this layout', 'settings (hold)'] });
+    assert.deepEqual(rows.find((r) => r.input === 'Menu / Options'), { input: 'Menu / Options', foot: ['help', 'settings (hold)'], drive: ['help', 'settings (hold)'] });
     assert.deepEqual(rows[0]?.input, 'Left stick');
   });
 });

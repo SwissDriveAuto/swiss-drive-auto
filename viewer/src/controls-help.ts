@@ -10,9 +10,11 @@ export interface HelpRow {
   /** Key groups: each is shown as adjacent keys, groups separated by " / ". */
   chips: string[][];
   label: string;
+  /** Related keys in brackets: "(Shift run, Space jump)". */
+  with?: { chips: string[][]; label: string }[];
 }
 
-const ROW_LABELS: Record<string, string> = { levels: 'Jump to a level of the house (and land there over the village); next, previous level' };
+const ROW_LABELS: Record<string, string> = { levels: 'Jump to a level of the house (lands you in it)' };
 
 /** Collapses single-digit keys in a row of three or more ("1 2 … 9" → "1…9"). */
 function compressDigits(chips: string[][]): string[][] {
@@ -27,24 +29,31 @@ function compressDigits(chips: string[][]): string[][] {
   return out;
 }
 
-/** The help table's keyboard rows of a group: one per action with keys (actions sharing a help row merged). */
-export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<string, string>): HelpRow[] {
+/**
+ * The help table's keyboard rows of a group: one per action with keys (actions
+ * sharing a help row merged; an action with `helpWith` in brackets in that
+ * action's row). `skip`: actions the help shows elsewhere.
+ */
+export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<string, string>, skip: readonly string[] = ['mouse-lock']): HelpRow[] {
   const rows: HelpRow[] = [];
-  const merged = new Map<string, HelpRow>();
+  const byKey = new Map<string, HelpRow>();
   for (const a of SPECS) {
-    if (a.group !== group || a.only === 'pad') continue;
+    if (a.group !== group || a.only === 'pad' || a.helpWith || skip.includes(a.id)) continue;
     const chips = keyChips(b, a.id as ActionId, layout);
     if (!chips.length) continue;
-    if (a.helpRow) {
-      const row = merged.get(a.helpRow);
-      if (row) {
-        row.chips.push(...chips);
-        continue;
-      }
-      const fresh = { chips: [...chips], label: ROW_LABELS[a.helpRow] ?? a.label };
-      merged.set(a.helpRow, fresh);
+    const key = a.helpRow ?? a.id;
+    const row = byKey.get(key);
+    if (row) row.chips.push(...chips);
+    else {
+      const fresh: HelpRow = { chips: [...chips], label: (a.helpRow && ROW_LABELS[a.helpRow]) || a.label };
+      byKey.set(key, fresh);
       rows.push(fresh);
-    } else rows.push({ chips, label: a.label });
+    }
+  }
+  for (const a of SPECS) {
+    const row = a.group === group && a.helpWith ? byKey.get(a.helpWith) : undefined;
+    const chips = keyChips(b, a.id as ActionId, layout);
+    if (row && chips.length) (row.with ??= []).push({ chips, label: a.short });
   }
   for (const r of rows) r.chips = compressDigits(r.chips);
   return rows;
@@ -125,7 +134,14 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
     for (const row of keyHelpRows(b, group, layout)) {
       const tr = table.insertRow();
       appendChips(tr.insertCell(), row.chips);
-      tr.insertCell().textContent = row.label;
+      const cell = tr.insertCell();
+      cell.textContent = row.label;
+      row.with?.forEach((w, i) => {
+        cell.append(i ? ', ' : ' (');
+        appendChips(cell, w.chips);
+        cell.append(` ${w.label}`);
+      });
+      if (row.with?.length) cell.append(')');
     }
   }
   drive.replaceChildren('Driving (');
@@ -136,7 +152,7 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
     appendChips(drive, h.chips);
     drive.append(` ${actionSpec(h.id).label.toLowerCase()}; `);
   }
-  drive.append('drag the mouse to look around the car. Drive through the green start gate, then the yellow checkpoints. Desktop only, and only with a village.');
+  drive.append('drag the mouse to look around the car. Drive through the green gate, then the yellow checkpoints.');
   lock.replaceChildren();
   const lockKeys = keyChips(b, 'mouse-lock', layout);
   if (lockKeys.length) {

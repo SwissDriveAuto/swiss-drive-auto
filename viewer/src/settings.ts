@@ -120,7 +120,7 @@ export function fromStored(raw: unknown): { settings: Settings; warnings: string
   if (isRecord(data.bindings)) {
     for (const [id, entry] of Object.entries(data.bindings)) {
       if (!ACTIONS.some((a) => a.id === id)) {
-        warnings.push(`unknown action "${id}" ignored`);
+        warnings.push(`unknown action "${id}"`);
         continue;
       }
       const spec = actionSpec(id as ActionId);

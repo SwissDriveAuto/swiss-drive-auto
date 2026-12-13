@@ -65,6 +65,8 @@ export interface ActionSpec {
   readonly fixed?: boolean;
   /** Actions with the same help row are shown together in the help table. */
   readonly helpRow?: string;
+  /** Shown in brackets in the help row of this action ("W S walk (Shift run, Space jump)"). */
+  readonly helpWith?: string;
 }
 
 /** The levels of the house (index from 0): 1…9 on the number row. */
@@ -78,14 +80,14 @@ const LEVELS = Array.from(
 export const ACTIONS = [
   // on foot and flying
   { id: 'forward', label: 'Walk forward and back', short: 'walk', group: 'foot', kind: 'axis', pos: 'forward', neg: 'back', keys: ['KeyW', 'ArrowUp'], negKeys: ['KeyS', 'ArrowDown'], pad: ['-a1'], curve: 'move' },
-  { id: 'turn', label: 'Turn (gamepad: also looks around the car)', short: 'turn', group: 'foot', kind: 'axis', pos: 'right', neg: 'left', keys: ['KeyD', 'ArrowRight'], negKeys: ['KeyA', 'ArrowLeft'], pad: ['a2'], padModes: MODES, curve: 'look' },
-  { id: 'look', label: 'Look up and down (gamepad: also around the car)', short: 'look up / down', group: 'foot', kind: 'axis', pos: 'up', neg: 'down', keys: ['KeyI'], negKeys: ['KeyK'], pad: ['-a3'], padModes: MODES, curve: 'look' },
+  { id: 'turn', label: 'Turn left and right', short: 'turn', group: 'foot', kind: 'axis', pos: 'right', neg: 'left', keys: ['KeyD', 'ArrowRight'], negKeys: ['KeyA', 'ArrowLeft'], pad: ['a2'], padModes: MODES, curve: 'look' },
+  { id: 'look', label: 'Look up and down', short: 'look up / down', group: 'foot', kind: 'axis', pos: 'up', neg: 'down', keys: ['KeyI'], negKeys: ['KeyK'], pad: ['-a3'], padModes: MODES, curve: 'look' },
   { id: 'strafe', label: 'Step sideways', short: 'step sideways', group: 'foot', kind: 'axis', pos: 'right', neg: 'left', keys: ['KeyE'], negKeys: ['KeyQ'], pad: ['a0'], curve: 'move' },
-  { id: 'run', label: 'Run (flying: five times faster)', short: 'run', group: 'foot', kind: 'held', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b7'], padModes: ['walk'] },
-  { id: 'sprint', label: 'Run until you let go of the stick (flying: faster on / off)', short: 'run until you let go; flying: faster on / off', group: 'foot', kind: 'button', pad: ['b10'], only: 'pad' },
-  { id: 'jump', label: 'Jump', short: 'jump', group: 'foot', kind: 'button', modes: ['walk'], keys: ['Space'], pad: ['b0'] },
-  { id: 'fly', label: 'Fly / no-clip on and off', short: 'fly / walk', group: 'foot', kind: 'button', keys: ['KeyF'], pad: ['b2'] },
-  { id: 'climb', label: 'Flying: up and down', short: 'flying: up / down', group: 'foot', kind: 'axis', modes: ['fly'], pos: 'flying up', neg: 'flying down', keys: ['Space'], negKeys: ['KeyZ'], pad: ['b7', '-b6', 'b5', '-b4'] },
+  { id: 'run', label: 'Run (flying: five times faster)', short: 'run', group: 'foot', kind: 'held', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b7'], padModes: ['walk'], helpWith: 'forward' },
+  { id: 'sprint', label: 'Run until you let go of the stick (flying: faster on / off)', short: 'run till you let go; flying: faster on / off', group: 'foot', kind: 'button', pad: ['b10'], only: 'pad' },
+  { id: 'jump', label: 'Jump', short: 'jump', group: 'foot', kind: 'button', modes: ['walk'], keys: ['Space'], pad: ['b0'], helpWith: 'forward' },
+  { id: 'fly', label: 'Fly / no-clip (forward follows the view)', short: 'fly / walk', group: 'foot', kind: 'button', keys: ['KeyF'], pad: ['b2'] },
+  { id: 'climb', label: 'Flying: up and down', short: 'flying: up / down', group: 'foot', kind: 'axis', modes: ['fly'], pos: 'flying up', neg: 'flying down', keys: ['Space'], negKeys: ['KeyZ'], pad: ['b7', '-b6', 'b5', '-b4'], helpWith: 'fly' },
   ...LEVELS,
   { id: 'level-up', label: 'Next level', short: 'next level', group: 'foot', kind: 'button', keys: ['PageUp'], pad: ['b12'], helpRow: 'levels' },
   { id: 'level-down', label: 'Previous level', short: 'previous level', group: 'foot', kind: 'button', keys: ['PageDown'], pad: ['b13'], helpRow: 'levels' },
@@ -98,15 +100,15 @@ export const ACTIONS = [
   { id: 'drive-reset', label: 'Back onto the nearest road', short: 'back on the road', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
   { id: 'drive-run', label: 'New checkpoint run', short: 'new run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
   // general
-  { id: 'drive', label: 'Village: get into a car on the nearest road / get out again', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
+  { id: 'drive', label: 'Get into a car on the nearest road / out again', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
   { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
   { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyC'] },
   { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button', keys: ['KeyT'] },
   { id: 'buildings', label: 'Village buildings: coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'measure', label: 'Measure the frame rate for 30 s', short: 'measure', group: 'general', kind: 'button', keys: ['KeyP'] },
   { id: 'mouse-lock', label: 'Lock the mouse for looking (Esc releases it)', short: 'lock the mouse', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },
-  { id: 'help', label: 'Hide / show the help', short: 'help and this layout', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
-  { id: 'settings', label: 'Settings (this page)', short: 'settings (hold)', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },
+  { id: 'help', label: 'Hide / show the help', short: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
+  { id: 'settings', label: 'Settings: re-map keys and gamepad', short: 'settings (hold)', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },
 ] as const satisfies readonly ActionSpec[];
 
 export type ActionId = (typeof ACTIONS)[number]['id'];
@@ -255,13 +257,16 @@ export function keyName(code: string, layout?: ReadonlyMap<string, string>, shor
   return code.replace(/^Numpad/, 'Num ');
 }
 
-/** The keys of an action as display groups: an axis gives one "positive negative" pair per slot, others one name per key (merged names once). */
+/** The keys of an action as display groups: an axis gives one pair per slot ("W S", "A D"), others one name per key (merged names once). */
 export function keyChips(b: Bindings, id: ActionId, layout?: ReadonlyMap<string, string>): string[][] {
   const { keys, neg } = b[id];
   const name = (k: string) => keyName(k, layout, true);
-  if (actionSpec(id).kind === 'axis') {
+  const spec = actionSpec(id);
+  if (spec.kind === 'axis') {
+    // left before right ("A D"), otherwise the positive way first ("W S", "I K")
+    const leftFirst = spec.pos === 'right';
     const slots: string[][] = [];
-    for (let i = 0; i < Math.max(keys.length, neg.length); i++) slots.push([keys[i], neg[i]].filter((k): k is string => !!k).map(name));
+    for (let i = 0; i < Math.max(keys.length, neg.length); i++) slots.push((leftFirst ? [neg[i], keys[i]] : [keys[i], neg[i]]).filter((k): k is string => !!k).map(name));
     return slots;
   }
   return [...new Set(keys.map(name))].map((n) => [n]);
