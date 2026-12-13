@@ -79,7 +79,7 @@ describe('road driving surface', () => {
             const z = p[i - 1]! + dz * t - (dx / len) * off;
             const drawn = meshHeights(mesh, x, z);
             if (!drawn.length) continue;
-            const ground = roads.groundAt(x, z, 1e4, terrainWorld(x, z));
+            const ground = roads.groundAt(x, z, 1e4, terrainWorld(x, z))!;
             worst = Math.max(worst, Math.min(...drawn.map((y) => Math.abs(y - LIFT - ground))));
             checked++;
           }
@@ -95,12 +95,15 @@ describe('road driving surface', () => {
     const [x, z] = [l.points[3]!, l.points[5]!];
     const ext = l.width / 2 + l.shoulder!;
     // the line runs about east-south-east here; north of it is −z
-    const at = (d: number) => roads.groundAt(x, z - d, 1e4, terrainWorld(x, z - d));
+    const at = (d: number) => roads.groundAt(x, z - d, 1e4, terrainWorld(x, z - d))!;
     assert.ok(Math.abs(at(ext + ROAD_BLEND + 0.5) - terrainWorld(x, z - ext - ROAD_BLEND - 0.5)) < 1e-9, 'the terrain beyond the blend');
     const mid = at(ext + ROAD_BLEND / 2);
     const lo = Math.min(at(ext), terrainWorld(x, z - ext - ROAD_BLEND / 2));
     const hi = Math.max(at(ext), terrainWorld(x, z - ext - ROAD_BLEND / 2));
     assert.ok(mid >= lo - 0.05 && mid <= hi + 0.05, 'in between at half the blend');
+    // where the terrain is too steep to stand on, the road still carries the car, the blend does not
+    assert.ok(Math.abs(roads.groundAt(x, z, 1e4, undefined)! - roads.groundAt(x, z, 1e4, terrainWorld(x, z))!) < 1e-9, 'on the road without terrain');
+    assert.equal(roads.groundAt(x, z - ext - ROAD_BLEND / 2, 1e4, undefined), undefined, 'no ground in the blend without terrain');
   });
 
   it('rides smoothly over a 0.3 m step and short bumps that shake the car on the raw terrain', () => {

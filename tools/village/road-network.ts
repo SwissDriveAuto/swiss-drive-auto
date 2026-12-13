@@ -15,12 +15,14 @@
  *   an arc where arms leave a gap of more than 210°), so nothing overlaps.
  * - **Profile:** the terrain under the centreline every ~2 m (from a 2 m
  *   height grid, so the chunks' detail does not matter), extended beyond the
- *   line ends along their direction, smoothed with a Gaussian (σ from 4 m on
+ *   line ends by a straight-line fit of its own last 2σ, smoothed with a Gaussian (σ from 4 m on
  *   narrow roads to 8 m on wide ones); the cross-fall (bank) is the terrain's
  *   own slope across the road, smoothed and limited to 5 %. Bridges use the
  *   line's own heights, lightly smoothed, without bank. At every node the
- *   lines meeting there are pinned to their mean height (a linear correction
- *   that fades out over 15–24 m); at junctions the bank fades to 0. The
+ *   lines meeting there are pinned to one height: a bridge's own where one
+ *   ends there, else the mean weighted by width² (short stubs less), with a
+ *   smoothstep correction that fades out over 15–24 m; at junctions the bank
+ *   fades to 0. The
  *   profile is then thinned to knots where linear interpolation stays within
  *   1 cm. The car rides on this profile and the ribbons are built from it, so
  *   both agree; small terrain errors, the 2–8 m terrain posts and chunk
@@ -469,8 +471,6 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
   const step = line.length / n;
   const sigma = smoothingSigma(line);
   const pad = Math.ceil((3 * sigma) / step);
-  const d0 = directionAt(line, 0);
-  const d1 = directionAt(line, line.length);
   const zAt = (s: number): number => {
     const i = segmentAt(line, s);
     const l = line.cum[i + 1]! - line.cum[i]!;
@@ -480,21 +480,63 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
   const w = Math.max(line.hw, 1.5);
   const hs: number[] = [];
   const bs: number[] = [];
-  for (let k = -pad; k <= n + pad; k++) {
+  for (let k = 0; k <= n; k++) {
     const s = k * step;
-    const p = s < 0 ? add(line.pts[0]!, mul(d0, s)) : s > line.length ? add(line.pts[line.pts.length - 1]!, mul(d1, s - line.length)) : pointAt(line, s);
     if (line.carried) {
-      hs.push(zAt(Math.max(0, Math.min(line.length, s))));
+      hs.push(zAt(s));
       bs.push(0);
       continue;
     }
-    const nrm = leftOf(directionAt(line, Math.max(0, Math.min(line.length, s))));
+    const p = pointAt(line, s);
+    const nrm = leftOf(directionAt(line, s));
     let h = heightAt(p[0], p[1]);
-    if (!Number.isFinite(h)) h = Number.isFinite(line.zs[0]!) ? zAt(Math.max(0, Math.min(line.length, s))) : Number.NaN;
+    if (!Number.isFinite(h)) h = Number.isFinite(line.zs[0]!) ? zAt(s) : Number.NaN;
     hs.push(h);
     const l = heightAt(p[0] + nrm[0] * w, p[1] + nrm[1] * w);
     const r = heightAt(p[0] - nrm[0] * w, p[1] - nrm[1] * w);
     bs.push(Number.isFinite(l) && Number.isFinite(r) ? (l - r) / (2 * w) : Number.NaN);
+  }
+  // Beyond the ends the line's own trend continues (a straight-line fit over its last 2σ):
+  // the terrain past an end (a valley under the next bridge, a slope beside the junction)
+  // must not bend the road's end towards it.
+  const fit = Math.max(1, Math.min(n, Math.round((2 * sigma) / step)));
+  const trend = (atStart: boolean): ((k: number) => number) => {
+    let sx = 0;
+    let sy = 0;
+    let sxx = 0;
+    let sxy = 0;
+    let m = 0;
+    for (let j = 0; j <= fit; j++) {
+      const k = atStart ? j : n - j;
+      const v = hs[k]!;
+      if (!Number.isFinite(v)) continue;
+      sx += k;
+      sy += v;
+      sxx += k * k;
+      sxy += k * v;
+      m++;
+    }
+    if (m === 0) return () => Number.NaN;
+    const den = m * sxx - sx * sx;
+    const slope = m > 1 && den > 0 ? (m * sxy - sx * sy) / den : 0;
+    return (k) => sy / m + slope * (k - sx / m);
+  };
+  const before = trend(true);
+  const after = trend(false);
+  const hold = (atStart: boolean): number => {
+    for (let j = 0; j <= n; j++) {
+      const v = bs[atStart ? j : n - j]!;
+      if (Number.isFinite(v)) return v;
+    }
+    return Number.NaN;
+  };
+  const b0 = hold(true);
+  const b1 = hold(false);
+  for (let k = 1; k <= pad; k++) {
+    hs.unshift(line.carried ? hs[0]! : before(-k));
+    hs.push(line.carried ? hs[hs.length - 1]! : after(n + k));
+    bs.unshift(line.carried ? 0 : b0);
+    bs.push(line.carried ? 0 : b1);
   }
   const h = gaussian(hs, sigma / step, pad);
   const b = gaussian(bs, sigma / step, pad).map((v) => Math.max(-MAX_BANK, Math.min(MAX_BANK, v)));
@@ -510,7 +552,18 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
   const id = (e: LineEnd) => `${e.line}:${e.atStart ? 0 : 1}`;
   for (const node of net.nodes) {
     if (node.ends.length < 2) continue;
-    const mean = node.ends.reduce((s, e) => s + endValue(dense[e.line]!, e.atStart, 'h'), 0) / node.ends.length;
+    // a bridge's own heights hold its ends; otherwise wide and long roads weigh more than tracks and stubs
+    const carried = node.ends.filter((e) => net.lines[e.line]!.carried);
+    const votes = carried.length > 0 ? carried : node.ends;
+    let sum = 0;
+    let weights = 0;
+    for (const e of votes) {
+      const line = net.lines[e.line]!;
+      const wgt = line.width ** 2 * Math.min(1, line.length / (2 * smoothingSigma(line)));
+      sum += wgt * endValue(dense[e.line]!, e.atStart, 'h');
+      weights += wgt;
+    }
+    const mean = sum / weights;
     for (const e of node.ends) wantH.set(id(e), mean);
     if (node.kind === 'join') {
       const [e1, e2] = node.ends as [LineEnd, LineEnd];
@@ -531,9 +584,11 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
       const c0 = want.has(`${i}:0`) ? want.get(`${i}:0`)! - d[arr][0]! : 0;
       const c1 = want.has(`${i}:1`) ? want.get(`${i}:1`)! - d[arr][n]! : 0;
       if (c0 === 0 && c1 === 0) continue;
+      // smoothstep fade: the correction adds no kink where it ends, and leaves the line's own grade at the node
+      const fade = (x: number): number => (x >= 1 ? 0 : 1 - x * x * (3 - 2 * x));
       for (let k = 0; k <= n; k++) {
         const s = k * d.step;
-        d[arr][k] = d[arr][k]! + c0 * Math.max(0, 1 - s / ramp) + c1 * Math.max(0, 1 - (line.length - s) / ramp);
+        d[arr][k] = d[arr][k]! + c0 * fade(s / ramp) + c1 * fade((line.length - s) / ramp);
       }
     }
   });
@@ -708,6 +763,12 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
   for (const line of net.lines) {
     if (line.carried) continue;
     const reach = line.ext + 1.5 * spacing;
+    // past an end the terrain is fitted only where the road stops (a dead end, a tunnel mouth) or meets
+    // other roads on the ground (the junction patch, the next ribbon); under a bridge it is left alone
+    const endKind = (n: number) => net.nodes[n]!.kind;
+    const onBridge = (n: number) => net.nodes[n]!.ends.some((e) => net.lines[e.line]!.carried);
+    const fitsPast = [line.nodes[0], line.nodes[1]].map((n) => !onBridge(n));
+    const dropsPast = [line.nodes[0], line.nodes[1]].map((n) => endKind(n) === 'end' || endKind(n) === 'portal');
     for (let i = 0; i + 1 < line.pts.length; i++) {
       const a = line.pts[i]!;
       const b = line.pts[i + 1]!;
@@ -730,7 +791,9 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
           // beyond a line end the posts go down with the road's grade there, so the end is not buried
           const along = dot(ap, ab) / l;
           const beyond = i === 0 && along < 0 ? -along : i === line.pts.length - 2 && along > l ? along - l : 0;
-          const target = k0.h + k0.b * (cross(ab, ap) / l) - sink - (beyond > 0 ? beyond * endGrade(line, i === 0) : 0);
+          const end = i === 0 && along < 0 ? 0 : 1;
+          if (beyond > 0 && !fitsPast[end]) continue;
+          const target = k0.h + k0.b * (cross(ab, ap) / l) - sink - (beyond > 0 && dropsPast[end] ? beyond * endGrade(line, end === 0) : 0);
           const idx = j * (posts.nx + 1) + k;
           if (d <= line.ext + spacing / 2) inside[idx] = Math.min(inside[idx]!, target);
           else band[idx] = Math.min(band[idx]!, target);

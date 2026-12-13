@@ -82,9 +82,7 @@ export class Driving {
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
   groundAt(x: number, z: number, nearY: number): number | undefined {
-    const g = this.world.terrainHeightAt(x, z);
-    if (g === undefined) return undefined;
-    return this.world.roads.groundAt(x, z, nearY, g);
+    return this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z));
   }
 
   /**

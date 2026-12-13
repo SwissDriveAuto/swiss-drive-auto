@@ -306,10 +306,10 @@ export class RoadNetwork {
    * `reach` above the wheels wins over the ground below it. Without profiles
    * (older packages): the terrain, or a bridge deck above it.
    */
-  groundAt(x: number, z: number, nearY: number, terrain: number, reach = 1.5): number {
+  groundAt(x: number, z: number, nearY: number, terrain: number | undefined, reach = 1.5): number | undefined {
     if (!this.hasProfiles) {
       const deck = this.deckAt(x, z, nearY, reach);
-      return deck !== undefined && deck > terrain ? deck : terrain;
+      return deck !== undefined && (terrain === undefined || deck > terrain) ? deck : terrain;
     }
     let deck: number | undefined;
     let best: { w: number; d: number; y: number } | undefined;
@@ -332,8 +332,9 @@ export class RoadNetwork {
       const w = d <= surf.ext ? 1 : 1 - (d - surf.ext) / ROAD_BLEND;
       if (!best || w > best.w || (w === best.w && d < best.d)) best = { w, d, y };
     });
-    const ground = best ? terrain + best.w * (best.y - terrain) : terrain;
-    return deck !== undefined && deck > ground ? deck : ground;
+    // without terrain (too steep to stand on) only the road itself carries the car
+    const ground = terrain === undefined ? (best?.w === 1 ? best.y : undefined) : best ? terrain + best.w * (best.y - terrain) : terrain;
+    return deck !== undefined && (ground === undefined || deck > ground) ? deck : ground;
   }
 
   /**

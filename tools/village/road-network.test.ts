@@ -240,6 +240,44 @@ describe('road network', () => {
     assert.equal(net([road([[20, 50, Number.NaN], [120, 50, Number.NaN]], { carried: true })]).lines[0]!.carried, false);
   });
 
+  it('runs a road onto a bridge over a valley at the bridge height, without dipping into the valley', () => {
+    // a 10 % descent onto a level bridge over a 9 m deep valley, with a steep track joining just before it
+    const valley = (e: number) => (e < 100 ? 510 - 0.1 * (e - E) : e > 140 ? 500 : 491);
+    const n = net(
+      [
+        road([[0, 50], [98, 50]]),
+        road([[98, 50], [100, 50]]),
+        road([[100, 50, 500.2], [140, 50, 500.2]], { carried: true }),
+        road([[98, 50], [98, 120]], { kind: '3m Strasse', width: 3.4, markings: 'none' }),
+      ],
+      (e, nn) => valley(e) + (nn > N + 52 ? 0.3 * (nn - N - 52) : 0),
+    );
+    const bridgeEnd = n.nodes.find((x) => x.ends.some((e) => n.lines[e.line]!.carried) && x.ends.length === 2)!;
+    assert.ok(Math.abs(bridgeEnd.h - 500.2) < 0.01, `bridge end held at the bridge height (${bridgeEnd.h.toFixed(2)})`);
+    const approach = n.lines.find((l) => !l.carried && l.length > 90 && l.width === 7)!;
+    // no point of the approach is below the straight descent minus a few cm (the old profile dipped towards the valley)
+    let worstGradeChange = 0;
+    let prev: number | undefined;
+    for (let s = 2; s <= approach.length; s += 2) {
+      const g = (profileAt(approach.profile, s).h - profileAt(approach.profile, s - 2).h) / 2;
+      if (prev !== undefined) worstGradeChange = Math.max(worstGradeChange, Math.abs(g - prev));
+      prev = g;
+    }
+    assert.ok(worstGradeChange < 0.02, `grade changes by at most 2 % per 2 m (${(worstGradeChange * 100).toFixed(1)} %)`);
+    // the terrain under the bridge is left alone (no road end lowers the valley side past the abutment)
+    const size = 120;
+    const grid: Grid = { minE: E - 20, maxN: N + 220, res: 2, width: size, height: size, bands: 1, data: new Float32Array(size * size) };
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) grid.data[r * size + c] = valley(E - 20 + (c + 0.5) * 2);
+    const posts = new TerrainPosts(rect, 2, grid);
+    const before = Float64Array.from(posts.heights);
+    fitTerrainToRoads(posts, n);
+    for (let j = 0; j <= posts.ny; j++)
+      for (let k = 0; k <= posts.nx; k++) {
+        const p = posts.post(k, j);
+        if (p[0] > E + 104 && p[0] < E + 136) assert.equal(posts.heights[j * (posts.nx + 1) + k], before[j * (posts.nx + 1) + k], 'under the bridge');
+      }
+  });
+
   it('fits the terrain posts just below the roads, so the terrain never shows through', () => {
     // grades up to about 20 %, with bumps shorter than the smoothing
     const bumpy = (e: number, n: number) => 500 + 1.0 * Math.sin((e - E) / 12) + 0.8 * Math.cos((n - N) / 9) + 0.15 * Math.sin((e - E) / 2.3);
