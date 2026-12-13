@@ -1,0 +1,258 @@
+/**
+ * Driving mode: gets in and out of the car, steps it, runs the checkpoint
+ * run and places the camera. Rendering-free apart from the scene objects it
+ * owns (the car and the checkpoint columns), so it runs under `node:test`.
+ *
+ * Getting in puts the car on the drivable road nearest the walker, facing
+ * along it (the way closest to the view). Getting out puts the walker on
+ * foot on the ground beside the car, in walking mode.
+ */
+import { AdditiveBlending, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { CarModel } from './car.ts';
+import type { CollisionWorld } from './collider.ts';
+import { CheckpointRun, planRun, runId, type RunEvent } from './race.ts';
+import type { RoadNetwork } from './roadnet.ts';
+import { CAR, Vehicle, type VehicleInput } from './vehicle.ts';
+import type { Walker } from './walker.ts';
+
+export interface DriveWorld {
+  roads: RoadNetwork;
+  /** Terrain height at (x, z), undefined outside the village. */
+  terrainHeightAt(x: number, z: number): number | undefined;
+  /** Buildings and the house. */
+  obstacles: Pick<CollisionWorld, 'pushOut'>;
+  /** The village square's extent in x and z. */
+  bounds: { min: number; max: number };
+  /** Where the checkpoint runs start (the road nearest this point). */
+  runStart: { x: number; z: number };
+}
+
+/** Where best times are kept (localStorage in the browser). */
+export interface BestTimes {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export type CameraView = 'chase' | 'hood';
+
+export interface CameraPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+}
+
+/** How far from the walker a road is looked for, m. */
+export const ROAD_REACH = 500;
+const CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
+const COLUMN = { radius: 3.5, height: 90 };
+const COLOURS = { gate: 0x7cff9a, next: 0xffd23f, later: 0x9fd8ff };
+const BEST_KEY = 'village-twin.drive.best.';
+
+export class Driving {
+  readonly world: DriveWorld;
+  readonly vehicle: Vehicle;
+  readonly model = new CarModel();
+  /** Checkpoint columns. */
+  readonly markers = new Group();
+  active = false;
+  view: CameraView = 'chase';
+  seed = 1;
+  run: CheckpointRun | undefined;
+  best: number | undefined;
+  private readonly storage: BestTimes | undefined;
+  private readonly cam = new Vector3();
+  private camReady = false;
+  private readonly columnGeo = new CylinderGeometry(COLUMN.radius, COLUMN.radius, COLUMN.height, 24, 1, true);
+
+  constructor(world: DriveWorld, storage?: BestTimes) {
+    this.world = world;
+    this.storage = storage;
+    this.vehicle = new Vehicle({
+      groundAt: (x, z, nearY) => this.groundAt(x, z, nearY),
+      surfaceAt: (x, z) => world.roads.surfaceAt(x, z),
+      obstacles: world.obstacles,
+    });
+    this.model.root.visible = false;
+    this.markers.name = 'checkpoints';
+    this.markers.visible = false;
+  }
+
+  /** Terrain, or a bridge deck within reach above the wheels. */
+  groundAt(x: number, z: number, nearY: number): number | undefined {
+    const g = this.world.terrainHeightAt(x, z);
+    if (g === undefined) return undefined;
+    const deck = this.world.roads.deckAt(x, z, nearY);
+    return deck !== undefined && deck > g ? deck : g;
+  }
+
+  /**
+   * Puts the car on the nearest drivable road to `walker`, facing along it
+   * the way closest to `yaw`. Returns a message when there is no road near.
+   */
+  enter(walker: Walker, yaw: number): string | undefined {
+    const p = walker.position;
+    if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return `No road within ${ROAD_REACH} m: get closer to a road first`;
+    this.active = true;
+    this.camReady = false;
+    this.model.root.visible = true;
+    this.markers.visible = true;
+    if (!this.run) this.newRun(this.seed);
+    this.sync(walker);
+    return undefined;
+  }
+
+  /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */
+  exit(walker: Walker): number {
+    const v = this.vehicle;
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    const rx = Math.cos(v.yaw);
+    const rz = -Math.sin(v.yaw);
+    const side = CAR.width / 2 + 0.7;
+    const end = CAR.length / 2 + 0.7;
+    const spots = [
+      [rx * side, rz * side],
+      [-rx * side, -rz * side],
+      [-fx * end, -fz * end],
+      [fx * end, fz * end],
+    ] as const;
+    const bottom = new Vector3();
+    const top = new Vector3();
+    const o = walker.options;
+    let spot: readonly [number, number] = spots[0];
+    for (const s of spots) {
+      const x = v.position.x + s[0];
+      const z = v.position.z + s[1];
+      const g = this.groundAt(x, z, v.position.y) ?? v.position.y;
+      bottom.set(x, g + o.maxStep + o.radius, z);
+      top.set(x, g + o.height - o.radius, z);
+      if (!this.world.obstacles.pushOut(bottom, top, o.radius)) {
+        spot = s;
+        break;
+      }
+    }
+    const x = v.position.x + spot[0];
+    const z = v.position.z + spot[1];
+    const g = this.groundAt(x, z, v.position.y) ?? v.position.y;
+    walker.fly = false;
+    walker.teleport(x, g + 0.2, z);
+    this.active = false;
+    this.model.root.visible = false;
+    this.markers.visible = false;
+    return v.yaw;
+  }
+
+  /** Back onto the nearest road (stuck, flipped or lost), facing along it. */
+  reset(): boolean {
+    const v = this.vehicle;
+    return this.placeOnRoad(v.position.x, v.position.z, v.yaw, v.position.y);
+  }
+
+  private placeOnRoad(x: number, z: number, yaw: number, nearY: number): boolean {
+    const hit = this.world.roads.nearest(x, z, ROAD_REACH, yaw);
+    if (!hit) return false;
+    // keep right on a two-lane road
+    const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
+    const px = hit.x + Math.cos(hit.yaw) * lane;
+    const pz = hit.z - Math.sin(hit.yaw) * lane;
+    this.vehicle.place(px, pz, hit.yaw, hit.segment.carried ? nearY + 2 : Infinity);
+    this.camReady = false;
+    return true;
+  }
+
+  /** A new checkpoint run for `seed` (the same seed gives the same run). */
+  newRun(seed: number): void {
+    this.seed = seed;
+    const points = planRun(this.world.roads, seed, this.world.runStart, { bounds: this.world.bounds });
+    this.run = new CheckpointRun(points);
+    const saved = Number(this.storage?.getItem(this.bestKey()) ?? NaN);
+    this.best = Number.isFinite(saved) && saved > 0 ? saved : undefined;
+    this.buildMarkers();
+  }
+
+  private bestKey(): string {
+    return `${BEST_KEY}${runId(this.run?.points ?? [])}`;
+  }
+
+  private buildMarkers(): void {
+    for (const c of this.markers.children) ((c as Mesh).material as MeshBasicMaterial).dispose();
+    this.markers.clear();
+    for (const p of this.run?.points ?? []) {
+      const mat = new MeshBasicMaterial({ color: COLOURS.later, transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide, blending: AdditiveBlending });
+      const m = new Mesh(this.columnGeo, mat);
+      const g = this.world.terrainHeightAt(p.x, p.z) ?? 0;
+      m.position.set(p.x, g + COLUMN.height / 2 - 2, p.z);
+      this.markers.add(m);
+    }
+    this.styleMarkers();
+  }
+
+  private styleMarkers(): void {
+    const next = this.run?.next ?? 0;
+    this.markers.children.forEach((c, i) => {
+      const mat = (c as Mesh).material as MeshBasicMaterial;
+      c.visible = i >= next;
+      mat.color.setHex(i === 0 ? COLOURS.gate : i === next ? COLOURS.next : COLOURS.later);
+      mat.opacity = i === next ? 0.45 : 0.18;
+    });
+  }
+
+  /**
+   * Steps the car by `dt` seconds of frame time and the run at time `now`
+   * (s). Moves the walker along with the car so the overlay shows where it is.
+   */
+  update(dt: number, input: VehicleInput, now: number, walker?: Walker): RunEvent | undefined {
+    if (!this.active) return undefined;
+    this.vehicle.update(dt, input);
+    if (walker) this.sync(walker);
+    const event = this.run?.update(this.vehicle.position.x, this.vehicle.position.z, now);
+    if (event === 'finish' && this.run?.finishedIn !== undefined && (this.best === undefined || this.run.finishedIn < this.best)) {
+      this.best = this.run.finishedIn;
+      this.storage?.setItem(this.bestKey(), this.best.toFixed(2));
+    }
+    if (event) this.styleMarkers();
+    this.model.sync(this.vehicle);
+    return event;
+  }
+
+  private sync(walker: Walker): void {
+    walker.position.copy(this.vehicle.position);
+    walker.velocityY = 0;
+  }
+
+  /** The camera for this frame: a smooth chase camera above and behind, or the hood view. `orbitYaw`/`orbitPitch` turn it around the car (mouse drag). */
+  camera(dt: number, orbitYaw = 0, orbitPitch = 0): CameraPose {
+    const v = this.vehicle;
+    const p = v.position;
+    if (this.view === 'hood') {
+      const fx = -Math.sin(v.yaw);
+      const fz = -Math.cos(v.yaw);
+      this.camReady = false;
+      return { x: p.x + fx * 0.3, y: p.y + 1.28 + Math.sin(v.pitch) * 0.3, z: p.z + fz * 0.3, yaw: v.yaw + orbitYaw, pitch: v.pitch + orbitPitch };
+    }
+    const yaw = v.yaw + orbitYaw;
+    const elev = Math.max(-0.1, Math.min(1.2, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch));
+    const tx = p.x;
+    const ty = p.y + CHASE.lookHeight;
+    const tz = p.z;
+    const want = new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * CHASE.distance, ty + Math.sin(elev) * CHASE.distance, tz + Math.cos(yaw) * Math.cos(elev) * CHASE.distance);
+    if (!this.camReady) {
+      this.cam.copy(want);
+      this.camReady = true;
+    } else {
+      this.cam.lerp(want, 1 - Math.exp(-CHASE.follow * dt));
+      // keep the distance to the car within bounds, so it never lags far behind at speed
+      const d = this.cam.distanceTo(new Vector3(tx, ty, tz));
+      if (d > CHASE.distance * 1.6) this.cam.lerp(want, 1 - (CHASE.distance * 1.6) / d);
+    }
+    // never below the terrain (or a bridge deck) under the camera
+    const g = this.groundAt(this.cam.x, this.cam.z, this.cam.y);
+    if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
+    const dx = tx - this.cam.x;
+    const dy = ty - this.cam.y;
+    const dz = tz - this.cam.z;
+    return { x: this.cam.x, y: this.cam.y, z: this.cam.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  }
+}

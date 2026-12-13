@@ -1,0 +1,339 @@
+/**
+ * Arcade car for the driving mode: a pure model with no rendering, stepped
+ * at a fixed rate so it behaves the same at any frame rate.
+ *
+ * - Longitudinal: engine force that fades out towards the surface's top
+ *   speed, brakes, reverse, rolling resistance, air drag, and the slope's
+ *   share of gravity.
+ * - Steering: a bicycle model (yaw rate = v / wheelbase · tan steer) with
+ *   less steering lock at speed, and the yaw rate capped by the surface grip
+ *   (understeer). The velocity follows the heading through a lateral grip
+ *   that the handbrake mostly takes away, so the car slides.
+ * - Vertical: the four wheels sample the ground; the body takes their mean
+ *   height, pitch and roll. Where the ground falls away faster than the
+ *   suspension can follow (a crest at speed) the car leaves it and falls
+ *   with gravity until it lands.
+ * - Collision: three vertical capsules along the body against the obstacle
+ *   world (buildings and the house); a hit removes the speed into the wall
+ *   and some of the rest, so the car stops or slides along. Steps of
+ *   1/120 s move at most 0.3 m at top speed, well under the capsule radius,
+ *   so it never tunnels.
+ *
+ * Frame: x east, y up, z south (spec §4.1). `yaw` as the walker's: forward
+ * is (−sin yaw, −cos yaw), right is (cos yaw, −sin yaw); positive yaw turns
+ * left (counter-clockwise from above).
+ */
+import { Vector3 } from 'three';
+import type { RoadSurface } from '../../tools/village/types.ts';
+import type { CollisionWorld } from './collider.ts';
+
+/** What the car drives on: a road or path surface, or open ground. */
+export type Surface = RoadSurface | 'off';
+
+export interface SurfaceGrip {
+  /** Speed at which the engine force has faded to nothing, m/s. */
+  topSpeed: number;
+  /** Fraction of the paved grip: braking, cornering and the lateral hold. */
+  grip: number;
+  /** Rolling resistance, m/s². */
+  rolling: number;
+}
+
+export const SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
+  paved: { topSpeed: 36, grip: 1, rolling: 0.15 },
+  track: { topSpeed: 22, grip: 0.75, rolling: 0.5 },
+  path: { topSpeed: 17, grip: 0.65, rolling: 0.7 },
+  off: { topSpeed: 14, grip: 0.55, rolling: 1 },
+};
+
+export interface VehicleEnv {
+  /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the village). */
+  groundAt(x: number, z: number, nearY: number): number | undefined;
+  surfaceAt(x: number, z: number): Surface;
+  /** Buildings and other obstacles, as for the walker. */
+  obstacles?: Pick<CollisionWorld, 'pushOut'>;
+}
+
+export interface VehicleInput {
+  /** +1 full throttle forward, −1 brake (and reverse once stopped). */
+  throttle: number;
+  /** +1 steers right, −1 left. */
+  steer: number;
+  handbrake: boolean;
+}
+
+export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
+
+export const CAR = {
+  /** Fixed physics step, s. */
+  step: 1 / 120,
+  wheelbase: 2.6,
+  /** Distance between the left and right wheels, m. */
+  track: 1.55,
+  length: 4.2,
+  width: 1.8,
+  wheelRadius: 0.33,
+  /** Steering lock at a standstill, rad; it shrinks with speed. */
+  maxSteer: 0.6,
+  /** Speed at which the lock is halved, m/s. */
+  steerFade: 12,
+  /** How fast the wheels turn to the wanted angle, rad/s. */
+  steerRate: 2.5,
+  engine: 6.5,
+  reverseTop: 8,
+  brake: 9.5,
+  handbrake: 5,
+  /** Air drag coefficient, 1/m (acceleration = drag · v²). */
+  drag: 0.0004,
+  gravity: 9.81,
+  /** Extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
+  suspension: 8,
+  /** Collision capsule radius and its height range above the wheels' contact, m. */
+  bodyRadius: 0.9,
+  bodyLow: 0.35,
+  bodyHigh: 1.4,
+} as const;
+
+/** Offsets of the collision capsules along the body, m. */
+const BODY_CIRCLES = [-1.25, 0, 1.25];
+
+export class Vehicle {
+  readonly position = new Vector3();
+  yaw = 0;
+  /** World velocity on the ground plane, m/s. */
+  vx = 0;
+  vz = 0;
+  vy = 0;
+  /** Nose up positive, rad. */
+  pitch = 0;
+  /** Left side up positive, rad. */
+  roll = 0;
+  /** Current front wheel angle, rad (positive right). */
+  steer = 0;
+  /** Wheel rotation, rad. */
+  wheelSpin = 0;
+  grounded = true;
+  braking = false;
+  surface: Surface = 'paved';
+  /** Set when the last step touched an obstacle. */
+  hit = false;
+  private readonly env: VehicleEnv;
+  private acc = 0;
+  private readonly bottom = new Vector3();
+  private readonly top = new Vector3();
+
+  constructor(env: VehicleEnv) {
+    this.env = env;
+  }
+
+  /** Puts the car at rest on the ground at (x, z), facing `yaw`. */
+  place(x: number, z: number, yaw: number, nearY = Infinity): void {
+    this.position.set(x, 0, z);
+    this.yaw = yaw;
+    this.vx = this.vz = this.vy = 0;
+    this.steer = 0;
+    this.acc = 0;
+    const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
+    this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
+    this.pitch = g?.pitch ?? 0;
+    this.roll = g?.roll ?? 0;
+    this.grounded = true;
+    this.surface = this.env.surfaceAt(x, z);
+  }
+
+  /** Signed speed along the heading, m/s. */
+  get speed(): number {
+    return this.vx * -Math.sin(this.yaw) + this.vz * -Math.cos(this.yaw);
+  }
+
+  /** Advances by `dt` seconds of frame time in fixed steps; returns the number of steps taken. */
+  update(dt: number, input: VehicleInput): number {
+    this.acc += Math.min(dt, 0.25);
+    let n = 0;
+    while (this.acc >= CAR.step - 1e-9) {
+      this.acc -= CAR.step;
+      this.fixedStep(CAR.step, input);
+      n++;
+    }
+    return n;
+  }
+
+  private fixedStep(dt: number, input: VehicleInput): void {
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const rx = Math.cos(this.yaw);
+    const rz = -Math.sin(this.yaw);
+    let vf = this.vx * fx + this.vz * fz;
+    let vr = this.vx * rx + this.vz * rz;
+    const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
+    const s = SURFACES[surface];
+    const throttle = Math.max(-1, Math.min(1, input.throttle));
+
+    // steering: the lock shrinks with speed; the wheels turn at a limited rate
+    const lock = CAR.maxSteer / (1 + Math.abs(vf) / CAR.steerFade);
+    const want = Math.max(-1, Math.min(1, input.steer)) * lock;
+    this.steer += Math.max(-CAR.steerRate * dt, Math.min(CAR.steerRate * dt, want - this.steer));
+
+    this.braking = input.handbrake || (throttle < 0 && vf > 0.5) || (throttle > 0 && vf < -0.5);
+    if (this.grounded) {
+      // longitudinal
+      let a = 0;
+      if (throttle > 0 && vf >= -0.5) a += CAR.engine * throttle * Math.max(0, 1 - (vf / s.topSpeed) ** 2);
+      else if (throttle < 0 && vf <= 0.5) a += CAR.engine * 0.6 * throttle * Math.max(0, 1 - (vf / CAR.reverseTop) ** 2);
+      // over the surface's top speed (e.g. leaving the road fast) the ground slows the car hard
+      let resist = s.rolling + CAR.drag * vf * vf + Math.max(0, Math.min(4, (Math.abs(vf) - s.topSpeed) * 0.5));
+      if (this.braking && !input.handbrake) resist += CAR.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
+      if (input.handbrake) resist += CAR.handbrake * s.grip;
+      // without throttle a crawling car comes to rest instead of creeping (an automatic's hold)
+      if (throttle === 0 && Math.abs(vf) < 1) resist += 3;
+      a -= CAR.gravity * Math.sin(this.pitch);
+      vf += a * dt;
+      // resistances slow the car down but never reverse it
+      const slow = resist * dt;
+      vf = Math.abs(vf) <= slow ? 0 : vf - Math.sign(vf) * slow;
+
+      // yaw: bicycle model, capped by the grip (understeer)
+      let yawRate = (-vf / CAR.wheelbase) * Math.tan(this.steer);
+      const maxRate = (s.grip * CAR.gravity * 0.95) / Math.max(1, Math.abs(vf));
+      yawRate = Math.max(-maxRate, Math.min(maxRate, yawRate));
+      if (input.handbrake) yawRate *= 1.5;
+      this.yaw += yawRate * dt;
+
+      // lateral grip pulls the velocity onto the heading; the handbrake lets it slide
+      const hold = s.grip * (input.handbrake ? 1.2 : 10);
+      vr *= Math.exp(-hold * dt);
+      this.wheelSpin += (vf / CAR.wheelRadius) * dt;
+    } else {
+      const k = Math.exp(-CAR.drag * Math.hypot(vf, vr) * dt);
+      vf *= k;
+      vr *= k;
+      this.wheelSpin += (vf / CAR.wheelRadius) * dt;
+    }
+
+    // back to world velocity along the new heading
+    const nfx = -Math.sin(this.yaw);
+    const nfz = -Math.cos(this.yaw);
+    const nrx = Math.cos(this.yaw);
+    const nrz = -Math.sin(this.yaw);
+    this.vx = vf * nfx + vr * nrx;
+    this.vz = vf * nfz + vr * nrz;
+
+    const ox = p.x;
+    const oz = p.z;
+    p.x += this.vx * dt;
+    p.z += this.vz * dt;
+    this.collide();
+
+    const g = this.wheelGround(p.y);
+    if (!g) {
+      // the edge of the world: stay inside
+      p.x = ox;
+      p.z = oz;
+      this.vx = this.vz = 0;
+      return;
+    }
+    this.vertical(dt, g);
+  }
+
+  /** Mean height, pitch and roll of the ground under the four wheels. */
+  private wheelGround(nearY: number): { height: number; pitch: number; roll: number } | undefined {
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const rx = Math.cos(this.yaw);
+    const rz = -Math.sin(this.yaw);
+    const hl = CAR.wheelbase / 2;
+    const ht = CAR.track / 2;
+    const at = (f: number, r: number) => this.env.groundAt(p.x + fx * f + rx * r, p.z + fz * f + rz * r, nearY);
+    const fl = at(hl, -ht);
+    const fr = at(hl, ht);
+    const rl = at(-hl, -ht);
+    const rr = at(-hl, ht);
+    if (fl === undefined || fr === undefined || rl === undefined || rr === undefined) return undefined;
+    return {
+      height: (fl + fr + rl + rr) / 4,
+      pitch: Math.atan2((fl + fr - rl - rr) / 2, CAR.wheelbase),
+      roll: Math.atan2((fl + rl - fr - rr) / 2, CAR.track),
+    };
+  }
+
+  private vertical(dt: number, g: { height: number; pitch: number; roll: number }): void {
+    const p = this.position;
+    if (this.grounded) {
+      const follow = (g.height - p.y) / dt;
+      if (follow < this.vy - (CAR.gravity + CAR.suspension) * dt && g.height < p.y - 0.02) {
+        // the ground falls away faster than the wheels can follow: airborne
+        this.grounded = false;
+        this.vy -= CAR.gravity * dt;
+        p.y += this.vy * dt;
+      } else {
+        p.y = g.height;
+        this.vy = Math.max(-30, Math.min(30, follow));
+        this.settle(dt, g, 15);
+        return;
+      }
+    } else {
+      this.vy -= CAR.gravity * dt;
+      p.y += this.vy * dt;
+    }
+    if (p.y <= g.height) {
+      p.y = g.height;
+      this.vy = 0;
+      this.grounded = true;
+      this.settle(dt, g, 25);
+    } else {
+      // in the air the nose drops slowly
+      this.pitch += (-0.15 - this.pitch) * Math.min(1, dt * 0.8);
+    }
+  }
+
+  private settle(dt: number, g: { pitch: number; roll: number }, rate: number): void {
+    const k = Math.min(1, dt * rate);
+    this.pitch += (g.pitch - this.pitch) * k;
+    this.roll += (g.roll - this.roll) * k;
+  }
+
+  private collide(): void {
+    this.hit = false;
+    const world = this.env.obstacles;
+    if (!world) return;
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    let nx = 0;
+    let nz = 0;
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const off of BODY_CIRCLES) {
+        const cx = p.x + fx * off;
+        const cz = p.z + fz * off;
+        this.bottom.set(cx, p.y + CAR.bodyLow + CAR.bodyRadius, cz);
+        this.top.set(cx, p.y + CAR.bodyHigh, cz);
+        if (this.top.y < this.bottom.y) this.top.y = this.bottom.y;
+        const push = world.pushOut(this.bottom, this.top, CAR.bodyRadius);
+        if (!push) continue;
+        p.x += push.x;
+        p.z += push.z;
+        nx += push.x;
+        nz += push.z;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    const len = Math.hypot(nx, nz);
+    if (len < 1e-9) return;
+    this.hit = true;
+    nx /= len;
+    nz /= len;
+    const vn = this.vx * nx + this.vz * nz;
+    if (vn >= 0) return;
+    // remove the speed into the wall (a little bounce) and lose some of the rest with the impact
+    const tx = this.vx - vn * nx;
+    const tz = this.vz - vn * nz;
+    const speed = Math.hypot(this.vx, this.vz);
+    const keep = Math.max(0, 1 - 0.6 * (-vn / Math.max(speed, 1e-6)) - 0.05);
+    this.vx = tx * keep - 0.15 * vn * nx;
+    this.vz = tz * keep - 0.15 * vn * nz;
+  }
+}
