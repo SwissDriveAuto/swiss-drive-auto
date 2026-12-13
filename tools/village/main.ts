@@ -39,7 +39,7 @@ Options (world):
   --radius <m>        Build only the tiles within m metres (square) of the site centre.
   --only <e0,n0,e1,n1>  Build only the tiles overlapping this LV95 rectangle.
   --levels <a,b,..>   Build only these terrain levels (0 = roots).
-  --layers <list>     Any of terrain,buildings,roads,far (default all).`;
+  --layers <list>     Any of terrain,buildings,roads,far,map (default all).`;
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -159,6 +159,7 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
   log(table(['level', 'tile', 'posts', 'image', 'built', 'planned'], m.levels.map((l) => [String(l.level), `${l.size} m`, `${l.spacing} m`, `${l.texture} px (${l.metresPerPixel.toFixed(2)} m)`, String(m.progress[l.level]!.built), String(m.progress[l.level]!.planned)])));
   log('');
   log(`terrain ${m.totals.terrainTiles} tiles, ${m.totals.terrainTriangles} triangles; buildings ${m.totals.buildings} in ${m.buildings?.tiles.length ?? 0} tiles (${m.buildingsFar?.tiles.length ?? 0} far tiles); roads ${m.totals.roadTriangles} triangles in ${m.roads?.tiles.length ?? 0} tiles`);
+  if (m.map) log(`map: ${m.map.levels.map((l) => `${l.tiles.length} tiles of ${l.size / 1000} km`).join(', ')}; route graph ${m.map.counts.nodes} nodes, ${m.map.counts.edges} edges; places ${Object.entries(m.map.counts.places).map(([k, n]) => `${n} ${k}`).join(', ')}`);
   log(`package ${formatBytes(m.totals.bytes)}; this run: built ${res.run.built}, skipped ${res.run.skipped}, failed ${res.run.failed.length}, left ${res.run.left}, in ${((performance.now() - t0) / 60000).toFixed(1)} min`);
   if (res.run.left > 0) log(`not finished: run the same command again to continue`);
   return res.run.failed.length ? 1 : 0;

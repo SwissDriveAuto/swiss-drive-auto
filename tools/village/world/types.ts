@@ -8,6 +8,7 @@
  * z = −(N − N0), metres, vertices already in the world frame.
  */
 import type { SourceDataset } from '../types.ts';
+import type { MapManifest } from './nav-format.ts';
 
 export const WORLD_FORMAT = 'village-twin-world';
 
@@ -100,6 +101,8 @@ export interface WorldManifest {
   roads?: WorldLayer;
   /** Road centrelines with driving profiles, one `village-twin-road-lines` file per road tile. */
   roadLines?: WorldLayer;
+  /** The full-screen map's tiles, the road graph for routes and the place index for search (layer `map`, nav-format.ts). */
+  map?: MapManifest;
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
   /** How much of the plan is built: tiles per level planned and built. */
   progress: { level: number; planned: number; built: number }[];
