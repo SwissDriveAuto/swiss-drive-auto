@@ -46,7 +46,16 @@ If personal information is found in the history, stop and tell the owner; do not
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. See the spec, §4.1.
 - Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
 
-## 4. Commits
+## 4. Never delete data
+
+Everything under `data/` is the owner's private input or a long download. It is not in git, so nothing can restore it.
+
+- Never delete, move, rename or overwrite anything under `data/` (including `data/personal/`, `data/swisstopo/` and built packages), or the folders these links point to, unless the owner asks for it in that conversation.
+- This includes the `data/` links themselves in any checkout or worktree. Leave them in place when you finish; `data/` is git-ignored.
+- Write new output next to the old one (a new folder or file name) and let the owner decide when the old one goes. Tools may add files to `data/swisstopo/` and replace a built package only through their own documented commands.
+- Be careful with `rm -r` near a link: a trailing slash follows the link and deletes the real contents.
+
+## 5. Commits
 
 - Use Conventional Commits with an all-lowercase subject: `type(scope): short subject`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`. The scope is optional (`house`, `village`, `viewer`, `tools`).
 - For a non-trivial commit, add a blank line and a body. Use a `-` bullet list when there are several points.
