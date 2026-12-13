@@ -7,7 +7,23 @@ import type { Camera, Group, Vector3 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { Extent, RoadNetwork } from './roadnet.ts';
 
-export type BuildingStyle = 'plain' | 'coloured';
+/** How village and world buildings look: facades (windows, wall materials, roof patterns; world packages built since v0.17), coloured (vertex colours) or plain. */
+export type BuildingStyle = 'facades' | 'coloured' | 'plain';
+
+/** The building looks in the order the B key cycles them (and their code in the settings). */
+export const BUILDING_LOOKS: readonly BuildingStyle[] = ['facades', 'coloured', 'plain'];
+
+/** The look after `style` in the cycle facades → coloured → plain, skipping facades where the package has none. */
+export function nextBuildingStyle(style: BuildingStyle, hasFacades: boolean): BuildingStyle {
+  const looks = BUILDING_LOOKS.filter((l) => hasFacades || l !== 'facades');
+  return looks[(looks.indexOf(style) + 1) % looks.length] ?? 'coloured';
+}
+
+/** The look named by a URL value (`?buildings=plain`), else the stored code, else facades. */
+export function startBuildingStyle(param: string | null, stored: number): BuildingStyle {
+  if (param && (BUILDING_LOOKS as readonly string[]).includes(param)) return param as BuildingStyle;
+  return BUILDING_LOOKS[Math.round(stored)] ?? 'facades';
+}
 
 /** The road network for driving: all of it (a village), or the tiles around the car (a world). */
 export interface DriveRoads {
@@ -40,6 +56,8 @@ export interface Scenery {
   readonly buildings: number;
   /** Whether the package has building colours. */
   hasBuildingColours: boolean;
+  /** Whether the package can show facades (world packages). */
+  readonly hasFacades: boolean;
   buildingStyle: BuildingStyle;
   setBuildingStyle(style: BuildingStyle): BuildingStyle;
   /** Terrain height at world (x, z), or undefined outside; under the house it is the terrain before the cut. */

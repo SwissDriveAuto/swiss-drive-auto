@@ -1,6 +1,6 @@
 /**
  * Minimal glTF 2.0 binary (GLB) writer: named nodes, one mesh per node,
- * positions + optional normals, one or two sets of texture coordinates and vertex colours + indices. Y up,
+ * positions + optional normals, one or two sets of texture coordinates, vertex colours and custom `_` attributes + indices. Y up,
  * metres. Each node gets its own material unless it names a shared one; a
  * material may carry one embedded image (JPEG or PNG) and may be unlit.
  */
@@ -24,6 +24,7 @@ export interface SceneNode {
 
 const FLOAT = 5126;
 const UINT8 = 5121;
+const INT16 = 5122;
 const UINT16 = 5123;
 const UINT32 = 5125;
 const ARRAY_BUFFER = 34962;
@@ -136,6 +137,24 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
       }
       json.accessors.push({ bufferView: addView(rgba, ARRAY_BUFFER), componentType: UINT8, normalized: true, count: vertexCount, type: 'VEC4' });
       attributes.COLOR_0 = json.accessors.length - 1;
+    }
+    for (const [name, a] of Object.entries(mesh.attributes)) {
+      if (a.values.length !== vertexCount * a.size) throw new Error(`gltf: attribute ${name} has ${a.values.length} values for ${vertexCount} vertices`);
+      // vertex attributes must be 4-byte aligned: pad each element
+      const stride = a.type === 'int16' ? (a.size * 2 + 3) & ~3 : (a.size + 3) & ~3;
+      const bytes = new Uint8Array(vertexCount * stride);
+      const view = new DataView(bytes.buffer);
+      for (let i = 0; i < vertexCount; i++)
+        for (let k = 0; k < a.size; k++) {
+          const v = a.values[i * a.size + k]!;
+          if (a.type === 'int16') view.setInt16(i * stride + k * 2, Math.max(-32768, Math.min(32767, Math.round(v))), true);
+          else bytes[i * stride + k] = Math.round(Math.min(1, Math.max(0, v)) * 255);
+        }
+      const type = `${a.size === 1 ? 'SCALAR' : `VEC${a.size}`}`;
+      const view0 = addView(bytes, ARRAY_BUFFER);
+      json.bufferViews[view0]!.byteStride = stride;
+      json.accessors.push({ bufferView: view0, componentType: a.type === 'int16' ? INT16 : UINT8, ...(a.type === 'uint8n' ? { normalized: true } : {}), count: vertexCount, type });
+      attributes[name] = json.accessors.length - 1;
     }
     json.accessors.push({ bufferView: addView(idx, ELEMENT_ARRAY_BUFFER), componentType: idx instanceof Uint16Array ? UINT16 : UINT32, count: idx.length, type: 'SCALAR' });
     const idxAcc = json.accessors.length - 1;

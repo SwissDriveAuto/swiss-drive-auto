@@ -67,6 +67,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   lookCurve: { label: 'Right stick response curve', note: '1 is linear; higher is finer near the centre' },
   invertY: { label: 'Invert right stick up / down' },
   gameGround: { label: 'Ground: game textures instead of the aerial imagery' },
+  buildingLook: { label: 'Buildings: facades, coloured or plain' },
 };
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
