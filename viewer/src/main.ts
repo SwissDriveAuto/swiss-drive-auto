@@ -320,19 +320,23 @@ function updateDesktop(dt: number): void {
   let wish = autopilotWish(dt);
   let dy = 0;
   if (!wish) {
-    // A/D and the left/right arrows turn; Z/X step sideways.
+    // A/D and the left/right arrows turn; Q/E step sideways.
     const turn = desktop.axis('KeyD', 'KeyA') + desktop.axis('ArrowRight', 'ArrowLeft');
     desktop.yaw += Math.sign(turn) * TURN_SPEED * dt;
     rig.rotation.y = desktop.yaw;
     const fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
-    const side = desktop.axis('KeyZ', 'KeyX');
+    const side = desktop.axis('KeyQ', 'KeyE');
     const speed = w.fly ? FLY_SPEED : desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight') ? RUN_SPEED : WALK_SPEED;
     const len = Math.hypot(fwd, side) || 1;
     const s = Math.sin(desktop.yaw);
     const c = Math.cos(desktop.yaw);
     // forward = (-sin, -cos), right = (cos, -sin)
     wish = [((-s * fwd + c * side) / len) * speed * dt, ((-c * fwd - s * side) / len) * speed * dt];
-    if (w.fly) dy = (desktop.axis('KeyQ', 'KeyE') + (desktop.keys.has('Space') ? 1 : 0)) * speed * dt;
+    if (w.fly) {
+      // Flying follows the view: looking up or down while moving forward climbs or descends.
+      const climb = fwd * Math.sin(desktop.pitch) + desktop.axis('KeyZ', 'Space');
+      dy = climb * speed * dt;
+    }
   }
   w.step(dt, wish[0], wish[1], dy);
   rig.position.copy(w.position);

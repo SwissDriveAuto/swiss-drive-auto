@@ -26,8 +26,8 @@ Click the view to capture the mouse (Esc releases it).
 |---|---|
 | W S or ↑ ↓ | Walk forward and back. Shift runs, Space jumps |
 | A D or ← → | Turn left and right (the mouse also looks) |
-| Z X | Step sideways |
-| F | Fly / no-clip (E up, Q down), for drafts with modelling errors |
+| Q E | Step sideways left and right |
+| F | Fly / no-clip: moving forward follows where you look; Space up, Z down, for drafts with modelling errors |
 | 1 … 9, PgUp, PgDn | Jump to a level (spawn point of that level) |
 | G | Autopilot: walk the stair that starts (or ends) on this level |
 | R | Hide / show the roof |
