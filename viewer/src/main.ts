@@ -116,6 +116,8 @@ let walker: Walker | undefined;
 const world = new CompositeWorld();
 let spawns: Spawn[] = [];
 let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'kind';
+/** Roads and paths over the village imagery; `?roads=0` starts without them. */
+let showRoads = params.get('roads') !== '0';
 let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
 let measurement: Measurement | undefined;
 let lastSummary: FrameSummary | undefined;
@@ -213,6 +215,7 @@ async function load(): Promise<void> {
       world,
       onProgress: (done, total) => (statusEl.textContent = `Loading village… ${done}/${total} chunks`),
     });
+    village.roads.visible = showRoads;
     scene.add(village.root);
     const m = village.manifest;
     // a 3 km scene: see across it, fade out the edge
@@ -351,6 +354,12 @@ function onAction(a: Action): void {
       colourMode = colourMode === 'kind' ? 'finish' : 'kind';
       if (house) setColourMode(house, colourMode);
       hud.setNote(colourMode === 'kind' ? 'Colours by surface kind' : 'Colours from the plan finishes');
+      break;
+    case 'roads':
+      if (!village) break;
+      showRoads = !showRoads;
+      village.roads.visible = showRoads;
+      hud.setNote(village.roads.children.length ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This village package has no roads');
       break;
     case 'measure':
       if (!measurement) void measure();

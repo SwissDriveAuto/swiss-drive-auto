@@ -9,10 +9,9 @@
  * surfaces are used. The EGID is a generic attribute `EGID`.
  */
 import { createReadStream } from 'node:fs';
-import { open } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
-import { createInflateRaw } from 'node:zlib';
 import type { Rect } from '../lib/geometry.ts';
+import { firstZipEntryStream } from './zip.ts';
 
 export type SurfaceType = 'wall' | 'roof' | 'ground' | 'other';
 
@@ -36,27 +35,11 @@ const SURFACE_TYPES: Record<string, SurfaceType> = {
 
 const MEMBER_END = '</core:cityObjectMember>';
 
-/** Where the deflate stream of the (first) file in a zip archive starts. */
-async function zipDataOffset(file: string): Promise<number> {
-  const fh = await open(file, 'r');
-  try {
-    const head = Buffer.alloc(30);
-    await fh.read(head, 0, 30, 0);
-    if (head.readUInt32LE(0) !== 0x04034b50) throw new Error(`${file}: not a zip file`);
-    const method = head.readUInt16LE(8);
-    if (method !== 8) throw new Error(`${file}: unsupported zip compression method ${method}`);
-    return 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
-  } finally {
-    await fh.close();
-  }
-}
-
 /** Text of the first file in a zip archive (or of a plain `.gml` file), chunk by chunk. */
 async function* gmlText(file: string): AsyncGenerator<string> {
   let stream: Readable;
   if (file.endsWith('.zip')) {
-    const start = await zipDataOffset(file);
-    stream = createReadStream(file, { start }).pipe(createInflateRaw());
+    stream = await firstZipEntryStream(file);
   } else {
     stream = createReadStream(file);
   }

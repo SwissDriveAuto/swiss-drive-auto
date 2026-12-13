@@ -26,6 +26,13 @@ export interface BuildingChunk {
   triangles: number;
 }
 
+export interface RoadChunk {
+  file: string;
+  triangles: number;
+  /** Length of road and path lines drawn in the chunk, m. */
+  length: number;
+}
+
 export interface VillageChunk {
   /** `<column>_<row>`, column from west, row from north. */
   id: string;
@@ -37,6 +44,16 @@ export interface VillageChunk {
   bounds: WorldBounds;
   terrain: TerrainChunk;
   buildings?: BuildingChunk;
+  roads?: RoadChunk;
+}
+
+/** Roads and paths of swissTLM3D in the square. */
+export interface RoadSummary {
+  /** Per swissTLM3D road class (`objektart`): line features drawn and their length inside the square, m. */
+  classes: { kind: string; width: number; segments: number; length: number }[];
+  /** Line features left out: tunnels (and lines inside buildings), and classes without a road width (ferries, car trains, via ferratas). */
+  skipped: { tunnel: number; other: number };
+  triangles: number;
 }
 
 export interface SourceDataset {
@@ -61,6 +78,8 @@ export interface VillageManifest {
   chunks: VillageChunk[];
   totals: { terrainTriangles: number; buildingTriangles: number; buildings: number; buildingsWithEgid: number; textureBytes: number };
   sources: SourceDataset[];
+  /** Absent when the package was built without swissTLM3D. */
+  roads?: RoadSummary;
   attribution: string;
 }
 

@@ -1,11 +1,12 @@
 /**
  * Loads the village package (tools/village) served at `./village/`: terrain
- * chunks with their aerial image (unlit, as the imagery has its own shading)
- * and building chunks. The buildings of a chunk are merged into one wall and
+ * chunks with their aerial image (unlit, as the imagery has its own shading),
+ * road chunks (unlit vertex colours, drawn just in front of the terrain) and
+ * building chunks. The buildings of a chunk are merged into one wall and
  * one roof mesh for rendering, after leaving out the buildings a loaded
  * house replaces (same EGID).
  */
-import { Box3, DoubleSide, Group, Mesh, MeshLambertMaterial, type BufferGeometry, type Material, type MeshBasicMaterial, type Object3D } from 'three';
+import { Box3, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, type BufferGeometry, type Material, type Object3D } from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildingExtras, VillageChunk, VillageManifest } from '../../tools/village/types.ts';
@@ -26,6 +27,7 @@ export function checkVillage(manifest: unknown): VillageManifest {
     if (!isObject(c) || !isObject(c.terrain) || typeof c.terrain.file !== 'string') throw new Error('village: a chunk has no terrain file');
     packageUrl('/', c.terrain.file);
     if (c.buildings) packageUrl('/', c.buildings.file);
+    if (c.roads) packageUrl('/', c.roads.file);
   }
   return m;
 }
@@ -39,6 +41,8 @@ export function buildingEgids(extras: Partial<BuildingExtras>): number[] {
 export interface LoadedVillage {
   manifest: VillageManifest;
   root: Group;
+  /** All road chunks (empty when the package has none); toggle its `visible`. */
+  roads: Group;
   /** swisstopo buildings left out because the house replaces them. */
   hidden: string[];
   buildings: number;
@@ -65,15 +69,21 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   root.name = 'village';
   const wallMat = new MeshLambertMaterial({ color: 0xe6e0d3, side: DoubleSide });
   const roofMat = new MeshLambertMaterial({ color: 0x9a5546, side: DoubleSide });
+  // one shared material for every road chunk; pulled towards the camera in depth so the ribbons never flicker with the terrain
+  const roadMat = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  const roads = new Group();
+  roads.name = 'roads';
+  root.add(roads);
   const hide = new Set(opts.hideEgids ?? []);
   const hidden: string[] = [];
   let buildings = 0;
   const terrainParts: { chunk: VillageChunk; collider?: Collider; mesh: Object3D }[] = [];
 
   const loadChunk = async (c: VillageChunk): Promise<void> => {
-    const [terrain, built] = await Promise.all([
+    const [terrain, built, road] = await Promise.all([
       loader.loadAsync(packageUrl(baseUrl, c.terrain.file)),
       c.buildings ? loader.loadAsync(packageUrl(baseUrl, c.buildings.file)) : undefined,
+      c.roads ? loader.loadAsync(packageUrl(baseUrl, c.roads.file)) : undefined,
     ]);
     const ground = terrain.scene;
     ground.name = `terrain/${c.id}`;
@@ -91,6 +101,17 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       box: boxOf(ground),
       make: () => (part.collider ??= Collider.fromObjects([ground])),
     });
+
+    if (road) {
+      road.scene.name = `roads/${c.id}`;
+      road.scene.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        (m.material as Material).dispose();
+        m.material = roadMat;
+      });
+      roads.add(road.scene);
+    }
 
     if (!built) return;
     built.scene.updateMatrixWorld(true);
@@ -156,5 +177,5 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
     part.collider ??= Collider.fromObjects([part.mesh]);
     return part.collider.groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
   };
-  return { manifest, root, hidden, buildings, terrainHeightAt };
+  return { manifest, root, roads, hidden, buildings, terrainHeightAt };
 }

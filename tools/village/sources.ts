@@ -9,6 +9,7 @@ import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest
 export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
 export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
+export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
 export interface RasterTile {
@@ -20,8 +21,8 @@ export interface RasterTile {
   gsd: number;
 }
 
-/** A zipped CityGML file of swissBUILDINGS3D on disk. */
-export interface BuildingFile {
+/** A national (not tiled) file on disk: a zipped CityGML sheet of swissBUILDINGS3D, or the zipped swissTLM3D GeoPackage. */
+export interface SourceFile {
   entry: ManifestEntry;
   file: string;
 }
@@ -40,10 +41,12 @@ export function parseTileName(name: string): { rect: Rect; gsd: number } | undef
 export interface SwisstopoFiles {
   terrain: RasterTile[];
   imagery: RasterTile[];
-  buildings: BuildingFile[];
+  buildings: SourceFile[];
+  /** The swissTLM3D GeoPackage (zipped), newest release first; empty when not downloaded. */
+  roads: SourceFile[];
 }
 
-/** Lists the raster tiles that overlap `area` and every building file (their extent is read from the files). */
+/** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
   const raster = (collection: string): RasterTile[] =>
     entries.flatMap((entry) => {
@@ -57,6 +60,10 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
     imagery: raster(IMAGERY_COLLECTION),
     buildings: entries
       .filter((e) => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip'))
+      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+    roads: entries
+      .filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip'))
+      .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
   };
 }

@@ -19,7 +19,7 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
-URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
+URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?roads=0` starts with the village roads hidden; `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
 
 ## Desktop
 
@@ -36,6 +36,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | G | Autopilot: walk the stair that starts (or ends) on this level |
 | R | Hide / show the roof |
 | C | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
+| T | Village: show or hide the roads and paths (to compare with the plain aerial imagery) |
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
 
@@ -44,7 +45,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 With a village package the viewer starts in fly mode a few hundred metres south of the site centre, looking at it. Flying is 40 m/s (Shift: 200 m/s); walking speeds are unchanged. Press F to land: the walker then falls onto the terrain or a roof and walks on it, and swisstopo buildings stop it like walls.
 
 - **House placement:** the house is placed by its manifest (`anchor`, `rotation_deg`, see the [house schema](../docs/house-schema.md)). When `anchor.height_ln02` is null, house-local y = 0 (the ground floor) is put at the terrain height under the anchor. The swisstopo building with the same EGID as the house manifest's `building.egid` is left out.
-- **Rendering:** each terrain chunk is one draw call with its aerial image (unlit, since the image has its own light and shadow; anisotropic filtering on); the buildings of a chunk are merged into one wall and one roof mesh (Lambert, two draw calls). A 3 km square is 45–100 draw calls and 0.8–1.15 million triangles in view on the desktop (frustum culling drops the chunks behind you); a house adds one draw call per surface. Fog starts at 0.8 × the square size and the far plane is at 3 × the size. The near plane is 0.5 m while flying and 0.1 m while walking.
+- **Rendering:** each terrain chunk is one draw call with its aerial image (unlit, since the image has its own light and shadow; anisotropic filtering on); the roads and paths of a chunk are one more (unlit vertex colours, one shared material with a polygon offset so they never flicker against the terrain; T hides them); the buildings of a chunk are merged into one wall and one roof mesh (Lambert, two draw calls). A 3 km square is 45–100 draw calls and 0.8–1.15 million triangles in view on the desktop, plus up to one draw call per chunk for the roads (about 20 draw calls and 60,000 triangles in the fly-in view) (frustum culling drops the chunks behind you); a house adds one draw call per surface. Fog starts at 0.8 × the square size and the far plane is at 3 × the size. The near plane is 0.5 m while flying and 0.1 m while walking.
 - **Collision:** every chunk (terrain, buildings) and the house is its own collision part; a part's BVH is built the first time the walker comes near it, so flying costs nothing.
 - **Attribution:** "© swisstopo" with the dataset years is shown bottom right.
 

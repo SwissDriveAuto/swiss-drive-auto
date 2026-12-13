@@ -14,7 +14,7 @@ const REPO_DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 
 const USAGE = `Usage: village build [options]
 
-Builds <out>/manifest.json, <out>/terrain/<chunk>.glb and <out>/buildings/<chunk>.glb
+Builds <out>/manifest.json and <out>/{terrain,buildings,roads}/<chunk>.glb
 for the square around the site centre in <data-dir>/personal/site.json.
 
 Options:
@@ -77,6 +77,16 @@ export async function run(argv: string[], log: (line: string) => void = console.
   );
   log('');
   log(`chunks ${m.chunks.length}; terrain ${m.totals.terrainTriangles} triangles; buildings ${m.totals.buildings} (${m.totals.buildingsWithEgid} with EGID), ${m.totals.buildingTriangles} triangles`);
+  if (m.roads) {
+    log('');
+    log(
+      table(
+        ['road class', 'width', 'lines', 'length'],
+        m.roads.classes.map((c) => [c.kind, `${c.width} m`, String(c.segments), `${(c.length / 1000).toFixed(2)} km`]),
+      ),
+    );
+    log(`roads ${m.roads.triangles} triangles; left out: ${m.roads.skipped.tunnel} tunnel(s), ${m.roads.skipped.other} other(s)`);
+  }
   log(`package ${formatBytes(res.bytes)} on disk; built in ${seconds.toFixed(1)} s`);
   log(`sources: ${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')} (${s.tiles})`).join('; ')}. ${m.attribution}`);
   return 0;

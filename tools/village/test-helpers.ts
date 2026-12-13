@@ -1,9 +1,11 @@
 /**
  * Tiny synthetic swisstopo data at fictional coordinates around
  * E 2'600'000 / N 1'200'000, written to a temporary folder: four 1 km
- * terrain and imagery tiles and one zipped CityGML sheet. Never real tiles.
+ * terrain and imagery tiles, one zipped CityGML sheet and a zipped GeoPackage
+ * with a few roads. Never real tiles.
  */
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { zipSync } from 'fflate';
@@ -89,6 +91,59 @@ ${members.join('\n')}
 
 export const zipText = (name: string, text: string): Uint8Array => zipSync({ [name]: new TextEncoder().encode(text) });
 
+/** A GeoPackage geometry blob (little-endian, XY envelope) of a LineString Z. */
+export function gpkgLine(points: readonly (readonly [number, number, number])[]): Uint8Array {
+  const out = new Uint8Array(8 + 32 + 9 + points.length * 24);
+  const dv = new DataView(out.buffer);
+  out.set([0x47, 0x50, 0, 0b011], 0); // "GP", version 0, envelope code 1 (XY), little endian
+  dv.setInt32(4, 2056, true);
+  const es = points.map((p) => p[0]);
+  const ns = points.map((p) => p[1]);
+  [Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns)].forEach((v, i) => dv.setFloat64(8 + i * 8, v, true));
+  out[40] = 1;
+  dv.setUint32(41, 1002, true); // ISO LineString Z
+  dv.setUint32(45, points.length, true);
+  points.forEach((p, i) => p.forEach((v, k) => dv.setFloat64(49 + i * 24 + k * 8, v, true)));
+  return out;
+}
+
+export interface RoadFeature {
+  objektart: string;
+  belagsart?: string;
+  kunstbaute?: string;
+  points: [number, number, number][];
+}
+
+/** A minimal swissTLM3D-like GeoPackage: the road table with its R-tree index (no gpkg_* metadata tables, which the reader does not need). */
+export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): void {
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE tlm_strassen_strasse (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, belagsart TEXT, kunstbaute TEXT, name TEXT);
+    CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy);`);
+  const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, name) VALUES (?, ?, ?, ?, ?)');
+  const index = db.prepare('INSERT INTO rtree_tlm_strassen_strasse_geom VALUES (?, ?, ?, ?, ?)');
+  for (const f of features) {
+    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', 'Fictional Street');
+    const es = f.points.map((p) => p[0]);
+    const ns = f.points.map((p) => p[1]);
+    index.run(r.lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));
+  }
+  db.close();
+}
+
+/** Roads of the fixture: a paved road across the centre (cut by the chunk edges), a track, a path, a bridge, a tunnel and a ferry. */
+export function fixtureRoads(): RoadFeature[] {
+  const c = FIXTURE_CENTRE;
+  const g = (de: number, dn: number, up = 0): [number, number, number] => [c.e + de, c.n + dn, fixtureHeight(c.e + de, c.n + dn) + up];
+  return [
+    { objektart: '4m Strasse', points: [g(-300, -5), g(-100, -5), g(100, 20), g(300, 20)] },
+    { objektart: '3m Strasse', belagsart: 'Natur', points: [g(-100, -5), g(-100, -200)] },
+    { objektart: '1m Weg', belagsart: 'Natur', points: [g(50, 100), g(80, 150), g(60, 200)] },
+    { objektart: '6m Strasse', kunstbaute: 'Bruecke', points: [g(200, -100, 30), g(260, -100, 30)] },
+    { objektart: '4m Strasse', kunstbaute: 'Tunnel', points: [g(-300, 100, -20), g(-200, 100, -20)] },
+    { objektart: 'Faehre', belagsart: 'k_W', points: [g(-300, 300), g(-200, 300)] },
+  ];
+}
+
 export interface Fixture {
   dataDir: string;
   swisstopoDir: string;
@@ -96,8 +151,9 @@ export interface Fixture {
 
 /**
  * Writes `<dataDir>/swisstopo/` with a manifest, 2 × 2 terrain and imagery
- * tiles around FIXTURE_CENTRE and one building sheet: building A (EGID 9000001)
- * near the centre, B without EGID, C outside the 1 km square.
+ * tiles around FIXTURE_CENTRE, one building sheet (building A (EGID 9000001)
+ * near the centre, B without EGID, C outside the 1 km square) and the roads of
+ * `fixtureRoads`.
  */
 export async function writeFixture(): Promise<Fixture> {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'vt-village-'));
@@ -126,6 +182,10 @@ export async function writeFixture(): Promise<Fixture> {
     { minE: c.e - 200, minN: c.n - 150, maxE: c.e + 910, maxN: c.n + 20 },
   );
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
+  const gpkg = path.join(dataDir, 'roads.gpkg');
+  writeRoadsGpkg(gpkg, fixtureRoads());
+  await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
+  await rm(gpkg);
   await writeFile(path.join(swisstopoDir, 'manifest.json'), JSON.stringify({ source: 'fixture', updated: '2020-01-01T00:00:00Z', entries }, null, 2));
   return { dataDir, swisstopoDir };
 }

@@ -12,6 +12,8 @@ describe('village package', () => {
     assert.throws(() => checkVillage({ ...manifest, version: 2 }), /version/);
     assert.throws(() => checkVillage({ ...manifest, chunks: [] }), /chunks/);
     assert.throws(() => checkVillage({ ...manifest, chunks: [{ ...chunk, terrain: { ...chunk.terrain, file: '../x.glb' } }] }), /inside the package/);
+    assert.equal(checkVillage({ ...manifest, chunks: [{ ...chunk, roads: { file: 'roads/0_0.glb', triangles: 2, length: 1 } }] }).chunks[0]!.roads?.file, 'roads/0_0.glb');
+    assert.throws(() => checkVillage({ ...manifest, chunks: [{ ...chunk, roads: { file: '/etc/x.glb', triangles: 2, length: 1 } }] }), /inside the package/);
   });
 
   it('reads the EGIDs of a building node', () => {

@@ -70,28 +70,79 @@ export function planChunks(square: Rect, centre: { e: number; n: number }, chunk
   return out;
 }
 
+/**
+ * The height posts of a chunk: a regular grid over `rect` with posts about
+ * `spacing` apart (exactly on the chunk edges, so equal neighbours share
+ * their edge heights), row 0 in the north. The terrain mesh is made of these
+ * posts, and `heightAt` interpolates them the way the mesh triangulates them,
+ * so things draped with it lie exactly on the rendered terrain.
+ */
+export class TerrainPosts {
+  readonly rect: Rect;
+  readonly nx: number;
+  readonly ny: number;
+  /** Row-major (row from north), (nx + 1) × (ny + 1). */
+  readonly heights: Float64Array;
+
+  constructor(rect: Rect, spacing: number, grid: Grid) {
+    this.rect = rect;
+    this.nx = Math.max(1, Math.round((rect.maxE - rect.minE) / spacing));
+    this.ny = Math.max(1, Math.round((rect.maxN - rect.minN) / spacing));
+    this.heights = new Float64Array((this.nx + 1) * (this.ny + 1));
+    for (let j = 0; j <= this.ny; j++)
+      for (let i = 0; i <= this.nx; i++) {
+        const [e, n] = this.post(i, j);
+        const h = sample(grid, e, n);
+        this.heights[j * (this.nx + 1) + i] = Number.isNaN(h) ? 0 : h;
+      }
+  }
+
+  /** LV95 position of post (i, j). */
+  post(i: number, j: number): [number, number] {
+    const r = this.rect;
+    return [r.minE + (i * (r.maxE - r.minE)) / this.nx, r.maxN - (j * (r.maxN - r.minN)) / this.ny];
+  }
+
+  height(i: number, j: number): number {
+    return this.heights[j * (this.nx + 1) + i]!;
+  }
+
+  /**
+   * Height of the terrain mesh at (e, n), clamped to the chunk. Each grid cell
+   * is split along its south-west to north-east diagonal, as in `terrainMesh`.
+   */
+  heightAt(e: number, n: number): number {
+    const r = this.rect;
+    const fx = Math.min(Math.max(((e - r.minE) / (r.maxE - r.minE)) * this.nx, 0), this.nx);
+    const fy = Math.min(Math.max(((r.maxN - n) / (r.maxN - r.minN)) * this.ny, 0), this.ny);
+    const i = Math.min(Math.floor(fx), this.nx - 1);
+    const j = Math.min(Math.floor(fy), this.ny - 1);
+    const u = fx - i;
+    const v = fy - j;
+    const a = this.height(i, j); // north-west
+    const b = this.height(i, j + 1); // south-west
+    const c = this.height(i + 1, j); // north-east
+    if (u + v <= 1) return a + u * (c - a) + v * (b - a);
+    const d = this.height(i + 1, j + 1); // south-east
+    return d + (1 - u) * (b - d) + (1 - v) * (c - d);
+  }
+}
+
 export interface TerrainMeshOptions {
   /** Depth of the skirt below the edge posts, m. */
   skirt?: number;
 }
 
 /**
- * Grid mesh over `rect` with posts about `spacing` apart (exactly on the
- * chunk edges, so equal neighbours share their edge heights). UV (0, 0) is
- * the north-west corner, as glTF images are stored top row first.
+ * Mesh of the terrain posts, with a skirt along the edge. UV (0, 0) is the
+ * north-west corner, as glTF images are stored top row first.
  */
-export function terrainMesh(rect: Rect, spacing: number, heights: Grid, origin: Origin, { skirt = 20 }: TerrainMeshOptions = {}): Mesh {
-  const w = rect.maxE - rect.minE;
-  const h = rect.maxN - rect.minN;
-  const nx = Math.max(1, Math.round(w / spacing));
-  const ny = Math.max(1, Math.round(h / spacing));
+export function terrainMesh(posts: TerrainPosts, origin: Origin, { skirt = 20 }: TerrainMeshOptions = {}): Mesh {
+  const { nx, ny } = posts;
   const mesh = new Mesh();
   const vertex = (i: number, j: number, drop: number): number => {
-    const e = rect.minE + (i * w) / nx;
-    const n = rect.maxN - (j * h) / ny;
-    let height = sample(heights, e, n);
-    if (Number.isNaN(height)) height = 0;
-    mesh.positions.push(...toWorld(origin, e, n, height - drop));
+    const [e, n] = posts.post(i, j);
+    mesh.positions.push(...toWorld(origin, e, n, posts.height(i, j) - drop));
     mesh.uvs.push(i / nx, j / ny);
     return mesh.positions.length / 3 - 1;
   };
