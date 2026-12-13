@@ -44,6 +44,20 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] When imagery is on and the player leaves the downloaded area, the missing imagery is streamed from swisstopo and cached locally
 - [ ] Check the swisstopo terms of use and attribution rules for streamed tiles before this is built
 
+## Designer tool: build the map without the imagery
+
+Player contributions that define the ground, vegetation, walls and roads, so the map does not depend on the swisstopo imagery. Not started; the imagery toggle and textured ground come first.
+
+- [ ] Forest area: the player clicks points on the terrain (slopes included) to outline an area, and the inside is filled with forest
+- [ ] Forest mix: choose the tree species for an area, or a mixed forest with a percentage per species
+- [ ] Tree catalogue: start with the best-known trees of the canton of Ticino (for example chestnut, beech, birch, larch, spruce, palm)
+- [ ] Single trees: place one tree and set its species, height and crown width
+- [ ] Lights: place street lamps and other lights
+- [ ] Walls: pick the texture or material and the colour of a wall with a few clicks
+- [ ] Roads: pick the material and the kind of street or road
+- [ ] Private streets: a material choice applies to the whole stretch from one junction or corner to the next
+- [ ] Contributions are saved (separate from the swisstopo data) and loaded by the viewer in place of the imagery
+
 ## Map, navigation and public transport
 
 - [ ] Full-screen map on `M`: roads, buildings outline, water, the player's position and heading
