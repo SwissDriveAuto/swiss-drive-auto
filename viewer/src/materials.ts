@@ -21,6 +21,8 @@ export const KIND_COLOURS: Record<string, string> = {
   'stair-landing': '#5b93cf',
   'roof-top': '#9b3b2b',
   'roof-underside': '#c9a070',
+  // the viewer's base under the house on sloped ground (not part of the GLB)
+  plinth: '#9a968d',
 };
 export const UNKNOWN_KIND_COLOUR = '#ff00ff';
 

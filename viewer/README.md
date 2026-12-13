@@ -19,7 +19,7 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
-URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
+URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` inverts the gamepad's up and down look; `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
 
 ## Desktop
 
@@ -42,11 +42,37 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
 
+## Gamepad
+
+A gamepad works on the desktop alongside the keyboard and mouse, with nothing to set up: plug it in (or pair it) and press any button. Browsers show a pad to the page only after a button press; that first press only switches the pad on (it does not jump or act), and the overlay says "Gamepad active". Pads with the browser's standard mapping are supported (Xbox, PlayStation and most current pads; others are used with the same button numbers, which may not match). The layout appears beside the help (H, or Menu / Options on the pad) while a pad is active. Keyboard and mouse keep working exactly as before, also at the same time as the pad: their inputs add up.
+
+| Pad (Xbox name; PlayStation) | Walking and flying | Driving |
+|---|---|---|
+| Left stick | Walk and step sideways (analogue speed); click: run until you let go of the stick; flying: five times faster on / off | Steer (analogue) |
+| Right stick | Look around (turn and up / down) | Look around the car; the camera swings back when you let go |
+| RT; R2 | Run; flying: up (analogue) | Throttle (analogue) |
+| LT; L2 | Flying: down (analogue) | Brake, and reverse once stopped (analogue) |
+| RB, LB; R1, L1 | Flying: up, down | |
+| A; Cross | Jump | Handbrake (hold) |
+| B; Circle | | Chase / hood camera |
+| X; Square | Fly / walk | Back onto the nearest road |
+| Y; Triangle | Get into the car | Get out |
+| View; Share / Create | | New checkpoint run |
+| Menu; Options | Help and the pad layout | Help and the pad layout |
+| D-pad ↑ ↓ | Next / previous level of the house | |
+| D-pad ← → | Roof on / off; walk the stairs | |
+
+- **Sticks:** a radial dead zone of 15 % (no drift), rescaled so the response starts at zero, and a response curve (exponent 1.5 for moving, 2 for looking) for fine control near the centre. Looking turns at up to 150° per second and tilts at up to 100° per second. `?invertY=1` inverts up and down.
+- **Triggers** are analogue (5 % dead zone): half throttle gives half the engine force, and the throttle, brake and steering reach the car model as analogue values, as the keyboard's full values do.
+- **Rumble:** a short knock when the car runs into a building (stronger at speed), a light pulse at each checkpoint and a longer one at the finish, where the pad and browser support it (Chromium's `vibrationActuator`); elsewhere nothing happens.
+- **Disconnecting** the pad, even with a trigger or button held, releases everything at once (no stuck throttle); the overlay says so and the keyboard carries on. A pad plugged back in is switched on again by a button press.
+- Not in VR: in a WebXR session the Quest controllers are used as before. The mapping is a pure function of the pad state (`src/gamepad.ts`), tested in `src/gamepad.test.ts` with synthetic pads; it has not been tried with a real pad yet.
+
 ## Village
 
 With a village package the viewer starts in fly mode a few hundred metres south of the site centre, looking at it. Flying is 40 m/s (Shift: 200 m/s); walking speeds are unchanged. Press F to land: the walker then falls onto the terrain or a roof and walks on it, and swisstopo buildings stop it like walls.
 
-- **House placement:** the house is placed by its manifest (`anchor`, `rotation_deg`, see the [house schema](../docs/house-schema.md)). When `anchor.height_ln02` is null, house-local y = 0 (the ground floor) is put at the terrain height under the anchor. The swisstopo building with the same EGID as the house manifest's `building.egid` is left out.
+- **House placement:** the house is placed by its manifest (`anchor`, `rotation_deg`, see the [house schema](../docs/house-schema.md)). When `anchor.height_ln02` is null, the ground floor is set from the terrain under the whole footprint: level with the ground in front of an exterior door of the lowest level, or else 0.15 m above the median ground under the house; `anchor.height_offset` nudges it (see [Placement on the terrain](../docs/house-schema.md#placement-on-the-terrain)). A plain grey plinth fills the space down to below the lowest ground, and the terrain inside the footprint is cut away (not drawn, no collision), so a slope never shows through the ground floor (`src/footprint.ts`). The swisstopo building with the same EGID as the house manifest's `building.egid` is left out.
 - **Rendering:** each terrain chunk is one draw call with its aerial image (unlit, since the image has its own light and shadow; anisotropic filtering on); the roads and paths of a chunk are one more (unlit vertex colours, one shared material with a polygon offset so they never flicker against the terrain; T hides them); the buildings of a chunk are merged into one wall and one roof mesh (Lambert, two draw calls). The two building looks share those meshes and materials: coloured switches the materials to the package's vertex colours, plain to one colour each, so both cost the same draw calls and triangles (B switches). A 3 km square is 45–100 draw calls and 0.8–1.15 million triangles in view on the desktop, plus up to one draw call per chunk for the roads (about 20 draw calls and 60,000 triangles in the fly-in view) (frustum culling drops the chunks behind you); a house adds one draw call per surface. Fog starts at 0.8 × the square size and the far plane is at 3 × the size. The near plane is 0.5 m while flying and 0.1 m while walking.
 - **Collision:** every chunk (terrain, buildings) and the house is its own collision part; a part's BVH is built the first time the walker comes near it, so flying costs nothing.
 - **Attribution:** "© swisstopo" with the dataset years is shown bottom right.
@@ -85,13 +111,13 @@ An optional arcade driving mode over the village (desktop only; it needs a villa
 | N | A new checkpoint run |
 | V | Get out |
 
-R, C, T, B, P and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown bottom left while driving.
+With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analogue), A handbrake, B camera, X back onto the road, View new run, Y get out (see [Gamepad](#gamepad)). R, C, T, B, P and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown bottom left while driving.
 
 - **The car:** an arcade model (`src/vehicle.ts`) stepped at a fixed 120 Hz, so it behaves the same at any frame rate: about 0–100 km/h in 6 s and 123 km/h top speed on paved roads; tracks (up to about 75 km/h) and paths (about 57 km/h) are slower and less grippy, open ground (about 46 km/h) slower still, and leaving the road fast slows the car hard. Steering is a bicycle model with less lock at speed and cornering limited by the grip; the four wheels sample the ground, so the car pitches and rolls with the terrain, slows uphill, and leaves the ground over sharp crests at speed. Bridge decks from the centrelines carry the car (within 1.5 m above its wheels, so roads under a bridge stay under it). Buildings and the house stop it: three spheres (0.9 m radius) along the body against the per-chunk collision geometry, reaching down to 1 m above the wheels, so a building whose top the data puts just above a road on a slope does not block it; a hit removes the speed into the wall and part of the rest, so the car stops or slides along. No damage.
-- **The goal:** a checkpoint run. A green start gate on the road nearest the site centre and six yellow checkpoints at increasing distance from it, chosen from the drivable roads by a seeded random generator (N picks the next seed). The clock starts at the gate and stops at the last checkpoint; the best time per run is kept in the browser's `localStorage`. The yellow arrow at the top points to the next checkpoint; the dashboard shows speed, the checkpoint count, the distance, the time and the best time.
+- **The goal:** a checkpoint run. A green start gate on the road nearest the site centre and six yellow checkpoints at increasing distance from it, chosen from the drivable roads by a seeded random generator (N picks the next seed). Only the next checkpoint is shown, as a translucent light column that fades out upwards and pulses softly, with a ring on the ground marking its 9 m catch radius; the one after it is a faint blue hint. The beacons fade when the camera is close (so they never hide the road) and with distance, and exist only while driving (`src/beacon.ts`). The clock starts at the gate and stops at the last checkpoint; the best time per run is kept in the browser's `localStorage`. The yellow arrow at the top points to the next checkpoint; the dashboard shows speed, the checkpoint count, the distance, the time and the best time.
 - **Minimap:** heading-up, 260 m to the edge, roads by surface (paved light grey, tracks sand, paths brown), the next checkpoint filled (held at the rim when far), later ones as rings, N on the rim.
 - **Camera:** the chase camera follows smoothly behind and above, never closer than 0.8 m to the ground under it and never behind the first building between it and the car; X switches to the view over the bonnet.
-- **Cost:** the car is 24 small meshes and the checkpoints 7 more; the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
+- **Cost:** the car is 24 small meshes and the beacons at most 4 more (a column and a ring for the next checkpoint and the one after); the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
 
 ## Quest 2
 
@@ -117,7 +143,9 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 - `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
 - `src/village.ts` loads the village chunks (terrain, roads, buildings), merges buildings per chunk, leaves out the one the house replaces and switches the building look; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
-- `src/vehicle.ts` is the car model (pure, no rendering); `src/roadnet.ts` indexes the road centrelines on a 32 m grid (surface under a point, bridge decks, nearest road); `src/race.ts` plans and times the checkpoint run; `src/drive.ts` gets in and out, steps the car and places the camera; `src/car.ts` builds the car from primitives; `src/drive-hud.ts` draws the dashboard and the minimap. `src/drive.test.ts` tests them on fictional terrain and roads.
+- `src/vehicle.ts` is the car model (pure, no rendering); `src/roadnet.ts` indexes the road centrelines on a 32 m grid (surface under a point, bridge decks, nearest road); `src/race.ts` plans and times the checkpoint run; `src/drive.ts` gets in and out, steps the car and places the camera; `src/car.ts` builds the car from primitives; `src/drive-hud.ts` draws the dashboard and the minimap; `src/beacon.ts` draws the checkpoint beacons.
+- `src/gamepad.ts` maps a gamepad's state to the same intents as the keyboard (pure, tested with synthetic pads) and polls the browser's gamepads.
+- `src/footprint.ts` finds the house footprint, the ground floor height from the terrain under it, the plinth, and cuts the terrain under the house. `src/drive.test.ts` tests them on fictional terrain and roads.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.
 - Rendering is kept cheap for the Quest: no shadows or post-processing, hemisphere + one directional light, static matrices.

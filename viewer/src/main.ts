@@ -26,11 +26,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import { Collider } from './collider.ts';
-import { IDENTITY, placeHouse, toWorld, type Placement } from './placement.ts';
+import { IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { houseFootprint, insetConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { loadVillage, type BuildingStyle, type LoadedVillage } from './village.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
+import { GamepadInput, type PadMode } from './gamepad.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
@@ -55,6 +57,9 @@ const VILLAGE_FLY_SPEED = 40;
 const FAST_FLY = 5;
 const SKY = 0xbfd6ea;
 const VR_SPEED = 1.5;
+/** Gamepad look rates at full right-stick deflection, radians per second. */
+const PAD_TURN = 2.6;
+const PAD_PITCH = 1.8;
 const MEASURE_MS = 30_000;
 const numberParam = (name: string, fallback: number) => {
   const v = Number(params.get(name));
@@ -115,7 +120,9 @@ let roof: Object3D | undefined;
 let house: Group | undefined;
 let village: LoadedVillage | undefined;
 /** Where the house-local frame sits in the world (identity without a village). */
-let placement: Placement = IDENTITY;
+let placement: HousePlacement = IDENTITY;
+/** The house's lowest-level outline and door fronts (house-local), for its height on the terrain and its plinth. */
+let footprint: Footprint | undefined;
 let flySpeed = FLY_SPEED;
 let walker: Walker | undefined;
 const world = new CompositeWorld();
@@ -140,6 +147,10 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
 });
 const xrInput = new XrInput(onAction);
+/** Gamepad on the desktop; `?invertY=1` makes pushing the right stick up look down. */
+const gamepad = new GamepadInput(onAction, { invertY: params.get('invertY') === '1' });
+let carWasHit = false;
+let carSpeed = 0;
 const snap = new SnapTurn(30);
 let xrRecentre = false;
 
@@ -159,8 +170,24 @@ async function fetchOptionalJson(url: string): Promise<unknown> {
   return res.json();
 }
 
-async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<number> {
-  plan = checkPlan(await fetchJson(files.plan));
+/** The plinth's sides stand this far inside the footprint, and the terrain is cut this far inside it, m (so the plinth always covers the cut edge). */
+const PLINTH_INSET = 0.02;
+const CUT_INSET = 0.05;
+/** The plinth reaches this far below the lowest ground under the footprint, m. */
+const PLINTH_DEPTH = 0.5;
+
+/** A plain base under the lowest level, from inside its slab down below the lowest ground under the house (house-local). */
+function makePlinth(fp: Footprint, groundMin: number): Mesh | undefined {
+  const top = fp.floor - fp.slab / 2;
+  const bottom = groundMin - PLINTH_DEPTH - placement.y;
+  if (bottom >= top) return undefined;
+  const mesh = new Mesh(plinthGeometry(insetConvex(fp.outline, PLINTH_INSET), top, bottom), new MeshLambertMaterial({ color: 0x9a968d }));
+  mesh.name = 'plinth';
+  mesh.userData.kind = 'plinth';
+  return mesh;
+}
+
+async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader): Promise<number> {
   const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
   house = new Group();
   house.name = 'house';
@@ -170,6 +197,8 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
     roof = roofScene.scene;
     house.add(roof);
   }
+  const plinth = village && footprint && placement.ground ? makePlinth(footprint, placement.ground.min) : undefined;
+  if (plinth) house.add(plinth);
   const surfaces = prepareSurfaces(house);
   setColourMode(house, colourMode);
   house.position.set(placement.x, placement.y, placement.z);
@@ -177,7 +206,7 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
   const roots: Object3D[] = [house];
   if (!village) {
     // A ground plane just below the lowest floor, so one can walk out of the door.
-    const lowest = Math.min(...plan.levels.map((l) => l.elevation));
+    const lowest = Math.min(...housePlan.levels.map((l) => l.elevation));
     const ground = new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d9468 }));
     ground.position.y = lowest - 0.02;
     ground.name = 'ground';
@@ -197,7 +226,7 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
   console.info(`[viewer] house: ${collider.triangleCount} collision triangles (BVH ${(performance.now() - t0).toFixed(0)} ms)`);
   // spawn points are computed in the house frame and placed in the world
   spawns = floors.map((f) => {
-    const s = computeSpawn(plan!, f.level);
+    const s = computeSpawn(housePlan, f.level);
     const p = toWorld(placement, s.x, s.y, s.z);
     return { ...s, ...p, yaw: s.yaw + placement.yaw };
   });
@@ -213,6 +242,10 @@ async function load(): Promise<void> {
   if (!houseJson && !villageJson) throw new Error('the server has neither a house nor a village package');
   const houseFiles = houseJson ? packageFiles(houseJson, HOUSE_URL) : undefined;
   const houseManifest = houseJson as Manifest | undefined;
+  if (houseFiles) {
+    plan = checkPlan(await fetchJson(houseFiles.plan));
+    footprint = houseFootprint(plan);
+  }
   const loader = new GLTFLoader();
   const info: string[] = [];
 
@@ -238,11 +271,20 @@ async function load(): Promise<void> {
     attributionEl.hidden = false;
     info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${village.buildings} buildings${village.hidden.length ? ` (${village.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     if (houseManifest) {
-      placement = placeHouse(houseManifest, m.origin, (x, z) => village!.terrainHeightAt(x, z));
+      placement = placeHouse(houseManifest, m.origin, (x, z) => village!.terrainHeightAt(x, z), footprint);
+      if (footprint) {
+        // the ground under the house is cut away: no slope pokes through the ground floor
+        village.cutTerrain(
+          insetConvex(footprint.outline, CUT_INSET).map(([x, z]) => {
+            const w = toWorld(placement, x, 0, z);
+            return [w.x, w.z];
+          }),
+        );
+      }
     }
   }
-  if (houseFiles) {
-    const surfaces = await loadHouse(houseFiles, loader);
+  if (houseFiles && plan) {
+    const surfaces = await loadHouse(houseFiles, plan, loader);
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
@@ -498,7 +540,11 @@ async function toggleDriving(): Promise<void> {
   // while driving, the mouse look turns the camera around the car
   desktop.yaw = desktop.pitch = 0;
   driveHud.visible = true;
-  hud.setNote('Driving: W/S throttle and brake, A/D steer, Space handbrake, X camera, U back on the road, V get out');
+  hud.setNote(
+    gamepad.active
+      ? 'Driving: RT / LT throttle and brake, left stick steers, A / Cross handbrake, B / Circle camera, X / Square back on the road, Y / Triangle get out'
+      : 'Driving: W/S throttle and brake, A/D steer, Space handbrake, X camera, U back on the road, V get out',
+  );
 }
 
 function leaveCar(): void {
@@ -516,19 +562,31 @@ function leaveCar(): void {
 function updateDriving(dt: number, now: number): void {
   const d = driving!;
   const k = desktop;
-  const throttle = Math.max(-1, Math.min(1, k.axis('KeyS', 'KeyW') + k.axis('ArrowDown', 'ArrowUp')));
-  const steer = Math.max(-1, Math.min(1, k.axis('KeyA', 'KeyD') + k.axis('ArrowLeft', 'ArrowRight')));
-  const event = d.update(dt, { throttle, steer, handbrake: k.keys.has('Space') }, now, walker);
+  const pad = gamepad.intent;
+  // keyboard and pad add up; the pad's triggers and stick stay analogue
+  const throttle = Math.max(-1, Math.min(1, k.axis('KeyS', 'KeyW') + k.axis('ArrowDown', 'ArrowUp') + pad.throttle));
+  const steer = Math.max(-1, Math.min(1, k.axis('KeyA', 'KeyD') + k.axis('ArrowLeft', 'ArrowRight') + pad.steer));
+  const event = d.update(dt, { throttle, steer, handbrake: k.keys.has('Space') || pad.handbrake }, now, walker);
   if (event === 'start') hud.setNote('Go! The clock is running');
   else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
-  else if (event === 'finish') hud.setNote(`Finished! N starts a new run`);
-  // the camera swings back behind the car once the mouse is let go
-  if (!k.dragging) {
+  else if (event === 'finish') hud.setNote(`Finished! ${gamepad.active ? 'View / N' : 'N'} starts a new run`);
+  if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
+  // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
+  const hit = d.vehicle.hit;
+  if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
+  carWasHit = hit;
+  carSpeed = Math.abs(d.vehicle.speed);
+  // the right stick looks around the car
+  k.yaw -= pad.look.x * PAD_TURN * dt;
+  k.pitch = Math.max(-1.2, Math.min(1.2, k.pitch + pad.look.y * PAD_PITCH * dt));
+  // the camera swings back behind the car once the mouse and the stick are let go
+  if (!k.dragging && !pad.look.x && !pad.look.y) {
     const back = Math.exp(-2 * dt);
     k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
     k.pitch *= back;
   }
   const pose = d.camera(dt, k.yaw, k.pitch);
+  d.animateMarkers(now, pose.x, pose.z);
   rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
   rig.rotation.y = pose.yaw;
   camera.rotation.set(pose.pitch, 0, 0);
@@ -563,24 +621,31 @@ function updateDesktop(dt: number): void {
   let dy = 0;
   if (!wish) {
     // A/D and the left/right arrows turn; Q/E step sideways.
+    const pad = gamepad.intent;
     const turn = desktop.axis('KeyD', 'KeyA') + desktop.axis('ArrowRight', 'ArrowLeft');
-    desktop.yaw += Math.sign(turn) * TURN_SPEED * dt;
+    desktop.yaw += Math.sign(turn) * TURN_SPEED * dt - pad.look.x * PAD_TURN * dt;
     rig.rotation.y = desktop.yaw;
-    // I/K look up and down from the keyboard.
-    desktop.tilt(desktop.axis('KeyK', 'KeyI') * TURN_SPEED * 0.6 * dt);
+    // I/K look up and down from the keyboard; the right stick too.
+    desktop.tilt(desktop.axis('KeyK', 'KeyI') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt);
     camera.rotation.set(desktop.pitch, 0, 0);
-    const fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
-    const side = desktop.axis('KeyQ', 'KeyE');
-    const shift = desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight');
+    // keys give full steps, the left stick analogue ones; together at most a full step
+    let fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
+    let side = desktop.axis('KeyQ', 'KeyE');
+    const keyLen = Math.hypot(fwd, side) || 1;
+    fwd = fwd / keyLen + pad.move.y;
+    side = side / keyLen + pad.move.x;
+    const len = Math.max(1, Math.hypot(fwd, side));
+    fwd /= len;
+    side /= len;
+    const shift = desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight') || pad.fast;
     const speed = w.fly ? flySpeed * (shift ? FAST_FLY : 1) : shift ? RUN_SPEED : WALK_SPEED;
-    const len = Math.hypot(fwd, side) || 1;
     const s = Math.sin(desktop.yaw);
     const c = Math.cos(desktop.yaw);
     // forward = (-sin, -cos), right = (cos, -sin)
-    wish = [((-s * fwd + c * side) / len) * speed * dt, ((-c * fwd - s * side) / len) * speed * dt];
+    wish = [(-s * fwd + c * side) * speed * dt, (-c * fwd - s * side) * speed * dt];
     if (w.fly) {
       // Flying follows the view: looking up or down while moving forward climbs or descends.
-      const climb = fwd * Math.sin(desktop.pitch) + desktop.axis('KeyZ', 'Space');
+      const climb = fwd * Math.sin(desktop.pitch) + desktop.axis('KeyZ', 'Space') + pad.climb;
       dy = climb * speed * dt;
     }
   }
@@ -636,6 +701,19 @@ function levelLabel(p: Vector3): string {
   return floors[currentLevelIndex()]?.name ?? '';
 }
 
+/** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
+function pollGamepad(): void {
+  const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
+  const change = gamepad.poll(mode);
+  if (change.activated) {
+    document.body.classList.add('gamepad');
+    hud.setNote(`Gamepad active (${gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad'}): left stick moves, right stick looks; Menu / Options shows the layout`);
+  } else if (change.lost) {
+    document.body.classList.remove('gamepad');
+    hud.setNote('Gamepad disconnected: keyboard and mouse as before');
+  }
+}
+
 let last = performance.now();
 let lastHud = 0;
 
@@ -648,6 +726,7 @@ renderer.setAnimationLoop((time) => {
   }
   const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.1);
   const t0 = performance.now();
+  if (walker && !renderer.xr.isPresenting) pollGamepad();
   if (walker) {
     if (renderer.xr.isPresenting) updateXr(dt);
     else if (driving?.active) updateDriving(dt, time / 1000);
@@ -749,6 +828,10 @@ Object.assign(window, {
       if (!driving) return undefined;
       const p = driving.vehicle.position;
       return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
+    },
+    /** Gamepad state: whether one is active, its name and this frame's intent (tests). */
+    get gamepad() {
+      return { active: gamepad.active, name: gamepad.name, intent: gamepad.intent };
     },
     /** Puts the car at (x, z) facing `yaw` (tests). */
     placeCar(x: number, z: number, yaw: number) {

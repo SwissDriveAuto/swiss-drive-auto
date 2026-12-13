@@ -21,6 +21,20 @@ describe('validate', () => {
     assert.ok(errs.some((m) => m.startsWith('schema:')));
   });
 
+  it('checks the optional height offset of the manifest', () => {
+    const manifest = clone(loadSampleManifest());
+    manifest.anchor.height_offset = 0.4;
+    assert.deepEqual(validatePlan(loadSamplePlan(), manifest).errors, []);
+    manifest.anchor.height_offset = 4;
+    const r = validatePlan(loadSamplePlan(), manifest);
+    assert.deepEqual(r.errors, []);
+    assert.ok(r.warnings.some((w) => w.path === 'manifest.anchor.height_offset'));
+    (manifest.anchor as Record<string, unknown>).height_offset = 'up';
+    assert.ok(validatePlan(loadSamplePlan(), manifest).errors.some((e) => e.message.startsWith('schema:')));
+    manifest.anchor.height_offset = 25;
+    assert.ok(validatePlan(loadSamplePlan(), manifest).errors.some((e) => e.message.startsWith('schema:')));
+  });
+
   it('reports unknown references and duplicate ids', () => {
     const plan: Plan = clone(loadSamplePlan());
     plan.openings[0]!.wall = 'nope';

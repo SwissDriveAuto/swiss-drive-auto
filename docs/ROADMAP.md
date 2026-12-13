@@ -4,7 +4,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 
 ## Done
 
-- [x] Project specification reviewed and updated (now v0.9)
+- [x] Project specification reviewed and updated (now v0.10)
 - [x] Repository rules that keep personal data out of the repo (`AGENTS.md`)
 - [x] swisstopo downloader: canton and site profiles, resumable, checksum-verified
 - [x] House schema (`plan.json`, `manifest.json`) with documentation
@@ -19,12 +19,12 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Roads and paths as surfaces on the terrain (toggle `T`)
 - [x] Building colours from the aerial imagery (toggle `B`)
 - [x] Optional driving mode (toggle `V`): car, chase camera, speedometer, minimap, checkpoint run
+- [x] Checkpoint markers: shown only during a run, and better looking
+- [x] House sits on the terrain instead of floating on sloped ground (footprint rule, plinth, terrain cut)
+- [x] Gamepad support (walking, flying and driving), not yet tried with a real pad
 
 ## In progress
 
-- [ ] Gamepad support (walking, flying and driving)
-- [ ] Checkpoint markers: shown only during a run, and better looking
-- [ ] House sits on the terrain instead of floating on sloped ground
 
 ## Next: village and game
 

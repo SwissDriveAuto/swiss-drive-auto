@@ -2,9 +2,12 @@
  * Where a house package sits in the village world frame (spec §4.1,
  * docs/house-schema.md "manifest.json"): the house-local point `anchor.local`
  * goes to the anchor's LV95 position, the house turns by `rotation_deg` about +Y,
- * and house-local y = 0 goes to `anchor.height_ln02` (or the terrain there).
+ * and house-local y = 0 goes to `anchor.height_ln02`, or, when that is null,
+ * to the height chosen from the terrain under the footprint (footprint.ts
+ * `groundFloorHeight`); `anchor.height_offset` is added to either.
  */
-import type { Manifest } from '../../tools/house/types.ts';
+import type { Manifest, Vec2 } from '../../tools/house/types.ts';
+import { groundFloorHeight, groundStats, samplePolygon, type Footprint, type GroundStats } from './footprint.ts';
 
 export interface Placement {
   /** World position of the house-local origin. */
@@ -15,7 +18,15 @@ export interface Placement {
   yaw: number;
 }
 
+/** A placement with the terrain found under the footprint (world heights), when there was a footprint and terrain. */
+export interface HousePlacement extends Placement {
+  ground?: GroundStats;
+}
+
 export const IDENTITY: Placement = { x: 0, y: 0, z: 0, yaw: 0 };
+
+/** Spacing of the terrain samples under the footprint, m. */
+export const GROUND_SAMPLING = 0.5;
 
 /** World (x, z) of the house anchor. */
 export function anchorWorld(m: Pick<Manifest, 'anchor'>, origin: { e0: number; n0: number }): { x: number; z: number } {
@@ -24,17 +35,36 @@ export function anchorWorld(m: Pick<Manifest, 'anchor'>, origin: { e0: number; n
 
 /**
  * Placement of the house. `groundAt` gives the terrain height at a world
- * (x, z); it is used when the manifest has no `height_ln02`.
+ * (x, z). Without `height_ln02` the height comes from the terrain under
+ * `footprint` (the house-local outline of the lowest level and its door
+ * fronts), or, without a footprint, from the terrain at the anchor.
  */
-export function placeHouse(m: Pick<Manifest, 'anchor' | 'rotation_deg'>, origin: { e0: number; n0: number }, groundAt: (x: number, z: number) => number | undefined): Placement {
+export function placeHouse(
+  m: Pick<Manifest, 'anchor' | 'rotation_deg'>,
+  origin: { e0: number; n0: number },
+  groundAt: (x: number, z: number) => number | undefined,
+  footprint?: Pick<Footprint, 'outline' | 'doors'>,
+): HousePlacement {
   const a = anchorWorld(m, origin);
   const yaw = ((m.rotation_deg ?? 0) * Math.PI) / 180;
   const [lx, lz] = m.anchor.local ?? [0, 0];
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
   // world = anchor + R(yaw)·(p − local), with R(yaw)·(dx, dz) = (dx·c + dz·s, −dx·s + dz·c)
-  const y = m.anchor.height_ln02 ?? groundAt(a.x, a.z) ?? 0;
-  return { x: a.x - (lx * c + lz * s), y, z: a.z - (-lx * s + lz * c), yaw };
+  const flat: Placement = { x: a.x - (lx * c + lz * s), y: 0, z: a.z - (-lx * s + lz * c), yaw };
+  const heights = (points: readonly Vec2[]): number[] =>
+    points.flatMap(([x, z]) => {
+      const w = toWorld(flat, x, 0, z);
+      const g = groundAt(w.x, w.z);
+      return g === undefined ? [] : [g];
+    });
+  const ground = footprint ? groundStats(heights(samplePolygon(footprint.outline, GROUND_SAMPLING))) : undefined;
+  let y: number;
+  if (m.anchor.height_ln02 !== undefined && m.anchor.height_ln02 !== null) y = m.anchor.height_ln02;
+  else if (ground) y = groundFloorHeight(ground, heights(footprint!.doors));
+  else y = groundAt(a.x, a.z) ?? 0;
+  y += m.anchor.height_offset ?? 0;
+  return { ...flat, y, ...(ground ? { ground } : {}) };
 }
 
 /** World position of a house-local point. */

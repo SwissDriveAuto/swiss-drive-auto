@@ -170,6 +170,8 @@ export function checkPlan(plan: Plan): Issue[] {
 
 export function checkManifest(manifest: Manifest, plan?: Plan): Issue[] {
   const issues: Issue[] = [];
+  const offset = manifest.anchor.height_offset ?? 0;
+  if (Math.abs(offset) > 3) issues.push({ level: 'warning', path: 'manifest.anchor.height_offset', message: `${offset} m is a large nudge; is height_ln02 or the plan's level elevation wrong instead?` });
   if (plan) {
     const ids = new Set(plan.levels.map((l) => l.id));
     for (const [i, f] of manifest.floors.entries()) if (!ids.has(f.level)) issues.push({ level: 'error', path: `manifest.floors[${i}]`, message: `unknown level "${f.level}"` });

@@ -27,6 +27,7 @@
         "lv95_e": { "type": "number", "minimum": 2400000, "maximum": 2900000 },
         "lv95_n": { "type": "number", "minimum": 1050000, "maximum": 1350000 },
         "height_ln02": { "type": ["number", "null"] },
+        "height_offset": { "type": "number", "minimum": -10, "maximum": 10, "description": "Metres added to the height of house-local y = 0, whether it comes from height_ln02 or from the terrain (default 0)." },
         "local": {
           "type": "array",
           "prefixItems": [{ "type": "number" }, { "type": "number" }],
