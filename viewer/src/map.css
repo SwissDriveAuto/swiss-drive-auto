@@ -2,7 +2,8 @@
 #map-screen {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  /* over everything else, the VR button included */
+  z-index: 2000;
   background: #26333b;
   font: 14px/1.35 system-ui, sans-serif;
   color: #e9eef1;
@@ -148,6 +149,9 @@
   color: #f2f5f7;
   pointer-events: none;
   max-width: min(560px, calc(100vw - 40px));
+}
+body.driving #nav {
+  top: 104px;
 }
 #nav[hidden] {
   display: none;

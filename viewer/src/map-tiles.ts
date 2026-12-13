@@ -265,11 +265,10 @@ export class MapPainter {
       if (!any) continue;
       ctx.fillStyle = AREA_STYLE[c];
       ctx.fill('evenodd');
-      if (c === 'building' && mpp < 1) {
-        ctx.strokeStyle = '#5d6975';
-        ctx.lineWidth = 0.6 * p * dpr;
-        ctx.stroke();
-      }
+      // an edge in the same colour closes the hairline seams where tiles cut an area
+      ctx.strokeStyle = c === 'building' && mpp < 1 ? '#5d6975' : AREA_STYLE[c];
+      ctx.lineWidth = (c === 'building' ? 0.6 : 0.8) * p;
+      ctx.stroke();
     }
     const pathOf = (c: MapLineClass): Path2D | undefined => {
       const path = new Path2D();

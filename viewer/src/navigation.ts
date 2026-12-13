@@ -60,6 +60,7 @@ export class Navigation {
   /** Why there is no route to the destination, if there is none. */
   private problem = '';
   private offSince = 0;
+  private offChecked = 0;
   private lastRoute = 0;
   private readonly panel: HTMLElement;
   private readonly arrow: HTMLElement;
@@ -247,8 +248,8 @@ export class Navigation {
     }
     const p = this.host.player();
     t.update(p.x, p.z);
-    // arrived
-    if (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (t.remaining < ARRIVED && t.offset < ARRIVED)) {
+    // arrived: at the destination, or at the end of the road to it
+    if (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED)) {
       this.host.note(`You have arrived: ${dest.label}`);
       this.clearDestination();
       this.panel.hidden = true;
@@ -257,8 +258,12 @@ export class Navigation {
     // a new route when the way of travelling changes, or after a while off the route
     const mode = this.mode();
     const limit = p.flying ? OFF_ROUTE.fly : OFF_ROUTE[mode];
-    if (t.offset > limit) this.offSince ||= now;
-    else this.offSince = 0;
+    // off the route: far from it, and a road is nearer (away from all roads, a new route would start at the same place)
+    if (t.offset > limit && !this.offSince && now - this.offChecked > 1000) {
+      this.offChecked = now;
+      const road = this.graph?.nearest(p.x, p.z, mode, t.offset, undefined, true);
+      if (road && road.distance + limit < t.offset) this.offSince = now;
+    } else if (t.offset <= limit) this.offSince = 0;
     if (now - this.lastRoute > REROUTE_GAP_MS && (mode !== r.mode || (this.offSince && now - this.offSince > OFF_ROUTE_SECONDS * 1000))) {
       this.plan();
       if (this.route) this.host.note(mode !== r.mode ? `New route ${mode === 'car' ? 'by car' : 'on foot'}` : 'Off the route: new route');
