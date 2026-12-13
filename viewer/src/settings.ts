@@ -1,0 +1,221 @@
+/**
+ * The viewer's settings (pure, no DOM): the input bindings and the look and
+ * stick options, kept in the browser's `localStorage` under one versioned key.
+ * Only differences from the defaults are stored, so a later change of a
+ * default reaches everyone who did not change that binding. Loading never
+ * throws: unknown actions and malformed entries are left out (with a
+ * warning), and data of an unknown version gives the defaults.
+ */
+import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, MAX_KEYS, MAX_PAD_SOURCES, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
+
+export const STORAGE_KEY = 'vt.settings.v1';
+export const SETTINGS_VERSION = 1;
+
+export interface Options {
+  /** Mouse look speed, × the built-in rate. */
+  mouseLook: number;
+  /** Moving the mouse up looks down. */
+  invertMouseY: boolean;
+  /** Right-stick look speed (turn and up / down), × the built-in rate. */
+  padLook: number;
+  /** Left-stick walking and flying speed, × (full stick still runs with RT). */
+  padMove: number;
+  /** Left-stick steering sensitivity: lower is gentler around the centre, full stick still gives full lock. */
+  padSteer: number;
+  /** Response-curve exponents of the sticks (1 linear; higher: finer near the centre). */
+  moveCurve: number;
+  lookCurve: number;
+  /** Pushing the right stick up looks down. */
+  invertY: boolean;
+  /** Radial stick dead zone, fraction of full deflection. */
+  deadZone: number;
+}
+
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15 };
+
+/** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
+export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
+  mouseLook: { min: 0.2, max: 3, step: 0.05 },
+  invertMouseY: 'boolean',
+  padLook: { min: 0.2, max: 1.5, step: 0.05 },
+  padMove: { min: 0.2, max: 1, step: 0.05 },
+  padSteer: { min: 0.2, max: 1.5, step: 0.05 },
+  moveCurve: { min: 1, max: 3, step: 0.1 },
+  lookCurve: { min: 1, max: 3, step: 0.1 },
+  invertY: 'boolean',
+  deadZone: { min: 0.05, max: 0.4, step: 0.01 },
+};
+
+export interface Settings {
+  bindings: Bindings;
+  options: Options;
+}
+
+/** What is stored: the version and the differences from the defaults. */
+export interface StoredSettings {
+  version: number;
+  bindings?: Partial<Record<ActionId, Partial<Record<Field, string[]>>>>;
+  options?: Partial<Options>;
+}
+
+export const defaultSettings = (): Settings => ({ bindings: defaultBindings(), options: { ...DEFAULT_OPTIONS } });
+
+const FIELDS: readonly Field[] = ['keys', 'neg', 'pad'];
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** The stored form: only what differs from the defaults. */
+export function toStored(s: Settings): StoredSettings {
+  const bindings: NonNullable<StoredSettings['bindings']> = {};
+  for (const a of ACTIONS) {
+    const d = defaultBinding(a.id);
+    for (const f of FIELDS) {
+      if (!sameList(s.bindings[a.id][f], d[f])) (bindings[a.id] ??= {})[f] = [...s.bindings[a.id][f]];
+    }
+  }
+  const options: Partial<Options> = {};
+  for (const k of Object.keys(DEFAULT_OPTIONS) as (keyof Options)[]) {
+    if (s.options[k] !== DEFAULT_OPTIONS[k]) (options as Record<string, unknown>)[k] = s.options[k];
+  }
+  const out: StoredSettings = { version: SETTINGS_VERSION };
+  if (Object.keys(bindings).length) out.bindings = bindings;
+  if (Object.keys(options).length) out.options = options;
+  return out;
+}
+
+/** Upgrades stored data of an older version, one version at a time (none yet: v1 is the first). */
+const MIGRATIONS: Readonly<Record<number, (data: Record<string, unknown>) => Record<string, unknown>>> = {};
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/** A valid entry for one list of an action, or why not. */
+function checkList(id: ActionId, field: Field, value: unknown): string[] | string {
+  const spec = actionSpec(id);
+  if (!Array.isArray(value) || !value.every((x) => typeof x === 'string')) return 'not a list of strings';
+  const list = [...new Set(value as string[])];
+  if (field === 'pad') {
+    if (!canBind(spec, 'pad') && list.length) return 'cannot be bound on the gamepad';
+    if (list.length > (spec.kind === 'axis' ? MAX_PAD_SOURCES : 1)) return 'too many gamepad inputs';
+    if (list.some((x) => !parsePad(spec.kind, x))) return 'malformed gamepad input';
+    return list;
+  }
+  if (field === 'neg' && spec.kind !== 'axis' && list.length) return 'only axes have a second direction';
+  if (!canBind(spec, 'keys') && list.length) return 'cannot be bound on the keyboard';
+  if (list.length > MAX_KEYS) return 'too many keys';
+  if (list.some((k) => !/^[A-Za-z0-9]{1,24}$/.test(k) || RESERVED_KEYS[k])) return 'malformed or reserved key';
+  return list;
+}
+
+/**
+ * Settings from stored (or imported) data. Never throws: what cannot be read
+ * is left at its default and listed in `warnings`.
+ */
+export function fromStored(raw: unknown): { settings: Settings; warnings: string[] } {
+  const settings = defaultSettings();
+  const warnings: string[] = [];
+  if (!isRecord(raw)) return { settings, warnings: raw === undefined || raw === null ? [] : ['the saved settings are not an object; defaults used'] };
+  let data = raw;
+  let version = typeof data.version === 'number' ? data.version : NaN;
+  while (version < SETTINGS_VERSION && MIGRATIONS[version]) data = { ...MIGRATIONS[version]!(data), version: ++version };
+  if (version !== SETTINGS_VERSION) return { settings, warnings: [`settings of an unknown version (${String(raw.version)}); defaults used`] };
+  if (isRecord(data.bindings)) {
+    for (const [id, entry] of Object.entries(data.bindings)) {
+      if (!ACTIONS.some((a) => a.id === id)) {
+        warnings.push(`unknown action "${id}"`);
+        continue;
+      }
+      const spec = actionSpec(id as ActionId);
+      if (!isRecord(entry) || spec.fixed) {
+        warnings.push(`binding of "${id}" ignored`);
+        continue;
+      }
+      for (const f of FIELDS) {
+        if (!(f in entry)) continue;
+        const list = checkList(id as ActionId, f, entry[f]);
+        if (typeof list === 'string') warnings.push(`${id}.${f}: ${list}; default kept`);
+        else settings.bindings[id as ActionId][f] = list;
+      }
+    }
+  } else if (data.bindings !== undefined) warnings.push('bindings are not an object; defaults used');
+  if (isRecord(data.options)) {
+    for (const [k, v] of Object.entries(data.options)) {
+      const ok = setOption(settings.options, k, v);
+      if (!ok) warnings.push(`option "${k}" ignored`);
+    }
+  }
+  return { settings, warnings };
+}
+
+/** Sets one option from an untrusted value, clamped to its range; false when the name or type is wrong. */
+function setOption(o: Options, name: string, v: unknown): boolean {
+  if (!(name in OPTION_RANGES)) return false;
+  const key = name as keyof Options;
+  const range = OPTION_RANGES[key];
+  if (range === 'boolean') {
+    if (typeof v !== 'boolean') return false;
+    (o as unknown as Record<string, boolean>)[key] = v;
+    return true;
+  }
+  if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+  (o as unknown as Record<string, number>)[key] = Math.min(range.max, Math.max(range.min, v));
+  return true;
+}
+
+/** The storage the settings live in; undefined where the browser blocks it (some private modes). */
+export interface SettingsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export function loadSettings(storage: SettingsStorage | undefined): { settings: Settings; warnings: string[] } {
+  if (!storage) return { settings: defaultSettings(), warnings: [] };
+  let text: string | null = null;
+  try {
+    text = storage.getItem(STORAGE_KEY);
+  } catch {
+    return { settings: defaultSettings(), warnings: ['the browser did not let the page read its settings'] };
+  }
+  if (text === null) return { settings: defaultSettings(), warnings: [] };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { settings: defaultSettings(), warnings: ['the saved settings are not valid JSON; defaults used'] };
+  }
+  return fromStored(raw);
+}
+
+/** Saves the settings (removes the entry when everything is at its default); false when the browser refuses. */
+export function saveSettings(storage: SettingsStorage | undefined, s: Settings): boolean {
+  if (!storage) return false;
+  const stored = toStored(s);
+  try {
+    if (!stored.bindings && !stored.options) storage.removeItem(STORAGE_KEY);
+    else storage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** URL parameters for options (they win over the stored settings for this visit; they are not saved). */
+export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook' };
+
+/** The options the URL sets explicitly (`?invertY=1`, `?padLook=0.5`, …); malformed values are ignored. */
+export function urlOptions(params: URLSearchParams): Partial<Options> {
+  const out: Options = { ...DEFAULT_OPTIONS };
+  const set: Partial<Options> = {};
+  for (const [key, param] of Object.entries(URL_OPTIONS) as [keyof Options, string][]) {
+    if (!params.has(param)) continue;
+    const text = params.get(param)!;
+    const value = OPTION_RANGES[key] === 'boolean' ? (text === '1' || text === 'true' ? true : text === '0' || text === 'false' ? false : undefined) : text.trim() === '' ? undefined : Number(text);
+    if (value !== undefined && setOption(out, key, value)) (set as Record<string, unknown>)[key] = out[key];
+  }
+  return set;
+}
+
+/** The options in effect: the stored ones, overridden by those the URL sets. */
+export const effectiveOptions = (s: Settings, url: Partial<Options>): Options => ({ ...s.options, ...url });
+
+/** A copy of settings (the page edits copies). */
+export const cloneSettings = (s: Settings): Settings => ({ bindings: cloneBindings(s.bindings), options: { ...s.options } });

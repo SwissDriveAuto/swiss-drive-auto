@@ -27,8 +27,12 @@ import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footpri
 import { loadVillage, type BuildingStyle, type LoadedVillage } from './village.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
-import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
-import { GamepadInput, type PadMode } from './gamepad.ts';
+import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
+import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
+import { padText, type ActionId } from './bindings.ts';
+import { effectiveOptions, loadSettings, saveSettings, urlOptions, type Options, type Settings } from './settings.ts';
+import { SettingsPage } from './settings-page.ts';
+import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
@@ -135,13 +139,69 @@ let lastRender = { calls: 0, triangles: 0 };
 let driving: Driving | undefined;
 let drivingLoad: Promise<Driving | string> | undefined;
 
+// ---------------------------------------------------------------- settings: bindings and look options
+
+const settingsStorage = localStore();
+/** Stored settings (the URL's options win over them for this visit, see settings.ts). */
+let settings: Settings = loadSettings(settingsStorage).settings;
+const urlSettings = urlOptions(params);
+/** Key names of the keyboard layout, where the browser tells them (Chromium). */
+let keyLayout: ReadonlyMap<string, string> | undefined;
+const keys = (id: ActionId) => noteKeys(settings.bindings, id, keyLayout);
+const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
+
 const desktop = new DesktopInput(renderer.domElement, onAction);
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
 });
 const xrInput = new XrInput(onAction);
-/** Gamepad on the desktop; `?invertY=1` makes pushing the right stick up look down. */
-const gamepad = new GamepadInput(onAction, { invertY: params.get('invertY') === '1' });
+/** Gamepad on the desktop; `?invertY=1` makes pushing the right stick up look down (and other options, see settings.ts). */
+const gamepad = new GamepadInput(onAction, padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
+
+/** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
+function useSettings(s: Settings): void {
+  settings = s;
+  const o = effectiveOptions(s, urlSettings);
+  desktop.bindings = s.bindings;
+  desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
+  desktop.invertY = o.invertMouseY;
+  gamepad.mapper.bindings = s.bindings;
+  Object.assign(gamepad.mapper.options, padOptions(o));
+  renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
+  renderPadLayout(document.getElementById('help-pad-keys') as HTMLTableElement, s.bindings);
+  renderDriveKeys(document.getElementById('drive-keys')!, s.bindings, keyLayout);
+}
+
+const settingsPage = new SettingsPage({
+  settings: () => settings,
+  url: urlSettings,
+  storage: !!settingsStorage,
+  layout: () => keyLayout,
+  apply(s) {
+    useSettings(s);
+    return saveSettings(settingsStorage, s);
+  },
+  onOpen() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    desktop.setPaused(true);
+    document.body.classList.add('settings-open');
+  },
+  onClose() {
+    desktop.setPaused(false);
+    document.body.classList.remove('settings-open');
+  },
+});
+document.body.appendChild(settingsPage.root);
+const gear = document.getElementById('settings-button')!;
+gear.addEventListener('click', () => settingsPage.toggle());
+useSettings(settings);
+void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
+  ?.getLayoutMap?.()
+  .then((m) => {
+    keyLayout = m;
+    useSettings(settings);
+  })
+  .catch(() => undefined);
 let carWasHit = false;
 let carSpeed = 0;
 const snap = new SnapTurn(30);
@@ -298,7 +358,7 @@ async function load(): Promise<void> {
     walker.fly = true;
     teleport(0, ground + 180, back, 0);
     desktop.pitch = -Math.atan2(180, back);
-    hud.setNote('Flying over the village: F to land and walk, 1…9 to enter the house');
+    hud.setNote(`Flying over the village: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
   } else {
     const start = spawns[0]!;
     walker.respawnTo.set(start.x, start.y, start.z);
@@ -393,10 +453,11 @@ function measure(ms = MEASURE_MS): Promise<FrameSummary> {
 }
 
 function onAction(a: Action): void {
+  if (a === 'settings') return settingsPage.toggle();
   if (!walker) return;
   if (driving?.active && (a === 'fly' || a === 'jump' || a === 'stairs' || a.startsWith('level-'))) {
     // Space is the handbrake while driving; moving the walker waits until one is out of the car
-    if (a !== 'jump') hud.setNote('Leave the car first (V)');
+    if (a !== 'jump') hud.setNote(`Leave the car first (${keys('drive')})`);
     return;
   }
   if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
@@ -548,10 +609,15 @@ async function toggleDriving(): Promise<void> {
   // while driving, the mouse look turns the camera around the car
   desktop.yaw = desktop.pitch = 0;
   driveHud.visible = true;
+  const b = settings.bindings;
+  const hint = (id: ActionId, what: string) => {
+    const k = gamepad.active ? padText(b, id, true) : keys(id);
+    return k && k !== '(not bound)' ? `${k} ${what}` : '';
+  };
   hud.setNote(
-    gamepad.active
-      ? 'Driving: RT / LT throttle and brake, left stick steers, A / Cross handbrake, B / Circle camera, X / Square back on the road, Y / Triangle get out'
-      : 'Driving: W/S throttle and brake, A/D steer, Space handbrake, X camera, U back on the road, V get out',
+    `Driving: ${[hint('throttle', 'throttle and brake'), hint('steer', 'steers'), hint('handbrake', 'handbrake'), hint('drive-view', 'camera'), hint('drive-reset', 'back on the road'), hint('drive', 'get out')]
+      .filter(Boolean)
+      .join(', ')}`,
   );
 }
 
@@ -564,7 +630,7 @@ function leaveCar(): void {
   rig.position.copy(walker.position);
   rig.rotation.y = yaw;
   camera.rotation.set(0, 0, 0);
-  hud.setNote('On foot: walking (F to fly, V to drive again)');
+  hud.setNote(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
 }
 
 function updateDriving(dt: number, now: number): void {
@@ -572,12 +638,12 @@ function updateDriving(dt: number, now: number): void {
   const k = desktop;
   const pad = gamepad.intent;
   // keyboard and pad add up; the pad's triggers and stick stay analogue
-  const throttle = Math.max(-1, Math.min(1, k.axis('KeyS', 'KeyW') + k.axis('ArrowDown', 'ArrowUp') + pad.throttle));
-  const steer = Math.max(-1, Math.min(1, k.axis('KeyA', 'KeyD') + k.axis('ArrowLeft', 'ArrowRight') + pad.steer));
-  const event = d.update(dt, { throttle, steer, handbrake: k.keys.has('Space') || pad.handbrake }, now, walker);
+  const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
+  const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
+  const event = d.update(dt, { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake }, now, walker);
   if (event === 'start') hud.setNote('Go! The clock is running');
   else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
-  else if (event === 'finish') hud.setNote(`Finished! ${gamepad.active ? 'View / N' : 'N'} starts a new run`);
+  else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
   if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
   // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
   const hit = d.vehicle.hit;
@@ -628,24 +694,24 @@ function updateDesktop(dt: number): void {
   let wish = autopilotWish(dt);
   let dy = 0;
   if (!wish) {
-    // A/D and the left/right arrows turn; Q/E step sideways.
+    // A/D and the left/right arrows turn; Q/E step sideways (default keys, see bindings.ts).
     const pad = gamepad.intent;
-    const turn = desktop.axis('KeyD', 'KeyA') + desktop.axis('ArrowRight', 'ArrowLeft');
-    desktop.yaw += Math.sign(turn) * TURN_SPEED * dt - pad.look.x * PAD_TURN * dt;
+    const turn = desktop.value('turn');
+    desktop.yaw -= Math.sign(turn) * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
     rig.rotation.y = desktop.yaw;
     // I/K look up and down from the keyboard; the right stick too.
-    desktop.tilt(desktop.axis('KeyK', 'KeyI') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt);
+    desktop.tilt(desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt);
     camera.rotation.set(desktop.pitch, 0, 0);
     // keys give full steps, the left stick analogue ones; together at most a full step
-    let fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
-    let side = desktop.axis('KeyQ', 'KeyE');
+    let fwd = Math.sign(desktop.value('forward'));
+    let side = desktop.value('strafe');
     const keyLen = Math.hypot(fwd, side) || 1;
     fwd = fwd / keyLen + pad.move.y;
     side = side / keyLen + pad.move.x;
     const len = Math.max(1, Math.hypot(fwd, side));
     fwd /= len;
     side /= len;
-    const shift = desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight') || pad.fast;
+    const shift = desktop.held('run') || pad.fast;
     const speed = w.fly ? flySpeed * (shift ? FAST_FLY : 1) : shift ? RUN_SPEED : WALK_SPEED;
     const s = Math.sin(desktop.yaw);
     const c = Math.cos(desktop.yaw);
@@ -653,7 +719,7 @@ function updateDesktop(dt: number): void {
     wish = [(-s * fwd + c * side) * speed * dt, (-c * fwd - s * side) * speed * dt];
     if (w.fly) {
       // Flying follows the view: looking up or down while moving forward climbs or descends.
-      const climb = fwd * Math.sin(desktop.pitch) + desktop.axis('KeyZ', 'Space') + pad.climb;
+      const climb = fwd * Math.sin(desktop.pitch) + desktop.value('climb') + pad.climb;
       dy = climb * speed * dt;
     }
   }
@@ -712,10 +778,12 @@ function levelLabel(p: Vector3): string {
 /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
 function pollGamepad(): void {
   const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
-  const change = gamepad.poll(mode);
+  desktop.mode = mode;
+  const change = gamepad.poll(mode, settingsPage.isOpen);
   if (change.activated) {
     document.body.classList.add('gamepad');
-    hud.setNote(`Gamepad active (${gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad'}): left stick moves, right stick looks; Menu / Options shows the layout`);
+    const help = padText(settings.bindings, 'help', true);
+    hud.setNote(`Gamepad active (${gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad'}): left stick moves, right stick looks${help ? `; ${help} shows the layout` : ''}; hold ${padText(settings.bindings, 'settings', true)} for the settings`);
   } else if (change.lost) {
     document.body.classList.remove('gamepad');
     hud.setNote('Gamepad disconnected: keyboard and mouse as before');
@@ -765,6 +833,7 @@ renderer.setAnimationLoop((time) => {
   const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.1);
   const t0 = performance.now();
   if (walker && !renderer.xr.isPresenting) pollGamepad();
+  settingsPage.update(performance.now());
   if (walker) {
     if (renderer.xr.isPresenting) updateXr(dt);
     else if (driving?.active) updateDriving(dt, time / 1000);
@@ -867,6 +936,10 @@ Object.assign(window, {
       if (!driving) return undefined;
       const p = driving.vehicle.position;
       return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
+    },
+    /** The stored settings (bindings and options) and whether the settings page is open (tests). */
+    get settings() {
+      return { ...settings, open: settingsPage.isOpen };
     },
     /** Gamepad state: whether one is active, its name and this frame's intent (tests). */
     get gamepad() {

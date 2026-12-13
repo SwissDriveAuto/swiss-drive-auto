@@ -19,11 +19,11 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
-URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` inverts the gamepad's up and down look; `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?quality=low|medium|high` sets the starting graphics quality (default `high`, see [Graphics quality](#graphics-quality)); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
+URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` (or `0`) inverts the gamepad's up and down look; `?padLook=0.5`, `?padSteer=0.5`, `?deadZone=0.2` and `?mouseLook=1.5` set the right-stick look speed, the steering sensitivity, the stick dead zone and the mouse look speed (these win over the [settings](#settings) for that visit and are not saved); `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?quality=low|medium|high` sets the starting graphics quality (default `high`, see [Graphics quality](#graphics-quality)); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
 
 ## Desktop
 
-Hold a mouse button and drag to look around. L locks the mouse so it looks without holding a button (Esc releases it).
+Hold a mouse button and drag to look around. L locks the mouse so it looks without holding a button (Esc releases it). These are the default keys; the [settings page](#settings) re-maps them, and the on-screen help shows the keys in use.
 
 | Key | Action |
 |---|---|
@@ -42,6 +42,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | O | Graphics quality: low (the plain look without shadows, as in VR), medium, high (see [Graphics quality](#graphics-quality)) |
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
+| , (comma) | Settings: re-map keys and gamepad, look speed (also the ⚙ button top right) |
 
 ## Gamepad
 
@@ -59,16 +60,30 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | X; Square | Fly / walk | Back onto the nearest road |
 | Y; Triangle | Get into the car | Get out |
 | View; Share / Create | | New checkpoint run |
-| Menu; Options | Help and the pad layout | Help and the pad layout |
+| Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
 | D-pad ↑ ↓ | Next / previous level of the house | |
 | D-pad ← → | Roof on / off; walk the stairs | |
 | Right-stick click; R3 | Graphics quality | Graphics quality |
 
-- **Sticks:** a radial dead zone of 15 % (no drift), rescaled so the response starts at zero, and a response curve (exponent 1.5 for moving, 2 for looking) for fine control near the centre. Looking turns at up to 150° per second and tilts at up to 100° per second. `?invertY=1` inverts up and down.
+- **Sticks:** a radial dead zone of 15 % (no drift), rescaled so the response starts at zero, and a response curve (exponent 1.5 for moving, 2 for looking) for fine control near the centre. Looking turns at up to 150° per second and tilts at up to 100° per second. `?invertY=1` inverts up and down. All of these can be changed on the [settings page](#settings).
+- **Re-mapping:** this is the default layout; the settings page re-maps buttons, sticks and triggers, also for pads without the standard mapping.
 - **Triggers** are analogue (5 % dead zone): half throttle gives half the engine force, and the throttle, brake and steering reach the car model as analogue values, as the keyboard's full values do.
 - **Rumble:** a short knock when the car runs into a building (stronger at speed), a light pulse at each checkpoint and a longer one at the finish, where the pad and browser support it (Chromium's `vibrationActuator`); elsewhere nothing happens.
 - **Disconnecting** the pad, even with a trigger or button held, releases everything at once (no stuck throttle); the overlay says so and the keyboard carries on. A pad plugged back in is switched on again by a button press.
 - Not in VR: in a WebXR session the Quest controllers are used as before. The mapping is a pure function of the pad state (`src/gamepad.ts`), tested in `src/gamepad.test.ts` with synthetic pads; it has not been tried with a real pad yet.
+
+## Settings
+
+The settings page re-maps the keyboard and the gamepad and sets the look and stick options. Open it with the comma key, the ⚙ button top right (mouse or touch), or by holding Menu / Options on the pad for 0.8 s (a short press still toggles the help, so a long press also toggles it once). It is an overlay over the viewer: walking, flying and driving input pauses while it is open (a car coasts). Close it with Esc, the comma key, Close, a click beside it, or B or Menu on the pad. Every change applies at once and is saved.
+
+- **Keyboard:** each action, grouped as on foot and flying, driving and general; an axis (walk, turn, look, step, fly up and down, throttle, steer) has a row per direction. Choose a key button, then press the new key (6 s, Esc cancels); × removes a key; up to two keys per action. Esc, Tab, F5, F11, F12, Ctrl, Alt, the system key, combinations with them, and the comma key (fixed, so the page is always reachable) are refused with the reason.
+- **Gamepad:** the connected pad's name and a live view of what the browser reports (lit buttons, axis bars with values), useful for pads without the standard mapping. A button action takes one button, or a stick pushed one way. An axis takes up to four sources that add up, each a stick axis or a trigger (analogue) with ⇅ to invert it: choose "add: forward" (or the other direction) and move the stick or pull the trigger that way. The pad layout beside the help and the driving hints follow the bindings.
+- **Conflicts:** a key or button may mean one thing on foot and another in the car (W walks and throttles); it conflicts only with an action that acts in the same mode, or with a general one. The page then offers to swap (the other action gets the old key), replace (the other action loses it) or cancel.
+- **General:** mouse look speed and invert; right-stick look speed (20–150 %, for turning and looking up and down, also around the car), left-stick walking and flying speed (20–100 %), steering sensitivity (20–150 %: lower makes the steering exponent larger, so the response is gentler around the centre while full stick still gives full lock), stick dead zone, the two stick response curves and invert-Y. 100 % is the built-in behaviour. A line below shows, live, what the current stick position gives with these values.
+- **Reset:** the keyboard, the gamepad, or everything back to the defaults, each after a confirmation; each option has its own default button.
+- **Saving:** in the browser's `localStorage` under `vt.settings.v1`: `{ "version": 1, "bindings": { "<action>": { "keys": [...], "neg": [...], "pad": [...] } }, "options": { ... } }`, with only what differs from the defaults (keys are `KeyboardEvent.code` values, so W A S D stay in place on any layout; pad inputs are `b7` for button 7, `a1-` for axis 1 pushed past half way one way, and axis sources `a0`, `-a1`, `b7`, `-b6`). Unknown actions and malformed entries are ignored on load; data of another version gives the defaults. Where the browser does not allow storage (some private modes) the page says so and changes last until the page is reloaded. Export and Import save and load the same JSON as a file.
+- Key names follow the keyboard layout where the browser tells it (Chromium); elsewhere US names.
+- Not covered: the VR controllers (Quest) keep their fixed layout; touch controls. Nothing has been tried with a real gamepad yet.
 
 ## Village
 
@@ -176,14 +191,15 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 - `src/village.ts` loads the village chunks (terrain, roads, buildings), merges buildings per chunk, leaves out the one the house replaces and switches the building look; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
 - `src/vehicle.ts` is the car model (pure, no rendering); `src/roadnet.ts` indexes the road centrelines on a 32 m grid (surface under a point, bridge decks, nearest road); `src/race.ts` plans and times the checkpoint run; `src/drive.ts` gets in and out, steps the car and places the camera; `src/car.ts` builds the car from primitives; `src/drive-hud.ts` draws the dashboard and the minimap; `src/beacon.ts` draws the checkpoint beacons.
-- `src/gamepad.ts` maps a gamepad's state to the same intents as the keyboard (pure, tested with synthetic pads) and polls the browser's gamepads.
+- `src/bindings.ts` is the table of every bindable action with its default keys and pad input, and the pure functions to read, re-map and name them; `src/settings.ts` stores the bindings and options; `src/settings-page.ts` is the settings page; `src/controls-help.ts` builds the help, the pad layout and the driving hints from the bindings. `src/controls.test.ts` checks that the default bindings reproduce the earlier fixed layout (every key combination, and a recorded pad sequence).
+- `src/gamepad.ts` maps a gamepad's state through the bindings to the same intents as the keyboard (pure, tested with synthetic pads) and polls the browser's gamepads.
 - `src/footprint.ts` finds the house footprint, the ground floor height from the terrain under it, the plinth, and cuts the terrain under the house. `src/drive.test.ts` tests them on fictional terrain and roads.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.
 - `src/graphics.ts` holds the quality levels and the pure lighting maths (sun direction, shadow distance); `src/lighting.ts` applies them: lights, sky dome, fog, edge fade, tone mapping, the sun's cascaded shadows, and the material patches that let the terrain and roads receive shadows. In VR and at quality low the rendering stays as cheap as before: no shadows or post-processing, hemisphere + one directional light, static matrices.
 - The page loads no third-party resources and sets a content-security policy that allows connections to its own origin only (spec §3.2).
 
-The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collisionParts`, `setLevel`, `teleport`, `setView`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests; for the driving mode also `driving` (car state, ground height under it, the run), `toggleDriving`, `placeCar`, `roadAhead` and `probeObstacles`.
+The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collisionParts`, `setLevel`, `teleport`, `setView`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests; for the driving mode also `driving` (car state, ground height under it, the run), `toggleDriving`, `placeCar`, `roadAhead` and `probeObstacles`; and `settings` (the stored bindings and options, and whether the settings page is open).
 
 ## Limitations
 

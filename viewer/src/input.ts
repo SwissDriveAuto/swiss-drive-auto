@@ -1,30 +1,24 @@
 /** Desktop keyboard and mouse, and Quest controller sticks and buttons. */
 
-export type Action = 'fly' | 'drive' | 'drive-view' | 'drive-reset' | 'drive-run' | 'roof' | 'colours' | 'roads' | 'buildings' | 'measure' | 'help' | 'level-up' | 'level-down' | 'stairs' | 'jump' | 'hud' | 'quality' | `level-${number}`;
+import { defaultBindings, keyActions, keyHeld, keyValue, type Action, type ActionId, type Bindings, type Mode } from './bindings.ts';
 
-const KEY_ACTIONS: Record<string, Action> = {
-  KeyF: 'fly',
-  KeyR: 'roof',
-  KeyC: 'colours',
-  KeyP: 'measure',
-  KeyH: 'help',
-  KeyG: 'stairs',
-  KeyT: 'roads',
-  KeyB: 'buildings',
-  KeyV: 'drive',
-  KeyX: 'drive-view',
-  KeyU: 'drive-reset',
-  KeyN: 'drive-run',
-  KeyO: 'quality',
-  PageUp: 'level-up',
-  PageDown: 'level-down',
-};
+export type { Action } from './bindings.ts';
+
+/** Mouse look, radians per pixel at the default speed. */
+export const MOUSE_SENSITIVITY = 0.0022;
 
 export class DesktopInput {
   readonly keys = new Set<string>();
   yaw = 0;
   pitch = 0;
-  sensitivity = 0.0022;
+  sensitivity = MOUSE_SENSITIVITY;
+  /** Moving the mouse up looks down. */
+  invertY = false;
+  /** The bindings in use (replace them to re-map). */
+  bindings: Bindings = defaultBindings();
+  /** What the viewer is doing (which actions a shared key triggers). */
+  mode: Mode = 'walk';
+  private paused = false;
   private drag: { x: number; y: number } | null = null;
   private readonly onAction: (a: Action) => void;
 
@@ -32,12 +26,13 @@ export class DesktopInput {
     this.onAction = onAction;
     const look = (dx: number, dy: number): void => {
       this.yaw -= dx * this.sensitivity;
-      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy * this.sensitivity));
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - (this.invertY ? -dy : dy) * this.sensitivity));
     };
     // Hold a mouse button and drag to look. This works everywhere, including remote
     // desktops where pointer lock reports no movement. L toggles pointer lock for
     // looking without holding a button.
     canvas.addEventListener('pointerdown', (e) => {
+      if (this.paused) return;
       if (document.pointerLockElement === canvas) return;
       this.drag = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture?.(e.pointerId);
@@ -57,18 +52,16 @@ export class DesktopInput {
     canvas.addEventListener('pointercancel', endDrag);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyL' || e.repeat) return;
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
-      else void canvas.requestPointerLock?.()?.catch?.(() => undefined);
-    });
-    window.addEventListener('keydown', (e) => {
+      if (this.paused) return;
       this.keys.add(e.code);
-      if (e.repeat) return;
-      const digit = /^Digit([1-9])$/.exec(e.code);
-      const action = digit ? (`level-${Number(digit[1]) - 1}` as Action) : e.code === 'Space' ? 'jump' : KEY_ACTIONS[e.code];
-      if (action) {
-        e.preventDefault();
-        this.onAction(action);
+      // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      const actions = keyActions(this.bindings, e.code, this.mode);
+      if (actions.length) e.preventDefault();
+      for (const action of actions) {
+        if (action !== 'mouse-lock') this.onAction(action);
+        else if (document.pointerLockElement === canvas) document.exitPointerLock();
+        else void canvas.requestPointerLock?.()?.catch?.(() => undefined);
       }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -85,8 +78,21 @@ export class DesktopInput {
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + angle));
   }
 
-  axis(neg: string, pos: string): number {
-    return (this.keys.has(pos) ? 1 : 0) - (this.keys.has(neg) ? 1 : 0);
+  /** An axis action from the keys held: −2…2 (two keys each way), see `keyValue`. */
+  value(id: ActionId): number {
+    return keyValue(this.bindings, id, this.keys);
+  }
+
+  /** Whether a key of a held action is down. */
+  held(id: ActionId): boolean {
+    return keyHeld(this.bindings, id, this.keys);
+  }
+
+  /** While paused (the settings page is open) keys and the mouse do nothing, and nothing stays held. */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.keys.clear();
+    this.drag = null;
   }
 }
 

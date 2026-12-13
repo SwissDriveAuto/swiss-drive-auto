@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { assign, defaultBindings } from './bindings.ts';
+import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, saveSettings, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+
+class MemoryStorage implements SettingsStorage {
+  readonly data = new Map<string, string>();
+  getItem(k: string) {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    this.data.set(k, v);
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+}
+
+describe('settings storage', () => {
+  it('stores only the differences from the defaults', () => {
+    assert.deepEqual(toStored(defaultSettings()), { version: 1 });
+    const s = defaultSettings();
+    s.bindings = assign(s.bindings, { id: 'fly', field: 'keys', index: 0 }, 'KeyJ');
+    s.options.padLook = 0.5;
+    assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['KeyJ'] } }, options: { padLook: 0.5 } });
+  });
+
+  it('saves and loads, and removes the entry when everything is back at the defaults', () => {
+    const store = new MemoryStorage();
+    const s = defaultSettings();
+    s.bindings = assign(s.bindings, { id: 'throttle', field: 'pad', index: 0 }, 'b5');
+    s.options.invertY = true;
+    assert.equal(saveSettings(store, s), true);
+    assert.ok(store.data.has(STORAGE_KEY));
+    const back = loadSettings(store);
+    assert.deepEqual(back.warnings, []);
+    assert.deepEqual(back.settings, s);
+    assert.equal(saveSettings(store, defaultSettings()), true);
+    assert.equal(store.data.has(STORAGE_KEY), false);
+  });
+
+  it('ignores unknown actions and malformed entries, never throws', () => {
+    const raw = {
+      version: 1,
+      bindings: {
+        nonsense: { keys: ['KeyQ'] },
+        fly: { keys: ['KeyJ'], pad: ['button seven'] },
+        jump: { keys: ['KeyA', 'KeyB', 'KeyC'] },
+        stairs: { keys: ['Escape'] },
+        roof: { neg: ['KeyY'] },
+        settings: { keys: ['KeyS'] },
+        forward: 'W',
+        throttle: { pad: ['b5', '-a2'] },
+        'mouse-lock': { pad: ['b1'] },
+      },
+      options: { padLook: 9, deadZone: 'wide', invertY: true, colour: 'red' },
+    };
+    const { settings, warnings } = fromStored(raw);
+    const d = defaultBindings();
+    assert.deepEqual(settings.bindings.fly, { ...d.fly, keys: ['KeyJ'] }, 'the good part of an entry is kept');
+    assert.deepEqual(settings.bindings.jump, d.jump, 'too many keys');
+    assert.deepEqual(settings.bindings.stairs, d.stairs, 'reserved key');
+    assert.deepEqual(settings.bindings.roof, d.roof, 'a button has no negative keys');
+    assert.deepEqual(settings.bindings.settings, d.settings, 'fixed');
+    assert.deepEqual(settings.bindings.forward, d.forward);
+    assert.deepEqual(settings.bindings.throttle.pad, ['b5', '-a2']);
+    assert.deepEqual(settings.bindings['mouse-lock'], d['mouse-lock'], 'keyboard only');
+    assert.equal(settings.options.padLook, 1.5, 'clamped to the range');
+    assert.equal(settings.options.deadZone, DEFAULT_OPTIONS.deadZone);
+    assert.equal(settings.options.invertY, true);
+    assert.ok(warnings.length >= 8, warnings.join('\n'));
+    for (const bad of [null, 42, 'x', [], { version: 1, bindings: [] }, { version: 1, bindings: { fly: null } }]) assert.doesNotThrow(() => fromStored(bad));
+  });
+
+  it('gives the defaults for data of another version and for broken JSON', () => {
+    for (const version of [0, 2, '1', undefined]) {
+      const r = fromStored({ version, bindings: { fly: { keys: ['KeyJ'] } } });
+      assert.deepEqual(r.settings, defaultSettings());
+      assert.match(r.warnings[0] ?? '', /version/);
+    }
+    const store = new MemoryStorage();
+    store.setItem(STORAGE_KEY, '{"version":1,');
+    const r = loadSettings(store);
+    assert.deepEqual(r.settings, defaultSettings());
+    assert.match(r.warnings[0] ?? '', /JSON/);
+  });
+
+  it('falls back to the defaults where storage is unavailable', () => {
+    assert.deepEqual(loadSettings(undefined).settings, defaultSettings());
+    assert.equal(saveSettings(undefined, defaultSettings()), false);
+    const refusing: SettingsStorage = {
+      getItem() {
+        throw new Error('SecurityError');
+      },
+      setItem() {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem() {
+        throw new Error('SecurityError');
+      },
+    };
+    assert.deepEqual(loadSettings(refusing).settings, defaultSettings());
+    const s = defaultSettings();
+    s.options.padLook = 0.5;
+    assert.equal(saveSettings(refusing, s), false);
+  });
+
+  it('takes options set in the URL over the stored ones', () => {
+    const url = urlOptions(new URLSearchParams('invertY=1&padLook=0.4&deadZone=abc&mouseLook='));
+    assert.deepEqual(url, { invertY: true, padLook: 0.4 });
+    const s = defaultSettings();
+    s.options.padLook = 0.8;
+    s.options.invertY = false;
+    s.options.padSteer = 0.6;
+    const o = effectiveOptions(s, url);
+    assert.deepEqual([o.invertY, o.padLook, o.padSteer], [true, 0.4, 0.6]);
+    assert.deepEqual(urlOptions(new URLSearchParams('invertY=0')), { invertY: false });
+  });
+});

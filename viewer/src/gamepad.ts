@@ -1,16 +1,17 @@
 /**
  * Gamepad on the desktop (browser Gamepad API, "standard" mapping: Xbox,
- * PlayStation and similar pads), alongside the keyboard and mouse. Nothing
- * to configure: a pad becomes active when one of its buttons is pressed
- * (browsers only show a pad to the page after that) or a stick is pushed.
+ * PlayStation and similar pads), alongside the keyboard and mouse. A pad
+ * becomes active when one of its buttons is pressed (browsers only show a
+ * pad to the page after that) or a stick is pushed.
  *
- * `PadMapper` is pure: it turns one pad state per frame into the same
- * intents the keyboard gives (move, look, run, climb; throttle, steer,
- * handbrake) and edge-detected actions, so tests feed it synthetic states.
- * `GamepadInput` polls `navigator.getGamepads()` and plays rumble effects
- * where the browser supports them. The button layout is in viewer/README.md.
+ * `PadMapper` is pure: through the bindings (bindings.ts) it turns one pad
+ * state per frame into the same intents the keyboard gives (move, look, run,
+ * climb; throttle, steer, handbrake) and edge-detected actions, so tests feed
+ * it synthetic states. `GamepadInput` polls `navigator.getGamepads()` and
+ * plays rumble effects where the browser supports them. The default layout is
+ * in viewer/README.md; the settings page re-maps it.
  */
-import type { Action } from './input.ts';
+import { ACTIONS, defaultBindings, LONG_PRESS_MS, padModesOf, parsePad, type Action, type ActionId, type Bindings, type Mode, type StickCurve } from './bindings.ts';
 
 /** The parts of a `Gamepad` the mapper reads (a real `Gamepad` fits). */
 export interface PadState {
@@ -47,7 +48,7 @@ export const BUTTON = {
 } as const;
 
 /** What the viewer is doing; the pad layout depends on it. */
-export type PadMode = 'walk' | 'fly' | 'drive';
+export type PadMode = Mode;
 
 export interface PadIntent {
   /** Left stick after the dead zone and the curve: x right, y forward, each −1…1. */
@@ -77,9 +78,14 @@ export interface PadOptions {
   triggerDeadZone: number;
   /** Pushing the right stick up looks down. */
   invertY: boolean;
+  /** Look speed (× the look intent), walking and flying speed (× the move intent). */
+  lookSpeed: number;
+  moveSpeed: number;
+  /** Steering sensitivity: the steering curve is `moveCurve / steerSensitivity`, so lower is gentler near the centre and full stick still gives full lock. */
+  steerSensitivity: number;
 }
 
-export const DEFAULT_PAD: PadOptions = { deadZone: 0.15, moveCurve: 1.5, lookCurve: 2, triggerDeadZone: 0.05, invertY: false };
+export const DEFAULT_PAD: PadOptions = { deadZone: 0.15, moveCurve: 1.5, lookCurve: 2, triggerDeadZone: 0.05, invertY: false, lookSpeed: 1, moveSpeed: 1, steerSensitivity: 1 };
 
 /** A stick (x, y) after a radial, rescaled dead zone and a response curve on its length; the result stays within the unit circle. */
 export function shapeStick(x: number, y: number, deadZone: number, curve: number): { x: number; y: number } {
@@ -95,16 +101,9 @@ export function shapeTrigger(v: number, deadZone: number): number {
   return Math.min(1, (v - deadZone) / (1 - deadZone));
 }
 
-/** Edge-triggered buttons per mode. */
-const ACTIONS: Record<PadMode, Partial<Record<number, Action>>> = {
-  walk: { [BUTTON.south]: 'jump', [BUTTON.west]: 'fly', [BUTTON.north]: 'drive', [BUTTON.start]: 'help', [BUTTON.up]: 'level-up', [BUTTON.down]: 'level-down', [BUTTON.left]: 'roof', [BUTTON.right]: 'stairs', [BUTTON.r3]: 'quality' },
-  fly: { [BUTTON.west]: 'fly', [BUTTON.north]: 'drive', [BUTTON.start]: 'help', [BUTTON.up]: 'level-up', [BUTTON.down]: 'level-down', [BUTTON.left]: 'roof', [BUTTON.right]: 'stairs', [BUTTON.r3]: 'quality' },
-  drive: { [BUTTON.north]: 'drive', [BUTTON.east]: 'drive-view', [BUTTON.west]: 'drive-reset', [BUTTON.back]: 'drive-run', [BUTTON.start]: 'help', [BUTTON.r3]: 'quality' },
-};
-
 export interface PadFrame {
   intent: PadIntent;
-  /** Actions of the buttons pressed since the last frame. */
+  /** Actions of the buttons pressed since the last frame (and of buttons held long enough for a long-press action). */
   actions: Action[];
   /** The pad became active this frame (first button press or stick push). */
   activated: boolean;
@@ -112,67 +111,146 @@ export interface PadFrame {
   lost: boolean;
 }
 
+/** The inputs that are down: pressed buttons (`b3`) and axes pushed past half way (`a1-`), buttons first. */
+export function padInputsDown(pad: PadState): string[] {
+  const out: string[] = [];
+  pad.buttons.forEach((b, i) => b.pressed && out.push(`b${i}`));
+  pad.axes.forEach((v, i) => {
+    if (v > 0.5) out.push(`a${i}+`);
+    else if (v < -0.5) out.push(`a${i}-`);
+  });
+  return out;
+}
+
+const BUTTON_ACTIONS = ACTIONS.filter((a) => a.kind === 'button');
+
 export class PadMapper {
   readonly options: PadOptions;
+  /** The bindings in use (replace them to re-map). */
+  bindings: Bindings;
   /** Whether a pad is connected and has been used. */
   active = false;
-  private readonly held = new Set<number>();
+  /** Inputs down, with when they went down (ms). */
+  private readonly held = new Map<string, number>();
+  /** Inputs that do nothing until released: down when the pad activated, or while the mapper was silent, or done with their long press. */
+  private readonly spent = new Set<string>();
   private sprint = false;
 
-  constructor(options: Partial<PadOptions> = {}) {
+  constructor(options: Partial<PadOptions> = {}, bindings: Bindings = defaultBindings()) {
     this.options = { ...DEFAULT_PAD, ...options };
+    this.bindings = bindings;
   }
 
-  /** One frame: `pad` is the current state (undefined when none is connected). */
-  update(pad: PadState | undefined, mode: PadMode): PadFrame {
+  /**
+   * One frame: `pad` is the current state (undefined when none is connected),
+   * `now` the time in ms (for long presses). `silent` (the settings page is
+   * open) keeps track of the buttons but acts on nothing and gives no intent.
+   */
+  update(pad: PadState | undefined, mode: PadMode, now = 0, silent = false): PadFrame {
     const o = this.options;
     if (!pad || !pad.connected) {
       // nothing stays held: a pad pulled out mid-input leaves no stuck throttle or button
       const lost = this.active;
       this.active = false;
       this.held.clear();
+      this.spent.clear();
       this.sprint = false;
       return { intent: NO_PAD_INTENT, actions: [], activated: false, lost };
     }
-    const button = (i: number) => pad.buttons[i]?.pressed ?? false;
-    const value = (i: number) => pad.buttons[i]?.value ?? (button(i) ? 1 : 0);
-    const left = shapeStick(pad.axes[0] ?? 0, pad.axes[1] ?? 0, o.deadZone, o.moveCurve);
-    const right = shapeStick(pad.axes[2] ?? 0, pad.axes[3] ?? 0, o.deadZone, o.lookCurve);
+    const ax = (i: number) => pad.axes[i] ?? 0;
     let activated = false;
-    if (!this.active && (pad.buttons.some((b) => b.pressed) || left.x || left.y || right.x || right.y)) {
+    if (!this.active && (pad.buttons.some((b) => b.pressed) || Math.hypot(ax(0), ax(1)) > o.deadZone || Math.hypot(ax(2), ax(3)) > o.deadZone)) {
       this.active = true;
       activated = true;
     }
     if (!this.active) return { intent: NO_PAD_INTENT, actions: [], activated: false, lost: false };
 
+    const b = this.bindings;
     const actions: Action[] = [];
-    pad.buttons.forEach((_, i) => {
-      const down = button(i);
-      if (down && !this.held.has(i)) {
-        // a button already held when the pad activates does nothing until it is pressed again
-        if (!activated) {
-          const a = ACTIONS[mode][i];
-          if (a) actions.push(a);
-          if (i === BUTTON.l3) this.sprint = mode === 'fly' ? !this.sprint : true;
-        }
-        this.held.add(i);
-      } else if (!down) this.held.delete(i);
-    });
+    const fire = (input: string, longPress: boolean) => {
+      for (const a of BUTTON_ACTIONS) {
+        if (!!('longPress' in a && a.longPress) !== longPress || !padModesOf(a).includes(mode) || !b[a.id].pad.includes(input)) continue;
+        if (a.id === 'sprint') this.sprint = mode === 'fly' ? !this.sprint : true;
+        else actions.push(a.id);
+      }
+    };
+    const down = padInputsDown(pad);
+    for (const input of down) {
+      if (this.held.has(input)) continue;
+      this.held.set(input, now);
+      // a button already held when the pad activates does nothing until it is pressed again
+      if (activated || silent) this.spent.add(input);
+      else fire(input, false);
+    }
+    for (const [input, since] of this.held) {
+      if (!down.includes(input)) {
+        this.held.delete(input);
+        this.spent.delete(input);
+      } else if (!silent && !this.spent.has(input) && now - since >= LONG_PRESS_MS) {
+        this.spent.add(input);
+        fire(input, true);
+      }
+    }
+    if (silent) return { intent: NO_PAD_INTENT, actions: [], activated, lost: false };
+
+    const value = (id: ActionId) => this.axis(pad, id, mode);
     // walking sprint lasts while the stick is pushed
-    if (mode !== 'fly' && !left.x && !left.y) this.sprint = false;
-    const lt = shapeTrigger(value(BUTTON.lt), o.triggerDeadZone);
-    const rt = shapeTrigger(value(BUTTON.rt), o.triggerDeadZone);
+    if (mode !== 'fly' && !this.axis(pad, 'forward') && !this.axis(pad, 'strafe')) this.sprint = false;
+    const look = o.invertY ? -value('look') : value('look');
     const intent: PadIntent = {
-      // the stick's y axis points down: forward is −y
-      move: { x: left.x, y: -left.y },
-      look: { x: right.x, y: o.invertY ? right.y : -right.y },
-      fast: mode === 'walk' ? this.sprint || rt > 0.5 : mode === 'fly' && this.sprint,
-      climb: mode === 'fly' ? Math.max(-1, Math.min(1, rt - lt + (button(BUTTON.rb) ? 1 : 0) - (button(BUTTON.lb) ? 1 : 0))) : 0,
-      throttle: mode === 'drive' ? rt - lt : 0,
-      steer: mode === 'drive' ? left.x : 0,
-      handbrake: mode === 'drive' && button(BUTTON.south),
+      move: { x: value('strafe') * o.moveSpeed, y: value('forward') * o.moveSpeed },
+      look: { x: value('turn') * o.lookSpeed, y: look * o.lookSpeed },
+      fast: mode !== 'drive' && (this.sprint || this.isHeld(pad, 'run', mode)),
+      climb: value('climb'),
+      throttle: value('throttle'),
+      steer: value('steer'),
+      handbrake: this.isHeld(pad, 'handbrake', mode),
     };
     return { intent, actions, activated, lost: false };
+  }
+
+  /** An analogue button's value 0…1 after the trigger dead zone. */
+  private buttonValue(pad: PadState, i: number): number {
+    const b = pad.buttons[i];
+    return shapeTrigger(b ? (b.value > 0 ? b.value : b.pressed ? 1 : 0) : 0, this.options.triggerDeadZone);
+  }
+
+  private curve(c: StickCurve | undefined): number {
+    const o = this.options;
+    return c === 'look' ? o.lookCurve : c === 'steer' ? o.moveCurve / o.steerSensitivity : o.moveCurve;
+  }
+
+  /** An axis action's value −1…1 from its pad sources; 0 outside `mode` (any mode when undefined). */
+  private axis(pad: PadState, id: ActionId, mode?: PadMode): number {
+    const spec = ACTIONS.find((a) => a.id === id)!;
+    if (mode && !padModesOf(spec).includes(mode)) return 0;
+    let v = 0;
+    for (const s of this.bindings[id].pad) {
+      const r = parsePad('axis', s);
+      if (!r) continue;
+      let x: number;
+      if (r.type === 'button') x = this.buttonValue(pad, r.index);
+      else {
+        // sticks are pairs of axes (0 and 1, 2 and 3, …) with a radial dead zone and the action's response curve
+        const pair = r.index - (r.index % 2);
+        const shaped = shapeStick(pad.axes[pair] ?? 0, pad.axes[pair + 1] ?? 0, this.options.deadZone, this.curve('curve' in spec ? spec.curve : undefined));
+        x = r.index % 2 ? shaped.y : shaped.x;
+      }
+      v += r.invert ? -x : x;
+    }
+    return Math.max(-1, Math.min(1, v));
+  }
+
+  /** Whether a held action's pad input is down in `mode` (an analogue button past half way). */
+  private isHeld(pad: PadState, id: ActionId, mode: PadMode): boolean {
+    const spec = ACTIONS.find((a) => a.id === id)!;
+    if (!padModesOf(spec).includes(mode)) return false;
+    return this.bindings[id].pad.some((s) => {
+      const r = parsePad('held', s);
+      if (!r) return false;
+      if (r.type === 'button') return this.buttonValue(pad, r.index) > 0.5;
+      return (pad.axes[r.index] ?? 0) * r.dir! > 0.5;
+    });
   }
 }
 
@@ -193,19 +271,24 @@ export class GamepadInput {
   /** The pad's name, while one is active. */
   name = '';
   private readonly onAction: (a: Action) => void;
-  private pad: (PadState & { id?: string; vibrationActuator?: Rumble | null }) | undefined;
+  private pad: (PadState & { id?: string; mapping?: string; vibrationActuator?: Rumble | null }) | undefined;
 
-  constructor(onAction: (a: Action) => void, options: Partial<PadOptions> = {}) {
+  constructor(onAction: (a: Action) => void, options: Partial<PadOptions> = {}, bindings?: Bindings) {
     this.onAction = onAction;
-    this.mapper = new PadMapper(options);
+    this.mapper = new PadMapper(options, bindings);
+  }
+
+  /** The connected pad's state this frame, active or not (the settings page shows it). */
+  get raw(): (PadState & { id?: string; mapping?: string }) | undefined {
+    return this.pad;
   }
 
   get active(): boolean {
     return this.mapper.active;
   }
 
-  /** Reads the pads; returns what changed (activated / lost) for a note on the overlay. */
-  poll(mode: PadMode): Pick<PadFrame, 'activated' | 'lost'> {
+  /** Reads the pads; returns what changed (activated / lost) for a note on the overlay. `silent`: track the pad but act on nothing (the settings page is open). */
+  poll(mode: PadMode, silent = false): Pick<PadFrame, 'activated' | 'lost'> {
     let pads: readonly (Gamepad | null)[] = [];
     try {
       pads = navigator.getGamepads?.() ?? [];
@@ -213,7 +296,7 @@ export class GamepadInput {
       pads = []; // blocked by a permissions policy: no pad
     }
     this.pad = choosePad(pads as readonly ((PadState & { mapping?: string; id?: string }) | null)[]);
-    const frame = this.mapper.update(this.pad, mode);
+    const frame = this.mapper.update(this.pad, mode, performance.now(), silent);
     this.intent = frame.intent;
     this.name = this.mapper.active ? (this.pad?.id ?? 'gamepad') : '';
     for (const a of frame.actions) this.onAction(a);

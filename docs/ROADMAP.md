@@ -22,6 +22,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Checkpoint markers: shown only during a run, and better looking
 - [x] House sits on the terrain instead of floating on sloped ground (footprint rule, plinth, terrain cut)
 - [x] Gamepad support (walking, flying and driving), not yet tried with a real pad
+- [x] Settings page: re-map keyboard and gamepad, saved in the browser
 
 ## In progress
 
