@@ -26,7 +26,7 @@ describe('classifying roads for the graph and the map', () => {
     const motorway = classifyNavRoad({ objektart: 'Autobahn', richtungsgetrennt: 'Wahr' })!;
     assert.equal(motorway.cls, 'motorway');
     assert.equal(motorway.flags & (NAV_FLAG.car | NAV_FLAG.oneway | NAV_FLAG.foot), NAV_FLAG.car | NAV_FLAG.oneway);
-    assert.ok(classifyNavRoad({ objektart: '4m Strasse', kreisel: 'Wahr' })!.flags & NAV_FLAG.oneway);
+    assert.equal(classifyNavRoad({ objektart: '4m Strasse', kreisel: 'Wahr' })!.flags, NAV_FLAG.car | NAV_FLAG.oneway | NAV_FLAG.foot | NAV_FLAG.roundabout);
     const road = classifyNavRoad({ objektart: '4m Strasse', kunstbaute: 'Bruecke' })!;
     assert.equal(road.flags, NAV_FLAG.car | NAV_FLAG.foot | NAV_FLAG.bridge);
     const path = classifyNavRoad({ objektart: '2m Weg', kunstbaute: 'Tunnel' })!;

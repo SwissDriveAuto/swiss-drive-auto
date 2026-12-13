@@ -34,8 +34,8 @@ describe('default gamepad bindings (characterisation)', () => {
       const r = m.update(f.pad, f.mode, f.now);
       const want = recorded[n]!;
       const ctx = `frame ${n} (${f.mode})`;
-      // The recording predates crouching and the graphics-quality action.
-      assert.deepEqual(r.actions.filter((x) => x !== 'quality' && x !== 'crouch'), want.a, `${ctx}: actions`);
+      // The recording predates crouching, the graphics-quality action and the map (View on foot and flying).
+      assert.deepEqual(r.actions.filter((x) => x !== 'quality' && x !== 'crouch' && x !== 'map'), want.a, `${ctx}: actions`);
       assert.equal(r.activated, want.on, `${ctx}: activated`);
       assert.equal(r.lost, want.lost, `${ctx}: lost`);
       const used = f.mode === 'drive' ? { look: r.intent.look, throttle: r.intent.throttle, steer: r.intent.steer, handbrake: r.intent.handbrake } : { move: r.intent.move, look: r.intent.look, fast: r.intent.fast, climb: r.intent.climb };
@@ -44,12 +44,13 @@ describe('default gamepad bindings (characterisation)', () => {
   });
 });
 
-/** The key handling before the bindings model, copied from input.ts and main.ts. */
+/** The key handling before the bindings model, copied from input.ts and main.ts; since the map (spec v0.15) M opens the map and the colours moved to J. */
 const LEGACY_KEY_ACTIONS: Record<string, string> = {
   KeyF: 'fly',
   KeyR: 'roof',
   KeyC: 'crouch',
-  KeyM: 'colours',
+  KeyM: 'map',
+  KeyJ: 'colours',
   KeyP: 'measure',
   KeyO: 'quality',
   KeyH: 'help',

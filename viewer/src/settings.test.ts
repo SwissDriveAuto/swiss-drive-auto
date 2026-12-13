@@ -20,9 +20,9 @@ describe('settings storage', () => {
   it('stores only the differences from the defaults', () => {
     assert.deepEqual(toStored(defaultSettings()), { version: 1 });
     const s = defaultSettings();
-    s.bindings = assign(s.bindings, { id: 'fly', field: 'keys', index: 0 }, 'KeyJ');
+    s.bindings = assign(s.bindings, { id: 'fly', field: 'keys', index: 0 }, 'Digit0');
     s.options.padLook = 0.5;
-    assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['KeyJ'] } }, options: { padLook: 0.5 } });
+    assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['Digit0'] } }, options: { padLook: 0.5 } });
   });
 
   it('saves and loads, and removes the entry when everything is back at the defaults', () => {
@@ -44,7 +44,7 @@ describe('settings storage', () => {
       version: 1,
       bindings: {
         nonsense: { keys: ['KeyQ'] },
-        fly: { keys: ['KeyJ'], pad: ['button seven'] },
+        fly: { keys: ['Digit0'], pad: ['button seven'] },
         jump: { keys: ['KeyA', 'KeyB', 'KeyC'] },
         stairs: { keys: ['Escape'] },
         roof: { neg: ['KeyY'] },
@@ -57,7 +57,7 @@ describe('settings storage', () => {
     };
     const { settings, warnings } = fromStored(raw);
     const d = defaultBindings();
-    assert.deepEqual(settings.bindings.fly, { ...d.fly, keys: ['KeyJ'] }, 'the good part of an entry is kept');
+    assert.deepEqual(settings.bindings.fly, { ...d.fly, keys: ['Digit0'] }, 'the good part of an entry is kept');
     assert.deepEqual(settings.bindings.jump, d.jump, 'too many keys');
     assert.deepEqual(settings.bindings.stairs, d.stairs, 'reserved key');
     assert.deepEqual(settings.bindings.roof, d.roof, 'a button has no negative keys');
@@ -74,7 +74,7 @@ describe('settings storage', () => {
 
   it('gives the defaults for data of another version and for broken JSON', () => {
     for (const version of [0, 2, '1', undefined]) {
-      const r = fromStored({ version, bindings: { fly: { keys: ['KeyJ'] } } });
+      const r = fromStored({ version, bindings: { fly: { keys: ['Digit0'] } } });
       assert.deepEqual(r.settings, defaultSettings());
       assert.match(r.warnings[0] ?? '', /version/);
     }
@@ -115,5 +115,25 @@ describe('settings storage', () => {
     const o = effectiveOptions(s, url);
     assert.deepEqual([o.invertY, o.padLook, o.padSteer], [true, 0.4, 0.6]);
     assert.deepEqual(urlOptions(new URLSearchParams('invertY=0')), { invertY: false });
+  });
+});
+
+describe('a new default against saved bindings', () => {
+  it('gives M to the map, and the colours J, without saved bindings', () => {
+    const { settings, warnings } = fromStored({ version: 1, bindings: { fly: { keys: ['Digit0'] } } });
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(settings.bindings.map.keys, ['KeyM']);
+    assert.deepEqual(settings.bindings.colours.keys, ['KeyJ']);
+  });
+
+  it('keeps a saved M on another action and takes it from the map instead, with a warning', () => {
+    const { settings, warnings } = fromStored({ version: 1, bindings: { colours: { keys: ['KeyM', 'Digit0'] } } });
+    assert.deepEqual(settings.bindings.colours.keys, ['KeyM', 'Digit0']);
+    assert.deepEqual(settings.bindings.map.keys, []);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /^map: M is used by your own binding of colours/);
+    // a saved map binding is the user's own too: nothing is taken
+    const both = fromStored({ version: 1, bindings: { colours: { keys: ['KeyM'] }, map: { keys: ['KeyM'] } } });
+    assert.deepEqual([both.settings.bindings.colours.keys, both.settings.bindings.map.keys], [['KeyM'], ['KeyM']]);
   });
 });

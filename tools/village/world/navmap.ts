@@ -84,6 +84,7 @@ export function classifyNavRoad(a: NavRoadAttributes): { cls: NavClass; flags: n
   const stairs = !!a.kunstbaute && a.kunstbaute.includes('Treppe') && !a.kunstbaute.startsWith('Bruecke');
   if (!NO_CARS.has(cls) && a.befahrbarkeit !== 'Falsch' && !CLOSED.has(a.verkehrsbeschraenkung ?? '') && !stairs) flags |= NAV_FLAG.car;
   if (flags & NAV_FLAG.car && (a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr')) flags |= NAV_FLAG.oneway;
+  if (a.kreisel === 'Wahr') flags |= NAV_FLAG.roundabout;
   if (!MOTOR_ONLY.has(cls)) flags |= NAV_FLAG.foot;
   if (a.kunstbaute === 'Tunnel') flags |= NAV_FLAG.tunnel;
   if (a.kunstbaute && CARRIED.has(a.kunstbaute)) flags |= NAV_FLAG.bridge;

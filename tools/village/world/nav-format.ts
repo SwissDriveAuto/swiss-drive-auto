@@ -25,8 +25,8 @@ export const MAP_TILE_FORMAT = 'village-twin-map-tile';
 export const NAV_CLASSES = ['motorway', 'expressway', 'ramp', 'road10', 'road8', 'road6', 'road4', 'link', 'road3', 'access', 'square', 'path2', 'path1', 'trail'] as const;
 export type NavClass = (typeof NAV_CLASSES)[number];
 
-/** Edge flags. `car`: cars may drive there; `oneway`: cars only in the edge's direction (from → to); `foot`: walkers may use it. */
-export const NAV_FLAG = { car: 1, oneway: 2, tunnel: 4, bridge: 8, foot: 16 } as const;
+/** Edge flags. `car`: cars may drive there; `oneway`: cars only in the edge's direction (from → to); `foot`: walkers may use it; `roundabout`: part of a roundabout. */
+export const NAV_FLAG = { car: 1, oneway: 2, tunnel: 4, bridge: 8, foot: 16, roundabout: 32 } as const;
 
 /** Driving speed per class, km/h (a plain estimate for the fastest route; swissTLM3D has no speed limits). */
 export const CAR_SPEED_KMH: Readonly<Record<NavClass, number>> = {

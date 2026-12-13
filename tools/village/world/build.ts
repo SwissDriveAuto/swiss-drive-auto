@@ -24,7 +24,7 @@ import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FOR
 import type { JobMessage, JobReply } from './worker.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1, nav: 1, map: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1, nav: 2, map: 1 } as const;
 
 export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map';
 export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map'];
