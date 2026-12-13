@@ -1,0 +1,58 @@
+# Roadmap and progress
+
+A checklist of what is done and what is planned. The specification (`PROJECT_SPEC.md`) stays the source of truth for decisions; this file only tracks progress. Tick an item in the same change that completes it.
+
+## Done
+
+- [x] Project specification reviewed and updated (now v0.9)
+- [x] Repository rules that keep personal data out of the repo (`AGENTS.md`)
+- [x] swisstopo downloader: canton and site profiles, resumable, checksum-verified
+- [x] House schema (`plan.json`, `manifest.json`) with documentation
+- [x] House tools: `import-sh3d`, `validate`, `build`
+- [x] Fictional sample house for tests and documentation
+- [x] Web viewer: walk and fly on the desktop, stairs, collision
+- [x] Viewer served over HTTPS on the local network
+- [x] Frame-rate overlay and 30-second measurement
+- [x] Keyboard and mouse controls: turn, step sideways, drag to look
+- [x] Village build: terrain, aerial imagery and buildings for the site square
+- [x] Viewer village mode with the house placed at its anchor
+- [x] Roads and paths as surfaces on the terrain (toggle `T`)
+- [x] Building colours from the aerial imagery (toggle `B`)
+- [x] Optional driving mode (toggle `V`): car, chase camera, speedometer, minimap, checkpoint run
+
+## In progress
+
+- [ ] Gamepad support (walking, flying and driving)
+- [ ] Checkpoint markers: shown only during a run, and better looking
+- [ ] House sits on the terrain instead of floating on sloped ground
+
+## Next: village and game
+
+- [ ] Whole canton at low resolution around the site square (horizon, no hard edge)
+- [ ] Loading by distance and level of detail (also the base for 3D Tiles)
+- [ ] Driving: engine and tyre sounds
+- [ ] Driving: checkpoints chosen along the road network, route line on the minimap
+- [ ] Driving: ghost car of the best run
+- [ ] Obstacles besides buildings: walls, trees, bridge railings
+- [ ] Real junctions and measured road widths
+
+## Next: the owner's house (waiting for measurements)
+
+- [ ] Doors between the stairs and the floors
+- [ ] Measured heights, stairs and roof
+- [ ] Exact rotation and height of the house on the terrain
+- [ ] Room names
+- [ ] `apply-edit` tool and desktop paint and material tools (P1b)
+
+## Postponed: Quest 2
+
+- [ ] Try the sample house in the headset (WebXR code is untested on a device)
+- [ ] Frame-rate measurement on the headset against the 72 fps target
+- [ ] Compressed textures, fewer draw calls for the house
+- [ ] Teleport locomotion
+
+## Later (vision phases in the spec)
+
+- [ ] Sharing house packages privately with family and friends
+- [ ] Historic and fictional themes
+- [ ] Public release, after the privacy and legal review

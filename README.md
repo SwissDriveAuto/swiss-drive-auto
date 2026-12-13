@@ -16,6 +16,7 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev
 
 - [Project specification](docs/PROJECT_SPEC.md) (currently v0.6)
 - [House schema and tools](docs/house-schema.md)
+- [Roadmap and progress](docs/ROADMAP.md)
 
 ## Repository layout
 
