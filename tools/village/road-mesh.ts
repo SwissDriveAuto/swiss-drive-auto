@@ -21,7 +21,7 @@ import { Mesh } from '../house/mesh.ts';
 import { pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
-import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, type RoadCentreline, type RoadLinesFile, type RoadSurface } from './types.ts';
+import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
 
 export interface RoadMeshOptions {
   /** Height of the drawn road above the driving surface, m. */
@@ -81,14 +81,31 @@ export function insideIntervals(line: NetLine, rect: Rect): [number, number][] {
   return out;
 }
 
-/** Stations of a ribbon from s0 to s1: both ends, the line's vertices and the profile's knots in between. */
+/** Height error allowed where a quad between two stations twists with a changing cross-fall, m. */
+const TWIST_TOLERANCE = 0.01;
+
+/**
+ * Stations of a ribbon from s0 to s1: both ends, the line's vertices and the
+ * profile's knots in between, and more where the cross-fall changes so much
+ * that the two triangles of a quad would leave the road's surface by more
+ * than TWIST_TOLERANCE.
+ */
 function stations(line: NetLine, s0: number, s1: number): number[] {
   const out = [s0];
   const inner = [...line.cum, ...line.profile.s].filter((s) => s > s0 + 1e-6 && s < s1 - 1e-6).sort((a, b) => a - b);
   for (const s of inner) if (s - out[out.length - 1]! > 1e-3) out.push(s);
   if (s1 - out[out.length - 1]! > 1e-6) out.push(s1);
   else out[out.length - 1] = s1;
-  return out;
+  const fine = [out[0]!];
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1]!;
+    const b = out[i]!;
+    const twist = (Math.abs(profileAt(line.profile, b).b - profileAt(line.profile, a).b) * line.ext) / 2;
+    const k = Math.min(64, Math.ceil(twist / TWIST_TOLERANCE));
+    for (let j = 1; j < k; j++) fine.push(a + ((b - a) * j) / k);
+    fine.push(b);
+  }
+  return fine;
 }
 
 /** Half-open, so a cap or patch on a chunk edge belongs to one chunk only. */
@@ -246,5 +263,12 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
       out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, points, profile, shoulder: r2(line.ext - line.hw) });
     }
   }
-  return { file: { format: ROAD_LINES_FORMAT, version: 1, lines: out }, length: total };
+  const junctions: RoadJunction[] = [];
+  for (const node of net.nodes) {
+    if (!node.patch || !inRect(node.p, square)) continue;
+    const points: number[] = [];
+    for (const q of [{ p: node.p, h: node.h }, ...node.patch]) points.push(...toWorld(origin, q.p[0], q.p[1], q.h).map(r2));
+    junctions.push({ points });
+  }
+  return { file: { format: ROAD_LINES_FORMAT, version: 1, lines: out, junctions }, length: total };
 }

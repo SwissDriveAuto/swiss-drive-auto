@@ -69,6 +69,8 @@ export interface RoadSummary {
  * `TEXCOORD_1` = (half width of the road in metres, style code), the code
  * being `ROAD_STYLE_CODES[style] * 4 + ROAD_SURFACE_CODES[surface]`.
  */
+/** Width of the soft shoulder drawn beyond each side of a road, by surface, m. */
+export const ROAD_SHOULDERS: Readonly<Record<RoadSurface, number>> = { paved: 0.45, track: 0.35, path: 0.25 };
 export const ROAD_SURFACE_CODES: Readonly<Record<RoadSurface, number>> = { paved: 0, track: 1, path: 2 };
 export const ROAD_STYLE_CODES = {
   none: 0,
@@ -108,11 +110,19 @@ export interface RoadCentreline {
   shoulder?: number;
 }
 
+/** A junction patch: the road surface where lines meet, as drawn (a fan of triangles from the centre around the ring). */
+export interface RoadJunction {
+  /** Flat `[x, y, z, …]`, world frame: the centre (the node), then the ring counter-clockwise seen from above; y is the road surface. */
+  points: number[];
+}
+
 /** `roads/lines.json`: every drawn road and path line, clipped to the square. */
 export interface RoadLinesFile {
   format: 'village-twin-road-lines';
   version: 1;
   lines: RoadCentreline[];
+  /** The junction patches with their node in the square (since v0.12): there the car drives on the patch. */
+  junctions?: RoadJunction[];
 }
 
 export const ROAD_LINES_FORMAT = 'village-twin-road-lines';

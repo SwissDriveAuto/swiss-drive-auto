@@ -80,12 +80,11 @@ export class Driving {
     this.markers.visible = false;
   }
 
-  /** Terrain, or a bridge deck within reach above the wheels. */
+  /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
   groundAt(x: number, z: number, nearY: number): number | undefined {
     const g = this.world.terrainHeightAt(x, z);
     if (g === undefined) return undefined;
-    const deck = this.world.roads.deckAt(x, z, nearY);
-    return deck !== undefined && deck > g ? deck : g;
+    return this.world.roads.groundAt(x, z, nearY, g);
   }
 
   /**
@@ -161,8 +160,9 @@ export class Driving {
     const px = hit.x + Math.cos(hit.yaw) * lane;
     const pz = hit.z - Math.sin(hit.yaw) * lane;
     const s = hit.segment;
-    // on a bridge the deck, elsewhere the terrain (not a bridge passing over the road)
-    const y = s.carried ? s.ay + (s.by - s.ay) * hit.t : (this.world.terrainHeightAt(px, pz) ?? nearY);
+    // on a bridge the deck, elsewhere the road on the ground (not a bridge passing over the road)
+    const near = s.carried ? this.world.roads.heightOn(s, hit.t) : (this.world.terrainHeightAt(px, pz) ?? nearY);
+    const y = this.groundAt(px, pz, near) ?? near;
     this.vehicle.place(px, pz, hit.yaw, y + 0.3);
     this.camReady = false;
     return true;

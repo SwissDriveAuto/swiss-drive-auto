@@ -30,12 +30,10 @@ import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
-import type { RoadSurface } from './types.ts';
+import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
 
 export type P2 = [number, number];
 
-/** Width of the soft shoulder drawn beyond the road's own half width, m. */
-export const SHOULDERS: Readonly<Record<RoadSurface, number>> = { paved: 0.45, track: 0.35, path: 0.25 };
 /** Steepest cross-fall of a road, as a slope. */
 export const MAX_BANK = 0.05;
 /** A turn sharper than this between two lines (or inside one) makes a junction patch instead of a mitre. */
@@ -135,7 +133,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     carried: src.carried,
     markings: src.markings,
     hw,
-    ext: hw + SHOULDERS[src.surface],
+    ext: hw + ROAD_SHOULDERS[src.surface],
     pts,
     zs,
     cum,
@@ -658,7 +656,7 @@ function junctionPatch(net: RoadNetwork, node: NetNode): void {
     const b = arms[(i + 1) % m]!;
     const hw = (a.line.hw + b.line.hw) / 2;
     const u = (a.h + b.h) / 2;
-    if (g.kind === 'x') outline.push({ p: g.p, h: nearest(g.p), u, hw });
+    if (g.kind === 'x') outline.push({ p: g.p, h: (surfaceAt(a.line, projectOnLine(a.line, g.p).s, a.e.atStart ? a.h : -a.h) + surfaceAt(b.line, projectOnLine(b.line, g.p).s, b.e.atStart ? -b.h : b.h)) / 2, u, hw });
     else if (g.kind === 'arc') {
       const k = Math.max(1, Math.ceil(g.sweep / (Math.PI / 6)));
       for (let j = 1; j < k; j++) {
