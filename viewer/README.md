@@ -38,6 +38,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | C | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
 | T | Village: show or hide the roads and paths (to compare with the plain aerial imagery) |
 | B | Village buildings: coloured (roofs from the aerial imagery, plaster walls) or plain (one wall and one roof colour) |
+| V | Village: get into a car on the nearest road, and out again (see [Driving](#driving)) |
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
 
@@ -65,6 +66,33 @@ Reference dev machine, headless Chromium on the RTX 3070 (ANGLE/Vulkan), 1280 ×
 
 The coloured look costs nothing measurable (same draw calls and triangles; the differences are noise). The roads add one draw call per chunk in view (12–20) and 24,000–60,000 triangles, about 0.03 ms here. On the Quest 2 the same counts apply; its frame time still has to be measured (press P there).
 
+## Driving
+
+An optional arcade driving mode over the village (desktop only; it needs a village package with road centrelines, built by `npm run village:build` since spec v0.9). The viewer starts as always; nothing changes until you press V.
+
+- **V** gets into a car on the nearest drivable road (paved, or a track at least 3 m wide, within 500 m of you), on the right-hand half of a two-lane road, facing along the road in the direction closest to where you look. **V** again gets out: you stand on the ground beside the car (the first free side), walking; F flies as before.
+- Without a village V shows a short note; in a WebXR session it does nothing (and entering VR gets you out of the car).
+
+| Key (while driving) | Action |
+|---|---|
+| W or ↑ | Throttle |
+| S or ↓ | Brake; once stopped, reverse |
+| A D or ← → | Steer |
+| Space | Handbrake (the rear lets go: a short slide) |
+| Mouse drag | Look around the car; the camera swings back when you let go |
+| X | Chase camera / hood view |
+| U | Back onto the nearest road (stuck, upside down in a field, lost) |
+| N | A new checkpoint run |
+| V | Get out |
+
+R, C, T, B, P and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown at the top of the screen while driving.
+
+- **The car:** an arcade model (`src/vehicle.ts`) stepped at a fixed 120 Hz, so it behaves the same at any frame rate: about 0–100 km/h in 6 s and 123 km/h top speed on paved roads; tracks (up to about 75 km/h) and paths (about 57 km/h) are slower and less grippy, open ground (about 46 km/h) slower still, and leaving the road fast slows the car hard. Steering is a bicycle model with less lock at speed and cornering limited by the grip; the four wheels sample the ground, so the car pitches and rolls with the terrain, slows uphill, and leaves the ground over sharp crests at speed. Bridge decks from the centrelines carry the car (within 1.5 m above its wheels, so roads under a bridge stay under it). Buildings and the house stop it: three capsules along the body against the per-chunk collision geometry; a hit removes the speed into the wall and part of the rest, so the car stops or slides along. No damage.
+- **The goal:** a checkpoint run. A green start gate on the road nearest the site centre and six yellow checkpoints at increasing distance from it, chosen from the drivable roads by a seeded random generator (N picks the next seed). The clock starts at the gate and stops at the last checkpoint; the best time per run is kept in the browser's `localStorage`. The yellow arrow at the top points to the next checkpoint; the dashboard shows speed, the checkpoint count, the distance, the time and the best time.
+- **Minimap:** heading-up, 260 m to the edge, roads by surface (paved light grey, tracks sand, paths brown), the next checkpoint filled (held at the rim when far), later ones as rings, N on the rim.
+- **Camera:** the chase camera follows smoothly behind and above, never closer than 0.8 m to the ground under it and never behind the first building between it and the car; X switches to the view over the bonnet.
+- **Cost:** the car is 24 small meshes and the checkpoints 7 more; the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
+
 ## Quest 2
 
 1. Put the Quest and the computer on the same network and start the dev server.
@@ -89,12 +117,13 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 - `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
 - `src/village.ts` loads the village chunks (terrain, roads, buildings), merges buildings per chunk, leaves out the one the house replaces and switches the building look; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
+- `src/vehicle.ts` is the car model (pure, no rendering); `src/roadnet.ts` indexes the road centrelines on a 32 m grid (surface under a point, bridge decks, nearest road); `src/race.ts` plans and times the checkpoint run; `src/drive.ts` gets in and out, steps the car and places the camera; `src/car.ts` builds the car from primitives; `src/drive-hud.ts` draws the dashboard and the minimap. `src/drive.test.ts` tests them on fictional terrain and roads.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.
 - Rendering is kept cheap for the Quest: no shadows or post-processing, hemisphere + one directional light, static matrices.
 - The page loads no third-party resources and sets a content-security policy that allows connections to its own origin only (spec §3.2).
 
-The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collisionParts`, `setLevel`, `teleport`, `setView`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests.
+The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collisionParts`, `setLevel`, `teleport`, `setView`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests; for the driving mode also `driving` (car state, ground height under it, the run), `toggleDriving`, `placeCar`, `roadAhead` and `probeObstacles`.
 
 ## Limitations
 
@@ -104,3 +133,4 @@ The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collis
 - Without a village the house is shown in its own frame (house-local coordinates).
 - The village is loaded completely at start (a 3 km square is about 40 MB); there is no level of detail or loading by distance yet, and it is not tuned for the Quest 2 (see the spec, P2).
 - A house without an EGID in its manifest does not hide the swisstopo building it stands in.
+- Driving: buildings are the only obstacles (no walls, fences, trees or kerbs in the data), and where swissBUILDINGS3D and the road widths disagree a building can stand on the edge of a road; U gets you out. The terrain is the 2–8 m swissALTI3D grid, so steep embankments are driveable. Bridges are driven at the centreline's deck height over the whole road width; there is no bridge railing. Checkpoints are chosen by straight-line distance, so the road between two of them can be long.
