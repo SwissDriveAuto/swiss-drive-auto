@@ -73,6 +73,8 @@ describe('gamepad mapping', () => {
     assert.equal(f.intent.fast, true, 'fast flight stays on');
     f = m.update(pad({ pressed: [BUTTON.west] }), 'fly');
     assert.deepEqual(f.actions, ['fly']);
+    m.update(pad(), 'walk');
+    assert.deepEqual(m.update(pad({ pressed: [BUTTON.r3] }), 'walk').actions, ['quality'], 'right-stick click cycles the graphics quality');
   });
 
   it('inverts the look up and down as an option', () => {
@@ -100,6 +102,7 @@ describe('gamepad mapping', () => {
       [BUTTON.east, 'drive-view'],
       [BUTTON.west, 'drive-reset'],
       [BUTTON.back, 'drive-run'],
+      [BUTTON.r3, 'quality'],
     ] as const) {
       m.update(pad(), 'drive');
       assert.deepEqual(m.update(pad({ pressed: [b] }), 'drive').actions, [a]);

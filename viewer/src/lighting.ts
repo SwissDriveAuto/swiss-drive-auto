@@ -1,0 +1,418 @@
+/**
+ * Lights, sky, fog, tone mapping and sun shadows for the viewer, switched by
+ * the graphics quality (graphics.ts: low = the old look, medium, high).
+ *
+ * - **Sun:** three.js `SunLight` (two cascaded shadow maps fitted to the view,
+ *   snapped to the texel grid so they do not shimmer) at a fixed late-morning
+ *   position that matches the shadows in the SWISSIMAGE aerial imagery.
+ *   Buildings, the house and the car cast; the terrain does not (its photo
+ *   already has the terrain's own shading), so the terrain gets no shadow acne.
+ * - **Terrain and roads:** shown as before, unlit, but through a "photo"
+ *   material that multiplies the image by the sun's shadow term only (no
+ *   lighting): new shadows darken it towards a skylight tint, less where the
+ *   image is already dark, so shadows the photo already has are not darkened
+ *   twice. `adoptVillage` swaps any unlit (`MeshBasicMaterial`) terrain or road
+ *   material for such a copy (map, colour, vertex colours, polygon offset,
+ *   side and any `onBeforeCompile` patch are kept); lit road materials simply
+ *   receive shadows.
+ * - **Sky and haze:** a gradient sky dome with a sun glow, drawn behind
+ *   everything; exponential haze fog of the horizon colour; and an edge fade
+ *   that turns the last few hundred metres of the village square into the
+ *   same colour, so the square's edge disappears into the horizon.
+ * - **Indoors:** the hemisphere fill rises while the camera is inside the
+ *   house, like eyes adapting, so rooms the sun does not reach stay readable.
+ *
+ * In a WebXR session the level is forced to low (spec §4: no real-time
+ * shadows or post-processing on the Quest 2).
+ */
+import {
+  BackSide,
+  Color,
+  DoubleSide,
+  DirectionalLight,
+  Fog,
+  FogExp2,
+  HemisphereLight,
+  Material,
+  Mesh,
+  MeshLambertMaterial,
+  NeutralToneMapping,
+  NoToneMapping,
+  PCFShadowMap,
+  ShaderMaterial,
+  SphereGeometry,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  Vector4,
+  type Camera,
+  type MeshBasicMaterial,
+  type Object3D,
+  type Scene,
+  type WebGLProgramParametersWithUniforms,
+  type WebGLRenderer,
+} from 'three';
+import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
+
+/**
+ * The sun: bearing and height above the horizon, degrees. Read from the
+ * aerial imagery (top-down views, north up): tree and building shadows point
+ * north-west (bearing about 310°), about as long as the objects are high or
+ * a little shorter, i.e. a summer late-morning sun in the south-east.
+ */
+export const SUN_AZIMUTH_DEG = 130;
+export const SUN_ELEVATION_DEG = 48;
+
+/** The old look (quality low), unchanged: a flat sky colour, a bright hemisphere and a weak directional light. */
+const OLD = { sky: 0xbfd6ea, hemiSky: 0xffffff, hemiGround: 0xc9c1b2, hemi: 2.4, sun: 1.0 } as const;
+
+/** The atmospheric look (medium, high). Sky colours are sRGB display values. */
+const ATMOS = {
+  zenith: 0x5f93d6,
+  horizon: 0xc6d7e6,
+  sunColour: 0xfff1df,
+  sun: 3.1,
+  hemiSky: 0xbcd3ec,
+  hemiGround: 0xb9ad96,
+  hemi: 1.5,
+  /** Inside the house the hemisphere becomes the old look's bright one (rooms the sun does not reach stay as readable as before). */
+  indoorSky: OLD.hemiSky,
+  indoorGround: OLD.hemiGround,
+  indoor: 2.6,
+  /** Haze: fog density per metre over the village, and over the house's own ground plane. */
+  fogDensity: 3.6e-4,
+  fogDensityHouse: 5e-3,
+  /** New shadows on the photo: the tint at full shadow (linear), and the photo brightness (linear luma) below which they fade out. */
+  shadowTint: [0.42, 0.47, 0.58],
+  photoDark: [0.015, 0.09],
+  /** Width of the edge fade of the village square, m. */
+  edgeWidth: 350,
+} as const;
+
+const HEMI = {
+  sky: new Color(ATMOS.hemiSky),
+  ground: new Color(ATMOS.hemiGround),
+  indoorSky: new Color(ATMOS.indoorSky),
+  indoorGround: new Color(ATMOS.indoorGround),
+};
+
+/** Uniforms shared by every patched material (one update reaches all of them). */
+interface WorldUniforms {
+  vtShadowTint: { value: Vector3 };
+  vtPhotoDark: { value: Vector2 };
+  /** (centre x, centre z, half-size, fade width); width 0 turns the fade off. */
+  vtEdge: { value: Vector4 };
+}
+
+/**
+ * Patches a three.js material (any built-in one) to fade into the fog
+ * colour near the village edge and, when `photo`, to show its colour unlit
+ * times the sun's shadow term. Earlier `onBeforeCompile` patches are kept.
+ */
+function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: boolean): void {
+  const previous = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    let fragment = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;\nuniform vec4 vtEdge;')
+      .replace(
+        '#include <fog_fragment>',
+        `#include <fog_fragment>
+#ifdef USE_FOG
+  if (vtEdge.w > 0.0) {
+    vec2 vtD = abs(vtWorldXZ - vtEdge.xy);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(vtEdge.z - vtEdge.w, vtEdge.z, max(vtD.x, vtD.y)));
+  }
+#endif`,
+      );
+    if (photo) {
+      // unlit meshes may have no normals, and they cast no shadow themselves (no acne): no normal offset for the shadow lookup, so shadows touch the walls that cast them
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+        .replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0\n  vSunShadowWorldNormal = vec3(0.0);\n#endif');
+      fragment = fragment
+        .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>\nuniform vec3 vtShadowTint;\nuniform vec2 vtPhotoDark;')
+        .replace(
+          '#include <opaque_fragment>',
+          `{
+  // unlit: the photo (or road colour) itself, darkened only by the sun's shadow
+  float vtShade = 0.0;
+  #ifdef USE_SHADOWMAP
+    float vtLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vtShade = (1.0 - getShadowMask()) * smoothstep(vtPhotoDark.x, vtPhotoDark.y, vtLuma);
+  #endif
+  outgoingLight = diffuseColor.rgb * mix(vec3(1.0), vtShadowTint, vtShade);
+}
+#include <opaque_fragment>`,
+        );
+    }
+    shader.fragmentShader = fragment;
+  };
+  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-world-${photo ? 'photo' : 'lit'}`;
+  material.needsUpdate = true;
+}
+
+/** A Lambert copy of an unlit material that shows its colour unlit times the sun's shadow term (see `patchWorldMaterial`). */
+function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): MeshLambertMaterial {
+  const m = new MeshLambertMaterial();
+  // the base Material fields: side, blending, depth, polygon offset, transparency, vertex colours, name, …
+  Material.prototype.copy.call(m, source);
+  m.color.copy(source.color);
+  m.map = source.map;
+  m.alphaMap = source.alphaMap;
+  m.fog = source.fog;
+  m.onBeforeCompile = source.onBeforeCompile;
+  m.customProgramCacheKey = source.customProgramCacheKey;
+  patchWorldMaterial(m, uniforms, true);
+  return m;
+}
+
+const srgb = (hex: number): Vector3 => {
+  const c = new Color(hex);
+  const v = { r: 0, g: 0, b: 0 };
+  c.getRGB(v, SRGBColorSpace);
+  return new Vector3(v.r, v.g, v.b);
+};
+
+/** A sky dome around the camera: a gradient from the horizon haze to the zenith, a glow and a disc around the sun (display colours, no tone mapping). */
+function makeSky(sun: Vector3): Mesh {
+  const material = new ShaderMaterial({
+    uniforms: {
+      zenith: { value: srgb(ATMOS.zenith) },
+      horizon: { value: srgb(ATMOS.horizon) },
+      sunColour: { value: srgb(ATMOS.sunColour) },
+      sunDir: { value: sun.clone() },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 zenith;
+      uniform vec3 horizon;
+      uniform vec3 sunColour;
+      uniform vec3 sunDir;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        // below the horizon the haze colour, which is also the fog and edge colour
+        vec3 c = mix(horizon, zenith, pow(max(d.y, 0.0), 0.5));
+        float s = max(dot(d, sunDir), 0.0);
+        c += sunColour * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
+        c = mix(c, vec3(1.0), smoothstep(0.99996, 0.99999, s));
+        // dither against banding in the smooth gradient
+        c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        gl_FragColor = vec4(min(c, vec3(1.0)), 1.0);
+      }`,
+    side: BackSide,
+    depthTest: false,
+    depthWrite: false,
+    fog: false,
+    toneMapped: false,
+  });
+  const sky = new Mesh(new SphereGeometry(1, 32, 16), material);
+  sky.name = 'sky';
+  sky.frustumCulled = false;
+  sky.renderOrder = -1000;
+  return sky;
+}
+
+/** Normal offset of the shadow lookup, in texels of the far cascade (whose texels are about shadow distance / map size). */
+const NORMAL_BIAS_TEXELS = 1.5;
+
+/** What `update` needs to know each frame. */
+export interface FrameState {
+  /** Camera height above the ground under it, m (an estimate is fine). */
+  heightAboveGround: number;
+  /** Whether the camera is inside the house. */
+  indoor: boolean;
+}
+
+export class Graphics {
+  /** The level shown now (low while in a WebXR session). */
+  quality: Quality;
+  /** The level chosen on the desktop. */
+  private chosen: Quality;
+  private xr = false;
+  private settings: QualitySettings;
+  readonly sun = new SunLight(ATMOS.sunColour, ATMOS.sun);
+  private readonly hemi = new HemisphereLight(ATMOS.hemiSky, ATMOS.hemiGround, ATMOS.hemi);
+  private readonly oldHemi = new HemisphereLight(OLD.hemiSky, OLD.hemiGround, OLD.hemi);
+  private readonly oldSun = new DirectionalLight(0xffffff, OLD.sun);
+  private readonly sky: Mesh;
+  private readonly uniforms: WorldUniforms = {
+    vtShadowTint: { value: new Vector3(...ATMOS.shadowTint) },
+    vtPhotoDark: { value: new Vector2(...ATMOS.photoDark) },
+    vtEdge: { value: new Vector4(0, 0, 0, 0) },
+  };
+  /** Village square: centre and half-size, once known. */
+  private square: { cx: number; cz: number; half: number } | undefined;
+  private oldFog: Fog | undefined;
+  private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
+  /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
+  private readonly swaps: { mesh: Mesh; unlit: Material; photo: Material }[] = [];
+  private readonly patched = new WeakSet<Material>();
+  private indoor = 0;
+  private readonly renderer: WebGLRenderer;
+  private readonly scene: Scene;
+
+  constructor(renderer: WebGLRenderer, scene: Scene, quality: Quality) {
+    this.renderer = renderer;
+    this.scene = scene;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
+    const d = sunDirection(SUN_AZIMUTH_DEG, SUN_ELEVATION_DEG);
+    const dir = new Vector3(d.x, d.y, d.z);
+    this.sun.name = 'sun';
+    this.sun.position.copy(dir);
+    // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
+    this.sun.shadow.bias = -0.00002;
+    this.oldSun.position.set(6, 10, 4);
+    this.sky = makeSky(dir);
+    scene.add(this.sun, this.hemi, this.oldHemi, this.oldSun, this.sky);
+    this.chosen = this.quality = quality;
+    this.settings = QUALITY_SETTINGS[quality];
+    this.apply();
+  }
+
+  /** Chooses the desktop level (shown at once unless in a WebXR session). */
+  setQuality(q: Quality): void {
+    this.chosen = q;
+    this.apply();
+  }
+
+  /** Entering or leaving a WebXR session: the session always gets the cheap path. */
+  setXr(presenting: boolean): void {
+    this.xr = presenting;
+    this.apply();
+  }
+
+  /** The village square (fog distances, edge fade); call once the village is loaded. */
+  setVillage(size: number, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }): void {
+    this.square = { cx: (bounds.minX + bounds.maxX) / 2, cz: (bounds.minZ + bounds.maxZ) / 2, half: Math.min(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 };
+    // the old look: fog from 0.8 to 2.5 times the square size
+    this.oldFog = new Fog(OLD.sky, size * 0.8, size * 2.5);
+    this.atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensity);
+    this.apply();
+  }
+
+  /**
+   * Takes over the village's materials: terrain and roads get the photo
+   * material (unlit, shadow term only) and receive shadows; buildings cast
+   * and receive, and fade at the edge like the terrain.
+   */
+  adoptVillage(root: Object3D, roads: Object3D): void {
+    const photoOf = new Map<Material, Material>();
+    const receivePhoto = (o: Object3D): void =>
+      o.traverse((c) => {
+        const mesh = c as Mesh;
+        if (!mesh.isMesh) return;
+        mesh.receiveShadow = true;
+        mesh.castShadow = false;
+        const mat = mesh.material as Material;
+        if ((mat as MeshBasicMaterial).isMeshBasicMaterial) {
+          let photo = photoOf.get(mat);
+          if (!photo) photoOf.set(mat, (photo = photoMaterial(mat as MeshBasicMaterial, this.uniforms)));
+          this.swaps.push({ mesh, unlit: mat, photo });
+        } else this.patch(mat);
+      });
+    for (const child of root.children) {
+      if (child.name.startsWith('terrain/')) receivePhoto(child);
+      else if (child.name.startsWith('buildings/')) {
+        this.adopt(child, { edge: true });
+        // overrides adopt's two-sided casting: the walls are double-sided: let only the faces turned away from the sun cast, so lit walls and roofs never shadow themselves (acne)
+        child.traverse((c) => {
+          if ((c as Mesh).isMesh) ((c as Mesh).material as Material).shadowSide = BackSide;
+        });
+      }
+    }
+    receivePhoto(roads);
+    this.apply();
+  }
+
+  /**
+   * Lets the opaque meshes under `root` cast and receive sun shadows (house,
+   * car); `cast: false` only receives (a ground plane); `edge` also fades
+   * them at the village edge. Closed solids (walls with a thickness, the car)
+   * cast with their back faces, so lit faces never shadow themselves; the
+   * house's roof sheets cast with both faces, since with only the underside
+   * casting the sun leaked in where the roof does not meet the walls.
+   */
+  adopt(root: Object3D, opts: { cast?: boolean; edge?: boolean } = {}): void {
+    root.traverse((c) => {
+      const mesh = c as Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as Material;
+      mesh.receiveShadow = true;
+      mesh.castShadow = (opts.cast ?? true) && !mat.transparent;
+      const kind = (mat.userData.surface as { kind?: string } | undefined)?.kind ?? '';
+      if (mesh.castShadow && kind.startsWith('roof')) mat.shadowSide = DoubleSide;
+      if (opts.edge) this.patch(mat);
+    });
+  }
+
+  private patch(mat: Material): void {
+    if (this.patched.has(mat)) return;
+    this.patched.add(mat);
+    patchWorldMaterial(mat, this.uniforms, false);
+  }
+
+  /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. */
+  update(camera: Camera & { far: number }, state: FrameState, dt: number): void {
+    const s = this.settings;
+    if (this.sky.visible) {
+      camera.getWorldPosition(this.sky.position);
+      this.sky.scale.setScalar(camera.far * 0.5);
+      this.sky.updateMatrixWorld();
+    }
+    if (s.shadows) {
+      const far = shadowDistance(s, state.heightAboveGround);
+      if (this.sun.shadow.camera.far !== far) {
+        this.sun.shadow.camera.far = far;
+        // about one texel of the far cascade: no acne on roofs and walls, and little peter-panning near the camera
+        this.sun.shadow.normalBias = (NORMAL_BIAS_TEXELS * far) / s.shadowMapSize;
+      }
+    }
+    // eyes adapt in about half a second
+    this.indoor += ((state.indoor ? 1 : 0) - this.indoor) * Math.min(1, dt * 4);
+    const k = this.indoor;
+    this.hemi.intensity = ATMOS.hemi + (ATMOS.indoor - ATMOS.hemi) * k;
+    this.hemi.color.lerpColors(HEMI.sky, HEMI.indoorSky, k);
+    this.hemi.groundColor.lerpColors(HEMI.ground, HEMI.indoorGround, k);
+  }
+
+  private apply(): void {
+    const q: Quality = this.xr ? 'low' : this.chosen;
+    this.quality = q;
+    const s = (this.settings = QUALITY_SETTINGS[q]);
+    const atmos = s.atmosphere;
+    this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
+    this.oldHemi.visible = this.oldSun.visible = !atmos;
+    this.hemi.visible = this.sun.visible = this.sky.visible = atmos;
+    this.scene.background = atmos ? new Color(ATMOS.horizon) : new Color(OLD.sky);
+    this.scene.fog = atmos ? this.atmosFog : (this.oldFog ?? null);
+    const sq = this.square;
+    this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.half ?? 0, atmos && sq ? ATMOS.edgeWidth : 0);
+    for (const sw of this.swaps) sw.mesh.material = atmos ? sw.photo : sw.unlit;
+    const shadow = this.sun.shadow;
+    this.sun.castShadow = s.shadows;
+    if (s.shadows) {
+      if (shadow.mapSize.x !== s.shadowMapSize) {
+        shadow.map?.dispose();
+        shadow.map = null;
+        shadow.mapSize.set(s.shadowMapSize, s.shadowMapSize);
+      }
+      shadow.radius = s.shadowRadius;
+      shadow.camera.far = s.shadowNear;
+      shadow.normalBias = (NORMAL_BIAS_TEXELS * s.shadowNear) / s.shadowMapSize;
+    }
+  }
+}
