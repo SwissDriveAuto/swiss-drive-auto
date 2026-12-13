@@ -70,15 +70,6 @@ export function sunDirection(azimuthDeg: number, elevationDeg: number): Vec3 {
   return { x: h * Math.sin(az), y: Math.sin(el), z: -h * Math.cos(az) };
 }
 
-/**
- * Compass bearing (degrees, 0 north, clockwise) in which the shadows of the
- * sun at `azimuthDeg` point, and the length of the shadow of a 1 m pole at
- * `elevationDeg`, m. Used to compare with the shadows in the aerial imagery.
- */
-export function shadowOf(azimuthDeg: number, elevationDeg: number): { bearingDeg: number; length: number } {
-  return { bearingDeg: (((azimuthDeg + 180) % 360) + 360) % 360, length: 1 / Math.tan((elevationDeg * Math.PI) / 180) };
-}
-
 /** Steps per doubling of the shadow distance: the distance changes in these steps only, so the cascades stay put (no shimmer) while the height changes a little. */
 const DISTANCE_STEPS_PER_DOUBLING = 4;
 
@@ -96,17 +87,4 @@ export function shadowDistance(s: QualitySettings, heightAboveGround: number): n
   if (wanted <= s.shadowNear) return s.shadowNear;
   const steps = Math.ceil(DISTANCE_STEPS_PER_DOUBLING * Math.log2(wanted / s.shadowNear));
   return Math.min(s.shadowFar, s.shadowNear * 2 ** (steps / DISTANCE_STEPS_PER_DOUBLING));
-}
-
-/**
- * Fraction (0…1) by which a point at world (x, z) fades into the horizon
- * haze near the edge of the village square of half-size `half` around
- * (cx, cz): 0 more than `width` inside the edge, 1 at the edge and beyond.
- * The same smoothstep runs in the shaders (lighting.ts).
- */
-export function edgeFade(x: number, z: number, cx: number, cz: number, half: number, width: number): number {
-  if (width <= 0) return 0;
-  const d = Math.max(Math.abs(x - cx), Math.abs(z - cz));
-  const t = Math.min(1, Math.max(0, (d - (half - width)) / width));
-  return t * t * (3 - 2 * t);
 }

@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { nextQuality, parseQuality, QUALITY_SETTINGS, shadowDistance, sunDirection } from './graphics.ts';
+
+const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
+
+describe('quality option', () => {
+  it('parses the URL value', () => {
+    assert.equal(parseQuality('low'), 'low');
+    assert.equal(parseQuality(' Medium '), 'medium');
+    assert.equal(parseQuality('HIGH'), 'high');
+  });
+
+  it('falls back for a missing or unknown value', () => {
+    assert.equal(parseQuality(null), 'high');
+    assert.equal(parseQuality(undefined, 'low'), 'low');
+    assert.equal(parseQuality('ultra', 'medium'), 'medium');
+    assert.equal(parseQuality(''), 'high');
+  });
+
+  it('cycles low, medium, high', () => {
+    assert.equal(nextQuality('low'), 'medium');
+    assert.equal(nextQuality('medium'), 'high');
+    assert.equal(nextQuality('high'), 'low');
+  });
+
+  it('keeps low as the old look without shadows', () => {
+    assert.equal(QUALITY_SETTINGS.low.shadows, false);
+    assert.equal(QUALITY_SETTINGS.low.atmosphere, false);
+    assert.ok(QUALITY_SETTINGS.high.shadowMapSize > QUALITY_SETTINGS.medium.shadowMapSize);
+  });
+});
+
+describe('sun direction', () => {
+  it('points up at the zenith', () => {
+    const d = sunDirection(123, 90);
+    close(d.x, 0);
+    close(d.y, 1);
+    close(d.z, 0);
+  });
+
+  it('uses compass bearings in the world frame (x east, z south)', () => {
+    const south = sunDirection(180, 0);
+    close(south.x, 0);
+    close(south.z, 1);
+    const east = sunDirection(90, 0);
+    close(east.x, 1);
+    close(east.z, 0);
+    const north = sunDirection(0, 0);
+    close(north.z, -1);
+  });
+
+  it('is a unit vector with the given elevation', () => {
+    const d = sunDirection(130, 48);
+    close(Math.hypot(d.x, d.y, d.z), 1);
+    close(Math.asin(d.y), (48 * Math.PI) / 180);
+    // south-east: east and south both positive
+    assert.ok(d.x > 0 && d.z > 0);
+  });
+});
+
+describe('shadow distance', () => {
+  const high = QUALITY_SETTINGS.high;
+
+  it('is zero without shadows', () => {
+    assert.equal(shadowDistance(QUALITY_SETTINGS.low, 100), 0);
+  });
+
+  it('stays at the near distance on foot, driving and in low flight', () => {
+    for (const h of [-5, 0, 1.6, 3, high.shadowNear / 4]) assert.equal(shadowDistance(high, h), high.shadowNear);
+  });
+
+  it('grows with the height in steps and covers four times the height', () => {
+    const d = shadowDistance(high, 150);
+    assert.ok(d >= 600, `${d}`);
+    assert.ok(d < 600 * 2 ** 0.25 + 1e-9, `${d}`);
+    // a small height change keeps the same distance (stable cascades)
+    assert.equal(shadowDistance(high, 148), d);
+    assert.equal(shadowDistance(high, 145), d);
+  });
+
+  it('never decreases with the height and stops at the far limit', () => {
+    let last = 0;
+    for (let h = 0; h < 2000; h += 7) {
+      const d = shadowDistance(high, h);
+      assert.ok(d >= last);
+      last = d;
+    }
+    assert.equal(last, high.shadowFar);
+  });
+});
