@@ -4,7 +4,10 @@
  * road chunks (unlit vertex colours, drawn just in front of the terrain) and
  * building chunks. The buildings of a chunk are merged into one wall and
  * one roof mesh for rendering, after leaving out the buildings a loaded
- * house replaces (same EGID).
+ * house replaces (same EGID). Two building styles share those meshes, so
+ * both cost the same draw calls: "plain" (one wall and one roof colour) and
+ * "coloured" (the vertex colours of the package: roof colours from the
+ * imagery, plaster walls).
  */
 import { Box3, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, type BufferGeometry, type Material, type Object3D } from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -38,6 +41,11 @@ export function buildingEgids(extras: Partial<BuildingExtras>): number[] {
   return typeof extras.egid === 'number' ? [extras.egid] : [];
 }
 
+export type BuildingStyle = 'plain' | 'coloured';
+
+/** The plain look: one colour for all walls, one for all roofs (as in tools/village/buildings.ts). */
+const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
+
 export interface LoadedVillage {
   manifest: VillageManifest;
   root: Group;
@@ -46,6 +54,10 @@ export interface LoadedVillage {
   /** swisstopo buildings left out because the house replaces them. */
   hidden: string[];
   buildings: number;
+  /** Whether the package has building colours (vertex colours); without them the style stays plain. */
+  hasBuildingColours: boolean;
+  buildingStyle: BuildingStyle;
+  setBuildingStyle(style: BuildingStyle): BuildingStyle;
   /** Terrain height at world (x, z), or undefined outside the village. */
   terrainHeightAt(x: number, z: number): number | undefined;
 }
@@ -67,8 +79,9 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   const manifest = checkVillage(manifestJson);
   const root = new Group();
   root.name = 'village';
-  const wallMat = new MeshLambertMaterial({ color: 0xe6e0d3, side: DoubleSide });
-  const roofMat = new MeshLambertMaterial({ color: 0x9a5546, side: DoubleSide });
+  const wallMat = new MeshLambertMaterial({ color: PLAIN.wall, side: DoubleSide });
+  const roofMat = new MeshLambertMaterial({ color: PLAIN.roof, side: DoubleSide });
+  let hasBuildingColours = false;
   // one shared material for every road chunk; pulled towards the camera in depth so the ribbons never flicker with the terrain
   const roadMat = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   const roads = new Group();
@@ -141,6 +154,7 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       if (!list.length) continue;
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
+      if (merged.getAttribute('color')) hasBuildingColours = true;
       const mesh = new Mesh(merged, mat);
       mesh.name = name;
       group.add(mesh);
@@ -177,5 +191,28 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
     part.collider ??= Collider.fromObjects([part.mesh]);
     return part.collider.groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
   };
-  return { manifest, root, roads, hidden, buildings, terrainHeightAt };
+  const village: LoadedVillage = {
+    manifest,
+    root,
+    roads,
+    hidden,
+    buildings,
+    hasBuildingColours,
+    buildingStyle: 'plain',
+    setBuildingStyle(style) {
+      const coloured = style === 'coloured' && hasBuildingColours;
+      for (const [mat, plain] of [
+        [wallMat, PLAIN.wall],
+        [roofMat, PLAIN.roof],
+      ] as const) {
+        mat.vertexColors = coloured;
+        mat.color.set(coloured ? 0xffffff : plain);
+        mat.needsUpdate = true;
+      }
+      village.buildingStyle = coloured ? 'coloured' : 'plain';
+      return village.buildingStyle;
+    },
+    terrainHeightAt,
+  };
+  return village;
 }

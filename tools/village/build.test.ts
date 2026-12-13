@@ -7,7 +7,8 @@ import { buildVillage } from './build.ts';
 import { run } from './main.ts';
 import { readSwisstopoFiles } from './sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from './test-helpers.ts';
-import type { VillageManifest } from './types.ts';
+import type { BuildingExtras, VillageManifest } from './types.ts';
+import { fromHex, toHex, wallColour } from './colours.ts';
 
 describe('village build', () => {
   let fx: Fixture;
@@ -72,8 +73,16 @@ describe('village build', () => {
     const ne = manifest.chunks.find((c) => c.id === '1_0')!;
     const info = readGlbInfo(new Uint8Array(await readFile(path.join(out, ne.buildings!.file))));
     const building = info.json.nodes.find((n) => n.name === 'building/A')!;
-    assert.deepEqual(building.extras, { kind: 'building', id: 'A', egid: 9000001 });
+    const { colours, ...rest } = building.extras as unknown as BuildingExtras;
+    assert.deepEqual(rest, { kind: 'building', id: 'A', egid: 9000001 });
     assert.deepEqual(info.json.materials.map((m) => m.name).sort(), ['roof', 'wall']);
+    // the fixture image is dark blue near the centre: red and green grow towards the far east and north edges of each km tile
+    assert.equal(colours?.roofSampled, true);
+    const [r, g, b] = fromHex(colours!.roof);
+    assert.ok(b > r && b > g, `roof ${colours!.roof}`);
+    assert.equal(colours!.wall, toHex(wallColour('A', [r, g, b])));
+    for (const n of building.children!.map((i) => info.json.nodes[i]!)) assert.ok(info.json.meshes[n.mesh!]!.primitives[0]!.attributes.COLOR_0 !== undefined, n.name);
+    assert.equal(manifest.totals.buildingsWithRoofColour, 2);
   });
 
   it('drapes the roads per chunk, one mesh with vertex colours each, and summarises them', async () => {

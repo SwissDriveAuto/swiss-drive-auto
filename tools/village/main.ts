@@ -76,7 +76,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     ),
   );
   log('');
-  log(`chunks ${m.chunks.length}; terrain ${m.totals.terrainTriangles} triangles; buildings ${m.totals.buildings} (${m.totals.buildingsWithEgid} with EGID), ${m.totals.buildingTriangles} triangles`);
+  log(`chunks ${m.chunks.length}; terrain ${m.totals.terrainTriangles} triangles; buildings ${m.totals.buildings} (${m.totals.buildingsWithEgid} with EGID, ${m.totals.buildingsWithRoofColour ?? 0} with a roof colour from the imagery), ${m.totals.buildingTriangles} triangles`);
   if (m.roads) {
     log('');
     log(

@@ -19,7 +19,7 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
-URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?roads=0` starts with the village roads hidden; `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
+URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
 
 ## Desktop
 
@@ -37,6 +37,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | R | Hide / show the roof |
 | C | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
 | T | Village: show or hide the roads and paths (to compare with the plain aerial imagery) |
+| B | Village buildings: coloured (roofs from the aerial imagery, plaster walls) or plain (one wall and one roof colour) |
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
 
@@ -45,9 +46,24 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 With a village package the viewer starts in fly mode a few hundred metres south of the site centre, looking at it. Flying is 40 m/s (Shift: 200 m/s); walking speeds are unchanged. Press F to land: the walker then falls onto the terrain or a roof and walks on it, and swisstopo buildings stop it like walls.
 
 - **House placement:** the house is placed by its manifest (`anchor`, `rotation_deg`, see the [house schema](../docs/house-schema.md)). When `anchor.height_ln02` is null, house-local y = 0 (the ground floor) is put at the terrain height under the anchor. The swisstopo building with the same EGID as the house manifest's `building.egid` is left out.
-- **Rendering:** each terrain chunk is one draw call with its aerial image (unlit, since the image has its own light and shadow; anisotropic filtering on); the roads and paths of a chunk are one more (unlit vertex colours, one shared material with a polygon offset so they never flicker against the terrain; T hides them); the buildings of a chunk are merged into one wall and one roof mesh (Lambert, two draw calls). A 3 km square is 45–100 draw calls and 0.8–1.15 million triangles in view on the desktop, plus up to one draw call per chunk for the roads (about 20 draw calls and 60,000 triangles in the fly-in view) (frustum culling drops the chunks behind you); a house adds one draw call per surface. Fog starts at 0.8 × the square size and the far plane is at 3 × the size. The near plane is 0.5 m while flying and 0.1 m while walking.
+- **Rendering:** each terrain chunk is one draw call with its aerial image (unlit, since the image has its own light and shadow; anisotropic filtering on); the roads and paths of a chunk are one more (unlit vertex colours, one shared material with a polygon offset so they never flicker against the terrain; T hides them); the buildings of a chunk are merged into one wall and one roof mesh (Lambert, two draw calls). The two building looks share those meshes and materials: coloured switches the materials to the package's vertex colours, plain to one colour each, so both cost the same draw calls and triangles (B switches). A 3 km square is 45–100 draw calls and 0.8–1.15 million triangles in view on the desktop, plus up to one draw call per chunk for the roads (about 20 draw calls and 60,000 triangles in the fly-in view) (frustum culling drops the chunks behind you); a house adds one draw call per surface. Fog starts at 0.8 × the square size and the far plane is at 3 × the size. The near plane is 0.5 m while flying and 0.1 m while walking.
 - **Collision:** every chunk (terrain, buildings) and the house is its own collision part; a part's BVH is built the first time the walker comes near it, so flying costs nothing.
 - **Attribution:** "© swisstopo" with the dataset years is shown bottom right.
+
+### Building looks and roads: measured cost
+
+Reference dev machine, headless Chromium on the RTX 3070 (ANGLE/Vulkan), 1280 × 720, 3 km village with the private house. GPU time is the time per frame of 100 back-to-back renders of the same view, waited for with `gl.finish()` (best of three); the page itself runs at the display's 60 fps in every case.
+
+| View | Roads | Draw calls | Triangles | GPU ms, plain | GPU ms, coloured |
+|---|---|---|---|---|---|
+| Fly-in, 120 m up | on | 220 | 872,000 | 0.58 | 0.57 |
+| Fly-in, 120 m up | off | 202 | 821,000 | 0.55 | 0.53 |
+| High, 180 m up | on | 225 | 923,000 | 0.56 | 0.56 |
+| High, 180 m up | off | 205 | 864,000 | 0.52 | 0.54 |
+| Street level | on | 47 | 494,000 | 0.17 | 0.17 |
+| Street level | off | 35 | 470,000 | 0.14 | 0.14 |
+
+The coloured look costs nothing measurable (same draw calls and triangles; the differences are noise). The roads add one draw call per chunk in view (12–20) and 24,000–60,000 triangles, about 0.03 ms here. On the Quest 2 the same counts apply; its frame time still has to be measured (press P there).
 
 ## Quest 2
 
@@ -71,7 +87,7 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 ## How it works
 
 - `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
-- `src/village.ts` loads the village chunks, merges buildings per chunk and leaves out the one the house replaces; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
+- `src/village.ts` loads the village chunks (terrain, roads, buildings), merges buildings per chunk, leaves out the one the house replaces and switches the building look; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.

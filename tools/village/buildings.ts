@@ -1,13 +1,16 @@
 /**
  * swissBUILDINGS3D buildings as meshes in the world frame: one node per
  * building (EGID in `extras`) with a wall child and a roof child that share
- * two plain materials across the whole chunk.
+ * two plain materials across the whole chunk, plus vertex colours for the
+ * coloured look (see colours.ts).
  */
 import earcut from 'earcut';
 import type { SceneNode } from '../house/gltf.ts';
 import type { Vec3 } from '../house/geometry.ts';
 import { Mesh } from '../house/mesh.ts';
 import type { CityBuilding } from './citygml.ts';
+import { fromHex, paintBuilding, robustColour, roofPixels, toHex, wallColour } from './colours.ts';
+import type { Grid } from './raster.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import type { BuildingExtras } from './types.ts';
 
@@ -106,4 +109,23 @@ export function buildingNode(b: CityBuilding, origin: Origin): BuildingNode | un
     node: { name: `building/${b.id}`, extras: extras as unknown as Record<string, unknown>, children },
     triangles: walls.triangleCount + roofs.triangleCount,
   };
+}
+
+/**
+ * Gives a building node (from `buildingNode`) its colours: the roof colour
+ * sampled from `imagery` (the plain roof colour when nothing is under it),
+ * a plaster wall colour, as vertex colours and in `extras.colours`. Returns
+ * whether the roof colour was sampled.
+ */
+export function colourBuilding(node: SceneNode, origin: Origin, imagery: Grid): boolean {
+  const child = (kind: string) => node.children?.find((c) => c.extras?.kind === kind)?.mesh;
+  const walls = child('building-wall');
+  const roofs = child('building-roof');
+  const sampled = roofs ? robustColour(roofPixels(roofs, origin, imagery)) : undefined;
+  const roof = sampled ?? fromHex(ROOF_COLOUR);
+  const extras = node.extras as unknown as BuildingExtras;
+  const wall = wallColour(extras.id, sampled);
+  paintBuilding(walls, roofs, wall, roof);
+  extras.colours = { wall: toHex(wall), roof: toHex(roof), roofSampled: !!sampled };
+  return !!sampled;
 }

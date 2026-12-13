@@ -1,6 +1,6 @@
 /** Desktop keyboard and mouse, and Quest controller sticks and buttons. */
 
-export type Action = 'fly' | 'roof' | 'colours' | 'roads' | 'measure' | 'help' | 'level-up' | 'level-down' | 'stairs' | 'jump' | 'hud' | `level-${number}`;
+export type Action = 'fly' | 'roof' | 'colours' | 'roads' | 'buildings' | 'measure' | 'help' | 'level-up' | 'level-down' | 'stairs' | 'jump' | 'hud' | `level-${number}`;
 
 const KEY_ACTIONS: Record<string, Action> = {
   KeyF: 'fly',
@@ -10,6 +10,7 @@ const KEY_ACTIONS: Record<string, Action> = {
   KeyH: 'help',
   KeyG: 'stairs',
   KeyT: 'roads',
+  KeyB: 'buildings',
   PageUp: 'level-up',
   PageDown: 'level-down',
 };

@@ -76,7 +76,15 @@ export interface VillageManifest {
   size: number;
   chunkSize: number;
   chunks: VillageChunk[];
-  totals: { terrainTriangles: number; buildingTriangles: number; buildings: number; buildingsWithEgid: number; textureBytes: number };
+  totals: {
+    terrainTriangles: number;
+    buildingTriangles: number;
+    buildings: number;
+    buildingsWithEgid: number;
+    /** Buildings whose roof colour was sampled from the aerial imagery (absent in packages without building colours). */
+    buildingsWithRoofColour?: number;
+    textureBytes: number;
+  };
   sources: SourceDataset[];
   /** Absent when the package was built without swissTLM3D. */
   roads?: RoadSummary;
@@ -95,4 +103,6 @@ export interface BuildingExtras {
   egid?: number;
   /** All federal building IDs of the volume, when it has more than one. */
   egids?: number[];
+  /** Colours (sRGB `#rrggbb`) of the coloured look, also stored as vertex colours; `roofSampled` is false when the roof had no imagery under it and got the plain roof colour. */
+  colours?: { wall: string; roof: string; roofSampled: boolean };
 }

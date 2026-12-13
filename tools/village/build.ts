@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { Rect } from '../lib/geometry.ts';
 import { rectsOverlap } from '../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../house/gltf.ts';
-import { buildingNode } from './buildings.ts';
+import { buildingNode, colourBuilding } from './buildings.ts';
 import { buildingRect, readBuildings, readEnvelope } from './citygml.ts';
 import { encodeJpeg, resampleRgb } from './imagery.ts';
 import { RasterReader, type ReadInfo } from './raster.ts';
@@ -18,6 +18,8 @@ import { ATTRIBUTION, VILLAGE_FORMAT, type RoadSummary, type SourceDataset, type
 import { extractFirstEntry } from './zip.ts';
 
 export const GENERATOR = 'village-twin village build';
+/** Pixel size of the imagery the roof colours are sampled from, m. */
+const ROOF_SAMPLE_M = 0.25;
 
 export interface BuildOptions {
   files: SwisstopoFiles;
@@ -161,6 +163,7 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
   let bytes = 0;
   let terrainTriangles = 0;
   let textureBytes = 0;
+  let withRoofColour = 0;
   try {
     for (const [k, c] of chunks.entries()) {
       // roads reach beyond the chunk: their posts cover a margin (a whole number of posts, so they coincide with the terrain's)
@@ -194,6 +197,18 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
       };
       const bucket = buckets.get(c.id);
       if (bucket) {
+        // roof colours from the imagery at about 25 cm (finer than the chunk texture far out), over the buildings' extent
+        const area: Rect = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
+        for (const n of bucket.nodes)
+          for (const child of n.children ?? []) {
+            const b = child.mesh!.bounds();
+            area.minE = Math.min(area.minE, b.min[0] + origin.e0);
+            area.maxE = Math.max(area.maxE, b.max[0] + origin.e0);
+            area.minN = Math.min(area.minN, origin.n0 - b.max[2]);
+            area.maxN = Math.max(area.maxN, origin.n0 - b.min[2]);
+          }
+        const roofImage = await imagery.read(pad(area, 2), ROOF_SAMPLE_M);
+        for (const n of bucket.nodes) if (colourBuilding(n, origin, roofImage.grid)) withRoofColour++;
         const file = `buildings/${c.id}.glb`;
         const bglb = writeGlb([{ name: `buildings/${c.id}`, children: bucket.nodes, extras: { kind: 'buildings', chunk: c.id } }], GENERATOR);
         await writeFile(path.join(opts.out, file), bglb);
@@ -237,7 +252,7 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
     size: opts.size,
     chunkSize,
     chunks: out,
-    totals: { terrainTriangles, buildingTriangles, buildings: buildingCount, buildingsWithEgid: withEgid, textureBytes },
+    totals: { terrainTriangles, buildingTriangles, buildings: buildingCount, buildingsWithEgid: withEgid, buildingsWithRoofColour: withRoofColour, textureBytes },
     sources: [
       sourceOf('swissALTI3D', 'ch.swisstopo.swissalti3d', usedTerrain),
       sourceOf('SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', usedImagery),
