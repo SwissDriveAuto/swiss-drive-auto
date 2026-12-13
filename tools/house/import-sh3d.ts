@@ -44,8 +44,8 @@ export interface ImportResult {
 const cm = (v: number): number => round(v / 100);
 const pt = (x: number, y: number): Vec2 => [cm(x), cm(y)];
 const DOOR_RE = /door|porte|t[üu]r|porta|puerta/i;
-/** Openings whose centre is farther than this from their wall's centre line are reported. */
-const FAR_FROM_WALL = 0.5;
+/** How far (metres) an opening's centre may lie outside the faces of the wall it is attached to. */
+const NEAR_WALL = 0.3;
 
 export function readInputs(files: readonly string[]): ImportInput[] {
   return files.map((f) => ({ label: basename(f), xml: readHomeXml(f) }));
@@ -140,17 +140,18 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
       const label = `${src.label}: ${d.name ?? 'door/window'} ${d.id ?? ''}`.trim();
       const c = pt(d.x, d.y);
       const across: Vec2 = [Math.cos(d.angle), Math.sin(d.angle)];
-      let best: { wall: Wall; score: number; dist: number } | undefined;
+      let best: { wall: Wall; score: number } | undefined;
       for (const wall of candidates) {
         const f = wallFrame(wall);
         const parallel = Math.abs(f.dir[0] * across[0] + f.dir[1] * across[1]) > Math.cos((20 * Math.PI) / 180);
         const { dist, t } = distToSegment(c, wall.start, wall.end);
-        if (t <= 0 || t >= 1) continue; // the centre must lie along the wall, not past its ends
+        // the centre must lie along the wall, not past its ends, and close to it
+        if (t <= 0 || t >= 1 || dist > wall.thickness / 2 + NEAR_WALL) continue;
         const score = dist + (parallel ? 0 : 2);
-        if (!best || score < best.score) best = { wall, score, dist };
+        if (!best || score < best.score) best = { wall, score };
       }
       if (!best) {
-        warnings.push(`${label}: no wall on its level runs past its centre (in a gap between walls?); skipped`);
+        warnings.push(`${label}: no wall on its level close to and along it (in a gap between walls?); skipped`);
         continue;
       }
       const f = wallFrame(best.wall);
@@ -161,7 +162,6 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
         warnings.push(`${label}: moved ${Math.abs(clamped - offset).toFixed(3)} m along wall ${best.wall.id} to fit inside it`);
         offset = clamped;
       }
-      if (best.dist > FAR_FROM_WALL) warnings.push(`${label}: nearest wall ${best.wall.id} is ${best.dist.toFixed(2)} m away`);
       const type = DOOR_RE.test(`${d.catalogId ?? ''} ${d.name ?? ''}`) ? 'door' : 'window';
       const opening: Opening = {
         id: `${src.level.id}-o${++n}`,
