@@ -32,9 +32,12 @@ export interface Segment {
    */
   ma: [number, number];
   mb: [number, number];
-  /** First and last segment of its line (beyond those ends the road is held level). */
+  /** First and last segment of its line. */
   first: boolean;
   last: boolean;
+  /** Whether the line stops dead at a / b (no other line there): the drawn round cap, which the ground reaches past the end. */
+  capA?: boolean;
+  capB?: boolean;
 }
 
 const leftOf = (dx: number, dz: number): [number, number] => {
@@ -195,6 +198,18 @@ export class RoadNetwork {
       }
     });
     this.joinEnds(lines, ends);
+    // dead ends: only there does a line's ground reach past its end (elsewhere the next line or the junction patch takes over)
+    const endKey = (x: number, z: number) => `${Math.round(x * 50)},${Math.round(z * 50)}`;
+    const meeting = new Map<string, number>();
+    for (const l of lines) {
+      const p = l.points;
+      if (p.length < 6) continue;
+      for (const k of [0, p.length - 3]) meeting.set(endKey(p[k]!, p[k + 2]!), (meeting.get(endKey(p[k]!, p[k + 2]!)) ?? 0) + 1);
+    }
+    for (const s of this.segments) {
+      if (s.first) s.capA = meeting.get(endKey(s.ax, s.az)) === 1;
+      if (s.last) s.capB = meeting.get(endKey(s.bx, s.bz)) === 1;
+    }
     this.hasProfiles = this.surfaces.some((x) => x);
   }
 
@@ -321,6 +336,8 @@ export class RoadNetwork {
       const at = RoadNetwork.station(s, x, z);
       if (!at) return;
       const { t, u, d } = at;
+      // a deck ends at its abutments (the road beyond carries on at its own grade)
+      if (s.carried && at.past) return;
       if (d > surf.ext + (s.carried ? 0 : ROAD_BLEND)) return;
       const k = profileAt(surf, s.s0 + t * s.length);
       const y = k.h + k.b * Math.max(-surf.ext, Math.min(surf.ext, u));
@@ -344,7 +361,7 @@ export class RoadNetwork {
    * for the blend (|u|; beyond the line's own ends the distance to the end).
    * Undefined when the point belongs to the neighbouring segment.
    */
-  static station(s: Segment, x: number, z: number): { t: number; u: number; d: number } | undefined {
+  static station(s: Segment, x: number, z: number): { t: number; u: number; d: number; past?: boolean } | undefined {
     const abx = s.bx - s.ax;
     const abz = s.bz - s.az;
     const qx = x - s.ax;
@@ -371,7 +388,7 @@ export class RoadNetwork {
     }
     const before = t < 0;
     const after = t > 1;
-    if ((before && !s.first) || (after && !s.last)) return undefined;
+    if ((before && !s.capA) || (after && !s.capB)) return undefined;
     if (before || after) {
       // beyond the line's end: level, at the end's height and cross-fall
       t = before ? 0 : 1;
@@ -379,7 +396,7 @@ export class RoadNetwork {
       const ez = before ? s.az : s.bz;
       const [nx, nz] = before ? s.ma : s.mb;
       const nl = Math.hypot(nx, nz);
-      return { t, u: ((x - ex) * nx + (z - ez) * nz) / (nl * nl), d: Math.hypot(x - ex, z - ez) };
+      return { t, u: ((x - ex) * nx + (z - ez) * nz) / (nl * nl), d: Math.hypot(x - ex, z - ez), past: true };
     }
     const ox = s.ma[0] + (s.mb[0] - s.ma[0]) * t;
     const oz = s.ma[1] + (s.mb[1] - s.ma[1]) * t;

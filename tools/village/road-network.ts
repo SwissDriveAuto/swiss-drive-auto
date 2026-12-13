@@ -765,8 +765,8 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
     const reach = line.ext + 1.5 * spacing;
     // past an end the terrain is fitted only where the road stops (a dead end, a tunnel mouth) or meets
     // other roads on the ground (the junction patch, the next ribbon); under a bridge it is left alone
-    const endKind = (n: number) => net.nodes[n]!.kind;
-    const onBridge = (n: number) => net.nodes[n]!.ends.some((e) => net.lines[e.line]!.carried);
+    const endKind = (n: number): NodeKind => net.nodes[n]?.kind ?? 'join'; // a line cut at the area's edge goes on
+    const onBridge = (n: number) => net.nodes[n]?.ends.some((e) => net.lines[e.line]!.carried) ?? false;
     const fitsPast = [line.nodes[0], line.nodes[1]].map((n) => !onBridge(n));
     const dropsPast = [line.nodes[0], line.nodes[1]].map((n) => endKind(n) === 'end' || endKind(n) === 'portal');
     for (let i = 0; i + 1 < line.pts.length; i++) {

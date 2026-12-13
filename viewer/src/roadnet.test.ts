@@ -106,6 +106,26 @@ describe('road driving surface', () => {
     assert.equal(roads.groundAt(x, z - ext - ROAD_BLEND / 2, 1e4, undefined), undefined, 'no ground in the blend without terrain');
   });
 
+  it('runs from a road onto a descending bridge deck without a level step at the abutment', () => {
+    const line = (x0: number, x1: number, h0: number, h1: number, carried: boolean) => ({
+      kind: '4m Strasse',
+      surface: 'paved' as const,
+      width: 5,
+      carried,
+      points: [x0, h0, 0, x1, h1, 0],
+      profile: [0, h0, 0, x1 - x0, h1, 0],
+      shoulder: 0.45,
+    });
+    // down at 10 %: 20 m of road, then 20 m of bridge, then road again
+    const roads = new RoadNetwork([line(0, 20, 500, 498, false), line(20, 40, 498, 496, true), line(40, 60, 496, 494, false)]);
+    for (let x = 1; x < 59; x += 0.5) {
+      const y = roads.groundAt(x, 0.5, 1e4, 480)!;
+      assert.ok(Math.abs(y - (500 - 0.1 * x)) < 1e-6, `at ${x} m the ground is on the 10 % grade (${y.toFixed(3)})`);
+    }
+    // a dead end still reaches past its end (the drawn round cap)
+    assert.ok(Math.abs(roads.groundAt(61, 0, 1e4, 480)! - 494) < 1e-6);
+  });
+
   it('rides smoothly over a 0.3 m step and short bumps that shake the car on the raw terrain', () => {
     const run = (roads: RoadNetwork) => {
       const d = new Driving({ roads, terrainHeightAt: terrainWorld, obstacles: { pushOut: () => undefined }, bounds: { min: -250, max: 250 }, runStart: { x: 0, z: 0 } });

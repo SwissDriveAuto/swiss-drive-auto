@@ -240,6 +240,14 @@ describe('road network', () => {
     assert.equal(net([road([[20, 50, Number.NaN], [120, 50, Number.NaN]], { carried: true })]).lines[0]!.carried, false);
   });
 
+  it('fits the terrain to a road that runs out of the network area', () => {
+    const n = net([road([[50, 50], [500, 50]])]);
+    assert.equal(n.lines[0]!.nodes[1], -1);
+    const size = 120;
+    const grid: Grid = { minE: E - 20, maxN: N + 220, res: 2, width: size, height: size, bands: 1, data: new Float32Array(size * size).fill(500) };
+    assert.ok(fitTerrainToRoads(new TerrainPosts(rect, 4, grid), n) > 0);
+  });
+
   it('runs a road onto a bridge over a valley at the bridge height, without dipping into the valley', () => {
     // a 10 % descent onto a level bridge over a 9 m deep valley, with a steep track joining just before it
     const valley = (e: number) => (e < 100 ? 510 - 0.1 * (e - E) : e > 140 ? 500 : 491);
