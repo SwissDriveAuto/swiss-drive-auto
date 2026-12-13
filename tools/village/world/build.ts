@@ -141,7 +141,8 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         kind: 'sheet',
         key: `sheet:${JOB_VERSIONS.sheet}:${fingerprint(s)}:${JSON.stringify(layerGrid)}:${JSON.stringify(area)}`,
         deps: [],
-        priority: -1,
+        // after the coarse terrain levels (usable early), before the fine ones
+        priority: (plan.layerLevel - 0.5) * 1e7,
         def: () => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid }),
       });
   }
