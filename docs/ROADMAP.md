@@ -36,6 +36,21 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Obstacles besides buildings: walls, trees, bridge railings
 - [ ] Real junctions and measured road widths
 
+## Game experiments (proposals for P8)
+
+[Full game proposal and development plan](GAME_PROPOSAL.md)
+
+- [ ] Driving test route and performance baseline
+- [ ] Road textures, markings and smooth driving surfaces
+- [ ] Lighting, shadows and atmosphere
+- [ ] Selectable cars, handling and camera
+- [ ] Turbo, ramps, jumps and stunt records
+- [ ] Procedural facades and vegetation
+- [ ] Physics objects, crashes and recovery
+- [ ] Resettable on-foot destruction sandbox
+- [ ] Game modes and separate world saves
+- [ ] Godot prototype using the shared map package
+
 ## Next: the owner's house (waiting for measurements)
 
 - [ ] Doors between the stairs and the floors
