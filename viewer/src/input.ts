@@ -1,6 +1,6 @@
 /** Desktop keyboard and mouse, and Quest controller sticks and buttons. */
 
-export type Action = 'fly' | 'roof' | 'colours' | 'roads' | 'buildings' | 'measure' | 'help' | 'level-up' | 'level-down' | 'stairs' | 'jump' | 'hud' | `level-${number}`;
+export type Action = 'fly' | 'drive' | 'drive-view' | 'drive-reset' | 'drive-run' | 'roof' | 'colours' | 'roads' | 'buildings' | 'measure' | 'help' | 'level-up' | 'level-down' | 'stairs' | 'jump' | 'hud' | `level-${number}`;
 
 const KEY_ACTIONS: Record<string, Action> = {
   KeyF: 'fly',
@@ -11,6 +11,10 @@ const KEY_ACTIONS: Record<string, Action> = {
   KeyG: 'stairs',
   KeyT: 'roads',
   KeyB: 'buildings',
+  KeyV: 'drive',
+  KeyX: 'drive-view',
+  KeyU: 'drive-reset',
+  KeyN: 'drive-run',
   PageUp: 'level-up',
   PageDown: 'level-down',
 };
@@ -20,6 +24,7 @@ export class DesktopInput {
   yaw = 0;
   pitch = 0;
   sensitivity = 0.0022;
+  private drag: { x: number; y: number } | null = null;
   private readonly onAction: (a: Action) => void;
 
   constructor(canvas: HTMLCanvasElement, onAction: (a: Action) => void) {
@@ -31,22 +36,21 @@ export class DesktopInput {
     // Hold a mouse button and drag to look. This works everywhere, including remote
     // desktops where pointer lock reports no movement. L toggles pointer lock for
     // looking without holding a button.
-    let drag: { x: number; y: number } | null = null;
     canvas.addEventListener('pointerdown', (e) => {
       if (document.pointerLockElement === canvas) return;
-      drag = { x: e.clientX, y: e.clientY };
+      this.drag = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture?.(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (document.pointerLockElement === canvas) {
         look(e.movementX, e.movementY);
-      } else if (drag) {
-        look(e.clientX - drag.x, e.clientY - drag.y);
-        drag = { x: e.clientX, y: e.clientY };
+      } else if (this.drag) {
+        look(e.clientX - this.drag.x, e.clientY - this.drag.y);
+        this.drag = { x: e.clientX, y: e.clientY };
       }
     });
     const endDrag = (): void => {
-      drag = null;
+      this.drag = null;
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
@@ -68,6 +72,11 @@ export class DesktopInput {
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  /** Whether a mouse button is held to look around. */
+  get dragging(): boolean {
+    return this.drag !== null;
   }
 
   /** Tilt the view up (positive) or down by an angle in radians, within the look limits. */

@@ -43,6 +43,8 @@ body {
   left: 10px;
   max-width: 52ch;
 }
+#drive[hidden],
+#drive-arrow[hidden],
 #help[hidden],
 #message[hidden],
 #attribution[hidden] {
@@ -67,4 +69,54 @@ kbd {
 }
 .error {
   color: #ff8a80;
+}
+
+/* driving overlay */
+#drive-dash {
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  text-align: center;
+  min-width: 22ch;
+}
+#drive-kmh {
+  font: 600 34px/1 ui-monospace, monospace;
+}
+#drive-run {
+  margin: 4px 0 0;
+  font: 13px/1.35 ui-monospace, monospace;
+  color: #ffe680;
+}
+#drive-keys {
+  left: 10px;
+  bottom: 10px;
+  max-width: 34ch;
+  padding: 4px 10px;
+  line-height: 1.7;
+}
+#drive-map {
+  position: fixed;
+  right: 12px;
+  bottom: 40px;
+  width: 200px;
+  height: 200px;
+  pointer-events: none;
+}
+#drive-arrow {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  margin-left: -18px;
+  width: 0;
+  height: 0;
+  border-left: 18px solid transparent;
+  border-right: 18px solid transparent;
+  border-bottom: 34px solid #ffd23f;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7));
+  transform-origin: 18px 22px;
+  pointer-events: none;
+}
+/* the VR button would sit on the dashboard; driving is desktop only anyway */
+body.driving #VRButton {
+  display: none !important;
 }

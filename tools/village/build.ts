@@ -11,7 +11,7 @@ import { buildingNode, colourBuilding } from './buildings.ts';
 import { buildingRect, readBuildings, readEnvelope } from './citygml.ts';
 import { encodeJpeg, resampleRgb } from './imagery.ts';
 import { RasterReader, type ReadInfo } from './raster.ts';
-import { clipPolyline, readRoads, ROAD_REACH, roadMesh, ROAD_WIDTHS, type RoadsRead } from './roads.ts';
+import { clipPolyline, readRoads, roadCentrelines, ROAD_REACH, roadMesh, ROAD_WIDTHS, type RoadsRead } from './roads.ts';
 import { datasetYear, ROADS_COLLECTION, type SourceFile, type SwisstopoFiles } from './sources.ts';
 import { DEFAULT_LODS, planChunks, TerrainPosts, terrainMesh, type Lod, type Origin } from './terrain.ts';
 import { ATTRIBUTION, VILLAGE_FORMAT, type RoadSummary, type SourceDataset, type VillageChunk, type VillageManifest, type WorldBounds } from './types.ts';
@@ -20,6 +20,8 @@ import { extractFirstEntry } from './zip.ts';
 export const GENERATOR = 'village-twin village build';
 /** Pixel size of the imagery the roof colours are sampled from, m. */
 const ROOF_SAMPLE_M = 0.25;
+/** The road centrelines, relative to the package folder. */
+export const ROAD_LINES_FILE = 'roads/lines.json';
 
 export interface BuildOptions {
   files: SwisstopoFiles;
@@ -77,6 +79,7 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
   const square: Rect = { minE: origin.e0 - h, minN: origin.n0 - h, maxE: origin.e0 + h, maxN: origin.n0 + h };
   const chunks = planChunks(square, { e: origin.e0, n: origin.n0 }, chunkSize, opts.lods ?? DEFAULT_LODS);
   const warnings: string[] = [];
+  let bytes = 0;
   if (opts.files.terrain.length === 0) throw new Error('no swissALTI3D tiles cover the square; download them first (npm run swisstopo:download)');
   if (opts.files.imagery.length === 0) throw new Error('no SWISSIMAGE tiles cover the square; download them first (npm run swisstopo:download)');
 
@@ -144,10 +147,15 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
       c.length += length;
       classes.set(l.kind, c);
     }
+    const centrelines = roadCentrelines(read.lines, square, origin);
+    const linesJson = JSON.stringify(centrelines.file);
+    await writeFile(path.join(opts.out, ROAD_LINES_FILE), linesJson);
+    bytes += linesJson.length;
     roadSummary = {
       classes: [...classes.values()].sort((a, b) => b.width - a.width || a.kind.localeCompare(b.kind)).map((c) => ({ ...c, length: Math.round(c.length) })),
       skipped: read.skipped,
       triangles: 0,
+      lines: { file: ROAD_LINES_FILE, count: centrelines.file.lines.length, length: Math.round(centrelines.length) },
     };
     log(`roads: ${read.features} swissTLM3D line(s) meet the square, ${read.skipped.tunnel} tunnel(s) and ${read.skipped.other} other(s) left out`);
   } else {
@@ -160,7 +168,6 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
   const usedTerrain = new Set<ReadInfo['tiles'][number]>();
   const usedImagery = new Set<ReadInfo['tiles'][number]>();
   const out: VillageChunk[] = [];
-  let bytes = 0;
   let terrainTriangles = 0;
   let textureBytes = 0;
   let withRoofColour = 0;

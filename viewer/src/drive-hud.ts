@@ -1,0 +1,141 @@
+/**
+ * Driving overlay on the desktop: speed, the checkpoint run (timer, best
+ * time, an arrow towards the next checkpoint) and a heading-up minimap of
+ * the roads drawn on a 2D canvas. Shown only while driving.
+ */
+import type { Driving } from './drive.ts';
+import { formatTime } from './race.ts';
+import { yawOf, type Segment } from './roadnet.ts';
+
+/** Metres from the car to the edge of the minimap. */
+const MAP_RANGE = 260;
+const ROAD_COLOURS: Record<Segment['surface'], string> = { paved: '#e8e8e8', track: '#d3b98a', path: '#9c8a6c' };
+
+export class DriveHud {
+  private readonly root: HTMLElement;
+  private readonly speed: HTMLElement;
+  private readonly run: HTMLElement;
+  private readonly arrow: HTMLElement;
+  private readonly map: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.speed = root.querySelector('#drive-kmh')!;
+    this.run = root.querySelector('#drive-run')!;
+    this.arrow = root.querySelector('#drive-arrow')!;
+    this.map = root.querySelector('#drive-map')!;
+    this.ctx = this.map.getContext('2d')!;
+  }
+
+  set visible(on: boolean) {
+    this.root.hidden = !on;
+    document.body.classList.toggle('driving', on);
+  }
+
+  update(d: Driving, now: number): void {
+    const v = d.vehicle;
+    this.speed.textContent = Math.round(Math.abs(v.speed) * 3.6).toString();
+    const run = d.run;
+    const best = d.best !== undefined ? `best ${formatTime(d.best)}` : 'no best time yet';
+    const target = run?.points[run.next];
+    if (!run || run.points.length === 0) {
+      this.run.textContent = 'No checkpoint run: no drivable roads';
+    } else if (run.done) {
+      this.run.textContent = `Finished in ${formatTime(run.finishedIn ?? 0)} (${best}). N: new run`;
+    } else {
+      const dist = target ? Math.hypot(target.x - v.position.x, target.z - v.position.z) : 0;
+      const t = run.elapsed(now);
+      const label = run.next === 0 ? 'Drive to the green start gate' : `Checkpoint ${run.next}/${run.points.length - 1}`;
+      this.run.textContent = `${label} · ${dist < 1000 ? `${dist.toFixed(0)} m` : `${(dist / 1000).toFixed(1)} km`}\n${t === undefined ? '–:––.–' : formatTime(t)}  ·  ${best}`;
+    }
+    this.arrow.hidden = !target;
+    if (target) {
+      const rel = yawOf(target.x - v.position.x, target.z - v.position.z) - v.yaw;
+      this.arrow.style.transform = `rotate(${-rel}rad)`;
+    }
+    this.drawMap(d);
+  }
+
+  private drawMap(d: Driving): void {
+    const c = this.ctx;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const css = this.map.clientWidth || 200;
+    if (this.map.width !== Math.round(css * dpr)) {
+      this.map.width = this.map.height = Math.round(css * dpr);
+    }
+    const size = this.map.width;
+    const half = size / 2;
+    const scale = half / MAP_RANGE;
+    const v = d.vehicle;
+    const fx = -Math.sin(v.yaw);
+    const fz = -Math.cos(v.yaw);
+    const rx = Math.cos(v.yaw);
+    const rz = -Math.sin(v.yaw);
+    // heading up: screen right is the car's right, screen up its forward
+    const sx = (x: number, z: number) => half + ((x - v.position.x) * rx + (z - v.position.z) * rz) * scale;
+    const sy = (x: number, z: number) => half - ((x - v.position.x) * fx + (z - v.position.z) * fz) * scale;
+    c.clearRect(0, 0, size, size);
+    c.save();
+    c.beginPath();
+    c.arc(half, half, half - 1, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(20, 28, 36, 0.72)';
+    c.fill();
+    c.clip();
+    c.lineCap = 'round';
+    d.world.roads.forEachNear(v.position.x, v.position.z, MAP_RANGE * 1.42, (s) => {
+      c.strokeStyle = ROAD_COLOURS[s.surface];
+      c.lineWidth = Math.max(s.surface === 'path' ? 0.8 : 1.4, s.half * 2 * scale);
+      c.beginPath();
+      c.moveTo(sx(s.ax, s.az), sy(s.ax, s.az));
+      c.lineTo(sx(s.bx, s.bz), sy(s.bx, s.bz));
+      c.stroke();
+    });
+    // checkpoints: the next one filled (held at the rim when far), later ones as rings
+    const run = d.run;
+    if (run) {
+      for (let i = run.points.length - 1; i >= run.next; i--) {
+        const p = run.points[i]!;
+        let x = sx(p.x, p.z) - half;
+        let y = sy(p.x, p.z) - half;
+        const r = Math.hypot(x, y);
+        const next = i === run.next;
+        if (r > half - 8) {
+          if (!next) continue;
+          x *= (half - 8) / r;
+          y *= (half - 8) / r;
+        }
+        c.beginPath();
+        c.arc(half + x, half + y, next ? 6 * (size / 200) : 4 * (size / 200), 0, Math.PI * 2);
+        if (next) {
+          c.fillStyle = i === 0 ? '#7cff9a' : '#ffd23f';
+          c.fill();
+        } else {
+          c.strokeStyle = '#9fd8ff';
+          c.lineWidth = 2;
+          c.stroke();
+        }
+      }
+    }
+    c.restore();
+    // north on the rim
+    const nx = sx(v.position.x, v.position.z - MAP_RANGE) - half;
+    const ny = sy(v.position.x, v.position.z - MAP_RANGE) - half;
+    const k = (half - 11 * (size / 200)) / Math.hypot(nx, ny);
+    c.fillStyle = '#ff8a80';
+    c.font = `bold ${Math.round(13 * (size / 200))}px system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('N', half + nx * k, half + ny * k);
+    // the car
+    const u = size / 200;
+    c.beginPath();
+    c.moveTo(half, half - 8 * u);
+    c.lineTo(half + 5 * u, half + 6 * u);
+    c.lineTo(half, half + 3 * u);
+    c.lineTo(half - 5 * u, half + 6 * u);
+    c.closePath();
+    c.fillStyle = '#ffffff';
+    c.fill();
+  }
+}

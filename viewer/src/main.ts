@@ -3,7 +3,8 @@
  * when served, the village package at `./village/` (terrain, aerial imagery,
  * buildings; the house is placed in it by its anchor). One walks or flies on
  * the desktop (pointer lock, W/S walk, A/D turn) or in a WebXR headset
- * (Quest 2 browser). See viewer/README.md.
+ * (Quest 2 browser). On the desktop V gets into a car on the nearest
+ * village road (driving mode, see drive.ts) and out again. See viewer/README.md.
  */
 import {
   Color,
@@ -36,6 +37,9 @@ import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts'
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
 import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
 import { PathFollower, Walker } from './walker.ts';
+import { Driving } from './drive.ts';
+import { DriveHud } from './drive-hud.ts';
+import { checkRoadLines, RoadNetwork } from './roadnet.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
@@ -64,6 +68,7 @@ const statusEl = document.getElementById('status')!;
 const helpEl = document.getElementById('help')!;
 const attributionEl = document.getElementById('attribution')!;
 const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!);
+const driveHud = new DriveHud(document.getElementById('drive')!);
 
 const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -126,6 +131,9 @@ let lastSummary: FrameSummary | undefined;
 const frames = new FrameWindow(1000);
 let cpuMs = 0;
 let lastRender = { calls: 0, triangles: 0 };
+/** Driving mode, made on the first V press (undefined until then or without a village). */
+let driving: Driving | undefined;
+let drivingLoad: Promise<Driving | string> | undefined;
 
 const desktop = new DesktopInput(renderer.domElement, onAction);
 document.addEventListener('pointerlockchange', () => {
@@ -344,8 +352,30 @@ function measure(ms = MEASURE_MS): Promise<FrameSummary> {
 
 function onAction(a: Action): void {
   if (!walker) return;
+  if (driving?.active && (a === 'fly' || a === 'jump' || a === 'stairs' || a.startsWith('level-'))) {
+    // Space is the handbrake while driving; moving the walker waits until one is out of the car
+    if (a !== 'jump') hud.setNote('Leave the car first (V)');
+    return;
+  }
   if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
   switch (a) {
+    case 'drive':
+      void toggleDriving();
+      break;
+    case 'drive-view':
+      if (!driving?.active) break;
+      driving.view = driving.view === 'chase' ? 'hood' : 'chase';
+      desktop.yaw = desktop.pitch = 0;
+      break;
+    case 'drive-reset':
+      if (!driving?.active) break;
+      hud.setNote(driving.reset() ? 'Car put back on the road' : 'No road near to put the car on');
+      break;
+    case 'drive-run':
+      if (!driving?.active) break;
+      driving.newRun(driving.seed + 1);
+      hud.setNote(`New checkpoint run (number ${driving.seed}): drive to the green start gate`);
+      break;
     case 'fly':
       walker.fly = !walker.fly;
       hud.setNote(walker.fly ? 'Fly / no-clip on' : 'Fly off: walking');
@@ -399,6 +429,7 @@ function onAction(a: Action): void {
 }
 
 renderer.xr.addEventListener('sessionstart', () => {
+  if (driving?.active) leaveCar();
   xrRecentre = true;
   hud.panel.visible = true;
   helpEl.hidden = true;
@@ -410,6 +441,99 @@ renderer.xr.addEventListener('sessionend', () => {
   rig.rotation.set(0, desktop.yaw, 0);
   if (walker) rig.position.copy(walker.position);
 });
+
+// ---------------------------------------------------------------- driving
+
+function localStore(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined; // storage disabled: best times last for the session only
+  }
+}
+
+/** Loads the road centrelines and makes the driving mode, or says why it cannot. */
+async function makeDriving(): Promise<Driving | string> {
+  if (!village) return 'Driving needs a village: start the viewer with VT_VILLAGE_DIR';
+  const lines = village.manifest.roads?.lines;
+  if (!lines) return 'This village package has no road centrelines: rebuild it with npm run village:build to drive';
+  const roads = new RoadNetwork(checkRoadLines(await fetchJson(`${VILLAGE_URL}${lines.file}`)).lines);
+  const half = village.manifest.size / 2;
+  const d = new Driving(
+    {
+      roads,
+      terrainHeightAt: village.terrainHeightAt,
+      // buildings and the house stop the car; the terrain is its ground, not a wall
+      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
+      bounds: { min: -half, max: half },
+      runStart: { x: 0, z: 0 },
+    },
+    localStore(),
+  );
+  scene.add(d.model.root, d.markers);
+  return d;
+}
+
+async function toggleDriving(): Promise<void> {
+  if (!walker) return;
+  if (renderer.xr.isPresenting) return; // desktop only
+  if (driving?.active) return leaveCar();
+  autopilot?.resolve(false);
+  autopilot = undefined;
+  drivingLoad ??= makeDriving().catch((err: unknown) => {
+    drivingLoad = undefined;
+    return `Could not load the roads: ${err instanceof Error ? err.message : String(err)}`;
+  });
+  const d = await drivingLoad;
+  if (typeof d === 'string') {
+    hud.setNote(d);
+    return;
+  }
+  driving = d;
+  const msg = d.enter(walker, desktop.yaw);
+  if (msg) {
+    hud.setNote(msg);
+    return;
+  }
+  // while driving, the mouse look turns the camera around the car
+  desktop.yaw = desktop.pitch = 0;
+  driveHud.visible = true;
+  hud.setNote('Driving: W/S throttle and brake, A/D steer, Space handbrake, X camera, U back on the road, V get out');
+}
+
+function leaveCar(): void {
+  if (!driving || !walker) return;
+  const yaw = driving.exit(walker);
+  driveHud.visible = false;
+  desktop.yaw = yaw;
+  desktop.pitch = 0;
+  rig.position.copy(walker.position);
+  rig.rotation.y = yaw;
+  camera.rotation.set(0, 0, 0);
+  hud.setNote('On foot: walking (F to fly, V to drive again)');
+}
+
+function updateDriving(dt: number, now: number): void {
+  const d = driving!;
+  const k = desktop;
+  const throttle = Math.max(-1, Math.min(1, k.axis('KeyS', 'KeyW') + k.axis('ArrowDown', 'ArrowUp')));
+  const steer = Math.max(-1, Math.min(1, k.axis('KeyA', 'KeyD') + k.axis('ArrowLeft', 'ArrowRight')));
+  const event = d.update(dt, { throttle, steer, handbrake: k.keys.has('Space') }, now, walker);
+  if (event === 'start') hud.setNote('Go! The clock is running');
+  else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
+  else if (event === 'finish') hud.setNote(`Finished! N starts a new run`);
+  // the camera swings back behind the car once the mouse is let go
+  if (!k.dragging) {
+    const back = Math.exp(-2 * dt);
+    k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
+    k.pitch *= back;
+  }
+  const pose = d.camera(dt, k.yaw, k.pitch);
+  rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
+  rig.rotation.y = pose.yaw;
+  camera.rotation.set(pose.pitch, 0, 0);
+  driveHud.update(d, now);
+}
 
 // ---------------------------------------------------------------- per frame
 
@@ -526,10 +650,11 @@ renderer.setAnimationLoop((time) => {
   const t0 = performance.now();
   if (walker) {
     if (renderer.xr.isPresenting) updateXr(dt);
+    else if (driving?.active) updateDriving(dt, time / 1000);
     else updateDesktop(dt);
     if (village) {
       // a far-reaching view needs a larger near plane while flying, to keep depth precision
-      const near = walker.fly ? 0.5 : 0.1;
+      const near = walker.fly ? 0.5 : driving?.active ? 0.2 : 0.1;
       if (camera.near !== near) {
         camera.near = near;
         camera.updateProjectionMatrix();
@@ -547,7 +672,7 @@ renderer.setAnimationLoop((time) => {
     hud.setStats([
       `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
       `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}`,
-      p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}` : 'loading…',
+      p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
       measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
     ]);
   }
@@ -590,6 +715,46 @@ Object.assign(window, {
     get spawns() {
       return spawns;
     },
+    /** Driving mode state (undefined before the first V press). */
+    get driving() {
+      if (!driving) return undefined;
+      const v = driving.vehicle;
+      return {
+        active: driving.active,
+        view: driving.view,
+        x: v.position.x,
+        y: v.position.y,
+        z: v.position.z,
+        yaw: v.yaw,
+        pitch: v.pitch,
+        roll: v.roll,
+        speedKmh: v.speed * 3.6,
+        surface: v.surface,
+        grounded: v.grounded,
+        hit: v.hit,
+        ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+        run: driving.run && { next: driving.run.next, points: driving.run.points, startedAt: driving.run.startedAt, finishedIn: driving.run.finishedIn },
+        best: driving.best,
+      };
+    },
+    /** The nearest drivable road point `ahead` m in front of the car, with its direction (tests steer along it). */
+    roadAhead(ahead: number) {
+      if (!driving) return undefined;
+      const v = driving.vehicle;
+      const h = driving.world.roads.nearest(v.position.x - Math.sin(v.yaw) * ahead, v.position.z - Math.cos(v.yaw) * ahead, 100, v.yaw);
+      return h && { x: h.x, z: h.z, yaw: h.yaw, distance: h.distance };
+    },
+    /** Push out of the obstacles (buildings, house) of a vertical capsule at the car, from `low` to `high` m above its wheels (tests). */
+    probeObstacles(low: number, high: number, radius: number) {
+      if (!driving) return undefined;
+      const p = driving.vehicle.position;
+      return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
+    },
+    /** Puts the car at (x, z) facing `yaw` (tests). */
+    placeCar(x: number, z: number, yaw: number) {
+      driving?.vehicle.place(x, z, yaw);
+    },
+    toggleDriving,
     get floors() {
       return floors.map((f) => ({ level: f.level, name: f.name }));
     },

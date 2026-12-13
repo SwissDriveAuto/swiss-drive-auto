@@ -35,6 +35,13 @@ export class CompositeWorld implements CollisionWorld {
     return this.parts.filter((p) => p.world).map((p) => p.name);
   }
 
+  /** A view of the parts whose name passes `keep` (e.g. only the buildings), sharing their built geometry with this world. */
+  subset(keep: (name: string) => boolean): CollisionWorld {
+    const view = new CompositeWorld();
+    for (const p of this.parts) if (keep(p.name)) view.parts.push({ name: p.name, box: p.box, make: () => this.worldOf(p) });
+    return view;
+  }
+
   private worldOf(p: Slot): CollisionWorld {
     p.world ??= p.make();
     return p.world;
