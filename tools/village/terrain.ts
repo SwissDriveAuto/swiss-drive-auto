@@ -15,7 +15,7 @@ export interface Origin {
 }
 
 /** World frame of spec §4.1: x = E − E0, y = H, z = −(N − N0). */
-export const toWorld = (o: Origin, e: number, n: number, h: number): [number, number, number] => [e - o.e0, h, -(n - o.n0)];
+export const toWorld = (o: Origin, e: number, n: number, h: number): [number, number, number] => [e - o.e0, h, o.n0 - n];
 
 /** Detail of a chunk, chosen by the distance of its centre from the site centre. */
 export interface Lod {

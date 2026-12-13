@@ -135,8 +135,8 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
         id: c.id,
         minX: c.rect.minE - origin.e0,
         maxX: c.rect.maxE - origin.e0,
-        minZ: -(c.rect.maxN - origin.n0),
-        maxZ: -(c.rect.minN - origin.n0),
+        minZ: origin.n0 - c.rect.maxN,
+        maxZ: origin.n0 - c.rect.minN,
         bounds,
         terrain: { file: terrainFile, spacing: c.lod.spacing, triangles: tris, texture: { width: c.lod.texture, height: c.lod.texture, metresPerPixel: mpp, bytes: jpg.byteLength } },
       };
