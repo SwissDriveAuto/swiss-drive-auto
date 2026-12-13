@@ -107,6 +107,75 @@ export function gpkgLine(points: readonly (readonly [number, number, number])[])
   return out;
 }
 
+/** A GeoPackage geometry blob (little-endian, no envelope) of a 2D Polygon (rings closed by the caller) or a Point Z. */
+export function gpkgPolygon(rings: readonly (readonly (readonly [number, number])[])[]): Uint8Array {
+  const n = rings.reduce((s, r) => s + r.length, 0);
+  const out = new Uint8Array(8 + 9 + rings.length * 4 + n * 16);
+  const dv = new DataView(out.buffer);
+  out.set([0x47, 0x50, 0, 0b001], 0); // "GP", version 0, no envelope, little endian
+  dv.setInt32(4, 2056, true);
+  out[8] = 1;
+  dv.setUint32(9, 3, true);
+  dv.setUint32(13, rings.length, true);
+  let o = 17;
+  for (const r of rings) {
+    dv.setUint32(o, r.length, true);
+    o += 4;
+    for (const [e, nn] of r) {
+      dv.setFloat64(o, e, true);
+      dv.setFloat64(o + 8, nn, true);
+      o += 16;
+    }
+  }
+  return out;
+}
+
+export function gpkgPoint(e: number, n: number, h: number): Uint8Array {
+  const out = new Uint8Array(8 + 5 + 24);
+  const dv = new DataView(out.buffer);
+  out.set([0x47, 0x50, 0, 0b001], 0);
+  dv.setInt32(4, 2056, true);
+  out[8] = 1;
+  dv.setUint32(9, 1001, true); // ISO Point Z
+  [e, n, h].forEach((v, i) => dv.setFloat64(13 + i * 8, v, true));
+  return out;
+}
+
+/** Adds a feature table with an R-tree index to a GeoPackage, with `objektart` and the given rows (geometry blob and its box). */
+function writeTable(db: DatabaseSync, table: string, rows: readonly { geom: Uint8Array; objektart: string; box: [number, number, number, number] }[]): void {
+  db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT);
+    CREATE VIRTUAL TABLE rtree_${table}_geom USING rtree(id, minx, maxx, miny, maxy);`);
+  const insert = db.prepare(`INSERT INTO ${table} (geom, objektart) VALUES (?, ?)`);
+  const index = db.prepare(`INSERT INTO rtree_${table}_geom VALUES (?, ?, ?, ?, ?)`);
+  for (const r of rows) index.run(insert.run(r.geom, r.objektart).lastInsertRowid, ...r.box);
+}
+
+/** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees. */
+export function writeLandCover(file: string): void {
+  const c = FIXTURE_CENTRE;
+  const sq = (e0: number, n0: number, e1: number, n1: number): [number, number][] => [
+    [c.e + e0, c.n + n0],
+    [c.e + e1, c.n + n0],
+    [c.e + e1, c.n + n1],
+    [c.e + e0, c.n + n1],
+    [c.e + e0, c.n + n0],
+  ];
+  const db = new DatabaseSync(file);
+  writeTable(db, 'tlm_bb_bodenbedeckung', [
+    { geom: gpkgPolygon([sq(100, 100, 400, 400), sq(200, 200, 300, 300)]), objektart: 'Wald', box: [c.e + 100, c.e + 400, c.n + 100, c.n + 400] },
+    { geom: gpkgPolygon([sq(-400, -400, -200, -200)]), objektart: 'Stehende Gewaesser', box: [c.e - 400, c.e - 200, c.n - 400, c.n - 200] },
+  ]);
+  writeTable(
+    db,
+    'tlm_bb_einzelbaum',
+    [
+      [c.e - 50, c.n + 60],
+      [c.e + 30, c.n - 40],
+    ].map(([e, n]) => ({ geom: gpkgPoint(e!, n!, fixtureHeight(e!, n!)), objektart: 'Einzelbaum', box: [e!, e!, n!, n!] as [number, number, number, number] })),
+  );
+  db.close();
+}
+
 export interface RoadFeature {
   objektart: string;
   belagsart?: string;
@@ -155,7 +224,8 @@ export interface Fixture {
 /**
  * Writes `<dataDir>/swisstopo/` with a manifest, 2 × 2 terrain and imagery
  * tiles around FIXTURE_CENTRE, one building sheet (building A (EGID 9000001)
- * near the centre, B without EGID, C outside the 1 km square) and the roads of
+ * near the centre, B without EGID, C outside the 1 km square), the land cover
+ * of `writeLandCover` and the roads of
  * `fixtureRoads`.
  */
 export async function writeFixture(): Promise<Fixture> {
@@ -187,6 +257,7 @@ export async function writeFixture(): Promise<Fixture> {
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');
   writeRoadsGpkg(gpkg, fixtureRoads());
+  writeLandCover(gpkg);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
   await rm(gpkg);
   await writeFile(path.join(swisstopoDir, 'manifest.json'), JSON.stringify({ source: 'fixture', updated: '2020-01-01T00:00:00Z', entries }, null, 2));

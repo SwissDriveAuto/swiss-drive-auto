@@ -57,13 +57,14 @@ export interface WorldLevel {
  * bits 0–3 the children that are built (NW, NE, SW, SE); bit 4 set when all
  * children the plan has are built, so the tile may be refined; bit 5 when
  * part of the tile has no source data (shown as artificial ground); bit 6 when
- * none of it has.
+ * none of it has; bit 7 when its ground (land-cover) file is built.
  */
 export type WorldTerrainTile = [level: number, x: number, y: number, minY: number, maxY: number, flags: number];
 
 export const TILE_FLAG_REFINABLE = 16;
 export const TILE_FLAG_PARTLY_EMPTY = 32;
 export const TILE_FLAG_EMPTY = 64;
+export const TILE_FLAG_GROUND = 128;
 
 /** A building, road or far-building tile on the grid of a given level: `[x, y, minY, maxY, count, triangles]`. */
 export type WorldLayerTile = [x: number, y: number, minY: number, maxY: number, count: number, triangles: number];
@@ -100,6 +101,12 @@ export interface WorldManifest {
   roads?: WorldLayer;
   /** Road centrelines with driving profiles, one `village-twin-road-lines` file per road tile. */
   roadLines?: WorldLayer;
+  /**
+   * Land cover per terrain tile for the viewer's game look (format in
+   * ground-format.ts): `ground/{level}/{x}_{y}.bin`, an image of `size`²
+   * pixels; the terrain tiles that have one carry TILE_FLAG_GROUND.
+   */
+  ground?: { files: string; size: number; tiles: number };
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
   /** How much of the plan is built: tiles per level planned and built. */
   progress: { level: number; planned: number; built: number }[];
