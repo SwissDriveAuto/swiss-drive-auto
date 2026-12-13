@@ -14,7 +14,7 @@ import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { datasetYear, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
-import { boxesFile, GENERATOR, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { boxesFile, GENERATOR, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
 import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
@@ -22,7 +22,7 @@ import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FOR
 import type { JobMessage, JobReply } from './worker.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1 } as const;
 
 export type Layer = 'terrain' | 'buildings' | 'roads' | 'far';
 
@@ -118,8 +118,26 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   });
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
   if (tlm) {
+    // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
+    const hcells = networkCells(area);
+    const heightIds: string[] = [];
+    for (let i = 0; i < hcells.length; i += 16) {
+      const group = hcells.slice(i, i + 16);
+      const id = `heights:${i / 16}`;
+      heightIds.push(id);
+      const r = { minE: group[0]!.e, minN: Math.min(...group.map((c) => c.n)), maxE: Math.max(...group.map((c) => c.e)) + 1000, maxN: Math.max(...group.map((c) => c.n)) + 1000 };
+      jobs.push({
+        id,
+        kind: 'heights',
+        key: `heights:${JOB_VERSIONS.heights}:${JSON.stringify(group)}:${rasterKey(files.terrain, r)}`,
+        deps: [],
+        priority: -2.5,
+        def: () => ({ kind: 'heights', cells: group }),
+      });
+    }
     jobs.push({
       id: 'roads',
+      after: heightIds,
       kind: 'roads',
       key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
       deps: [],

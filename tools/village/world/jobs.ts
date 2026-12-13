@@ -53,6 +53,7 @@ export interface JobContext {
 export type JobDef =
   | { kind: 'fill'; rect: Rect; res: number }
   | { kind: 'roads'; cells: { id: string; rect: Rect }[] }
+  | { kind: 'heights'; cells: { e: number; n: number }[] }
   | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
   | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; emptyTexture: number; data: boolean; full: boolean; fill: boolean; shards: string[] }
   | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number }
@@ -88,6 +89,7 @@ async function put(file: string, data: Uint8Array | string): Promise<void> {
 const fillFile = (ctx: JobContext) => path.join(ctx.cache, 'fill.bin');
 export const shardFile = (ctx: Pick<JobContext, 'cache'>, id: string) => path.join(ctx.cache, 'roads', `${id}.v8`);
 export const sheetPartFile = (ctx: Pick<JobContext, 'cache'>, sheet: string, cell: string) => path.join(ctx.cache, 'buildings', sheet, `${cell}.v8`);
+export const heightsFile = (ctx: Pick<JobContext, 'cache'>, e: number, n: number) => path.join(ctx.cache, 'heights', `${e / 1000}_${n / 1000}.v8`);
 export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.join(ctx.cache, 'boxes', `${cell}.v8`);
 
 // ------------------------------------------------------------------ per worker state
@@ -115,6 +117,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return fillJob(def, ctx);
     case 'roads':
       return roadsJob(def, ctx);
+    case 'heights':
+      return heightsJob(def, ctx);
     case 'sheet':
       return sheetJob(def, ctx);
     case 'terrain':
@@ -200,7 +204,14 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) {
       const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
       if (!heights.covers(cell)) continue;
-      cells.set(`${e / 1000},${n / 1000}`, (await heights.read(cell, 2)).grid);
+      // read by the heights jobs beforehand (in parallel), else here
+      let grid: Grid | undefined;
+      try {
+        grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
+      } catch {
+        grid = (await heights.read(cell, 2)).grid;
+      }
+      cells.set(`${e / 1000},${n / 1000}`, grid);
     }
   await heights.closeAll();
   const tHeights = performance.now();
@@ -294,6 +305,27 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
     seconds: { heights: (tHeights - t0) / 1000, network: (tNet - tHeights) / 1000, shards: (performance.now() - tNet) / 1000 },
   };
+}
+
+/** The 2 m height grids of some 1 km cells for the road network (cache files; the roads job reads them). */
+async function heightsJob(def: Extract<JobDef, { kind: 'heights' }>, ctx: JobContext): Promise<JobResult> {
+  const { heights } = worker(ctx);
+  let cells = 0;
+  for (const c of def.cells) {
+    const cell = { minE: c.e, minN: c.n, maxE: c.e + 1000, maxN: c.n + 1000 };
+    if (!heights.covers(cell)) continue;
+    await put(heightsFile(ctx, c.e, c.n), serialize((await heights.read(cell, 2)).grid));
+    cells++;
+  }
+  return { files: [], bytes: 0, cells };
+}
+
+/** The 1 km cells whose heights the road network reads (the area with the network's margin). */
+export function networkCells(area: Rect): { e: number; n: number }[] {
+  const hp = pad(pad(area, NETWORK_MARGIN), 30);
+  const out: { e: number; n: number }[] = [];
+  for (let e = Math.floor(hp.minE / 1000) * 1000; e < hp.maxE; e += 1000) for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) out.push({ e, n });
+  return out;
 }
 
 /** The network of one or more shards, merged (lines and nodes once each). */
