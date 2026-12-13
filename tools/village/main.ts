@@ -9,7 +9,14 @@ import { formatBytes, table } from '../lib/format.ts';
 import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { buildVillage } from './build.ts';
 import { readSwisstopoFiles } from './sources.ts';
-import { buildWorld, defaultJobs, type Layer } from './world/build.ts';
+import { buildWorld, defaultJobs, LAYERS, type Layer } from './world/build.ts';
+
+function parseLayers(list: string): Layer[] {
+  const out = list.split(',').map((s) => s.trim());
+  const bad = out.filter((l) => !(LAYERS as readonly string[]).includes(l));
+  if (bad.length) throw new Error(`unknown layer(s) ${bad.join(', ')}; use any of ${LAYERS.join(', ')}`);
+  return out as Layer[];
+}
 
 const REPO_DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 
@@ -20,8 +27,8 @@ build: builds <out>/manifest.json and <out>/{terrain,buildings,roads}/<chunk>.gl
 for the square around the site centre in <data-dir>/personal/site.json.
 
 world: builds (or continues) a world package for a large area: a quadtree of
-terrain and imagery tiles, building, far-building and road tiles, loaded by
-distance in the viewer. Incremental and resumable: run it again to continue
+terrain and imagery tiles, building, far-building and road tiles and the
+land cover of the game look, loaded by distance in the viewer. Incremental and resumable: run it again to continue
 or to rebuild what changed. See tools/village/README.md.
 
 Options (both):
@@ -39,7 +46,7 @@ Options (world):
   --radius <m>        Build only the tiles within m metres (square) of the site centre.
   --only <e0,n0,e1,n1>  Build only the tiles overlapping this LV95 rectangle.
   --levels <a,b,..>   Build only these terrain levels (0 = roots).
-  --layers <list>     Any of terrain,buildings,roads,far,map (default all).`;
+  --layers <list>     Any of terrain,buildings,roads,far,map,ground (default all).`;
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -151,7 +158,7 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
     ...(num('max-minutes') !== undefined ? { maxMinutes: num('max-minutes')! } : {}),
     ...(only ? { only } : {}),
     ...(str('levels') ? { levels: str('levels')!.split(',').map(Number) } : {}),
-    ...(str('layers') ? { layers: str('layers')!.split(',') as Layer[] } : {}),
+    ...(str('layers') ? { layers: parseLayers(str('layers')!) } : {}),
     log,
   });
   const m = res.manifest;

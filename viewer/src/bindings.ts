@@ -107,6 +107,7 @@ export const ACTIONS = [
   { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyJ'] },
   { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button', keys: ['KeyT'] },
   { id: 'buildings', label: 'Village buildings: coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
+  { id: 'ground', label: 'Ground: game textures / aerial imagery', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },
   { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'] },
   { id: 'measure', label: 'Measure the frame rate for 30 s', short: 'measure', group: 'general', kind: 'button', keys: ['KeyP'] },
   { id: 'mouse-lock', label: 'Lock the mouse for looking (Esc releases it)', short: 'lock the mouse', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },

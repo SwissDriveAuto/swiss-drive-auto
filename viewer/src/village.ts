@@ -79,7 +79,11 @@ export const MAX_CUT_CORNERS = 32;
 /** Makes `material` discard the fragments inside the convex ring `outline` (world x, z). */
 export function discardInside(material: Material, outline: readonly Vec2[]): void {
   const corners = Array.from({ length: MAX_CUT_CORNERS }, (_, i) => new Vector2(...(outline[Math.min(i, outline.length - 1)] ?? [0, 0])));
-  material.onBeforeCompile = (shader) => {
+  // after any earlier patch of the material (the game look's ground)
+  const previous = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
     shader.uniforms.vtCut = { value: corners };
     shader.uniforms.vtCutCount = { value: outline.length };
     shader.vertexShader = shader.vertexShader
@@ -104,7 +108,7 @@ bool vtInsideCut(vec2 p) {
       )
       .replace('void main() {', 'void main() {\n  if (vtInsideCut(vtCutXZ)) discard;');
   };
-  material.customProgramCacheKey = () => 'vt-terrain-cut';
+  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-terrain-cut`;
   material.needsUpdate = true;
 }
 

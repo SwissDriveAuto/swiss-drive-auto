@@ -34,13 +34,13 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
 - [ ] Driving: ghost car of the best run
-- [ ] Obstacles besides buildings: walls, trees, bridge railings
+- [ ] Obstacles besides buildings: walls, trees, bridge railings (the game look's trees are drawn but have no collision yet)
 - [ ] Real junctions and measured road widths
 
 ## Imagery: download, toggle and streaming
 
 - [ ] High-resolution imagery downloaded only for a zone of interest (for example a 4–5 km square around the site), set in the site file
-- [ ] Imagery layer can be switched on and off in the viewer, so the ground can show game textures or builder content (forest, lake) instead of the aerial photo
+- [x] Imagery layer can be switched on and off in the viewer, so the ground can show game textures or builder content (forest, lake) instead of the aerial photo (Y: game textures from the swissTLM3D land cover, with trees)
 - [ ] When imagery is on and the player leaves the downloaded area, the missing imagery is streamed from swisstopo and cached locally
 - [ ] Check the swisstopo terms of use and attribution rules for streamed tiles before this is built
 
@@ -77,7 +77,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [x] Lighting, shadows and atmosphere
 - [ ] Selectable cars, handling and camera
 - [ ] Turbo, ramps, jumps and stunt records
-- [ ] Procedural facades and vegetation
+- [ ] Procedural facades (the vegetation part is done: textured ground from the land cover and instanced trees in the game look, Y)
 - [ ] Physics objects, crashes and recovery
 - [ ] Resettable on-foot destruction sandbox
 - [ ] Game modes and separate world saves

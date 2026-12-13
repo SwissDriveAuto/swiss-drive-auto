@@ -46,6 +46,7 @@ import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { DriveHud } from './drive-hud.ts';
 import { nextQuality, parseQuality } from './graphics.ts';
+import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 
 const params = new URLSearchParams(location.search);
@@ -136,6 +137,8 @@ let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'ki
 let showRoads = params.get('roads') !== '0';
 /** Village building look; `?buildings=plain` starts with the plain two-colour look. */
 let buildingStyle: BuildingStyle = params.get('buildings') === 'plain' ? 'plain' : 'coloured';
+/** Look of a world package's ground (Y): `?ground=game|imagery`, else the stored choice, else the aerial imagery. */
+const groundParam = params.get('ground');
 let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
 let measurement: Measurement | undefined;
 let lastSummary: FrameSummary | undefined;
@@ -345,6 +348,7 @@ async function load(): Promise<void> {
     village = worldPkg = w;
     w.roads.visible = showRoads;
     buildingStyle = w.setBuildingStyle(buildingStyle);
+    w.setLook(groundParam === 'game' || groundParam === 'imagery' ? groundParam : settings.options.gameGround ? 'game' : 'imagery');
     scene.add(w.root);
     const e = w.extent;
     // a large area: a thinner haze, a wide fade at its edge, a far horizon
@@ -603,6 +607,9 @@ function onAction(a: Action): void {
       }
       buildingStyle = village.setBuildingStyle(buildingStyle === 'coloured' ? 'plain' : 'coloured');
       hud.setNote(buildingStyle === 'coloured' ? 'Buildings coloured: roofs from the aerial imagery, plaster walls' : 'Buildings plain: one wall and one roof colour');
+      break;
+    case 'ground':
+      toggleGround();
       break;
     case 'measure':
       if (!measurement) void measure();
@@ -900,6 +907,23 @@ function pollGamepad(): void {
     document.body.classList.remove('gamepad');
     hud.setNote('Gamepad disconnected: keyboard and mouse as before');
   }
+}
+
+/** Y: the ground in the game look (land cover and trees) or as the aerial imagery; remembered in the settings. */
+function toggleGround(): void {
+  if (!worldPkg) {
+    hud.setNote(village ? 'The game look of the ground needs a world package (npm run world:build)' : 'No village or world package loaded');
+    return;
+  }
+  if (!worldPkg.hasGround) {
+    hud.setNote('This world package has no land cover: add it with npm run world:build -- --layers ground');
+    return;
+  }
+  const look: GroundLookId = worldPkg.setLook(worldPkg.look === 'game' ? 'imagery' : 'game');
+  hud.setNote(look === 'game' ? 'Ground: game textures and trees' : 'Ground: aerial imagery');
+  const next = { ...settings, options: { ...settings.options, gameGround: look === 'game' } };
+  useSettings(next);
+  saveSettings(settingsStorage, next);
 }
 
 const QUALITY_NOTES = {

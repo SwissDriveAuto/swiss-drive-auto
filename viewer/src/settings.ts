@@ -29,9 +29,11 @@ export interface Options {
   invertY: boolean;
   /** Radial stick dead zone, fraction of full deflection. */
   deadZone: number;
+  /** World packages: the ground in the game look (land cover, trees) instead of the aerial imagery (toggled with its key, not on the page). */
+  gameGround: boolean;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -44,6 +46,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   lookCurve: { min: 1, max: 3, step: 0.1 },
   invertY: 'boolean',
   deadZone: { min: 0.05, max: 0.4, step: 0.01 },
+  gameGround: 'boolean',
 };
 
 export interface Settings {

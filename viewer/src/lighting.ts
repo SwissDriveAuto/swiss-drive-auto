@@ -258,7 +258,7 @@ export class Graphics {
   private oldFog: Fog | undefined;
   private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
-  private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material }>();
+  private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material; other?: Material }>();
   private readonly photoOf = new Map<Material, Material>();
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
@@ -345,6 +345,23 @@ export class Graphics {
     });
   }
 
+  /**
+   * Gives a terrain mesh taken over by `adoptTerrain` another, lit material
+   * at every quality (the game look's ground), or its own again with
+   * `undefined`. The other material fades at the edge like the buildings.
+   */
+  setTerrainMaterial(mesh: Mesh, material: Material | undefined): void {
+    for (const sw of this.swaps) {
+      if (sw.mesh !== mesh) continue;
+      if (material) {
+        this.patch(material);
+        sw.other = material;
+      } else delete sw.other;
+      mesh.material = material ?? (this.settings.atmosphere ? sw.photo : sw.unlit);
+      return;
+    }
+  }
+
   /** Building meshes under `root` (one tile): cast and receive, fade at the edge; `cast: false` for far boxes. */
   adoptBuildings(root: Object3D, opts: { cast?: boolean } = {}): void {
     this.adopt(root, { edge: true, cast: opts.cast ?? true });
@@ -389,6 +406,11 @@ export class Graphics {
     });
   }
 
+  /** Lets a material fade into the haze at the edge of the area like the terrain and the buildings (it keeps its own lighting). */
+  fadeAtEdge(mat: Material): void {
+    this.patch(mat);
+  }
+
   private patch(mat: Material): void {
     if (this.patched.has(mat)) return;
     this.patched.add(mat);
@@ -431,7 +453,7 @@ export class Graphics {
     this.scene.fog = atmos ? this.atmosFog : (this.oldFog ?? null);
     const sq = this.square;
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.half ?? 0, atmos && sq ? this.edgeWidth : 0);
-    for (const sw of this.swaps) sw.mesh.material = atmos ? sw.photo : sw.unlit;
+    for (const sw of this.swaps) sw.mesh.material = sw.other ?? (atmos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
     if (s.shadows) {

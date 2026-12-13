@@ -6,6 +6,7 @@
  */
 import type { Rect } from '../../lib/geometry.ts';
 import { ancestorAt, childrenOf, gridFor, lvOverlap, tileId, tileRect, tilesIn, tileSize } from './quadtree.ts';
+import { GROUND_SIZE } from './ground-format.ts';
 import type { TileAddress, WorldGrid, WorldLevel } from './types.ts';
 
 export interface WorldShape {
@@ -27,9 +28,11 @@ export interface WorldShape {
   layerSize: number;
   /** Side of a far-building tile, m (default 4000). */
   farSize: number;
+  /** Side of a ground (land-cover) image, pixels (default 256: 2 m at the leaves). */
+  ground: number;
 }
 
-export const DEFAULT_SHAPE: WorldShape = { leafSize: 500, levels: 6, posts: 250, texture: 2048, rootTexture: 1024, emptyTexture: 256, roadsFitSpacing: 8, layerSize: 1000, farSize: 4000 };
+export const DEFAULT_SHAPE: WorldShape = { leafSize: 500, levels: 6, posts: 250, texture: 2048, rootTexture: 1024, emptyTexture: 256, roadsFitSpacing: 8, layerSize: 1000, farSize: 4000, ground: GROUND_SIZE };
 
 export interface PlannedTile {
   t: TileAddress;

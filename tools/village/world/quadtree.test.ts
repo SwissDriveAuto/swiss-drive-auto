@@ -61,7 +61,7 @@ describe('world plan', () => {
     const touches = r.minE < E + 2000 && r.minN < N + 2000;
     return inside ? 'all' : touches ? 'part' : 'none';
   };
-  const shape = { leafSize: 500, levels: 4, posts: 50, texture: 256, rootTexture: 256, emptyTexture: 16, roadsFitSpacing: 20, layerSize: 1000, farSize: 2000 };
+  const shape = { leafSize: 500, levels: 4, posts: 50, texture: 256, rootTexture: 256, emptyTexture: 16, roadsFitSpacing: 20, layerSize: 1000, farSize: 2000, ground: 64 };
   const plan = planWorld(area, origin, coverage as never, shape);
 
   it('stops the tree one level below the last data', () => {

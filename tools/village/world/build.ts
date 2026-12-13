@@ -20,14 +20,14 @@ import { MAP_LEVELS } from './navmap.ts';
 import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldLayer, type WorldManifest, type WorldTerrainTile } from './types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldLayer, type WorldManifest, type WorldTerrainTile } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1, nav: 2, map: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1, nav: 2, map: 1, ground: 1 } as const;
 
-export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map';
-export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map'];
+export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map' | 'ground';
+export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map', 'ground'];
 
 export interface WorldBuildOptions {
   files: SwisstopoFiles;
@@ -221,6 +221,23 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id) }),
       });
   }
+  // ---- ground (land cover) per terrain tile: from swissTLM3D and the buildings' plan rectangles (the far boxes' cache)
+  if (layers.has('ground') && tlm)
+    for (const t of plan.terrain.values()) {
+      if (opts.levels && !opts.levels.includes(t.t.level)) continue;
+      if (!selected(t.rect)) continue;
+      const cells = plan.cells.filter((c) => rectsOverlap(c.rect, pad(t.rect, 30)));
+      const leaf = t.t.level === g.levels - 1;
+      jobs.push({
+        id: `ground:${t.id}`,
+        kind: `ground`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}`,
+        // the buildings of these cells (their boxes) are part of the input
+        deps: cells.map((c) => `buildings:${c.id}`),
+        priority: t.priority + 0.3,
+        def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, boxes: cells.map((c) => boxesFile(ctx, c.id)) }),
+      });
+    }
   if (layers.has('far'))
     for (const f of plan.far) {
       if (!selected(f.rect)) continue;
@@ -377,6 +394,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   let terrainTriangles = 0;
   let textureBytes = 0;
   let bytes = 0;
+  let groundTiles = 0;
   const progress = plan.levels.map((l) => ({ level: l.level, planned: 0, built: 0 }));
   for (const t of plan.terrain.values()) {
     progress[t.t.level]!.planned++;
@@ -398,6 +416,10 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     const emptyImage = (r.emptyImage as number) ?? 0;
     if (emptyPosts > 0 || emptyImage > 0.001) flags |= TILE_FLAG_PARTLY_EMPTY;
     if (emptyPosts >= 1 && emptyImage >= 0.999) flags |= TILE_FLAG_EMPTY;
+    if (built(`ground:${t.id}`)?.files.length) {
+      flags |= TILE_FLAG_GROUND;
+      groundTiles++;
+    }
     tiles.push([t.t.level, t.t.x, t.t.y, r.minY as number, r.maxY as number, flags]);
     terrainTriangles += r.triangles as number;
     textureBytes += r.textureBytes as number;
@@ -434,13 +456,14 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     ...(buildingsFar ? { buildingsFar } : {}),
     ...(roads ? { roads } : {}),
     ...(roadLines ? { roadLines } : {}),
+    ...(groundTiles ? { ground: { files: 'ground/{level}/{x}_{y}.bin', size: plan.shape.ground, tiles: groundTiles } } : {}),
     totals: { terrainTiles: tiles.length, terrainTriangles, buildings: sum(buildings, 4), buildingTriangles: sum(buildings, 5), roadTriangles: sum(roads, 5), textureBytes, bytes },
     progress,
     sources: [
       sourceOf('swissALTI3D', 'ch.swisstopo.swissalti3d', inArea(files.terrain)),
       sourceOf('SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
       ...(buildings ? [sourceOf('swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`)))] : []),
-      ...(files.roads[0] && roads ? [sourceOf('swissTLM3D', ROADS_COLLECTION, [files.roads[0]])] : []),
+      ...(files.roads[0] && (roads || groundTiles) ? [sourceOf('swissTLM3D', ROADS_COLLECTION, [files.roads[0]])] : []),
     ],
     attribution: ATTRIBUTION,
   };

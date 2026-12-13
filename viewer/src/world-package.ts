@@ -17,6 +17,15 @@
  * point (no triangle BVH); buildings are collision parts of about 250 m,
  * their BVH built when the walker or the car first comes near.
  *
+ * Two looks of the ground (`setLook`): the aerial imagery of the terrain
+ * tiles (the default), or the game look: the terrain shaded from the
+ * package's land cover (ground-material.ts), with trees near the camera
+ * (trees.ts). In the game look the land-cover files of the wanted terrain
+ * tiles are loaded too, and terrain tiles are loaded without their image
+ * (not decoded, no GPU memory); a tile without its image that is needed for
+ * the imagery look again is loaded once more in the background and swapped
+ * in when ready, showing the game look meanwhile.
+ *
  * Tile sources are pluggable (`TileSource`); a `fallback` source is asked
  * for files the package does not have and may add terrain tiles beyond the
  * package's area. That is the hook for streaming swisstopo data beyond the
@@ -47,8 +56,12 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/village/types.ts';
 import { tileFile } from '../../tools/village/world/quadtree.ts';
+import { decodeGround, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
-import { WORLD_FORMAT } from '../../tools/village/world/types.ts';
+import { TILE_FLAG_GROUND, WORLD_FORMAT } from '../../tools/village/world/types.ts';
+import { stripGlbImages } from './glb.ts';
+import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
+import { TREE_BUDGETS, TreeLayer } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
 import { packageUrl } from './manifest.ts';
@@ -145,7 +158,13 @@ export function checkWorld(manifest: unknown): WorldManifest {
 
 // ------------------------------------------------------------------ loaded items
 
-type ItemKind = 'terrain' | 'buildings' | 'far' | 'roads' | 'lines';
+type ItemKind = 'terrain' | 'buildings' | 'far' | 'roads' | 'lines' | 'ground';
+
+/** How the ground is drawn: the aerial imagery, or the game look from the land cover. */
+export type GroundLookId = 'imagery' | 'game';
+
+/** Colour of a terrain tile loaded without its image until its land cover is there (sRGB). */
+const NO_IMAGE_COLOUR = 0x7d8466;
 
 interface Item {
   key: string;
@@ -169,7 +188,17 @@ interface Item {
   lines?: RoadLinesFile;
   /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
   materials?: Material[];
+  /** Terrain: whether it was loaded with its aerial image. */
+  hasImage?: boolean;
+  /** Terrain: the game look's material while it is shown with it. */
+  game?: Material;
+  /** Ground: the decoded land cover. */
+  ground?: GroundTile;
 }
+
+const groundKey = (id: string) => `ground:${id}`;
+/** A terrain tile loaded again with its image, to replace one loaded without. */
+const UPGRADE = 'upgrade:';
 
 /** The posts of a terrain tile: heights on a regular grid, triangulated as the build does. */
 export class HeightField {
@@ -295,6 +324,11 @@ export class WorldStreamer implements Scenery {
   private counters = { loaded: 0, unloaded: 0, failed: 0 };
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
+  /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
+  look: GroundLookId = 'imagery';
+  readonly hasGround: boolean;
+  private groundLook: GroundLook | undefined;
+  private readonly trees: TreeLayer;
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
     this.opts = opts;
@@ -317,6 +351,9 @@ export class WorldStreamer implements Scenery {
     this.lineTiles = layerTiles(m, m.roadLines);
     this.hasRoads = this.roadTiles.length > 0;
     this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
+    this.hasGround = !!m.ground && m.terrain.tiles.some((t) => t[5] & TILE_FLAG_GROUND);
+    this.trees = new TreeLayer((mat) => opts.graphics.fadeAtEdge(mat));
+    this.root.add(this.trees.root);
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
     opts.world.add({
@@ -433,6 +470,37 @@ export class WorldStreamer implements Scenery {
     return style;
   }
 
+  /** Switches the look of the ground; returns the look shown (imagery when the package has no land cover). */
+  setLook(look: GroundLookId): GroundLookId {
+    this.look = look === 'game' && this.hasGround ? 'game' : 'imagery';
+    if (this.look === 'game') this.groundLook ??= new GroundLook(this.opts.renderer.capabilities.getMaxAnisotropy());
+    else this.trees.clear();
+    this.trees.root.visible = this.look === 'game';
+    return this.look;
+  }
+
+  private hasGroundFile(id: string): boolean {
+    return !!this.manifest.ground && ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_GROUND) !== 0;
+  }
+
+  /** The finest ground tiles within `radius` of (x, z), for the trees. */
+  private groundCellsNear(x: number, z: number, radius: number): { id: string; box: Box3Like; ground: GroundTile | undefined }[] {
+    const leaf = this.manifest.levels.length - 1;
+    const out: { id: string; box: Box3Like; ground: GroundTile | undefined }[] = [];
+    const visit = (list: TileNode[]) => {
+      for (const t of list) {
+        if (boxDistance(t.box, x, t.box.minY, z) > radius) continue;
+        if (t.level === leaf) {
+          if (!this.hasGroundFile(t.id)) continue;
+          const it = this.items.get(groundKey(t.id));
+          out.push({ id: t.id, box: t.box, ground: it?.state === 'ready' ? it.ground : undefined });
+        } else visit(t.children);
+      }
+    };
+    visit(this.tree.roots);
+    return out;
+  }
+
   // ---------------------------------------------------------------- per frame
 
   update(camera: Camera, focus: Vector3, now: number): void {
@@ -483,6 +551,24 @@ export class WorldStreamer implements Scenery {
     }
     // roots stay
     for (const r0 of this.tree.roots) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
+    // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
+    const ground = this.manifest.ground;
+    if (ground) {
+      const want = (t: TileNode, priority: number) => {
+        if (this.hasGroundFile(t.id)) wanted.set(groundKey(t.id), { kind: 'ground', id: t.id, file: tileFile(ground.files, t), box: t.box, priority, bytes: 0 });
+      };
+      for (const [key, w] of [...wanted]) {
+        if (w.kind !== 'terrain') continue;
+        const it = this.items.get(key);
+        if (this.look === 'game' || (it && it.hasImage === false)) want(this.tree.byId.get(w.id)!, w.priority + 0.5);
+        // back in the imagery look: tiles loaded without their image are loaded again with it
+        if (this.look === 'imagery' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
+      }
+      if (this.look === 'game') {
+        const tb = TREE_BUDGETS[this.opts.quality()];
+        for (const c of this.groundCellsNear(this.camPos.x, this.camPos.z, tb.radius)) want(this.tree.byId.get(c.id)!, boxDistance(c.box, p.x, c.box.minY, p.z) + 200);
+      }
+    }
 
     // start loads, most urgent first
     for (const [key, w] of wanted) {
@@ -513,6 +599,13 @@ export class WorldStreamer implements Scenery {
     }
 
     this.applyVisibility(wanted, p);
+    if (this.look === 'game')
+      this.trees.update(this.camPos, TREE_BUDGETS[this.opts.quality()], {
+        cellsNear: (x, z, r) => this.groundCellsNear(x, z, r),
+        heightAt: (x, z) => this.terrainHeightAt(x, z),
+        levelAt: (x, z) => this.readyTileAt(x, z)?.id.split('/').map(Number)[0],
+        blocked: (x, z) => !!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2,
+      });
     this.unload(wanted, b);
     for (const w of this.settleWaiters) if (now > w.until || this.isSettled(wanted)) w.resolve();
     this.settleWaiters = this.settleWaiters.filter((w) => !(now > w.until || this.isSettled(wanted)));
@@ -549,7 +642,17 @@ export class WorldStreamer implements Scenery {
           it.state = 'parsed';
           return;
         }
-        const gltf = await this.opts.loader.parseAsync(buf, '');
+        if (it.kind === 'ground') {
+          const bytes = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          it.ground = decodeGround(new Uint8Array(bytes));
+          it.textures = groundTextures(it.ground, this.opts.renderer.capabilities.getMaxAnisotropy());
+          it.bytes = 2 * textureBytes(it.ground.size) + it.ground.trees.byteLength;
+          it.state = 'parsed';
+          return;
+        }
+        // the game look does not show the aerial image: not decoded, not uploaded
+        it.hasImage = !(it.kind === 'terrain' && !key.startsWith(UPGRADE) && this.look === 'game' && this.hasGroundFile(it.id));
+        const gltf = await this.opts.loader.parseAsync(it.hasImage ? buf : stripGlbImages(buf), '');
         if (this.items.get(key) !== it) {
           disposeObject(gltf.scene);
           return;
@@ -581,6 +684,7 @@ export class WorldStreamer implements Scenery {
         const m = o as Mesh;
         if (!m.isMesh) return;
         const mat = m.material as MeshBasicMaterial;
+        if (!mat.map) mat.color.set(NO_IMAGE_COLOUR);
         (it.materials ??= []).push(mat);
         if (mat.map) {
           mat.map.anisotropy = aniso;
@@ -672,6 +776,13 @@ export class WorldStreamer implements Scenery {
       return;
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
+    if (it.kind === 'ground') {
+      it.state = 'ready';
+      this.loadedBytes += it.bytes;
+      this.counters.loaded++;
+      return;
+    }
+    if (it.key.startsWith(UPGRADE)) return this.swapIn(it);
     const obj = it.object!;
     obj.visible = false;
     if (it.kind === 'roads') this.roads.add(obj);
@@ -681,16 +792,62 @@ export class WorldStreamer implements Scenery {
     this.counters.loaded++;
   }
 
+  /** A terrain tile loaded again with its image takes the place of the one without (same geometry): no hole. */
+  private swapIn(up: Item): void {
+    this.items.delete(up.key);
+    const old = this.items.get(`terrain:${up.id}`);
+    if (!old?.object) {
+      disposeObject(up.object!);
+      this.opts.graphics.release(up.object!);
+      return;
+    }
+    const visible = old.object.visible;
+    this.setGame(old, undefined);
+    old.object.removeFromParent();
+    this.opts.graphics.release(old.object);
+    disposeObject(old.object);
+    for (const m of old.materials ?? []) m.dispose();
+    this.loadedBytes += up.bytes - old.bytes;
+    Object.assign(old, { object: up.object, textures: up.textures, bytes: up.bytes, heights: up.heights, materials: up.materials, hasImage: true });
+    old.object!.visible = visible;
+    this.root.add(old.object!);
+  }
+
+  /** Shows a terrain tile with the game look's material (from its ground item), or its own again. */
+  private setGame(it: Item, ground: Item | undefined): void {
+    if (!it.object) return;
+    if (ground && !it.game) {
+      const [a, b] = ground.textures as [Texture, Texture];
+      const mat = this.groundLook!.material(a, b, ground.ground!.size);
+      if (this.cut && this.overlapsCut(it.box)) this.opts.cutMaterial(mat, this.cut);
+      it.game = mat;
+    } else if (!ground && it.game) {
+      it.game.dispose();
+      it.game = undefined;
+    }
+    const game = it.game;
+    it.object.traverse((o) => {
+      const m = o as Mesh;
+      if (!m.isMesh) return;
+      if (game) gridNormals(m.geometry, this.manifest.posts);
+      this.opts.graphics.setTerrainMaterial(m, game);
+    });
+  }
+
   private applyVisibility(wanted: Map<string, unknown>, p: { x: number; y: number; z: number }): void {
     const b = this.budget;
     // terrain: the chosen cover
     const shownTerrain: TileNode[] = [];
     for (const it of this.items.values()) {
       if (it.state !== 'ready' || !it.object) continue;
-      if (it.kind === 'terrain') {
+      if (it.kind === 'terrain' && !it.key.startsWith(UPGRADE)) {
         const show = this.display.has(it.id);
         it.object.visible = show;
         if (show) shownTerrain.push(this.tree.byId.get(it.id)!);
+        // the game look where its land cover is ready (also stands in for a missing image)
+        const g = this.items.get(groundKey(it.id));
+        const useGame = (this.look === 'game' || it.hasImage === false) && g?.state === 'ready' && !!this.groundLook;
+        if (useGame !== !!it.game) this.setGame(it, useGame ? g : undefined);
       }
     }
     // buildings: within the radius; far boxes where the detailed tile is not shown
@@ -755,6 +912,10 @@ export class WorldStreamer implements Scenery {
     this.items.delete(key);
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
+    } else if (it.kind === 'ground') {
+      const t = this.items.get(`terrain:${it.id}`);
+      if (t?.game) this.setGame(t, undefined);
+      for (const tex of it.textures) tex.dispose();
     } else if (it.object) {
       it.object.removeFromParent();
       this.opts.graphics.release(it.object);
@@ -762,6 +923,7 @@ export class WorldStreamer implements Scenery {
         let k = 0;
         while (this.opts.world.remove(`buildings/${it.id}/${k}`)) k++;
       }
+      if (it.game) this.setGame(it, undefined);
       disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.plain] : []);
       for (const m of it.materials ?? []) m.dispose();
     }
@@ -809,28 +971,30 @@ export class WorldStreamer implements Scenery {
   }
 
   /** Counts for the overlay and tests. */
-  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
+  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; ground: number; trees: number; look: GroundLookId; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
     const terrain = this.manifest.levels.map(() => 0);
     let buildings = 0;
     let far = 0;
     let roads = 0;
     let lines = 0;
+    let ground = 0;
     let parsed = 0;
     for (const it of this.items.values()) {
       if (it.state === 'parsed') parsed++;
       if (it.state !== 'ready') continue;
       if (it.kind === 'terrain') terrain[Number(it.id.split('/')[0])]!++;
+      else if (it.kind === 'ground') ground++;
       else if (it.kind === 'buildings') buildings++;
       else if (it.kind === 'far') far++;
       else if (it.kind === 'roads') roads++;
       else lines++;
     }
-    return { terrain, shown: this.display.size, buildings, far, roads, lines, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
+    return { terrain, shown: this.display.size, buildings, far, roads, lines, ground, trees: this.trees.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
   }
 
   stats(): string[] {
     const i = this.info();
-    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
+    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}${i.look === 'game' ? `  ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k` : ''}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
   }
 }
 

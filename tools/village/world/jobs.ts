@@ -13,6 +13,7 @@
  *   colours, plus the boxes for the far tiles (cache).
  * - `roads-tile`: the road mesh and the centreline file of one road tile.
  * - `far`: one far-building tile of boxes.
+ * - `ground`: the land-cover image of one terrain tile (ground.ts).
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
  * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
  */
@@ -34,6 +35,9 @@ import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, terrainMesh, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
 import { extractFirstEntry } from '../zip.ts';
+import { gzipSync } from 'node:zlib';
+import { groundTile } from './ground.ts';
+import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
 import { Mosaic } from './mosaic.ts';
 import { PLACE_KINDS } from './nav-format.ts';
@@ -64,7 +68,8 @@ export type JobDef =
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav' }
-  | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number } };
+  | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number } }
+  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
 export interface LayerGrid {
@@ -135,6 +140,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return roadTileJob(def, ctx);
     case 'far':
       return farJob(def, ctx);
+    case 'ground':
+      return groundJob(def, ctx);
     case 'nav':
       return navJob(ctx);
     case 'map':
@@ -739,6 +746,31 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
     fitted,
     ms: { heights: tHeights - t0, image: tImage - tHeights, encode: performance.now() - tImage },
   };
+}
+
+// ------------------------------------------------------------------ ground (land cover)
+
+async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobContext): Promise<JobResult> {
+  const gpkg = ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const buildings: FarBox[] = [];
+  for (const f of def.boxes) {
+    try {
+      buildings.push(...(deserialize(await readFile(f)) as FarBox[]));
+    } catch {
+      // a cell without buildings has no boxes
+    }
+  }
+  const near = pad(def.rect, 30);
+  const inside = buildings.filter((b) => {
+    const es = [b.c[0]!, b.c[2]!, b.c[4]!, b.c[6]!];
+    const ns = [b.c[1]!, b.c[3]!, b.c[5]!, b.c[7]!];
+    return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
+  });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees });
+  const data = gzipSync(encodeGround(tile), { level: 9 });
+  const file = `ground/${def.id}.bin`;
+  await put(path.join(ctx.out, file), data);
+  return { files: [file], bytes: data.byteLength, ...stats };
 }
 
 // ------------------------------------------------------------------ map and navigation

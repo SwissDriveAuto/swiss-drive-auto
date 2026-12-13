@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFile, rm, stat } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { readGlbInfo } from '../../house/gltf.ts';
@@ -12,13 +13,14 @@ import { readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, type WorldBuildOptions } from './build.ts';
-import { tileFile } from './quadtree.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
+import { decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
+import { tileAt, tileFile, tileRect } from './quadtree.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
 
 const c = FIXTURE_CENTRE;
 // the fixture's data covers 2 km × 2 km; the area reaches 250 m beyond it on every side
 const area = { minE: c.e - 1250, minN: c.n - 1250, maxE: c.e + 1250, maxN: c.n + 1250 };
-const shape = { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000 };
+const shape = { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 };
 
 describe('world build', () => {
   let fx: Fixture;
@@ -119,6 +121,51 @@ describe('world build', () => {
       if (Math.abs(first[0]!) < 0.01) assert.equal(p.caps?.[0], false);
       if (Math.abs(last[0]!) < 0.01) assert.equal(p.caps?.[1], false);
     }
+  });
+
+  it('paints the land cover of every terrain tile, with the single trees in the leaves', async () => {
+    assert.deepEqual(manifest.ground, { files: 'ground/{level}/{x}_{y}.bin', size: 50, tiles: manifest.terrain.tiles.length });
+    assert.ok(manifest.terrain.tiles.every((t) => t[5] & TILE_FLAG_GROUND));
+    const leafAt = async (e: number, n: number): Promise<{ tile: GroundTile; share: (ch: GroundChannel) => number }> => {
+      const t = tileAt(manifest.grid, 3, e, n)!;
+      const tile = decodeGround(gunzipSync(await readFile(path.join(out, tileFile(manifest.ground!.files, t)))));
+      const r = tileRect(manifest.grid, t);
+      const px = Math.floor(((e - r.minE) / (r.maxE - r.minE)) * tile.size);
+      const py = Math.floor(((r.maxN - n) / (r.maxN - r.minN)) * tile.size);
+      return { tile, share: (ch) => groundShare(tile, ch, px, py) };
+    };
+    assert.equal((await leafAt(c.e + 150, c.n + 150)).share('forest'), 1, 'inside the forest');
+    assert.equal((await leafAt(c.e + 250, c.n + 250)).share('forest'), 0, 'in its clearing');
+    assert.equal((await leafAt(c.e - 300, c.n - 300)).share('water'), 1, 'the lake');
+    const road = await leafAt(c.e - 200, c.n - 5);
+    assert.ok(road.share('asphalt') > 0.5, 'the paved road');
+    assert.equal(road.share('forest'), 0);
+    assert.ok((await leafAt(c.e + 16, c.n + 15)).share('gravel') > 0.5, 'the ground around building A');
+    const { tile } = await leafAt(c.e - 50, c.n + 60);
+    const t = tileAt(manifest.grid, 3, c.e - 50, c.n + 60)!;
+    const r = tileRect(manifest.grid, t);
+    const trees = [...tile.trees].reduce<[number, number][]>((list, v, i) => (i % 2 ? (list[list.length - 1]![1] = v, list) : [...list, [v, 0]]), []);
+    assert.equal(trees.length, 1, 'one single tree in this leaf');
+    assert.ok(Math.abs(r.minE + (trees[0]![0] / 65536) * 250 - (c.e - 50)) < 0.01 && Math.abs(r.maxN - (trees[0]![1] / 65536) * 250 - (c.n + 60)) < 0.01);
+    const root = manifest.terrain.tiles.find((x) => x[0] === 0)!;
+    assert.equal(decodeGround(gunzipSync(await readFile(path.join(out, tileFile(manifest.ground!.files, { level: 0, x: root[1], y: root[2] }))))).trees.length, 0, 'trees only in the leaves');
+  });
+
+  it('adds the ground layer to a package built without it, leaving its tiles alone', async () => {
+    const dir = path.join(fx.dataDir, 'world-add');
+    const first = await buildWorld({ ...opts, out: dir, layers: ['terrain', 'buildings', 'roads', 'far'] });
+    assert.equal(first.manifest.ground, undefined);
+    const leaf = first.manifest.terrain.tiles.find((t) => t[0] === 3)!;
+    const file = path.join(dir, tileFile(first.manifest.terrain.files, { level: leaf[0], x: leaf[1], y: leaf[2] }));
+    const before = (await stat(file)).mtimeMs;
+    const added = await buildWorld({ ...opts, out: dir, layers: ['ground'] });
+    assert.equal(added.run.built, first.manifest.terrain.tiles.length, 'only the ground jobs');
+    assert.equal((await stat(file)).mtimeMs, before);
+    assert.equal(added.manifest.ground?.tiles, first.manifest.terrain.tiles.length);
+    assert.deepEqual(
+      added.manifest.terrain.tiles.map((t) => [...t.slice(0, 5), t[5] & ~TILE_FLAG_GROUND]),
+      first.manifest.terrain.tiles,
+    );
   });
 
   it('skips everything on a second run and rebuilds only what is missing', async () => {
