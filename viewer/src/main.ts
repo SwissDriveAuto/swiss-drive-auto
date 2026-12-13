@@ -529,6 +529,7 @@ function updateDriving(dt: number, now: number): void {
     k.pitch *= back;
   }
   const pose = d.camera(dt, k.yaw, k.pitch);
+  d.animateMarkers(now, pose.x, pose.z);
   rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
   rig.rotation.y = pose.yaw;
   camera.rotation.set(pose.pitch, 0, 0);

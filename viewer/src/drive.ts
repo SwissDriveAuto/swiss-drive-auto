@@ -1,14 +1,15 @@
 /**
  * Driving mode: gets in and out of the car, steps it, runs the checkpoint
  * run and places the camera. Rendering-free apart from the scene objects it
- * owns (the car and the checkpoint columns), so it runs under `node:test`.
+ * owns (the car and the checkpoint beacons, see beacon.ts), so it runs under `node:test`.
  *
  * Getting in puts the car on the drivable road nearest the walker, facing
  * along it (the way closest to the view). Getting out puts the walker on
  * foot on the ground beside the car, in walking mode; the car stays parked
  * there until the next drive.
  */
-import { AdditiveBlending, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { Vector3 } from 'three';
+import { Beacons } from './beacon.ts';
 import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
 import { CheckpointRun, planRun, runId, type RunEvent } from './race.ts';
@@ -49,16 +50,15 @@ export const ROAD_REACH = 500;
 const CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
-const COLUMN = { radius: 3.5, height: 90 };
-const COLOURS = { gate: 0x7cff9a, next: 0xffd23f, later: 0x9fd8ff };
 const BEST_KEY = 'village-twin.drive.best.';
 
 export class Driving {
   readonly world: DriveWorld;
   readonly vehicle: Vehicle;
   readonly model = new CarModel();
-  /** Checkpoint columns. */
-  readonly markers = new Group();
+  private readonly beacons = new Beacons();
+  /** Checkpoint beacons: visible only while driving. */
+  readonly markers = this.beacons.group;
   active = false;
   view: CameraView = 'chase';
   seed = 1;
@@ -67,7 +67,6 @@ export class Driving {
   private readonly storage: BestTimes | undefined;
   private readonly cam = new Vector3();
   private camReady = false;
-  private readonly columnGeo = new CylinderGeometry(COLUMN.radius, COLUMN.radius, COLUMN.height, 24, 1, true);
 
   constructor(world: DriveWorld, storage?: BestTimes) {
     this.world = world;
@@ -78,7 +77,6 @@ export class Driving {
       obstacles: world.obstacles,
     });
     this.model.root.visible = false;
-    this.markers.name = 'checkpoints';
     this.markers.visible = false;
   }
 
@@ -185,26 +183,21 @@ export class Driving {
   }
 
   private buildMarkers(): void {
-    for (const c of this.markers.children) ((c as Mesh).material as MeshBasicMaterial).dispose();
-    this.markers.clear();
-    for (const p of this.run?.points ?? []) {
-      const mat = new MeshBasicMaterial({ color: COLOURS.later, transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide, blending: AdditiveBlending });
-      const m = new Mesh(this.columnGeo, mat);
-      const g = this.world.terrainHeightAt(p.x, p.z) ?? 0;
-      m.position.set(p.x, g + COLUMN.height / 2 - 2, p.z);
-      this.markers.add(m);
-    }
+    const run = this.run;
+    this.beacons.setRun(run?.points ?? [], run?.radius ?? 9, (x, z) => {
+      const g = this.world.terrainHeightAt(x, z) ?? 0;
+      return this.groundAt(x, z, g) ?? g;
+    });
     this.styleMarkers();
   }
 
   private styleMarkers(): void {
-    const next = this.run?.next ?? 0;
-    this.markers.children.forEach((c, i) => {
-      const mat = (c as Mesh).material as MeshBasicMaterial;
-      c.visible = i >= next;
-      mat.color.setHex(i === 0 ? COLOURS.gate : i === next ? COLOURS.next : COLOURS.later);
-      mat.opacity = i === next ? 0.45 : 0.18;
-    });
+    this.beacons.show(this.run?.next ?? 0);
+  }
+
+  /** Pulses and fades the checkpoint beacons for this frame, seen from the camera at (x, z). */
+  animateMarkers(now: number, x: number, z: number): void {
+    if (this.active) this.beacons.animate(now, x, z);
   }
 
   /**
