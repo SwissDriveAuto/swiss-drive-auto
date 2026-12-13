@@ -1,0 +1,27 @@
+{
+  "name": "village-twin",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"tools/**/*.test.ts\"",
+    "check": "npm run typecheck && npm test",
+    "house": "node tools/house/main.ts",
+    "house:import-sh3d": "node tools/house/main.ts import-sh3d",
+    "house:validate": "node tools/house/main.ts validate",
+    "house:build": "node tools/house/main.ts build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "earcut": "^3.2.4",
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.4"
+  }
+}
