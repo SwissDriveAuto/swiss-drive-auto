@@ -1,12 +1,14 @@
 /**
- * Vite plugin that serves one house package folder at `/house/` (dev server
- * and `vite preview`). The folder is read in place and never copied: the
- * built viewer in `viewer/dist` contains no house.
+ * Vite plugin that serves the packages the viewer shows (dev server and
+ * `vite preview`), read in place and never copied, so the built viewer in
+ * `viewer/dist` contains neither:
  *
- * The folder comes from `VT_HOUSE_DIR` (relative to the repository root or
- * absolute) and defaults to the fictional sample house. When the manifest
- * lists no GLBs or one is missing, the package is built first with
- * `npm run house -- build`.
+ * - a house package at `/house/`, from `VT_HOUSE_DIR` (relative to the
+ *   repository root or absolute). Without `VT_HOUSE_DIR` it is the fictional
+ *   sample house, unless a village is served. When the manifest lists no GLBs
+ *   or one is missing, the package is built first with `npm run house -- build`.
+ * - a village package at `/village/`, from `VT_VILLAGE_DIR` (built with
+ *   `npm run village:build`).
  */
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -22,6 +24,19 @@ export const SAMPLE_HOUSE = path.join(REPO_ROOT, 'examples', 'sample-house');
 export function houseDir(env: NodeJS.ProcessEnv = process.env): string {
   const dir = env.VT_HOUSE_DIR?.trim();
   return dir ? path.resolve(REPO_ROOT, dir) : SAMPLE_HOUSE;
+}
+
+/** The village folder chosen at start-up, if any. */
+export function villageDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const dir = env.VT_VILLAGE_DIR?.trim();
+  return dir ? path.resolve(REPO_ROOT, dir) : undefined;
+}
+
+/** What to serve: the village if given; the house if given, else the sample house only when there is no village. */
+export function servedDirs(env: NodeJS.ProcessEnv = process.env): { house?: string; village?: string } {
+  const village = villageDir(env);
+  const house = env.VT_HOUSE_DIR?.trim() || !village ? houseDir(env) : undefined;
+  return { ...(house ? { house } : {}), ...(village ? { village } : {}) };
 }
 
 const TYPES: Record<string, string> = {
@@ -42,6 +57,15 @@ const IMAGE = new Set(['.ktx2', '.png', '.jpg', '.jpeg', '.webp']);
  * never served.
  */
 export function resolveHouseFile(dir: string, requestPath: string): string | undefined {
+  return resolvePackageFile(dir, requestPath, (parts) => parts[0] === 'materials');
+}
+
+/** Like resolveHouseFile for the village package: `.json` and `.glb` only (its images are inside the GLBs). */
+export function resolveVillageFile(dir: string, requestPath: string): string | undefined {
+  return resolvePackageFile(dir, requestPath, () => false);
+}
+
+function resolvePackageFile(dir: string, requestPath: string, imagesAllowed: (parts: string[]) => boolean): string | undefined {
   let rel: string;
   try {
     rel = decodeURIComponent(requestPath.split('?')[0]!);
@@ -53,7 +77,7 @@ export function resolveHouseFile(dir: string, requestPath: string): string | und
   if (rel === '' || parts.some((p) => p === '..' || p === '' || p.startsWith('.')) || rel.includes('\\') || rel.includes('\0')) return undefined;
   const ext = path.extname(rel).toLowerCase();
   if (!(ext in TYPES)) return undefined;
-  if (IMAGE.has(ext) && parts[0] !== 'materials') return undefined;
+  if (IMAGE.has(ext) && !imagesAllowed(parts)) return undefined;
   const file = path.resolve(dir, rel);
   if (!file.startsWith(path.resolve(dir) + path.sep)) return undefined;
   return file;
@@ -79,11 +103,11 @@ function serveFile(file: string, res: ServerResponse): void {
   createReadStream(file).pipe(res);
 }
 
-function middleware(dir: string): Connect.NextHandleFunction {
+function middleware(prefix: string, dir: string, resolve: (dir: string, rel: string) => string | undefined): Connect.NextHandleFunction {
   return (req, res, next) => {
     const url = req.url ?? '';
-    if (!url.startsWith('/house/')) return next();
-    const file = resolveHouseFile(dir, url.slice('/house/'.length));
+    if (!url.startsWith(prefix)) return next();
+    const file = resolve(dir, url.slice(prefix.length));
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
       res.statusCode = 404;
       res.end('not found');
@@ -93,19 +117,30 @@ function middleware(dir: string): Connect.NextHandleFunction {
   };
 }
 
-export function housePackage(dir = houseDir()): Plugin {
+function install(dirs: { house?: string; village?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
+  if (dirs.house) {
+    ensureBuilt(dirs.house, log);
+    use(middleware('/house/', dirs.house, resolveHouseFile));
+  }
+  if (dirs.village) {
+    if (!existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json in village folder ${dirs.village}; run npm run village:build`);
+    use(middleware('/village/', dirs.village, resolveVillageFile));
+  }
+}
+
+export function viewerPackages(dirs = servedDirs()): Plugin {
   return {
-    name: 'village-twin-house-package',
+    name: 'village-twin-packages',
     configureServer(server) {
-      ensureBuilt(dir, (m) => server.config.logger.info(m));
-      server.middlewares.use(middleware(dir));
+      const log = (m: string) => server.config.logger.info(m);
+      install(dirs, (h) => server.middlewares.use(h), log);
       server.httpServer?.once('listening', () => {
-        server.config.logger.info(`\n  House package: ${dir}\n  On the Quest, open the Network URL below (https, accept the certificate warning).\n`);
+        const lines = [dirs.village ? `Village package: ${dirs.village}` : '', dirs.house ? `House package: ${dirs.house}` : ''].filter(Boolean);
+        log(`\n  ${lines.join('\n  ')}\n  On the Quest, open the Network URL below (https, accept the certificate warning).\n`);
       });
     },
     configurePreviewServer(server) {
-      ensureBuilt(dir, (m) => server.config.logger.info(m));
-      server.middlewares.use(middleware(dir));
+      install(dirs, (h) => server.middlewares.use(h), (m) => server.config.logger.info(m));
     },
   };
 }

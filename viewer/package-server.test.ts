@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { houseDir, resolveHouseFile, SAMPLE_HOUSE } from './house-server.ts';
+import { houseDir, resolveHouseFile, resolveVillageFile, SAMPLE_HOUSE, servedDirs } from './package-server.ts';
 
-describe('house server', () => {
+describe('package server', () => {
   const dir = SAMPLE_HOUSE;
 
   it('defaults to the sample house and resolves VT_HOUSE_DIR', () => {
@@ -22,5 +22,19 @@ describe('house server', () => {
     for (const bad of ['../package.json', 'build/../../x.json', '%2e%2e/x.json', '.git/config.json', 'sweet-home/Home.xml', 'photo.jpg', 'x.sh3d', '', 'a//b.json', '%E0%A4%A.json']) {
       assert.equal(resolveHouseFile(dir, bad), undefined, bad);
     }
+  });
+
+  it('serves the sample house only when no village is given', () => {
+    assert.deepEqual(servedDirs({}), { house: dir });
+    const v = servedDirs({ VT_VILLAGE_DIR: '/tmp/village' });
+    assert.deepEqual(v, { village: '/tmp/village' });
+    assert.deepEqual(servedDirs({ VT_VILLAGE_DIR: '/tmp/village', VT_HOUSE_DIR: '/tmp/house' }), { house: '/tmp/house', village: '/tmp/village' });
+  });
+
+  it('serves only json and glb files of the village', () => {
+    const v = '/tmp/village';
+    assert.equal(resolveVillageFile(v, 'manifest.json'), path.join(v, 'manifest.json'));
+    assert.equal(resolveVillageFile(v, 'terrain/0_0.glb'), path.join(v, 'terrain', '0_0.glb'));
+    for (const bad of ['../x.json', 'materials/a.jpg', 'terrain/0_0.jpg', 'x.tif']) assert.equal(resolveVillageFile(v, bad), undefined, bad);
   });
 });

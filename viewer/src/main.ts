@@ -1,11 +1,14 @@
 /**
- * Village Twin viewer (P1a): loads the house package served at `./house/`
- * and lets one walk through it on the desktop (pointer lock, W/S walk, A/D turn) or in a
- * WebXR headset (Quest 2 browser). See viewer/README.md.
+ * Village Twin viewer: loads the house package served at `./house/` and,
+ * when served, the village package at `./village/` (terrain, aerial imagery,
+ * buildings; the house is placed in it by its anchor). One walks or flies on
+ * the desktop (pointer lock, W/S walk, A/D turn) or in a WebXR headset
+ * (Quest 2 browser). See viewer/README.md.
  */
 import {
   Color,
   DirectionalLight,
+  Fog,
   Group,
   HemisphereLight,
   Mesh,
@@ -14,6 +17,7 @@ import {
   PlaneGeometry,
   Scene,
   Vector3,
+  Box3,
   WebGLRenderer,
   type Object3D,
 } from 'three';
@@ -21,9 +25,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import { Collider } from './collider.ts';
+import { IDENTITY, placeHouse, toWorld, type Placement } from './placement.ts';
+import { loadVillage, type LoadedVillage } from './village.ts';
+import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
-import { checkPlan, packageFiles } from './manifest.ts';
+import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
+import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
 import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
@@ -31,12 +39,17 @@ import { PathFollower, Walker } from './walker.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
+const VILLAGE_URL = './village/';
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
 const TURN_SPEED = 1.8;
 const WALK_SPEED = 1.4;
 const RUN_SPEED = 3;
 const FLY_SPEED = 4;
+/** Fly speed over the village, m/s; Shift multiplies any fly speed by FAST_FLY. */
+const VILLAGE_FLY_SPEED = 40;
+const FAST_FLY = 5;
+const SKY = 0xbfd6ea;
 const VR_SPEED = 1.5;
 const MEASURE_MS = 30_000;
 const numberParam = (name: string, fallback: number) => {
@@ -49,6 +62,7 @@ const numberParam = (name: string, fallback: number) => {
 const app = document.getElementById('app')!;
 const statusEl = document.getElementById('status')!;
 const helpEl = document.getElementById('help')!;
+const attributionEl = document.getElementById('attribution')!;
 const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!);
 
 const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -63,7 +77,7 @@ app.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new Scene();
-scene.background = new Color(0xbfd6ea);
+scene.background = new Color(SKY);
 // Cheap lighting for the Quest: no shadows. A bright ground colour keeps downward faces (ceilings) readable indoors.
 scene.add(new HemisphereLight(0xffffff, 0xc9c1b2, 2.4));
 const sun = new DirectionalLight(0xffffff, 1.0);
@@ -94,7 +108,12 @@ let plan: Plan | undefined;
 let floors: Floor[] = [];
 let roof: Object3D | undefined;
 let house: Group | undefined;
+let village: LoadedVillage | undefined;
+/** Where the house-local frame sits in the world (identity without a village). */
+let placement: Placement = IDENTITY;
+let flySpeed = FLY_SPEED;
 let walker: Walker | undefined;
+const world = new CompositeWorld();
 let spawns: Spawn[] = [];
 let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'kind';
 let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
@@ -120,10 +139,16 @@ async function fetchJson(url: string): Promise<unknown> {
   return res.json();
 }
 
-async function load(): Promise<void> {
-  const files = packageFiles(await fetchJson(`${HOUSE_URL}manifest.json`), HOUSE_URL);
+/** The JSON at `url`, or undefined when the server does not have it (404). */
+async function fetchOptionalJson(url: string): Promise<unknown> {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.json();
+}
+
+async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<number> {
   plan = checkPlan(await fetchJson(files.plan));
-  const loader = new GLTFLoader();
   const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
   house = new Group();
   house.name = 'house';
@@ -135,37 +160,99 @@ async function load(): Promise<void> {
   }
   const surfaces = prepareSurfaces(house);
   setColourMode(house, colourMode);
-
-  // A ground plane just below the lowest floor, so one can walk out of the door.
-  const lowest = Math.min(...plan.levels.map((l) => l.elevation));
-  const ground = new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d9468 }));
-  ground.position.y = lowest - 0.02;
-  ground.name = 'ground';
-  scene.add(house, ground);
-
+  house.position.set(placement.x, placement.y, placement.z);
+  house.rotation.y = placement.yaw;
+  const roots: Object3D[] = [house];
+  if (!village) {
+    // A ground plane just below the lowest floor, so one can walk out of the door.
+    const lowest = Math.min(...plan.levels.map((l) => l.elevation));
+    const ground = new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d9468 }));
+    ground.position.y = lowest - 0.02;
+    ground.name = 'ground';
+    roots.push(ground);
+  }
+  scene.add(...roots);
   // The house is static: compute matrices once.
-  for (const root of [house, ground]) {
+  for (const root of roots) {
     root.updateMatrixWorld(true);
     root.traverse((o) => (o.matrixAutoUpdate = false));
   }
-
   const t0 = performance.now();
-  const collider = Collider.fromObjects([house, ground]);
-  walker = new Walker(collider);
-  spawns = floors.map((f) => computeSpawn(plan!, f.level));
-  const start = spawns[0]!;
-  walker.respawnTo.set(start.x, start.y, start.z);
-  setLevel(0);
-  const info = `${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces, ${collider.triangleCount} collision triangles (BVH ${(performance.now() - t0).toFixed(0)} ms)`;
-  statusEl.textContent = `Loaded: ${info}.`;
-  console.info(`[viewer] loaded ${info}`);
+  const collider = Collider.fromObjects(roots);
+  const box = new Box3();
+  for (const r of roots) box.expandByObject(r);
+  world.add({ name: 'house', box: box.expandByScalar(1), make: () => collider });
+  console.info(`[viewer] house: ${collider.triangleCount} collision triangles (BVH ${(performance.now() - t0).toFixed(0)} ms)`);
+  // spawn points are computed in the house frame and placed in the world
+  spawns = floors.map((f) => {
+    const s = computeSpawn(plan!, f.level);
+    const p = toWorld(placement, s.x, s.y, s.z);
+    return { ...s, ...p, yaw: s.yaw + placement.yaw };
+  });
+  return surfaces;
+}
+
+async function load(): Promise<void> {
+  const [houseJson, villageJson] = await Promise.all([fetchOptionalJson(`${HOUSE_URL}manifest.json`), fetchOptionalJson(`${VILLAGE_URL}manifest.json`)]);
+  if (!houseJson && !villageJson) throw new Error('the server has neither a house nor a village package');
+  const houseFiles = houseJson ? packageFiles(houseJson, HOUSE_URL) : undefined;
+  const houseManifest = houseJson as Manifest | undefined;
+  const loader = new GLTFLoader();
+  const info: string[] = [];
+
+  if (villageJson) {
+    const egid = houseManifest?.building?.egid;
+    const t0 = performance.now();
+    village = await loadVillage(villageJson, VILLAGE_URL, loader, {
+      hideEgids: typeof egid === 'number' ? [egid] : [],
+      anisotropy: renderer.capabilities.getMaxAnisotropy(),
+      world,
+      onProgress: (done, total) => (statusEl.textContent = `Loading village… ${done}/${total} chunks`),
+    });
+    scene.add(village.root);
+    const m = village.manifest;
+    // a 3 km scene: see across it, fade out the edge
+    scene.fog = new Fog(SKY, m.size * 0.8, m.size * 2.5);
+    camera.far = m.size * 3;
+    camera.updateProjectionMatrix();
+    flySpeed = VILLAGE_FLY_SPEED;
+    attributionEl.textContent = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
+    attributionEl.hidden = false;
+    info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${village.buildings} buildings${village.hidden.length ? ` (${village.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    if (houseManifest) {
+      placement = placeHouse(houseManifest, m.origin, (x, z) => village!.terrainHeightAt(x, z));
+    }
+  }
+  if (houseFiles) {
+    const surfaces = await loadHouse(houseFiles, loader);
+    info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
+  }
+
+  const lowest = village ? Math.min(...village.manifest.chunks.map((c) => c.bounds.min[1])) : 0;
+  walker = new Walker(world, { killY: lowest - 50 });
+  if (village) {
+    // fly in over the site centre, looking north at it
+    const ground = village.terrainHeightAt(0, 0) ?? 0;
+    const back = Math.min(400, village.manifest.size / 4);
+    walker.respawnTo.set(0, ground + 2, 0);
+    walker.fly = true;
+    teleport(0, ground + 180, back, 0);
+    desktop.pitch = -Math.atan2(180, back);
+    hud.setNote('Flying over the village: F to land and walk, 1…9 to enter the house');
+  } else {
+    const start = spawns[0]!;
+    walker.respawnTo.set(start.x, start.y, start.z);
+    setLevel(0);
+  }
+  statusEl.textContent = `Loaded: ${info.join('; ')}.`;
+  console.info(`[viewer] loaded ${info.join('; ')}`);
 }
 
 // ---------------------------------------------------------------- actions
 
 function currentLevelIndex(): number {
   if (!walker || !plan) return 0;
-  const y = walker.position.y + 0.3;
+  const y = walker.position.y - placement.y + 0.3;
   let best = 0;
   floors.forEach((f, i) => {
     const elev = plan!.levels.find((l) => l.id === f.level)?.elevation ?? 0;
@@ -177,7 +264,8 @@ function currentLevelIndex(): number {
 
 function teleport(x: number, y: number, z: number, yaw?: number): void {
   if (!walker) return;
-  walker.teleport(x, y, z);
+  if (walker.fly) walker.position.set(x, y, z);
+  else walker.teleport(x, y, z);
   if (yaw !== undefined) {
     desktop.yaw = yaw;
     desktop.pitch = 0;
@@ -191,6 +279,8 @@ function setLevel(i: number): void {
   const s = spawns[i];
   if (!s) return;
   autopilot = undefined;
+  // over the village, jumping to a level means landing in the house
+  if (village && walker) walker.fly = false;
   teleport(s.x, s.y, s.z, s.yaw);
   hud.setNote(`Level ${floors[i]!.name}`);
 }
@@ -214,7 +304,10 @@ function walkStairs(): Promise<boolean> {
     hud.setNote(`No stair on level ${level}`);
     return Promise.resolve(false);
   }
-  const path = stairPath(stair);
+  const path = stairPath(stair).map(([x, z]): Vec2 => {
+    const p = toWorld(placement, x, 0, z);
+    return [p.x, p.z];
+  });
   if (!up) path.reverse();
   hud.setNote(`Autopilot: stair ${stair.id} ${up ? 'up' : 'down'}`);
   return walk([[walker!.position.x, walker!.position.z], ...path]).then((ok) => {
@@ -326,7 +419,8 @@ function updateDesktop(dt: number): void {
     rig.rotation.y = desktop.yaw;
     const fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
     const side = desktop.axis('KeyQ', 'KeyE');
-    const speed = w.fly ? FLY_SPEED : desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight') ? RUN_SPEED : WALK_SPEED;
+    const shift = desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight');
+    const speed = w.fly ? flySpeed * (shift ? FAST_FLY : 1) : shift ? RUN_SPEED : WALK_SPEED;
     const len = Math.hypot(fwd, side) || 1;
     const s = Math.sin(desktop.yaw);
     const c = Math.cos(desktop.yaw);
@@ -360,7 +454,7 @@ function updateXr(dt: number): void {
   look.y = 0;
   if (look.lengthSq() < 1e-6) look.set(0, 0, -1);
   look.normalize();
-  const speed = (w.fly ? FLY_SPEED : VR_SPEED) * dt;
+  const speed = (w.fly ? flySpeed : VR_SPEED) * dt;
   const stick = xrInput.move;
   let wish = autopilotWish(dt) ?? [(look.x * -stick.y + -look.z * stick.x) * speed, (look.z * -stick.y + look.x * stick.x) * speed];
   // Physical steps in the room move the walker too, so walls stop them as well.
@@ -384,6 +478,12 @@ function updateXr(dt: number): void {
   }
 }
 
+/** Name of the house level one is on; over the village only near the house. */
+function levelLabel(p: Vector3): string {
+  if (village && Math.hypot(p.x - placement.x, p.z - placement.z) > 40) return '';
+  return floors[currentLevelIndex()]?.name ?? '';
+}
+
 let last = performance.now();
 let lastHud = 0;
 
@@ -399,6 +499,14 @@ renderer.setAnimationLoop((time) => {
   if (walker) {
     if (renderer.xr.isPresenting) updateXr(dt);
     else updateDesktop(dt);
+    if (village) {
+      // a far-reaching view needs a larger near plane while flying, to keep depth precision
+      const near = walker.fly ? 0.5 : 0.1;
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
+    }
   }
   renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -411,7 +519,7 @@ renderer.setAnimationLoop((time) => {
     hud.setStats([
       `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
       `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}`,
-      p ? `${floors[currentLevelIndex()]?.name ?? ''}  y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}` : 'loading…',
+      p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}` : 'loading…',
       measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
     ]);
   }
@@ -421,7 +529,7 @@ renderer.setAnimationLoop((time) => {
 
 const ready = load().catch((err: unknown) => {
   const msg = err instanceof Error ? err.message : String(err);
-  statusEl.textContent = `Could not load the house: ${msg}`;
+  statusEl.textContent = `Could not load: ${msg}`;
   statusEl.className = 'error';
   console.error('[viewer]', err);
   throw err;
@@ -438,6 +546,15 @@ Object.assign(window, {
     },
     get plan() {
       return plan;
+    },
+    get village() {
+      return village && { manifest: village.manifest, buildings: village.buildings, hidden: village.hidden, terrainHeightAt: village.terrainHeightAt };
+    },
+    get placement() {
+      return placement;
+    },
+    get collisionParts() {
+      return world.built;
     },
     get spawns() {
       return spawns;
