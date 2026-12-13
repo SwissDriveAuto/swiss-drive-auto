@@ -737,6 +737,19 @@ Object.assign(window, {
         best: driving.best,
       };
     },
+    /** The nearest drivable road point `ahead` m in front of the car, with its direction (tests steer along it). */
+    roadAhead(ahead: number) {
+      if (!driving) return undefined;
+      const v = driving.vehicle;
+      const h = driving.world.roads.nearest(v.position.x - Math.sin(v.yaw) * ahead, v.position.z - Math.cos(v.yaw) * ahead, 100, v.yaw);
+      return h && { x: h.x, z: h.z, yaw: h.yaw, distance: h.distance };
+    },
+    /** Push out of the obstacles (buildings, house) of a vertical capsule at the car, from `low` to `high` m above its wheels (tests). */
+    probeObstacles(low: number, high: number, radius: number) {
+      if (!driving) return undefined;
+      const p = driving.vehicle.position;
+      return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
+    },
     /** Puts the car at (x, z) facing `yaw` (tests). */
     placeCar(x: number, z: number, yaw: number) {
       driving?.vehicle.place(x, z, yaw);

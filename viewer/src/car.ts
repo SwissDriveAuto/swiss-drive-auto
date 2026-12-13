@@ -48,21 +48,22 @@ export class CarModel {
       this.root.add(m);
       return m;
     };
-    // lower body, a slightly lower bonnet and boot, cabin glass and roof
-    box(W, 0.42, L - 0.3, body, 0, 0.58, 0);
-    box(W - 0.06, 0.16, 1.05, body, 0, 0.86, -1.45);
-    box(W - 0.06, 0.16, 0.7, body, 0, 0.86, 1.6);
-    box(W - 0.16, 0.48, 2.1, glass, 0, 1.03, 0.15);
-    box(W - 0.2, 0.07, 1.8, body, 0, 1.3, 0.2);
+    // lower body (a little narrower than the wheels, so they show), bonnet and boot, cabin glass and roof
+    const bw = W - 0.1;
+    box(bw, 0.5, L - 0.3, body, 0, 0.5, 0);
+    box(bw - 0.06, 0.14, 1.05, body, 0, 0.82, -1.45);
+    box(bw - 0.06, 0.14, 0.7, body, 0, 0.82, 1.6);
+    box(bw - 0.14, 0.46, 2.1, glass, 0, 1.12, 0.15);
+    box(bw - 0.18, 0.07, 1.8, body, 0, 1.38, 0.2);
     // bumpers
-    box(W + 0.02, 0.2, 0.16, trim, 0, 0.45, -L / 2 + 0.08);
-    box(W + 0.02, 0.2, 0.16, trim, 0, 0.45, L / 2 - 0.08);
+    box(bw + 0.02, 0.18, 0.16, trim, 0, 0.36, -L / 2 + 0.08);
+    box(bw + 0.02, 0.18, 0.16, trim, 0, 0.36, L / 2 - 0.08);
     // headlights and brake lights
     const head = this.mat(new MeshBasicMaterial({ color: 0xfff6d8 }));
     for (const s of [-1, 1]) {
-      box(0.36, 0.12, 0.04, head, s * (W / 2 - 0.28), 0.7, -L / 2 + 0.14);
+      box(0.36, 0.12, 0.04, head, s * (bw / 2 - 0.26), 0.62, -L / 2 + 0.14);
       const b = new Mesh(this.geo(new BoxGeometry(0.34, 0.12, 0.04)), this.brakeMat);
-      b.position.set(s * (W / 2 - 0.27), 0.72, L / 2 - 0.14);
+      b.position.set(s * (bw / 2 - 0.25), 0.64, L / 2 - 0.14);
       this.root.add(b);
     }
     // wheels: pivot (steering) → spin → tyre and hub; a spoke bar shows the rotation

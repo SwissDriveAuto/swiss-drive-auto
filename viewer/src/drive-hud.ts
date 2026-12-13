@@ -30,6 +30,7 @@ export class DriveHud {
 
   set visible(on: boolean) {
     this.root.hidden = !on;
+    document.body.classList.toggle('driving', on);
   }
 
   update(d: Driving, now: number): void {

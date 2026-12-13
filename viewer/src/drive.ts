@@ -46,6 +46,8 @@ export interface CameraPose {
 /** How far from the walker a road is looked for, m. */
 export const ROAD_REACH = 500;
 const CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
+/** Points tested for buildings between the car and the chase camera. */
+const CAMERA_PROBES = 6;
 const COLUMN = { radius: 3.5, height: 90 };
 const COLOURS = { gate: 0x7cff9a, next: 0xffd23f, later: 0x9fd8ff };
 const BEST_KEY = 'village-twin.drive.best.';
@@ -95,6 +97,8 @@ export class Driving {
     const p = walker.position;
     if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return `No road within ${ROAD_REACH} m: get closer to a road first`;
     this.active = true;
+    // the walker rides along on the ground (not flying), and is out of the car walking
+    walker.fly = false;
     this.camReady = false;
     this.model.root.visible = true;
     this.markers.visible = true;
@@ -233,7 +237,9 @@ export class Driving {
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
       this.camReady = false;
-      return { x: p.x + fx * 0.3, y: p.y + 1.28 + Math.sin(v.pitch) * 0.3, z: p.z + fz * 0.3, yaw: v.yaw + orbitYaw, pitch: v.pitch + orbitPitch };
+      // just in front of the windscreen, over the bonnet
+      const ahead = 1.0;
+      return { x: p.x + fx * ahead, y: p.y + 1.45 + Math.sin(v.pitch) * ahead, z: p.z + fz * ahead, yaw: v.yaw + orbitYaw, pitch: v.pitch - 0.04 + orbitPitch };
     }
     const yaw = v.yaw + orbitYaw;
     const elev = Math.max(-0.1, Math.min(1.2, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch));
@@ -253,9 +259,21 @@ export class Driving {
     // never below the terrain (or a bridge deck) under the camera
     const g = this.groundAt(this.cam.x, this.cam.z, this.cam.y);
     if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
-    const dx = tx - this.cam.x;
-    const dy = ty - this.cam.y;
-    const dz = tz - this.cam.z;
-    return { x: this.cam.x, y: this.cam.y, z: this.cam.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+    // nor behind a wall: walk out from the car and stop short of the first building in the way
+    const eye = this.cam.clone();
+    const probe = new Vector3();
+    const below = new Vector3();
+    for (let i = 1; i <= CAMERA_PROBES; i++) {
+      probe.set(tx, ty, tz).lerp(this.cam, i / CAMERA_PROBES);
+      below.copy(probe).setY(probe.y - 0.01);
+      if (this.world.obstacles.pushOut(below, probe, 0.35)) {
+        eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, (i - 1) / CAMERA_PROBES));
+        break;
+      }
+    }
+    const dx = tx - eye.x;
+    const dy = ty - eye.y;
+    const dz = tz - eye.z;
+    return { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
   }
 }

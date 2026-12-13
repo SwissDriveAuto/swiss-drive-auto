@@ -323,6 +323,11 @@ describe('driving mode', () => {
     assert.ok(c.z > d.vehicle.position.z + 5, 'behind (south of) a car facing north');
     assert.ok(c.y >= BASE + 20 + 0.8, 'lifted over the hill behind');
     assert.ok(c.pitch < 0, 'looking down at the car');
+    // a building right behind the car: the camera stays in front of it
+    const walled = new Driving(world({ obstacles: { pushOut: (b: Vector3) => (b.z > -46 ? { x: 0, z: -0.1 } : undefined) } }));
+    walled.enter(w, 0);
+    const close = walled.camera(1 / 60);
+    assert.ok(close.z <= -46 && close.z > walled.vehicle.position.z, `camera at z ${close.z.toFixed(2)}, car at ${walled.vehicle.position.z.toFixed(2)}`);
     d.view = 'hood';
     const h = d.camera(1 / 60);
     assert.ok(h.z < d.vehicle.position.z && h.y > BASE + 1);

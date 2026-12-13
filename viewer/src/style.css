@@ -89,7 +89,7 @@ kbd {
 }
 #drive-keys {
   left: 50%;
-  bottom: 8px;
+  top: 10px;
   transform: translateX(-50%);
   white-space: nowrap;
   padding: 3px 10px;
@@ -104,7 +104,7 @@ kbd {
 }
 #drive-arrow {
   position: fixed;
-  top: 64px;
+  top: 52px;
   left: 50%;
   margin-left: -18px;
   width: 0;
@@ -115,4 +115,8 @@ kbd {
   filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7));
   transform-origin: 18px 22px;
   pointer-events: none;
+}
+/* the VR button would sit on the dashboard; driving is desktop only anyway */
+body.driving #VRButton {
+  display: none !important;
 }
