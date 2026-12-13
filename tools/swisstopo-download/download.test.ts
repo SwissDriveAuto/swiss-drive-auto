@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { downloadFile } from './download.ts';
+import { body, FILES, mockApi, multihash } from './mock-api.ts';
+import type { PlannedFile } from './plan.ts';
+import { sha256FromMultihash } from './stac.ts';
+
+const fast = { retries: 2, sleep: async () => {} };
+
+function planned(name = 'tile_a.tif'): PlannedFile {
+  const href = `${FILES}/coll/item/${name}`;
+  const b = body(href);
+  return { dataset: 'd', collection: 'coll', item: 'item', itemDate: '2024-01-01T00:00:00Z', asset: name, href, size: b.length, sha256: sha256FromMultihash(multihash(b)), relPath: `coll/${name}` };
+}
+
+const tmp = () => mkdtemp(path.join(tmpdir(), 'vt-dl-'));
+
+test('downloads, verifies and skips a complete file on the next run', async () => {
+  const dir = await tmp();
+  const api = mockApi();
+  const f = planned();
+  assert.equal(await downloadFile(dir, f, { fetch: api.fetch, retry: fast }), 'downloaded');
+  assert.deepEqual(await readFile(path.join(dir, f.relPath)), body(f.href));
+  assert.equal(await downloadFile(dir, f, { fetch: api.fetch, retry: fast }), 'skipped');
+  assert.equal(api.requests.length, 1);
+});
+
+test('resumes a partial file with a Range request', async () => {
+  const dir = await tmp();
+  const api = mockApi();
+  const f = planned();
+  await mkdir(path.join(dir, 'coll'), { recursive: true });
+  await writeFile(path.join(dir, `${f.relPath}.part`), body(f.href).subarray(0, 100));
+  assert.equal(await downloadFile(dir, f, { fetch: api.fetch, retry: fast }), 'downloaded');
+  assert.equal(api.requests[0]!.range, 'bytes=100-');
+  assert.deepEqual(await readFile(path.join(dir, f.relPath)), body(f.href));
+});
+
+test('retries after a server error', async () => {
+  const dir = await tmp();
+  const api = mockApi();
+  const f = planned();
+  api.failOnce.set(f.href, 503);
+  assert.equal(await downloadFile(dir, f, { fetch: api.fetch, retry: fast }), 'downloaded');
+  assert.equal(api.requests.length, 2);
+});
+
+test('a checksum mismatch is retried, then fails without leaving a file', async () => {
+  const dir = await tmp();
+  const api = mockApi();
+  const f = planned();
+  api.corrupt.add(f.href);
+  await assert.rejects(downloadFile(dir, f, { fetch: api.fetch, retry: fast }), /checksum mismatch/);
+  assert.equal(api.requests.length, 3);
+  await assert.rejects(stat(path.join(dir, f.relPath)));
+  await assert.rejects(stat(path.join(dir, `${f.relPath}.part`)));
+});
+
+test('a 404 is not retried', async () => {
+  const dir = await tmp();
+  const api = mockApi();
+  const f = { ...planned(), href: 'https://nowhere.test/missing.tif' };
+  await assert.rejects(downloadFile(dir, f, { fetch: api.fetch, retry: fast }), /HTTP 404/);
+  assert.equal(api.requests.length, 1);
+});

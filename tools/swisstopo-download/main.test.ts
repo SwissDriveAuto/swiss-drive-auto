@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { run } from './main.ts';
+import type { Manifest } from './manifest.ts';
+import { CANTON_API, mockApi, ROOT } from './mock-api.ts';
+
+async function setup() {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'vt-data-'));
+  const api = mockApi();
+  const lines: string[] = [];
+  const go = (...argv: string[]) =>
+    run({ argv: [...argv, '--data-dir', dataDir], fetch: api.fetch, log: (l) => lines.push(l), retry: { retries: 1, sleep: async () => {} }, stacRoot: ROOT, cantonApiUrl: CANTON_API });
+  return { dataDir, api, lines, go };
+}
+
+test('canton profile: dry run prints counts and sizes and downloads nothing', async () => {
+  const { dataDir, api, lines, go } = await setup();
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX'), 0);
+  const out = lines.join('\n');
+  assert.match(out, /terrain-2m\s+ch\.swisstopo\.swissalti3d\s+6\s/);
+  assert.match(out, /buildings\s+ch\.swisstopo\.swissbuildings3d_2\s+1\s/);
+  assert.match(out, /roads\s+ch\.swisstopo\.swisstlm3d\s+1\s+2026-02/);
+  assert.match(out, /Dry run/);
+  assert.ok(api.requests.every((r) => r.method === 'HEAD' || !r.url.startsWith('https://files.test')), 'no file GETs');
+  await assert.rejects(stat(path.join(dataDir, 'swisstopo', 'manifest.json')));
+});
+
+test('canton profile with --yes downloads, writes a manifest, and is resumable', async () => {
+  const { dataDir, api, lines, go } = await setup();
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 0);
+  const manifest = JSON.parse(await readFile(path.join(dataDir, 'swisstopo', 'manifest.json'), 'utf8')) as Manifest;
+  assert.equal(manifest.entries.length, 6 + 6 + 1 + 1 + 1);
+  const e = manifest.entries.find((x) => x.dataset === 'roads')!;
+  assert.equal(e.itemDate, '2026-02-01T00:00:00Z');
+  assert.equal((await stat(path.join(dataDir, 'swisstopo', e.path))).size, e.size);
+
+  const gets = () => api.requests.filter((r) => r.method === 'GET' && r.url.startsWith('https://files.test')).length;
+  const before = gets();
+  lines.length = 0;
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 0);
+  assert.equal(gets(), before, 'second run downloads nothing');
+  assert.match(lines.join('\n'), /terrain-2m.*6 \(/);
+});
+
+test('site profile is skipped when site.json is not filled in', async () => {
+  const { dataDir, lines, go } = await setup();
+  await mkdir(path.join(dataDir, 'personal'));
+  await writeFile(path.join(dataDir, 'personal', 'site.json'), JSON.stringify({ aoi: { center_lv95_e: null, center_lv95_n: null, size_m: null } }));
+  assert.equal(await go('--profile', 'site'), 0);
+  assert.match(lines.join('\n'), /Skipping profile "site": site file is not filled in yet/);
+});
+
+test('site profile plans full-resolution tiles for the (fictional) site square', async () => {
+  const { dataDir, lines, go } = await setup();
+  await mkdir(path.join(dataDir, 'personal'));
+  await writeFile(path.join(dataDir, 'personal', 'site.json'), JSON.stringify({ aoi: { center_lv95_e: 2501000, center_lv95_n: 1100500, size_m: 1000 } }));
+  assert.equal(await go('--profile', 'site'), 0);
+  const out = lines.join('\n');
+  assert.match(out, /terrain-0\.5m\s+ch\.swisstopo\.swissalti3d\s+2\s/);
+  assert.match(out, /imagery-0\.1m\s+ch\.swisstopo\.swissimage-dop10\s+2\s/);
+});
+
+test('rejects bad arguments', async () => {
+  const { go } = await setup();
+  assert.equal(await go('--profile', 'nope'), 2);
+  assert.equal(await go('--profile', 'canton', '--concurrency', '8'), 2);
+});

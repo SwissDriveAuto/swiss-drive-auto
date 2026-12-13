@@ -4,7 +4,7 @@
 
 ## Status
 
-Concept stage. There is no code yet. The project is defined by its specification, which is still under review.
+Concept stage. The project is defined by its specification, which is still under review. The first tool, a downloader for swisstopo open data, is in `tools/`.
 
 - [Project specification](docs/PROJECT_SPEC.md) (currently v0.3)
 
@@ -13,6 +13,7 @@ Concept stage. There is no code yet. The project is defined by its specification
 | Path | Contents |
 |---|---|
 | `docs/` | Specification and design documents |
+| `tools/` | Command-line tools in TypeScript (Node 24.2+ runs them directly, no build step). `npm install`, then `npm run check` for type checks and tests. See [swisstopo-download](tools/swisstopo-download/README.md) |
 | `AGENTS.md` | Rules for coding agents and contributors (`CLAUDE.md` points to it) |
 | `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata |
 

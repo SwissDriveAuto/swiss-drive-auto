@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+/**
+ * swisstopo-download — fetches swisstopo open data (STAC API) for a profile.
+ * Dry run by default; downloads only with --yes. See README.md in this folder.
+ */
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { formatBytes, table } from '../lib/format.ts';
+import { mapPool, type FetchFn, type RetryOptions } from '../lib/http.ts';
+import { defaultSitePath, readSite, resolveDataDir, siteRect } from '../lib/site.ts';
+import { cantonArea, rectArea, type Area } from './area.ts';
+import { downloadFile, isComplete } from './download.ts';
+import { updateManifest } from './manifest.ts';
+import { planDataset, type DatasetPlan, type PlannedFile } from './plan.ts';
+import { DEFAULT_CANTON, PROFILES, type Profile } from './profiles.ts';
+import { STAC_ROOT } from './stac.ts';
+
+const MAX_CONCURRENCY = 4;
+
+const USAGE = `Usage: swisstopo-download --profile <${Object.keys(PROFILES).join('|')}> [options]
+
+Options:
+  --profile <name>      ${Object.values(PROFILES)
+    .map((p) => `${p.name}: ${p.description}`)
+    .join('\n                        ')}
+  --data-dir <path>     Data folder (contains personal/ and swisstopo/). Default: $VT_DATA_DIR
+  --site <path>         Site file for the site profile. Default: <data-dir>/personal/site.json
+  --canton <code>       Canton for the canton profile. Default: ${DEFAULT_CANTON}
+  --concurrency <n>     Parallel requests, 1-${MAX_CONCURRENCY}. Default: ${MAX_CONCURRENCY}
+  --yes                 Download. Without it, only print what would be downloaded.
+  -h, --help            Show this help.`;
+
+export interface RunOptions {
+  argv: string[];
+  env?: NodeJS.ProcessEnv;
+  fetch?: FetchFn;
+  log?: (line: string) => void;
+  retry?: RetryOptions;
+  stacRoot?: string;
+  cantonApiUrl?: string;
+}
+
+function summarizeDates(files: readonly PlannedFile[]): string {
+  const counts = new Map<string, number>();
+  for (const f of files) {
+    const d = f.itemDate.slice(0, 7);
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([d, n]) => (counts.size === 1 ? d : `${d}×${n}`))
+    .join(' ');
+}
+
+const sum = (files: readonly PlannedFile[]) => files.reduce((s, f) => s + f.size, 0);
+
+async function resolveArea(profile: Profile, opts: { fetch: FetchFn; dataDir: string; site?: string; canton: string; retry?: RetryOptions; cantonApiUrl?: string }, log: (l: string) => void): Promise<Area | undefined> {
+  if (profile.area === 'canton') return cantonArea(opts.fetch, opts.canton, { retry: opts.retry, apiUrl: opts.cantonApiUrl });
+  const result = await readSite(opts.site ?? defaultSitePath(opts.dataDir));
+  if (!result.ok) {
+    log(`Skipping profile "site": ${result.reason}.`);
+    return undefined;
+  }
+  return rectArea(`site (${result.site.aoi.size_m} m square from site.json)`, siteRect(result.site));
+}
+
+/** Runs the CLI; returns the process exit code. */
+export async function run(opts: RunOptions): Promise<number> {
+  const log = opts.log ?? ((l: string) => console.log(l));
+  const fetchFn = opts.fetch ?? fetch;
+  const { values } = parseArgs({
+    args: opts.argv,
+    options: {
+      profile: { type: 'string' },
+      'data-dir': { type: 'string' },
+      site: { type: 'string' },
+      canton: { type: 'string', default: DEFAULT_CANTON },
+      concurrency: { type: 'string', default: String(MAX_CONCURRENCY) },
+      yes: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  if (values.help) {
+    log(USAGE);
+    return 0;
+  }
+  const profile = values.profile ? PROFILES[values.profile] : undefined;
+  if (!profile) {
+    log(USAGE);
+    return 2;
+  }
+  const concurrency = Number(values.concurrency);
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CONCURRENCY) {
+    log(`--concurrency must be an integer from 1 to ${MAX_CONCURRENCY}`);
+    return 2;
+  }
+  const dataDir = resolveDataDir(values['data-dir'], opts.env ?? process.env);
+  const swisstopoDir = path.join(dataDir, 'swisstopo');
+
+  const area = await resolveArea(profile, { fetch: fetchFn, dataDir, site: values.site, canton: values.canton, retry: opts.retry, cantonApiUrl: opts.cantonApiUrl }, log);
+  if (!area) return 0;
+  log(`Profile "${profile.name}" for ${area.label}. Querying ${opts.stacRoot ?? STAC_ROOT} …`);
+
+  const deps = { fetch: fetchFn, stacRoot: opts.stacRoot, retry: opts.retry, concurrency };
+  const plans: DatasetPlan[] = [];
+  for (const spec of profile.datasets) {
+    const plan = await planDataset(spec, area, deps);
+    log(`  ${spec.name}: ${plan.files.length} files${plan.notes.length ? ` (${plan.notes.join('; ')})` : ''}`);
+    plans.push(plan);
+  }
+
+  const rows: string[][] = [];
+  for (const p of plans) {
+    const present = await mapPool(p.files, 16, (f) => isComplete(swisstopoDir, f));
+    const done = p.files.filter((_, i) => present[i]);
+    rows.push([
+      p.dataset,
+      p.collection ?? '(missing)',
+      String(p.files.length),
+      summarizeDates(p.files),
+      formatBytes(sum(p.files)),
+      `${done.length} (${formatBytes(sum(done))})`,
+    ]);
+  }
+  const all = plans.flatMap((p) => p.files);
+  rows.push(['total', '', String(all.length), '', formatBytes(sum(all)), '']);
+  log('');
+  log(table(['dataset', 'collection', 'files', 'dataset dates', 'size', 'already present'], rows));
+  log('');
+
+  if (!values.yes) {
+    log('Dry run: nothing downloaded. Re-run with --yes to download.');
+    return 0;
+  }
+  return download(all, swisstopoDir, { fetch: fetchFn, retry: opts.retry, concurrency, log });
+}
+
+async function download(
+  files: PlannedFile[],
+  swisstopoDir: string,
+  opts: { fetch: FetchFn; retry?: RetryOptions; concurrency: number; log: (l: string) => void },
+): Promise<number> {
+  const { log } = opts;
+  const total = sum(files);
+  let bytes = 0;
+  let finished = 0;
+  const ok: PlannedFile[] = [];
+  const failed: { file: PlannedFile; error: string }[] = [];
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const s = (Date.now() - started) / 1000;
+    log(`  … ${finished}/${files.length} files, ${formatBytes(bytes)} new this run, ${formatBytes(bytes / s)}/s`);
+  }, 30_000);
+  const source = STAC_ROOT;
+  try {
+    await mapPool(files, opts.concurrency, async (f) => {
+      try {
+        await downloadFile(swisstopoDir, f, {
+          fetch: opts.fetch,
+          retry: {
+            ...opts.retry,
+            onRetry: (n, err) => log(`  retry ${n} ${f.relPath}: ${err instanceof Error ? err.message : String(err)}`),
+          },
+          onBytes: (n) => (bytes += n),
+        });
+        ok.push(f);
+      } catch (err) {
+        failed.push({ file: f, error: err instanceof Error ? err.message : String(err) });
+        log(`  FAILED ${f.relPath}: ${failed.at(-1)!.error}`);
+      }
+      finished++;
+      if (finished % 100 === 0) await updateManifest(swisstopoDir, ok, source);
+    });
+  } finally {
+    clearInterval(timer);
+    await updateManifest(swisstopoDir, ok, source);
+  }
+  log(`Done: ${ok.length}/${files.length} files complete (${formatBytes(sum(ok))} of ${formatBytes(total)}), ${formatBytes(bytes)} downloaded this run.`);
+  log(`Manifest: ${path.join(swisstopoDir, 'manifest.json')}`);
+  if (failed.length) {
+    log(`${failed.length} files failed:`);
+    for (const { file, error } of failed) log(`  ${file.relPath}: ${error}`);
+    return 1;
+  }
+  return 0;
+}
+
+if (import.meta.main) {
+  run({ argv: process.argv.slice(2) }).then(
+    (code) => process.exit(code),
+    (err: unknown) => {
+      console.error(err instanceof Error ? err.message : err);
+      process.exit(1);
+    },
+  );
+}
