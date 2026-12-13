@@ -1,6 +1,6 @@
 /**
  * Minimal glTF 2.0 binary (GLB) writer: named nodes, one mesh per node,
- * positions + optional normals, texture coordinates and vertex colours + indices. Y up,
+ * positions + optional normals, one or two sets of texture coordinates and vertex colours + indices. Y up,
  * metres. Each node gets its own material unless it names a shared one; a
  * material may carry one embedded image (JPEG or PNG) and may be unlit.
  */
@@ -123,6 +123,10 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
       json.accessors.push({ bufferView: addView(new Float32Array(mesh.uvs), ARRAY_BUFFER), componentType: FLOAT, count: vertexCount, type: 'VEC2' });
       attributes.TEXCOORD_0 = json.accessors.length - 1;
     }
+    if (mesh.uvs2.length) {
+      json.accessors.push({ bufferView: addView(new Float32Array(mesh.uvs2), ARRAY_BUFFER), componentType: FLOAT, count: vertexCount, type: 'VEC2' });
+      attributes.TEXCOORD_1 = json.accessors.length - 1;
+    }
     if (mesh.colors.length) {
       // normalised bytes, RGBA (vertex attributes must be 4-byte aligned)
       const rgba = new Uint8Array(vertexCount * 4);
@@ -188,7 +192,7 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
 export interface GlbInfo {
   json: {
     nodes: { name: string; mesh?: number; children?: number[]; extras?: Record<string, unknown> }[];
-    meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number; COLOR_0?: number }; indices: number; material: number }[] }[];
+    meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number; TEXCOORD_1?: number; COLOR_0?: number }; indices: number; material: number }[] }[];
     materials: { name: string; doubleSided?: boolean; extensions?: Record<string, unknown>; pbrMetallicRoughness?: { baseColorTexture?: { index: number } } }[];
     images?: { bufferView: number; mimeType: string }[];
     extensionsUsed?: string[];

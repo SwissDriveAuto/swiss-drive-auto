@@ -1,7 +1,7 @@
 /**
  * Loads the village package (tools/village) served at `./village/`: terrain
  * chunks with their aerial image (unlit, as the imagery has its own shading),
- * road chunks (unlit vertex colours, drawn just in front of the terrain) and
+ * road chunks (textured, marked and lit, see road-material.ts) and
  * building chunks. The buildings of a chunk are merged into one wall and
  * one roof mesh for rendering, after leaving out the buildings a loaded
  * house replaces (same EGID). Two building styles share those meshes, so
@@ -22,6 +22,7 @@ import { VILLAGE_FORMAT } from '../../tools/village/types.ts';
 import { Collider, worldGeometries, type CollisionWorld } from './collider.ts';
 import { cutGeometry } from './footprint.ts';
 import { packageUrl } from './manifest.ts';
+import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import type { CompositeWorld } from './world.ts';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -125,8 +126,8 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   const wallMat = new MeshLambertMaterial({ color: PLAIN.wall, side: DoubleSide });
   const roofMat = new MeshLambertMaterial({ color: PLAIN.roof, side: DoubleSide });
   let hasBuildingColours = false;
-  // one shared material for every road chunk; pulled towards the camera in depth so the ribbons never flicker with the terrain
-  const roadMat = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  // one shared material for every road chunk
+  const roadMats = createRoadMaterials(opts.anisotropy);
   const roads = new Group();
   roads.name = 'roads';
   root.add(roads);
@@ -169,9 +170,7 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       road.scene.name = `roads/${c.id}`;
       road.scene.traverse((o) => {
         const m = o as Mesh;
-        if (!m.isMesh) return;
-        (m.material as Material).dispose();
-        m.material = roadMat;
+        if (m.isMesh) prepareRoadMesh(m, roadMats);
       });
       roads.add(road.scene);
     }

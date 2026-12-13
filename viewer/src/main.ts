@@ -567,7 +567,7 @@ async function makeDriving(): Promise<Driving | string> {
   if (!village) return 'Driving needs a village: start the viewer with VT_VILLAGE_DIR';
   const lines = village.manifest.roads?.lines;
   if (!lines) return 'This village package has no road centrelines: rebuild it with npm run village:build to drive';
-  const roads = new RoadNetwork(checkRoadLines(await fetchJson(`${VILLAGE_URL}${lines.file}`)).lines);
+  const roads = RoadNetwork.fromFile(checkRoadLines(await fetchJson(`${VILLAGE_URL}${lines.file}`)));
   const half = village.manifest.size / 2;
   const d = new Driving(
     {

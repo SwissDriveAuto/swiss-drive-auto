@@ -1,0 +1,274 @@
+/**
+ * The road meshes of a chunk and the centreline file, from the road network
+ * (road-network.ts).
+ *
+ * One mesh per chunk (one draw call): ribbons along the lines, round caps at
+ * dead ends, one patch per junction, bridge deck sides. Every vertex carries
+ * texture coordinates that run along the road (u across in metres from the
+ * centreline, v along in metres from the line's start, continuous across
+ * chunk edges), the road's half width and a style code (surface and
+ * markings, see `ROAD_STYLE_CODES`), and a plain colour by surface for
+ * clients without the road shader. Heights come from the driving profile, so
+ * the drawn road and the car's road are the same surface (plus the lift).
+ *
+ * The triangles are ordered for drawing without depth writes (the viewer's
+ * soft edges blend): tracks and paths first, then paved roads from narrow to
+ * wide, then the junction patches, then bridges.
+ */
+import type { Rect } from '../lib/geometry.ts';
+import { srgbToLinear } from '../house/gltf.ts';
+import { Mesh } from '../house/mesh.ts';
+import { pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { SURFACE_COLOURS } from './roads.ts';
+import { toWorld, type Origin } from './terrain.ts';
+import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
+
+export interface RoadMeshOptions {
+  /** Height of the drawn road above the driving surface, m. */
+  lift?: number;
+  /** Segments of a round cap (half circle). */
+  capSegments?: number;
+}
+
+export interface RoadMeshResult {
+  mesh: Mesh;
+  /** Length of centreline in the chunk per road class, m (2D). */
+  length: Map<string, number>;
+}
+
+/** Depth of the side faces of a bridge deck, m. */
+const BRIDGE_DECK = 0.8;
+
+const hexColour = (hex: string): [number, number, number] => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [srgbToLinear(((n >> 16) & 255) / 255), srgbToLinear(((n >> 8) & 255) / 255), srgbToLinear((n & 255) / 255)];
+};
+
+const styleCode = (style: keyof typeof ROAD_STYLE_CODES, surface: RoadSurface): number => ROAD_STYLE_CODES[style] * 4 + ROAD_SURFACE_CODES[surface];
+
+/** The stretches [s0, s1] of the line's centreline inside `rect` (Liang–Barsky per segment, consecutive pieces merged). */
+export function insideIntervals(line: NetLine, rect: Rect): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < line.pts.length; i++) {
+    const [x0, y0] = line.pts[i]!;
+    const dx = line.pts[i + 1]![0] - x0;
+    const dy = line.pts[i + 1]![1] - y0;
+    let t0 = 0;
+    let t1 = 1;
+    let inside = true;
+    for (const [p, q] of [
+      [-dx, x0 - rect.minE],
+      [dx, rect.maxE - x0],
+      [-dy, y0 - rect.minN],
+      [dy, rect.maxN - y0],
+    ] as const) {
+      if (p === 0) {
+        if (q < 0) inside = false;
+      } else {
+        const r = q / p;
+        if (p < 0) t0 = Math.max(t0, r);
+        else t1 = Math.min(t1, r);
+      }
+    }
+    if (!inside || t0 >= t1) continue;
+    const l = line.cum[i + 1]! - line.cum[i]!;
+    const s0 = t0 === 0 ? line.cum[i]! : line.cum[i]! + t0 * l;
+    const s1 = t1 === 1 ? line.cum[i + 1]! : line.cum[i]! + t1 * l;
+    const last = out[out.length - 1];
+    if (last && last[1] === s0) last[1] = s1;
+    else out.push([s0, s1]);
+  }
+  return out;
+}
+
+/** Height error allowed where a quad between two stations twists with a changing cross-fall, m. */
+const TWIST_TOLERANCE = 0.01;
+
+/**
+ * Stations of a ribbon from s0 to s1: both ends, the line's vertices and the
+ * profile's knots in between, and more where the cross-fall changes so much
+ * that the two triangles of a quad would leave the road's surface by more
+ * than TWIST_TOLERANCE.
+ */
+function stations(line: NetLine, s0: number, s1: number): number[] {
+  const out = [s0];
+  const inner = [...line.cum, ...line.profile.s].filter((s) => s > s0 + 1e-6 && s < s1 - 1e-6).sort((a, b) => a - b);
+  for (const s of inner) if (s - out[out.length - 1]! > 1e-3) out.push(s);
+  if (s1 - out[out.length - 1]! > 1e-6) out.push(s1);
+  else out[out.length - 1] = s1;
+  const fine = [out[0]!];
+  for (let i = 1; i < out.length; i++) {
+    const a = out[i - 1]!;
+    const b = out[i]!;
+    const twist = (Math.abs(profileAt(line.profile, b).b - profileAt(line.profile, a).b) * line.ext) / 2;
+    const k = Math.min(64, Math.ceil(twist / TWIST_TOLERANCE));
+    for (let j = 1; j < k; j++) fine.push(a + ((b - a) * j) / k);
+    fine.push(b);
+  }
+  return fine;
+}
+
+/** Half-open, so a cap or patch on a chunk edge belongs to one chunk only. */
+const inRect = (p: P2, r: Rect): boolean => p[0] >= r.minE && p[0] < r.maxE && p[1] > r.minN && p[1] <= r.maxN;
+
+/** The road mesh of the chunk `rect`, world frame. */
+export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: RoadMeshOptions = {}): RoadMeshResult {
+  const lift = opts.lift ?? 0.03;
+  const capSegments = opts.capSegments ?? 6;
+  const mesh = new Mesh();
+  const length = new Map<string, number>();
+  const layers = new Map<number, number[]>();
+  let layer: number[] = [];
+  const useLayer = (category: number, width: number): void => {
+    const key = category * 1000 + Math.round(width * 10);
+    layer = layers.get(key) ?? [];
+    layers.set(key, layer);
+  };
+  const vertex = (p: P2, h: number, u: number, v: number, hw: number, code: number, colour: readonly number[]): number => {
+    mesh.positions.push(...toWorld(origin, p[0], p[1], h + lift));
+    mesh.uvs.push(u, v);
+    mesh.uvs2.push(hw, code);
+    mesh.colors.push(colour[0]!, colour[1]!, colour[2]!);
+    return mesh.positions.length / 3 - 1;
+  };
+  // triangle facing up (+y in the world frame), whatever the order given
+  const tri = (a: number, b: number, c: number): void => {
+    const P = mesh.positions;
+    const ux = P[b * 3]! - P[a * 3]!;
+    const uz = P[b * 3 + 2]! - P[a * 3 + 2]!;
+    const vx = P[c * 3]! - P[a * 3]!;
+    const vz = P[c * 3 + 2]! - P[a * 3 + 2]!;
+    const ny = uz * vx - ux * vz;
+    if (Math.abs(ny) < 1e-9) return;
+    if (ny > 0) layer.push(a, b, c);
+    else layer.push(a, c, b);
+  };
+
+  for (const line of net.lines) {
+    const colour = hexColour(SURFACE_COLOURS[line.surface]);
+    const code = styleCode(line.markings, line.surface);
+    const capCode = styleCode('junction', line.surface);
+    const sideCode = styleCode('deck-side', line.surface);
+    const sideColour = colour.map((c) => c * 0.6);
+    useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.width);
+    const from = line.trim[0];
+    const to = line.length - line.trim[1];
+    for (const [a, b] of insideIntervals(line, rect)) {
+      length.set(line.kind, (length.get(line.kind) ?? 0) + (b - a));
+      const s0 = Math.max(a, from);
+      const s1 = Math.min(b, to);
+      if (s1 - s0 < 0.01) continue;
+      let prev: [number, number] | undefined;
+      let prevTop: [P2, P2, number, number, number] | undefined;
+      for (const s of stations(line, s0, s1)) {
+        const st = stationAt(line, s);
+        const { h, b: bank } = profileAt(line.profile, s);
+        const l = [st.c[0] + st.off[0] * line.ext, st.c[1] + st.off[1] * line.ext] as P2;
+        const r = [st.c[0] - st.off[0] * line.ext, st.c[1] - st.off[1] * line.ext] as P2;
+        const hl = h + bank * line.ext;
+        const hr = h - bank * line.ext;
+        const next: [number, number] = [vertex(l, hl, line.ext, s, line.hw, code, colour), vertex(r, hr, -line.ext, s, line.hw, code, colour)];
+        if (prev) {
+          tri(prev[0], prev[1], next[1]);
+          tri(prev[0], next[1], next[0]);
+        }
+        if (line.carried && prevTop) {
+          // vertical deck sides below both edges, with their own vertices
+          const [pl, pr, phl, phr, ps] = prevTop;
+          for (const [p0, h0, p1, h1, u] of [
+            [pl, phl, l, hl, line.ext],
+            [pr, phr, r, hr, -line.ext],
+          ] as const) {
+            const t0 = vertex(p0, h0, u, ps, line.hw, sideCode, sideColour);
+            const t1 = vertex(p1, h1, u, s, line.hw, sideCode, sideColour);
+            const b0 = vertex(p0, h0 - BRIDGE_DECK, u, ps, line.hw, sideCode, sideColour);
+            const b1 = vertex(p1, h1 - BRIDGE_DECK, u, s, line.hw, sideCode, sideColour);
+            layer.push(t0, t1, b1, t0, b1, b0);
+          }
+        }
+        prev = next;
+        prevTop = [l, r, hl, hr, s];
+      }
+    }
+    // round caps at dead ends
+    for (const [k, atStart] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const node = net.nodes[line.nodes[k]];
+      if (!node || node.kind !== 'end') continue;
+      const s = atStart ? 0 : line.length;
+      const c = atStart ? line.pts[0]! : line.pts[line.pts.length - 1]!;
+      if (!inRect(c, rect)) continue;
+      const n = stationAt(line, s).off;
+      const nu = Math.hypot(n[0], n[1]);
+      const left: P2 = [n[0] / nu, n[1] / nu];
+      const from0 = atStart ? Math.atan2(left[1], left[0]) : Math.atan2(-left[1], -left[0]);
+      const centre = vertex(c, surfaceAt(line, s, 0), 0, s, line.hw, capCode, colour);
+      const rim: number[] = [];
+      for (let j = 0; j <= capSegments; j++) {
+        const ang = from0 + (Math.PI * j) / capSegments;
+        const o: P2 = [Math.cos(ang) * line.ext, Math.sin(ang) * line.ext];
+        rim.push(vertex([c[0] + o[0], c[1] + o[1]], surfaceAt(line, s, o[0] * left[0] + o[1] * left[1]), line.ext, s, line.hw, capCode, colour));
+      }
+      for (let j = 0; j < capSegments; j++) tri(centre, rim[j]!, rim[j + 1]!);
+    }
+  }
+
+  // junction patches
+  for (const node of net.nodes) {
+    if (!node.patch || !inRect(node.p, rect)) continue;
+    const surface = node.surface ?? 'paved';
+    const colour = hexColour(SURFACE_COLOURS[surface]);
+    const code = styleCode('junction', surface);
+    const widest = Math.max(...node.patch.map((p) => p.hw));
+    useLayer(2, widest * 2);
+    const centre = vertex(node.p, node.h, 0, 0, widest, code, colour);
+    const ring = node.patch.map((q) => vertex(q.p, q.h, q.u, 0, q.hw, code, colour));
+    for (let k = 0; k < ring.length; k++) tri(centre, ring[k]!, ring[(k + 1) % ring.length]!);
+  }
+
+  for (const key of [...layers.keys()].sort((a, b) => a - b)) mesh.indices.push(...layers.get(key)!);
+  return { mesh, length };
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
+
+/**
+ * The centrelines of the network inside `square`, in the world frame, for
+ * the viewer (driving surface, surface checks, minimap): untrimmed, with the
+ * driving profile of each piece. Coordinates are rounded to centimetres;
+ * pieces shorter than 0.5 m are left out. Returns the file and the total length, m.
+ */
+export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin): { file: RoadLinesFile; length: number } {
+  const out: RoadCentreline[] = [];
+  let total = 0;
+  for (const line of net.lines) {
+    for (const [a, b] of insideIntervals(line, square)) {
+      if (b - a < 0.5) continue;
+      total += b - a;
+      const ss = [a, ...line.cum.filter((s) => s > a + 1e-6 && s < b - 1e-6), b];
+      const points: number[] = [];
+      for (const s of ss) {
+        const p = pointAt(line, s);
+        const [x, y, z] = toWorld(origin, p[0], p[1], profileAt(line.profile, s).h);
+        points.push(r2(x), r2(y), r2(z));
+      }
+      const profile: number[] = [];
+      for (const s of [a, ...line.profile.s.filter((s) => s > a + 1e-6 && s < b - 1e-6), b]) {
+        const k = profileAt(line.profile, s);
+        profile.push(r2(s - a), r2(k.h), r4(k.b));
+      }
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, points, profile, shoulder: r2(line.ext - line.hw) });
+    }
+  }
+  const junctions: RoadJunction[] = [];
+  for (const node of net.nodes) {
+    if (!node.patch || !inRect(node.p, square)) continue;
+    const points: number[] = [];
+    for (const q of [{ p: node.p, h: node.h }, ...node.patch]) points.push(...toWorld(origin, q.p[0], q.p[1], q.h).map(r2));
+    junctions.push({ points });
+  }
+  return { file: { format: ROAD_LINES_FORMAT, version: 1, lines: out, junctions }, length: total };
+}
