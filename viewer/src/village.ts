@@ -162,7 +162,7 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
     // the part's collider is rebuilt when the terrain is cut, so the world asks for the current one each time
     const current: CollisionWorld = {
       groundAt: (x, z, fromY, depth) => colliderOf(part).groundAt(x, z, fromY, depth),
-      pushOut: (bottom, top, radius) => colliderOf(part).pushOut(bottom, top, radius),
+      pushOut: (...args) => colliderOf(part).pushOut(...args),
     };
     opts.world?.add({ name: `terrain/${c.id}`, box: boxOf(ground), make: () => current });
 

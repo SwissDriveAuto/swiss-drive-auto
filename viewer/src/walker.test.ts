@@ -1,3 +1,5 @@
+import { BoxGeometry } from 'three';
+import { Collider } from './collider.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computeSpawn, stairPath } from './spawn.ts';
@@ -74,5 +76,48 @@ describe('walker', () => {
     w.fly = true;
     w.step(1 / 60, -2, 0, 1);
     assert.ok(near(w.position.x, -1) && near(w.position.y, 1));
+  });
+});
+
+describe('low openings', () => {
+  function passage(sill: number, head: number): Walker {
+    const w = new Walker(new Collider([
+      new BoxGeometry(8, 0.2, 4).translate(0, -0.1, 0),
+      new BoxGeometry(0.5, 1, 4).translate(0, head + 0.5, 0),
+      new BoxGeometry(0.5, 1, 4).translate(0, sill - 0.5, 0),
+    ]));
+    w.teleport(-1, 0, 0);
+    return w;
+  }
+
+  it('walks through a low doorway at full height', () => {
+    const w = passage(0, 1.65);
+    assert.equal(w.height, 1.6);
+    assert.ok(followPath(w, [[1, 0]]));
+  });
+
+  it('requires crouching under a lintel and refuses to stand or jump through it', () => {
+    const w = passage(0, 1);
+    assert.ok(!followPath(w, [[0, 0]], { maxTime: 1 }));
+    w.toggleCrouch();
+    assert.ok(followPath(w, [[0, 0]], { tolerance: 0.01 }));
+    assert.ok(!w.toggleCrouch());
+    w.jump();
+    for (let i = 0; i < 60; i++) {
+      w.step(1 / 60, 0, 0);
+      assert.ok(w.position.y + w.height <= 1);
+    }
+    assert.ok(followPath(w, [[1, 0]]));
+    assert.ok(w.toggleCrouch());
+    assert.ok(!w.crouched);
+  });
+
+  it('jumps onto a sill and crosses a window while crouched', () => {
+    const w = passage(0.9, 2);
+    w.toggleCrouch();
+    w.jump();
+    for (let i = 0; i < 120; i++) w.step(1 / 60, 0.02, 0);
+    assert.ok(w.position.x > 0.6);
+    assert.ok(w.onGround && near(w.position.y, 0));
   });
 });

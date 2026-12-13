@@ -58,7 +58,7 @@ export class CompositeWorld implements CollisionWorld {
     return best;
   }
 
-  pushOut(bottom: Vector3, top: Vector3, radius: number): { x: number; z: number } | undefined {
+  pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical = false): { x: number; z: number } | undefined {
     let px = 0;
     let pz = 0;
     let touched = false;
@@ -73,7 +73,7 @@ export class CompositeWorld implements CollisionWorld {
         Math.min(bottom.y, top.y) - radius > b.max.y
       )
         continue;
-      const push = this.worldOf(p).pushOut(bottom, top, radius);
+      const push = this.worldOf(p).pushOut(bottom, top, radius, includeVertical);
       if (!push) continue;
       // same rule as within one collider: the largest push per direction wins
       if (Math.abs(push.x) > Math.abs(px)) px = push.x;

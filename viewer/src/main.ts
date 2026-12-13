@@ -455,7 +455,7 @@ function measure(ms = MEASURE_MS): Promise<FrameSummary> {
 function onAction(a: Action): void {
   if (a === 'settings') return settingsPage.toggle();
   if (!walker) return;
-  if (driving?.active && (a === 'fly' || a === 'jump' || a === 'stairs' || a.startsWith('level-'))) {
+  if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
     // Space is the handbrake while driving; moving the walker waits until one is out of the car
     if (a !== 'jump') hud.setNote(`Leave the car first (${keys('drive')})`);
     return;
@@ -528,6 +528,12 @@ function onAction(a: Action): void {
       break;
     case 'stairs':
       void walkStairs();
+      break;
+    case 'crouch':
+      if (!walker.fly) {
+        const changed = walker.toggleCrouch();
+        hud.setNote(changed ? (walker.crouched ? 'Crouching' : 'Standing') : 'Too low to stand here');
+      }
       break;
     case 'jump':
       if (walker.fly) break;
@@ -661,6 +667,7 @@ function updateDriving(dt: number, now: number): void {
   }
   const pose = d.camera(dt, k.yaw, k.pitch);
   d.animateMarkers(now, pose.x, pose.z);
+  camera.position.y = EYE_HEIGHT;
   rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
   rig.rotation.y = pose.yaw;
   camera.rotation.set(pose.pitch, 0, 0);
@@ -724,6 +731,7 @@ function updateDesktop(dt: number): void {
     }
   }
   w.step(dt, wish[0], wish[1], dy);
+  camera.position.y = w.fly ? EYE_HEIGHT : w.eyeHeight;
   rig.position.copy(w.position);
 }
 

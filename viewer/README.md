@@ -35,7 +35,8 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | 1 … 9, PgUp, PgDn | Jump to a level (spawn point of that level); over the village this also lands you in the house |
 | G | Autopilot: walk the stair that starts (or ends) on this level |
 | R | Hide / show the roof |
-| C | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
+| C | Toggle crouch while walking. Space jumps while crouched. Stand again once clear of the opening |
+| M | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
 | T | Village: show or hide the roads and paths (to compare with the plain aerial imagery) |
 | B | Village buildings: coloured (roofs from the aerial imagery, plaster walls) or plain (one wall and one roof colour) |
 | V | Village: get into a car on the nearest road, and out again (see [Driving](#driving)) |
@@ -56,7 +57,7 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | LT; L2 | Flying: down (analogue) | Brake, and reverse once stopped (analogue) |
 | RB, LB; R1, L1 | Flying: up, down | |
 | A; Cross | Jump | Handbrake (hold) |
-| B; Circle | | Chase / hood camera |
+| B; Circle | Toggle crouch while walking | Chase / hood camera |
 | X; Square | Fly / walk | Back onto the nearest road |
 | Y; Triangle | Get into the car | Get out |
 | View; Share / Create | | New checkpoint run |
@@ -203,7 +204,7 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 - `src/bindings.ts` is the table of every bindable action with its default keys and pad input, and the pure functions to read, re-map and name them; `src/settings.ts` stores the bindings and options; `src/settings-page.ts` is the settings page; `src/controls-help.ts` builds the help, the pad layout and the driving hints from the bindings. `src/controls.test.ts` checks that the default bindings reproduce the earlier fixed layout (every key combination, and a recorded pad sequence).
 - `src/gamepad.ts` maps a gamepad's state through the bindings to the same intents as the keyboard (pure, tested with synthetic pads) and polls the browser's gamepads.
 - `src/footprint.ts` finds the house footprint, the ground floor height from the terrain under it, the plinth, and cuts the terrain under the house. `src/drive.test.ts` tests them on fictional terrain and roads.
-- `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
+- `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.60 m standing, 0.90 m crouched) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Desktop eye height is 1.48 m standing and 0.78 m crouched.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.
 - `src/graphics.ts` holds the quality levels and the pure lighting maths (sun direction, shadow distance); `src/lighting.ts` applies them: lights, sky dome, fog, edge fade, tone mapping, the sun's cascaded shadows, and the material patches that let the terrain and roads receive shadows. In VR and at quality low the rendering stays as cheap as before: no shadows or post-processing, hemisphere + one directional light, static matrices.
 - The page loads no third-party resources and sets a content-security policy that allows connections to its own origin only (spec §3.2).

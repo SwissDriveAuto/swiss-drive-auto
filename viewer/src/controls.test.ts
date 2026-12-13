@@ -34,8 +34,8 @@ describe('default gamepad bindings (characterisation)', () => {
       const r = m.update(f.pad, f.mode, f.now);
       const want = recorded[n]!;
       const ctx = `frame ${n} (${f.mode})`;
-      // The recording predates the graphics-quality action on the right-stick click.
-      assert.deepEqual(r.actions.filter((x) => x !== 'quality'), want.a, `${ctx}: actions`);
+      // The recording predates crouching and the graphics-quality action.
+      assert.deepEqual(r.actions.filter((x) => x !== 'quality' && x !== 'crouch'), want.a, `${ctx}: actions`);
       assert.equal(r.activated, want.on, `${ctx}: activated`);
       assert.equal(r.lost, want.lost, `${ctx}: lost`);
       const used = f.mode === 'drive' ? { look: r.intent.look, throttle: r.intent.throttle, steer: r.intent.steer, handbrake: r.intent.handbrake } : { move: r.intent.move, look: r.intent.look, fast: r.intent.fast, climb: r.intent.climb };
@@ -48,7 +48,8 @@ describe('default gamepad bindings (characterisation)', () => {
 const LEGACY_KEY_ACTIONS: Record<string, string> = {
   KeyF: 'fly',
   KeyR: 'roof',
-  KeyC: 'colours',
+  KeyC: 'crouch',
+  KeyM: 'colours',
   KeyP: 'measure',
   KeyO: 'quality',
   KeyH: 'help',

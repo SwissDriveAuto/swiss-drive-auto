@@ -25,7 +25,7 @@ export interface WalkerOptions {
   killY: number;
 }
 
-export const DEFAULT_WALKER: WalkerOptions = { radius: 0.25, height: 1.75, maxStep: 0.35, snapDown: 0.4, gravity: 9.81, killY: -50 };
+export const DEFAULT_WALKER: WalkerOptions = { radius: 0.25, height: 1.6, maxStep: 0.35, snapDown: 0.4, gravity: 9.81, killY: -50 };
 
 export class Walker {
   readonly position = new Vector3();
@@ -54,7 +54,33 @@ export class Walker {
     this.onGround = g !== undefined;
   }
 
-  jump(speed = 3.5): void {
+  crouched = false;
+
+  get height(): number {
+    return this.crouched ? Math.min(0.9, this.options.height) : this.options.height;
+  }
+
+  get eyeHeight(): number {
+    return this.height - 0.12;
+  }
+
+  /** Sweep the head up to the new height, including horizontal lintels. */
+  private headBlocked(height: number): boolean {
+    const { x, y, z } = this.position;
+    const r = this.options.radius;
+    this.bottom.set(x, y + this.height - r, z);
+    this.top.set(x, y + height - r, z);
+    return !!this.world.pushOut(this.bottom, this.top, r - 1e-4, true);
+  }
+
+  /** Returns false when there is too little room to stand. */
+  toggleCrouch(): boolean {
+    if (this.crouched && this.headBlocked(this.options.height)) return false;
+    this.crouched = !this.crouched;
+    return true;
+  }
+
+  jump(speed = this.crouched ? 4.35 : 3.5): void {
     if (this.onGround && !this.fly) {
       this.velocityY = speed;
       this.onGround = false;
@@ -88,10 +114,10 @@ export class Walker {
   private resolveWalls(): void {
     const o = this.options;
     const p = this.position;
-    const lo = Math.min(p.y + o.maxStep + o.radius, p.y + o.height - o.radius);
+    const lo = Math.min(p.y + o.maxStep + o.radius, p.y + this.height - o.radius);
     for (let iter = 0; iter < 4; iter++) {
       this.bottom.set(p.x, lo, p.z);
-      this.top.set(p.x, p.y + o.height - o.radius, p.z);
+      this.top.set(p.x, p.y + this.height - o.radius, p.z);
       const push = this.world.pushOut(this.bottom, this.top, o.radius);
       if (!push) return;
       p.x += push.x;
@@ -109,6 +135,7 @@ export class Walker {
       return;
     }
     this.velocityY -= o.gravity * dt;
+    if (this.velocityY > 0 && this.headBlocked(this.height + this.velocityY * dt)) this.velocityY = 0;
     p.y += this.velocityY * dt;
     if (ground !== undefined && p.y <= ground && this.velocityY <= 0) {
       p.y = ground;

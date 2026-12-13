@@ -12,8 +12,9 @@ export interface CollisionWorld {
   /**
    * Horizontal push that moves a vertical capsule (axis from `bottom` to
    * `top`, `radius`) out of the geometry, or undefined when it touches nothing.
+   * For clearance tests, includeVertical counts flat ceilings as contact with a zero horizontal push.
    */
-  pushOut(bottom: Vector3, top: Vector3, radius: number): { x: number; z: number } | undefined;
+  pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical?: boolean): { x: number; z: number } | undefined;
 }
 
 /** Positions (and optional indices) of geometries that are already in world space. */
@@ -96,7 +97,7 @@ export class Collider implements CollisionWorld {
     return best;
   }
 
-  pushOut(bottom: Vector3, top: Vector3, radius: number): { x: number; z: number } | undefined {
+  pushOut(bottom: Vector3, top: Vector3, radius: number, includeVertical = false): { x: number; z: number } | undefined {
     const seg = this.segment;
     seg.start.copy(bottom);
     seg.end.copy(top);
@@ -114,6 +115,7 @@ export class Collider implements CollisionWorld {
       intersectsTriangle: (tri) => {
         const dist = tri.closestPointToSegment(seg, this.onTriangle, this.onSegment);
         if (dist >= radius) return false;
+        if (includeVertical) touched = true;
         const n = this.normal;
         if (dist > 1e-6) n.subVectors(this.onSegment, this.onTriangle).divideScalar(dist);
         else tri.getNormal(n); // the axis passes through the triangle

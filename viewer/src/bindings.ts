@@ -86,6 +86,7 @@ export const ACTIONS = [
   { id: 'run', label: 'Run (flying: five times faster)', short: 'run', group: 'foot', kind: 'held', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b7'], padModes: ['walk'], helpWith: 'forward' },
   { id: 'sprint', label: 'Run until you let go of the stick (flying: faster on / off)', short: 'run till you let go; flying: faster on / off', group: 'foot', kind: 'button', pad: ['b10'], only: 'pad' },
   { id: 'jump', label: 'Jump', short: 'jump', group: 'foot', kind: 'button', modes: ['walk'], keys: ['Space'], pad: ['b0'], helpWith: 'forward' },
+  { id: 'crouch', label: 'Crouch / stand', short: 'crouch / stand', group: 'foot', kind: 'button', modes: ['walk'], keys: ['KeyC'], pad: ['b1'] },
   { id: 'fly', label: 'Fly / no-clip (forward follows the view)', short: 'fly / walk', group: 'foot', kind: 'button', keys: ['KeyF'], pad: ['b2'] },
   { id: 'climb', label: 'Flying: up and down', short: 'flying: up / down', group: 'foot', kind: 'axis', modes: ['fly'], pos: 'flying up', neg: 'flying down', keys: ['Space'], negKeys: ['KeyZ'], pad: ['b7', '-b6', 'b5', '-b4'], helpWith: 'fly' },
   ...LEVELS,
@@ -102,7 +103,7 @@ export const ACTIONS = [
   // general
   { id: 'drive', label: 'Get into a car on the nearest road / out again', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
   { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
-  { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyC'] },
+  { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyM'] },
   { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button', keys: ['KeyT'] },
   { id: 'buildings', label: 'Village buildings: coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'] },

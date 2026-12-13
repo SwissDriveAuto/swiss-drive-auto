@@ -111,6 +111,15 @@ describe('re-mapping the keyboard', () => {
 });
 
 describe('re-mapping the gamepad', () => {
+  it('toggles crouch once per B press on foot and keeps the driving camera binding', () => {
+    const m = mapper(defaultBindings());
+    const b = pad({ pressed: [1] });
+    assert.deepEqual(m.update(b, 'walk').actions, ['crouch']);
+    assert.deepEqual(m.update(b, 'walk').actions, []);
+    m.update(pad(), 'drive');
+    assert.deepEqual(m.update(b, 'drive').actions, ['drive-view']);
+  });
+
   it('a new button for an action triggers it, the old one no longer does', () => {
     const b = assign(defaultBindings(), { id: 'jump', field: 'pad', index: 0 }, 'b1');
     const m = mapper(b);
