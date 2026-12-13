@@ -70,9 +70,9 @@ export interface TreeBudget {
 }
 
 export const TREE_BUDGETS: Record<Quality, TreeBudget> = {
-  low: { radius: 700, full: 160, shadows: 0, impostors: 2500 },
-  medium: { radius: 1100, full: 260, shadows: 220, impostors: 4500 },
-  high: { radius: 1500, full: 360, shadows: 340, impostors: 7000 },
+  low: { radius: 600, full: 160, shadows: 0, impostors: 2500 },
+  medium: { radius: 900, full: 260, shadows: 200, impostors: 4500 },
+  high: { radius: 1200, full: 360, shadows: 300, impostors: 7000 },
 };
 
 /** Beyond the 3D trees the density falls as (radius / distance)^this: slower than (full / distance)², so the canopy keeps its shape. */
@@ -376,10 +376,10 @@ function roundNormals(g: BufferGeometry, cx: number, cy: number, cz: number, sx:
 
 const TRUNK: [number, number, number] = [0.07, 0.045, 0.03];
 
-/** A broadleaf tree about 14 m high: a trunk and an irregular round crown. */
-export function broadleafGeometry(): BufferGeometry {
-  const trunk = paint(new CylinderGeometry(0.22, 0.38, 6.5, 6, 1, true).translate(0, 2.25, 0), () => TRUNK);
-  const crown = new IcosahedronGeometry(1, 1);
+/** A broadleaf tree about 14 m high: a trunk and an irregular round crown (`simple`: fewer faces, for far away). */
+export function broadleafGeometry(simple = false): BufferGeometry {
+  const trunk = paint(new CylinderGeometry(0.22, 0.38, 6.5, simple ? 4 : 6, 1, true).translate(0, 2.25, 0), () => TRUNK);
+  const crown = new IcosahedronGeometry(1, simple ? 0 : 1);
   const pos = crown.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     // the same bump for the same corner (the geometry repeats corners per face)
@@ -399,16 +399,16 @@ export function broadleafGeometry(): BufferGeometry {
   return mergeGeometries([trunk, c])!;
 }
 
-/** A conifer about 18 m high: a trunk and three stacked cones. */
-export function coniferGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [paint(new CylinderGeometry(0.15, 0.32, 5, 5, 1, true).translate(0, 1.5, 0), () => TRUNK)];
+/** A conifer about 18 m high: a trunk and three stacked cones (`simple`: fewer faces, for far away). */
+export function coniferGeometry(simple = false): BufferGeometry {
+  const parts: BufferGeometry[] = [paint(new CylinderGeometry(0.15, 0.32, 5, simple ? 3 : 5, 1, true).translate(0, 1.5, 0), () => TRUNK)];
   const tiers: [number, number, number][] = [
     [3.3, 7.5, 2.4],
     [2.6, 6.8, 6.4],
     [1.8, 6.6, 10.6],
   ];
   tiers.forEach(([r, h, y0], i) => {
-    const cone = new ConeGeometry(r, h, 7, 1, false).translate(0, y0 + h / 2, 0);
+    const cone = new ConeGeometry(r, h, simple ? 5 : 7, 1, !simple).translate(0, y0 + h / 2, 0);
     cone.rotateY(i * 0.9);
     const g = paint(cone, (x, y, z) => {
       const t = Math.min(1, Math.max(0, (y - y0) / h));
@@ -450,59 +450,111 @@ export interface TreeSource {
   cellsNear(x: number, z: number, radius: number, kind: 'leaf' | 'card'): CellRequest[];
   /** The finest loaded terrain covering all of `box`: its heights and level. */
   heights(box: Box2): { at: (x: number, z: number) => number | undefined; level: number } | undefined;
+  /** Its level only (-1: none), cheaply. */
+  levelOver(box: Box2): number;
+  /** Changes whenever terrain or land cover is loaded or unloaded. */
+  version(): number;
   blocked?(x: number, z: number): boolean;
 }
 
 export const boxDist = (b: Box2, p: { x: number; z: number }): number => Math.hypot(Math.max(b.minX - p.x, 0, p.x - b.maxX), Math.max(b.minZ - p.z, 0, p.z - b.maxZ));
+const farDist = (b: Box2, p: { x: number; z: number }): number => Math.hypot(Math.max(p.x - b.minX, b.maxX - p.x), Math.max(p.z - b.minZ, b.maxZ - p.z));
+
+/** Cells whose nearest point is farther than this draw the simpler shapes, m. */
+export const LOD_DISTANCE = 400;
+
+/** The cells are looked up again after the camera has moved this far, m. */
+const REFRESH_DISTANCE = 20;
 
 /**
  * The cells of one step around the camera: plants them nearest first within
  * a time budget per frame, plants a cell again when it needs more ranks or
- * finer inputs are loaded, and drops cells out of range.
+ * finer inputs are loaded, and drops cells out of range. The cells are
+ * looked up again only when the camera has moved a little, the source has
+ * changed or planting is pending; every frame only sets how many trees each
+ * cell draws.
  */
 export class CellSet {
   readonly cells = new Map<string, TreeCell>();
   private readonly kind: 'leaf' | 'card';
   private readonly build: (cell: TreeCell) => Mesh[];
-  private readonly draw: (cell: TreeCell, near: number, far: number) => void;
+  private readonly draw: (cell: TreeCell, near: number) => void;
+  private readonly last = new Vector3(Infinity, 0, Infinity);
+  private lastVersion = -1;
+  private lastRadius = 0;
+  private pending = true;
+  private frame = 0;
+  /** Each cell's draw count is set every this many frames. */
+  private readonly stagger: number;
 
-  constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number, far: number) => void) {
+  constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number) => void, stagger = 1) {
     this.kind = kind;
     this.build = build;
     this.draw = draw;
+    this.stagger = stagger;
   }
 
   /** `need(near, far)`: the rank needed by a cell whose nearest and farthest points are that far away (0: none). Returns the time spent planting, ms. */
   update(eye: Vector3, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
-    const near = src.cellsNear(eye.x, eye.z, radius, this.kind);
-    const keep = new Set(near.map((c) => c.id));
-    for (const [id, cell] of this.cells) if (!keep.has(id) && boxDist(cell.box, eye) > radius * 1.1) this.drop(id);
-    near.sort((p, q) => boxDist(p.box, eye) - boxDist(q.box, eye));
     const t0 = performance.now();
     let spent = 0;
-    for (const c of near) {
-      const d = boxDist(c.box, eye);
-      const far = Math.hypot(Math.max(eye.x - c.box.minX, c.box.maxX - eye.x), Math.max(eye.z - c.box.minZ, c.box.maxZ - eye.z));
-      let cell = this.cells.get(c.id);
-      const want = need(d, far);
-      if (want > 0 && c.ground && spent < budgetMs) {
-        const h = src.heights(c.box);
-        const detail = h ? Math.min(h.level, c.groundLevel) : -1;
-        if (h && (!cell || cell.rank < want || detail > cell.detail)) {
-          const rank = bandTop(want);
-          const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}) });
-          if (p) {
-            if (cell) this.drop(c.id);
-            cell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [] };
-            cell.meshes = this.build(cell);
-            this.cells.set(c.id, cell);
-          }
-          spent = performance.now() - t0;
+    const version = src.version();
+    const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH_DISTANCE;
+    if (refreshed) {
+      this.last.copy(eye);
+      this.lastVersion = version;
+      this.lastRadius = radius;
+      this.pending = false;
+      const tq = performance.now();
+      const near = src.cellsNear(eye.x, eye.z, radius, this.kind);
+      const keep = new Set(near.map((c) => c.id));
+      for (const [id, cell] of this.cells) if (!keep.has(id) && boxDist(cell.box, eye) > radius * 1.1) this.drop(id);
+      near.sort((p, q) => boxDist(p.box, eye) - boxDist(q.box, eye));
+      for (const c of near) {
+        // the rank needed soon: as if the camera were already a refresh step closer
+        const d = Math.max(0, boxDist(c.box, eye) - REFRESH_DISTANCE);
+        const want = need(d, farDist(c.box, eye) + REFRESH_DISTANCE);
+        const cell = this.cells.get(c.id);
+        if (!(want > 0) || !c.ground || (cell && cell.rank >= want && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
+        if (spent >= budgetMs) {
+          this.pending = true;
+          break;
         }
+        const h = src.heights(c.box);
+        if (!h) continue;
+        const detail = Math.min(h.level, c.groundLevel);
+        if (cell && cell.rank >= want && detail <= cell.detail) continue;
+        const rank = bandTop(want);
+        const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}) });
+        if (p) {
+          if (cell) this.drop(c.id);
+          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [] };
+          fresh.meshes = this.build(fresh);
+          this.cells.set(c.id, fresh);
+        }
+        spent = performance.now() - t0;
       }
-      if (cell) this.draw(cell, want > 0 ? d : Infinity, far);
+    }
+    const td = performance.now();
+    // how many trees each cell draws: a share of the cells per frame (the shader thins the trees in between)
+    const k = this.frame++ % this.stagger;
+    let i = 0;
+    for (const cell of this.cells.values()) {
+      if (refreshed || i++ % this.stagger === k) {
+        const d = boxDist(cell.box, eye);
+        this.draw(cell, need(d, farDist(cell.box, eye)) > 0 ? d : Infinity);
+      }
     }
     return spent;
+  }
+
+  /** Bytes of the instances' buffers (GPU memory). */
+  get bytes(): number {
+    const arrays = new Set<ArrayBufferView>();
+    for (const c of this.cells.values()) for (const m of c.meshes) arrays.add((m.geometry.getAttribute('vtTree') as InterleavedBufferAttribute).data.array as ArrayBufferView);
+    let n = 0;
+    for (const a of arrays) n += a.byteLength;
+    return n;
   }
 
   drop(id: string): void {
@@ -540,8 +592,8 @@ export function cellSphere(box: Box2, lists: Float32Array[], grow: number): Sphe
 }
 
 /** Per-instance attributes from a planted list: vtTree (x, y, z, scale) and vtTree2 (turn, rank). */
-export function instanceAttributes(geo: InstancedBufferGeometry, list: Float32Array): void {
-  const buf = new InstancedInterleavedBuffer(list, STRIDE, 1);
+export function instanceAttributes(geo: InstancedBufferGeometry, list: Float32Array | InstancedInterleavedBuffer): void {
+  const buf = list instanceof InstancedInterleavedBuffer ? list : new InstancedInterleavedBuffer(list, STRIDE, 1);
   geo.setAttribute('vtTree', new InterleavedBufferAttribute(buf, 4, 0));
   geo.setAttribute('vtTree2', new InterleavedBufferAttribute(buf, 2, 4));
   geo.instanceCount = 0;
@@ -552,7 +604,8 @@ export function instanceAttributes(geo: InstancedBufferGeometry, list: Float32Ar
 export class TreeLayer {
   readonly root = new Group();
   readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) } };
-  private readonly geometry: Record<Species, BufferGeometry>;
+  /** Per species the shape close up and the simpler one for cells beyond `LOD_DISTANCE`. */
+  private readonly geometry: Record<Species, [BufferGeometry, BufferGeometry]>;
   private readonly material: MeshLambertMaterial;
   private readonly depth: MeshDepthMaterial;
   private readonly cells: CellSet;
@@ -561,7 +614,7 @@ export class TreeLayer {
   /** `fade`: patches the leaf material like the rest of the world (the edge fade of lighting.ts). */
   constructor(fade?: (m: Material) => void) {
     this.root.name = 'trees';
-    this.geometry = { broadleaf: broadleafGeometry(), conifer: coniferGeometry() };
+    this.geometry = { broadleaf: [broadleafGeometry(), broadleafGeometry(true)], conifer: [coniferGeometry(), coniferGeometry(true)] };
     this.material = new MeshLambertMaterial({ vertexColors: true });
     this.material.name = 'trees';
     patchTrees(this.material, this.uniforms, 'vt-trees', true);
@@ -572,6 +625,7 @@ export class TreeLayer {
       'leaf',
       (cell) => this.buildCell(cell),
       (cell, near) => this.drawCell(cell, near),
+      2,
     );
   }
 
@@ -579,6 +633,11 @@ export class TreeLayer {
     let n = 0;
     for (const c of this.cells.cells.values()) for (const m of c.meshes) if (m.visible) n += (m.geometry as InstancedBufferGeometry).instanceCount;
     return n;
+  }
+
+  /** Estimated GPU memory of the trees' instances, bytes. */
+  get bytes(): number {
+    return this.cells.bytes;
   }
 
   /** Plants, thins and drops cells around the camera, planting for at most `budgetMs` (the rest next time); returns the time spent planting. */
@@ -595,29 +654,33 @@ export class TreeLayer {
     for (const s of SPECIES) {
       const list = cell.planted[s];
       if (!list.length) continue;
-      const base = this.geometry[s];
-      const geo = new InstancedBufferGeometry();
-      // the shape's attributes are shared by every cell (uploaded once)
-      for (const [name, attr] of Object.entries(base.attributes)) geo.setAttribute(name, attr);
-      if (base.index) geo.setIndex(base.index);
-      instanceAttributes(geo, list);
-      geo.boundingSphere = sphere;
-      const mesh = new Mesh(geo, this.material);
-      mesh.name = `trees/${cell.id}/${s}`;
-      mesh.customDepthMaterial = this.depth;
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.userData.species = s;
-      this.root.add(mesh);
-      out.push(mesh);
+      const instances = new InstancedInterleavedBuffer(list, STRIDE, 1);
+      this.geometry[s].forEach((base, lod) => {
+        const geo = new InstancedBufferGeometry();
+        // the shape's attributes are shared by every cell, the instances by both shapes (each uploaded once)
+        for (const [name, attr] of Object.entries(base.attributes)) geo.setAttribute(name, attr);
+        if (base.index) geo.setIndex(base.index);
+        instanceAttributes(geo, instances);
+        geo.boundingSphere = sphere;
+        const mesh = new Mesh(geo, this.material);
+        mesh.name = `trees/${cell.id}/${s}/${lod}`;
+        mesh.customDepthMaterial = this.depth;
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.visible = false;
+        mesh.userData = { species: s, lod };
+        this.root.add(mesh);
+        out.push(mesh);
+      });
     }
     return out;
   }
 
   private drawCell(cell: TreeCell, near: number): void {
+    const lod = near < LOD_DISTANCE ? 0 : 1;
     for (const mesh of cell.meshes) {
       const geo = mesh.geometry as InstancedBufferGeometry;
-      geo.instanceCount = visibleCount(cell.planted[mesh.userData.species as Species], near, this.budget);
+      geo.instanceCount = mesh.userData.lod === lod ? visibleCount(cell.planted[mesh.userData.species as Species], near, this.budget) : 0;
       mesh.visible = geo.instanceCount > 0;
       mesh.castShadow = near < this.budget.shadows;
     }
@@ -630,7 +693,7 @@ export class TreeLayer {
 
   dispose(): void {
     this.clear();
-    for (const s of SPECIES) this.geometry[s].dispose();
+    for (const s of SPECIES) for (const g of this.geometry[s]) g.dispose();
     this.material.dispose();
     this.depth.dispose();
   }

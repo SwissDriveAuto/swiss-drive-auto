@@ -417,6 +417,7 @@ export class ImpostorLayer {
       'card',
       (cell) => this.buildCell(cell),
       (cell, near) => this.drawCell(cell, near),
+      4,
     );
   }
 
@@ -424,6 +425,11 @@ export class ImpostorLayer {
     let n = 0;
     for (const c of this.cells.cells.values()) for (const m of c.meshes) if (m.visible) n += (m.geometry as InstancedBufferGeometry).instanceCount;
     return n;
+  }
+
+  /** Estimated GPU memory of the cards' instances and pictures, bytes. */
+  get bytes(): number {
+    return this.cells.bytes + (this.atlas.vtAtlasC.value ? 2 * IMPOSTOR_CELL * IMPOSTOR_CELL * 4 * 4 * (4 / 3) : 0);
   }
 
   /** Plants, thins and drops the cells of the card step (after the 3D trees' update, which sets the shared uniforms); returns the time spent planting. */

@@ -332,6 +332,8 @@ export class WorldStreamer implements Scenery {
   private readonly trees: TreeLayer;
   private readonly cards: ImpostorLayer;
   private readonly treeSource: TreeSource;
+  /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
+  private loadVersion = 0;
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
     this.opts = opts;
@@ -362,6 +364,8 @@ export class WorldStreamer implements Scenery {
     this.treeSource = {
       cellsNear: (x, z, r, kind) => this.treeCellsNear(x, z, r, kind),
       heights: (box) => this.heightsOver(box),
+      levelOver: (box) => this.heightsOver(box)?.level ?? -1,
+      version: () => this.loadVersion,
       blocked: (x, z) => !!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2,
     };
     // the terrain collides as a height field: one part over the whole area
@@ -844,6 +848,7 @@ export class WorldStreamer implements Scenery {
       return;
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
+    if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'ground') {
       it.state = 'ready';
       this.loadedBytes += it.bytes;
@@ -978,6 +983,7 @@ export class WorldStreamer implements Scenery {
     const it = this.items.get(key);
     if (!it) return;
     this.items.delete(key);
+    if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
     } else if (it.kind === 'ground') {
@@ -1057,7 +1063,7 @@ export class WorldStreamer implements Scenery {
       else if (it.kind === 'roads') roads++;
       else lines++;
     }
-    return { terrain, shown: this.display.size, buildings, far, roads, lines, ground, trees: this.trees.count, cards: this.cards.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
+    return { terrain, shown: this.display.size, buildings, far, roads, lines, ground, trees: this.trees.count, cards: this.cards.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round((this.loadedBytes + this.trees.bytes + this.cards.bytes) / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
   }
 
   stats(): string[] {
