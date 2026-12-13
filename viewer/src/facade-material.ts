@@ -87,8 +87,9 @@ varying vec4 vtFa;
 varying vec4 vtFs;
 `;
 const WALL_VERTEX_BODY = `
-  vtFa = vtFacade * ${f(FACADE_UNIT)};
-  vtFs = vec4(vtFacadeShape.xyz * ${f(FACADE_UNIT)}, vtFacadeShape.w);
+  // per-facade values stay in their integer units: the fragment rounds them, so they are exactly the same over a facade
+  vtFa = vec4(vtFacade.xyz * ${f(FACADE_UNIT)}, vtFacade.w);
+  vtFs = vtFacadeShape;
 `;
 
 const WALL_FRAGMENT_HEAD = `
@@ -114,10 +115,10 @@ const WALL_FRAGMENT_BODY = `
     float u = vtFa.x;
     float v = vtFa.y;
     float g = vtFa.z;
-    float L = vtFa.w;
-    float E = vtFs.x;
-    float Ur = vtFs.y;
-    float R = vtFs.z;
+    float L = floor(vtFa.w + 0.5) * ${f(FACADE_UNIT)};
+    float E = floor(vtFs.x + 0.5) * ${f(FACADE_UNIT)};
+    float Ur = floor(vtFs.y + 0.5) * ${f(FACADE_UNIT)};
+    float R = floor(vtFs.z + 0.5) * ${f(FACADE_UNIT)};
     float code = floor(vtFs.w + 0.5);
     int mat = int(mod(code, 8.0));
     float storey = 2.5 + mod(floor(code / 8.0), 16.0) * 0.07;
@@ -125,7 +126,7 @@ const WALL_FRAGMENT_BODY = `
     int pick = int(mod(seed, 4.0));
     // metres per pixel on the wall; the detail fades out as it grows
     float pw = max(max(fwidth(u), fwidth(v)), 0.002);
-    float detail = 1.0 - smoothstep(0.09, 0.3, pw);
+    float detail = 1.0 - smoothstep(0.12, 0.4, pw);
     // the ground line's slope along the wall (g is linear in u on a facade)
     vec2 du = vec2(dFdx(u), dFdy(u));
     vec2 dg = vec2(dFdx(g), dFdy(g));
@@ -386,6 +387,9 @@ const ROOF_FRAGMENT_BODY = `
       scale = 0.3;
     }
     pattern = mix(p, ${f(ROOF_PATTERN_AVERAGE)}, smoothstep(0.08, 0.35, pw / scale));
+    // weathering patches of a few metres, seen from further away (averaging 1)
+    float weather = texture2D(vtFacadeTex, vtRoofP.xz * 0.0625 + vec2(0.37, 0.71)).a;
+    pattern *= mix(0.86 + 0.28 * weather, 1.0, smoothstep(0.6, 2.0, pw));
 #endif
     diffuseColor.rgb = rc * pattern;
   }
