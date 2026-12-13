@@ -30,7 +30,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 ## Next: village and game
 
 - [ ] Whole canton at low resolution around the site square (horizon, no hard edge)
-- [ ] Loading by distance and level of detail (also the base for 3D Tiles)
+- [x] Loading by distance and level of detail (also the base for 3D Tiles)
 - [ ] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
 - [ ] Driving: ghost car of the best run

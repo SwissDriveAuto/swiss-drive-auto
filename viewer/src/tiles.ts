@@ -164,6 +164,8 @@ export interface Selection {
   tau: number;
   /** Tiles that are refined now (kept for the next frame's hysteresis). */
   refined: Set<string>;
+  /** Estimated GPU memory of `want`, bytes. */
+  bytes?: number;
 }
 
 /**
@@ -171,12 +173,13 @@ export interface Selection {
  * tile can be drawn now; `previous` is the last selection's refined set.
  */
 export function selectTerrain(tree: TileTree, view: View, opts: SelectOptions, ready: (id: string) => boolean, previous: ReadonlySet<string> = new Set()): Selection {
-  let tau = opts.tau;
+  let o = opts;
   for (let attempt = 0; ; attempt++) {
-    const sel = selectOnce(tree, view, { ...opts, tau }, ready, previous);
+    const sel = selectOnce(tree, view, o, ready, previous);
     const bytes = sel.want.reduce((s, t) => s + t.bytes, 0);
-    if (bytes <= opts.budgetBytes || attempt >= 12) return sel;
-    tau *= 1.25;
+    if (bytes <= opts.budgetBytes || attempt >= 12) return { ...sel, bytes };
+    // coarser everywhere; after a few steps also a smaller radius of the levels kept for the roads
+    o = { ...o, tau: o.tau * 1.25, ...(attempt >= 4 && o.minRefine ? { minRefine: { ...o.minRefine, distance: o.minRefine.distance * 0.7 } } : {}) };
   }
 }
 

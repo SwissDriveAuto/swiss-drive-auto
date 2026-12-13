@@ -116,8 +116,8 @@ export interface StreamBudget {
 
 /** Budgets per graphics quality (desktop GPU of about 8 GB at high; WebXR uses low). */
 export const STREAM_BUDGETS: Record<'low' | 'medium' | 'high', StreamBudget> = {
-  low: { tau: 3, terrainBytes: 450e6, buildingRadius: 1200, farRadius: 6000, roadRadius: 800, maxLoads: 4, uploadsPerFrame: 1 },
-  medium: { tau: 2, terrainBytes: 800e6, buildingRadius: 2000, farRadius: 10000, roadRadius: 1200, maxLoads: 6, uploadsPerFrame: 1 },
+  low: { tau: 3, terrainBytes: 600e6, buildingRadius: 1200, farRadius: 6000, roadRadius: 800, maxLoads: 4, uploadsPerFrame: 1 },
+  medium: { tau: 2, terrainBytes: 900e6, buildingRadius: 2000, farRadius: 10000, roadRadius: 1200, maxLoads: 6, uploadsPerFrame: 1 },
   high: { tau: 1.5, terrainBytes: 1200e6, buildingRadius: 2500, farRadius: 14000, roadRadius: 1500, maxLoads: 6, uploadsPerFrame: 2 },
 };
 
@@ -293,7 +293,7 @@ export class WorldStreamer implements Scenery {
   private settleWaiters: { resolve: () => void; until: number }[] = [];
   private loadedBytes = 0;
   private counters = { loaded: 0, unloaded: 0, failed: 0 };
-  private lastSelection = { terrainWanted: 0, tau: 0 };
+  private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
@@ -456,7 +456,7 @@ export class WorldStreamer implements Scenery {
     const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes }, ready, this.refined);
     this.refined = sel.refined;
     this.display = new Set(sel.display.map((t) => t.id));
-    this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau };
+    this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
 
     // what to have loaded, with priorities (smaller first)
     const wanted = new Map<string, { kind: ItemKind; id: string; file: string; box: Box3Like; priority: number; bytes: number }>();
@@ -809,7 +809,7 @@ export class WorldStreamer implements Scenery {
   }
 
   /** Counts for the overlay and tests. */
-  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; loading: number; parsed: number; gpuMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
+  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
     const terrain = this.manifest.levels.map(() => 0);
     let buildings = 0;
     let far = 0;
@@ -825,7 +825,7 @@ export class WorldStreamer implements Scenery {
       else if (it.kind === 'roads') roads++;
       else lines++;
     }
-    return { terrain, shown: this.display.size, buildings, far, roads, lines, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
+    return { terrain, shown: this.display.size, buildings, far, roads, lines, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
   }
 
   stats(): string[] {

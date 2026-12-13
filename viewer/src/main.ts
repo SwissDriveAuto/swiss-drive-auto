@@ -964,6 +964,10 @@ Object.assign(window, {
     get world() {
       return worldPkg?.info();
     },
+    /** The road network of the loaded centreline tiles of a world package (tests). */
+    get worldRoads() {
+      return worldPkg?.network;
+    },
     /** Level of the world terrain tile drawn at (x, z), and the finest built there (tests). */
     worldLevelAt(x: number, z: number) {
       return worldPkg?.levelAt(x, z);
