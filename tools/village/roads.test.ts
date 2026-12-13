@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { parseGpkgLines } from './geopackage.ts';
 import type { Grid } from './raster.ts';
-import { classifyRoad, clipPolyline, readRoads, roadMesh, roadSurface, type RoadLine } from './roads.ts';
+import { classifyRoad, clipPolyline, readRoads, roadCentrelines, roadMesh, roadSurface, type RoadLine } from './roads.ts';
 import { TerrainPosts } from './terrain.ts';
 import { gpkgLine, writeRoadsGpkg } from './test-helpers.ts';
 import { extractFirstEntry } from './zip.ts';
@@ -212,5 +212,23 @@ describe('roads', () => {
       assert.equal(await extractFirstEntry(zip), file);
       assert.equal((await stat(file)).mtimeMs, first, 'not extracted again');
     });
+  });
+});
+
+describe('road centrelines', () => {
+  it('clips to the square, converts to the world frame and drops 2D lines from the carried ones', () => {
+    const lines = [
+      road([[E - 50, N + 50, 500], [E + 50, N + 50, 502]]),
+      road([[E + 10, N + 10, 530], [E + 20, N + 10, 530]], { carried: true }),
+      road([[E + 30, N + 30, Number.NaN], [E + 40, N + 30, Number.NaN]], { carried: true }),
+      road([[E + 60, N + 60, 500], [E + 60.2, N + 60, 500]]),
+    ];
+    const { file, length } = roadCentrelines(lines, rect, origin);
+    assert.equal(file.format, 'village-twin-road-lines');
+    assert.equal(file.lines.length, 3, 'the 20 cm piece is left out');
+    assert.deepEqual(file.lines[0]!.points, [0, 501, -50, 50, 502, -50]);
+    assert.equal(file.lines[1]!.carried, true);
+    assert.equal(file.lines[2]!.carried, false);
+    assert.equal(length, 70);
   });
 });

@@ -7,7 +7,7 @@ import { buildVillage } from './build.ts';
 import { run } from './main.ts';
 import { readSwisstopoFiles } from './sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from './test-helpers.ts';
-import type { BuildingExtras, VillageManifest } from './types.ts';
+import type { BuildingExtras, RoadLinesFile, VillageManifest } from './types.ts';
 import { fromHex, toHex, wallColour } from './colours.ts';
 
 describe('village build', () => {
@@ -124,6 +124,13 @@ describe('village build', () => {
     const se = manifest.chunks.find((c) => c.id === '1_1')!;
     const bridge = readGlbInfo(new Uint8Array(await readFile(path.join(out, se.roads!.file))));
     assert.ok(bridge.max[1] > fixtureHeight(FIXTURE_CENTRE.e + 260, FIXTURE_CENTRE.n - 100) + 29.9);
+    // the centrelines for the viewer: one per drawn line, in the world frame, the bridge carried
+    const lines = JSON.parse(await readFile(path.join(out, roads.lines!.file), 'utf8')) as RoadLinesFile;
+    assert.equal(lines.format, 'village-twin-road-lines');
+    assert.equal(lines.lines.length, roads.lines!.count);
+    assert.ok(Math.abs(roads.lines!.length - roads.classes.reduce((s, c) => s + c.length, 0)) <= roads.classes.length);
+    assert.ok(lines.lines.some((l) => l.carried));
+    for (const l of lines.lines) for (let i = 0; i < l.points.length; i += 3) assert.ok(Math.abs(l.points[i]!) <= 500 && Math.abs(l.points[i + 2]!) <= 500);
   });
 
   it('the command line reads the site file and reports a missing one', async () => {

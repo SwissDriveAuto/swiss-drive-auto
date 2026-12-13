@@ -5,6 +5,9 @@
  * `manifest.json`. See tools/village/README.md.
  */
 
+/** How a road is drawn: hard surfaces are paved; natural ones are tracks, or paths when narrow. */
+export type RoadSurface = 'paved' | 'track' | 'path';
+
 /** Axis-aligned box in the world frame, metres. */
 export interface WorldBounds {
   min: [number, number, number];
@@ -54,7 +57,31 @@ export interface RoadSummary {
   /** Line features left out: tunnels (and lines inside buildings), and classes without a road width (ferries, car trains, via ferratas). */
   skipped: { tunnel: number; other: number };
   triangles: number;
+  /** The centrelines of the drawn lines (for the viewer's driving mode); absent in packages built before it. */
+  lines?: { file: string; count: number; length: number };
 }
+
+/** One road or path centreline inside the square, world frame. */
+export interface RoadCentreline {
+  /** The swissTLM3D class (`objektart`). */
+  kind: string;
+  surface: RoadSurface;
+  /** Drawn width, m. */
+  width: number;
+  /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
+  carried: boolean;
+  /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. */
+  points: number[];
+}
+
+/** `roads/lines.json`: every drawn road and path line, clipped to the square. */
+export interface RoadLinesFile {
+  format: 'village-twin-road-lines';
+  version: 1;
+  lines: RoadCentreline[];
+}
+
+export const ROAD_LINES_FORMAT = 'village-twin-road-lines';
 
 export interface SourceDataset {
   dataset: string;

@@ -18,10 +18,11 @@ import { Mesh } from '../house/mesh.ts';
 import type { Vec2 } from '../house/types.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
 import { toWorld, type Origin, type TerrainPosts } from './terrain.ts';
+import { ROAD_LINES_FORMAT, type RoadCentreline, type RoadLinesFile, type RoadSurface } from './types.ts';
 
 export const ROADS_TABLE = 'tlm_strassen_strasse';
 
-export type RoadSurface = 'paved' | 'track' | 'path';
+export type { RoadSurface };
 
 /**
  * Drawn width per road class, m. swissTLM3D classes are width ranges
@@ -389,4 +390,34 @@ export function roadMesh(lines: readonly RoadLine[], rect: Rect, posts: TerrainP
     }
   }
   return { mesh, length };
+}
+
+/**
+ * The centrelines of `lines` inside `square`, in the world frame, for the
+ * viewer (surface checks, minimap, driving). Coordinates are rounded to
+ * centimetres (2D lines get height 0 and are never carried); pieces shorter than 0.5 m are left out. Returns the file and
+ * the total length, m.
+ */
+export function roadCentrelines(lines: readonly RoadLine[], square: Rect, origin: Origin): { file: RoadLinesFile; length: number } {
+  const out: RoadCentreline[] = [];
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  let total = 0;
+  for (const l of lines) {
+    for (const piece of clipPolyline(l.points, square)) {
+      const points: number[] = [];
+      let length = 0;
+      let heights = true;
+      for (let i = 0; i < piece.points.length; i += 3) {
+        const [x, y, z] = toWorld(origin, piece.points[i]!, piece.points[i + 1]!, piece.points[i + 2]!);
+        if (i > 0) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
+        if (!Number.isFinite(y)) heights = false;
+        points.push(r2(x), Number.isFinite(y) ? r2(y) : 0, r2(z));
+      }
+      if (length < 0.5) continue;
+      total += length;
+      // a carried line without heights cannot give its deck: it is treated as lying on the terrain
+      out.push({ kind: l.kind, surface: l.surface, width: l.width, carried: l.carried && heights, points });
+    }
+  }
+  return { file: { format: ROAD_LINES_FORMAT, version: 1, lines: out }, length: total };
 }

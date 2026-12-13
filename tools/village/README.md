@@ -30,6 +30,7 @@ data/village/
 ├── manifest.json        # origin (E0, N0), chunks, files, triangle counts, source dates, attribution
 ├── terrain/<c>_<r>.glb  # terrain chunk with its aerial image embedded (JPEG), unlit material
 ├── roads/<c>_<r>.glb    # roads and paths of the chunk: one mesh, vertex colours, unlit material
+├── roads/lines.json     # the road and path centrelines of the square (viewer driving mode)
 └── buildings/<c>_<r>.glb
 ```
 
@@ -64,7 +65,8 @@ The classes are width ranges (e.g. "4m Strasse" is 4–6 m); the drawn width is 
 - **Draping:** a ribbon is a row of stations across the road (columns about two post spacings wide). Stations sit at the line's vertices and wherever the terrain between two stations leaves the ribbon by more than 8 cm (down to an eighth of the post spacing). Where the terrain still bulges above the ribbon between the vertices of a station or a cap, those are raised by that much. The ribbon floats 10 cm above the terrain, plus 4 mm per metre of width and 1 cm for paved roads, so wider and paved roads win where ribbons overlap; the viewer also draws roads with a depth offset. On the real 3 km square fewer than 0.05 % of sampled points of the ribbons lie more than 3 cm below the terrain.
 - **Joins:** the ribbon edges are mitred at the line's vertices (at most twice the half width), bends of more than 60° get a disc, and the line's own ends get a round cap, so lines that meet at a junction overlap instead of leaving gaps. Where a chunk edge cuts a line, it ends square and the neighbouring chunk continues it with the same edge points.
 - **Budget:** about 90,000 triangles for the 3 × 3 km square (roughly 1 triangle per metre of line), one draw call per chunk.
-- **Manifest:** `roads` lists the line features and their length inside the square per class, the lines left out, and the road triangles; each chunk with roads has `roads: { file, triangles, length }`; `sources` names swissTLM3D with its release year.
+- **Centrelines:** `roads/lines.json` (`format: "village-twin-road-lines"`) lists every drawn line clipped to the square: class, surface, width, whether it is carried (bridge), and its points in the world frame rounded to centimetres. Bridge points carry the deck heights; elsewhere the heights follow the terrain only roughly (the viewer uses the terrain). The viewer's driving mode uses them for the road surface, placing the car, checkpoints and the minimap. Packages built before it have no such file; the viewer then cannot drive.
+- **Manifest:** `roads` lists the line features and their length inside the square per class, the lines left out, the road triangles, and `lines: { file, count, length }` for the centrelines; each chunk with roads has `roads: { file, triangles, length }`; `sources` names swissTLM3D with its release year.
 
 ## Tests
 
