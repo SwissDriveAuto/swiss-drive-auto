@@ -1,0 +1,53 @@
+# --- Private house data: never commit (see docs/PROJECT_SPEC.md §3.2) ---
+private/
+*.sh3d
+*.vtpkg
+
+# --- Downloaded / generated geodata and captures (large, reproducible or personal) ---
+data/
+tiles/
+captures/
+*.tif
+*.tiff
+*.laz
+*.las
+*.ply
+*.spz
+*.splat
+*.gdb/
+*.gpkg
+
+# --- Secrets and local config ---
+.env
+.env.*
+!.env.example
+
+# --- Node / web viewer ---
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# --- Python tooling ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# --- Blender ---
+*.blend1
+
+# --- Worktrees, editor, OS, agent-local settings ---
+.worktrees/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
