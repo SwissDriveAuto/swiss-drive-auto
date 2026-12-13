@@ -7,11 +7,7 @@
  * village road (driving mode, see drive.ts) and out again. See viewer/README.md.
  */
 import {
-  Color,
-  DirectionalLight,
-  Fog,
   Group,
-  HemisphereLight,
   Mesh,
   MeshLambertMaterial,
   PerspectiveCamera,
@@ -27,7 +23,7 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import { Collider } from './collider.ts';
 import { IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
-import { houseFootprint, insetConvex, plinthGeometry, type Footprint } from './footprint.ts';
+import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { loadVillage, type BuildingStyle, type LoadedVillage } from './village.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
@@ -42,6 +38,8 @@ import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { DriveHud } from './drive-hud.ts';
 import { checkRoadLines, RoadNetwork } from './roadnet.ts';
+import { nextQuality, parseQuality } from './graphics.ts';
+import { Graphics } from './lighting.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
@@ -55,7 +53,6 @@ const FLY_SPEED = 4;
 /** Fly speed over the village, m/s; Shift multiplies any fly speed by FAST_FLY. */
 const VILLAGE_FLY_SPEED = 40;
 const FAST_FLY = 5;
-const SKY = 0xbfd6ea;
 const VR_SPEED = 1.5;
 /** Gamepad look rates at full right-stick deflection, radians per second. */
 const PAD_TURN = 2.6;
@@ -87,12 +84,8 @@ app.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new Scene();
-scene.background = new Color(SKY);
-// Cheap lighting for the Quest: no shadows. A bright ground colour keeps downward faces (ceilings) readable indoors.
-scene.add(new HemisphereLight(0xffffff, 0xc9c1b2, 2.4));
-const sun = new DirectionalLight(0xffffff, 1.0);
-sun.position.set(6, 10, 4);
-scene.add(sun);
+// Lights, sky, fog and shadows by graphics quality (O cycles, `?quality=low|medium|high`); WebXR always gets low (see lighting.ts).
+const graphics = new Graphics(renderer, scene, parseQuality(params.get('quality')));
 
 const rig = new Group(); // at the feet; the camera is the head
 const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -212,6 +205,7 @@ async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoade
     ground.name = 'ground';
     roots.push(ground);
   }
+  for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground' });
   scene.add(...roots);
   // The house is static: compute matrices once.
   for (const root of roots) {
@@ -263,7 +257,12 @@ async function load(): Promise<void> {
     scene.add(village.root);
     const m = village.manifest;
     // a 3 km scene: see across it, fade out the edge
-    scene.fog = new Fog(SKY, m.size * 0.8, m.size * 2.5);
+    graphics.setVillage(m.size, {
+      minX: Math.min(...m.chunks.map((c) => c.minX)),
+      maxX: Math.max(...m.chunks.map((c) => c.maxX)),
+      minZ: Math.min(...m.chunks.map((c) => c.minZ)),
+      maxZ: Math.max(...m.chunks.map((c) => c.maxZ)),
+    });
     camera.far = m.size * 3;
     camera.updateProjectionMatrix();
     flySpeed = VILLAGE_FLY_SPEED;
@@ -282,6 +281,7 @@ async function load(): Promise<void> {
         );
       }
     }
+    graphics.adoptVillage(village.root, village.roads);
   }
   if (houseFiles && plan) {
     const surfaces = await loadHouse(houseFiles, plan, loader);
@@ -448,6 +448,11 @@ function onAction(a: Action): void {
     case 'measure':
       if (!measurement) void measure();
       break;
+    case 'quality':
+      if (renderer.xr.isPresenting) break;
+      graphics.setQuality(nextQuality(graphics.quality));
+      hud.setNote(`Graphics ${graphics.quality}: ${QUALITY_NOTES[graphics.quality]}`);
+      break;
     case 'help':
       helpEl.hidden = !helpEl.hidden;
       break;
@@ -471,12 +476,14 @@ function onAction(a: Action): void {
 }
 
 renderer.xr.addEventListener('sessionstart', () => {
+  graphics.setXr(true);
   if (driving?.active) leaveCar();
   xrRecentre = true;
   hud.panel.visible = true;
   helpEl.hidden = true;
 });
 renderer.xr.addEventListener('sessionend', () => {
+  graphics.setXr(false);
   hud.panel.visible = false;
   camera.position.set(0, EYE_HEIGHT, 0);
   camera.quaternion.identity();
@@ -512,6 +519,7 @@ async function makeDriving(): Promise<Driving | string> {
     },
     localStore(),
   );
+  graphics.adopt(d.model.root);
   scene.add(d.model.root, d.markers);
   return d;
 }
@@ -714,6 +722,36 @@ function pollGamepad(): void {
   }
 }
 
+const QUALITY_NOTES = {
+  low: 'the plain look, no shadows (as in VR)',
+  medium: 'sun shadows, sky and haze',
+  high: 'sharper, longer sun shadows',
+} as const;
+const camPos = new Vector3();
+
+/** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
+function heightAboveGround(): number {
+  if (!village || !walker?.fly) return 0;
+  camera.getWorldPosition(camPos);
+  const c = village.manifest.chunks.find((k) => camPos.x >= k.minX && camPos.x <= k.maxX && camPos.z >= k.minZ && camPos.z <= k.maxZ);
+  return c ? camPos.y - c.bounds.min[1] : 0;
+}
+
+/** Whether the camera is inside the house (its lowest level's outline, below the top of the house). */
+function insideHouse(): boolean {
+  if (!house || !footprint || driving?.active) return false;
+  camera.getWorldPosition(camPos);
+  const top = houseTop ?? (houseTop = new Box3().setFromObject(house).max.y);
+  if (camPos.y < placement.y + footprint.floor - 0.5 || camPos.y > top) return false;
+  // into house-local coordinates (the inverse of toWorld)
+  const dx = camPos.x - placement.x;
+  const dz = camPos.z - placement.z;
+  const c = Math.cos(placement.yaw);
+  const s = Math.sin(placement.yaw);
+  return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
+}
+let houseTop: number | undefined;
+
 let last = performance.now();
 let lastHud = 0;
 
@@ -740,6 +778,7 @@ renderer.setAnimationLoop((time) => {
       }
     }
   }
+  graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
   renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
@@ -750,7 +789,7 @@ renderer.setAnimationLoop((time) => {
     const p = walker?.position;
     hud.setStats([
       `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
-      `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}`,
+      `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}  gfx ${graphics.quality}`,
       p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
       measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
     ]);
@@ -852,5 +891,11 @@ Object.assign(window, {
       desktop.pitch = pitch;
     },
     stats: () => ({ ...frames.summary(), ...lastRender, cpuMs }),
+    /** Graphics quality shown now, and a setter (tests). */
+    get quality() {
+      return graphics.quality;
+    },
+    setQuality: (q: string) => graphics.setQuality(parseQuality(q, graphics.quality)),
+    graphics,
   },
 });

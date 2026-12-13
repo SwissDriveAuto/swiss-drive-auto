@@ -97,9 +97,9 @@ export function shapeTrigger(v: number, deadZone: number): number {
 
 /** Edge-triggered buttons per mode. */
 const ACTIONS: Record<PadMode, Partial<Record<number, Action>>> = {
-  walk: { [BUTTON.south]: 'jump', [BUTTON.west]: 'fly', [BUTTON.north]: 'drive', [BUTTON.start]: 'help', [BUTTON.up]: 'level-up', [BUTTON.down]: 'level-down', [BUTTON.left]: 'roof', [BUTTON.right]: 'stairs' },
-  fly: { [BUTTON.west]: 'fly', [BUTTON.north]: 'drive', [BUTTON.start]: 'help', [BUTTON.up]: 'level-up', [BUTTON.down]: 'level-down', [BUTTON.left]: 'roof', [BUTTON.right]: 'stairs' },
-  drive: { [BUTTON.north]: 'drive', [BUTTON.east]: 'drive-view', [BUTTON.west]: 'drive-reset', [BUTTON.back]: 'drive-run', [BUTTON.start]: 'help' },
+  walk: { [BUTTON.south]: 'jump', [BUTTON.west]: 'fly', [BUTTON.north]: 'drive', [BUTTON.start]: 'help', [BUTTON.up]: 'level-up', [BUTTON.down]: 'level-down', [BUTTON.left]: 'roof', [BUTTON.right]: 'stairs', [BUTTON.r3]: 'quality' },
+  fly: { [BUTTON.west]: 'fly', [BUTTON.north]: 'drive', [BUTTON.start]: 'help', [BUTTON.up]: 'level-up', [BUTTON.down]: 'level-down', [BUTTON.left]: 'roof', [BUTTON.right]: 'stairs', [BUTTON.r3]: 'quality' },
+  drive: { [BUTTON.north]: 'drive', [BUTTON.east]: 'drive-view', [BUTTON.west]: 'drive-reset', [BUTTON.back]: 'drive-run', [BUTTON.start]: 'help', [BUTTON.r3]: 'quality' },
 };
 
 export interface PadFrame {
