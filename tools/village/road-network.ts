@@ -73,6 +73,12 @@ export interface NetNode {
   patch?: PatchPoint[];
   /** Junctions: the best surface of the lines meeting there. */
   surface?: RoadSurface;
+  /**
+   * Whether a bridge line ends here. Set on the nodes of a network shard
+   * (world package), whose `ends` may name only the lines in the shard;
+   * otherwise it is read from the lines at the node.
+   */
+  bridge?: boolean;
 }
 
 /** Driving profile of a line: knots along it (arc length s from its start), road height h on the centreline and bank b (slope towards the line's left). */
@@ -857,7 +863,10 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
     // past an end the terrain is fitted only where the road stops (a dead end, a tunnel mouth) or meets
     // other roads on the ground (the junction patch, the next ribbon); under a bridge it is left alone
     const endKind = (n: number): NodeKind => net.nodes[n]?.kind ?? 'join'; // a line cut at the area's edge goes on
-    const onBridge = (n: number) => net.nodes[n]?.ends.some((e) => net.lines[e.line]!.carried) ?? false;
+    const onBridge = (n: number) => {
+      const node = net.nodes[n];
+      return node?.bridge ?? node?.ends.some((e) => net.lines[e.line]?.carried) ?? false;
+    };
     const fitsPast = [line.nodes[0], line.nodes[1]].map((n) => !onBridge(n));
     const dropsPast = [line.nodes[0], line.nodes[1]].map((n) => endKind(n) === 'end' || endKind(n) === 'portal');
     for (let i = 0; i + 1 < line.pts.length; i++) {

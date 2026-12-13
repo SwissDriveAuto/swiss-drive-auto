@@ -108,6 +108,21 @@ export interface RoadCentreline {
   profile?: number[];
   /** Width of the soft shoulder drawn beyond each side of the road, m (since v0.12). */
   shoulder?: number;
+  /**
+   * Per end (first point, last point): whether the road stops dead there with
+   * a round cap (no other line meets it). Absent in older files, where the
+   * viewer counts the line ends meeting there; a file cut out of a larger
+   * network (world package tiles, the square's edge) needs it, as a line cut
+   * at the file's edge goes on in the next file.
+   */
+  caps?: [boolean, boolean];
+  /**
+   * Per end: the lateral unit offset of the drawn road's end station in the
+   * world frame (x, z; towards the line's left, mitred), where two lines join;
+   * null where it is the end segment's own left normal. Absent in older
+   * files, where the viewer mitres joins itself.
+   */
+  endOffsets?: [[number, number] | null, [number, number] | null];
 }
 
 /** A junction patch: the road surface where lines meet, as drawn (a fan of triangles from the centre around the ring). */
