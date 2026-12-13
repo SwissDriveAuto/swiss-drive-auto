@@ -23,85 +23,12 @@
  * overlapping roads never flicker. Road meshes of packages built before
  * v0.12 (no road coordinates) keep the plain unlit vertex colours.
  */
-import {
-  DataTexture,
-  DoubleSide,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  NoColorSpace,
-  RepeatWrapping,
-  RGBAFormat,
-  UnsignedByteType,
-  type Material,
-  type Mesh,
-} from 'three';
+import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
 import { ROAD_SHOULDERS, ROAD_STYLE_CODES } from '../../tools/village/types.ts';
+import { byte, cellular, fbm, hash, noise, tilingTexture } from './procedural.ts';
 
 /** Side of the road texture, px; RGBA8 with mipmaps is about 1.4 MB of GPU memory. */
 export const ROAD_TEXTURE_SIZE = 512;
-
-const hash = (x: number, y: number, seed: number): number => {
-  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 2246822519);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-const smooth = (t: number) => t * t * (3 - 2 * t);
-const wrap = (i: number, n: number) => ((i % n) + n) % n;
-
-/** Value noise on a lattice of `cells` × `cells` over the unit square, tiling. */
-function noise(x: number, y: number, cells: number, seed: number): number {
-  const fx = x * cells;
-  const fy = y * cells;
-  const ix = Math.floor(fx);
-  const iy = Math.floor(fy);
-  const tx = smooth(fx - ix);
-  const ty = smooth(fy - iy);
-  const v = (i: number, j: number) => hash(wrap(i, cells), wrap(j, cells), seed);
-  const a = v(ix, iy) + (v(ix + 1, iy) - v(ix, iy)) * tx;
-  const b = v(ix, iy + 1) + (v(ix + 1, iy + 1) - v(ix, iy + 1)) * tx;
-  return a + (b - a) * ty;
-}
-
-function fbm(x: number, y: number, cells: number, octaves: number, seed: number): number {
-  let sum = 0;
-  let amp = 0.5;
-  let norm = 0;
-  for (let o = 0; o < octaves; o++) {
-    sum += noise(x, y, cells << o, seed + o * 17) * amp;
-    norm += amp;
-    amp *= 0.5;
-  }
-  return sum / norm;
-}
-
-/** Distances to the nearest and second-nearest feature point of a tiling cellular pattern, and the nearest cell's hash. */
-function cellular(x: number, y: number, cells: number, seed: number): { f1: number; f2: number; id: number } {
-  const fx = x * cells;
-  const fy = y * cells;
-  const ix = Math.floor(fx);
-  const iy = Math.floor(fy);
-  let f1 = 9;
-  let f2 = 9;
-  let id = 0;
-  for (let j = -1; j <= 1; j++)
-    for (let i = -1; i <= 1; i++) {
-      const cx = wrap(ix + i, cells);
-      const cy = wrap(iy + j, cells);
-      const px = ix + i + hash(cx, cy, seed);
-      const py = iy + j + hash(cx, cy, seed + 1);
-      const d = Math.hypot(px - fx, py - fy);
-      if (d < f1) {
-        f2 = f1;
-        f1 = d;
-        id = hash(cx, cy, seed + 2);
-      } else if (d < f2) f2 = d;
-    }
-  return { f1, f2, id };
-}
-
-const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 
 /** The road texture: R asphalt, G gravel, B earth (detail around 0.5), A macro noise; tiling in both directions. */
 export function roadTextureData(size = ROAD_TEXTURE_SIZE): Uint8Array {
@@ -137,15 +64,7 @@ export function roadTextureData(size = ROAD_TEXTURE_SIZE): Uint8Array {
 }
 
 export function roadTexture(anisotropy = 1, size = ROAD_TEXTURE_SIZE): DataTexture {
-  const tex = new DataTexture(roadTextureData(size), size, size, RGBAFormat, UnsignedByteType);
-  tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.magFilter = LinearFilter;
-  tex.minFilter = LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = anisotropy;
-  tex.colorSpace = NoColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  return tilingTexture(roadTextureData(size), size, anisotropy);
 }
 
 const S = ROAD_STYLE_CODES;
