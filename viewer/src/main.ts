@@ -62,8 +62,9 @@ document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new Scene();
 scene.background = new Color(0xbfd6ea);
-scene.add(new HemisphereLight(0xffffff, 0x8a7d68, 2.2));
-const sun = new DirectionalLight(0xffffff, 1.4);
+// Cheap lighting for the Quest: no shadows. A bright ground colour keeps downward faces (ceilings) readable indoors.
+scene.add(new HemisphereLight(0xffffff, 0xc9c1b2, 2.4));
+const sun = new DirectionalLight(0xffffff, 1.0);
 sun.position.set(6, 10, 4);
 scene.add(sun);
 
@@ -102,6 +103,9 @@ let cpuMs = 0;
 let lastRender = { calls: 0, triangles: 0 };
 
 const desktop = new DesktopInput(renderer.domElement, onAction);
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
+});
 const xrInput = new XrInput(onAction);
 const snap = new SnapTurn(30);
 let xrRecentre = false;
