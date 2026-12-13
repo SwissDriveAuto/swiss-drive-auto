@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Grid } from './raster.ts';
-import { DEFAULT_LODS, planChunks, terrainMesh, toWorld } from './terrain.ts';
+import { DEFAULT_LODS, planChunks, TerrainPosts, terrainMesh, toWorld } from './terrain.ts';
 
 const plane = (e: number, n: number) => 100 + 0.1 * (e - 2600000) - 0.05 * (n - 1200000);
 function planeGrid(minE: number, maxN: number, res: number, size: number): Grid {
@@ -30,7 +30,7 @@ describe('terrain', () => {
     const rect = { minE: 2600000, minN: 1200000, maxE: 2600100, maxN: 1200100 };
     const grid = planeGrid(2599980, 1200120, 10, 15);
     const origin = { e0: 2600000, n0: 1200000 };
-    const mesh = terrainMesh(rect, 10, grid, origin, { skirt: 5 });
+    const mesh = terrainMesh(new TerrainPosts(rect, 10, grid), origin, { skirt: 5 });
     const posts = 11 * 11;
     const border = 4 * 10;
     assert.equal(mesh.positions.length / 3, posts + border);
@@ -50,5 +50,26 @@ describe('terrain', () => {
     }
     // skirt vertices hang 5 m below the edge
     assert.ok(Math.abs(mesh.positions[posts * 3 + 1]! - (plane(2600000, 1200100) - 5)) < 1e-9);
+  });
+
+  it('interpolates the posts exactly as the mesh triangulates them', () => {
+    const rect = { minE: 2600000, minN: 1200000, maxE: 2600020, maxN: 1200020 };
+    // a bumpy grid: the two triangles of a cell differ from bilinear interpolation
+    const grid: Grid = { minE: 2599995, maxN: 1200025, res: 10, width: 4, height: 4, bands: 1, data: new Float32Array([0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0]) };
+    const posts = new TerrainPosts(rect, 10, grid);
+    const origin = { e0: 2600000, n0: 1200000 };
+    const mesh = terrainMesh(posts, origin, { skirt: 0 });
+    // every point inside a mesh triangle has the triangle's plane height
+    for (let t = 0; t < mesh.triangleCount; t++) {
+      const p = [0, 1, 2].map((k) => mesh.positions.slice(mesh.indices[t * 3 + k]! * 3, mesh.indices[t * 3 + k]! * 3 + 3));
+      for (const [wa, wb] of [[0.2, 0.3], [0.5, 0.25], [0.1, 0.8]] as const) {
+        const wc = 1 - wa - wb;
+        const x = p[0]![0]! * wa + p[1]![0]! * wb + p[2]![0]! * wc;
+        const y = p[0]![1]! * wa + p[1]![1]! * wb + p[2]![1]! * wc;
+        const z = p[0]![2]! * wa + p[1]![2]! * wb + p[2]![2]! * wc;
+        assert.ok(Math.abs(posts.heightAt(x + origin.e0, origin.n0 - z) - y) < 1e-9, `triangle ${t}`);
+      }
+    }
+    assert.equal(posts.heightAt(2599000, 1201000), posts.height(0, 0), 'clamped to the chunk');
   });
 });

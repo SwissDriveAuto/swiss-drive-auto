@@ -7,7 +7,8 @@ import { buildVillage } from './build.ts';
 import { run } from './main.ts';
 import { readSwisstopoFiles } from './sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from './test-helpers.ts';
-import type { VillageManifest } from './types.ts';
+import type { BuildingExtras, VillageManifest } from './types.ts';
+import { fromHex, toHex, wallColour } from './colours.ts';
 
 describe('village build', () => {
   let fx: Fixture;
@@ -42,6 +43,7 @@ describe('village build', () => {
         ['swissALTI3D', ['2020'], 4],
         ['SWISSIMAGE', ['2021'], 4],
         ['swissBUILDINGS3D 3.0 Beta', ['2022'], 1],
+        ['swissTLM3D', ['2024'], 1],
       ],
     );
     assert.deepEqual(manifest.totals.buildings, 2, 'building C lies outside the square');
@@ -71,8 +73,57 @@ describe('village build', () => {
     const ne = manifest.chunks.find((c) => c.id === '1_0')!;
     const info = readGlbInfo(new Uint8Array(await readFile(path.join(out, ne.buildings!.file))));
     const building = info.json.nodes.find((n) => n.name === 'building/A')!;
-    assert.deepEqual(building.extras, { kind: 'building', id: 'A', egid: 9000001 });
+    const { colours, ...rest } = building.extras as unknown as BuildingExtras;
+    assert.deepEqual(rest, { kind: 'building', id: 'A', egid: 9000001 });
     assert.deepEqual(info.json.materials.map((m) => m.name).sort(), ['roof', 'wall']);
+    // the fixture image is dark blue near the centre: red and green grow towards the far east and north edges of each km tile
+    assert.equal(colours?.roofSampled, true);
+    const [r, g, b] = fromHex(colours!.roof);
+    assert.ok(b > r && b > g, `roof ${colours!.roof}`);
+    assert.equal(colours!.wall, toHex(wallColour('A', [r, g, b])));
+    for (const n of building.children!.map((i) => info.json.nodes[i]!)) assert.ok(info.json.meshes[n.mesh!]!.primitives[0]!.attributes.COLOR_0 !== undefined, n.name);
+    assert.equal(manifest.totals.buildingsWithRoofColour, 2);
+  });
+
+  it('drapes the roads per chunk, one mesh with vertex colours each, and summarises them', async () => {
+    const roads = manifest.roads!;
+    assert.deepEqual(roads.skipped, { tunnel: 1, other: 1 });
+    assert.deepEqual(
+      roads.classes.map((c) => [c.kind, c.segments]),
+      [
+        ['6m Strasse', 1],
+        ['4m Strasse', 1],
+        ['3m Strasse', 1],
+        ['1m Weg', 1],
+      ],
+    );
+    const fourMetre = roads.classes.find((c) => c.kind === '4m Strasse')!;
+    assert.equal(fourMetre.length, Math.round(200 + Math.hypot(200, 25) + 200));
+    const withRoads = manifest.chunks.filter((c) => c.roads);
+    assert.equal(roads.triangles, withRoads.reduce((s, c) => s + c.roads!.triangles, 0));
+    assert.equal(manifest.totals.terrainTriangles > 0, true);
+    // the paved road runs from the south-west chunk through the corner of the north-west one into the north-east one
+    assert.deepEqual(withRoads.map((c) => c.id).sort(), ['0_0', '0_1', '1_0', '1_1']);
+    const sw = manifest.chunks.find((c) => c.id === '0_1')!;
+    const glb = new Uint8Array(await readFile(path.join(out, sw.roads!.file)));
+    const info = readGlbInfo(glb);
+    assert.equal(info.triangles, sw.roads!.triangles);
+    assert.equal(info.json.meshes.length, 1, 'one draw call per chunk');
+    assert.ok(info.json.meshes[0]!.primitives[0]!.attributes.COLOR_0 !== undefined);
+    assert.ok(info.json.extensionsUsed?.includes('KHR_materials_unlit'));
+    // every vertex lies a few centimetres above the plane of the fixture
+    const json = info.json as unknown as { accessors: { bufferView: number }[]; bufferViews: { byteOffset: number; byteLength: number }[] };
+    const view = json.bufferViews[json.accessors[info.json.meshes[0]!.primitives[0]!.attributes.POSITION]!.bufferView]!;
+    const bin = 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true) + 8;
+    const pos = new Float32Array(glb.slice(bin + view.byteOffset, bin + view.byteOffset + view.byteLength).buffer);
+    for (let i = 0; i < pos.length; i += 3) {
+      const above = pos[i + 1]! - fixtureHeight(FIXTURE_CENTRE.e + pos[i]!, FIXTURE_CENTRE.n - pos[i + 2]!);
+      assert.ok(above > 0.03 && above < 0.2, `vertex ${i / 3} is ${above} m above the terrain`);
+    }
+    // the bridge is carried 30 m above the terrain
+    const se = manifest.chunks.find((c) => c.id === '1_1')!;
+    const bridge = readGlbInfo(new Uint8Array(await readFile(path.join(out, se.roads!.file))));
+    assert.ok(bridge.max[1] > fixtureHeight(FIXTURE_CENTRE.e + 260, FIXTURE_CENTRE.n - 100) + 29.9);
   });
 
   it('the command line reads the site file and reports a missing one', async () => {

@@ -1,6 +1,6 @@
 /**
  * Minimal glTF 2.0 binary (GLB) writer: named nodes, one mesh per node,
- * positions + optional normals and texture coordinates + indices. Y up,
+ * positions + optional normals, texture coordinates and vertex colours + indices. Y up,
  * metres. Each node gets its own material unless it names a shared one; a
  * material may carry one embedded image (JPEG or PNG) and may be unlit.
  */
@@ -23,12 +23,13 @@ export interface SceneNode {
 }
 
 const FLOAT = 5126;
+const UINT8 = 5121;
 const UINT16 = 5123;
 const UINT32 = 5125;
 const ARRAY_BUFFER = 34962;
 const ELEMENT_ARRAY_BUFFER = 34963;
 
-const srgbToLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+export const srgbToLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 export function hexToLinear(hex: string): [number, number, number, number] {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -122,6 +123,16 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
       json.accessors.push({ bufferView: addView(new Float32Array(mesh.uvs), ARRAY_BUFFER), componentType: FLOAT, count: vertexCount, type: 'VEC2' });
       attributes.TEXCOORD_0 = json.accessors.length - 1;
     }
+    if (mesh.colors.length) {
+      // normalised bytes, RGBA (vertex attributes must be 4-byte aligned)
+      const rgba = new Uint8Array(vertexCount * 4);
+      for (let i = 0; i < vertexCount; i++) {
+        for (let k = 0; k < 3; k++) rgba[i * 4 + k] = Math.round(Math.min(1, Math.max(0, mesh.colors[i * 3 + k]!)) * 255);
+        rgba[i * 4 + 3] = 255;
+      }
+      json.accessors.push({ bufferView: addView(rgba, ARRAY_BUFFER), componentType: UINT8, normalized: true, count: vertexCount, type: 'VEC4' });
+      attributes.COLOR_0 = json.accessors.length - 1;
+    }
     json.accessors.push({ bufferView: addView(idx, ELEMENT_ARRAY_BUFFER), componentType: idx instanceof Uint16Array ? UINT16 : UINT32, count: idx.length, type: 'SCALAR' });
     const idxAcc = json.accessors.length - 1;
     json.meshes.push({ name: node.name, primitives: [{ attributes, indices: idxAcc, material: addMaterial(node) }] });
@@ -177,7 +188,7 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
 export interface GlbInfo {
   json: {
     nodes: { name: string; mesh?: number; children?: number[]; extras?: Record<string, unknown> }[];
-    meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number }; indices: number; material: number }[] }[];
+    meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number; COLOR_0?: number }; indices: number; material: number }[] }[];
     materials: { name: string; doubleSided?: boolean; extensions?: Record<string, unknown>; pbrMetallicRoughness?: { baseColorTexture?: { index: number } } }[];
     images?: { bufferView: number; mimeType: string }[];
     extensionsUsed?: string[];

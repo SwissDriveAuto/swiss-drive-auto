@@ -26,7 +26,7 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import { Collider } from './collider.ts';
 import { IDENTITY, placeHouse, toWorld, type Placement } from './placement.ts';
-import { loadVillage, type LoadedVillage } from './village.ts';
+import { loadVillage, type BuildingStyle, type LoadedVillage } from './village.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { DesktopInput, SnapTurn, XrInput, type Action } from './input.ts';
@@ -116,6 +116,10 @@ let walker: Walker | undefined;
 const world = new CompositeWorld();
 let spawns: Spawn[] = [];
 let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'kind';
+/** Roads and paths over the village imagery; `?roads=0` starts without them. */
+let showRoads = params.get('roads') !== '0';
+/** Village building look; `?buildings=plain` starts with the plain two-colour look. */
+let buildingStyle: BuildingStyle = params.get('buildings') === 'plain' ? 'plain' : 'coloured';
 let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
 let measurement: Measurement | undefined;
 let lastSummary: FrameSummary | undefined;
@@ -213,6 +217,8 @@ async function load(): Promise<void> {
       world,
       onProgress: (done, total) => (statusEl.textContent = `Loading village… ${done}/${total} chunks`),
     });
+    village.roads.visible = showRoads;
+    buildingStyle = village.setBuildingStyle(buildingStyle);
     scene.add(village.root);
     const m = village.manifest;
     // a 3 km scene: see across it, fade out the edge
@@ -351,6 +357,21 @@ function onAction(a: Action): void {
       colourMode = colourMode === 'kind' ? 'finish' : 'kind';
       if (house) setColourMode(house, colourMode);
       hud.setNote(colourMode === 'kind' ? 'Colours by surface kind' : 'Colours from the plan finishes');
+      break;
+    case 'roads':
+      if (!village) break;
+      showRoads = !showRoads;
+      village.roads.visible = showRoads;
+      hud.setNote(village.roads.children.length ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This village package has no roads');
+      break;
+    case 'buildings':
+      if (!village) break;
+      if (!village.hasBuildingColours) {
+        hud.setNote('This village package has no building colours (rebuild it with npm run village:build)');
+        break;
+      }
+      buildingStyle = village.setBuildingStyle(buildingStyle === 'coloured' ? 'plain' : 'coloured');
+      hud.setNote(buildingStyle === 'coloured' ? 'Buildings coloured: roofs from the aerial imagery, plaster walls' : 'Buildings plain: one wall and one roof colour');
       break;
     case 'measure':
       if (!measurement) void measure();
@@ -559,6 +580,9 @@ Object.assign(window, {
     },
     get placement() {
       return placement;
+    },
+    get buildingStyle() {
+      return village?.buildingStyle;
     },
     get collisionParts() {
       return world.built;

@@ -4,7 +4,7 @@
 
 ## Status
 
-Early development. The project is defined by its specification, which is still under review. Three tool sets exist in `tools/`: a downloader for swisstopo open data, the house tools (import, validate, build), and the village build (terrain, aerial imagery and buildings for the site square). The web viewer in `viewer/` walks through a house package on the desktop and in the Quest 2 browser, and flies over the village with the house placed in it (`npm run viewer:dev`, see [`viewer/README.md`](viewer/README.md)).
+Early development. The project is defined by its specification, which is still under review. Three tool sets exist in `tools/`: a downloader for swisstopo open data, the house tools (import, validate, build), and the village build (terrain, aerial imagery, roads and paths, and buildings for the site square). The web viewer in `viewer/` walks through a house package on the desktop and in the Quest 2 browser, and flies over the village with the house placed in it (`npm run viewer:dev`, see [`viewer/README.md`](viewer/README.md)).
 
 ```sh
 npm install
