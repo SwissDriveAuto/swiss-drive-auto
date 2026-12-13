@@ -88,11 +88,11 @@ kbd {
   color: #ffe680;
 }
 #drive-keys {
-  left: 50%;
-  top: 10px;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  padding: 3px 10px;
+  left: 10px;
+  bottom: 10px;
+  max-width: 34ch;
+  padding: 4px 10px;
+  line-height: 1.7;
 }
 #drive-map {
   position: fixed;

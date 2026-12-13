@@ -13,10 +13,10 @@
  *   height, pitch and roll. Where the ground falls away faster than the
  *   suspension can follow (a crest at speed) the car leaves it and falls
  *   with gravity until it lands.
- * - Collision: three vertical capsules along the body against the obstacle
+ * - Collision: three spheres along the body against the obstacle
  *   world (buildings and the house); a hit removes the speed into the wall
  *   and some of the rest, so the car stops or slides along. Steps of
- *   1/120 s move at most 0.3 m at top speed, well under the capsule radius,
+ *   1/120 s move at most 0.3 m at top speed, well under the sphere radius,
  *   so it never tunnels.
  *
  * Frame: x east, y up, z south (spec §4.1). `yaw` as the walker's: forward
@@ -88,10 +88,14 @@ export const CAR = {
   gravity: 9.81,
   /** Extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
   suspension: 8,
-  /** Collision capsule radius and its height range above the wheels' contact, m. */
+  /**
+   * Collision spheres: radius, and the lowest point they reach above the
+   * wheels' contact, m. Building parts lower than that (where the data puts a
+   * building's top just above a road on a slope) do not stop the car; walls
+   * that reach the sphere centres stop it at the full radius.
+   */
   bodyRadius: 0.9,
-  bodyLow: 0.35,
-  bodyHigh: 1.4,
+  bodyLow: 1.0,
 } as const;
 
 /** Offsets of the collision capsules along the body, m. */
@@ -314,9 +318,8 @@ export class Vehicle {
       for (const off of BODY_CIRCLES) {
         const cx = p.x + fx * off;
         const cz = p.z + fz * off;
-        this.bottom.set(cx, p.y + CAR.bodyLow + CAR.bodyRadius, cz);
-        this.top.set(cx, p.y + CAR.bodyHigh, cz);
-        if (this.top.y < this.bottom.y) this.top.y = this.bottom.y;
+        this.top.set(cx, p.y + CAR.bodyLow + CAR.bodyRadius, cz);
+        this.bottom.set(cx, this.top.y - 0.01, cz);
         const push = world.pushOut(this.bottom, this.top, CAR.bodyRadius);
         if (!push) continue;
         p.x += push.x;

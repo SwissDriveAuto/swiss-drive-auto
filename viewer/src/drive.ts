@@ -5,7 +5,8 @@
  *
  * Getting in puts the car on the drivable road nearest the walker, facing
  * along it (the way closest to the view). Getting out puts the walker on
- * foot on the ground beside the car, in walking mode.
+ * foot on the ground beside the car, in walking mode; the car stays parked
+ * there until the next drive.
  */
 import { AdditiveBlending, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { CarModel } from './car.ts';
@@ -143,7 +144,7 @@ export class Driving {
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
     this.active = false;
-    this.model.root.visible = false;
+    // the car stays parked where it was left; the checkpoints wait for the next drive
     this.markers.visible = false;
     return v.yaw;
   }
