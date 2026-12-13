@@ -21,6 +21,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
+import { prepareInterior } from './interior.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
@@ -245,7 +246,9 @@ function makePlinth(fp: Footprint, groundMin: number): Mesh | undefined {
   return mesh;
 }
 
-async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader): Promise<number> {
+let interior: ReturnType<typeof prepareInterior> | undefined;
+
+async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader, furnished: boolean): Promise<number> {
   const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
   house = new Group();
   house.name = 'house';
@@ -283,9 +286,28 @@ async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoade
   for (const r of roots) box.expandByObject(r);
   world.add({ name: 'house', box: box.expandByScalar(1), make: () => collider });
   console.info(`[viewer] house: ${collider.triangleCount} collision triangles (BVH ${(performance.now() - t0).toFixed(0)} ms)`);
+  // Attach after the static collision pass. Door hinges need live transforms.
+  if (furnished) {
+    try {
+      const model = (await loader.loadAsync(HOUSE_URL + 'interior.glb')).scene;
+      model.name = 'interior';
+      house.add(model);
+      interior = prepareInterior(model);
+      graphics.adopt(model);
+      const { bounds, collider: furniture } = interior;
+      if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
+    } catch (error) {
+      house.getObjectByName('interior')?.removeFromParent();
+      interior = undefined;
+      console.warn('[viewer] Could not load optional house interior', error);
+    }
+  }
+  const room = interior;
+  const point = new Vector3();
+  const clear = room ? (x: number, y: number, z: number) => room.spawnClear(house!.localToWorld(point.set(x, y, z))) : undefined;
   // spawn points are computed in the house frame and placed in the world
   spawns = floors.map((f) => {
-    const s = computeSpawn(housePlan, f.level);
+    const s = computeSpawn(housePlan, f.level, 0.2, clear);
     const p = toWorld(placement, s.x, s.y, s.z);
     return { ...s, ...p, yaw: s.yaw + placement.yaw };
   });
@@ -293,7 +315,7 @@ async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoade
 }
 
 async function load(): Promise<void> {
-  const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; village?: boolean } | undefined;
+  const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; village?: boolean; interior?: boolean } | undefined;
   const [houseJson, villageJson] = await Promise.all([
     served?.house === false ? undefined : fetchOptionalJson(`${HOUSE_URL}manifest.json`),
     served?.village === false ? undefined : fetchOptionalJson(`${VILLAGE_URL}manifest.json`),
@@ -384,7 +406,7 @@ async function load(): Promise<void> {
     graphics.adoptVillage(v.root, v.roads);
   }
   if (houseFiles && plan) {
-    const surfaces = await loadHouse(houseFiles, plan, loader);
+    const surfaces = await loadHouse(houseFiles, plan, loader, !!served?.interior && params.get('interior') !== '0');
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
@@ -910,6 +932,7 @@ renderer.setAnimationLoop((time) => {
     if (renderer.xr.isPresenting) updateXr(dt);
     else if (driving?.active) updateDriving(dt, time / 1000);
     else updateDesktop(dt);
+    interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
     if (village) {
       // a far-reaching view needs a larger near plane while flying, to keep depth precision
       const near = walker.fly ? 0.5 : driving?.active ? 0.2 : 0.1;

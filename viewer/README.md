@@ -21,6 +21,8 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 
 URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` (or `0`) inverts the gamepad's up and down look; `?padLook=0.5`, `?padSteer=0.5`, `?deadZone=0.2` and `?mouseLook=1.5` set the right-stick look speed, the steering sensitivity, the stick dead zone and the mouse look speed (these win over the [settings](#settings) for that visit and are not saved); `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?quality=low|medium|high` sets the starting graphics quality (default `high`, see [Graphics quality](#graphics-quality)); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
 
+If the house folder contains [optional furnishings](../docs/house-schema.md#optional-furnishings), the dev and preview servers advertise them automatically. Refresh after replacing the file. Use `?interior=0` to load just the structure. The village keeps its own lighting and controls.
+
 ## Desktop
 
 Hold a mouse button and drag to look around. L locks the mouse so it looks without holding a button (Esc releases it). These are the default keys; the [settings page](#settings) re-maps them, and the on-screen help shows the keys in use.

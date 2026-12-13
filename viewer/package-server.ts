@@ -128,7 +128,7 @@ function install(dirs: { house?: string; village?: string }, use: (h: Connect.Ne
     if ((req.url ?? '').split('?')[0] !== '/packages.json') return next();
     res.setHeader('Content-Type', TYPES['.json']!);
     res.setHeader('Cache-Control', 'no-store');
-    res.end(JSON.stringify({ house: !!dirs.house, village: !!dirs.village }));
+    res.end(JSON.stringify({ house: !!dirs.house, village: !!dirs.village, interior: !!dirs.house && existsSync(path.join(dirs.house, 'interior.glb')) }));
   });
   use(middleware('/house/', dirs.house, resolveHouseFile));
   use(middleware('/village/', dirs.village, resolveVillageFile));

@@ -123,3 +123,13 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 - Stairs have no winders, no railings, and no headroom check.
 - Roof parts are axis-aligned rectangles (gable or lean-to); the roof underside is the visible ceiling where a level has `hasCeiling: false`.
 - The importer's slabs are bounding rectangles of the walls.
+
+## Optional furnishings
+
+Place a self-contained `interior.glb` next to the house manifest. It uses the same local axes, scale and origin as the floor meshes. The viewer loads it separately so a normal house build can replace the structural meshes without removing furniture. Regenerate this file when the layout changes. Keep it private with the house package.
+
+The following glTF node extras are optional.
+
+- `solid: true` on an ordinary static mesh adds its triangles to walking collision. Decorations and hinged parts are excluded by default.
+- `door: { "center": [2, 0, 3], "radius": 1.2, "angle": 1.57 }` on a pivot opens its children around local Y. The example trigger is at floor height in house coordinates. Radius is horizontal distance in metres, with 0.75 m vertical tolerance. Angle is the signed rotation in radians relative to the closed pose. Add `"axis": "z"` for a lifting panel.
+- `roofDetail: true` makes the node follow roof visibility.

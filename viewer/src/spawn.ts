@@ -53,7 +53,7 @@ export function freeDistance(p: Vec2, dir: Vec2, walls: readonly Wall[], max = 2
  * when the plan has rooms) farthest from any wall and off the stairs, facing
  * the direction with the longest free view.
  */
-export function computeSpawn(plan: Plan, levelId?: string, gridStep = 0.2): Spawn {
+export function computeSpawn(plan: Plan, levelId?: string, gridStep = 0.2, clear?: (x: number, y: number, z: number) => boolean): Spawn {
   const levels = sortedLevels(plan);
   const level = levelId ? levelMap(plan).get(levelId) : levels[0];
   if (!level) throw new Error(`plan has no level ${levelId ?? '(none)'}`);
@@ -76,11 +76,12 @@ export function computeSpawn(plan: Plan, levelId?: string, gridStep = 0.2): Spaw
         const p: Vec2 = [x, z];
         if (!onFloor(p)) continue;
         const score = Math.min(wallClearance(p, walls), 3) + (inRoom(p) ? 10 : 0);
-        if (!best || score > best.score) best = { p, score };
+        if ((!best || score > best.score) && (!clear || clear(x, level.elevation, z))) best = { p, score };
       }
     }
   }
   if (!best) {
+    if (clear) return computeSpawn(plan, levelId, gridStep);
     // No usable floor: fall back to the centre of the walls' bounding box.
     const pts = walls.flatMap((w) => [w.start, w.end]);
     const c: Vec2 = pts.length ? [(Math.min(...pts.map((p) => p[0])) + Math.max(...pts.map((p) => p[0]))) / 2, (Math.min(...pts.map((p) => p[1])) + Math.max(...pts.map((p) => p[1]))) / 2] : [0, 0];
