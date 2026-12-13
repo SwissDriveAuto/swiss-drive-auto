@@ -19,7 +19,7 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
-URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` inverts the gamepad's up and down look; `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
+URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` inverts the gamepad's up and down look; `?roads=0` starts with the village roads hidden; `?buildings=plain` starts with the plain building look (default `coloured`); `?quality=low|medium|high` sets the starting graphics quality (default `high`, see [Graphics quality](#graphics-quality)); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
 
 ## Desktop
 
@@ -39,6 +39,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | T | Village: show or hide the roads and paths (to compare with the plain aerial imagery) |
 | B | Village buildings: coloured (roofs from the aerial imagery, plaster walls) or plain (one wall and one roof colour) |
 | V | Village: get into a car on the nearest road, and out again (see [Driving](#driving)) |
+| O | Graphics quality: low (the plain look without shadows, as in VR), medium, high (see [Graphics quality](#graphics-quality)) |
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
 
@@ -61,6 +62,7 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | Menu; Options | Help and the pad layout | Help and the pad layout |
 | D-pad ↑ ↓ | Next / previous level of the house | |
 | D-pad ← → | Roof on / off; walk the stairs | |
+| Right-stick click; R3 | Graphics quality | Graphics quality |
 
 - **Sticks:** a radial dead zone of 15 % (no drift), rescaled so the response starts at zero, and a response curve (exponent 1.5 for moving, 2 for looking) for fine control near the centre. Looking turns at up to 150° per second and tilts at up to 100° per second. `?invertY=1` inverts up and down.
 - **Triggers** are analogue (5 % dead zone): half throttle gives half the engine force, and the throttle, brake and steering reach the car model as analogue values, as the keyboard's full values do.
@@ -90,7 +92,37 @@ Reference dev machine, headless Chromium on the RTX 3070 (ANGLE/Vulkan), 1280 ×
 | Street level | on | 47 | 494,000 | 0.17 | 0.17 |
 | Street level | off | 35 | 470,000 | 0.14 | 0.14 |
 
-The coloured look costs nothing measurable (same draw calls and triangles; the differences are noise). The roads add one draw call per chunk in view (12–20) and 24,000–60,000 triangles, about 0.03 ms here. On the Quest 2 the same counts apply; its frame time still has to be measured (press P there).
+The coloured look costs nothing measurable (same draw calls and triangles; the differences are noise).
+
+**Graphics quality** (same machine and method, coloured buildings, roads on, the house shown; draw calls and triangles include the shadow passes):
+
+| View | Low: draws / triangles / GPU ms | Medium | High |
+|---|---|---|---|
+| Fly-in, 180 m up | 232 / 929,000 / 0.70 | 615 / 1,075,000 / 1.50 | 615 / 1,075,000 / 1.59 |
+| High, 300 m up | 222 / 872,000 / 0.67 | 613 / 1,026,000 / 1.46 | 613 / 1,026,000 / 1.47 |
+| Street level, open road | 58 / 703,000 / 0.22 | 403 / 824,000 / 0.84 | 403 / 824,000 / 0.86 |
+| Street level, slope | 47 / 494,000 / 0.22 | 222 / 575,000 / 0.59 | 382 / 586,000 / 0.87 |
+| House from outside, 12 m up | 212 / 817,000 / 0.63 | 570 / 940,000 / 1.41 | 567 / 932,000 / 1.40 |
+| Inside, ground floor | 112 / 860,000 / 0.39 | 441 / 950,000 / 1.02 | 449 / 962,000 / 1.04 |
+| Driving, chase camera | 179 / 830,000 / 0.60 | 555 / 925,000 / 1.53 | 556 / 929,000 / 1.50 |
+
+Low is the old rendering (the same counts as before). Medium and high cost about 0.5–0.9 ms more per frame here, mostly the two shadow passes: each cascade draws the shadow casters in it again, and the house's one draw call per surface (about 150) counts twice more, so the draw calls roughly triple near the house. The bigger shadow maps of high cost little over medium on this GPU. The page stays at the display's 60 fps at every level. The roads add one draw call per chunk in view (12–20) and 24,000–60,000 triangles, about 0.03 ms here. On the Quest 2 the same counts apply; its frame time still has to be measured (press P there).
+
+## Graphics quality
+
+O (or the right-stick click on a pad) cycles the graphics quality; `?quality=low|medium|high` sets the start (default high). The overlay shows the level (`gfx high`). In a WebXR session the viewer always uses low (spec §4: no real-time shadows on the Quest 2), and returns to the chosen level afterwards.
+
+| Level | What it does |
+|---|---|
+| low | The look before graphics step 1, pixel for pixel: flat sky colour, linear fog, a bright hemisphere light and a weak directional light, no shadows, no tone mapping, the aerial image unlit. |
+| medium | A sun with real-time shadows: three.js `SunLight`, two cascaded shadow maps of 1024² fitted to the view (to 200 m from the camera near the ground, further when flying high, up to 1.2 km), filtered softly; a gradient sky with a sun glow, exponential haze, an edge fade of the village square into the horizon colour, a hemisphere fill in the sky's colours, neutral tone mapping. |
+| high | As medium with 2048² cascades reaching 320 m near the ground (up to 2 km when flying). |
+
+- **The sun** stands at a fixed bearing of 130° (south-east) and 48° above the horizon: the shadows baked into the SWISSIMAGE imagery (seen from straight above, north up) point north-west, about as long as the trees and houses casting them are high, i.e. a summer late-morning sun. New shadows therefore fall where the photo already has them; an afternoon sun would have drawn a second set of shadows in the other direction.
+- **Shadows:** buildings, the house and the car cast; the terrain does not (the photo already has its shading), so the ground never shows shadow acne. The cascades are bounding spheres snapped to the shadow-map texel grid, so they do not shimmer when the camera moves or turns; the shadow distance changes only in quarter-doubling steps of the camera's height. Village buildings cast with the faces turned away from the sun (no acne on lit walls and roofs); the house's roof sheets cast with both faces, so no sun leaks in where the roof does not meet the walls.
+- **Terrain and roads** keep their unlit look (the photo or the road colour as it is) and are only darkened by the sun's shadow, towards a bluish skylight tint and less where the photo is already dark, so a building's new shadow over its shadow in the photo is not twice as dark. They have no shadow-lookup offset, so shadows touch the walls that cast them. This is done centrally in `Graphics.adoptVillage`: every unlit (`MeshBasicMaterial`) terrain or road material is swapped for a Lambert copy (same map, colour, vertex colours, side, polygon offset, transparency and `onBeforeCompile` patch) that outputs the colour times the shadow term; a lit road material simply receives shadows.
+- **Buildings and the house** are lit by the sun and the hemisphere; the vertex colours and the B switch are unchanged. Inside the house the hemisphere fill turns into the old look's bright one within about half a second (like eyes adapting), so rooms the sun does not reach stay as readable as before; sunlight falls through the openings onto the floors. No ambient-occlusion pass: screen-space AO would need a post-processing chain, and the coloured buildings already have a darker wall foot in their vertex colours.
+- **Haze and the edge:** fog `FogExp2` of the horizon colour (density 0.00036 per metre, about 12 % at 1 km and 40 % at 2 km); within the last 350 m of the village square terrain, roads and buildings fade into the same colour, which is also the sky below the horizon, so the square's edge disappears.
 
 ## Driving
 
@@ -111,7 +143,7 @@ An optional arcade driving mode over the village (desktop only; it needs a villa
 | N | A new checkpoint run |
 | V | Get out |
 
-With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analogue), A handbrake, B camera, X back onto the road, View new run, Y get out (see [Gamepad](#gamepad)). R, C, T, B, P and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown bottom left while driving.
+With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analogue), A handbrake, B camera, X back onto the road, View new run, Y get out (see [Gamepad](#gamepad)). R, C, T, B, O, P and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown bottom left while driving.
 
 - **The car:** an arcade model (`src/vehicle.ts`) stepped at a fixed 120 Hz, so it behaves the same at any frame rate: about 0–100 km/h in 6 s and 123 km/h top speed on paved roads; tracks (up to about 75 km/h) and paths (about 57 km/h) are slower and less grippy, open ground (about 46 km/h) slower still, and leaving the road fast slows the car hard. Steering is a bicycle model with less lock at speed and cornering limited by the grip; the four wheels sample the ground, so the car pitches and rolls with the terrain, slows uphill, and leaves the ground over sharp crests at speed. Bridge decks from the centrelines carry the car (within 1.5 m above its wheels, so roads under a bridge stay under it). Buildings and the house stop it: three spheres (0.9 m radius) along the body against the per-chunk collision geometry, reaching down to 1 m above the wheels, so a building whose top the data puts just above a road on a slope does not block it; a hit removes the speed into the wall and part of the rest, so the car stops or slides along. No damage.
 - **The goal:** a checkpoint run. A green start gate on the road nearest the site centre and six yellow checkpoints at increasing distance from it, chosen from the drivable roads by a seeded random generator (N picks the next seed). Only the next checkpoint is shown, as a translucent light column that fades out upwards and pulses softly, with a ring on the ground marking its 9 m catch radius; the one after it is a faint blue hint. The beacons fade when the camera is close (so they never hide the road) and with distance, and exist only while driving (`src/beacon.ts`). The clock starts at the gate and stops at the last checkpoint; the best time per run is kept in the browser's `localStorage`. The yellow arrow at the top points to the next checkpoint; the dashboard shows speed, the checkpoint count, the distance, the time and the best time.
@@ -148,13 +180,14 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 - `src/footprint.ts` finds the house footprint, the ground floor height from the terrain under it, the plinth, and cuts the terrain under the house. `src/drive.test.ts` tests them on fictional terrain and roads.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.
-- Rendering is kept cheap for the Quest: no shadows or post-processing, hemisphere + one directional light, static matrices.
+- `src/graphics.ts` holds the quality levels and the pure lighting maths (sun direction, shadow distance); `src/lighting.ts` applies them: lights, sky dome, fog, edge fade, tone mapping, the sun's cascaded shadows, and the material patches that let the terrain and roads receive shadows. In VR and at quality low the rendering stays as cheap as before: no shadows or post-processing, hemisphere + one directional light, static matrices.
 - The page loads no third-party resources and sets a content-security policy that allows connections to its own origin only (spec §3.2).
 
 The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collisionParts`, `setLevel`, `teleport`, `setView`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests; for the driving mode also `driving` (car state, ground height under it, the run), `toggleDriving`, `placeCar`, `roadAhead` and `probeObstacles`.
 
 ## Limitations
 
+- Graphics: the sun is fixed (no time of day); the sky is a gradient, not a physical atmosphere; there is no ambient occlusion. Trees and other objects that are only in the photo cast no new shadows on the buildings, the house or the car.
 - WebXR code paths are untested on a headset so far; please report Quest 2 numbers with the 30 s measurement.
 - No teleport locomotion in VR; no head-bump against ceilings (only walls and sloped surfaces stop the capsule).
 - One draw call per surface node: a house with many walls can exceed the draw-call budget. Merging by material for rendering would fix this when needed.
