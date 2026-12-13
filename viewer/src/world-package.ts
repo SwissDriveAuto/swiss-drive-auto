@@ -398,6 +398,12 @@ export class WorldStreamer implements Scenery {
     this.cutBox = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
     // tiles already loaded under the house are loaded again with the cut (their materials are set up once)
     for (const it of [...this.items.values()]) if (it.kind === 'terrain' && it.object && this.overlapsCut(it.box)) this.dispose(it.key);
+    // the far box of the building the house replaces
+    for (const it of this.items.values())
+      if (it.kind === 'far' && it.object && this.overlapsCut(it.box))
+        it.object.traverse((o) => {
+          if ((o as Mesh).isMesh) hideBoxesInside((o as Mesh).geometry, this.cut!);
+        });
   }
 
   private overlapsCut(b: Box3Like): boolean {
@@ -640,6 +646,7 @@ export class WorldStreamer implements Scenery {
         }
         m.material = farMaterial(hide);
         m.castShadow = false;
+        if (this.cut) hideBoxesInside(m.geometry, this.cut);
         it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
       });
       this.opts.graphics.adoptBuildings(obj, { cast: false });
@@ -858,6 +865,37 @@ function rangeGeometry(g: BufferGeometry, [first, count]: [number, number]): Buf
   const idx = g.index.array.slice(first * 3, (first + count) * 3);
   out.setIndex(new BufferAttribute(idx, 1));
   return out;
+}
+
+/** Vertices and indices per far box (tools/village/world/jobs.ts `addBox`: four walls of 4 vertices, then the top's 4). */
+const BOX_VERTICES = 20;
+const BOX_INDICES = 30;
+
+/** Collapses the far boxes whose top centre lies within 3 m of the convex ring `ring` (the house's footprint). */
+function hideBoxesInside(g: BufferGeometry, ring: readonly Vec2[]): void {
+  const pos = g.getAttribute('position');
+  const index = g.index;
+  if (!index || pos.count % BOX_VERTICES !== 0) return;
+  const xs = ring.map((p) => p[0]);
+  const zs = ring.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs) - 3, Math.max(...xs) + 3, Math.min(...zs) - 3, Math.max(...zs) + 3];
+  const cx = (x0 + x1) / 2;
+  const cz = (z0 + z1) / 2;
+  let changed = false;
+  for (let k = 0; k < pos.count / BOX_VERTICES; k++) {
+    let x = 0;
+    let z = 0;
+    for (let v = 16; v < 20; v++) {
+      x += pos.getX(k * BOX_VERTICES + v) / 4;
+      z += pos.getZ(k * BOX_VERTICES + v) / 4;
+    }
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    // inside the ring, or its centre within the footprint's box (a box is larger than the footprint it replaces)
+    if (!insideRing(ring, x, z) && Math.hypot(x - cx, z - cz) > 3) continue;
+    degenerate(g, [(k * BOX_INDICES) / 3, BOX_INDICES / 3]);
+    changed = true;
+  }
+  if (changed) index.needsUpdate = true;
 }
 
 /** Far boxes: vertex colours, and the 1 km cells whose detailed buildings are shown are moved out of view in the vertex shader. */
