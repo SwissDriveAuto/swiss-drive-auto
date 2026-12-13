@@ -268,6 +268,8 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
   const offset = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } as const;
   const textured = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, side: DoubleSide, transparent: true, depthWrite: false, ...offset });
   textured.name = 'road';
+  // one draw per chunk: three.js would draw a transparent double-sided material twice (back faces, then front)
+  textured.forceSinglePass = true;
   textured.onBeforeCompile = (shader) => {
     shader.uniforms.vtRoadTex = { value: tex };
     shader.vertexShader = shader.vertexShader
