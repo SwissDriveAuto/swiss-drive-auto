@@ -1,7 +1,7 @@
 # Village Twin — Project Specification
 
 > Working title. A community-built, walkable 3D twin of a Swiss village: "your own Street View, but as a game".
-> Status: concept / v0.3 — 2026-12-13 (architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified)
+> Status: concept / v0.4 — 2026-12-13 (house schema and the `import-sh3d`, `validate` and `build` tools defined, see `docs/house-schema.md`; the roof is built as its own GLB). v0.3: architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified.
 > Audience: the project owner, contributors, and their coding agents. Reference dev machine: a Linux VM with an 8 GB GPU.
 
 **How to read this document.** P1 and P2 are the committed plan and are specified concretely. P3 and later are the vision: they set direction and constrain early decisions, but they are not a commitment and will be re-specified when they come up. Sections that are vision-only are marked *(vision)*.
@@ -142,9 +142,9 @@ Design consequences:
 - **A documented house schema** (`plan.json`, with a JSON Schema) is the contract.
 - **Command-line tools do the real work**; agents call them and never hand-edit 3D files:
   - `import-sh3d` — Sweet Home 3D file(s) → `plan.json`.
-  - `validate` — schema and geometry checks (closed rooms, openings inside walls, stairs that reach the next floor).
+  - `validate` — schema and geometry checks (references, openings inside walls, stairs that reach the next floor; closed rooms once rooms are used by the builder).
   - `apply-edit` — one edit operation (e.g. set a wall's colour, add a window) → updated `plan.json`.
-  - `build` — `plan.json` → one GLB per floor.
+  - `build` — `plan.json` → one GLB per floor, plus one for the roof.
 - **`AGENTS.md`** describes the workflow so that any contributor can clone the repository and build their own house with their own agent.
 - **A fictional sample house** in the repository serves as example, test fixture and documentation.
 - The tools are written in TypeScript so that the same builder runs on the command line and, later, in the browser.
@@ -190,7 +190,7 @@ Design consequences:
 
 ### 5.3 Private house (owner-held)
 
-The **source** is canonical; meshes are derived and can always be rebuilt.
+The **source** is canonical; meshes are derived and can always be rebuilt. The schema, the frame of `plan.json` and the GLB node names are documented in `docs/house-schema.md`; the tools live in `tools/house/`.
 
 ```
 myhouse/                 # a folder now; zipped as myhouse.vtpkg later
@@ -200,6 +200,7 @@ myhouse/                 # a folder now; zipped as myhouse.vtpkg later
 └── build/               # derived, never edited by hand
     ├── floor_0.glb      # one GLB per floor, Y-up, metres
     ├── floor_1.glb
+    ├── roof.glb         # the roof, shared by all floors
     └── exterior.glb     # optional real exterior
 ```
 
@@ -314,7 +315,7 @@ The world uses standard formats so it can be exported as levels for Unreal or Go
 1. Define the house schema (`plan.json` + JSON Schema) and a fictional sample house.
 2. `import-sh3d`: read `Home.xml` from one file per floor or one multi-level file → `plan.json`.
 3. Add what the import cannot provide (floor-to-floor heights, stairs, roof) to the owner's `plan.json`, starting from estimates and corrected as measurements arrive.
-4. `validate` and `build`: `plan.json` → one GLB per floor.
+4. `validate` and `build`: `plan.json` → one GLB per floor and one for the roof.
 5. Web viewer: first-person walk (keyboard and mouse), stairs, WebXR mode with teleport and smooth locomotion; served over HTTPS on the local network so the headset can load it.
 6. Measure frame rate on the Quest 2 and record it against the budget.
 

@@ -1,0 +1,274 @@
+/**
+ * `import-sh3d`: Sweet Home 3D file(s) → plan.json + manifest.json. One way.
+ *
+ * Accepts one multi-level file (its `level` elements become levels) or several
+ * single-floor files (file i becomes level i, stacked with a given
+ * floor-to-floor height). Doors and windows are attached to the nearest
+ * parallel wall on their level whose centre line runs past them.
+ */
+import { basename } from 'node:path';
+import { bbox2, distToSegment, round } from './geometry.ts';
+import { wallFrame } from './model.ts';
+import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dHome, type Sh3dWall } from './sh3d.ts';
+import type { Level, Manifest, Opening, Plan, Room, Slab, Vec2, Wall } from './types.ts';
+
+/** Sweet Home 3D's built-in default wall height (8 ft), cm. Walls with it carry no real measurement. */
+export const SH3D_DEFAULT_WALL_HEIGHT = 243.84;
+
+export interface ImportOptions {
+  /** Floor-to-floor height for single-floor files, metres. */
+  floorHeight: number;
+  /** Slab thickness for single-floor files, metres. */
+  slabThickness: number;
+  /** Ceiling height for single-floor files, metres. Default floorHeight − slabThickness. */
+  ceilingHeight?: number;
+  anchor: { lv95_e: number; lv95_n: number; height_ln02?: number | null };
+  egid?: number | null;
+  name?: string;
+  /** Overrides the compass of the files, degrees clockwise from plan up. */
+  northDeg?: number;
+}
+
+export interface ImportInput {
+  /** Label used in messages and `source` fields, e.g. the file name. */
+  label: string;
+  xml: string;
+}
+
+export interface ImportResult {
+  plan: Plan;
+  manifest: Manifest;
+  warnings: string[];
+}
+
+const cm = (v: number): number => round(v / 100);
+const pt = (x: number, y: number): Vec2 => [cm(x), cm(y)];
+const DOOR_RE = /door|porte|t[üu]r|porta|puerta/i;
+/** How far (metres) an opening's centre may lie outside the faces of the wall it is attached to. */
+const NEAR_WALL = 0.3;
+
+export function readInputs(files: readonly string[]): ImportInput[] {
+  return files.map((f) => ({ label: basename(f), xml: readHomeXml(f) }));
+}
+
+interface SourceLevel {
+  level: Level;
+  home: Sh3dHome;
+  label: string;
+  /** Sweet Home level id this level comes from, or undefined for a whole single-floor file. */
+  sh3dLevel?: string;
+  /** Heights (cm) that mean "no explicit wall height". */
+  defaultHeights: number[];
+}
+
+export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions): ImportResult {
+  if (inputs.length === 0) throw new Error('no input files');
+  const warnings: string[] = [];
+  const homes = inputs.map((i) => ({ label: i.label, home: parseHomeXml(i.xml) }));
+
+  // ---- levels
+  const sources: SourceLevel[] = [];
+  const multi = homes.filter((h) => h.home.levels.length > 0);
+  if (multi.length > 0 && homes.length > 1) throw new Error('give either one multi-level file or several single-floor files, not a mix');
+  if (multi.length === 1) {
+    const { home, label } = multi[0]!;
+    const sorted = [...home.levels].sort((a, b) => a.elevation - b.elevation || a.elevationIndex - b.elevationIndex);
+    sorted.forEach((l, i) =>
+      sources.push({
+        level: { id: `L${i}`, name: l.name ?? `Level ${i}`, elevation: cm(l.elevation), ceilingHeight: cm(l.height), slabThickness: cm(l.floorThickness) },
+        home,
+        label,
+        sh3dLevel: l.id,
+        defaultHeights: [SH3D_DEFAULT_WALL_HEIGHT, l.height, ...(home.wallHeight ? [home.wallHeight] : [])],
+      }),
+    );
+  } else {
+    const ceiling = opts.ceilingHeight ?? opts.floorHeight - opts.slabThickness;
+    homes.forEach(({ home, label }, i) =>
+      sources.push({
+        level: {
+          id: `L${i}`,
+          name: `Level ${i}`,
+          elevation: round(i * opts.floorHeight),
+          ceilingHeight: round(ceiling),
+          slabThickness: round(opts.slabThickness),
+          notes: `Imported from ${label}; elevation, ceiling height and slab thickness are import defaults.`,
+          assumed: ['elevation', 'ceilingHeight', 'slabThickness'],
+        },
+        home,
+        label,
+        defaultHeights: [SH3D_DEFAULT_WALL_HEIGHT, ...(home.wallHeight ? [home.wallHeight] : [])],
+      }),
+    );
+  }
+  const belongs = (src: SourceLevel, elementLevel: string | undefined) => src.sh3dLevel === undefined || (elementLevel ?? sources[0]!.sh3dLevel) === src.sh3dLevel;
+
+  // ---- walls
+  const walls: Wall[] = [];
+  const wallsByLevel = new Map<string, Wall[]>();
+  for (const src of sources) {
+    const list: Wall[] = [];
+    let n = 0;
+    for (const w of src.home.walls.filter((w) => belongs(src, w.level))) {
+      const start = pt(w.xStart, w.yStart);
+      const end = pt(w.xEnd, w.yEnd);
+      if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 0.001) {
+        warnings.push(`${src.label}: skipped zero-length wall${w.id ? ` ${w.id}` : ''} at (${start.join(', ')})`);
+        continue;
+      }
+      if (w.arcExtent) warnings.push(`${src.label}: wall ${w.id ?? ''} is curved; imported as straight`);
+      const wall: Wall = { id: `${src.level.id}-w${++n}`, level: src.level.id, start, end, thickness: cm(w.thickness) };
+      const height = wallHeight(w, src, warnings);
+      if (height !== undefined) wall.height = height;
+      const left = sh3dColor(w.leftSideColor);
+      const right = sh3dColor(w.rightSideColor);
+      if (left) wall.left = { color: left };
+      if (right) wall.right = { color: right };
+      if (w.id) wall.source = `${src.label}#${w.id}`;
+      list.push(wall);
+    }
+    walls.push(...list);
+    wallsByLevel.set(src.level.id, list);
+  }
+
+  // ---- openings
+  const openings: Opening[] = [];
+  for (const src of sources) {
+    const candidates = wallsByLevel.get(src.level.id) ?? [];
+    let n = 0;
+    for (const d of src.home.doorsOrWindows.filter((d) => belongs(src, d.level))) {
+      const label = `${src.label}: ${d.name ?? 'door/window'} ${d.id ?? ''}`.trim();
+      const c = pt(d.x, d.y);
+      const across: Vec2 = [Math.cos(d.angle), Math.sin(d.angle)];
+      let best: { wall: Wall; score: number } | undefined;
+      for (const wall of candidates) {
+        const f = wallFrame(wall);
+        const parallel = Math.abs(f.dir[0] * across[0] + f.dir[1] * across[1]) > Math.cos((20 * Math.PI) / 180);
+        const { dist, t } = distToSegment(c, wall.start, wall.end);
+        // the centre must lie along the wall, not past its ends, and close to it
+        if (t <= 0 || t >= 1 || dist > wall.thickness / 2 + NEAR_WALL) continue;
+        const score = dist + (parallel ? 0 : 2);
+        if (!best || score < best.score) best = { wall, score };
+      }
+      if (!best) {
+        warnings.push(`${label}: no wall on its level close to and along it (in a gap between walls?); skipped`);
+        continue;
+      }
+      const f = wallFrame(best.wall);
+      const width = cm(d.width);
+      let offset = (c[0] - f.start[0]) * f.dir[0] + (c[1] - f.start[1]) * f.dir[1];
+      const clamped = Math.min(Math.max(offset, width / 2), f.length - width / 2);
+      if (width <= f.length && Math.abs(clamped - offset) > 0.0005) {
+        warnings.push(`${label}: moved ${Math.abs(clamped - offset).toFixed(3)} m along wall ${best.wall.id} to fit inside it`);
+        offset = clamped;
+      }
+      const type = DOOR_RE.test(`${d.catalogId ?? ''} ${d.name ?? ''}`) ? 'door' : 'window';
+      const opening: Opening = {
+        id: `${src.level.id}-o${++n}`,
+        wall: best.wall.id,
+        type,
+        offset: round(offset),
+        width,
+        height: cm(d.height),
+        sill: cm(d.elevation),
+      };
+      if (d.id) opening.source = `${src.label}#${d.id}`;
+      openings.push(opening);
+    }
+  }
+
+  // ---- rooms
+  const rooms: Room[] = [];
+  for (const src of sources) {
+    let n = 0;
+    for (const r of src.home.rooms.filter((r) => belongs(src, r.level))) {
+      if (r.points.length < 3) continue;
+      const room: Room = { id: `${src.level.id}-r${++n}`, level: src.level.id, outline: r.points.map(([x, y]) => pt(x, y)) };
+      if (r.name) room.name = r.name;
+      if (r.id) room.source = `${src.label}#${r.id}`;
+      rooms.push(room);
+    }
+  }
+
+  // ---- slabs: the bounding rectangle of each level's walls
+  const slabs: Slab[] = [];
+  const allCorners: Vec2[] = [];
+  for (const src of sources) {
+    const corners = (wallsByLevel.get(src.level.id) ?? []).flatMap(wallCorners);
+    if (corners.length === 0) continue;
+    allCorners.push(...corners);
+    const { min, max } = bbox2(corners);
+    slabs.push({
+      id: `${src.level.id}-slab`,
+      level: src.level.id,
+      outline: [
+        [round(min[0]), round(min[1])],
+        [round(max[0]), round(min[1])],
+        [round(max[0]), round(max[1])],
+        [round(min[0]), round(max[1])],
+      ],
+      holes: [],
+      notes: 'Bounding rectangle of the walls of this level.',
+    });
+  }
+
+  // ---- north / rotation
+  let north = opts.northDeg;
+  if (north === undefined) {
+    // A compass left at its default (0) says nothing; prefer files where it was turned.
+    const set = homes.map((h) => h.home.northDirection).filter((v): v is number => v !== undefined);
+    const turned = set.filter((v) => Math.abs(v) > 1e-6);
+    const distinct = [...new Set(turned.map((v) => round(v, 4)))];
+    if (distinct.length > 1) warnings.push(`files disagree on the north direction (${distinct.join(', ')} rad); using the first`);
+    if (turned.length && turned.length < set.length) warnings.push(`using the north direction ${round(turned[0]!, 4)} rad of the files that set one for all levels`);
+    if (!set.length) warnings.push('no compass in the files; assuming north is plan up (rotation 0)');
+    north = turned.length ? (turned[0]! * 180) / Math.PI : 0;
+  }
+
+  const plan: Plan = {
+    schemaVersion: 1,
+    units: 'm',
+    notes: `Imported from ${inputs.map((i) => i.label).join(', ')} by import-sh3d.`,
+    levels: sources.map((s) => s.level),
+    walls,
+    openings,
+    ...(rooms.length ? { rooms } : {}),
+    slabs,
+  };
+  const fp = allCorners.length ? bbox2(allCorners) : { min: [0, 0] as Vec2, max: [0, 0] as Vec2 };
+  const manifest: Manifest = {
+    schemaVersion: 1,
+    ...(opts.name ? { name: opts.name } : {}),
+    building: { egid: opts.egid ?? null },
+    anchor: {
+      lv95_e: opts.anchor.lv95_e,
+      lv95_n: opts.anchor.lv95_n,
+      height_ln02: opts.anchor.height_ln02 ?? null,
+      local: [round((fp.min[0] + fp.max[0]) / 2), round((fp.min[1] + fp.max[1]) / 2)],
+    },
+    rotation_deg: round(north, 4),
+    plan: 'plan.json',
+    floors: sources.map((s, i) => ({ level: s.level.id, ...(s.level.name ? { name: s.level.name } : {}), glb: `build/floor_${i}.glb` })),
+    roof: null,
+  };
+  return { plan, manifest, warnings };
+}
+
+function wallHeight(w: Sh3dWall, src: SourceLevel, warnings: string[]): number | undefined {
+  let h = w.height;
+  if (w.heightAtEnd !== undefined && h !== undefined && Math.abs(w.heightAtEnd - h) > 0.01) {
+    warnings.push(`${src.label}: wall ${w.id ?? ''} is sloped (${h} → ${w.heightAtEnd} cm); using the higher end`);
+    h = Math.max(h, w.heightAtEnd);
+  }
+  if (h === undefined || src.defaultHeights.some((d) => Math.abs(d - h) < 0.01)) return undefined;
+  return cm(h);
+}
+
+function wallCorners(w: Wall): Vec2[] {
+  const f = wallFrame(w);
+  const o: Vec2 = [(f.left[0] * w.thickness) / 2, (f.left[1] * w.thickness) / 2];
+  return [w.start, w.end].flatMap((p): Vec2[] => [
+    [p[0] + o[0], p[1] + o[1]],
+    [p[0] - o[0], p[1] - o[1]],
+  ]);
+}

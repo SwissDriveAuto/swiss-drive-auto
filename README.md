@@ -4,16 +4,18 @@
 
 ## Status
 
-Concept stage. The project is defined by its specification, which is still under review. The first tool, a downloader for swisstopo open data, is in `tools/`.
+Early development. The project is defined by its specification, which is still under review. Two tool sets exist in `tools/`: a downloader for swisstopo open data, and the house tools (import, validate, build).
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.3)
+- [Project specification](docs/PROJECT_SPEC.md) (currently v0.4)
+- [House schema and tools](docs/house-schema.md)
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `docs/` | Specification and design documents |
-| `tools/` | Command-line tools in TypeScript (Node 24.2+ runs them directly, no build step). `npm install`, then `npm run check` for type checks and tests. See [swisstopo-download](tools/swisstopo-download/README.md) |
+| `tools/` | Command-line tools in TypeScript (Node 24.2+ runs them directly, no build step). `npm install`, then `npm run check` for type checks and tests. [`tools/swisstopo-download/`](tools/swisstopo-download/README.md) fetches geodata; `tools/house/` builds the house package ([schema](docs/house-schema.md)) |
+| `examples/sample-house/` | Fictional sample house: documentation example and test fixture |
 | `AGENTS.md` | Rules for coding agents and contributors (`CLAUDE.md` points to it) |
 | `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata |
 

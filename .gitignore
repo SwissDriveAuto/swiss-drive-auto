@@ -46,6 +46,7 @@ __pycache__/
 
 # --- Worktrees, editor, OS, agent-local settings ---
 .worktrees/
+.claude/worktrees/
 .idea/
 .vscode/
 *.swp

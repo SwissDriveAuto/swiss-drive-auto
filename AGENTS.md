@@ -30,6 +30,8 @@ If personal information is found in the history, stop and tell the owner; do not
 | Path | Tracked | Contents |
 |---|---|---|
 | `docs/` | yes | Specification and design documents. `docs/PROJECT_SPEC.md` is the source of truth. |
+| `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
+| `examples/sample-house/` | yes | Fictional sample house; the only house tests and docs may use. |
 | `data/personal/` | no | The owner's private inputs: house files, measurements, photos, `site.json`. |
 | `data/swisstopo/` | no | Downloaded swisstopo geodata. |
 | `.worktrees/` | no | Git worktrees for parallel work. |

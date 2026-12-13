@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://village-twin.local/schema/house/manifest.schema.json",
+  "title": "Village Twin house manifest",
+  "description": "Georeference and file list of a house package. See docs/house-schema.md.",
+  "type": "object",
+  "required": ["schemaVersion", "anchor", "rotation_deg", "plan", "floors"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "name": { "type": "string" },
+    "notes": { "type": "string" },
+    "assumed": { "oneOf": [{ "type": "boolean" }, { "type": "array", "items": { "type": "string" } }] },
+    "building": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "egid": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "required": ["lv95_e", "lv95_n", "local"],
+      "additionalProperties": false,
+      "properties": {
+        "lv95_e": { "type": "number", "minimum": 2400000, "maximum": 2900000 },
+        "lv95_n": { "type": "number", "minimum": 1050000, "maximum": 1350000 },
+        "height_ln02": { "type": ["number", "null"] },
+        "local": {
+          "type": "array",
+          "prefixItems": [{ "type": "number" }, { "type": "number" }],
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "rotation_deg": { "type": "number" },
+    "plan": { "type": "string" },
+    "floors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["level", "glb"],
+        "additionalProperties": false,
+        "properties": {
+          "level": { "type": "string" },
+          "name": { "type": "string" },
+          "glb": { "type": "string" }
+        }
+      }
+    },
+    "roof": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["glb"],
+          "additionalProperties": false,
+          "properties": { "glb": { "type": "string" } }
+        }
+      ]
+    }
+  }
+}

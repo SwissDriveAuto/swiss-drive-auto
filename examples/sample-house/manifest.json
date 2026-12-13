@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "name": "Sample house",
+  "building": {
+    "egid": null
+  },
+  "anchor": {
+    "lv95_e": 2600000,
+    "lv95_n": 1200000,
+    "height_ln02": null,
+    "local": [
+      4,
+      3
+    ]
+  },
+  "rotation_deg": 0,
+  "plan": "plan.json",
+  "floors": [
+    {
+      "level": "L0",
+      "name": "Ground floor",
+      "glb": "build/floor_0.glb"
+    },
+    {
+      "level": "L1",
+      "name": "Upper floor",
+      "glb": "build/floor_1.glb"
+    }
+  ],
+  "roof": {
+    "glb": "build/roof.glb"
+  },
+  "notes": "Fictional sample house anchored at the LV95 projection origin. Not a real building."
+}
