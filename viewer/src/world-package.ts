@@ -788,6 +788,19 @@ export class WorldStreamer implements Scenery {
 
   // ---------------------------------------------------------------- statistics
 
+  /** Level of the terrain tile drawn at (x, z) now, and the finest built there (tests: does loading keep up?). */
+  levelAt(x: number, z: number): { shown: number | undefined; built: number | undefined } {
+    let shown: number | undefined;
+    let list = this.tree.roots;
+    for (;;) {
+      const n = list.find((t) => x >= t.box.minX && x <= t.box.maxX && z >= t.box.minZ && z <= t.box.maxZ);
+      if (!n) break;
+      if (this.display.has(n.id)) shown = n.level;
+      list = n.children;
+    }
+    return { shown, built: this.tree.finestAt(x, z)?.level };
+  }
+
   /** Counts for the overlay and tests. */
   info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; loading: number; parsed: number; gpuMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
     const terrain = this.manifest.levels.map(() => 0);

@@ -233,7 +233,11 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       concurrency: opts.inProcess ? 1 : concurrency,
       ...(opts.maxMinutes !== undefined ? { deadlineMs: opts.maxMinutes * 60000 } : {}),
       log,
-      save: () => writeState(out, state),
+      // the manifest too, so a package being built can be viewed (it lists what is built so far)
+      save: async () => {
+        await writeState(out, state);
+        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date());
+      },
     });
   } finally {
     await exec.close();

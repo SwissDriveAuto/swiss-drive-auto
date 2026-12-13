@@ -320,7 +320,9 @@ async function load(): Promise<void> {
     scene.add(w.root);
     const e = w.extent;
     // a large area: a thinner haze, a wide fade at its edge, a far horizon
-    graphics.setVillage(Math.max(e.maxX - e.minX, e.maxZ - e.minZ), e, { fogDensity: WORLD_FOG, edgeWidth: 2000 });
+    const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
+    // the haze thins out with the area (the village's 3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
+    graphics.setVillage(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
     camera.far = 60000;
     camera.updateProjectionMatrix();
     flySpeed = VILLAGE_FLY_SPEED;
@@ -961,6 +963,10 @@ Object.assign(window, {
     /** Tile counts and memory of a world package (tests). */
     get world() {
       return worldPkg?.info();
+    },
+    /** Level of the world terrain tile drawn at (x, z), and the finest built there (tests). */
+    worldLevelAt(x: number, z: number) {
+      return worldPkg?.levelAt(x, z);
     },
     get placement() {
       return placement;
