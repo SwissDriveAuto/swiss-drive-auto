@@ -1,0 +1,71 @@
+/**
+ * Finds the downloaded swisstopo files (tools/swisstopo-download) that the
+ * village build needs, from `<data-dir>/swisstopo/manifest.json`.
+ */
+import path from 'node:path';
+import { rectsOverlap, type Rect } from '../lib/geometry.ts';
+import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+
+export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
+export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
+export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
+
+/** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
+export interface RasterTile {
+  entry: ManifestEntry;
+  file: string;
+  /** The 1 km cell, LV95. */
+  rect: Rect;
+  /** Ground sample distance of the full-resolution image, m. */
+  gsd: number;
+}
+
+/** A zipped CityGML file of swissBUILDINGS3D on disk. */
+export interface BuildingFile {
+  entry: ManifestEntry;
+  file: string;
+}
+
+const TILE_RE = /_(\d{4})-(\d{4})_(\d+(?:\.\d+)?)_2056/;
+
+/** The 1 km cell and resolution encoded in a swisstopo raster file name, e.g. `…_2600-1200_0.5_2056_5728.tif`. */
+export function parseTileName(name: string): { rect: Rect; gsd: number } | undefined {
+  const m = TILE_RE.exec(name);
+  if (!m) return undefined;
+  const e = Number(m[1]) * 1000;
+  const n = Number(m[2]) * 1000;
+  return { rect: { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 }, gsd: Number(m[3]) };
+}
+
+export interface SwisstopoFiles {
+  terrain: RasterTile[];
+  imagery: RasterTile[];
+  buildings: BuildingFile[];
+}
+
+/** Lists the raster tiles that overlap `area` and every building file (their extent is read from the files). */
+export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
+  const raster = (collection: string): RasterTile[] =>
+    entries.flatMap((entry) => {
+      if (entry.collection !== collection || !entry.path.endsWith('.tif')) return [];
+      const tile = parseTileName(entry.asset);
+      if (!tile || !rectsOverlap(tile.rect, area)) return [];
+      return [{ entry, file: path.join(swisstopoDir, entry.path), ...tile }];
+    });
+  return {
+    terrain: raster(TERRAIN_COLLECTION),
+    imagery: raster(IMAGERY_COLLECTION),
+    buildings: entries
+      .filter((e) => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip'))
+      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+  };
+}
+
+export async function readSwisstopoFiles(swisstopoDir: string, area: Rect): Promise<SwisstopoFiles> {
+  const manifest = await readManifest(swisstopoDir);
+  if (!manifest) throw new Error(`no swisstopo manifest in ${swisstopoDir}; run npm run swisstopo:download first`);
+  return selectFiles(manifest.entries, swisstopoDir, area);
+}
+
+/** Year of a STAC dataset date (`2024-01-01T00:00:00Z` → `2024`). */
+export const datasetYear = (itemDate: string): string => itemDate.slice(0, 4);
