@@ -59,6 +59,7 @@ import { tileFile } from '../../tools/village/world/quadtree.ts';
 import { decodeGround, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
 import { TILE_FLAG_GROUND, WORLD_FORMAT } from '../../tools/village/world/types.ts';
+import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { TREE_BUDGETS, TreeLayer } from './trees.ts';
@@ -183,6 +184,8 @@ interface Item {
   heights?: HeightField;
   /** Buildings: count shown. */
   count?: number;
+  /** Buildings: whether the walls carry facade attributes (tiles built since v0.17). */
+  facades?: boolean;
   /** Far: the hide mask uniform. */
   hide?: { value: number[] };
   lines?: RoadLinesFile;
@@ -292,6 +295,7 @@ export class WorldStreamer implements Scenery {
   readonly attribution: string;
   private readonly hiddenIds = new Set<string>();
   readonly hasBuildingColours = true;
+  readonly hasFacades = true;
   buildingStyle: BuildingStyle = 'coloured';
   /** The road network of the loaded centreline tiles (driving, minimap, nearest road). */
   readonly network = new RoadNetwork();
@@ -303,6 +307,9 @@ export class WorldStreamer implements Scenery {
   private readonly lineTiles: LayerTile[];
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
+  /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
+  private readonly facadeMats: FacadeMaterials;
+  private readonly farLook = { value: 0 };
   private readonly roadMats;
   private readonly source: TileSource;
   private readonly fittedLevel: number;
@@ -340,6 +347,7 @@ export class WorldStreamer implements Scenery {
     this.roads.name = 'roads';
     this.root.add(this.roads);
     this.roadMats = createRoadMaterials(opts.renderer.capabilities.getMaxAnisotropy());
+    this.facadeMats = createFacadeMaterials(opts.renderer.capabilities.getMaxAnisotropy(), (m) => opts.graphics.fadeAtEdge(m));
     const m = this.manifest;
     this.origin = m.origin;
     this.extent = { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ };
@@ -457,7 +465,7 @@ export class WorldStreamer implements Scenery {
   }
 
   setBuildingStyle(style: BuildingStyle): BuildingStyle {
-    const coloured = style === 'coloured';
+    const coloured = style !== 'plain';
     for (const [mat, plain] of [
       [this.wallMat, PLAIN.wall],
       [this.roofMat, PLAIN.roof],
@@ -467,7 +475,27 @@ export class WorldStreamer implements Scenery {
       mat.needsUpdate = true;
     }
     this.buildingStyle = style;
+    this.farLook.value = style === 'facades' ? 1 : 0;
+    for (const it of this.items.values()) if (it.kind === 'buildings' && it.object) this.setBuildingMaterials(it);
     return style;
+  }
+
+  /** Whether any loaded building tile has facades (none: the package was built before v0.17). */
+  get facadeTiles(): number {
+    let n = 0;
+    for (const it of this.items.values()) if (it.kind === 'buildings' && it.facades) n++;
+    return n;
+  }
+
+  /** The materials of a building tile's walls and roofs for the current look (the facade walls only where the tile has the attributes). */
+  private setBuildingMaterials(it: Item): void {
+    const facades = this.buildingStyle === 'facades';
+    it.object?.traverse((o) => {
+      const m = o as Mesh;
+      if (!m.isMesh) return;
+      if (m.userData.kind === 'building-roofs' || m.name === 'roofs') m.material = facades ? this.facadeMats.roofs : this.roofMat;
+      else m.material = facades && it.facades ? this.facadeMats.walls : this.wallMat;
+    });
   }
 
   /** Switches the look of the ground; returns the look shown (imagery when the package has no land cover). */
@@ -505,6 +533,7 @@ export class WorldStreamer implements Scenery {
 
   update(camera: Camera, focus: Vector3, now: number): void {
     this.frame++;
+    this.facadeMats.setLow(this.opts.quality() === 'low');
     const cam = camera as PerspectiveCamera;
     cam.getWorldPosition(this.camPos);
     this.lastFocus.copy(focus);
@@ -706,15 +735,15 @@ export class WorldStreamer implements Scenery {
         const m = o as Mesh;
         if (!m.isMesh) return;
         (m.material as Material).dispose();
-        if (m.userData.kind === 'building-roofs' || m.name === 'roofs') {
-          roofs = m;
-          m.material = this.roofMat;
-        } else {
+        if (m.userData.kind === 'building-roofs' || m.name === 'roofs') roofs = m;
+        else {
           walls = m;
-          m.material = this.wallMat;
+          it.facades = prepareFacadeGeometry(m.geometry);
         }
-        it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
+        // and the facade attributes: 8 shorts per vertex
+        it.bytes += m.geometry.getAttribute('position').array.byteLength * 3 + (it.facades && m === walls ? m.geometry.getAttribute('position').count * 16 : 0);
       });
+      this.setBuildingMaterials(it);
       let count = 0;
       if (extras) {
         for (const b of extras.buildings) {
@@ -748,7 +777,11 @@ export class WorldStreamer implements Scenery {
           m.geometry.setAttribute('vtCell', uv);
           m.geometry.deleteAttribute('uv');
         }
-        m.material = farMaterial(hide);
+        // the facade look's tone (tiles built before v0.17: the colours)
+        const tone = m.geometry.getAttribute('_tone');
+        m.geometry.setAttribute('vtTone', tone ?? m.geometry.getAttribute('color'));
+        if (tone) m.geometry.deleteAttribute('_tone');
+        m.material = farMaterial(hide, this.farLook);
         m.castShadow = false;
         if (this.cut) hideBoxesInside(m.geometry, this.cut);
         it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
@@ -924,7 +957,7 @@ export class WorldStreamer implements Scenery {
         while (this.opts.world.remove(`buildings/${it.id}/${k}`)) k++;
       }
       if (it.game) this.setGame(it, undefined);
-      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.plain] : []);
+      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.plain] : []);
       for (const m of it.materials ?? []) m.dispose();
     }
     if (it.state === 'ready') this.loadedBytes -= it.bytes;
@@ -1062,13 +1095,19 @@ function hideBoxesInside(g: BufferGeometry, ring: readonly Vec2[]): void {
   if (changed) index.needsUpdate = true;
 }
 
-/** Far boxes: vertex colours, and the 1 km cells whose detailed buildings are shown are moved out of view in the vertex shader. */
-function farMaterial(hide: { value: number[] }): MeshLambertMaterial {
+/**
+ * Far boxes: vertex colours, or in the facade look their facade tone
+ * (`look` 1), and the 1 km cells whose detailed buildings are shown are moved
+ * out of view in the vertex shader.
+ */
+function farMaterial(hide: { value: number[] }, look: { value: number }): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.vtFarHide = hide;
+    shader.uniforms.vtFacadeLook = look;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 vtCell;\nuniform float vtFarHide[16];')
+      .replace('#include <common>', '#include <common>\nattribute vec2 vtCell;\nattribute vec3 vtTone;\nuniform float vtFarHide[16];\nuniform float vtFacadeLook;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(vColor.rgb, vtTone, vtFacadeLook);')
       .replace('#include <project_vertex>', '#include <project_vertex>\nif (vtFarHide[int(vtCell.x + 0.5)] > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);');
   };
   m.customProgramCacheKey = () => 'vt-far-boxes';

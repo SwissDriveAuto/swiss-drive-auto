@@ -80,7 +80,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [x] Lighting, shadows and atmosphere
 - [ ] Selectable cars, handling and camera
 - [ ] Turbo, ramps, jumps and stunt records
-- [ ] Procedural facades (the vegetation part is done: textured ground from the land cover and instanced trees in the game look, Y)
+- [x] Procedural facades (windows, doors, shutters and wall materials in the wall shader, roof patterns; B. The vegetation part is done too: textured ground from the land cover and instanced trees in the game look, Y)
 - [ ] Physics objects, crashes and recovery
 - [ ] Resettable on-foot destruction sandbox
 - [ ] Game modes and separate world saves

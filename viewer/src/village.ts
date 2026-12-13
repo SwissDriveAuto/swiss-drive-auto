@@ -265,9 +265,11 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
     hidden,
     buildings,
     hasBuildingColours,
+    hasFacades: false,
     buildingStyle: 'plain',
     setBuildingStyle(style) {
-      const coloured = style === 'coloured' && hasBuildingColours;
+      // no facades in a village package: they show coloured
+      const coloured = style !== 'plain' && hasBuildingColours;
       for (const [mat, plain] of [
         [wallMat, PLAIN.wall],
         [roofMat, PLAIN.roof],

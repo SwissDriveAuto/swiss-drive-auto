@@ -106,7 +106,7 @@ export const ACTIONS = [
   { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
   { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyJ'] },
   { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button', keys: ['KeyT'] },
-  { id: 'buildings', label: 'Village buildings: coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
+  { id: 'buildings', label: 'Buildings: facades / coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'ground', label: 'Ground: game textures / aerial imagery', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },
   { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'] },
   { id: 'measure', label: 'Measure the frame rate for 30 s', short: 'measure', group: 'general', kind: 'button', keys: ['KeyP'] },

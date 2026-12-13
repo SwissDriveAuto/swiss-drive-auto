@@ -24,6 +24,9 @@ import type { Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
+import { fromHex } from '../colours.ts';
+import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
+import { addFacades } from '../facades.ts';
 import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
@@ -406,13 +409,14 @@ async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext
   return { files: [], bytes: 0, buildings: count, cells: [...byCell.keys()] };
 }
 
-/** A far box: plan corners (LV95), bottom and top heights, wall and roof colours (sRGB). */
+/** A far box: plan corners (LV95), bottom and top heights, wall and roof colours (sRGB), and the average tone of its facades (sRGB; boxes cached before v0.17 have none). */
 export interface FarBox {
   c: number[];
   bottom: number;
   top: number;
   wall: [number, number, number];
   roof: [number, number, number];
+  tone?: Rgb;
 }
 
 /** Smallest-area rectangle around points (rotating the hull's edges), as four corners. */
@@ -464,13 +468,18 @@ export function minAreaRect(points: readonly [number, number][]): [number, numbe
   return best!.corners;
 }
 
-/** Appends `src` to `dst` (positions, normals, colours, indices shifted); returns the triangle range [first, count]. */
+/** Appends `src` to `dst` (positions, normals, colours, custom attributes, indices shifted); returns the triangle range [first, count]. */
 function appendMesh(dst: Mesh, src: Mesh): [number, number] {
   const base = dst.positions.length / 3;
   const first = dst.indices.length / 3;
   for (const v of src.positions) dst.positions.push(v);
   for (const v of src.normals) dst.normals.push(v);
   for (const v of src.colors) dst.colors.push(v);
+  for (const [name, a] of Object.entries(src.attributes)) {
+    // vertices appended before without this attribute get zeros
+    const d = (dst.attributes[name] ??= { size: a.size, type: a.type, values: new Array<number>(base * a.size).fill(0) });
+    for (const v of a.values) d.values.push(v);
+  }
   for (const i of src.indices) dst.indices.push(i + base);
   return [first, src.indices.length / 3];
 }
@@ -512,6 +521,15 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   let coloured = 0;
   for (const x of built) if (colourBuilding(x.node, origin, roofImage.grid)) coloured++;
   await roofReader.close();
+  // facades: windows and wall materials (attributes for the viewer's shader), and their tone for the far boxes
+  const tones = new Map<SceneNode, Rgb>();
+  for (const x of built) {
+    const be = x.node.extras as unknown as BuildingExtras;
+    const part = (kind: string) => x.node.children?.find((c) => c.extras?.kind === kind)?.mesh;
+    const w = part('building-wall');
+    if (!w || !be.colours) continue;
+    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined).tone);
+  }
   built.sort((a, b) => a.group - b.group);
   const walls = new Mesh();
   const roofs = new Mesh();
@@ -562,7 +580,8 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
       const n = Number.parseInt((hex ?? fallback).slice(1), 16);
       return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     };
-    boxes.push({ c: minAreaRect(plan).flat(), bottom: lo - 3, top: Number.isFinite(roofLo) ? (roofLo + roofHi) / 2 : hi, wall: rgb(colours?.wall, WALL_COLOUR), roof: rgb(colours?.roof, ROOF_COLOUR) });
+    const tone = tones.get(x.node);
+    boxes.push({ c: minAreaRect(plan).flat(), bottom: lo - 3, top: Number.isFinite(roofLo) ? (roofLo + roofHi) / 2 : hi, wall: rgb(colours?.wall, WALL_COLOUR), roof: rgb(colours?.roof, ROOF_COLOUR), ...(tone ? { tone } : {}) });
   }
   const children: SceneNode[] = [];
   if (!walls.isEmpty) children.push({ name: 'walls', mesh: walls, material: 'wall', color: WALL_COLOUR, doubleSided: true, extras: { kind: 'building-walls' } });
@@ -588,7 +607,11 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
 
 const linear = (c: readonly number[]): [number, number, number] => [srgbToLinear(c[0]! / 255), srgbToLinear(c[1]! / 255), srgbToLinear(c[2]! / 255)];
 
-/** Adds one box (10 triangles: four walls and the top) to `mesh`, its cell index in TEXCOORD_0.x. */
+/**
+ * Adds one box (10 triangles: four walls and the top) to `mesh`, its cell
+ * index in TEXCOORD_0.x, and the facade look's colours in `_TONE` (walls the
+ * average facade tone, the top the roof colour as the roof pattern darkens it).
+ */
 export function addBox(mesh: Mesh, box: FarBox, origin: Origin, cell: number): void {
   const corners = [0, 1, 2, 3].map((k) => [box.c[k * 2]! - origin.e0, origin.n0 - box.c[k * 2 + 1]!] as [number, number]);
   // counter-clockwise seen from above in (x, z) means clockwise in (E, N); make the walls face out
@@ -596,11 +619,18 @@ export function addBox(mesh: Mesh, box: FarBox, origin: Origin, cell: number): v
   if (!ccw) corners.reverse();
   const wall = linear(box.wall);
   const roof = linear(box.roof);
+  const tone = linear(box.tone ?? box.wall);
+  const roofTone = roof.map((c) => c * ROOF_PATTERN_AVERAGE) as [number, number, number];
+  const tones = (mesh.attributes._TONE ??= { size: 3, type: 'uint8n', values: [] });
   const v = (x: number, y: number, z: number, n: [number, number, number], c: [number, number, number]): number => {
     mesh.positions.push(x, y, z);
     mesh.normals.push(...n);
     mesh.colors.push(...c);
     mesh.uvs.push(cell, 0);
+    // the same shading as the colour: the wall foot darker, the top the roof
+    const t = c === roof ? roofTone : tone;
+    const k = c === roof || c === wall ? 1 : 0.9;
+    tones.values.push(t[0] * k, t[1] * k, t[2] * k);
     return mesh.positions.length / 3 - 1;
   };
   for (let k = 0; k < 4; k++) {
