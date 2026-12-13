@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { computeSpawn, stairPath } from './spawn.ts';
+import { samplePlan, sampleCollider } from './test-helpers.ts';
+import { followPath, Walker } from './walker.ts';
+
+const plan = samplePlan();
+const world = sampleCollider(plan);
+
+const near = (a: number, b: number, eps = 0.02) => Math.abs(a - b) <= eps;
+
+describe('collider', () => {
+  it('finds the floor and the stair treads', () => {
+    assert.ok(near(world.groundAt(2, 3, 1, 3)!, 0));
+    assert.ok(near(world.groundAt(2, 3, 4, 3)!, 2.8)); // upper floor seen from above
+    // lower flight: 12 risers of 0.175 from z = 5 to z = 2, treads 0.25 deep
+    assert.ok(near(world.groundAt(7.35, 4.9, 1, 2)!, 0.175));
+    assert.ok(near(world.groundAt(7.35, 2.1, 3, 3)!, 12 * 0.175));
+  });
+
+  it('pushes a capsule out of a wall horizontally', () => {
+    const w = new Walker(world);
+    w.teleport(1, 0, 3); // west outer wall face at x = 0.15
+    w.step(1 / 60, -1, 0);
+    assert.ok(w.position.x >= 0.15 + 0.25 - 0.01, `stopped by the wall at x = ${w.position.x}`);
+    assert.ok(near(w.position.y, 0));
+  });
+});
+
+describe('walker', () => {
+  it('stands on the spawn floor', () => {
+    const s = computeSpawn(plan);
+    const w = new Walker(world);
+    w.teleport(s.x, s.y, s.z);
+    for (let i = 0; i < 60; i++) w.step(1 / 60, 0, 0);
+    assert.ok(w.onGround);
+    assert.ok(near(w.position.y, 0));
+  });
+
+  it('walks up the stair to the upper floor and back down', () => {
+    const stair = plan.stairs![0]!;
+    const path = stairPath(stair);
+    const w = new Walker(world);
+    w.teleport(path[0]![0], 0, path[0]![1]);
+    assert.ok(followPath(w, path), `arrived at the top, stuck at ${w.position.toArray().map((v) => v.toFixed(2)).join(', ')}`);
+    assert.ok(near(w.position.y, 2.8), `upper floor height, got ${w.position.y}`);
+    assert.ok(followPath(w, [...path].reverse()), 'arrived at the bottom');
+    assert.ok(near(w.position.y, 0), `ground floor height, got ${w.position.y}`);
+  });
+
+  it('walks through the inner door but not through a window', () => {
+    const w = new Walker(world);
+    // inner wall at x = 5, door centred at z = 0.15 + 4.35
+    w.teleport(3, 0, 4.5);
+    assert.ok(followPath(w, [[6.2, 4.5]], { maxTime: 10 }), `through the door, stuck at ${w.position.x.toFixed(2)}`);
+    // north window L0-o4 at x = 2.5, sill 0.9: the wall below it blocks
+    w.teleport(2.5, 0, 1);
+    assert.ok(!followPath(w, [[2.5, -1]], { maxTime: 5 }));
+    assert.ok(w.position.z > 0.15);
+  });
+
+  it('falls with gravity and lands', () => {
+    const w = new Walker(world);
+    w.teleport(2, 0, 3);
+    w.position.y = 1.5;
+    w.onGround = false;
+    for (let i = 0; i < 120; i++) w.step(1 / 60, 0, 0);
+    assert.ok(w.onGround && near(w.position.y, 0));
+  });
+
+  it('flies through walls when fly is on', () => {
+    const w = new Walker(world);
+    w.teleport(1, 0, 3);
+    w.fly = true;
+    w.step(1 / 60, -2, 0, 1);
+    assert.ok(near(w.position.x, -1) && near(w.position.y, 1));
+  });
+});

@@ -1,0 +1,63 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1d2430;
+  font: 14px/1.4 system-ui, sans-serif;
+  color: #f3f3f3;
+}
+#app,
+#app canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.panel {
+  position: fixed;
+  background: rgba(0, 0, 0, 0.6);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 0;
+  pointer-events: none;
+}
+#stats {
+  top: 10px;
+  left: 10px;
+  font: 13px/1.35 ui-monospace, monospace;
+}
+#message {
+  top: 10px;
+  right: 10px;
+  max-width: 40ch;
+  color: #ffe680;
+}
+#help {
+  bottom: 70px;
+  left: 10px;
+  max-width: 52ch;
+}
+#help[hidden],
+#message[hidden] {
+  display: none;
+}
+#help p {
+  margin: 4px 0;
+}
+#help td {
+  padding: 1px 8px 1px 0;
+  vertical-align: top;
+}
+.small {
+  font-size: 12px;
+  opacity: 0.85;
+}
+kbd {
+  border: 1px solid #888;
+  border-radius: 3px;
+  padding: 0 4px;
+  font: 12px ui-monospace, monospace;
+}
+.error {
+  color: #ff8a80;
+}

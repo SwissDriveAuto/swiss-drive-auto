@@ -1,7 +1,7 @@
 # Village Twin — Project Specification
 
 > Working title. A community-built, walkable 3D twin of a Swiss village: "your own Street View, but as a game".
-> Status: concept / v0.4 — 2026-12-13 (house schema and the `import-sh3d`, `validate` and `build` tools defined, see `docs/house-schema.md`; the roof is built as its own GLB). v0.3: architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified.
+> Status: concept / v0.5 — 2026-12-13 (web viewer for P1a defined, see `viewer/README.md`: Vite dev server over HTTPS on the LAN serving the house package in place, first-person walk with capsule collision and stairs, WebXR with smooth locomotion and snap turn, teleport deferred, frame-rate overlay for the Quest 2 measurement). v0.4: house schema and the `import-sh3d`, `validate` and `build` tools defined, see `docs/house-schema.md`; the roof is built as its own GLB. v0.3: architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified.
 > Audience: the project owner, contributors, and their coding agents. Reference dev machine: a Linux VM with an 8 GB GPU.
 
 **How to read this document.** P1 and P2 are the committed plan and are specified concretely. P3 and later are the vision: they set direction and constrain early decisions, but they are not a commitment and will be re-specified when they come up. Sections that are vision-only are marked *(vision)*.
@@ -316,8 +316,16 @@ The world uses standard formats so it can be exported as levels for Unreal or Go
 2. `import-sh3d`: read `Home.xml` from one file per floor or one multi-level file → `plan.json`.
 3. Add what the import cannot provide (floor-to-floor heights, stairs, roof) to the owner's `plan.json`, starting from estimates and corrected as measurements arrive.
 4. `validate` and `build`: `plan.json` → one GLB per floor and one for the roof.
-5. Web viewer: first-person walk (keyboard and mouse), stairs, WebXR mode with teleport and smooth locomotion; served over HTTPS on the local network so the headset can load it.
-6. Measure frame rate on the Quest 2 and record it against the budget.
+5. Web viewer (`viewer/`, three.js + three-mesh-bvh, Vite): first-person walk (keyboard and mouse), stairs, WebXR mode with smooth locomotion and snap turn; served over HTTPS on the local network so the headset can load it. Teleport locomotion is deferred until smooth locomotion has been tried on the headset.
+6. Measure frame rate on the Quest 2 and record it against the budget (the viewer's 30 s measurement: average fps, 1 % low, draw calls, triangles).
+
+**Viewer decisions (P1a)**
+
+- The dev server serves one house package folder chosen at start-up (`VT_HOUSE_DIR`, default the fictional sample house) at `/house/`, read in place. It serves only the files the viewer needs (`.json`, `.glb`, images under `materials/`), so other files kept next to the package never leave the machine. The built viewer contains no house.
+- Collision: one BVH over all house triangles; the body is a vertical capsule (radius 0.25 m, 1.75 m) that is pushed out of walls horizontally, steps up to 0.35 m and follows the floor down. Stairs therefore need no special handling, but a draft with too little headroom over a stair blocks the walk. Fly / no-clip mode is the escape hatch for drafts.
+- Spawn points are computed from `plan.json` (the floor point farthest from walls, inside a room when rooms exist, off the stairs); the schema gets no spawn field.
+- Rendering: one Lambert material per surface node (kept separate for P1b painting), hemisphere + one directional light, no shadows or post-processing. Surfaces are coloured by kind by default; the plan finishes are one key away. In VR: `local-floor`, framebuffer scale 1, fixed foveation 1.
+- The house is shown in its house-local frame; placing it in the world frame comes with the swisstopo base in P2.
 
 The owner provides, in `data/personal/`: the Sweet Home 3D files, missing height, stair and roof measurements, the house location, and photos.
 
