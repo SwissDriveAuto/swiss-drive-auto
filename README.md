@@ -4,9 +4,17 @@
 
 ## Status
 
-Early development. The project is defined by its specification, which is still under review. Two tool sets exist in `tools/`: a downloader for swisstopo open data, and the house tools (import, validate, build). The web viewer in `viewer/` walks through a house package on the desktop and in the Quest 2 browser (`npm run viewer:dev`, see [`viewer/README.md`](viewer/README.md)).
+Early development. The project is defined by its specification, which is still under review. Three tool sets exist in `tools/`: a downloader for swisstopo open data, the house tools (import, validate, build), and the village build (terrain, aerial imagery and buildings for the site square). The web viewer in `viewer/` walks through a house package on the desktop and in the Quest 2 browser, and flies over the village with the house placed in it (`npm run viewer:dev`, see [`viewer/README.md`](viewer/README.md)).
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.5)
+```sh
+npm install
+npm run swisstopo:download -- --profile canton --data-dir data --yes   # swisstopo data for the canton (see tools/swisstopo-download)
+npm run swisstopo:download -- --profile site --data-dir data --yes     # 10 cm imagery and 0.5 m terrain for the site
+npm run village:build                                                  # data/village from data/personal/site.json
+VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev
+```
+
+- [Project specification](docs/PROJECT_SPEC.md) (currently v0.6)
 - [House schema and tools](docs/house-schema.md)
 
 ## Repository layout
@@ -14,11 +22,11 @@ Early development. The project is defined by its specification, which is still u
 | Path | Contents |
 |---|---|
 | `docs/` | Specification and design documents |
-| `tools/` | Command-line tools in TypeScript (Node 24.2+ runs them directly, no build step). `npm install`, then `npm run check` for type checks and tests. [`tools/swisstopo-download/`](tools/swisstopo-download/README.md) fetches geodata; `tools/house/` builds the house package ([schema](docs/house-schema.md)) |
-| `viewer/` | Web viewer (three.js, WebXR, Vite): first-person walk through a house package |
+| `tools/` | Command-line tools in TypeScript (Node 24.2+ runs them directly, no build step). `npm install`, then `npm run check` for type checks and tests. [`tools/swisstopo-download/`](tools/swisstopo-download/README.md) fetches geodata; `tools/house/` builds the house package ([schema](docs/house-schema.md)); [`tools/village/`](tools/village/README.md) builds the village package |
+| `viewer/` | Web viewer (three.js, WebXR, Vite): first-person walk through a house package, fly-over of the village package |
 | `examples/sample-house/` | Fictional sample house: documentation example and test fixture |
 | `AGENTS.md` | Rules for coding agents and contributors (`CLAUDE.md` points to it) |
-| `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata |
+| `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata, `data/village/` for the built village package |
 
 ## Private data
 

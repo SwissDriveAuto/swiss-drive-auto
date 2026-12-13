@@ -1,7 +1,7 @@
 # Village Twin — Project Specification
 
 > Working title. A community-built, walkable 3D twin of a Swiss village: "your own Street View, but as a game".
-> Status: concept / v0.5 — 2026-12-13 (web viewer for P1a defined, see `viewer/README.md`: Vite dev server over HTTPS on the LAN serving the house package in place, first-person walk with capsule collision and stairs, WebXR with smooth locomotion and snap turn, teleport deferred, frame-rate overlay for the Quest 2 measurement). v0.4: house schema and the `import-sh3d`, `validate` and `build` tools defined, see `docs/house-schema.md`; the roof is built as its own GLB. v0.3: architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified.
+> Status: concept / v0.6 — 2026-12-13 (first P2 village slice, see §12: `tools/village` builds terrain, aerial imagery and buildings of the site square as chunked GLB files plus a JSON manifest, 3D Tiles deferred; the viewer flies over the village with the private house placed by its anchor; swissBUILDINGS3D 3.0 carries EGIDs for about 93 % of the buildings in the site square). v0.5: web viewer for P1a defined, see `viewer/README.md`: Vite dev server over HTTPS on the LAN serving the house package in place, first-person walk with capsule collision and stairs, WebXR with smooth locomotion and snap turn, teleport deferred, frame-rate overlay for the Quest 2 measurement). v0.4: house schema and the `import-sh3d`, `validate` and `build` tools defined, see `docs/house-schema.md`; the roof is built as its own GLB. v0.3: architecture review applied: committed scope narrowed to P1–P2, privacy model tightened, agent-driven house workflow, Sweet Home 3D import, rebuilt facades as the public default, coordinate frame and tile delivery clarified.
 > Audience: the project owner, contributors, and their coding agents. Reference dev machine: a Linux VM with an 8 GB GPU.
 
 **How to read this document.** P1 and P2 are the committed plan and are specified concretely. P3 and later are the vision: they set direction and constrain early decisions, but they are not a commitment and will be re-specified when they come up. Sections that are vision-only are marked *(vision)*.
@@ -131,7 +131,7 @@ The code repository contains no personal information: no names, no place narrowe
 
 - Every building has an **internal building id** taken from the source geometry.
 - The federal building ID **EGID** is an attribute linking to the building register, opt-out status and private houses. The relation is many-to-many: outbuildings often have no EGID, and one volume can cover several EGIDs.
-- To verify in P2: whether swissBUILDINGS3D 3.0 (still Beta) carries EGIDs for the canton. Fallback: join register points to footprints.
+- Checked in P2 (§12): swissBUILDINGS3D 3.0 (still Beta) carries the EGID as a generic attribute; in the site square about 93 % of the buildings have one (the rest are mostly outbuildings). Fallback for the others: join register points to footprints.
 
 ### 4.3 Agent-driven house workflow
 
@@ -170,7 +170,7 @@ Design consequences:
 
 **Delivery format**
 
-- **P2:** a hand-rolled, minimal tileset for the 3 × 3 km site: terrain and buildings as a small number of GLB chunks in the world frame (§4.1), wrapped in a 3D Tiles 1.1 tileset so the viewer can load by distance. Only the imagery needs a real resolution pyramid.
+- **P2:** a hand-rolled, minimal tileset for the 3 × 3 km site: terrain and buildings as a small number of GLB chunks in the world frame (§4.1), wrapped in a 3D Tiles 1.1 tileset so the viewer can load by distance. Only the imagery needs a real resolution pyramid. *First slice (§12): the GLB chunks are listed by a plain JSON manifest instead of a 3D Tiles tileset, and the viewer loads them all.*
 - **Later (P7):** a proper tiling pipeline, when the area outgrows hand-rolled chunks.
 
 **Known weakness:** aerial imagery is not a walkable ground. At eye height 10 cm pixels are a smear with cars and shadows baked in. Road and path surfaces generated from swissTLM3D, vegetation, and rebuilt facades have to carry the ground-level look; how well this works is an open risk to check in P2.
@@ -329,11 +329,30 @@ The world uses standard formats so it can be exported as levels for Unreal or Go
 
 The owner provides, in `data/personal/`: the Sweet Home 3D files, missing height, stair and roof measurements, the house location, and photos.
 
-## 12. Open questions
+## 12. P2 — first village slice
+
+The smallest useful step of P2: fly over the site square on the desktop with terrain, aerial imagery (streets are visible in it) and buildings, with the private house placed in it. Tool: `tools/village` (`npm run village:build`, see its README); viewer: `VT_VILLAGE_DIR` (see `viewer/README.md`).
+
+**Village decisions (P2, first slice)**
+
+- **Format: chunked GLB files plus a JSON manifest, not 3D Tiles yet.** A 3 × 3 km square is 36 chunks of 500 m and about 40 MB, which a desktop browser loads whole in about a second, so loading by distance is not needed yet. A 3D Tiles tileset would also need a tile loader in the viewer (e.g. `3d-tiles-renderer`) and a level-of-detail hierarchy to be useful. The manifest already lists each chunk's square and bounding box, so a `tileset.json` can be generated from it when the area grows or the Quest needs loading by distance.
+- **Origin** (E0, N0) is the site centre from `site.json`, rounded to whole metres, and is stored in the (private, git-ignored) package manifest.
+- **Terrain:** swissALTI3D, a regular grid per chunk with detail by distance from the centre: 2 m posts within 500 m, 4 m within 1 km, 8 m beyond; a 20 m skirt on every chunk edge hides cracks between levels. Budget for 3 × 3 km: about 1.1 million triangles.
+- **Imagery:** SWISSIMAGE resampled to one JPEG per chunk, embedded in the terrain GLB: 2048 px (≈ 24 cm per pixel) within 500 m, 1024 px (≈ 49 cm) within 1 km, 512 px (≈ 98 cm) beyond, read from the 10 cm tiles' overviews. Shown unlit (`KHR_materials_unlit`), since the image has its own light and shadow. Budget: about 11 MB of JPEG, about 185 MB of GPU memory as RGBA8 with mipmaps. KTX2 compression comes with the Quest work. No vector roads in this slice.
+- **Buildings:** swissBUILDINGS3D 3.0 LOD2 wall and roof surfaces, one GLB node per building with its EGID in `extras`, two plain materials (walls, roofs). The viewer merges each chunk's buildings into one wall and one roof mesh.
+- **House in the world:** placed by its manifest anchor and rotation (§5.3); when `anchor.height_ln02` is null, its ground floor is put at the terrain height under the anchor. The swisstopo building with the house's EGID is not shown.
+- **Viewer:** starts in fly mode over the site centre; 40 m/s, Shift ×5; fog and a far plane scaled to the square; one collision BVH per chunk, built on first approach.
+- **Libraries:** `geotiff` (MIT) reads the cloud-optimised GeoTIFFs (LZW float heights, JPEG imagery); `jpeg-js` (BSD-3-Clause) encodes the textures. `sharp` was not used: its prebuilt libvips binaries are LGPL.
+
+Measured on the reference dev machine (desktop Chromium): the village alone is 45–100 draw calls (one per terrain chunk, two per building chunk) and 0.8–1.15 million triangles in view, at 60 fps (the display's limit); the private house adds about 150 draw calls (one per surface node) when it is in view. The whole package loads in about a second from the local dev server. This is over the Quest 2 budget of §4 (150 draw calls, 300,000 triangles); the Quest spike still has to be done. What the Quest needs: KTX2 textures, a coarser terrain away from the viewer (e.g. 8–16 m posts beyond 300 m, or a proper level-of-detail tree), loading chunks by distance (3D Tiles), and fewer house draw calls (merge by material).
+
+Next steps of P2: vector roads and paths from swissTLM3D as ground-level surfaces; the whole canton at low resolution around the square; level of detail and loading by distance (3D Tiles); the Quest 2 measurement.
+
+## 13. Open questions
 
 - Final project name and domain.
 - Hosting for public tiles (static CDN vs. self-hosted), and the monthly budget for it.
 - Code licence: MIT or AGPL. Content licence: CC BY-SA vs CC0 for textures.
-- Whether swissBUILDINGS3D 3.0 carries EGIDs for the canton (check in P2).
+- Whether swissBUILDINGS3D 3.0 carries EGIDs across the whole canton (about 93 % of the buildings in the site square have one; §12).
 - Whether a Windows machine with a GPU is available (only matters for optional PC VR and Windows-only scan tools).
 - Monetisation: possible paid owner features much later; deliberately not designed in.

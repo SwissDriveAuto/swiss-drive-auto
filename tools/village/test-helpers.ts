@@ -1,0 +1,131 @@
+/**
+ * Tiny synthetic swisstopo data at fictional coordinates around
+ * E 2'600'000 / N 1'200'000, written to a temporary folder: four 1 km
+ * terrain and imagery tiles and one zipped CityGML sheet. Never real tiles.
+ */
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { zipSync } from 'fflate';
+import { writeArrayBuffer } from 'geotiff';
+import type { ManifestEntry } from '../swisstopo-download/manifest.ts';
+
+export const FIXTURE_CENTRE = { e: 2601000, n: 1201000 };
+/** Terrain of the fixture: a tilted plane. */
+export const fixtureHeight = (e: number, n: number): number => 500 + 0.01 * (e - 2600000) + 0.02 * (n - 1200000);
+export const TERRAIN_GSD = 50;
+export const IMAGERY_GSD = 25;
+
+export function heightTiff(minE: number, maxN: number, gsd: number, size: number, height: (e: number, n: number) => number): ArrayBuffer {
+  const data = new Float32Array(size * size);
+  for (let row = 0; row < size; row++)
+    for (let col = 0; col < size; col++) data[row * size + col] = height(minE + (col + 0.5) * gsd, maxN - (row + 0.5) * gsd);
+  return writeArrayBuffer(data, {
+    width: size,
+    height: size,
+    ModelPixelScale: [gsd, gsd, 0],
+    ModelTiepoint: [0, 0, 0, minE, maxN, 0],
+    ProjectedCSTypeGeoKey: 2056,
+    GTModelTypeGeoKey: 1,
+    GTRasterTypeGeoKey: 1,
+    SampleFormat: [3],
+    BitsPerSample: [32],
+    GDAL_NODATA: '-9999',
+  });
+}
+
+/** RGB image whose red channel grows to the east and green channel to the north (per km tile), blue constant. */
+export function rgbTiff(minE: number, maxN: number, gsd: number, size: number): ArrayBuffer {
+  const data = new Uint8Array(size * size * 3);
+  for (let row = 0; row < size; row++)
+    for (let col = 0; col < size; col++) {
+      const o = (row * size + col) * 3;
+      data[o] = Math.round((col / (size - 1)) * 200);
+      data[o + 1] = Math.round(((size - 1 - row) / (size - 1)) * 200);
+      data[o + 2] = 90;
+    }
+  return writeArrayBuffer(data, {
+    width: size,
+    height: size,
+    SamplesPerPixel: 3,
+    PhotometricInterpretation: 2,
+    BitsPerSample: [8, 8, 8],
+    ModelPixelScale: [gsd, gsd, 0],
+    ModelTiepoint: [0, 0, 0, minE, maxN, 0],
+    ProjectedCSTypeGeoKey: 2056,
+    GTModelTypeGeoKey: 1,
+    GTRasterTypeGeoKey: 1,
+  });
+}
+
+const ring = (pts: number[][]) => [...pts, pts[0]!].map((p) => p.join(' ')).join(' ');
+const polygon = (id: string, pts: number[][]) =>
+  `<gml:surfaceMember><gml:Polygon gml:id="${id}"><gml:exterior><gml:LinearRing><gml:posList srsDimension="3">${ring(pts)}</gml:posList></gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember>`;
+const surface = (type: string, id: string, polys: number[][][]) =>
+  `<bldg:boundedBy><bldg:${type} gml:id="${id}"><bldg:lod2MultiSurface><gml:MultiSurface>${polys.map((p, i) => polygon(`${id}-${i}`, p)).join('')}</gml:MultiSurface></bldg:lod2MultiSurface></bldg:${type}></bldg:boundedBy>`;
+
+/** A flat-roofed box building in CityGML, footprint [e0, e1] × [n0, n1] from height h0 to h1, rings counter-clockwise seen from outside. */
+export function boxBuilding(id: string, e0: number, n0: number, e1: number, n1: number, h0: number, h1: number, egid?: number): string {
+  const walls = [
+    [[e0, n0, h0], [e1, n0, h0], [e1, n0, h1], [e0, n0, h1]],
+    [[e1, n0, h0], [e1, n1, h0], [e1, n1, h1], [e1, n0, h1]],
+    [[e1, n1, h0], [e0, n1, h0], [e0, n1, h1], [e1, n1, h1]],
+    [[e0, n1, h0], [e0, n0, h0], [e0, n0, h1], [e0, n1, h1]],
+  ];
+  const roof = [[[e0, n0, h1], [e1, n0, h1], [e1, n1, h1], [e0, n1, h1]]];
+  const ground = [[[e0, n0, h0], [e0, n1, h0], [e1, n1, h0], [e1, n0, h0]]];
+  const attr = egid === undefined ? '' : `<gen:intAttribute name="EGID"><gen:value>${egid}</gen:value></gen:intAttribute>`;
+  return `<core:cityObjectMember><bldg:Building gml:id="${id}">${attr}<gen:stringAttribute name="OBJEKTART"><gen:value>Gebaeude Einzelhaus</gen:value></gen:stringAttribute>${surface('GroundSurface', `${id}-g`, ground)}${surface('WallSurface', `${id}-w`, walls)}${surface('RoofSurface', `${id}-r`, roof)}</bldg:Building></core:cityObjectMember>`;
+}
+
+export function cityGml(members: string[], env: { minE: number; minN: number; maxE: number; maxN: number }): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<core:CityModel xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:gen="http://www.opengis.net/citygml/generics/2.0" xmlns:gml="http://www.opengis.net/gml">
+<gml:boundedBy><gml:Envelope srsName="EPSG:2056" srsDimension="3"><gml:lowerCorner>${env.minE} ${env.minN} 0</gml:lowerCorner><gml:upperCorner>${env.maxE} ${env.maxN} 1000</gml:upperCorner></gml:Envelope></gml:boundedBy>
+${members.join('\n')}
+</core:CityModel>
+`;
+}
+
+export const zipText = (name: string, text: string): Uint8Array => zipSync({ [name]: new TextEncoder().encode(text) });
+
+export interface Fixture {
+  dataDir: string;
+  swisstopoDir: string;
+}
+
+/**
+ * Writes `<dataDir>/swisstopo/` with a manifest, 2 × 2 terrain and imagery
+ * tiles around FIXTURE_CENTRE and one building sheet: building A (EGID 9000001)
+ * near the centre, B without EGID, C outside the 1 km square.
+ */
+export async function writeFixture(): Promise<Fixture> {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'vt-village-'));
+  const swisstopoDir = path.join(dataDir, 'swisstopo');
+  const entries: ManifestEntry[] = [];
+  const add = async (collection: string, dataset: string, asset: string, bytes: Uint8Array, year = '2020') => {
+    await mkdir(path.join(swisstopoDir, collection), { recursive: true });
+    await writeFile(path.join(swisstopoDir, collection, asset), bytes);
+    entries.push({ dataset, collection, item: asset.replace(/\.(tif|citygml\.zip)$/, ''), itemDate: `${year}-01-01T00:00:00Z`, asset, size: bytes.byteLength, path: `${collection}/${asset}`, href: `https://example.invalid/${asset}` });
+  };
+  for (const ek of [2600, 2601])
+    for (const nk of [1200, 1201]) {
+      const minE = ek * 1000;
+      const maxN = (nk + 1) * 1000;
+      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${TERRAIN_GSD}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, TERRAIN_GSD, 1000 / TERRAIN_GSD, fixtureHeight)));
+      await add('ch.swisstopo.swissimage-dop10', 'imagery', `swissimage-dop10_2021_${ek}-${nk}_${IMAGERY_GSD}_2056.tif`, new Uint8Array(rgbTiff(minE, maxN, IMAGERY_GSD, 1000 / IMAGERY_GSD)), '2021');
+    }
+  const c = FIXTURE_CENTRE;
+  const h = (e: number, n: number) => fixtureHeight(e, n);
+  const gml = cityGml(
+    [
+      boxBuilding('A', c.e + 10, c.n + 10, c.e + 22, c.n + 20, h(c.e + 10, c.n + 10) - 1, h(c.e + 10, c.n + 10) + 8, 9000001),
+      boxBuilding('B', c.e - 200, c.n - 150, c.e - 190, c.n - 140, h(c.e - 200, c.n - 150) - 1, h(c.e - 200, c.n - 150) + 6),
+      boxBuilding('C', c.e + 900, c.n, c.e + 910, c.n + 10, 600, 606, 9000002),
+    ],
+    { minE: c.e - 200, minN: c.n - 150, maxE: c.e + 910, maxN: c.n + 20 },
+  );
+  await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
+  await writeFile(path.join(swisstopoDir, 'manifest.json'), JSON.stringify({ source: 'fixture', updated: '2020-01-01T00:00:00Z', entries }, null, 2));
+  return { dataDir, swisstopoDir };
+}

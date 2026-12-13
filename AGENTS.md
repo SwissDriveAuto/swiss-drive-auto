@@ -31,9 +31,12 @@ If personal information is found in the history, stop and tell the owner; do not
 |---|---|---|
 | `docs/` | yes | Specification and design documents. `docs/PROJECT_SPEC.md` is the source of truth. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
+| `tools/village/` | yes | Village build: terrain, aerial imagery and buildings for the site square from the swisstopo data. See `tools/village/README.md`. |
+| `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and village packages. See `viewer/README.md`. |
 | `examples/sample-house/` | yes | Fictional sample house; the only house tests and docs may use. |
 | `data/personal/` | no | The owner's private inputs: house files, measurements, photos, `site.json`. |
 | `data/swisstopo/` | no | Downloaded swisstopo geodata. |
+| `data/village/` | no | The village package built by `npm run village:build` (it shows the site, so it stays private). |
 | `.worktrees/` | no | Git worktrees for parallel work. |
 
 ## 3. Working rules

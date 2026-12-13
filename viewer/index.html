@@ -6,7 +6,7 @@
     <!-- The house never leaves this machine: no third-party scripts, connections only to the serving origin (spec §3.2). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <title>Village Twin viewer</title>
     <link rel="icon" href="data:," />
@@ -16,16 +16,17 @@
     <div id="app"></div>
     <pre id="stats" class="panel"></pre>
     <div id="message" class="panel" hidden></div>
+    <div id="attribution" class="panel" hidden></div>
     <div id="help" class="panel">
       <strong>Village Twin viewer</strong>
-      <p id="status">Loading house…</p>
+      <p id="status">Loading…</p>
       <p>Click the view to walk. <kbd>Esc</kbd> releases the mouse.</p>
       <table>
         <tr><td><kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd></td><td>walk forward, back (<kbd>Shift</kbd> run, <kbd>Space</kbd> jump)</td></tr>
         <tr><td><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></td><td>turn left, right (the mouse also looks)</td></tr>
         <tr><td><kbd>Q</kbd><kbd>E</kbd></td><td>step sideways left, right</td></tr>
-        <tr><td><kbd>F</kbd></td><td>fly / no-clip: forward follows where you look (<kbd>Space</kbd> up, <kbd>Z</kbd> down)</td></tr>
-        <tr><td><kbd>1</kbd>…<kbd>9</kbd>, <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>jump to a level</td></tr>
+        <tr><td><kbd>F</kbd></td><td>fly / no-clip: forward follows where you look (<kbd>Space</kbd> up, <kbd>Z</kbd> down, <kbd>Shift</kbd> faster)</td></tr>
+        <tr><td><kbd>1</kbd>…<kbd>9</kbd>, <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>jump to a level of the house (and land there over the village)</td></tr>
         <tr><td><kbd>G</kbd></td><td>walk the stairs from this level automatically</td></tr>
         <tr><td><kbd>R</kbd></td><td>hide / show the roof</td></tr>
         <tr><td><kbd>C</kbd></td><td>colours: by surface kind / plan finishes</td></tr>

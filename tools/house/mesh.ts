@@ -10,6 +10,8 @@ import type { Vec2 } from './types.ts';
 export class Mesh {
   positions: number[] = [];
   normals: number[] = [];
+  /** Optional texture coordinates, one pair per vertex (filled by callers that build their own vertices). */
+  uvs: number[] = [];
   indices: number[] = [];
 
   get triangleCount(): number {

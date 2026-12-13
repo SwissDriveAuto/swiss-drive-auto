@@ -32,13 +32,20 @@ body {
   max-width: 40ch;
   color: #ffe680;
 }
+#attribution {
+  right: 10px;
+  bottom: 10px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
 #help {
   bottom: 70px;
   left: 10px;
   max-width: 52ch;
 }
 #help[hidden],
-#message[hidden] {
+#message[hidden],
+#attribution[hidden] {
   display: none;
 }
 #help p {

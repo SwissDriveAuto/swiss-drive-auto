@@ -1,6 +1,8 @@
 /**
- * Minimal glTF 2.0 binary (GLB) writer: named nodes, one mesh and one
- * material per node, positions + normals + indices. Y up, metres.
+ * Minimal glTF 2.0 binary (GLB) writer: named nodes, one mesh per node,
+ * positions + optional normals and texture coordinates + indices. Y up,
+ * metres. Each node gets its own material unless it names a shared one; a
+ * material may carry one embedded image (JPEG or PNG) and may be unlit.
  */
 import type { Mesh } from './mesh.ts';
 
@@ -9,11 +11,19 @@ export interface SceneNode {
   mesh?: Mesh;
   /** sRGB colour `#rrggbb` of the node's own material. */
   color?: string;
+  /** Name of a material shared by every node that gives the same name (the first node's colour and texture win). */
+  material?: string;
+  /** Base colour image embedded in the GLB; the mesh needs `uvs`. */
+  texture?: { mimeType: 'image/jpeg' | 'image/png'; data: Uint8Array };
+  /** KHR_materials_unlit: shown with its colour or texture as is (e.g. aerial imagery, which has its own shading). */
+  unlit?: boolean;
+  doubleSided?: boolean;
   children?: SceneNode[];
   extras?: Record<string, unknown>;
 }
 
 const FLOAT = 5126;
+const UINT16 = 5123;
 const UINT32 = 5125;
 const ARRAY_BUFFER = 34962;
 const ELEMENT_ARRAY_BUFFER = 34963;
@@ -35,6 +45,10 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
     nodes: Record<string, unknown>[];
     meshes: Record<string, unknown>[];
     materials: Record<string, unknown>[];
+    textures: Record<string, unknown>[];
+    images: Record<string, unknown>[];
+    samplers: Record<string, unknown>[];
+    extensionsUsed: string[];
     accessors: Record<string, unknown>[];
     bufferViews: Record<string, unknown>[];
     buffers: { byteLength: number }[];
@@ -45,6 +59,10 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
     nodes: [],
     meshes: [],
     materials: [],
+    textures: [],
+    images: [],
+    samplers: [],
+    extensionsUsed: [],
     accessors: [],
     bufferViews: [],
     buffers: [],
@@ -52,9 +70,9 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
   const chunks: Uint8Array[] = [];
   let byteLength = 0;
 
-  const addView = (data: ArrayBufferView, target: number): number => {
+  const addView = (data: ArrayBufferView, target?: number): number => {
     const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    json.bufferViews.push({ buffer: 0, byteOffset: byteLength, byteLength: bytes.byteLength, target });
+    json.bufferViews.push({ buffer: 0, byteOffset: byteLength, byteLength: bytes.byteLength, ...(target ? { target } : {}) });
     chunks.push(bytes);
     byteLength += bytes.byteLength;
     const pad = (4 - (byteLength % 4)) % 4;
@@ -65,25 +83,48 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
     return json.bufferViews.length - 1;
   };
 
+  const sharedMaterials = new Map<string, number>();
+  const addMaterial = (node: SceneNode): number => {
+    const shared = node.material !== undefined ? sharedMaterials.get(node.material) : undefined;
+    if (shared !== undefined) return shared;
+    const pbr: Record<string, unknown> = { baseColorFactor: hexToLinear(node.color ?? (node.texture ? '#ffffff' : '#cccccc')), metallicFactor: 0, roughnessFactor: 0.9 };
+    if (node.texture) {
+      if (json.samplers.length === 0) json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
+      json.images.push({ bufferView: addView(node.texture.data), mimeType: node.texture.mimeType });
+      json.textures.push({ sampler: 0, source: json.images.length - 1 });
+      pbr.baseColorTexture = { index: json.textures.length - 1 };
+    }
+    const material: Record<string, unknown> = { name: node.material ?? node.name, pbrMetallicRoughness: pbr };
+    if (node.doubleSided) material.doubleSided = true;
+    if (node.unlit) {
+      material.extensions = { KHR_materials_unlit: {} };
+      if (!json.extensionsUsed.includes('KHR_materials_unlit')) json.extensionsUsed.push('KHR_materials_unlit');
+    }
+    json.materials.push(material);
+    const index = json.materials.length - 1;
+    if (node.material !== undefined) sharedMaterials.set(node.material, index);
+    return index;
+  };
+
   const addMesh = (node: SceneNode, mesh: Mesh): number => {
     const pos = new Float32Array(mesh.positions);
-    const nor = new Float32Array(mesh.normals);
-    const idx = new Uint32Array(mesh.indices);
+    const vertexCount = pos.length / 3;
+    const idx = vertexCount <= 65535 ? new Uint16Array(mesh.indices) : new Uint32Array(mesh.indices);
     const b = mesh.bounds();
-    json.accessors.push({ bufferView: addView(pos, ARRAY_BUFFER), componentType: FLOAT, count: pos.length / 3, type: 'VEC3', min: b.min, max: b.max });
-    const posAcc = json.accessors.length - 1;
-    json.accessors.push({ bufferView: addView(nor, ARRAY_BUFFER), componentType: FLOAT, count: nor.length / 3, type: 'VEC3' });
-    const norAcc = json.accessors.length - 1;
-    json.accessors.push({ bufferView: addView(idx, ELEMENT_ARRAY_BUFFER), componentType: UINT32, count: idx.length, type: 'SCALAR' });
+    const attributes: Record<string, number> = {};
+    json.accessors.push({ bufferView: addView(pos, ARRAY_BUFFER), componentType: FLOAT, count: vertexCount, type: 'VEC3', min: b.min, max: b.max });
+    attributes.POSITION = json.accessors.length - 1;
+    if (mesh.normals.length) {
+      json.accessors.push({ bufferView: addView(new Float32Array(mesh.normals), ARRAY_BUFFER), componentType: FLOAT, count: vertexCount, type: 'VEC3' });
+      attributes.NORMAL = json.accessors.length - 1;
+    }
+    if (mesh.uvs.length) {
+      json.accessors.push({ bufferView: addView(new Float32Array(mesh.uvs), ARRAY_BUFFER), componentType: FLOAT, count: vertexCount, type: 'VEC2' });
+      attributes.TEXCOORD_0 = json.accessors.length - 1;
+    }
+    json.accessors.push({ bufferView: addView(idx, ELEMENT_ARRAY_BUFFER), componentType: idx instanceof Uint16Array ? UINT16 : UINT32, count: idx.length, type: 'SCALAR' });
     const idxAcc = json.accessors.length - 1;
-    json.materials.push({
-      name: node.name,
-      pbrMetallicRoughness: { baseColorFactor: hexToLinear(node.color ?? '#cccccc'), metallicFactor: 0, roughnessFactor: 0.9 },
-    });
-    json.meshes.push({
-      name: node.name,
-      primitives: [{ attributes: { POSITION: posAcc, NORMAL: norAcc }, indices: idxAcc, material: json.materials.length - 1 }],
-    });
+    json.meshes.push({ name: node.name, primitives: [{ attributes, indices: idxAcc, material: addMaterial(node) }] });
     return json.meshes.length - 1;
   };
 
@@ -102,7 +143,7 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
   if (byteLength) json.buffers.push({ byteLength });
   // glTF forbids empty top-level arrays
   const record = json as unknown as Record<string, unknown>;
-  for (const key of ['meshes', 'materials', 'accessors', 'bufferViews', 'buffers']) {
+  for (const key of ['meshes', 'materials', 'textures', 'images', 'samplers', 'extensionsUsed', 'accessors', 'bufferViews', 'buffers']) {
     if ((record[key] as unknown[]).length === 0) delete record[key];
   }
 
@@ -135,10 +176,12 @@ export function writeGlb(roots: SceneNode[], generator = 'village-twin house bui
 /** Parsed view of a GLB, for tests and build summaries. */
 export interface GlbInfo {
   json: {
-    nodes: { name: string; mesh?: number; children?: number[] }[];
-    meshes: { name: string; primitives: { attributes: { POSITION: number }; indices: number; material: number }[] }[];
-    materials: { name: string }[];
-    accessors: { count: number; min?: number[]; max?: number[] }[];
+    nodes: { name: string; mesh?: number; children?: number[]; extras?: Record<string, unknown> }[];
+    meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number }; indices: number; material: number }[] }[];
+    materials: { name: string; doubleSided?: boolean; extensions?: Record<string, unknown>; pbrMetallicRoughness?: { baseColorTexture?: { index: number } } }[];
+    images?: { bufferView: number; mimeType: string }[];
+    extensionsUsed?: string[];
+    accessors: { count: number; componentType: number; min?: number[]; max?: number[] }[];
   };
   triangles: number;
   min: [number, number, number];
