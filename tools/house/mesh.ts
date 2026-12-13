@@ -12,6 +12,8 @@ export class Mesh {
   normals: number[] = [];
   /** Optional texture coordinates, one pair per vertex (filled by callers that build their own vertices). */
   uvs: number[] = [];
+  /** Optional second set of texture coordinates (glTF `TEXCOORD_1`), one pair per vertex. */
+  uvs2: number[] = [];
   /** Optional vertex colours, linear RGB 0…1, one triple per vertex (written as glTF `COLOR_0`). */
   colors: number[] = [];
   indices: number[] = [];

@@ -85,7 +85,7 @@ describe('village build', () => {
     assert.equal(manifest.totals.buildingsWithRoofColour, 2);
   });
 
-  it('drapes the roads per chunk, one mesh with vertex colours each, and summarises them', async () => {
+  it('builds the roads per chunk, one mesh with texture coordinates and vertex colours each, and summarises them', async () => {
     const roads = manifest.roads!;
     assert.deepEqual(roads.skipped, { tunnel: 1, other: 1 });
     assert.deepEqual(
@@ -109,16 +109,18 @@ describe('village build', () => {
     const info = readGlbInfo(glb);
     assert.equal(info.triangles, sw.roads!.triangles);
     assert.equal(info.json.meshes.length, 1, 'one draw call per chunk');
-    assert.ok(info.json.meshes[0]!.primitives[0]!.attributes.COLOR_0 !== undefined);
+    const attributes = info.json.meshes[0]!.primitives[0]!.attributes;
+    assert.ok(attributes.COLOR_0 !== undefined && attributes.TEXCOORD_0 !== undefined && attributes.TEXCOORD_1 !== undefined);
     assert.ok(info.json.extensionsUsed?.includes('KHR_materials_unlit'));
-    // every vertex lies a few centimetres above the plane of the fixture
+    // every vertex lies about 3 cm (the lift) above the plane of the fixture: the smoothed profile of a plane is the plane,
+    // except that the road is levelled across near the junction (the plane's 2 % cross-fall over the half width)
     const json = info.json as unknown as { accessors: { bufferView: number }[]; bufferViews: { byteOffset: number; byteLength: number }[] };
     const view = json.bufferViews[json.accessors[info.json.meshes[0]!.primitives[0]!.attributes.POSITION]!.bufferView]!;
     const bin = 20 + new DataView(glb.buffer, glb.byteOffset).getUint32(12, true) + 8;
     const pos = new Float32Array(glb.slice(bin + view.byteOffset, bin + view.byteOffset + view.byteLength).buffer);
     for (let i = 0; i < pos.length; i += 3) {
       const above = pos[i + 1]! - fixtureHeight(FIXTURE_CENTRE.e + pos[i]!, FIXTURE_CENTRE.n - pos[i + 2]!);
-      assert.ok(above > 0.03 && above < 0.2, `vertex ${i / 3} is ${above} m above the terrain`);
+      assert.ok(above > 0.03 - 0.07 && above < 0.03 + 0.07, `vertex ${i / 3} is ${above} m above the terrain`);
     }
     // the bridge is carried 30 m above the terrain
     const se = manifest.chunks.find((c) => c.id === '1_1')!;
@@ -130,6 +132,7 @@ describe('village build', () => {
     assert.equal(lines.lines.length, roads.lines!.count);
     assert.ok(Math.abs(roads.lines!.length - roads.classes.reduce((s, c) => s + c.length, 0)) <= roads.classes.length);
     assert.ok(lines.lines.some((l) => l.carried));
+    for (const l of lines.lines) assert.ok(l.profile && l.profile.length >= 6 && l.shoulder! > 0, 'every line has its driving profile');
     for (const l of lines.lines) for (let i = 0; i < l.points.length; i += 3) assert.ok(Math.abs(l.points[i]!) <= 500 && Math.abs(l.points[i + 2]!) <= 500);
   });
 

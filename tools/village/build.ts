@@ -10,8 +10,10 @@ import { writeGlb, type SceneNode } from '../house/gltf.ts';
 import { buildingNode, colourBuilding } from './buildings.ts';
 import { buildingRect, readBuildings, readEnvelope } from './citygml.ts';
 import { encodeJpeg, resampleRgb } from './imagery.ts';
-import { RasterReader, type ReadInfo } from './raster.ts';
-import { clipPolyline, readRoads, roadCentrelines, ROAD_REACH, roadMesh, ROAD_WIDTHS, type RoadsRead } from './roads.ts';
+import { RasterReader, sample, type ReadInfo } from './raster.ts';
+import { roadCentrelines, roadMesh } from './road-mesh.ts';
+import { buildRoadNetwork, fitTerrainToRoads, type RoadNetwork } from './road-network.ts';
+import { clipPolyline, readRoads, ROAD_WIDTHS } from './roads.ts';
 import { datasetYear, ROADS_COLLECTION, type SourceFile, type SwisstopoFiles } from './sources.ts';
 import { DEFAULT_LODS, planChunks, TerrainPosts, terrainMesh, type Lod, type Origin } from './terrain.ts';
 import { ATTRIBUTION, VILLAGE_FORMAT, type RoadSummary, type SourceDataset, type VillageChunk, type VillageManifest, type WorldBounds } from './types.ts';
@@ -22,6 +24,10 @@ export const GENERATOR = 'village-twin village build';
 const ROOF_SAMPLE_M = 0.25;
 /** The road centrelines, relative to the package folder. */
 export const ROAD_LINES_FILE = 'roads/lines.json';
+/** The road network reaches this far beyond the square, so the profiles near its edge see the roads beyond, m. */
+const ROAD_NETWORK_MARGIN = 60;
+/** Spacing of the height grid the road profiles are sampled from, m (the canton's swissALTI3D tiles). */
+const ROAD_PROFILE_GRID = 2;
 
 export interface BuildOptions {
   files: SwisstopoFiles;
@@ -118,24 +124,19 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
   }
   log(`buildings: ${buildingCount} in the square, ${withEgid} with an EGID`);
 
-  // ---- roads and paths: the swissTLM3D lines that meet the square
+  const heights = new RasterReader(opts.files.terrain, 'height');
+  const imagery = new RasterReader(opts.files.imagery, 'rgb');
+
+  // ---- roads and paths: the swissTLM3D lines that meet the square, as a network with driving profiles
   const tlm = opts.files.roads[0];
-  let roads: (RoadsRead & { boxes: Rect[] }) | undefined;
+  let roads: RoadNetwork | undefined;
   let roadSummary: RoadSummary | undefined;
   if (tlm) {
     const gpkg = await extractFirstEntry(tlm.file, log);
-    const read = readRoads(gpkg, square);
-    const boxes = read.lines.map((l) => {
-      const r: Rect = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
-      for (let i = 0; i < l.points.length; i += 3) {
-        r.minE = Math.min(r.minE, l.points[i]!);
-        r.maxE = Math.max(r.maxE, l.points[i]!);
-        r.minN = Math.min(r.minN, l.points[i + 1]!);
-        r.maxN = Math.max(r.maxN, l.points[i + 1]!);
-      }
-      return r;
-    });
-    roads = { ...read, boxes };
+    const area = pad(square, ROAD_NETWORK_MARGIN);
+    const read = readRoads(gpkg, area);
+    const profileGrid = (await heights.read(pad(area, 30), ROAD_PROFILE_GRID)).grid;
+    roads = buildRoadNetwork(read.lines, area, { heightAt: (e, n) => sample(profileGrid, e, n), portals: read.portals });
     const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
     for (const l of read.lines) {
       let length = 0;
@@ -147,7 +148,7 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
       c.length += length;
       classes.set(l.kind, c);
     }
-    const centrelines = roadCentrelines(read.lines, square, origin);
+    const centrelines = roadCentrelines(roads, square, origin);
     const linesJson = JSON.stringify(centrelines.file);
     await writeFile(path.join(opts.out, ROAD_LINES_FILE), linesJson);
     bytes += linesJson.length;
@@ -157,14 +158,13 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
       triangles: 0,
       lines: { file: ROAD_LINES_FILE, count: centrelines.file.lines.length, length: Math.round(centrelines.length) },
     };
-    log(`roads: ${read.features} swissTLM3D line(s) meet the square, ${read.skipped.tunnel} tunnel(s) and ${read.skipped.other} other(s) left out`);
+    const junctions = roads.nodes.filter((n) => n.patch).length;
+    log(`roads: ${read.features} swissTLM3D line(s) meet the square (and its margin), ${read.skipped.tunnel} tunnel(s) and ${read.skipped.other} other(s) left out; ${roads.lines.length} network line(s), ${junctions} junction patch(es)`);
   } else {
     warnings.push('no swissTLM3D GeoPackage downloaded: the package has no roads');
   }
 
   // ---- terrain, imagery and roads per chunk
-  const heights = new RasterReader(opts.files.terrain, 'height');
-  const imagery = new RasterReader(opts.files.imagery, 'rgb');
   const usedTerrain = new Set<ReadInfo['tiles'][number]>();
   const usedImagery = new Set<ReadInfo['tiles'][number]>();
   const out: VillageChunk[] = [];
@@ -173,12 +173,12 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
   let withRoofColour = 0;
   try {
     for (const [k, c] of chunks.entries()) {
-      // roads reach beyond the chunk: their posts cover a margin (a whole number of posts, so they coincide with the terrain's)
-      const roadMargin = Math.ceil(ROAD_REACH / c.lod.spacing) * c.lod.spacing;
-      const hr = await heights.read(pad(c.rect, roadMargin + c.lod.spacing * 2), c.lod.spacing);
+      const hr = await heights.read(pad(c.rect, c.lod.spacing * 2), c.lod.spacing);
       hr.info.tiles.forEach((t) => usedTerrain.add(t));
       if (hr.info.missingCells) warnings.push(`chunk ${c.id}: ${hr.info.missingCells} km cell(s) without terrain`);
       const posts = new TerrainPosts(c.rect, c.lod.spacing, hr.grid);
+      // the terrain is fitted just below the roads, so it never pokes through them
+      const fitted = roads ? fitTerrainToRoads(posts, roads) : 0;
       const mesh = terrainMesh(posts, origin);
       const mpp = (c.rect.maxE - c.rect.minE) / c.lod.texture;
       const ir = await imagery.read(c.rect, mpp);
@@ -225,8 +225,7 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
       }
       let roadTris = 0;
       if (roads) {
-        const lines = roads.lines.filter((_, i) => rectsOverlap(roads.boxes[i]!, c.rect));
-        const r = roadMesh(lines, c.rect, new TerrainPosts(pad(c.rect, roadMargin), c.lod.spacing, hr.grid), origin);
+        const r = roadMesh(roads, c.rect, origin);
         if (!r.mesh.isEmpty) {
           const file = `roads/${c.id}.glb`;
           const rglb = writeGlb([{ name: `roads/${c.id}`, mesh: r.mesh, material: 'road', color: '#ffffff', unlit: true, doubleSided: true, extras: { kind: 'roads', chunk: c.id } }], GENERATOR);
@@ -239,7 +238,7 @@ export async function buildVillage(opts: BuildOptions): Promise<BuildResult> {
       }
       out.push(chunk);
       log(
-        `chunk ${k + 1}/${chunks.length} ${c.id}: terrain ${c.lod.spacing} m (${tris} triangles), imagery ${c.lod.texture} px at ${mpp.toFixed(2)} m from ${ir.info.res} m, ${bucket?.nodes.length ?? 0} buildings, roads ${roadTris} triangles`,
+        `chunk ${k + 1}/${chunks.length} ${c.id}: terrain ${c.lod.spacing} m (${tris} triangles), imagery ${c.lod.texture} px at ${mpp.toFixed(2)} m from ${ir.info.res} m, ${bucket?.nodes.length ?? 0} buildings, roads ${roadTris} triangles (${fitted} terrain posts fitted to them)`,
       );
     }
   } finally {

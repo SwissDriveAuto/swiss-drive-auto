@@ -5,48 +5,13 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { parseGpkgLines } from './geopackage.ts';
-import type { Grid } from './raster.ts';
-import { classifyRoad, clipPolyline, readRoads, roadCentrelines, roadMesh, roadSurface, type RoadLine } from './roads.ts';
-import { TerrainPosts } from './terrain.ts';
+import { classifyRoad, clipPolyline, markingStyle, readRoads, roadSurface } from './roads.ts';
 import { gpkgLine, writeRoadsGpkg } from './test-helpers.ts';
 import { extractFirstEntry } from './zip.ts';
 
 const E = 2600000;
 const N = 1200000;
-const origin = { e0: E, n0: N };
 const rect = { minE: E, minN: N, maxE: E + 100, maxN: N + 100 };
-
-/** Height grid at 2 m over `rect` (plus a margin) from a function. */
-function gridOf(h: (e: number, n: number) => number): Grid {
-  const res = 2;
-  const size = 56;
-  const minE = E - 6;
-  const maxN = N + 106;
-  const data = new Float32Array(size * size);
-  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) data[r * size + c] = h(minE + (c + 0.5) * res, maxN - (r + 0.5) * res);
-  return { minE, maxN, res, width: size, height: size, bands: 1, data };
-}
-const flat = new TerrainPosts(rect, 4, gridOf(() => 500));
-const bumpy = new TerrainPosts(rect, 4, gridOf((e, n) => 500 + 3 * Math.sin((e - E) / 7) + 2 * Math.cos((n - N) / 5)));
-
-const road = (points: number[][], over: Partial<RoadLine> = {}): RoadLine => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: points.flat(), ...over });
-
-/** Unit-free check of every triangle: facing up, and the area it covers. */
-function area(mesh: { positions: number[]; indices: number[] }): number {
-  let total = 0;
-  for (let t = 0; t < mesh.indices.length; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => mesh.indices[t + k]! * 3);
-    const P = mesh.positions;
-    const ux = P[b!]! - P[a!]!;
-    const uz = P[b! + 2]! - P[a! + 2]!;
-    const vx = P[c!]! - P[a!]!;
-    const vz = P[c! + 2]! - P[a! + 2]!;
-    const ny = uz * vx - ux * vz;
-    assert.ok(ny > 0, `triangle ${t / 3} faces down`);
-    total += ny / 2;
-  }
-  return total;
-}
 
 describe('roads', () => {
   it('parses GeoPackage line geometry: LineString Z and 2D MultiLineString', () => {
@@ -78,13 +43,37 @@ describe('roads', () => {
   });
 
   it('classifies roads by class, surface and structure', () => {
-    assert.deepEqual(classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Keine' }), { kind: '4m Strasse', surface: 'paved', width: 5, carried: false });
-    assert.deepEqual(classifyRoad({ objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Bruecke' }), { kind: '6m Strasse', surface: 'paved', width: 7, carried: true });
+    assert.deepEqual(classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Keine' }), { kind: '4m Strasse', surface: 'paved', width: 5, carried: false, markings: 'none', axisOffset: 0 });
+    assert.deepEqual(classifyRoad({ objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Bruecke' }), { kind: '6m Strasse', surface: 'paved', width: 7, carried: true, markings: 'centre-dashed-edges', axisOffset: 0 });
+    const motorway = classifyRoad({ objektart: 'Autobahn', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Wahr' });
+    assert.ok(typeof motorway !== 'string');
+    assert.equal(motorway.markings, 'motorway');
+    assert.equal(motorway.axisOffset, 5, 'the carriageway lies to the right of its line');
     assert.equal(classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Tunnel' }), 'tunnel');
     assert.equal(classifyRoad({ objektart: 'Faehre', belagsart: null, kunstbaute: null }), 'other');
     assert.equal(roadSurface('Natur', 3.4), 'track');
     assert.equal(roadSurface('Natur', 1.2), 'path');
     assert.equal(roadSurface('k_W', 5), 'paved');
+  });
+
+  it('paints markings by class: none on narrow roads, tracks, paths and roundabouts', () => {
+    const style = (objektart: string, more: { belagsart?: string; richtungsgetrennt?: string; kreisel?: string; verkehrsbedeutung?: string } = {}) => {
+      const c = classifyRoad({ objektart, belagsart: more.belagsart ?? 'Hart', kunstbaute: 'Keine', ...more });
+      assert.ok(typeof c !== 'string');
+      return c.markings;
+    };
+    assert.equal(style('Autobahn', { richtungsgetrennt: 'Wahr' }), 'motorway');
+    assert.equal(style('Autostrasse'), 'centre-solid-edges');
+    assert.equal(style('10m Strasse'), 'centre-dashed-edges');
+    assert.equal(style('6m Strasse'), 'centre-dashed-edges');
+    assert.equal(style('6m Strasse', { richtungsgetrennt: 'Wahr' }), 'lanes-edges', 'one carriageway: a lane line, no centre line');
+    assert.equal(style('6m Strasse', { kreisel: 'Wahr' }), 'none', 'roundabouts have no centre line');
+    assert.equal(style('4m Strasse', { verkehrsbedeutung: 'Verbindungsstrasse' }), 'centre-dashed');
+    assert.equal(style('4m Strasse'), 'none', 'a village street without traffic importance');
+    assert.equal(style('Einfahrt'), 'edges');
+    for (const narrow of ['3m Strasse', '2m Weg', '1m Weg', 'Zufahrt']) assert.equal(style(narrow, { verkehrsbedeutung: 'Durchgangsstrasse' }), 'none', narrow);
+    assert.equal(style('6m Strasse', { belagsart: 'Natur' }), 'none', 'no paint on a gravel road');
+    assert.equal(markingStyle({ objektart: '8m Strasse', belagsart: 'Hart', kunstbaute: null }, 'track', 9), 'none');
   });
 
   it('clips a line to a rectangle and marks the cut ends', () => {
@@ -96,79 +85,6 @@ describe('roads', () => {
     const inside = clipPolyline([E + 10, N + 10, 0, E + 20, N + 10, 0], rect);
     assert.deepEqual(inside.map((p) => [p.cutStart, p.cutEnd]), [[false, false]]);
     assert.deepEqual(clipPolyline([E - 10, N - 10, 0, E - 5, N - 10, 0], rect), []);
-  });
-
-  it('builds a straight ribbon of the class width with round caps, on the terrain', () => {
-    const { mesh, length } = roadMesh([road([[E + 20, N + 50, 0], [E + 80, N + 50, 0]])], rect, flat, origin, { lift: 0.05 });
-    assert.equal(length.get('4m Strasse'), 60);
-    // 60 m × 5 m plus two half discs of 4 segments (an inscribed half octagon each)
-    const caps = 2 * 4 * 0.5 * 2.5 * 2.5 * Math.sin(Math.PI / 4);
-    assert.ok(Math.abs(area(mesh) - (60 * 5 + caps)) < 1e-6, `area ${area(mesh)}`);
-    for (let i = 0; i < mesh.positions.length; i += 3) {
-      assert.ok(Math.abs(mesh.positions[i + 2]! + 50) <= 2.5 + 1e-9, 'within half the width of the axis');
-      assert.ok(Math.abs(mesh.positions[i + 1]! - (500 + 0.05 + 0.004 * 5 + 0.01)) < 1e-9, 'on the terrain plus the lift');
-    }
-    assert.equal(mesh.colors.length, mesh.positions.length);
-  });
-
-  it('mitres bends without spikes and covers sharp ones with a disc', () => {
-    const line = road([[E + 20, N + 20, 0], [E + 50, N + 20, 0], [E + 50, N + 50, 0], [E + 20, N + 52, 0]]);
-    const { mesh } = roadMesh([line], rect, flat, origin);
-    area(mesh);
-    // no vertex further from the axis than the mitre limit (twice the half width)
-    const axis = [[20, 20], [50, 20], [50, 50], [20, 52]];
-    for (let i = 0; i < mesh.positions.length; i += 3) {
-      const x = mesh.positions[i]!;
-      const y = -mesh.positions[i + 2]!;
-      let best = Infinity;
-      for (let k = 0; k + 1 < axis.length; k++) {
-        const [ax, ay] = axis[k]!;
-        const [bx, by] = axis[k + 1]!;
-        const t = Math.max(0, Math.min(1, ((x - ax!) * (bx! - ax!) + (y - ay!) * (by! - ay!)) / ((bx! - ax!) ** 2 + (by! - ay!) ** 2)));
-        best = Math.min(best, Math.hypot(x - ax! - t * (bx! - ax!), y - ay! - t * (by! - ay!)));
-      }
-      assert.ok(best <= 5 + 1e-9, `vertex ${i / 3} is ${best} m from the axis`);
-    }
-  });
-
-  it('follows bumpy terrain within the tolerance and is never buried', () => {
-    const lift = 0.06;
-    const tolerance = 0.04;
-    const { mesh } = roadMesh([road([[E + 5, N + 30, 0], [E + 95, N + 70, 0]], { width: 2.2, surface: 'path', kind: '2m Weg' })], rect, bumpy, origin, { lift, tolerance, capSegments: 4 });
-    const P = mesh.positions;
-    let worst = 0;
-    for (let t = 0; t < mesh.indices.length; t += 3) {
-      for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
-        const p = [0, 1, 2].map((k) => w.reduce((s, wi, j) => s + wi * P[mesh.indices[t + j]! * 3 + k]!, 0));
-        const terrain = bumpy.heightAt(p[0]! + E, N - p[2]!);
-        worst = Math.min(worst, p[1]! - terrain);
-      }
-    }
-    assert.ok(worst > lift - tolerance * 2, `ribbon dips to ${worst.toFixed(3)} m against the terrain`);
-  });
-
-  it('carries bridges at the line height and leaves no gap at a chunk edge', () => {
-    const bridge = roadMesh([road([[E + 20, N + 50, 530], [E + 80, N + 50, 530]], { carried: true })], rect, flat, origin, { lift: 0 });
-    const ys = new Set<number>();
-    for (let i = 1; i < bridge.mesh.positions.length; i += 3) ys.add(Math.round(bridge.mesh.positions[i]! * 1000) / 1000);
-    const deck = 530 + 0.004 * 5 + 0.01;
-    assert.deepEqual([...ys].sort(), [deck - 0.8, deck].map((v) => Math.round(v * 1000) / 1000), 'the deck, and the foot of its side faces');
-
-    const west = { ...rect, maxE: E + 50 };
-    const east = { ...rect, minE: E + 50 };
-    const line = road([[E + 20, N + 40, 0], [E + 80, N + 60, 0]]);
-    const vertices = (r: typeof rect) => {
-      const { mesh } = roadMesh([line], r, new TerrainPosts(r, 4, gridOf(() => 500)), origin);
-      const out = new Set<string>();
-      for (let i = 0; i < mesh.positions.length; i += 3) out.add(mesh.positions.slice(i, i + 3).map((v) => v.toFixed(6)).join(' '));
-      return out;
-    };
-    const w = vertices(west);
-    const shared = [...vertices(east)].filter((v) => w.has(v));
-    assert.equal(shared.length, 2, 'the two halves meet in the same left and right edge points');
-    const ends = (r: typeof rect) => clipPolyline(line.points, r).map((p) => [p.cutStart, p.cutEnd]);
-    assert.deepEqual(ends(west), [[false, true]], 'a round cap only at the line end');
-    assert.deepEqual(ends(east), [[true, false]]);
   });
 
   describe('GeoPackage', () => {
@@ -198,6 +114,7 @@ describe('roads', () => {
         ],
       );
       assert.deepEqual(read.lines[0]!.points, [E + 10, N + 10, 500, E + 90, N + 10, 501]);
+      assert.deepEqual(read.portals, [[E + 10, N + 40], [E + 90, N + 40]], 'the tunnel ends');
       assert.equal(Object.keys(read.lines[0]!).includes('name'), false);
     });
 
@@ -212,23 +129,5 @@ describe('roads', () => {
       assert.equal(await extractFirstEntry(zip), file);
       assert.equal((await stat(file)).mtimeMs, first, 'not extracted again');
     });
-  });
-});
-
-describe('road centrelines', () => {
-  it('clips to the square, converts to the world frame and drops 2D lines from the carried ones', () => {
-    const lines = [
-      road([[E - 50, N + 50, 500], [E + 50, N + 50, 502]]),
-      road([[E + 10, N + 10, 530], [E + 20, N + 10, 530]], { carried: true }),
-      road([[E + 30, N + 30, Number.NaN], [E + 40, N + 30, Number.NaN]], { carried: true }),
-      road([[E + 60, N + 60, 500], [E + 60.2, N + 60, 500]]),
-    ];
-    const { file, length } = roadCentrelines(lines, rect, origin);
-    assert.equal(file.format, 'village-twin-road-lines');
-    assert.equal(file.lines.length, 3, 'the 20 cm piece is left out');
-    assert.deepEqual(file.lines[0]!.points, [0, 501, -50, 50, 502, -50]);
-    assert.equal(file.lines[1]!.carried, true);
-    assert.equal(file.lines[2]!.carried, false);
-    assert.equal(length, 70);
   });
 });

@@ -61,6 +61,29 @@ export interface RoadSummary {
   lines?: { file: string; count: number; length: number };
 }
 
+/**
+ * Road chunk GLBs (since v0.12) carry two texture coordinate sets besides the
+ * plain vertex colours: `TEXCOORD_0` = (u, v): u the lateral position from
+ * the centreline in metres (left of the line's direction positive, the drawn
+ * edge at ± (half width + shoulder)), v the distance along the line in metres;
+ * `TEXCOORD_1` = (half width of the road in metres, style code), the code
+ * being `ROAD_STYLE_CODES[style] * 4 + ROAD_SURFACE_CODES[surface]`.
+ */
+export const ROAD_SURFACE_CODES: Readonly<Record<RoadSurface, number>> = { paved: 0, track: 1, path: 2 };
+export const ROAD_STYLE_CODES = {
+  none: 0,
+  'centre-dashed': 1,
+  'centre-dashed-edges': 2,
+  'centre-solid-edges': 3,
+  'lanes-edges': 4,
+  motorway: 5,
+  edges: 6,
+  /** A junction patch or a round cap: no markings. */
+  junction: 7,
+  /** The side face of a bridge deck. */
+  'deck-side': 8,
+} as const;
+
 /** One road or path centreline inside the square, world frame. */
 export interface RoadCentreline {
   /** The swissTLM3D class (`objektart`). */
@@ -70,8 +93,19 @@ export interface RoadCentreline {
   width: number;
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
-  /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. */
+  /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
   points: number[];
+  /**
+   * The driving surface (since v0.12; absent in older packages): knots as flat
+   * `[s, h, b, s, h, b, …]`, s the distance along `points` from the first one
+   * (m), h the road height on the centreline (world y, m) and b the cross-fall
+   * (slope towards the left of the line's direction); linear in between. The
+   * surface at lateral offset u (left positive) is h + b · u, held level
+   * beyond `width / 2 + shoulder`. The road meshes are built from it.
+   */
+  profile?: number[];
+  /** Width of the soft shoulder drawn beyond each side of the road, m (since v0.12). */
+  shoulder?: number;
 }
 
 /** `roads/lines.json`: every drawn road and path line, clipped to the square. */
