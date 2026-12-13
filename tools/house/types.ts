@@ -205,8 +205,10 @@ export interface Manifest extends Annotated {
   anchor: {
     lv95_e: number;
     lv95_n: number;
-    /** LN02 height of the house origin (y = 0), if known. */
+    /** LN02 height of the house origin (y = 0), if known; null puts it on the terrain (docs/house-schema.md). */
     height_ln02?: number | null;
+    /** Metres added to the height of the house origin, from `height_ln02` or the terrain; default 0. */
+    height_offset?: number;
     /** House-local point `[x, z]` that sits at (lv95_e, lv95_n). */
     local: Vec2;
   };

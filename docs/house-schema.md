@@ -40,7 +40,8 @@ Metres. House-local, right-handed, **Y up**, with **X = plan x** and **Z = plan 
 | `building.egid` | Federal building ID, or `null` |
 | `anchor.lv95_e`, `anchor.lv95_n` | LV95 position of the house |
 | `anchor.local` | House-local `[x, z]` that sits at that position (the importer uses the centre of the wall footprint) |
-| `anchor.height_ln02` | LN02 height of house-local y = 0, or `null` if unknown |
+| `anchor.height_ln02` | LN02 height of house-local y = 0, or `null` to set it from the terrain (see [Placement on the terrain](#placement-on-the-terrain)) |
+| `anchor.height_offset` | Optional, metres (−10 to 10, default 0): added to the height of house-local y = 0, whether it comes from `height_ln02` or from the terrain. The simplest way to nudge the house up or down; `validate` warns above 3 m |
 | `rotation_deg` | Rotation about +Y from house-local to world axes, counter-clockwise seen from above. Equals the plan's north direction measured clockwise from plan "up" |
 | `plan`, `floors[]`, `roof` | File names, relative to the folder |
 
@@ -49,11 +50,22 @@ World position (spec §4.1, `x` east, `y` up, `z` south) of a house-local point 
 ```
 dx = p.x − local.x,  dz = p.z − local.z
 x = (E − E0) + dx·cosθ + dz·sinθ
-y = height_ln02 + p.y
+y = height_ln02 + height_offset + p.y
 z = −(N − N0) − dx·sinθ + dz·cosθ
 ```
 
 Check: with north = plan right (θ = 90°), house-local +X maps to world −Z, which is north.
+
+### Placement on the terrain
+
+When `height_ln02` is null, the viewer sets the height of house-local y = 0 (the ground floor) from the terrain under the whole house, not just under the anchor:
+
+- **Footprint:** the convex hull of the lowest level's slab outlines (or of its wall rectangles when it has no slab), turned and moved into the world like the house.
+- **Rule:** if the lowest level has exterior doors (a `door` with sill 0 on a wall that lies on the footprint outline), the ground floor is put 0.15 m above the highest ground 0.8 m in front of those doors, so one walks in level. Otherwise it is put 0.15 m above the **median** terrain height under the footprint (sampled every 0.5 m on the outline and inside it): on a slope the house is cut into the hill on the uphill side about as much as it stands out of it downhill, as real houses on slopes are. `height_offset` is added to the result.
+- **Plinth:** the viewer adds a plain grey base under the lowest level, from inside its slab down to 0.5 m below the lowest terrain under the footprint, so the house never shows air beneath it. It collides like the house.
+- **Terrain under the house:** the terrain inside the footprint is cut away, from view and from collision, so an uphill slope never pokes through the ground floor.
+
+A house with an L-shaped plan gets the hull as its footprint, so its inner corner becomes a terrace at floor level. With `height_ln02` set, the plinth and the terrain cut are made the same way.
 
 ## plan.json
 

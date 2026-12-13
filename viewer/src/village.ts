@@ -8,13 +8,19 @@
  * both cost the same draw calls: "plain" (one wall and one roof colour) and
  * "coloured" (the vertex colours of the package: roof colours from the
  * imagery, plaster walls).
+ *
+ * Where the house stands, the terrain inside its footprint is cut away
+ * (`cutTerrain`): not drawn (a fragment test in the terrain material) and
+ * not collided with, so a slope never pokes through the ground floor.
  */
-import { Box3, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, type BufferGeometry, type Material, type Object3D } from 'three';
+import { Box3, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Vector2, type BufferGeometry, type Material, type Object3D } from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Vec2 } from '../../tools/house/types.ts';
 import type { BuildingExtras, VillageChunk, VillageManifest } from '../../tools/village/types.ts';
 import { VILLAGE_FORMAT } from '../../tools/village/types.ts';
-import { Collider, worldGeometries } from './collider.ts';
+import { Collider, worldGeometries, type CollisionWorld } from './collider.ts';
+import { cutGeometry } from './footprint.ts';
 import { packageUrl } from './manifest.ts';
 import type { CompositeWorld } from './world.ts';
 
@@ -58,8 +64,45 @@ export interface LoadedVillage {
   hasBuildingColours: boolean;
   buildingStyle: BuildingStyle;
   setBuildingStyle(style: BuildingStyle): BuildingStyle;
-  /** Terrain height at world (x, z), or undefined outside the village. */
+  /** Terrain height at world (x, z), or undefined outside the village (or inside the cut). */
   terrainHeightAt(x: number, z: number): number | undefined;
+  /** Removes the terrain inside the convex ring `outline` (world [x, z], positive signed area) from view and from collision. */
+  cutTerrain(outline: readonly Vec2[]): void;
+}
+
+/** Most corners of a terrain cut outline (the fragment test has a fixed size). */
+export const MAX_CUT_CORNERS = 32;
+
+/** Makes `material` discard the fragments inside the convex ring `outline` (world x, z). */
+function discardInside(material: Material, outline: readonly Vec2[]): void {
+  const corners = Array.from({ length: MAX_CUT_CORNERS }, (_, i) => new Vector2(...(outline[Math.min(i, outline.length - 1)] ?? [0, 0])));
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.vtCut = { value: corners };
+    shader.uniforms.vtCutCount = { value: outline.length };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vtCutXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvtCutXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vtCutXZ;
+uniform vec2 vtCut[${MAX_CUT_CORNERS}];
+uniform int vtCutCount;
+bool vtInsideCut(vec2 p) {
+  for (int i = 0; i < ${MAX_CUT_CORNERS}; i++) {
+    if (i >= vtCutCount) break;
+    vec2 a = vtCut[i];
+    vec2 b = vtCut[i + 1 < vtCutCount ? i + 1 : 0];
+    if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) < 0.0) return false;
+  }
+  return true;
+}`,
+      )
+      .replace('void main() {', 'void main() {\n  if (vtInsideCut(vtCutXZ)) discard;');
+  };
+  material.customProgramCacheKey = () => 'vt-terrain-cut';
+  material.needsUpdate = true;
 }
 
 export interface VillageOptions {
@@ -91,6 +134,15 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   const hidden: string[] = [];
   let buildings = 0;
   const terrainParts: { chunk: VillageChunk; collider?: Collider; mesh: Object3D }[] = [];
+  /** The house footprint cut out of the terrain (world [x, z]), once known. */
+  let cut: readonly Vec2[] | undefined;
+  const colliderOf = (part: (typeof terrainParts)[number]): Collider => {
+    if (!part.collider) {
+      const geometries = worldGeometries([part.mesh]);
+      part.collider = new Collider(cut ? geometries.map((g) => cutGeometry(g, cut!)) : geometries);
+    }
+    return part.collider;
+  };
 
   const loadChunk = async (c: VillageChunk): Promise<void> => {
     const [terrain, built, road] = await Promise.all([
@@ -109,11 +161,12 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
     root.add(ground);
     const part = { chunk: c, mesh: ground as Object3D, collider: undefined as Collider | undefined };
     terrainParts.push(part);
-    opts.world?.add({
-      name: `terrain/${c.id}`,
-      box: boxOf(ground),
-      make: () => (part.collider ??= Collider.fromObjects([ground])),
-    });
+    // the part's collider is rebuilt when the terrain is cut, so the world asks for the current one each time
+    const current: CollisionWorld = {
+      groundAt: (x, z, fromY, depth) => colliderOf(part).groundAt(x, z, fromY, depth),
+      pushOut: (bottom, top, radius) => colliderOf(part).pushOut(bottom, top, radius),
+    };
+    opts.world?.add({ name: `terrain/${c.id}`, box: boxOf(ground), make: () => current });
 
     if (road) {
       road.scene.name = `roads/${c.id}`;
@@ -188,8 +241,7 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
   const terrainHeightAt = (x: number, z: number): number | undefined => {
     const part = terrainParts.find((p) => x >= p.chunk.minX && x <= p.chunk.maxX && z >= p.chunk.minZ && z <= p.chunk.maxZ);
     if (!part) return undefined;
-    part.collider ??= Collider.fromObjects([part.mesh]);
-    return part.collider.groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
+    return colliderOf(part).groundAt(x, z, part.chunk.bounds.max[1] + 10, part.chunk.bounds.max[1] - part.chunk.bounds.min[1] + 50);
   };
   const village: LoadedVillage = {
     manifest,
@@ -213,6 +265,21 @@ export async function loadVillage(manifestJson: unknown, baseUrl: string, loader
       return village.buildingStyle;
     },
     terrainHeightAt,
+    cutTerrain(outline) {
+      if (outline.length < 3 || outline.length > MAX_CUT_CORNERS) throw new Error(`village: a terrain cut needs 3 to ${MAX_CUT_CORNERS} corners`);
+      cut = outline.map((p): Vec2 => [p[0], p[1]]);
+      const xs = cut.map((p) => p[0]);
+      const zs = cut.map((p) => p[1]);
+      for (const part of terrainParts) {
+        const c = part.chunk;
+        if (Math.max(...xs) < c.minX - 30 || Math.min(...xs) > c.maxX + 30 || Math.max(...zs) < c.minZ - 30 || Math.min(...zs) > c.maxZ + 30) continue;
+        part.collider = undefined;
+        part.mesh.traverse((o) => {
+          const m = o as Mesh;
+          if (m.isMesh) discardInside(m.material as Material, cut!);
+        });
+      }
+    },
   };
   return village;
 }

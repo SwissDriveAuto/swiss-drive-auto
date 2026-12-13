@@ -26,7 +26,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import { Collider } from './collider.ts';
-import { IDENTITY, placeHouse, toWorld, type Placement } from './placement.ts';
+import { IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { houseFootprint, insetConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { loadVillage, type BuildingStyle, type LoadedVillage } from './village.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
@@ -115,7 +116,9 @@ let roof: Object3D | undefined;
 let house: Group | undefined;
 let village: LoadedVillage | undefined;
 /** Where the house-local frame sits in the world (identity without a village). */
-let placement: Placement = IDENTITY;
+let placement: HousePlacement = IDENTITY;
+/** The house's lowest-level outline and door fronts (house-local), for its height on the terrain and its plinth. */
+let footprint: Footprint | undefined;
 let flySpeed = FLY_SPEED;
 let walker: Walker | undefined;
 const world = new CompositeWorld();
@@ -159,8 +162,24 @@ async function fetchOptionalJson(url: string): Promise<unknown> {
   return res.json();
 }
 
-async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<number> {
-  plan = checkPlan(await fetchJson(files.plan));
+/** The plinth's sides stand this far inside the footprint, and the terrain is cut this far inside it, m (so the plinth always covers the cut edge). */
+const PLINTH_INSET = 0.02;
+const CUT_INSET = 0.05;
+/** The plinth reaches this far below the lowest ground under the footprint, m. */
+const PLINTH_DEPTH = 0.5;
+
+/** A plain base under the lowest level, from inside its slab down below the lowest ground under the house (house-local). */
+function makePlinth(fp: Footprint, groundMin: number): Mesh | undefined {
+  const top = fp.floor - fp.slab / 2;
+  const bottom = groundMin - PLINTH_DEPTH - placement.y;
+  if (bottom >= top) return undefined;
+  const mesh = new Mesh(plinthGeometry(insetConvex(fp.outline, PLINTH_INSET), top, bottom), new MeshLambertMaterial({ color: 0x9a968d }));
+  mesh.name = 'plinth';
+  mesh.userData.kind = 'plinth';
+  return mesh;
+}
+
+async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader): Promise<number> {
   const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
   house = new Group();
   house.name = 'house';
@@ -170,6 +189,8 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
     roof = roofScene.scene;
     house.add(roof);
   }
+  const plinth = village && footprint && placement.ground ? makePlinth(footprint, placement.ground.min) : undefined;
+  if (plinth) house.add(plinth);
   const surfaces = prepareSurfaces(house);
   setColourMode(house, colourMode);
   house.position.set(placement.x, placement.y, placement.z);
@@ -177,7 +198,7 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
   const roots: Object3D[] = [house];
   if (!village) {
     // A ground plane just below the lowest floor, so one can walk out of the door.
-    const lowest = Math.min(...plan.levels.map((l) => l.elevation));
+    const lowest = Math.min(...housePlan.levels.map((l) => l.elevation));
     const ground = new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d9468 }));
     ground.position.y = lowest - 0.02;
     ground.name = 'ground';
@@ -197,7 +218,7 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
   console.info(`[viewer] house: ${collider.triangleCount} collision triangles (BVH ${(performance.now() - t0).toFixed(0)} ms)`);
   // spawn points are computed in the house frame and placed in the world
   spawns = floors.map((f) => {
-    const s = computeSpawn(plan!, f.level);
+    const s = computeSpawn(housePlan, f.level);
     const p = toWorld(placement, s.x, s.y, s.z);
     return { ...s, ...p, yaw: s.yaw + placement.yaw };
   });
@@ -213,6 +234,10 @@ async function load(): Promise<void> {
   if (!houseJson && !villageJson) throw new Error('the server has neither a house nor a village package');
   const houseFiles = houseJson ? packageFiles(houseJson, HOUSE_URL) : undefined;
   const houseManifest = houseJson as Manifest | undefined;
+  if (houseFiles) {
+    plan = checkPlan(await fetchJson(houseFiles.plan));
+    footprint = houseFootprint(plan);
+  }
   const loader = new GLTFLoader();
   const info: string[] = [];
 
@@ -238,11 +263,20 @@ async function load(): Promise<void> {
     attributionEl.hidden = false;
     info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${village.buildings} buildings${village.hidden.length ? ` (${village.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     if (houseManifest) {
-      placement = placeHouse(houseManifest, m.origin, (x, z) => village!.terrainHeightAt(x, z));
+      placement = placeHouse(houseManifest, m.origin, (x, z) => village!.terrainHeightAt(x, z), footprint);
+      if (footprint) {
+        // the ground under the house is cut away: no slope pokes through the ground floor
+        village.cutTerrain(
+          insetConvex(footprint.outline, CUT_INSET).map(([x, z]) => {
+            const w = toWorld(placement, x, 0, z);
+            return [w.x, w.z];
+          }),
+        );
+      }
     }
   }
-  if (houseFiles) {
-    const surfaces = await loadHouse(houseFiles, loader);
+  if (houseFiles && plan) {
+    const surfaces = await loadHouse(houseFiles, plan, loader);
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
