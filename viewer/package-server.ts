@@ -9,6 +9,8 @@
  *   or one is missing, the package is built first with `npm run house -- build`.
  * - a village package at `/village/`, from `VT_VILLAGE_DIR` (built with
  *   `npm run village:build`).
+ *
+ * `/packages.json` says which of the two are served.
  */
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -103,11 +105,12 @@ function serveFile(file: string, res: ServerResponse): void {
   createReadStream(file).pipe(res);
 }
 
-function middleware(prefix: string, dir: string, resolve: (dir: string, rel: string) => string | undefined): Connect.NextHandleFunction {
+/** Serves `prefix` from `dir`; without a folder every request below `prefix` is a 404 (not Vite's index.html fallback). */
+function middleware(prefix: string, dir: string | undefined, resolve: (dir: string, rel: string) => string | undefined): Connect.NextHandleFunction {
   return (req, res, next) => {
     const url = req.url ?? '';
     if (!url.startsWith(prefix)) return next();
-    const file = resolve(dir, url.slice(prefix.length));
+    const file = dir ? resolve(dir, url.slice(prefix.length)) : undefined;
     if (!file || !existsSync(file) || !statSync(file).isFile()) {
       res.statusCode = 404;
       res.end('not found');
@@ -118,14 +121,17 @@ function middleware(prefix: string, dir: string, resolve: (dir: string, rel: str
 }
 
 function install(dirs: { house?: string; village?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
-  if (dirs.house) {
-    ensureBuilt(dirs.house, log);
-    use(middleware('/house/', dirs.house, resolveHouseFile));
-  }
-  if (dirs.village) {
-    if (!existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json in village folder ${dirs.village}; run npm run village:build`);
-    use(middleware('/village/', dirs.village, resolveVillageFile));
-  }
+  if (dirs.house) ensureBuilt(dirs.house, log);
+  if (dirs.village && !existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json in village folder ${dirs.village}; run npm run village:build`);
+  // which packages there are, so the page asks only for those
+  use((req, res, next) => {
+    if ((req.url ?? '').split('?')[0] !== '/packages.json') return next();
+    res.setHeader('Content-Type', TYPES['.json']!);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ house: !!dirs.house, village: !!dirs.village }));
+  });
+  use(middleware('/house/', dirs.house, resolveHouseFile));
+  use(middleware('/village/', dirs.village, resolveVillageFile));
 }
 
 export function viewerPackages(dirs = servedDirs()): Plugin {

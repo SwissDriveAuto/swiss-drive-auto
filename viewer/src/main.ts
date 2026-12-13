@@ -193,7 +193,11 @@ async function loadHouse(files: PackageFiles, loader: GLTFLoader): Promise<numbe
 }
 
 async function load(): Promise<void> {
-  const [houseJson, villageJson] = await Promise.all([fetchOptionalJson(`${HOUSE_URL}manifest.json`), fetchOptionalJson(`${VILLAGE_URL}manifest.json`)]);
+  const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; village?: boolean } | undefined;
+  const [houseJson, villageJson] = await Promise.all([
+    served?.house === false ? undefined : fetchOptionalJson(`${HOUSE_URL}manifest.json`),
+    served?.village === false ? undefined : fetchOptionalJson(`${VILLAGE_URL}manifest.json`),
+  ]);
   if (!houseJson && !villageJson) throw new Error('the server has neither a house nor a village package');
   const houseFiles = houseJson ? packageFiles(houseJson, HOUSE_URL) : undefined;
   const houseManifest = houseJson as Manifest | undefined;
