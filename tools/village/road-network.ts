@@ -21,8 +21,10 @@
  *   line's own heights, lightly smoothed, without bank. At every node the
  *   lines meeting there are pinned to one height: a bridge's own where one
  *   ends there, else the mean weighted by width² (short stubs less), with a
- *   smoothstep correction that fades out over 15–24 m; at junctions the bank
- *   fades to 0. The
+ *   smoothstep correction that fades out over 15–24 m. A junction is one
+ *   plane, sloped like its main roads: the arms follow it up to their trim
+ *   (so the patch is flat and a steep side path does not warp it) and fade
+ *   back to their own profiles beyond. The
  *   profile is then thinned to knots where linear interpolation stays within
  *   1 cm. The car rides on this profile and the ribbons are built from it, so
  *   both agree; small terrain errors, the 2–8 m terrain posts and chunk
@@ -399,7 +401,9 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   }
   for (const node of net.nodes) if (node.kind === 'join') setJoinOffsets(net, node);
 
-  // ---- profiles
+  // ---- junction plan views (the trims), then the profiles
+  const junctions = new Map<NetNode, JunctionGeometry>();
+  for (const node of net.nodes) if (node.kind === 'junction') junctions.set(node, junctionGeometry(net, node));
   const dense = net.lines.map((l) => denseProfile(l, opts.heightAt));
   pinProfiles(net, dense);
   net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext)));
@@ -410,7 +414,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   }
 
   // ---- junction patches
-  for (const node of net.nodes) if (node.kind === 'junction') junctionPatch(net, node);
+  for (const [node, g] of junctions) junctionPatch(node, g);
   return net;
 }
 
@@ -543,13 +547,29 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
   return { step, h, b };
 }
 
-/** Pins the profiles of the lines meeting at each node to a common height (and bank): a linear correction fading out along each line. */
+/**
+ * Pins the profiles of the lines meeting at each node to one height. At a
+ * join or a bridge end: a common height and bank, as a correction fading out
+ * along each line. At a junction: one plane through the node, sloped like its
+ * main roads (the widest, paved first), which the arms follow exactly up to
+ * where the junction patch trims them (so the patch is that plane) and fade
+ * back from to their own profiles.
+ */
 function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
   const endValue = (d: Dense, atStart: boolean, arr: 'h' | 'b'): number => (atStart ? d[arr][0]! : d[arr][d[arr].length - 1]!);
-  // per line end: wanted height and bank, or undefined to leave as is
-  const wantH = new Map<string, number>();
-  const wantB = new Map<string, number>();
-  const id = (e: LineEnd) => `${e.line}:${e.atStart ? 0 : 1}`;
+  const sampleAt = (values: number[], step: number, s: number): number => {
+    const x = Math.max(0, Math.min(values.length - 1, s / step));
+    const k = Math.min(values.length - 2, Math.floor(x));
+    return k < 0 ? values[0]! : values[k]! + (values[k + 1]! - values[k]!) * (x - k);
+  };
+  /** Per line end: up to `hold` m from the node the profile becomes the target, beyond it the difference fades out. */
+  interface Pin {
+    hold: number;
+    h: (s: number) => number;
+    b: (s: number) => number;
+  }
+  const pins = new Map<string, Pin>();
+  const id = (line: number, atStart: boolean) => `${line}:${atStart ? 0 : 1}`;
   for (const node of net.nodes) {
     if (node.ends.length < 2) continue;
     // a bridge's own heights hold its ends; otherwise wide and long roads weigh more than tracks and stubs
@@ -563,35 +583,95 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
       sum += wgt * endValue(dense[e.line]!, e.atStart, 'h');
       weights += wgt;
     }
-    const mean = sum / weights;
-    for (const e of node.ends) wantH.set(id(e), mean);
+    const h0 = sum / weights;
+    if (node.kind === 'junction') {
+      const g = junctionGrade(net, dense, node, carried.length > 0 ? carried : undefined);
+      for (const e of node.ends) {
+        const line = net.lines[e.line]!;
+        pins.set(id(e.line, e.atStart), {
+          hold: line.trim[e.atStart ? 0 : 1],
+          h: (s) => h0 + dot(g, sub(pointAt(line, s), node.p)),
+          b: (s) => dot(g, leftOf(directionAt(line, s))),
+        });
+      }
+      continue;
+    }
+    let bank: (e: LineEnd) => number = () => 0;
     if (node.kind === 'join') {
       const [e1, e2] = node.ends as [LineEnd, LineEnd];
       // bank in the travel frame (into the node along e1, out along e2)
       const b1 = endValue(dense[e1.line]!, e1.atStart, 'b') * (e1.atStart ? -1 : 1);
       const b2 = endValue(dense[e2.line]!, e2.atStart, 'b') * (e2.atStart ? 1 : -1);
       const avg = (b1 + b2) / 2;
-      wantB.set(id(e1), e1.atStart ? -avg : avg);
-      wantB.set(id(e2), e2.atStart ? avg : -avg);
-    } else for (const e of node.ends) wantB.set(id(e), 0);
+      bank = (e) => (e === e1 ? (e1.atStart ? -avg : avg) : e2.atStart ? avg : -avg);
+    }
+    for (const e of node.ends) {
+      const b = bank(e);
+      pins.set(id(e.line, e.atStart), { hold: 0, h: () => h0, b: () => b });
+    }
   }
+  // smoothstep fade: the correction adds no kink where it ends, and leaves the line's own grade at the hold point
+  const fade = (x: number): number => (x >= 1 ? 0 : x <= 0 ? 1 : 1 - x * x * (3 - 2 * x));
   net.lines.forEach((line, i) => {
     const d = dense[i]!;
     const n = d.h.length - 1;
-    const ramp = Math.min(Math.max(15, 3 * smoothingSigma(line)), line.length);
     for (const arr of ['h', 'b'] as const) {
-      const want = arr === 'h' ? wantH : wantB;
-      const c0 = want.has(`${i}:0`) ? want.get(`${i}:0`)! - d[arr][0]! : 0;
-      const c1 = want.has(`${i}:1`) ? want.get(`${i}:1`)! - d[arr][n]! : 0;
-      if (c0 === 0 && c1 === 0) continue;
-      // smoothstep fade: the correction adds no kink where it ends, and leaves the line's own grade at the node
-      const fade = (x: number): number => (x >= 1 ? 0 : 1 - x * x * (3 - 2 * x));
-      for (let k = 0; k <= n; k++) {
-        const s = k * d.step;
-        d[arr][k] = d[arr][k]! + c0 * fade(s / ramp) + c1 * fade((line.length - s) / ramp);
+      const orig = d[arr].slice();
+      for (const atStart of [true, false]) {
+        const pin = pins.get(id(i, atStart));
+        if (!pin) continue;
+        const target = arr === 'h' ? pin.h : pin.b;
+        const sHold = atStart ? pin.hold : line.length - pin.hold;
+        const c = target(sHold) - sampleAt(orig, d.step, sHold);
+        const ramp = Math.max(1e-6, Math.min(Math.max(15, 3 * smoothingSigma(line)), line.length - pin.hold));
+        for (let k = 0; k <= n; k++) {
+          const s = k * d.step;
+          const dist = atStart ? s : line.length - s;
+          d[arr][k] = d[arr][k]! + (dist <= pin.hold ? target(s) - orig[k]! : c * fade((dist - pin.hold) / ramp));
+        }
       }
     }
   });
+}
+
+/**
+ * Slope vector (dh/dE, dh/dN) of the plane a junction lies in: fitted to the
+ * main roads' profiles over the first metres from the node (a bridge's when
+ * one ends there), with a little ridge so a direction no main road runs in
+ * stays level; at most 30 %.
+ */
+function junctionGrade(net: RoadNetwork, dense: Dense[], node: NetNode, only?: LineEnd[]): P2 {
+  const rank = (l: NetLine) => (l.surface === 'paved' ? 1000 : 0) + l.width;
+  const ends = only ?? node.ends;
+  const top = Math.max(...ends.map((e) => rank(net.lines[e.line]!)));
+  let sxx = 1;
+  let sxy = 0;
+  let syy = 1;
+  let sxh = 0;
+  let syh = 0;
+  for (const e of ends) {
+    const line = net.lines[e.line]!;
+    if (rank(line) < top) continue;
+    const d = dense[e.line]!;
+    const n = d.h.length - 1;
+    const reach = Math.min(0.9 * line.length, Math.max(6, 2 * line.trim[e.atStart ? 0 : 1]));
+    const h0 = e.atStart ? d.h[0]! : d.h[n]!;
+    for (let k = 1; k * d.step <= reach; k++) {
+      const s = e.atStart ? k * d.step : line.length - k * d.step;
+      const [x, y] = sub(pointAt(line, s), node.p);
+      const h = d.h[e.atStart ? k : n - k]! - h0;
+      sxx += x * x;
+      sxy += x * y;
+      syy += y * y;
+      sxh += x * h;
+      syh += y * h;
+    }
+  }
+  const det = sxx * syy - sxy * sxy;
+  let g: P2 = [(syy * sxh - sxy * syh) / det, (sxx * syh - sxy * sxh) / det];
+  const l = len(g);
+  if (l > 0.3) g = mul(g, 0.3 / l);
+  return g;
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -634,8 +714,14 @@ function thinProfile(d: Dense, ext: number): Profile {
 
 // ------------------------------------------------------------------ junctions
 
-/** Fills the junction at `node`: trims the meeting lines and builds the patch outline. */
-function junctionPatch(net: RoadNetwork, node: NetNode): void {
+/** Plan view of a junction: its arms sorted by angle, each trimmed back to where it meets its neighbours, and the gaps between them. */
+interface JunctionGeometry {
+  arms: { e: LineEnd; line: NetLine; d: P2; n: P2; h: number; angle: number; trim: number }[];
+  gaps: ({ kind: 'x'; ti: number; tj: number; p: P2 } | { kind: 'straight' } | { kind: 'arc'; from: number; sweep: number; r: number })[];
+}
+
+/** Trims the lines meeting at junction `node` (sets their `trim`) and returns the junction's plan view. */
+function junctionGeometry(net: RoadNetwork, node: NetNode): JunctionGeometry {
   const arms = node.ends.map((e) => {
     const line = net.lines[e.line]!;
     const d = outward(net, e);
@@ -644,8 +730,7 @@ function junctionPatch(net: RoadNetwork, node: NetNode): void {
   arms.sort((a, b) => a.angle - b.angle);
   const widest = Math.max(...arms.map((a) => a.h));
   const maxTrim = (a: (typeof arms)[number]) => Math.min(0.45 * a.line.length, 3 * widest + 2);
-  type Gap = { kind: 'x'; ti: number; tj: number; p: P2 } | { kind: 'straight' } | { kind: 'arc'; from: number; sweep: number; r: number };
-  const gaps: Gap[] = [];
+  const gaps: JunctionGeometry['gaps'] = [];
   const m = arms.length;
   for (let i = 0; i < m; i++) {
     const a = arms[i]!;
@@ -685,6 +770,13 @@ function junctionPatch(net: RoadNetwork, node: NetNode): void {
     // a corner beyond a clamped arm end would run along that arm: connect the arm ends instead
     if (g.kind === 'x' && (g.ti > arms[i]!.trim + 1e-6 || g.tj > arms[(i + 1) % m]!.trim + 1e-6)) gaps[i] = { kind: 'straight' };
   }
+  for (const a of arms) a.line.trim[a.e.atStart ? 0 : 1] = a.trim;
+  return { arms, gaps };
+}
+
+/** Builds the patch outline of junction `node` from its plan view and the lines' final profiles. */
+function junctionPatch(node: NetNode, { arms, gaps }: JunctionGeometry): void {
+  const m = arms.length;
 
   // the patch outline, counter-clockwise: per arm its right corner, centre and left corner, then the gap to the next arm
   const nearest = (p: P2): number => {
@@ -698,7 +790,6 @@ function junctionPatch(net: RoadNetwork, node: NetNode): void {
   const outline: PatchPoint[] = [];
   arms.forEach((a, i) => {
     const s = a.e.atStart ? a.trim : a.line.length - a.trim;
-    a.line.trim[a.e.atStart ? 0 : 1] = a.trim;
     const st = stationAt(a.line, s);
     const left = add(st.c, mul(st.off, a.h));
     const right = sub(st.c, mul(st.off, a.h));

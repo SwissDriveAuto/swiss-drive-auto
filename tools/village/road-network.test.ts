@@ -4,7 +4,7 @@ import type { Mesh } from '../house/mesh.ts';
 import type { Rect } from '../lib/geometry.ts';
 import type { Grid } from './raster.ts';
 import { roadCentrelines, roadMesh } from './road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, profileAt, projectOnLine, surfaceAt, type RoadNetwork } from './road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, pointAt, profileAt, projectOnLine, surfaceAt, type RoadNetwork } from './road-network.ts';
 import type { RoadLine } from './roads.ts';
 import { TerrainPosts } from './terrain.ts';
 import { ROAD_STYLE_CODES } from './types.ts';
@@ -238,6 +238,20 @@ describe('road network', () => {
     assert.deepEqual([...ys].sort(), [529.2, 530]);
     // a 2D line cannot be carried
     assert.equal(net([road([[20, 50, Number.NaN], [120, 50, Number.NaN]], { carried: true })]).lines[0]!.carried, false);
+  });
+
+  it('lays a junction in the plane of its main road, so a steep side path does not warp it', () => {
+    // a 6 % main road east, a footpath climbing north from it at 25 %
+    const hill = (e: number, n: number) => 500 + 0.06 * (e - E) + (n > N + 50 ? 0.25 * (n - N - 50) : 0);
+    const t = net(
+      [road([[0, 50], [100, 50]]), road([[100, 50], [200, 50]]), road([[100, 50], [100, 120]], { kind: '1m Weg', surface: 'path', width: 1.2, markings: 'none' })],
+      hill,
+    );
+    const node = t.nodes.find((x) => x.kind === 'junction')!;
+    for (const q of node.patch!) assert.ok(Math.abs(q.h - hill(q.p[0], N + 50)) < 0.02, `patch point ${q.h.toFixed(2)} on the main road's plane (${hill(q.p[0], N + 50).toFixed(2)})`);
+    // the main road runs straight through: its grade stays 6 % across the junction
+    for (const l of t.lines.filter((x) => x.width === 7))
+      for (let s = 1; s < l.length; s += 2) assert.ok(Math.abs(profileAt(l.profile, s).h - hill(pointAt(l, s)[0], N + 50)) < 0.03);
   });
 
   it('fits the terrain to a road that runs out of the network area', () => {

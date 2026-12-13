@@ -316,8 +316,8 @@ export class RoadNetwork {
    * and the height `nearY` of the car's wheels. With driving profiles: on a
    * road (within its drawn width and shoulder) the road's surface (profile
    * plus cross-fall), blending into the terrain over ROAD_BLEND m beside it;
-   * on a junction patch the patch as drawn; elsewhere where roads overlap the
-   * nearest centreline wins. A bridge deck within
+   * on a junction patch the patch as drawn; where roads overlap, the one
+   * drawn on top (paved over unpaved, then the wider; else the nearest). A bridge deck within
    * `reach` above the wheels wins over the ground below it. Without profiles
    * (older packages): the terrain, or a bridge deck above it.
    */
@@ -327,9 +327,9 @@ export class RoadNetwork {
       return deck !== undefined && (terrain === undefined || deck > terrain) ? deck : terrain;
     }
     let deck: number | undefined;
-    let best: { w: number; d: number; y: number } | undefined;
+    let best: { w: number; d: number; y: number; top: number } | undefined;
     const patch = this.junctionAt(x, z);
-    if (patch !== undefined) best = { w: 1, d: 0, y: patch };
+    if (patch !== undefined) best = { w: 1, d: 0, y: patch, top: Infinity };
     this.forEachNear(x, z, 0, (s) => {
       const surf = this.surfaces[s.line];
       if (!surf) return;
@@ -347,7 +347,9 @@ export class RoadNetwork {
       }
       if (patch !== undefined) return;
       const w = d <= surf.ext ? 1 : 1 - (d - surf.ext) / ROAD_BLEND;
-      if (!best || w > best.w || (w === best.w && d < best.d)) best = { w, d, y };
+      // where roads overlap the car is on the one drawn on top (paved over unpaved, then the wider), else the nearest
+      const top = w === 1 ? (s.surface === 'paved' ? 1000 : 0) + s.half : 0;
+      if (!best || top > best.top || (top === best.top && (w > best.w || (w === best.w && d < best.d)))) best = { w, d, y, top };
     });
     // without terrain (too steep to stand on) only the road itself carries the car
     const ground = terrain === undefined ? (best?.w === 1 ? best.y : undefined) : best ? terrain + best.w * (best.y - terrain) : terrain;
