@@ -22,13 +22,37 @@ export class DesktopInput {
 
   constructor(canvas: HTMLCanvasElement, onAction: (a: Action) => void) {
     this.onAction = onAction;
-    canvas.addEventListener('click', () => {
-      if (document.pointerLockElement !== canvas) void canvas.requestPointerLock?.()?.catch?.(() => undefined);
+    const look = (dx: number, dy: number): void => {
+      this.yaw -= dx * this.sensitivity;
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy * this.sensitivity));
+    };
+    // Hold a mouse button and drag to look. This works everywhere, including remote
+    // desktops where pointer lock reports no movement. L toggles pointer lock for
+    // looking without holding a button.
+    let drag: { x: number; y: number } | null = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (document.pointerLockElement === canvas) return;
+      drag = { x: e.clientX, y: e.clientY };
+      canvas.setPointerCapture?.(e.pointerId);
     });
-    document.addEventListener('mousemove', (e) => {
-      if (document.pointerLockElement !== canvas) return;
-      this.yaw -= e.movementX * this.sensitivity;
-      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - e.movementY * this.sensitivity));
+    canvas.addEventListener('pointermove', (e) => {
+      if (document.pointerLockElement === canvas) {
+        look(e.movementX, e.movementY);
+      } else if (drag) {
+        look(e.clientX - drag.x, e.clientY - drag.y);
+        drag = { x: e.clientX, y: e.clientY };
+      }
+    });
+    const endDrag = (): void => {
+      drag = null;
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyL' || e.repeat) return;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      else void canvas.requestPointerLock?.()?.catch?.(() => undefined);
     });
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
@@ -42,6 +66,11 @@ export class DesktopInput {
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  /** Tilt the view up (positive) or down by an angle in radians, within the look limits. */
+  tilt(angle: number): void {
+    this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + angle));
   }
 
   axis(neg: string, pos: string): number {

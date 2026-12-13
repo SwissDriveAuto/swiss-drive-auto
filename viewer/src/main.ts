@@ -421,6 +421,9 @@ function updateDesktop(dt: number): void {
     const turn = desktop.axis('KeyD', 'KeyA') + desktop.axis('ArrowRight', 'ArrowLeft');
     desktop.yaw += Math.sign(turn) * TURN_SPEED * dt;
     rig.rotation.y = desktop.yaw;
+    // I/K look up and down from the keyboard.
+    desktop.tilt(desktop.axis('KeyK', 'KeyI') * TURN_SPEED * 0.6 * dt);
+    camera.rotation.set(desktop.pitch, 0, 0);
     const fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
     const side = desktop.axis('KeyQ', 'KeyE');
     const shift = desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight');

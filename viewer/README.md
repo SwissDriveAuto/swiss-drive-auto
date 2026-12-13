@@ -23,12 +23,13 @@ URL options: `?colours=finish` starts with the plan's colours instead of the per
 
 ## Desktop
 
-Click the view to capture the mouse (Esc releases it).
+Hold a mouse button and drag to look around. L locks the mouse so it looks without holding a button (Esc releases it).
 
 | Key | Action |
 |---|---|
 | W S or ↑ ↓ | Walk forward and back. Shift runs, Space jumps |
-| A D or ← → | Turn left and right (the mouse also looks) |
+| A D or ← → | Turn left and right |
+| I K | Look up and down |
 | Q E | Step sideways left and right |
 | F | Fly / no-clip: moving forward follows where you look; Space up, Z down, Shift five times faster. For drafts with modelling errors, and for flying over the village |
 | 1 … 9, PgUp, PgDn | Jump to a level (spawn point of that level); over the village this also lands you in the house |
