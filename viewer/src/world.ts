@@ -1,8 +1,9 @@
 /**
- * Collision for a large scene: one part per chunk (and one for the house),
- * each with its own bounding box. A part's BVH is built the first time a
- * query reaches its box, so flying over the village costs nothing and
- * walking builds only the chunks one walks on.
+ * Collision for a large scene: one part per chunk or tile (and one for the
+ * house), each with its own bounding box. A part's BVH is built the first
+ * time a query reaches its box, so flying over the village costs nothing and
+ * walking builds only the parts one walks on. Parts come and go as tiles are
+ * loaded and unloaded (`remove`); a `subset` always sees the current parts.
  */
 import type { Vector3 } from 'three';
 import type { CollisionWorld } from './collider.ts';
@@ -24,22 +25,47 @@ interface Slot extends WorldPart {
 }
 
 export class CompositeWorld implements CollisionWorld {
-  private readonly parts: Slot[] = [];
+  private readonly parts: Slot[];
+  private readonly keep: ((name: string) => boolean) | undefined;
+
+  constructor(parts?: Slot[], keep?: (name: string) => boolean) {
+    this.parts = parts ?? [];
+    this.keep = keep;
+  }
 
   add(part: WorldPart): void {
     this.parts.push({ ...part });
   }
 
-  /** Names of the parts whose collision geometry has been built. */
-  get built(): string[] {
-    return this.parts.filter((p) => p.world).map((p) => p.name);
+  /** Removes the parts named `name` (a tile being unloaded); returns how many. */
+  remove(name: string): number {
+    let n = 0;
+    for (let i = this.parts.length - 1; i >= 0; i--)
+      if (this.parts[i]!.name === name) {
+        this.parts.splice(i, 1);
+        n++;
+      }
+    return n;
   }
 
-  /** A view of the parts whose name passes `keep` (e.g. only the buildings), sharing their built geometry with this world. */
-  subset(keep: (name: string) => boolean): CollisionWorld {
-    const view = new CompositeWorld();
-    for (const p of this.parts) if (keep(p.name)) view.parts.push({ name: p.name, box: p.box, make: () => this.worldOf(p) });
-    return view;
+  /** Names of the parts whose collision geometry has been built. */
+  get built(): string[] {
+    return this.list().filter((p) => p.world).map((p) => p.name);
+  }
+
+  /** Number of parts. */
+  get size(): number {
+    return this.list().length;
+  }
+
+  /** A live view of the parts whose name passes `keep` (e.g. only the buildings), sharing their parts and built geometry with this world. */
+  subset(keep: (name: string) => boolean): CompositeWorld {
+    const outer = this.keep;
+    return new CompositeWorld(this.parts, outer ? (n) => outer(n) && keep(n) : keep);
+  }
+
+  private list(): Slot[] {
+    return this.keep ? this.parts.filter((p) => this.keep!(p.name)) : this.parts;
   }
 
   private worldOf(p: Slot): CollisionWorld {
@@ -52,6 +78,7 @@ export class CompositeWorld implements CollisionWorld {
     for (const p of this.parts) {
       const b = p.box;
       if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z || fromY < b.min.y || fromY - depth > b.max.y) continue;
+      if (this.keep && !this.keep(p.name)) continue;
       const g = this.worldOf(p).groundAt(x, z, fromY, depth);
       if (g !== undefined && (best === undefined || g > best)) best = g;
     }
@@ -73,6 +100,7 @@ export class CompositeWorld implements CollisionWorld {
         Math.min(bottom.y, top.y) - radius > b.max.y
       )
         continue;
+      if (this.keep && !this.keep(p.name)) continue;
       const push = this.worldOf(p).pushOut(bottom, top, radius);
       if (!push) continue;
       // same rule as within one collider: the largest push per direction wins

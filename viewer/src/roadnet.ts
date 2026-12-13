@@ -9,6 +9,19 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/village/types.ts';
 import type { Surface } from './vehicle.ts';
 
+/** A rectangle of the world frame (x east, z south), m. */
+export interface Extent {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a village package). */
+export type Bounds = Extent | { min: number; max: number };
+
+export const extentOf = (b: Bounds): Extent => ('min' in b ? { minX: b.min, maxX: b.max, minZ: b.min, maxZ: b.max } : b);
+
 export interface Segment {
   ax: number;
   ay: number;
@@ -599,8 +612,9 @@ export class RoadNetwork {
   }
 
   /** Points every `spacing` m along the drivable roads, not on bridges, at least `margin` inside the bounds. */
-  samples(spacing: number, bounds: { min: number; max: number }, margin = 50): { x: number; z: number; yaw: number }[] {
+  samples(spacing: number, bounds: Bounds, margin = 50): { x: number; z: number; yaw: number }[] {
     const out: { x: number; z: number; yaw: number }[] = [];
+    const b = extentOf(bounds);
     for (const s of this.segments) {
       if (!s || !isDrivable(s) || s.carried) continue;
       const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
@@ -608,7 +622,7 @@ export class RoadNetwork {
         const t = d / len;
         const x = s.ax + (s.bx - s.ax) * t;
         const z = s.az + (s.bz - s.az) * t;
-        if (x < bounds.min + margin || x > bounds.max - margin || z < bounds.min + margin || z > bounds.max - margin) continue;
+        if (x < b.minX + margin || x > b.maxX - margin || z < b.minZ + margin || z > b.maxZ - margin) continue;
         out.push({ x, z, yaw: yawOf(s.bx - s.ax, s.bz - s.az) });
       }
     }

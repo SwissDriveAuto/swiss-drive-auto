@@ -13,7 +13,7 @@ import { Beacons } from './beacon.ts';
 import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
 import { CheckpointRun, planRun, runId, type RunEvent } from './race.ts';
-import type { RoadNetwork } from './roadnet.ts';
+import type { Bounds, RoadNetwork } from './roadnet.ts';
 import { CAR, Vehicle, type VehicleInput } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 
@@ -24,7 +24,7 @@ export interface DriveWorld {
   /** Buildings and the house. */
   obstacles: Pick<CollisionWorld, 'pushOut'>;
   /** The village square's extent in x and z. */
-  bounds: { min: number; max: number };
+  bounds: Bounds;
   /** Where the checkpoint runs start (the road nearest this point). */
   runStart: { x: number; z: number };
 }
