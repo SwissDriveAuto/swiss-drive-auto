@@ -4,7 +4,7 @@
  * Accepts one multi-level file (its `level` elements become levels) or several
  * single-floor files (file i becomes level i, stacked with a given
  * floor-to-floor height). Doors and windows are attached to the nearest
- * parallel wall on their level.
+ * parallel wall on their level whose centre line runs past them.
  */
 import { basename } from 'node:path';
 import { bbox2, distToSegment, round } from './geometry.ts';
@@ -144,12 +144,13 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
       for (const wall of candidates) {
         const f = wallFrame(wall);
         const parallel = Math.abs(f.dir[0] * across[0] + f.dir[1] * across[1]) > Math.cos((20 * Math.PI) / 180);
-        const { dist } = distToSegment(c, wall.start, wall.end);
+        const { dist, t } = distToSegment(c, wall.start, wall.end);
+        if (t <= 0 || t >= 1) continue; // the centre must lie along the wall, not past its ends
         const score = dist + (parallel ? 0 : 2);
         if (!best || score < best.score) best = { wall, score, dist };
       }
       if (!best) {
-        warnings.push(`${label}: no wall on its level; skipped`);
+        warnings.push(`${label}: no wall on its level runs past its centre (in a gap between walls?); skipped`);
         continue;
       }
       const f = wallFrame(best.wall);

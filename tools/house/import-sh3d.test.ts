@@ -124,6 +124,15 @@ describe('importSh3d', () => {
     assert.match(input!.xml, /<home/);
   });
 
+  it('skips a door standing in a gap between two walls', () => {
+    const xml = `<home><wall id='a' xStart='0' yStart='0' xEnd='100' yEnd='0' thickness='10'/>
+      <wall id='b' xStart='180' yStart='0' xEnd='300' yEnd='0' thickness='10'/>
+      <doorOrWindow id='d' name='Door' x='140' y='0' width='80' depth='10' height='200'/></home>`;
+    const { plan, warnings } = importSh3d([{ label: 'gap.xml', xml }], OPTS);
+    assert.equal(plan.openings.length, 0);
+    assert.ok(warnings.some((w) => w.includes('gap between walls')));
+  });
+
   it('refuses a mix of multi-level and single-floor files', () => {
     assert.throws(() => importSh3d([{ label: 'a', xml: sampleXml() }, { label: 'b', xml: floorXml() }], OPTS), /not a mix/);
   });

@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { EPS, pointInPolygon, signedArea } from './geometry.ts';
-import { levelMap, minWallTop, nextLevel, sortedLevels, stairRise, wallFrame } from './model.ts';
+import { levelMap, openingClearance, nextLevel, sortedLevels, stairRise, wallFrame } from './model.ts';
 import type { Manifest, Plan } from './types.ts';
 
 const require = createRequire(import.meta.url);
@@ -108,7 +108,7 @@ export function checkPlan(plan: Plan): Issue[] {
     const b = o.offset + o.width / 2;
     if (a < -TOL || b > len + TOL) err(path, `opening "${o.id}" (${a.toFixed(3)}..${b.toFixed(3)}) runs past the ends of wall "${wall.id}" (length ${len.toFixed(3)})`);
     if (level && len > EPS) {
-      const top = minWallTop(plan, wall, level, Math.max(0, a), Math.min(len, b));
+      const top = openingClearance(plan, wall, level, Math.max(0, a), Math.min(len, b));
       if (o.sill + o.height > top + TOL) err(path, `opening "${o.id}" top ${(o.sill + o.height).toFixed(3)} is above the top of wall "${wall.id}" (${top.toFixed(3)} over the opening)`);
     }
     const list = byWall.get(wall.id) ?? [];

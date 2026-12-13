@@ -194,13 +194,13 @@ export function wallTopProfile(plan: Plan, wall: Wall, level: Level, s: number, 
     .map((u) => ({ u, top: wallTopAt(plan, wall, level, wallPoint(f, u, s)) }));
 }
 
-/** Lowest wall top over [u0, u1] on both faces. */
-export function minWallTop(plan: Plan, wall: Wall, level: Level, u0: number, u1: number): number {
-  let min = Infinity;
-  for (const s of [wall.thickness / 2, -wall.thickness / 2]) {
-    for (const sample of wallTopProfile(plan, wall, level, s, u0, u1)) min = Math.min(min, sample.top);
-  }
-  return min;
+/**
+ * Room for an opening over [u0, u1]: the lowest top along the higher of the two
+ * faces. Under a sloped roof the outer face is often lower; the roof covers it there.
+ */
+export function openingClearance(plan: Plan, wall: Wall, level: Level, u0: number, u1: number): number {
+  const faceMin = (s: number) => Math.min(...wallTopProfile(plan, wall, level, s, u0, u1).map((t) => t.top));
+  return Math.max(faceMin(wall.thickness / 2), faceMin(-wall.thickness / 2));
 }
 
 // ---------------------------------------------------------------- stairs

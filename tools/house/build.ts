@@ -93,14 +93,17 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
   if (!startEnd.covered) endFace(u0, [-dir[0], 0, -dir[2]]);
   if (!endEnd.covered) endFace(u1, dir);
   for (const o of ops) {
-    let top = Infinity;
-    for (const u of [o.a, o.b, ...us.filter((u) => u > o.a && u < o.b)]) top = Math.min(top, topAt(u, half), topAt(u, -half));
-    const head = Math.min(o.head, top);
-    if (head <= o.sill + EPS) continue;
-    edges.quad(P(o.a, half, o.sill), P(o.a, -half, o.sill), P(o.a, -half, head), P(o.a, half, head), dir);
-    edges.quad(P(o.b, half, o.sill), P(o.b, -half, o.sill), P(o.b, -half, head), P(o.b, half, head), [-dir[0], 0, -dir[2]]);
+    // Reveals follow each face's own top, so a head that runs into a sloped roof is clipped per face.
+    const span = [o.a, o.b, ...us.filter((u) => u > o.a && u < o.b)];
+    const topL = Math.min(...span.map((u) => topAt(u, half)));
+    const topR = Math.min(...span.map((u) => topAt(u, -half)));
+    const hL = Math.min(o.head, topL);
+    const hR = Math.min(o.head, topR);
+    if (Math.max(hL, hR) <= o.sill + EPS) continue;
+    edges.quad(P(o.a, half, o.sill), P(o.a, -half, o.sill), P(o.a, -half, hR), P(o.a, half, hL), dir);
+    edges.quad(P(o.b, half, o.sill), P(o.b, -half, o.sill), P(o.b, -half, hR), P(o.b, half, hL), [-dir[0], 0, -dir[2]]);
     if (o.sill > EPS) edges.quad(P(o.a, half, o.sill), P(o.b, half, o.sill), P(o.b, -half, o.sill), P(o.a, -half, o.sill), up);
-    if (o.head < top - EPS) edges.quad(P(o.a, half, head), P(o.b, half, head), P(o.b, -half, head), P(o.a, -half, head), [0, -1, 0]);
+    if (o.head < Math.max(topL, topR) - EPS) edges.quad(P(o.a, half, hL), P(o.b, half, hL), P(o.b, -half, hR), P(o.a, -half, hR), [0, -1, 0]);
   }
   return { left: face(half, leftN), right: face(-half, rightN), edges };
 }
