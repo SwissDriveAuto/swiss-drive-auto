@@ -43,6 +43,16 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] When imagery is on and the player leaves the downloaded area, the missing imagery is streamed from swisstopo and cached locally
 - [ ] Check the swisstopo terms of use and attribution rules for streamed tiles before this is built
 
+## Map, navigation and public transport
+
+- [ ] Full-screen map on `M`: roads, buildings outline, water, the player's position and heading
+- [ ] Place search on the map: stops, stations, settlements and street names from the swisstopo data (names stay in the private package, never in the repo)
+- [ ] Route to a destination along the road network, drawn on the map and the minimap, with distance and a next-turn hint
+- [ ] Building addresses (street and house number) from the official address register, if its terms allow
+- [ ] Railway tracks from the swisstopo data: ballast, rails, bridges, tunnel portals
+- [ ] Stations and stops shown as labelled markers
+- [ ] Cable cars and funiculars
+
 ## Game experiments (proposals for P8)
 
 [Full game proposal and development plan](GAME_PROPOSAL.md)
