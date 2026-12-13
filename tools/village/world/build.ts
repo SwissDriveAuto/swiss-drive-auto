@@ -4,7 +4,7 @@
  * (skipping what is unchanged) and writes `manifest.json` from everything
  * built so far. See tools/village/README.md, "World package".
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -16,15 +16,18 @@ import { datasetYear, ROADS_COLLECTION, type RasterTile, type SourceFile, type S
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
 import { boxesFile, GENERATOR, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
+import { MAP_LEVELS } from './navmap.ts';
 import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import type { MapManifest } from './nav-format.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldLayer, type WorldManifest, type WorldTerrainTile } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 1, 'roads-tile': 1, far: 1, nav: 1, map: 1 } as const;
 
-export type Layer = 'terrain' | 'buildings' | 'roads' | 'far';
+export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map';
+export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map'];
 
 export interface WorldBuildOptions {
   files: SwisstopoFiles;
@@ -101,14 +104,14 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(g, plan.layerLevel), rows: levelRows(g, plan.layerLevel) };
   const tlm = files.roads[0];
   const ctx: JobContext = { out, cache, origin, area, terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}) };
-  const layers = new Set<Layer>(opts.layers ?? ['terrain', 'buildings', 'roads', 'far']);
+  const layers = new Set<Layer>(opts.layers ?? LAYERS);
   const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
 
-  // ---- global jobs (always part of the run; skipped when unchanged)
+  // ---- global jobs (part of every run that needs them; skipped when unchanged)
   const jobs: Job[] = [];
   const gridRect: Rect = { minE: g.originE, maxN: g.originN, maxE: g.originE + g.cols * g.rootSize, minN: g.originN - g.rows * g.rootSize };
   const FILL_RES = 32;
-  jobs.push({
+  if (layers.has('terrain')) jobs.push({
     id: 'fill',
     kind: 'fill',
     key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${rasterKey(files.terrain, gridRect)}`,
@@ -117,7 +120,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     def: () => ({ kind: 'fill', rect: gridRect, res: FILL_RES }),
   });
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  if (tlm) {
+  if (tlm && (layers.has('terrain') || layers.has('roads'))) {
     // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
     const hcells = networkCells(area);
     const heightIds: string[] = [];
@@ -144,7 +147,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
     });
-  } else log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads');
+  } else if (!tlm) log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads, map or routes');
   const sheets: (SourceFile & { name: string; env?: Rect })[] = [];
   if (layers.has('buildings') || layers.has('far')) {
     for (const f of files.buildings) {
@@ -238,6 +241,29 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         }),
       });
     }
+
+  // ---- map and navigation: the graph and the places of the whole area, the map tiles per block of the overview level
+  if (layers.has('map') && tlm) {
+    jobs.push({
+      id: 'nav',
+      kind: 'nav',
+      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${fingerprint(tlm)}`,
+      deps: [],
+      priority: -1,
+      def: () => ({ kind: 'nav' }),
+    });
+    for (const b of mapBlocks(g, area)) {
+      if (!selected(b.rect)) continue;
+      jobs.push({
+        id: `map:${b.id}`,
+        kind: 'map',
+        key: `map:${JOB_VERSIONS.map}:${b.id}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(MAP_LEVELS)}:${fingerprint(tlm)}`,
+        deps: [],
+        priority: -0.5,
+        def: () => ({ kind: 'map', id: b.id, rect: b.rect, grid: { originE: g.originE, originN: g.originN } }),
+      });
+    }
+  }
 
   // ---- run
   const concurrency = opts.jobs ?? defaultJobs();
@@ -418,6 +444,59 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     ],
     attribution: ATTRIBUTION,
   };
-  await writeFile(path.join(out, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
-  return manifest;
+  const map = mapManifest(plan, state);
+  if (map) manifest.map = map;
+  return writeMergedManifest(out, manifest);
+}
+
+/** The blocks of the map build: squares of the overview tile size on the grid's corner, over the area (each holds whole tiles of every map level). */
+export function mapBlocks(g: { originE: number; originN: number }, area: Rect): { id: string; rect: Rect }[] {
+  const size = MAP_LEVELS[0]!.size;
+  const out: { id: string; rect: Rect }[] = [];
+  for (let y = Math.floor((g.originN - area.maxN) / size); y * size < g.originN - area.minN; y++)
+    for (let x = Math.floor((area.minE - g.originE) / size); g.originE + x * size < area.maxE; x++)
+      out.push({ id: `${x}_${y}`, rect: { minE: g.originE + x * size, maxE: g.originE + (x + 1) * size, maxN: g.originN - y * size, minN: g.originN - (y + 1) * size } });
+  return out;
+}
+
+/** The manifest's `map` entry from the build state: the map tiles built so far and the graph and places, or undefined before the nav job ran. */
+export function mapManifest(plan: WorldPlan, state: BuildState): MapManifest | undefined {
+  const nav = state.jobs.nav?.result;
+  if (!nav?.files.length) return undefined;
+  const g = plan.grid;
+  const tiles: [number, number][][] = MAP_LEVELS.map(() => []);
+  for (const [id, s] of Object.entries(state.jobs)) {
+    if (!id.startsWith('map:')) continue;
+    for (const [level, x, y] of (s.result.tiles as [number, number, number][] | undefined) ?? []) tiles[level]?.push([x, y]);
+  }
+  for (const list of tiles) list.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  return {
+    originX: g.originE - plan.origin.e0,
+    originZ: plan.origin.n0 - g.originN,
+    levels: MAP_LEVELS.map((l, i) => ({ size: l.size, quantum: l.quantum, minMetresPerPixel: l.minMetresPerPixel, files: `map/${i}/{x}_{y}.json`, tiles: tiles[i]! })),
+    graph: 'nav/graph.json',
+    places: 'nav/places.json',
+    counts: { nodes: nav.nodes as number, edges: nav.edges as number, places: (nav.places as MapManifest['counts']['places']) ?? {} },
+  };
+}
+
+/**
+ * Writes manifest.json atomically, keeping the entries of the manifest on disk
+ * that this build does not write (a layer added by another tool or another
+ * build of the same package), so builds of different layers do not drop each other's keys.
+ */
+export async function writeMergedManifest(out: string, manifest: WorldManifest): Promise<WorldManifest> {
+  const file = path.join(out, 'manifest.json');
+  let old: Record<string, unknown> = {};
+  try {
+    const raw = JSON.parse(await readFile(file, 'utf8')) as unknown;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && (raw as { format?: unknown }).format === WORLD_FORMAT) old = raw as Record<string, unknown>;
+  } catch {
+    // none yet
+  }
+  const merged = { ...old, ...manifest } as WorldManifest;
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(merged)}\n`);
+  await rename(tmp, file);
+  return merged;
 }
