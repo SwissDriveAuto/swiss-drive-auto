@@ -7,6 +7,18 @@ import earcut from 'earcut';
 import { cross3, dot3, normalize3, orient, sub3, type Vec3 } from './geometry.ts';
 import type { Vec2 } from './types.ts';
 
+/**
+ * A custom vertex attribute (glTF application-specific semantic, its name
+ * starting with `_`): `int16` values are written as plain shorts (the shader
+ * reads the integers), `uint8n` as normalised bytes (0…1 in the shader).
+ */
+export interface CustomAttribute {
+  size: 1 | 2 | 3 | 4;
+  type: 'int16' | 'uint8n';
+  /** `size` numbers per vertex. */
+  values: number[];
+}
+
 export class Mesh {
   positions: number[] = [];
   normals: number[] = [];
@@ -16,6 +28,8 @@ export class Mesh {
   uvs2: number[] = [];
   /** Optional vertex colours, linear RGB 0…1, one triple per vertex (written as glTF `COLOR_0`). */
   colors: number[] = [];
+  /** Optional custom attributes by glTF name (e.g. `_FACADE`), one entry of `size` numbers per vertex. */
+  attributes: Record<string, CustomAttribute> = {};
   indices: number[] = [];
 
   get triangleCount(): number {
