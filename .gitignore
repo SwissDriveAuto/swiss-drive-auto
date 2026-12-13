@@ -1,10 +1,11 @@
-# --- Private house data: never commit (see docs/PROJECT_SPEC.md §3.2) ---
-private/
+# --- Personal data and downloaded geodata: never commit (see AGENTS.md) ---
+# data/personal/ holds the owner's private inputs; data/ may also be a symlink.
+data
+data/
 *.sh3d
 *.vtpkg
 
-# --- Downloaded / generated geodata and captures (large, reproducible or personal) ---
-data/
+# --- Generated tiles, captures and other bulk geodata ---
 tiles/
 captures/
 *.tif

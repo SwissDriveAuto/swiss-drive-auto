@@ -13,10 +13,12 @@ Concept stage. There is no code yet. The project is defined by its specification
 | Path | Contents |
 |---|---|
 | `docs/` | Specification and design documents |
+| `AGENTS.md` | Rules for coding agents and contributors (`CLAUDE.md` points to it) |
+| `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata |
 
 ## Private data
 
-Private house data (floor plans, Sweet Home 3D files, house packages, interior models) never goes into this repository. Keep it outside the repo or under `private/`, which is git-ignored along with `*.sh3d` and `*.vtpkg`. Downloaded geodata and captures (`data/`, `tiles/`, `captures/`) are ignored as well.
+This repository is kept generic: no names, locations, coordinates, floor plans or photos of a real house are ever committed. Put your own house files, measurements, photos and site coordinates in `data/personal/`. All of `data/` is git-ignored, and `*.sh3d` and `*.vtpkg` are ignored everywhere as a safeguard. See `AGENTS.md` for the full rule.
 
 ## Data credits
 
