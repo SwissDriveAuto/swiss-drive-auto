@@ -49,8 +49,11 @@ const TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.bin': 'application/octet-stream',
 };
 const IMAGE = new Set(['.ktx2', '.png', '.jpg', '.jpeg', '.webp']);
+/** Binary data files: only the land cover of a world package (`ground/`). */
+const DATA = new Set(['.bin']);
 
 /**
  * Maps a request path below `/house/` to a file in `dir`, or undefined when it
@@ -62,12 +65,12 @@ export function resolveHouseFile(dir: string, requestPath: string): string | und
   return resolvePackageFile(dir, requestPath, (parts) => parts[0] === 'materials');
 }
 
-/** Like resolveHouseFile for the village package: `.json` and `.glb` only (its images are inside the GLBs). */
+/** Like resolveHouseFile for the village package: `.json` and `.glb` only (its images are inside the GLBs), and a world package's land cover (`.bin` files under `ground/`). */
 export function resolveVillageFile(dir: string, requestPath: string): string | undefined {
-  return resolvePackageFile(dir, requestPath, () => false);
+  return resolvePackageFile(dir, requestPath, () => false, (parts) => parts[0] === 'ground');
 }
 
-function resolvePackageFile(dir: string, requestPath: string, imagesAllowed: (parts: string[]) => boolean): string | undefined {
+function resolvePackageFile(dir: string, requestPath: string, imagesAllowed: (parts: string[]) => boolean, dataAllowed: (parts: string[]) => boolean = () => false): string | undefined {
   let rel: string;
   try {
     rel = decodeURIComponent(requestPath.split('?')[0]!);
@@ -80,6 +83,7 @@ function resolvePackageFile(dir: string, requestPath: string, imagesAllowed: (pa
   const ext = path.extname(rel).toLowerCase();
   if (!(ext in TYPES)) return undefined;
   if (IMAGE.has(ext) && !imagesAllowed(parts)) return undefined;
+  if (DATA.has(ext) && !dataAllowed(parts)) return undefined;
   const file = path.resolve(dir, rel);
   if (!file.startsWith(path.resolve(dir) + path.sep)) return undefined;
   return file;
