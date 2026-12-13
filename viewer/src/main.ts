@@ -152,7 +152,10 @@ let nav: Navigation | undefined;
 
 const settingsStorage = localStore();
 /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
-let settings: Settings = loadSettings(settingsStorage).settings;
+const storedSettings = loadSettings(settingsStorage);
+let settings: Settings = storedSettings.settings;
+// e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
+if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
 const urlSettings = urlOptions(params);
 /** Key names of the keyboard layout, where the browser tells them (Chromium). */
 let keyLayout: ReadonlyMap<string, string> | undefined;
