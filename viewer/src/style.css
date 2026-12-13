@@ -28,7 +28,7 @@ body {
 }
 #message {
   top: 10px;
-  right: 10px;
+  right: 58px;
   max-width: 40ch;
   color: #ffe680;
 }
@@ -42,6 +42,8 @@ body {
   bottom: 70px;
   left: 10px;
   max-width: 52ch;
+  max-height: calc(100vh - 150px);
+  overflow: hidden;
 }
 /* the gamepad layout, beside the help and shown with it */
 #help-pad {
@@ -138,4 +140,250 @@ body.driving #VRButton {
 }
 body.gamepad .pad-only {
   display: revert;
+}
+
+/* generated help: the gamepad layout table */
+#help-pad th {
+  text-align: left;
+  font-weight: 600;
+  padding: 1px 8px 1px 0;
+}
+#help-pad td:first-child {
+  white-space: nowrap;
+}
+
+/* settings: the gear button and the overlay page */
+#settings-button {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #f3f3f3;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+#settings-button:hover,
+#settings-button:focus-visible {
+  background: rgba(0, 0, 0, 0.8);
+  outline: 2px solid #ffd23f;
+}
+#settings {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 10;
+}
+#settings[hidden] {
+  display: none;
+}
+body.settings-open #help,
+body.settings-open #help-pad {
+  display: none;
+}
+.settings-panel {
+  position: relative;
+  margin: 12px;
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  background: rgba(20, 24, 32, 0.96);
+  border-radius: 8px;
+  padding: 0 18px 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+.settings-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0 8px;
+  background: rgba(20, 24, 32, 0.98);
+  border-bottom: 1px solid #3a4250;
+}
+.settings-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+}
+.settings-panel h3 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+  color: #ffe680;
+}
+.settings-panel button {
+  font: 13px system-ui, sans-serif;
+  color: #f3f3f3;
+  background: #2c3442;
+  border: 1px solid #4a5466;
+  border-radius: 4px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.settings-panel button:hover {
+  background: #3a4458;
+}
+.settings-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.settings-panel :focus {
+  outline: 2px solid #ffd23f;
+  outline-offset: 1px;
+}
+.settings-tabs button.active {
+  background: #4b5a78;
+  border-color: #ffd23f;
+}
+.settings-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.settings-table td {
+  padding: 2px 8px 2px 0;
+  border-bottom: 1px solid #2a313d;
+  vertical-align: middle;
+}
+.settings-table td:first-child {
+  width: 46%;
+}
+.settings-table.options td:first-child {
+  width: 52%;
+}
+.settings-panel .binding {
+  min-width: 64px;
+  font-family: ui-monospace, monospace;
+}
+.settings-panel .binding.empty {
+  color: #a9b3c4;
+  font-family: system-ui, sans-serif;
+}
+.settings-panel span.binding.fixed {
+  display: inline-block;
+  color: #a9b3c4;
+  font-size: 13px;
+}
+.settings-panel button.clear {
+  padding: 3px 6px;
+  margin: 0 8px 0 2px;
+  background: transparent;
+}
+.pad-cell button {
+  margin: 1px 0;
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.settings-status {
+  position: sticky;
+  bottom: -12px;
+  margin: 8px -18px -12px;
+  padding: 6px 18px;
+  min-height: 1.4em;
+  background: rgba(20, 24, 32, 0.98);
+  border-top: 1px solid #3a4250;
+  color: #b9f6ca;
+}
+.settings-panel .warn {
+  color: #ffb4a8;
+}
+.settings-table input[type='range'] {
+  width: 180px;
+  vertical-align: middle;
+}
+.option-value {
+  display: inline-block;
+  width: 5ch;
+  margin-left: 6px;
+  font: 13px ui-monospace, monospace;
+}
+.settings-dialog {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+.settings-dialog .panel-box {
+  max-width: 52ch;
+  background: #1d2430;
+  border: 1px solid #ffd23f;
+  border-radius: 8px;
+  padding: 14px 18px;
+}
+.settings-dialog .capture-text {
+  font-size: 16px;
+}
+.pad-name {
+  margin: 4px 0;
+}
+.pad-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+.pad-button {
+  --v: 0;
+  min-width: 34px;
+  padding: 2px 5px;
+  text-align: center;
+  font: 11px ui-monospace, monospace;
+  border: 1px solid #4a5466;
+  border-radius: 4px;
+  background: rgba(255, 210, 63, calc(var(--v) * 0.85));
+}
+.pad-button.on {
+  color: #000;
+}
+.pad-axes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 2px 16px;
+  font: 12px ui-monospace, monospace;
+}
+.pad-axis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pad-axis-label {
+  width: 13ch;
+}
+.pad-axis-bar {
+  position: relative;
+  width: 90px;
+  height: 8px;
+  background: #2c3442;
+  border-radius: 4px;
+}
+.pad-axis-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  background: #ffd23f;
+  border-radius: 4px;
+}
+.pad-preview {
+  color: #ffe680;
 }

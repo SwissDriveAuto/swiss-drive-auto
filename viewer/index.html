@@ -17,48 +17,24 @@
     <pre id="stats" class="panel"></pre>
     <div id="message" class="panel" hidden></div>
     <div id="attribution" class="panel" hidden></div>
+    <button id="settings-button" type="button" title="Settings: keys, gamepad, look speed (comma key)" aria-label="Settings">⚙</button>
     <div id="drive" hidden>
       <div id="drive-arrow" title="next checkpoint"></div>
       <div id="drive-dash" class="panel"><span id="drive-kmh">0</span> <small>km/h</small><pre id="drive-run"></pre></div>
       <canvas id="drive-map" width="200" height="200"></canvas>
-      <div id="drive-keys" class="panel small"><kbd>W</kbd><kbd>S</kbd> throttle / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake · <kbd>X</kbd> camera · <kbd>U</kbd> reset · <kbd>N</kbd> new run · <kbd>V</kbd> get out<span class="pad-only"><br />Pad: <kbd>RT</kbd><kbd>LT</kbd> throttle / brake · left stick steer · <kbd>A</kbd> handbrake · <kbd>B</kbd> camera · <kbd>X</kbd> reset · <kbd>View</kbd> new run · <kbd>Y</kbd> get out</span></div>
+      <div id="drive-keys" class="panel small"></div>
     </div>
     <div id="help" class="panel">
       <strong>Village Twin viewer</strong>
       <p id="status">Loading…</p>
-      <p>Hold a mouse button and drag to look around. <kbd>L</kbd> locks the mouse so it looks without holding a button (<kbd>Esc</kbd> releases it).</p>
-      <table>
-        <tr><td><kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd></td><td>walk forward, back (<kbd>Shift</kbd> run, <kbd>Space</kbd> jump)</td></tr>
-        <tr><td><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></td><td>turn left, right</td></tr>
-        <tr><td><kbd>I</kbd><kbd>K</kbd></td><td>look up, down</td></tr>
-        <tr><td><kbd>Q</kbd><kbd>E</kbd></td><td>step sideways left, right</td></tr>
-        <tr><td><kbd>F</kbd></td><td>fly / no-clip: forward follows where you look (<kbd>Space</kbd> up, <kbd>Z</kbd> down, <kbd>Shift</kbd> faster)</td></tr>
-        <tr><td><kbd>1</kbd>…<kbd>9</kbd>, <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>jump to a level of the house (and land there over the village)</td></tr>
-        <tr><td><kbd>G</kbd></td><td>walk the stairs from this level automatically</td></tr>
-        <tr><td><kbd>R</kbd></td><td>hide / show the roof</td></tr>
-        <tr><td><kbd>C</kbd></td><td>colours: by surface kind / plan finishes</td></tr>
-        <tr><td><kbd>T</kbd></td><td>village: show / hide roads and paths</td></tr>
-        <tr><td><kbd>B</kbd></td><td>village buildings: coloured / plain</td></tr>
-        <tr><td><kbd>P</kbd></td><td>measure frame rate for 30 s</td></tr>
-        <tr><td><kbd>V</kbd></td><td>village: get into a car on the nearest road / get out again</td></tr>
-        <tr><td><kbd>H</kbd></td><td>hide / show this help</td></tr>
-      </table>
-      <p class="small">Driving (<kbd>V</kbd>): <kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd> throttle, brake and reverse; <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer; <kbd>Space</kbd> handbrake; drag the mouse to look around the car; <kbd>X</kbd> chase / hood camera; <kbd>U</kbd> back onto the road; <kbd>N</kbd> new checkpoint run. Drive through the green start gate, then the yellow checkpoints. Desktop only, and only with a village.</p>
+      <p>Hold a mouse button and drag to look around. <span id="help-lock"></span></p>
+      <table id="help-keys"></table>
+      <p id="help-drive" class="small"></p>
       <p class="small">VR: left stick moves, right stick snap-turns. Left <kbd>X</kbd> roof, <kbd>Y</kbd> next level; right <kbd>A</kbd> 30 s measurement, <kbd>B</kbd> overlay.</p>
     </div>
     <div id="help-pad" class="panel pad-only">
-      <p><strong>Gamepad</strong> (Xbox names; PlayStation: <kbd>A</kbd> = Cross, <kbd>B</kbd> = Circle, <kbd>X</kbd> = Square, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options)</p>
-      <table>
-        <tr><td>left stick</td><td>walk, step sideways (click: run until you let go; flying: faster on / off)</td></tr>
-        <tr><td>right stick</td><td>look around</td></tr>
-        <tr><td><kbd>RT</kbd></td><td>run; flying: up (<kbd>LT</kbd> down; <kbd>RB</kbd> <kbd>LB</kbd> too)</td></tr>
-        <tr><td><kbd>A</kbd></td><td>jump</td></tr>
-        <tr><td><kbd>X</kbd></td><td>fly / walk</td></tr>
-        <tr><td><kbd>Y</kbd></td><td>get into the car / out again</td></tr>
-        <tr><td>d-pad</td><td>↑ ↓ next / previous level, ← roof, → walk the stairs</td></tr>
-        <tr><td><kbd>Menu</kbd></td><td>this help</td></tr>
-      </table>
-      <p class="small">Driving: <kbd>RT</kbd> throttle, <kbd>LT</kbd> brake and reverse, left stick steers (all analogue), <kbd>A</kbd> handbrake, right stick looks around the car, <kbd>B</kbd> camera, <kbd>X</kbd> back onto the road, <kbd>View</kbd> new run, <kbd>Y</kbd> get out.</p>
+      <p><strong>Gamepad</strong> (Xbox names; PlayStation: <kbd>A</kbd> = Cross, <kbd>B</kbd> = Circle, <kbd>X</kbd> = Square, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Hold <kbd>Menu</kbd> for the settings.</p>
+      <table id="help-pad-keys"></table>
     </div>
     <script type="module" src="./src/main.ts"></script>
   </body>

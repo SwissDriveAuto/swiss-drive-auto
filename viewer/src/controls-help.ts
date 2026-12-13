@@ -1,0 +1,182 @@
+/**
+ * The on-screen help, the gamepad layout and the driving hints, made from
+ * the current bindings (bindings.ts), so they show what the keys and buttons
+ * do now, not the defaults. The row builders are pure (tested); `render*`
+ * fill the page's elements.
+ */
+import { actionSpec, canBind, keyChips, keyText, padModesOf, padName, padText, parsePad, SPECS, type ActionId, type ActionSpec, type Bindings, type GroupId } from './bindings.ts';
+
+export interface HelpRow {
+  /** Key groups: each is shown as adjacent keys, groups separated by " / ". */
+  chips: string[][];
+  label: string;
+}
+
+const ROW_LABELS: Record<string, string> = { levels: 'Jump to a level of the house (and land there over the village); next, previous level' };
+
+/** Collapses single-digit keys in a row of three or more ("1 2 … 9" → "1…9"). */
+function compressDigits(chips: string[][]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < chips.length; ) {
+    let j = i;
+    while (j + 1 < chips.length && chips[j]!.length === 1 && chips[j + 1]!.length === 1 && /^\d$/.test(chips[j]![0]!) && Number(chips[j + 1]![0]) === Number(chips[j]![0]) + 1) j++;
+    if (j - i >= 2) out.push([`${chips[i]![0]}…${chips[j]![0]}`]);
+    else for (let k = i; k <= j; k++) out.push(chips[k]!);
+    i = j + 1;
+  }
+  return out;
+}
+
+/** The help table's keyboard rows of a group: one per action with keys (actions sharing a help row merged). */
+export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<string, string>): HelpRow[] {
+  const rows: HelpRow[] = [];
+  const merged = new Map<string, HelpRow>();
+  for (const a of SPECS) {
+    if (a.group !== group || a.only === 'pad') continue;
+    const chips = keyChips(b, a.id as ActionId, layout);
+    if (!chips.length) continue;
+    if (a.helpRow) {
+      const row = merged.get(a.helpRow);
+      if (row) {
+        row.chips.push(...chips);
+        continue;
+      }
+      const fresh = { chips: [...chips], label: ROW_LABELS[a.helpRow] ?? a.label };
+      merged.set(a.helpRow, fresh);
+      rows.push(fresh);
+    } else rows.push({ chips, label: a.label });
+  }
+  for (const r of rows) r.chips = compressDigits(r.chips);
+  return rows;
+}
+
+export interface PadRow {
+  input: string;
+  foot: string[];
+  drive: string[];
+}
+
+/** What a pad source does, in a few words: a trigger of an axis says its direction ("throttle", "brake, reverse"). */
+function sourceLabel(a: ActionSpec, source: string): string {
+  const r = parsePad(a.kind, source);
+  if (a.kind === 'axis' && r?.type === 'button') return (r.invert ? a.neg : a.pos) ?? a.short;
+  return a.short;
+}
+
+/** Where a pad input is listed: the two axes of a stick share a row. */
+function rowName(a: ActionSpec, source: string): { name: string; order: number } {
+  const r = parsePad(a.kind, source)!;
+  if (r.type === 'axis' && !r.dir && r.index < 4) return { name: r.index < 2 ? 'Left stick' : 'Right stick', order: r.index < 2 ? 0 : 1 };
+  return { name: padName(r, true), order: r.type === 'button' ? 10 + r.index : 100 + r.index * 2 + (r.dir! > 0 ? 1 : 0) };
+}
+
+/** The gamepad layout: one row per input, with what it does on foot / flying and driving. */
+export function padLayoutRows(b: Bindings): PadRow[] {
+  const rows = new Map<string, PadRow & { order: number }>();
+  for (const a of SPECS) {
+    if (!canBind(a, 'pad') && !a.fixed) continue;
+    const modes = padModesOf(a);
+    for (const s of b[a.id as ActionId].pad) {
+      if (!parsePad(a.kind, s)) continue;
+      const { name, order } = rowName(a, s);
+      const row = rows.get(name) ?? { input: name, foot: [], drive: [], order };
+      rows.set(name, row);
+      const label = sourceLabel(a, s);
+      if (modes.includes('walk') || modes.includes('fly')) row.foot.includes(label) || row.foot.push(label);
+      if (modes.includes('drive')) row.drive.includes(label) || row.drive.push(label);
+    }
+  }
+  return [...rows.values()].sort((x, y) => x.order - y.order).map(({ input, foot, drive }) => ({ input, foot, drive }));
+}
+
+/** The driving hints: "W S / ↑ ↓ throttle / brake", one per driving action with keys, and getting out. */
+const DRIVE_IDS: readonly ActionId[] = [...SPECS.filter((a) => a.group === 'drive').map((a) => a.id as ActionId), 'drive'];
+const driveLabel = (id: ActionId) => (id === 'drive' ? 'get out' : actionSpec(id).short);
+
+export function driveKeyHints(b: Bindings, layout?: ReadonlyMap<string, string>): { id: ActionId; chips: string[][]; label: string }[] {
+  return DRIVE_IDS.map((id) => ({ id, chips: keyChips(b, id, layout), label: driveLabel(id) })).filter((h) => h.chips.length);
+}
+
+/** The same for the pad: "RT − LT throttle / brake", "Left stick X steer". */
+export function drivePadHints(b: Bindings): { id: ActionId; text: string; label: string }[] {
+  return DRIVE_IDS.map((id) => ({ id, text: padText(b, id), label: driveLabel(id) })).filter((h) => h.text);
+}
+
+// ---------------------------------------------------------------- DOM
+
+function kbd(text: string): HTMLElement {
+  const k = document.createElement('kbd');
+  k.textContent = text;
+  return k;
+}
+
+/** Appends key chips: keys of a group side by side, groups separated by " / ". */
+function appendChips(parent: HTMLElement, chips: string[][]): void {
+  chips.forEach((group, i) => {
+    if (i) parent.append(' / ');
+    for (const k of group) parent.append(kbd(k));
+  });
+}
+
+/** Fills the help table (on foot and flying, then general) and the driving paragraph. */
+export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>): void {
+  table.replaceChildren();
+  for (const group of ['foot', 'general'] as const) {
+    for (const row of keyHelpRows(b, group, layout)) {
+      const tr = table.insertRow();
+      appendChips(tr.insertCell(), row.chips);
+      tr.insertCell().textContent = row.label;
+    }
+  }
+  drive.replaceChildren('Driving (');
+  appendChips(drive, keyChips(b, 'drive', layout));
+  drive.append('): ');
+  for (const h of driveKeyHints(b, layout)) {
+    if (h.id === 'drive') continue;
+    appendChips(drive, h.chips);
+    drive.append(` ${actionSpec(h.id).label.toLowerCase()}; `);
+  }
+  drive.append('drag the mouse to look around the car. Drive through the green start gate, then the yellow checkpoints. Desktop only, and only with a village.');
+  lock.replaceChildren();
+  const lockKeys = keyChips(b, 'mouse-lock', layout);
+  if (lockKeys.length) {
+    appendChips(lock, lockKeys);
+    lock.append(' locks the mouse so it looks without holding a button (');
+    lock.append(kbd('Esc'), ' releases it).');
+  }
+}
+
+/** Fills the gamepad layout table. */
+export function renderPadLayout(table: HTMLTableElement, b: Bindings): void {
+  table.replaceChildren();
+  const head = table.createTHead().insertRow();
+  for (const t of ['', 'On foot and flying', 'Driving']) head.appendChild(document.createElement('th')).textContent = t;
+  const body = table.createTBody();
+  for (const row of padLayoutRows(b)) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = row.input;
+    tr.insertCell().textContent = row.foot.join('; ');
+    tr.insertCell().textContent = row.drive.join('; ');
+  }
+}
+
+/** Fills the driving hints (bottom left while driving). */
+export function renderDriveKeys(el: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>): void {
+  el.replaceChildren();
+  driveKeyHints(b, layout).forEach((h, i) => {
+    if (i) el.append(' · ');
+    appendChips(el, h.chips);
+    el.append(` ${h.label}`);
+  });
+  const pad = document.createElement('span');
+  pad.className = 'pad-only';
+  pad.append(document.createElement('br'), 'Pad: ');
+  drivePadHints(b).forEach((h, i) => {
+    if (i) pad.append(' · ');
+    pad.append(kbd(h.text), ` ${h.label}`);
+  });
+  el.append(pad);
+}
+
+/** Keys of an action for a note ("F", "W/S"), or "(not bound)". */
+export const noteKeys = (b: Bindings, id: ActionId, layout?: ReadonlyMap<string, string>): string => keyText(b, id, layout) || '(not bound)';
