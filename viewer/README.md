@@ -1,6 +1,6 @@
 # Village Twin viewer
 
-Web viewer for a house package (spec §5.3, [house schema](../docs/house-schema.md)): walk through the house on the desktop and in the Meta Quest 2 browser (WebXR). TypeScript, three.js and three-mesh-bvh, served by Vite.
+Web viewer for a house package (spec §5.3, [house schema](../docs/house-schema.md)) and the village package ([`tools/village`](../tools/village/README.md)): walk through the house, or fly over the village with the house placed in it, on the desktop and in the Meta Quest 2 browser (WebXR). TypeScript, three.js and three-mesh-bvh, served by Vite.
 
 ## Start
 
@@ -8,10 +8,13 @@ Web viewer for a house package (spec §5.3, [house schema](../docs/house-schema.
 npm install
 npm run viewer:dev                                        # the fictional sample house
 VT_HOUSE_DIR=data/personal/house npm run viewer:dev       # your own house package
+VT_VILLAGE_DIR=data/village npm run viewer:dev            # the village (npm run village:build first)
+VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev   # the village with your house in it
 ```
 
 - `VT_HOUSE_DIR` is the house package folder (relative to the repository root, or absolute). It is served in place at `/house/`; nothing is copied. Only `.json` and `.glb` files (and images under `materials/`) are served, so photos or Sweet Home 3D files kept next to the package never leave the machine.
 - If the manifest lists no GLBs or one is missing, the dev server first runs `npm run house -- build <dir>`. After editing `plan.json`, rebuild with `npm run house -- build <dir>` and reload the page.
+- `VT_VILLAGE_DIR` is the village package folder, served in place at `/village/` (only `.json` and `.glb`). With a village and no `VT_HOUSE_DIR`, no house is shown (the sample house has a fictional anchor). `/packages.json` tells the page which packages are served.
 - The server listens on all interfaces with HTTPS (self-signed certificate from `@vitejs/plugin-basic-ssl`) and prints a `Local` and a `Network` URL, e.g. `https://192.168.1.20:5173/`.
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
@@ -27,13 +30,22 @@ Click the view to capture the mouse (Esc releases it).
 | W S or ↑ ↓ | Walk forward and back. Shift runs, Space jumps |
 | A D or ← → | Turn left and right (the mouse also looks) |
 | Q E | Step sideways left and right |
-| F | Fly / no-clip: moving forward follows where you look; Space up, Z down, for drafts with modelling errors |
-| 1 … 9, PgUp, PgDn | Jump to a level (spawn point of that level) |
+| F | Fly / no-clip: moving forward follows where you look; Space up, Z down, Shift five times faster. For drafts with modelling errors, and for flying over the village |
+| 1 … 9, PgUp, PgDn | Jump to a level (spawn point of that level); over the village this also lands you in the house |
 | G | Autopilot: walk the stair that starts (or ends) on this level |
 | R | Hide / show the roof |
 | C | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
 | P | Measure the frame rate for 30 s |
 | H | Hide / show the help |
+
+## Village
+
+With a village package the viewer starts in fly mode a few hundred metres south of the site centre, looking at it. Flying is 40 m/s (Shift: 200 m/s); walking speeds are unchanged. Press F to land: the walker then falls onto the terrain or a roof and walks on it, and swisstopo buildings stop it like walls.
+
+- **House placement:** the house is placed by its manifest (`anchor`, `rotation_deg`, see the [house schema](../docs/house-schema.md)). When `anchor.height_ln02` is null, house-local y = 0 (the ground floor) is put at the terrain height under the anchor. The swisstopo building with the same EGID as the house manifest's `building.egid` is left out.
+- **Rendering:** each terrain chunk is one draw call with its aerial image (unlit, since the image has its own light and shadow; anisotropic filtering on); the buildings of a chunk are merged into one wall and one roof mesh (Lambert, two draw calls). A 3 km square is 45–100 draw calls and 0.8–1.15 million triangles in view on the desktop (frustum culling drops the chunks behind you); a house adds one draw call per surface. Fog starts at 0.8 × the square size and the far plane is at 3 × the size. The near plane is 0.5 m while flying and 0.1 m while walking.
+- **Collision:** every chunk (terrain, buildings) and the house is its own collision part; a part's BVH is built the first time the walker comes near it, so flying costs nothing.
+- **Attribution:** "© swisstopo" with the dataset years is shown bottom right.
 
 ## Quest 2
 
@@ -57,17 +69,20 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 ## How it works
 
 - `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
+- `src/village.ts` loads the village chunks, merges buildings per chunk and leaves out the one the house replaces; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.75 m tall) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Eye height on the desktop is 1.6 m.
 - `src/spawn.ts` picks the spawn point of each level from `plan.json`: the point on the floor (inside a room when the plan has rooms) farthest from walls and off the stairs, looking where the view is longest. It also derives the autopilot route over each stair.
 - Rendering is kept cheap for the Quest: no shadows or post-processing, hemisphere + one directional light, static matrices.
 - The page loads no third-party resources and sets a content-security policy that allows connections to its own origin only (spec §3.2).
 
-The `window.vt` object exposes `walker`, `plan`, `setLevel`, `teleport`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests.
+The `window.vt` object exposes `walker`, `plan`, `village`, `placement`, `collisionParts`, `setLevel`, `teleport`, `setView`, `walk`, `walkStairs`, `measure` and `stats` for debugging and automated tests.
 
 ## Limitations
 
 - WebXR code paths are untested on a headset so far; please report Quest 2 numbers with the 30 s measurement.
 - No teleport locomotion in VR; no head-bump against ceilings (only walls and sloped surfaces stop the capsule).
 - One draw call per surface node: a house with many walls can exceed the draw-call budget. Merging by material for rendering would fix this when needed.
-- The house is shown in its own frame (house-local coordinates); placement in the swisstopo world comes in P2.
+- Without a village the house is shown in its own frame (house-local coordinates).
+- The village is loaded completely at start (a 3 km square is about 40 MB); there is no level of detail or loading by distance yet, and it is not tuned for the Quest 2 (see the spec, P2).
+- A house without an EGID in its manifest does not hide the swisstopo building it stands in.
