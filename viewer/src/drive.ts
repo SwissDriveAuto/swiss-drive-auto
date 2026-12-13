@@ -157,7 +157,10 @@ export class Driving {
     const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
     const px = hit.x + Math.cos(hit.yaw) * lane;
     const pz = hit.z - Math.sin(hit.yaw) * lane;
-    this.vehicle.place(px, pz, hit.yaw, hit.segment.carried ? nearY + 2 : Infinity);
+    const s = hit.segment;
+    // on a bridge the deck, elsewhere the terrain (not a bridge passing over the road)
+    const y = s.carried ? s.ay + (s.by - s.ay) * hit.t : (this.world.terrainHeightAt(px, pz) ?? nearY);
+    this.vehicle.place(px, pz, hit.yaw, y + 0.3);
     this.camReady = false;
     return true;
   }

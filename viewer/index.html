@@ -17,6 +17,12 @@
     <pre id="stats" class="panel"></pre>
     <div id="message" class="panel" hidden></div>
     <div id="attribution" class="panel" hidden></div>
+    <div id="drive" hidden>
+      <div id="drive-arrow" title="next checkpoint"></div>
+      <div id="drive-dash" class="panel"><span id="drive-kmh">0</span> <small>km/h</small><pre id="drive-run"></pre></div>
+      <canvas id="drive-map" width="200" height="200"></canvas>
+      <div id="drive-keys" class="panel small"><kbd>W</kbd><kbd>S</kbd> throttle / brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Space</kbd> handbrake · <kbd>X</kbd> camera · <kbd>U</kbd> reset · <kbd>N</kbd> new run · <kbd>V</kbd> get out</div>
+    </div>
     <div id="help" class="panel">
       <strong>Village Twin viewer</strong>
       <p id="status">Loading…</p>
@@ -34,8 +40,10 @@
         <tr><td><kbd>T</kbd></td><td>village: show / hide roads and paths</td></tr>
         <tr><td><kbd>B</kbd></td><td>village buildings: coloured / plain</td></tr>
         <tr><td><kbd>P</kbd></td><td>measure frame rate for 30 s</td></tr>
+        <tr><td><kbd>V</kbd></td><td>village: get into a car on the nearest road / get out again</td></tr>
         <tr><td><kbd>H</kbd></td><td>hide / show this help</td></tr>
       </table>
+      <p class="small">Driving (<kbd>V</kbd>): <kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd> throttle, brake and reverse; <kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> steer; <kbd>Space</kbd> handbrake; drag the mouse to look around the car; <kbd>X</kbd> chase / hood camera; <kbd>U</kbd> back onto the road; <kbd>N</kbd> new checkpoint run. Drive through the green start gate, then the yellow checkpoints. Desktop only, and only with a village.</p>
       <p class="small">VR: left stick moves, right stick snap-turns. Left <kbd>X</kbd> roof, <kbd>Y</kbd> next level; right <kbd>A</kbd> 30 s measurement, <kbd>B</kbd> overlay.</p>
     </div>
     <script type="module" src="./src/main.ts"></script>
