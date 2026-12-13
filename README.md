@@ -4,15 +4,18 @@
 
 ## Status
 
-Concept stage. There is no code yet. The project is defined by its specification, which is still under review.
+Early development. The project is defined by its specification, which is still under review.
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.3)
+- [Project specification](docs/PROJECT_SPEC.md) (currently v0.4)
+- [House schema and tools](docs/house-schema.md)
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
 | `docs/` | Specification and design documents |
+| `tools/` | Command-line tools (TypeScript, run directly with Node ≥ 22.18): `tools/house/` for the house package |
+| `examples/sample-house/` | Fictional sample house: documentation example and test fixture |
 | `AGENTS.md` | Rules for coding agents and contributors (`CLAUDE.md` points to it) |
 | `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata |
 
