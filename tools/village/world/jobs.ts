@@ -1,0 +1,696 @@
+/**
+ * The build jobs of a world package. Each job reads its inputs, writes its
+ * outputs (package files or cache files) and returns a small summary; jobs
+ * run in worker threads (worker.ts), several at once.
+ *
+ * - `fill`: the height field used where there is no terrain data (fill.ts).
+ * - `roads`: the road network of the whole area, built once (so tiles agree on
+ *   every road across their edges) and cut into shards per road tile.
+ * - `sheet`: one swissBUILDINGS3D sheet parsed and its buildings sorted into
+ *   building tiles (cache).
+ * - `terrain`: one terrain tile (heights, roads fitted, aerial image).
+ * - `buildings`: one detailed building tile, merged walls and roofs with
+ *   colours, plus the boxes for the far tiles (cache).
+ * - `roads-tile`: the road mesh and the centreline file of one road tile.
+ * - `far`: one far-building tile of boxes.
+ */
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { deserialize, serialize } from 'node:v8';
+import type { Rect } from '../../lib/geometry.ts';
+import { writeGlb, type SceneNode } from '../../house/gltf.ts';
+import { Mesh } from '../../house/mesh.ts';
+import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
+import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
+import { srgbToLinear } from '../../house/gltf.ts';
+import { encodeJpeg } from '../imagery.ts';
+import { RasterReader, sample, type Grid } from '../raster.ts';
+import { roadCentrelines, roadMesh } from '../road-mesh.ts';
+import { buildRoadNetwork, fitTerrainToRoads, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { clipPolyline, readRoads, ROAD_WIDTHS } from '../roads.ts';
+import type { RasterTile, SourceFile } from '../sources.ts';
+import { TerrainPosts, terrainMesh, type Origin } from '../terrain.ts';
+import type { BuildingExtras } from '../types.ts';
+import { extractFirstEntry } from '../zip.ts';
+import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
+import { Mosaic } from './mosaic.ts';
+import { tileImage } from './texture.ts';
+import type { BuildingTileExtras, WorldLevel } from './types.ts';
+
+export const GENERATOR = 'village-twin world build';
+
+/** What every worker knows (sent once). */
+export interface JobContext {
+  out: string;
+  cache: string;
+  origin: Origin;
+  area: Rect;
+  terrainTiles: RasterTile[];
+  imageryTiles: RasterTile[];
+  roadsFile?: SourceFile;
+}
+
+export type JobDef =
+  | { kind: 'fill'; rect: Rect; res: number }
+  | { kind: 'roads'; cells: { id: string; rect: Rect }[] }
+  | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
+  | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; emptyTexture: number; data: boolean; full: boolean; fill: boolean; shards: string[] }
+  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number }
+  | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
+  | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] };
+
+/** The grid of the building and road tiles (to sort buildings into them). */
+export interface LayerGrid {
+  originE: number;
+  originN: number;
+  size: number;
+  cols: number;
+  rows: number;
+}
+
+export interface JobResult {
+  /** Package files written (relative to `out`), for the skip check and the size. */
+  files: string[];
+  bytes: number;
+  [key: string]: unknown;
+}
+
+const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
+
+/** Writes a file atomically (through a temporary name), creating its folder. */
+async function put(file: string, data: Uint8Array | string): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, data);
+  await rename(tmp, file);
+}
+
+const fillFile = (ctx: JobContext) => path.join(ctx.cache, 'fill.bin');
+export const shardFile = (ctx: Pick<JobContext, 'cache'>, id: string) => path.join(ctx.cache, 'roads', `${id}.v8`);
+export const sheetPartFile = (ctx: Pick<JobContext, 'cache'>, sheet: string, cell: string) => path.join(ctx.cache, 'buildings', sheet, `${cell}.v8`);
+export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.join(ctx.cache, 'boxes', `${cell}.v8`);
+
+// ------------------------------------------------------------------ per worker state
+
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; roofs: RasterReader; fill?: Promise<FillField | undefined> } | undefined;
+
+function worker(ctx: JobContext) {
+  if (!state || state.ctx !== ctx) {
+    state = { ctx, heights: new Mosaic(ctx.terrainTiles, 'height'), imagery: new Mosaic(ctx.imageryTiles, 'rgb'), roofs: new RasterReader(ctx.imageryTiles, 'rgb') };
+  }
+  return state;
+}
+
+/** Releases the files a worker keeps open between jobs. */
+export async function releaseWorker(): Promise<void> {
+  if (!state) return;
+  await state.heights.closeAll();
+  await state.imagery.closeAll();
+  await state.roofs.close();
+  state = undefined;
+}
+
+export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
+  switch (def.kind) {
+    case 'fill':
+      return fillJob(def, ctx);
+    case 'roads':
+      return roadsJob(def, ctx);
+    case 'sheet':
+      return sheetJob(def, ctx);
+    case 'terrain':
+      return terrainJob(def, ctx);
+    case 'buildings':
+      return buildingsJob(def, ctx);
+    case 'roads-tile':
+      return roadTileJob(def, ctx);
+    case 'far':
+      return farJob(def, ctx);
+  }
+}
+
+// ------------------------------------------------------------------ fill
+
+async function fillJob(def: Extract<JobDef, { kind: 'fill' }>, ctx: JobContext): Promise<JobResult> {
+  const { heights } = worker(ctx);
+  const width = Math.round((def.rect.maxE - def.rect.minE) / def.res);
+  const height = Math.round((def.rect.maxN - def.rect.minN) / def.res);
+  const sum = new Float64Array(width * height);
+  const count = new Uint32Array(width * height);
+  // per 1 km cell with data: read coarse and average into the field
+  for (let e = def.rect.minE; e < def.rect.maxE; e += 1000)
+    for (let n = def.rect.minN; n < def.rect.maxN; n += 1000) {
+      const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
+      if (!heights.covers(cell)) continue;
+      const { grid } = await heights.read(cell, def.res);
+      for (let row = 0; row < grid.height; row++)
+        for (let col = 0; col < grid.width; col++) {
+          const v = grid.data[row * grid.width + col]!;
+          if (Number.isNaN(v)) continue;
+          const pe = grid.minE + (col + 0.5) * grid.res;
+          const pn = grid.maxN - (row + 0.5) * grid.res;
+          if (pe < e || pe >= e + 1000 || pn < n || pn >= n + 1000) continue;
+          const x = Math.floor((pe - def.rect.minE) / def.res);
+          const y = Math.floor((def.rect.maxN - pn) / def.res);
+          if (x < 0 || y < 0 || x >= width || y >= height) continue;
+          sum[y * width + x]! += v;
+          count[y * width + x]!++;
+        }
+    }
+  const data = new Float32Array(width * height);
+  for (let i = 0; i < data.length; i++) data[i] = count[i] ? sum[i]! / count[i]! : Number.NaN;
+  const holes = fillHoles(data, width, height);
+  await mkdir(ctx.cache, { recursive: true });
+  await writeFill(fillFile(ctx), { minE: def.rect.minE, maxN: def.rect.maxN, res: def.res, width, height, bands: 1, data });
+  return { files: [], bytes: 0, holes, cells: width * height };
+}
+
+async function fillOf(ctx: JobContext): Promise<FillField | undefined> {
+  const w = worker(ctx);
+  w.fill ??= readFill(fillFile(ctx)).catch(() => undefined);
+  return w.fill;
+}
+
+// ------------------------------------------------------------------ roads: the whole network, then shards
+
+/** What a shard holds: the network lines near one road tile (their nodes renumbered) and their nodes. */
+export interface Shard {
+  /** Global ids of the lines (to merge shards without duplicates). */
+  ids: number[];
+  lines: NetLine[];
+  nodeIds: number[];
+  nodes: NetNode[];
+}
+
+/** Lines within this distance of a road tile go into its shard, m (the terrain fit reaches ext + 1.5 · 8 m). */
+const SHARD_MARGIN = 40;
+/** The network reaches this far beyond the area, so the profiles near its edge see the roads beyond, m. */
+const NETWORK_MARGIN = 60;
+
+async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };
+  const t0 = performance.now();
+  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const area = pad(ctx.area, NETWORK_MARGIN);
+  const read = readRoads(gpkg, area);
+  // terrain heights at 2 m for the profiles, per 1 km cell (as the village build's 2 m height grid)
+  const { heights } = worker(ctx);
+  const cells = new Map<string, Grid>();
+  const hp = pad(area, 30);
+  for (let e = Math.floor(hp.minE / 1000) * 1000; e < hp.maxE; e += 1000)
+    for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) {
+      const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
+      if (!heights.covers(cell)) continue;
+      cells.set(`${e / 1000},${n / 1000}`, (await heights.read(cell, 2)).grid);
+    }
+  await heights.closeAll();
+  const tHeights = performance.now();
+  const heightAt = (e: number, n: number): number => {
+    const g = cells.get(`${Math.floor(e / 1000)},${Math.floor(n / 1000)}`);
+    return g ? sample(g, e, n) : Number.NaN;
+  };
+  const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
+  cells.clear();
+  for (const node of net.nodes) node.bridge = node.ends.some((e) => net.lines[e.line]!.carried);
+  const tNet = performance.now();
+
+  // which lines are near which road tile: bucket the lines' boxes on a 1 km grid
+  const boxes = net.lines.map((l) => {
+    const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
+    for (const p of l.pts) {
+      r.minE = Math.min(r.minE, p[0]);
+      r.maxE = Math.max(r.maxE, p[0]);
+      r.minN = Math.min(r.minN, p[1]);
+      r.maxN = Math.max(r.maxN, p[1]);
+    }
+    return pad(r, SHARD_MARGIN);
+  });
+  const bucket = new Map<string, number[]>();
+  boxes.forEach((b, i) => {
+    for (let e = Math.floor(b.minE / 1000); e <= Math.floor(b.maxE / 1000); e++)
+      for (let n = Math.floor(b.minN / 1000); n <= Math.floor(b.maxN / 1000); n++) {
+        const k = `${e},${n}`;
+        const list = bucket.get(k);
+        if (list) list.push(i);
+        else bucket.set(k, [i]);
+      }
+  });
+  let shards = 0;
+  for (const c of def.cells) {
+    const near = new Set<number>();
+    for (let e = Math.floor(c.rect.minE / 1000); e < Math.ceil(c.rect.maxE / 1000); e++)
+      for (let n = Math.floor(c.rect.minN / 1000); n < Math.ceil(c.rect.maxN / 1000); n++)
+        for (const i of bucket.get(`${e},${n}`) ?? []) {
+          const b = boxes[i]!;
+          if (b.minE < c.rect.maxE && b.maxE > c.rect.minE && b.minN < c.rect.maxN && b.maxN > c.rect.minN) near.add(i);
+        }
+    const ids = [...near].sort((a, b) => a - b);
+    const lineIndex = new Map(ids.map((g, k) => [g, k]));
+    const nodeIndex = new Map<number, number>();
+    const nodeIds: number[] = [];
+    const nodes: NetNode[] = [];
+    const nodeOf = (g: number): number => {
+      if (g < 0) return -1;
+      let k = nodeIndex.get(g);
+      if (k === undefined) {
+        const src = net.nodes[g]!;
+        k = nodes.push({ ...src, ends: src.ends.filter((e) => lineIndex.has(e.line)).map((e) => ({ line: lineIndex.get(e.line)!, atStart: e.atStart })) }) - 1;
+        nodeIndex.set(g, k);
+        nodeIds.push(g);
+      }
+      return k;
+    };
+    const lines = ids.map((g) => {
+      const l = net.lines[g]!;
+      return { ...l, nodes: [nodeOf(l.nodes[0]), nodeOf(l.nodes[1])] as [number, number] };
+    });
+    // a cap needs the node's real number of ends: keep the ones outside the shard as placeholders
+    for (const [k, node] of nodes.entries()) {
+      const src = net.nodes[nodeIds[k]!]!;
+      for (let extra = src.ends.length - node.ends.length; extra > 0; extra--) node.ends.push({ line: -1, atStart: true });
+    }
+    await put(shardFile(ctx, c.id), serialize({ ids, lines, nodeIds, nodes } satisfies Shard));
+    shards++;
+  }
+  // per class: line features and their length inside the area
+  const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
+  for (const l of read.lines) {
+    let length = 0;
+    for (const piece of clipPolyline(l.points, ctx.area))
+      for (let i = 3; i < piece.points.length; i += 3) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
+    if (length === 0) continue;
+    const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
+    c.segments++;
+    c.length += length;
+    classes.set(l.kind, c);
+  }
+  return {
+    files: [],
+    bytes: 0,
+    features: read.features,
+    skipped: read.skipped,
+    lines: net.lines.length,
+    junctions: net.nodes.filter((n) => n.patch).length,
+    shards,
+    classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
+    seconds: { heights: (tHeights - t0) / 1000, network: (tNet - tHeights) / 1000, shards: (performance.now() - tNet) / 1000 },
+  };
+}
+
+/** The network of one or more shards, merged (lines and nodes once each). */
+export async function loadShards(files: readonly string[]): Promise<RoadNetwork> {
+  const net: RoadNetwork = { lines: [], nodes: [] };
+  const lineAt = new Map<number, number>();
+  const nodeAt = new Map<number, number>();
+  for (const f of files) {
+    let shard: Shard;
+    try {
+      shard = deserialize(await readFile(f)) as Shard;
+    } catch {
+      continue; // a road tile without roads near it has no shard
+    }
+    const localLine: number[] = shard.ids.map((g, k) => {
+      let at = lineAt.get(g);
+      if (at === undefined) {
+        at = net.lines.push(shard.lines[k]!) - 1;
+        lineAt.set(g, at);
+      }
+      return at;
+    });
+    const localNode: number[] = shard.nodeIds.map((g, k) => {
+      let at = nodeAt.get(g);
+      if (at === undefined) {
+        const n = shard.nodes[k]!;
+        at = net.nodes.push({ ...n, ends: n.ends.map((e) => ({ line: e.line < 0 ? -1 : localLine[e.line]!, atStart: e.atStart })) }) - 1;
+        nodeAt.set(g, at);
+      }
+      return at;
+    });
+    shard.ids.forEach((g, k) => {
+      const line = net.lines[lineAt.get(g)!]!;
+      if (line !== shard.lines[k]) return; // already merged from an earlier shard
+      line.nodes = [line.nodes[0] < 0 ? -1 : localNode[line.nodes[0]]!, line.nodes[1] < 0 ? -1 : localNode[line.nodes[1]]!];
+    });
+  }
+  return net;
+}
+
+// ------------------------------------------------------------------ buildings: sheets into tiles
+
+async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext): Promise<JobResult> {
+  const g = def.layerGrid;
+  const byCell = new Map<string, CityBuilding[]>();
+  let count = 0;
+  for await (const b of readBuildings(def.file, ctx.area)) {
+    const r = buildingRect(b);
+    const e = (r.minE + r.maxE) / 2;
+    const n = (r.minN + r.maxN) / 2;
+    const x = Math.floor((e - g.originE) / g.size);
+    const y = Math.floor((g.originN - n) / g.size);
+    if (x < 0 || y < 0 || x >= g.cols || y >= g.rows) continue;
+    const k = `${x}_${y}`;
+    const list = byCell.get(k);
+    if (list) list.push(b);
+    else byCell.set(k, [b]);
+    count++;
+  }
+  for (const [cell, list] of byCell) await put(sheetPartFile(ctx, def.name, cell), serialize(list));
+  return { files: [], bytes: 0, buildings: count, cells: [...byCell.keys()] };
+}
+
+/** A far box: plan corners (LV95), bottom and top heights, wall and roof colours (sRGB). */
+export interface FarBox {
+  c: number[];
+  bottom: number;
+  top: number;
+  wall: [number, number, number];
+  roof: [number, number, number];
+}
+
+/** Smallest-area rectangle around points (rotating the hull's edges), as four corners. */
+export function minAreaRect(points: readonly [number, number][]): [number, number][] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: [number, number][] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: [number, number][] = [];
+  for (const p of pts.reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  const hull = [...lower.slice(0, -1), ...upper.slice(0, -1)];
+  if (hull.length < 3) {
+    const a: [number, number] = pts[0] ?? [0, 0];
+    const b: [number, number] = pts[pts.length - 1] ?? a;
+    return [a, b, b, a];
+  }
+  let best: { area: number; corners: [number, number][] } | undefined;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!;
+    const b = hull[(i + 1) % hull.length]!;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1e-9) continue;
+    const u: [number, number] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const v: [number, number] = [-u[1], u[0]];
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let v0 = Infinity;
+    let v1 = -Infinity;
+    for (const p of hull) {
+      const pu = p[0] * u[0] + p[1] * u[1];
+      const pv = p[0] * v[0] + p[1] * v[1];
+      u0 = Math.min(u0, pu);
+      u1 = Math.max(u1, pu);
+      v0 = Math.min(v0, pv);
+      v1 = Math.max(v1, pv);
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    if (!best || area < best.area) {
+      const at = (pu: number, pv: number): [number, number] => [u[0] * pu + v[0] * pv, u[1] * pu + v[1] * pv];
+      best = { area, corners: [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)] };
+    }
+  }
+  return best!.corners;
+}
+
+/** Appends `src` to `dst` (positions, normals, colours, indices shifted); returns the triangle range [first, count]. */
+function appendMesh(dst: Mesh, src: Mesh): [number, number] {
+  const base = dst.positions.length / 3;
+  const first = dst.indices.length / 3;
+  for (const v of src.positions) dst.positions.push(v);
+  for (const v of src.normals) dst.normals.push(v);
+  for (const v of src.colors) dst.colors.push(v);
+  for (const i of src.indices) dst.indices.push(i + base);
+  return [first, src.indices.length / 3];
+}
+
+/** Collision groups per side of a building tile (group squares of tile / GROUPS m). */
+const GROUPS = 4;
+
+async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: JobContext): Promise<JobResult> {
+  const { roofs: roofReader } = worker(ctx);
+  const seen = new Set<string>();
+  const list: CityBuilding[] = [];
+  for (const f of def.parts) {
+    let part: CityBuilding[];
+    try {
+      part = deserialize(await readFile(f)) as CityBuilding[];
+    } catch {
+      continue;
+    }
+    for (const b of part) {
+      if (seen.has(b.id)) continue;
+      seen.add(b.id);
+      list.push(b);
+    }
+  }
+  if (!list.length) return { files: [], bytes: 0, buildings: 0, triangles: 0 };
+  const origin = ctx.origin;
+  const built: { node: SceneNode; group: number; b: CityBuilding }[] = [];
+  const size = (def.rect.maxE - def.rect.minE) / GROUPS;
+  for (const b of list) {
+    const r = buildingRect(b);
+    const gx = Math.min(GROUPS - 1, Math.max(0, Math.floor(((r.minE + r.maxE) / 2 - def.rect.minE) / size)));
+    const gy = Math.min(GROUPS - 1, Math.max(0, Math.floor((def.rect.maxN - (r.minN + r.maxN) / 2) / size)));
+    const n = buildingNode(b, origin);
+    if (n) built.push({ node: n.node, group: gy * GROUPS + gx, b });
+  }
+  // roof colours from the imagery at about 25 cm
+  const roofImage = await roofReader.read(pad(def.rect, 30), 0.25);
+  let coloured = 0;
+  for (const x of built) if (colourBuilding(x.node, origin, roofImage.grid)) coloured++;
+  await roofReader.close();
+  built.sort((a, b) => a.group - b.group);
+  const walls = new Mesh();
+  const roofs = new Mesh();
+  const extras: BuildingTileExtras = { kind: 'buildings', tile: def.id, buildings: [], groups: [] };
+  const boxes: FarBox[] = [];
+  let group = -1;
+  for (const x of built) {
+    if (x.group !== group) {
+      group = x.group;
+      extras.groups.push({ walls: [walls.indices.length / 3, 0], roofs: [roofs.indices.length / 3, 0], min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] });
+    }
+    const g = extras.groups[extras.groups.length - 1]!;
+    const child = (kind: string) => x.node.children?.find((c) => c.extras?.kind === kind)?.mesh;
+    const w = child('building-wall');
+    const r = child('building-roof');
+    const be = x.node.extras as unknown as BuildingExtras;
+    const wr = w ? appendMesh(walls, w) : ([walls.indices.length / 3, 0] as [number, number]);
+    const rr = r ? appendMesh(roofs, r) : ([roofs.indices.length / 3, 0] as [number, number]);
+    g.walls[1] += wr[1];
+    g.roofs[1] += rr[1];
+    const entry: BuildingTileExtras['buildings'][number] = { id: be.id, walls: wr, roofs: rr };
+    if (be.egid !== undefined) entry.egid = be.egid;
+    if (be.egids) entry.egids = be.egids;
+    extras.buildings.push(entry);
+    // its box for the far tiles, and the group's bounds
+    const plan: [number, number][] = [];
+    let lo = Infinity;
+    let hi = -Infinity;
+    let roofLo = Infinity;
+    let roofHi = -Infinity;
+    for (const m of [w, r]) {
+      if (!m) continue;
+      for (let i = 0; i < m.positions.length; i += 3) {
+        const [px, py, pz] = [m.positions[i]!, m.positions[i + 1]!, m.positions[i + 2]!];
+        plan.push([px + origin.e0, origin.n0 - pz]);
+        lo = Math.min(lo, py);
+        hi = Math.max(hi, py);
+        if (m === r) {
+          roofLo = Math.min(roofLo, py);
+          roofHi = Math.max(roofHi, py);
+        }
+        g.min = [Math.min(g.min[0], px), Math.min(g.min[1], py), Math.min(g.min[2], pz)];
+        g.max = [Math.max(g.max[0], px), Math.max(g.max[1], py), Math.max(g.max[2], pz)];
+      }
+    }
+    const colours = be.colours;
+    const rgb = (hex: string | undefined, fallback: string): [number, number, number] => {
+      const n = Number.parseInt((hex ?? fallback).slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    boxes.push({ c: minAreaRect(plan).flat(), bottom: lo - 3, top: Number.isFinite(roofLo) ? (roofLo + roofHi) / 2 : hi, wall: rgb(colours?.wall, WALL_COLOUR), roof: rgb(colours?.roof, ROOF_COLOUR) });
+  }
+  const children: SceneNode[] = [];
+  if (!walls.isEmpty) children.push({ name: 'walls', mesh: walls, material: 'wall', color: WALL_COLOUR, doubleSided: true, extras: { kind: 'building-walls' } });
+  if (!roofs.isEmpty) children.push({ name: 'roofs', mesh: roofs, material: 'roof', color: ROOF_COLOUR, doubleSided: true, extras: { kind: 'building-roofs' } });
+  const glb = writeGlb([{ name: `buildings/${def.id}`, children, extras: extras as unknown as Record<string, unknown> }], GENERATOR);
+  const file = `buildings/${def.id}.glb`;
+  await put(path.join(ctx.out, file), glb);
+  await put(boxesFile(ctx, def.id), serialize(boxes));
+  const b = [walls, roofs].filter((m) => !m.isEmpty).map((m) => m.bounds());
+  return {
+    files: [file],
+    bytes: glb.byteLength,
+    buildings: built.length,
+    coloured,
+    withEgid: built.filter((x) => x.b.egids.length).length,
+    triangles: walls.triangleCount + roofs.triangleCount,
+    minY: Math.min(...b.map((x) => x.min[1])),
+    maxY: Math.max(...b.map((x) => x.max[1])),
+  };
+}
+
+// ------------------------------------------------------------------ far buildings
+
+const linear = (c: readonly number[]): [number, number, number] => [srgbToLinear(c[0]! / 255), srgbToLinear(c[1]! / 255), srgbToLinear(c[2]! / 255)];
+
+/** Adds one box (10 triangles: four walls and the top) to `mesh`, its cell index in TEXCOORD_0.x. */
+export function addBox(mesh: Mesh, box: FarBox, origin: Origin, cell: number): void {
+  const corners = [0, 1, 2, 3].map((k) => [box.c[k * 2]! - origin.e0, origin.n0 - box.c[k * 2 + 1]!] as [number, number]);
+  // counter-clockwise seen from above in (x, z) means clockwise in (E, N); make the walls face out
+  const ccw = (corners[1]![0] - corners[0]![0]) * (corners[2]![1] - corners[0]![1]) - (corners[2]![0] - corners[0]![0]) * (corners[1]![1] - corners[0]![1]) < 0;
+  if (!ccw) corners.reverse();
+  const wall = linear(box.wall);
+  const roof = linear(box.roof);
+  const v = (x: number, y: number, z: number, n: [number, number, number], c: [number, number, number]): number => {
+    mesh.positions.push(x, y, z);
+    mesh.normals.push(...n);
+    mesh.colors.push(...c);
+    mesh.uvs.push(cell, 0);
+    return mesh.positions.length / 3 - 1;
+  };
+  for (let k = 0; k < 4; k++) {
+    const a = corners[k]!;
+    const b = corners[(k + 1) % 4]!;
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const l = Math.hypot(dx, dz) || 1;
+    // outward normal of a counter-clockwise (seen from above, x east z south) ring edge
+    const n: [number, number, number] = [-dz / l, 0, dx / l];
+    const shade: [number, number, number] = [wall[0] * 0.9, wall[1] * 0.9, wall[2] * 0.9];
+    const i0 = v(a[0], box.bottom, a[1], n, shade);
+    const i1 = v(b[0], box.bottom, b[1], n, shade);
+    const i2 = v(b[0], box.top, b[1], n, wall);
+    const i3 = v(a[0], box.top, a[1], n, wall);
+    mesh.indices.push(i0, i2, i1, i0, i3, i2);
+  }
+  const up: [number, number, number] = [0, 1, 0];
+  const t = corners.map((c) => v(c[0], box.top, c[1], up, roof));
+  mesh.indices.push(t[0]!, t[2]!, t[1]!, t[0]!, t[3]!, t[2]!);
+}
+
+async function farJob(def: Extract<JobDef, { kind: 'far' }>, ctx: JobContext): Promise<JobResult> {
+  const mesh = new Mesh();
+  let count = 0;
+  for (const c of def.cells) {
+    let boxes: FarBox[];
+    try {
+      boxes = deserialize(await readFile(c.file)) as FarBox[];
+    } catch {
+      continue;
+    }
+    for (const b of boxes) addBox(mesh, b, ctx.origin, c.index);
+    count += boxes.length;
+  }
+  if (mesh.isEmpty) return { files: [], bytes: 0, buildings: 0, triangles: 0 };
+  const glb = writeGlb([{ name: `buildings-far/${def.id}`, mesh, material: 'far', color: '#ffffff', extras: { kind: 'buildings-far', tile: def.id } }], GENERATOR);
+  const file = `buildings-far/${def.id}.glb`;
+  await put(path.join(ctx.out, file), glb);
+  const b = mesh.bounds();
+  return { files: [file], bytes: glb.byteLength, buildings: count, triangles: mesh.triangleCount, minY: b.min[1], maxY: b.max[1] };
+}
+
+// ------------------------------------------------------------------ roads per tile
+
+async function roadTileJob(def: Extract<JobDef, { kind: 'roads-tile' }>, ctx: JobContext): Promise<JobResult> {
+  const net = await loadShards([def.shard]);
+  if (!net.lines.length) return { files: [], bytes: 0, triangles: 0, lines: 0 };
+  const files: string[] = [];
+  let bytes = 0;
+  const r = roadMesh(net, def.rect, ctx.origin);
+  let minY = Infinity;
+  let maxY = -Infinity;
+  if (!r.mesh.isEmpty) {
+    const glb = writeGlb([{ name: `roads/${def.id}`, mesh: r.mesh, material: 'road', color: '#ffffff', unlit: true, doubleSided: true, extras: { kind: 'roads', tile: def.id } }], GENERATOR);
+    const file = `roads/${def.id}.glb`;
+    await put(path.join(ctx.out, file), glb);
+    files.push(file);
+    bytes += glb.byteLength;
+    const b = r.mesh.bounds();
+    minY = b.min[1];
+    maxY = b.max[1];
+  }
+  const centre = roadCentrelines(net, def.rect, ctx.origin);
+  if (centre.file.lines.length) {
+    const json = JSON.stringify(centre.file);
+    const file = `roads/lines/${def.id}.json`;
+    await put(path.join(ctx.out, file), json);
+    files.push(file);
+    bytes += json.length;
+  }
+  return { files, bytes, triangles: r.mesh.triangleCount, lines: centre.file.lines.length, length: Math.round(centre.length), minY, maxY };
+}
+
+// ------------------------------------------------------------------ terrain
+
+async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobContext): Promise<JobResult> {
+  const { heights, imagery } = worker(ctx);
+  const spacing = def.level.spacing;
+  const t0 = performance.now();
+  let grid: Grid;
+  let emptyPosts = 0;
+  if (def.data) {
+    grid = (await heights.read(pad(def.rect, spacing * 2), spacing)).grid;
+  } else {
+    const w = def.posts + 5;
+    grid = { minE: def.rect.minE - 2 * spacing, maxN: def.rect.maxN + 2 * spacing, res: spacing, width: w, height: w, bands: 1, data: new Float32Array(w * w).fill(Number.NaN) };
+  }
+  // posts without data (for the manifest's flags), before the holes are filled
+  const n = def.posts;
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const e = def.rect.minE + (i * (def.rect.maxE - def.rect.minE)) / n;
+      const nn = def.rect.maxN - (j * (def.rect.maxN - def.rect.minN)) / n;
+      if (Number.isNaN(sample(grid, e, nn))) emptyPosts++;
+    }
+  const fill = emptyPosts > 0 ? await fillOf(ctx) : undefined;
+  applyFill(grid, fill);
+  const posts = new TerrainPosts(def.rect, spacing, grid);
+  let fitted = 0;
+  if (def.level.roadsFitted && def.shards.length) fitted = fitTerrainToRoads(posts, await loadShards(def.shards));
+  const tHeights = performance.now();
+  const mesh = terrainMesh(posts, ctx.origin, { skirt: Math.max(20, 3 * spacing) });
+  let size = def.level.texture;
+  let rgba: Uint8Array;
+  let emptyImage = 1;
+  if (def.data || imagery.covers(def.rect)) {
+    const ir = await imagery.read(def.rect, def.level.metresPerPixel);
+    const img = tileImage(ir.grid, def.rect, size);
+    rgba = img.rgba;
+    emptyImage = img.empty;
+  } else {
+    size = def.emptyTexture;
+    const empty: Grid = { minE: def.rect.minE, maxN: def.rect.maxN, res: def.rect.maxE - def.rect.minE, width: 1, height: 1, bands: 4, data: new Uint8Array(4) };
+    rgba = tileImage(empty, def.rect, size).rgba;
+  }
+  const tImage = performance.now();
+  const jpg = encodeJpeg(rgba, size, 80);
+  const file = `terrain/${def.id}.glb`;
+  const glb = writeGlb([{ name: `terrain/${def.id}`, mesh, texture: { mimeType: 'image/jpeg', data: jpg }, unlit: true, doubleSided: true, extras: { kind: 'terrain', tile: def.id } }], GENERATOR);
+  await put(path.join(ctx.out, file), glb);
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const h of posts.heights) {
+    minY = Math.min(minY, h);
+    maxY = Math.max(maxY, h);
+  }
+  const totalPosts = (posts.nx + 1) * (posts.ny + 1);
+  return {
+    files: [file],
+    bytes: glb.byteLength,
+    triangles: mesh.triangleCount,
+    texture: size,
+    textureBytes: jpg.byteLength,
+    minY: Math.round(minY * 100) / 100,
+    maxY: Math.round(maxY * 100) / 100,
+    emptyPosts: emptyPosts / totalPosts,
+    emptyImage,
+    fitted,
+    ms: { heights: tHeights - t0, image: tImage - tHeights, encode: performance.now() - tImage },
+  };
+}
