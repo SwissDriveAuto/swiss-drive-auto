@@ -43,6 +43,15 @@ body {
   left: 10px;
   max-width: 52ch;
 }
+/* the gamepad layout, beside the help and shown with it */
+#help-pad {
+  bottom: 70px;
+  left: calc(52ch + 48px);
+  max-width: 44ch;
+}
+#help[hidden] + #help-pad {
+  display: none;
+}
 #drive[hidden],
 #drive-arrow[hidden],
 #help[hidden],
@@ -50,10 +59,12 @@ body {
 #attribution[hidden] {
   display: none;
 }
-#help p {
+#help p,
+#help-pad p {
   margin: 4px 0;
 }
-#help td {
+#help td,
+#help-pad td {
   padding: 1px 8px 1px 0;
   vertical-align: top;
 }
@@ -119,4 +130,12 @@ kbd {
 /* the VR button would sit on the dashboard; driving is desktop only anyway */
 body.driving #VRButton {
   display: none !important;
+}
+
+/* gamepad layout and hints: only once a pad is active */
+.pad-only {
+  display: none;
+}
+body.gamepad .pad-only {
+  display: revert;
 }
