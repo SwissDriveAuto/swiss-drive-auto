@@ -49,7 +49,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 
 - [ ] Driving test route and performance baseline
 - [ ] Road textures, markings and smooth driving surfaces
-- [ ] Lighting, shadows and atmosphere
+- [x] Lighting, shadows and atmosphere
 - [ ] Selectable cars, handling and camera
 - [ ] Turbo, ramps, jumps and stunt records
 - [ ] Procedural facades and vegetation
