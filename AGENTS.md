@@ -45,3 +45,22 @@ If personal information is found in the history, stop and tell the owner; do not
 - Tools do the real work. House models are built and edited through the project's command-line tools and the documented house schema, not by hand-editing 3D files.
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. See the spec, §4.1.
 - Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
+
+## 4. Commits
+
+- Use Conventional Commits with an all-lowercase subject: `type(scope): short subject`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`. The scope is optional (`house`, `village`, `viewer`, `tools`).
+- For a non-trivial commit, add a blank line and a body. Use a `-` bullet list when there are several points.
+- If a coding agent wrote the change, end the message with that agent's `Co-Authored-By:` line.
+- Commit often and keep each commit to one topic. Stage only the files you changed. Never push unless the owner asks.
+- `npm run check` must pass before work is declared done or merged into `main`.
+- Do not use `git stash`, `reset`, `checkout --`, `restore` or `clean` while another agent may be working in the same checkout. Parallel work goes in a git worktree.
+- When a change completes a roadmap item, tick it in `docs/ROADMAP.md` in the same commit.
+
+Example:
+
+```text
+feat(viewer): gamepad support for driving
+
+- analogue throttle and steering through the browser gamepad api
+- pad layout shown in the on-screen help
+```
