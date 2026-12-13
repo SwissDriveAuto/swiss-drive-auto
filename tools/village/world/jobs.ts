@@ -92,11 +92,11 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; roofs: RasterReader; fill?: Promise<FillField | undefined> } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined> } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
-    state = { ctx, heights: new Mosaic(ctx.terrainTiles, 'height'), imagery: new Mosaic(ctx.imageryTiles, 'rgb'), roofs: new RasterReader(ctx.imageryTiles, 'rgb') };
+    state = { ctx, heights: new Mosaic(ctx.terrainTiles, 'height'), imagery: new Mosaic(ctx.imageryTiles, 'rgb') };
   }
   return state;
 }
@@ -106,7 +106,6 @@ export async function releaseWorker(): Promise<void> {
   if (!state) return;
   await state.heights.closeAll();
   await state.imagery.closeAll();
-  await state.roofs.close();
   state = undefined;
 }
 
@@ -431,7 +430,8 @@ function appendMesh(dst: Mesh, src: Mesh): [number, number] {
 const GROUPS = 4;
 
 async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: JobContext): Promise<JobResult> {
-  const { roofs: roofReader } = worker(ctx);
+  // a reader of its own, closed at the end (the imagery files of one tile only)
+  const roofReader = new RasterReader(ctx.imageryTiles, 'rgb');
   const seen = new Set<string>();
   const list: CityBuilding[] = [];
   for (const f of def.parts) {
@@ -648,7 +648,11 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
       const nn = def.rect.maxN - (j * (def.rect.maxN - def.rect.minN)) / n;
       if (Number.isNaN(sample(grid, e, nn))) emptyPosts++;
     }
-  const fill = emptyPosts > 0 ? await fillOf(ctx) : undefined;
+  // cells without data (also in the margin around the tile, which the posts at its edge interpolate with) get the fill field
+  let nanCells = 0;
+  for (const v of grid.data) if (Number.isNaN(v)) nanCells++;
+  const fill = nanCells > 0 ? await fillOf(ctx) : undefined;
+  if (nanCells > 0 && !fill) throw new Error('the fill field is missing (run the fill job first)');
   applyFill(grid, fill);
   const posts = new TerrainPosts(def.rect, spacing, grid);
   let fitted = 0;

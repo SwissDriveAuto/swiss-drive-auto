@@ -155,16 +155,18 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       if (!selected(t.rect)) continue;
       const level = plan.levels[t.t.level]!;
       const fitted = level.roadsFitted && !!tlm;
+      // the heights are read with a margin: the tile needs no fill only when data covers that too
+      const full = t.full && coverage(pad(t.rect, level.spacing * 3)) === 'all';
       const deps = [...(fitted ? ['roads'] : []), 'fill'];
       jobs.push({
         id: `terrain:${t.id}`,
         kind: `terrain:${t.t.level}`,
         // a tile fully covered by data does not change with the fill field (its hash ignores it, but it still waits for it)
-        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${shape.emptyTexture}:${origin.e0},${origin.n0}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}:${rasterKey(files.imagery, t.rect)}${t.full ? ':full' : ''}`,
-        deps: t.full ? deps.filter((d) => d !== 'fill') : deps,
-        after: t.full ? ['fill'] : [],
+        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${shape.emptyTexture}:${origin.e0},${origin.n0}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}:${rasterKey(files.imagery, t.rect)}${full ? ':full' : ':fill2'}`,
+        deps: full ? deps.filter((d) => d !== 'fill') : deps,
+        after: full ? ['fill'] : [],
         priority: t.priority,
-        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, emptyTexture: shape.emptyTexture, data: t.data, full: t.full, fill: !t.full, shards: fitted ? shardsOver(t.rect) : [] }),
+        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, emptyTexture: shape.emptyTexture, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [] }),
       });
     }
 
@@ -223,11 +225,12 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const concurrency = opts.jobs ?? defaultJobs();
   const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;
   log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols} × ${g.rows} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${jobs.length} jobs in this run, ${concurrency} at once -> ${out}`);
+  // in this process the jobs share one set of open files: one at a time
   const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
   let run: RunSummary;
   try {
     run = await runJobs(jobs, state, out, exec.run, {
-      concurrency,
+      concurrency: opts.inProcess ? 1 : concurrency,
       ...(opts.maxMinutes !== undefined ? { deadlineMs: opts.maxMinutes * 60000 } : {}),
       log,
       save: () => writeState(out, state),

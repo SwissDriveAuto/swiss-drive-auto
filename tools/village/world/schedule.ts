@@ -130,8 +130,11 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
   const ready = (j: Job) => j.deps.every(finishedOrAbsent) && (j.after ?? []).every(finishedOrAbsent);
   const progress = (): string => {
     const elapsed = (now() - t0) / 1000;
+    // kinds not measured yet: the mean of the measured jobs
+    const measured = Object.values(summary.perKind).filter((k) => k.built > 0);
+    const fallback = measured.reduce((t, k) => t + k.meanMs * k.built, 0) / Math.max(1, measured.reduce((t, k) => t + k.built, 0));
     let etaMs = 0;
-    for (const k of Object.values(summary.perKind)) etaMs += k.left * k.meanMs;
+    for (const k of Object.values(summary.perKind)) etaMs += k.left * (k.built ? k.meanMs : fallback);
     const eta = etaMs / Math.max(1, opts.concurrency) / 1000;
     const kinds = Object.entries(summary.perKind)
       .filter(([, k]) => k.built + k.left > 0)
