@@ -1,0 +1,337 @@
+/**
+ * The full-screen map's drawing: the map tiles of a world package
+ * (`map/<level>/<x>_<y>.json`, see tools/village/world/nav-format.ts) loaded
+ * on demand and painted with the 2D canvas into cached square bitmaps
+ * ("cells") per zoom step, so panning only copies bitmaps and zooming
+ * between two steps scales them. The level of detail follows the zoom:
+ * the overview tiles far out, the close tiles (buildings, every path) near.
+ */
+import { deltaDecode, MAP_AREA_CLASSES, MAP_LINE_CLASSES, MAP_TILE_FORMAT, type MapAreaClass, type MapLineClass, type MapManifest, type MapTileFile } from '../../tools/village/world/nav-format.ts';
+
+/** A decoded polyline or polygon ring set, world frame, with its box. */
+interface Shape {
+  parts: Float32Array[];
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+}
+
+interface Tile {
+  lines: Map<MapLineClass, Shape[]>;
+  areas: Map<MapAreaClass, Shape[]>;
+}
+
+/** Background, land cover and road colours (a dark map, roads light, main roads warm). */
+export const MAP_COLOURS = {
+  land: '#26333b',
+  casing: '#121a1f',
+  route: '#c77dff',
+  routeCasing: '#2a1140',
+};
+const AREA_STYLE: Readonly<Record<MapAreaClass, string>> = { rock: '#373e43', scrub: '#2c4537', forest: '#2a4936', water: '#2a5b86', building: '#4b5661' };
+
+interface LineStyle {
+  colour: string;
+  /** Real width, m, and the least width on screen, CSS px. */
+  metres: number;
+  minPx: number;
+  casing?: boolean;
+  dash?: number[];
+}
+const LINE_STYLE: Readonly<Record<MapLineClass, LineStyle>> = {
+  stream: { colour: '#3b78a8', metres: 2, minPx: 0.7 },
+  trail: { colour: '#8f8a78', metres: 1, minPx: 0.6, dash: [2, 2] },
+  path: { colour: '#9aa483', metres: 2, minPx: 0.7, dash: [3, 1.5] },
+  track: { colour: '#a68f68', metres: 3, minPx: 0.8 },
+  tunnel: { colour: '#7d8a93', metres: 5, minPx: 1.1, dash: [4, 3] },
+  minor: { colour: '#b4bcc2', metres: 3.5, minPx: 0.9, casing: true },
+  road: { colour: '#d8dde0', metres: 5, minPx: 1.2, casing: true },
+  main: { colour: '#f4f4f4', metres: 7, minPx: 1.6, casing: true },
+  major: { colour: '#f6dc86', metres: 9, minPx: 2, casing: true },
+  ramp: { colour: '#f3b467', metres: 6, minPx: 1.4, casing: true },
+  expressway: { colour: '#f4bd66', metres: 9, minPx: 2.2, casing: true },
+  motorway: { colour: '#f39f55', metres: 11, minPx: 2.6, casing: true },
+  cable: { colour: '#d6d3ea', metres: 1, minPx: 0.8, dash: [2, 2] },
+  railtunnel: { colour: '#878787', metres: 3, minPx: 1, dash: [3, 3] },
+  rail: { colour: '#c9c9c9', metres: 3, minPx: 1.4 },
+};
+const ROAD_CLASSES = MAP_LINE_CLASSES.filter((c) => LINE_STYLE[c].casing);
+
+/** Bitmap cells are this many device pixels square. */
+const CELL_PX = 512;
+/** At most this many cells are kept (about 1 MB each). */
+const MAX_CELLS = 90;
+
+/** What the map shows: centre (world x, z), metres per CSS pixel, the canvas in CSS pixels and its pixel ratio. */
+export interface MapView {
+  cx: number;
+  cz: number;
+  mpp: number;
+  width: number;
+  height: number;
+  dpr: number;
+}
+
+/** The map tiles of a package, loaded on demand. */
+export class MapData {
+  readonly manifest: MapManifest;
+  private readonly base: string;
+  private readonly exists: Set<string>[];
+  private readonly tiles = new Map<string, Tile | null | Promise<void>>();
+  /** Called when a tile has arrived (the map is drawn again). */
+  onLoad: () => void = () => {};
+
+  constructor(manifest: MapManifest, baseUrl: string) {
+    this.manifest = manifest;
+    this.base = baseUrl;
+    this.exists = manifest.levels.map((l) => new Set(l.tiles.map(([x, y]) => `${x}_${y}`)));
+  }
+
+  /** The level to draw at `mpp` metres per CSS pixel. */
+  levelFor(mpp: number): number {
+    const levels = this.manifest.levels;
+    for (let i = 0; i < levels.length; i++) if (mpp >= levels[i]!.minMetresPerPixel) return i;
+    return levels.length - 1;
+  }
+
+  /** The tiles of `level` over a world rectangle: decoded, `null` (none there) or `undefined` (loading, now requested). */
+  tilesIn(level: number, minX: number, minZ: number, maxX: number, maxZ: number): (Tile | null | undefined)[] {
+    const l = this.manifest.levels[level]!;
+    const out: (Tile | null | undefined)[] = [];
+    const x0 = Math.floor((minX - this.manifest.originX) / l.size);
+    const x1 = Math.floor((maxX - this.manifest.originX) / l.size);
+    const z0 = Math.floor((minZ - this.manifest.originZ) / l.size);
+    const z1 = Math.floor((maxZ - this.manifest.originZ) / l.size);
+    for (let y = z0; y <= z1; y++) for (let x = x0; x <= x1; x++) out.push(this.tile(level, x, y));
+    return out;
+  }
+
+  private tile(level: number, x: number, y: number): Tile | null | undefined {
+    if (!this.exists[level]!.has(`${x}_${y}`)) return null;
+    const key = `${level}/${x}_${y}`;
+    const t = this.tiles.get(key);
+    if (t === undefined) {
+      const url = this.base + this.manifest.levels[level]!.files.replace('{x}', String(x)).replace('{y}', String(y));
+      this.tiles.set(
+        key,
+        fetch(url)
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))))
+          .then((json: unknown) => {
+            this.tiles.set(key, decodeTile(json as MapTileFile));
+          })
+          .catch((err: unknown) => {
+            console.warn('[map] tile', key, err);
+            this.tiles.set(key, null);
+          })
+          .finally(() => this.onLoad()),
+      );
+      return undefined;
+    }
+    return t instanceof Promise ? undefined : t;
+  }
+}
+
+function shapeOf(parts: Float32Array[]): Shape {
+  const s: Shape = { parts, minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  for (const p of parts)
+    for (let i = 0; i < p.length; i += 2) {
+      s.minX = Math.min(s.minX, p[i]!);
+      s.maxX = Math.max(s.maxX, p[i]!);
+      s.minZ = Math.min(s.minZ, p[i + 1]!);
+      s.maxZ = Math.max(s.maxZ, p[i + 1]!);
+    }
+  return s;
+}
+
+export function decodeTile(t: MapTileFile): Tile {
+  if (t.format !== MAP_TILE_FORMAT) throw new Error(`not a ${MAP_TILE_FORMAT} file`);
+  const offset = [t.x0, t.z0];
+  const decode = (d: number[]) => deltaDecode(d, 2, t.q, offset, new Float32Array(d.length)) as Float32Array;
+  const tile: Tile = { lines: new Map(), areas: new Map() };
+  for (const c of MAP_LINE_CLASSES) {
+    const list = t.lines[c];
+    if (list) tile.lines.set(c, list.map((l) => shapeOf([decode(l)])));
+  }
+  for (const c of MAP_AREA_CLASSES) {
+    const list = t.areas[c];
+    if (list) tile.areas.set(c, list.map((poly) => shapeOf(poly.map(decode))));
+  }
+  return tile;
+}
+
+interface Cell {
+  canvas: HTMLCanvasElement;
+  used: number;
+}
+
+/** Paints the map into cached cells and draws them for a view. */
+export class MapPainter {
+  private readonly data: MapData;
+  private readonly cells = new Map<string, Cell>();
+  private frame = 0;
+
+  constructor(data: MapData) {
+    this.data = data;
+  }
+
+  /** Bitmap step for a view: cells are painted at 2^step metres per device pixel, a little finer than shown. */
+  static step(view: MapView): number {
+    return Math.max(-5, Math.min(8, Math.floor(Math.log2(view.mpp / view.dpr) + 1e-9)));
+  }
+
+  /**
+   * Draws the map for `view` on `ctx` (device pixels). Missing cells are
+   * painted within `budgetMs`; where a cell is not ready, a coarser one is
+   * stretched over it. Returns whether everything was drawn at full detail.
+   */
+  draw(ctx: CanvasRenderingContext2D, view: MapView, budgetMs = 10): boolean {
+    this.frame++;
+    const t0 = performance.now();
+    const s = MapPainter.step(view);
+    const p = 2 ** s;
+    const cellM = CELL_PX * p;
+    const dmpp = view.mpp / view.dpr;
+    const W = view.width * view.dpr;
+    const H = view.height * view.dpr;
+    const minX = view.cx - (W / 2) * dmpp;
+    const minZ = view.cz - (H / 2) * dmpp;
+    const maxX = view.cx + (W / 2) * dmpp;
+    const maxZ = view.cz + (H / 2) * dmpp;
+    ctx.fillStyle = MAP_COLOURS.land;
+    ctx.fillRect(0, 0, W, H);
+    ctx.imageSmoothingEnabled = true;
+    let complete = true;
+    for (let iz = Math.floor(minZ / cellM); iz * cellM < maxZ; iz++)
+      for (let ix = Math.floor(minX / cellM); ix * cellM < maxX; ix++) {
+        const dx = (ix * cellM - minX) / dmpp;
+        const dz = (iz * cellM - minZ) / dmpp;
+        const size = cellM / dmpp;
+        let cell = this.cells.get(`${s}:${ix}:${iz}`);
+        if (!cell && performance.now() - t0 < budgetMs) cell = this.paint(s, ix, iz, view.dpr);
+        if (cell) {
+          cell.used = this.frame;
+          ctx.drawImage(cell.canvas, dx, dz, size + 0.5, size + 0.5);
+          continue;
+        }
+        complete = false;
+        // a coarser cell stretched over the gap meanwhile
+        for (let up = 1; up <= 4; up++) {
+          const k = 2 ** up;
+          const c = this.cells.get(`${s + up}:${Math.floor(ix / k)}:${Math.floor(iz / k)}`);
+          if (!c) continue;
+          c.used = this.frame;
+          const part = CELL_PX / k;
+          ctx.drawImage(c.canvas, (((ix % k) + k) % k) * part, (((iz % k) + k) % k) * part, part, part, dx, dz, size + 0.5, size + 0.5);
+          break;
+        }
+      }
+    this.evict();
+    return complete;
+  }
+
+  /** Paints one cell, or returns undefined while its tiles are loading. */
+  private paint(s: number, ix: number, iz: number, dpr: number): Cell | undefined {
+    const p = 2 ** s;
+    const cellM = CELL_PX * p;
+    const x0 = ix * cellM;
+    const z0 = iz * cellM;
+    const mpp = p * dpr;
+    const level = this.data.levelFor(mpp);
+    const tiles = this.data.tilesIn(level, x0, z0, x0 + cellM, z0 + cellM);
+    if (tiles.some((t) => t === undefined)) return undefined;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = CELL_PX;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = MAP_COLOURS.land;
+    ctx.fillRect(0, 0, CELL_PX, CELL_PX);
+    ctx.setTransform(1 / p, 0, 0, 1 / p, -x0 / p, -z0 / p);
+    const present = tiles.filter((t): t is Tile => !!t);
+    const inCell = (sh: Shape) => sh.maxX >= x0 && sh.minX <= x0 + cellM && sh.maxZ >= z0 && sh.minZ <= z0 + cellM;
+    // one path per class: areas filled, lines stroked
+    for (const c of MAP_AREA_CLASSES) {
+      ctx.beginPath();
+      let any = false;
+      for (const t of present)
+        for (const sh of t.areas.get(c) ?? []) {
+          if (!inCell(sh)) continue;
+          any = true;
+          for (const ring of sh.parts) {
+            ctx.moveTo(ring[0]!, ring[1]!);
+            for (let i = 2; i < ring.length; i += 2) ctx.lineTo(ring[i]!, ring[i + 1]!);
+            ctx.closePath();
+          }
+        }
+      if (!any) continue;
+      ctx.fillStyle = AREA_STYLE[c];
+      ctx.fill('evenodd');
+      if (c === 'building' && mpp < 1) {
+        ctx.strokeStyle = '#5d6975';
+        ctx.lineWidth = 0.6 * p * dpr;
+        ctx.stroke();
+      }
+    }
+    const pathOf = (c: MapLineClass): Path2D | undefined => {
+      const path = new Path2D();
+      let any = false;
+      for (const t of present)
+        for (const sh of t.lines.get(c) ?? []) {
+          if (!inCell(sh)) continue;
+          any = true;
+          const l = sh.parts[0]!;
+          path.moveTo(l[0]!, l[1]!);
+          for (let i = 2; i < l.length; i += 2) path.lineTo(l[i]!, l[i + 1]!);
+        }
+      return any ? path : undefined;
+    };
+    const paths = new Map<MapLineClass, Path2D>();
+    for (const c of MAP_LINE_CLASSES) {
+      const path = pathOf(c);
+      if (path) paths.set(c, path);
+    }
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // the cell is shown at 1 to 2 times its own scale: widths for the middle of that range (in the cell's pixels, CSS)
+    const widthPx = (st: LineStyle) => Math.max(st.minPx, st.metres / (mpp * Math.SQRT2)) * Math.SQRT2;
+    // casings of all roads first, then the roads, so junctions join
+    if (mpp < 8) {
+      ctx.strokeStyle = MAP_COLOURS.casing;
+      for (const c of ROAD_CLASSES) {
+        const path = paths.get(c);
+        if (!path) continue;
+        ctx.lineWidth = (widthPx(LINE_STYLE[c]) + 1.6) * p * dpr;
+        ctx.stroke(path);
+      }
+    }
+    for (const c of MAP_LINE_CLASSES) {
+      const path = paths.get(c);
+      if (!path) continue;
+      const st = LINE_STYLE[c];
+      ctx.strokeStyle = st.colour;
+      ctx.lineWidth = widthPx(st) * p * dpr;
+      ctx.setLineDash(st.dash ? st.dash.map((d) => d * widthPx(st) * p * dpr) : []);
+      ctx.lineCap = st.dash ? 'butt' : 'round';
+      ctx.stroke(path);
+      if (c === 'rail' && mpp < 6) {
+        // a railway: dark ties over the light line
+        ctx.strokeStyle = '#3a3f44';
+        ctx.lineWidth = widthPx(st) * 0.5 * p * dpr;
+        ctx.setLineDash([4 * p * dpr, 4 * p * dpr]);
+        ctx.stroke(path);
+      }
+    }
+    ctx.setLineDash([]);
+    const cell = { canvas, used: this.frame };
+    this.cells.set(`${s}:${ix}:${iz}`, cell);
+    return cell;
+  }
+
+  private evict(): void {
+    if (this.cells.size <= MAX_CELLS) return;
+    const old = [...this.cells.entries()].filter(([, c]) => c.used < this.frame).sort((a, b) => a[1].used - b[1].used);
+    for (const [k, c] of old.slice(0, this.cells.size - MAX_CELLS)) {
+      c.canvas.width = c.canvas.height = 0;
+      this.cells.delete(k);
+    }
+  }
+}

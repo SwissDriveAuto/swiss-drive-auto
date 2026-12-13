@@ -1,0 +1,168 @@
+/* The full-screen map (map-screen.ts). */
+#map-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #26333b;
+  font: 14px/1.35 system-ui, sans-serif;
+  color: #e9eef1;
+  user-select: none;
+}
+#map-screen[hidden] {
+  display: none;
+}
+#map-screen .map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+#map-screen .map-panel {
+  position: absolute;
+  background: rgba(12, 17, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+#map-screen .map-top {
+  top: 14px;
+  left: 14px;
+  width: min(420px, calc(100vw - 28px));
+  padding: 6px;
+}
+#map-screen .map-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 15px;
+  color: inherit;
+  background: #1b252c;
+  border: 1px solid #3b4a54;
+  border-radius: 6px;
+  outline: none;
+  user-select: text;
+}
+#map-screen .map-search:focus {
+  border-color: #c77dff;
+}
+#map-screen .map-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#map-screen .map-results:not(:empty) {
+  margin-top: 6px;
+}
+#map-screen .map-results li {
+  padding: 6px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+#map-screen .map-results li small {
+  color: #93a3ad;
+}
+#map-screen .map-results li.selected,
+#map-screen .map-results li:hover {
+  background: #3a2752;
+}
+#map-screen .map-side {
+  top: 14px;
+  right: 14px;
+  width: 260px;
+  padding: 10px 12px;
+}
+#map-screen .map-status {
+  white-space: pre-line;
+  min-height: 2.6em;
+}
+#map-screen .map-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+#map-screen button {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+#map-screen button:hover:not(:disabled) {
+  background: #344753;
+}
+#map-screen button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#map-screen .map-keys {
+  left: 14px;
+  bottom: 14px;
+  max-width: min(640px, calc(100vw - 300px));
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #b7c4cc;
+}
+#map-screen .map-scale {
+  position: absolute;
+  right: 14px;
+  bottom: 40px;
+  height: 18px;
+  border: 2px solid #e9eef1;
+  border-top: none;
+  font-size: 12px;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  pointer-events: none;
+}
+#map-screen .map-attribution {
+  right: 14px;
+  bottom: 12px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: #93a3ad;
+  border-radius: 4px;
+}
+
+/* The navigation panel over the 3D view (navigation.ts). */
+#nav {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px 8px 12px;
+  background: rgba(12, 17, 22, 0.82);
+  border: 1px solid rgba(199, 125, 255, 0.45);
+  border-radius: 10px;
+  font: 15px/1.3 system-ui, sans-serif;
+  color: #f2f5f7;
+  pointer-events: none;
+  max-width: min(560px, calc(100vw - 40px));
+}
+#nav[hidden] {
+  display: none;
+}
+#nav .nav-arrow {
+  font-size: 30px;
+  line-height: 1;
+  color: #d9a8ff;
+  min-width: 1.1em;
+  text-align: center;
+}
+#nav .nav-next {
+  font-weight: 600;
+}
+#nav .nav-rest {
+  font-size: 13px;
+  color: #b7c4cc;
+}
