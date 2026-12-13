@@ -91,6 +91,21 @@ describe('world build', () => {
     assert.ok(manifest.buildingsFar.tiles.every((t) => t[5] === t[4] * 10), 'ten triangles per far box');
   });
 
+  it('builds the map layer: map tiles, the road graph and the places', async () => {
+    const map = manifest.map!;
+    assert.ok(map, 'manifest.map');
+    assert.deepEqual(map.levels.map((l) => l.size), [8000, 2000, 1000]);
+    assert.ok(map.levels.every((l) => l.tiles.length > 0));
+    // the fixture's drawn roads (the ferry is not a road; the tunnel is part of the graph)
+    assert.equal(map.counts.edges, 5);
+    const graph = JSON.parse(await readFile(path.join(out, map.graph), 'utf8')) as { format: string; edges: number[] };
+    assert.equal(graph.format, 'village-twin-nav');
+    const l = map.levels[2]!;
+    const [x, y] = l.tiles[0]!;
+    const tile = JSON.parse(await readFile(path.join(out, l.files.replace('{x}', String(x)).replace('{y}', String(y))), 'utf8')) as { lines: Record<string, unknown> };
+    assert.ok(Object.keys(tile.lines).length > 0);
+  });
+
   it('cuts the road centrelines at tile edges with matching ends', async () => {
     assert.ok(manifest.roadLines && manifest.roads);
     const files = await Promise.all(manifest.roadLines.tiles.map(async (t) => JSON.parse(await readFile(path.join(out, tileFile(manifest.roadLines!.files, { x: t[0], y: t[1] })), 'utf8')) as RoadLinesFile));

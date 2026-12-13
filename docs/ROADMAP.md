@@ -60,13 +60,13 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 
 ## Map, navigation and public transport
 
-- [ ] Full-screen map on `M`: roads, buildings outline, water, the player's position and heading
-- [ ] Place search on the map: stops, stations, settlements and street names from the swisstopo data (names stay in the private package, never in the repo)
-- [ ] Route to a destination along the road network, drawn on the map and the minimap, with distance and a next-turn hint
+- [x] Full-screen map on `M`: roads, buildings outline, water, the player's position and heading
+- [x] Place search on the map: stops, stations, settlements and street names from the swisstopo data (names stay in the private package, never in the repo)
+- [x] Route to a destination along the road network, drawn on the map and the minimap, with distance and a next-turn hint
 - [ ] Building addresses (street and house number) from the official address register, if its terms allow
-- [ ] Railway tracks from the swisstopo data: ballast, rails, bridges, tunnel portals
-- [ ] Stations and stops shown as labelled markers
-- [ ] Cable cars and funiculars
+- [ ] Railway tracks from the swisstopo data: ballast, rails, bridges, tunnel portals (drawn on the 2D map already)
+- [ ] Stations and stops shown as labelled markers in 3D (labelled on the 2D map already)
+- [ ] Cable cars and funiculars (lines on the 2D map already)
 
 ## Game experiments (proposals for P8)
 

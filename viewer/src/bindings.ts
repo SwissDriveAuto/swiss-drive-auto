@@ -102,8 +102,9 @@ export const ACTIONS = [
   { id: 'drive-run', label: 'New checkpoint run', short: 'new run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
   // general
   { id: 'drive', label: 'Get into a car on the nearest road / out again', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
+  { id: 'map', label: 'Map: places, destination and route (M or Esc closes it)', short: 'map', group: 'general', kind: 'button', keys: ['KeyM'], pad: ['b8'], padModes: ['walk', 'fly'] },
   { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
-  { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyM'] },
+  { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyJ'] },
   { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button', keys: ['KeyT'] },
   { id: 'buildings', label: 'Village buildings: coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'ground', label: 'Ground: game textures / aerial imagery', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },

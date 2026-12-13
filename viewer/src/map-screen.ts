@@ -1,0 +1,586 @@
+/**
+ * The full-screen map (M): the package's map tiles (map-tiles.ts), north
+ * up, with the player's position and heading, the house, the destination,
+ * the route and place labels. Drag pans, the wheel and + / − zoom, a click
+ * sets the destination, the search box finds places by name; a gamepad pans
+ * with the left stick, zooms with the triggers or the right stick and sets
+ * the destination at the cross with A. M or Esc closes it.
+ */
+import { choosePad, type PadState } from './gamepad.ts';
+import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
+import { KIND_LABELS, type PlaceHit, type PlaceIndex } from './places.ts';
+import { formatDistance, formatDuration, type Route } from './route.ts';
+
+export interface MapScreenHost {
+  data: MapData;
+  places(): PlaceIndex | undefined;
+  /** The player now: position and view direction (yaw: 0 looks north, −z). */
+  player(): { x: number; z: number; yaw: number };
+  house(): { x: number; z: number } | undefined;
+  destination(): { x: number; z: number; label: string } | undefined;
+  route(): Route | undefined;
+  /** What the route panel says (mode, distance, time, or why there is none). */
+  routeStatus(): string;
+  setDestination(x: number, z: number, label: string): void;
+  clearDestination(): void;
+  /** The keys that toggle the map (the `map` binding). */
+  isMapKey(code: string): boolean;
+  attribution: string;
+  /** The map's extent (world frame), to keep the view near it. */
+  extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  onClose(): void;
+}
+
+const MIN_MPP = 0.15;
+const MAX_MPP = 80;
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+
+export class MapScreen {
+  readonly root: HTMLElement;
+  private readonly host: MapScreenHost;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly painter: MapPainter;
+  private readonly search: HTMLInputElement;
+  private readonly results: HTMLUListElement;
+  private readonly status: HTMLElement;
+  private readonly clearButton: HTMLButtonElement;
+  private readonly scale: HTMLElement;
+  private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
+  private open = false;
+  private dirty = true;
+  private hits: PlaceHit[] = [];
+  private selected = 0;
+  private drag: { x: number; y: number; moved: boolean; id: number } | undefined;
+  /** Pad: buttons held since before (they act only once released and pressed again), when the pad was last used. */
+  private padHeld = new Set<number>();
+  private padUsed = 0;
+  private lastFrame = 0;
+  /** When the map opened: the key press that opened it does not close it again. */
+  private openedAt = 0;
+
+  constructor(host: MapScreenHost) {
+    this.host = host;
+    this.canvas = el('canvas', { className: 'map-canvas' });
+    this.ctx = this.canvas.getContext('2d')!;
+    this.painter = new MapPainter(host.data);
+    host.data.onLoad = () => (this.dirty = true);
+    this.search = el('input', { type: 'search', placeholder: 'Search places, stations, stops, streets', className: 'map-search', spellcheck: false, autocomplete: 'off' });
+    this.results = el('ul', { className: 'map-results' });
+    this.status = el('div', { className: 'map-status' });
+    this.clearButton = el('button', { type: 'button', textContent: 'Clear destination', title: 'Clear the destination (Delete; pad X)' });
+    this.clearButton.addEventListener('click', () => {
+      host.clearDestination();
+      this.dirty = true;
+    });
+    const centre = el('button', { type: 'button', textContent: 'Centre on me', title: 'Centre on your position (C; pad Y)' });
+    centre.addEventListener('click', () => this.centreOnPlayer());
+    const close = el('button', { type: 'button', textContent: 'Close', title: 'Close the map (M or Esc; pad B)' });
+    close.addEventListener('click', () => this.close());
+    this.scale = el('div', { className: 'map-scale' });
+    this.root = el(
+      'div',
+      { id: 'map-screen', hidden: true },
+      this.canvas,
+      el('div', { className: 'map-panel map-top' }, this.search, this.results),
+      el('div', { className: 'map-panel map-side' }, this.status, el('div', { className: 'map-buttons' }, this.clearButton, centre, close)),
+      el('div', { className: 'map-panel map-keys' }, 'Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre, B close.'),
+      this.scale,
+      el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),
+    );
+    this.listen();
+  }
+
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  openAt(): void {
+    if (this.open) return;
+    this.open = true;
+    this.openedAt = performance.now();
+    this.root.hidden = false;
+    this.centreOnPlayer();
+    this.padHeld = new Set(this.padButtons());
+    this.search.value = '';
+    this.showResults([]);
+    this.dirty = true;
+  }
+
+  close(): void {
+    if (!this.open) return;
+    this.open = false;
+    this.root.hidden = true;
+    this.search.blur();
+    this.drag = undefined;
+    this.host.onClose();
+  }
+
+  /** Centres the map on a point (and zooms in to at most `mpp`). */
+  show(x: number, z: number, mpp?: number): void {
+    this.view.cx = x;
+    this.view.cz = z;
+    if (mpp !== undefined) this.view.mpp = Math.min(this.view.mpp, mpp);
+    this.dirty = true;
+  }
+
+  centreOnPlayer(): void {
+    const p = this.host.player();
+    this.show(p.x, p.z);
+  }
+
+  /** The view (tests). */
+  get state(): MapView {
+    return { ...this.view };
+  }
+
+  /** Per frame while open: the pad, then a redraw when something changed (the player moves, tiles arrive). */
+  update(now: number): void {
+    if (!this.open) return;
+    const dt = Math.min(0.1, Math.max(0, (now - (this.lastFrame || now)) / 1000));
+    this.lastFrame = now;
+    this.pollPad(dt, now);
+    const r = this.canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.canvas.width !== Math.round(r.width * dpr) || this.canvas.height !== Math.round(r.height * dpr)) {
+      this.canvas.width = Math.round(r.width * dpr);
+      this.canvas.height = Math.round(r.height * dpr);
+      this.dirty = true;
+    }
+    this.view.width = r.width;
+    this.view.height = r.height;
+    this.view.dpr = dpr;
+    // the player's arrow moves (a car keeps rolling): redraw a few times a second anyway
+    if (!this.dirty && now - this.lastDraw < 250) return;
+    this.draw(now);
+  }
+  private lastDraw = 0;
+
+  private draw(now: number): void {
+    this.lastDraw = now;
+    this.dirty = !this.painter.draw(this.ctx, this.view, 12);
+    const c = this.ctx;
+    const v = this.view;
+    const k = v.dpr;
+    const sx = (x: number) => ((x - v.cx) / v.mpp + v.width / 2) * k;
+    const sy = (z: number) => ((z - v.cz) / v.mpp + v.height / 2) * k;
+    this.drawLabels(sx, sy);
+    // the route: a bright line with a dark edge, and a dashed line where the road ends before the destination
+    const route = this.host.route();
+    if (route && route.cum.length > 1) {
+      c.lineJoin = 'round';
+      c.lineCap = 'round';
+      c.beginPath();
+      const pts = route.pts;
+      // skip points closer than a pixel
+      let lx = Infinity;
+      let ly = Infinity;
+      for (let i = 0; i < pts.length; i += 3) {
+        const x = sx(pts[i]!);
+        const y = sy(pts[i + 1]!);
+        if (i > 0 && i < pts.length - 3 && Math.abs(x - lx) + Math.abs(y - ly) < 1.5) continue;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+        lx = x;
+        ly = y;
+      }
+      const w = Math.max(4, Math.min(12, 8 / v.mpp)) * k;
+      c.strokeStyle = MAP_COLOURS.routeCasing;
+      c.lineWidth = w + 3 * k;
+      c.stroke();
+      c.strokeStyle = MAP_COLOURS.route;
+      c.lineWidth = w;
+      c.stroke();
+      const end = pts.length - 3;
+      if (route.dest.gap > 2) this.dashed(sx(pts[end]!), sy(pts[end + 1]!), sx(route.dest.x), sy(route.dest.z));
+      const p = this.host.player();
+      if (Math.hypot(p.x - pts[0]!, p.z - pts[1]!) > 3) this.dashed(sx(p.x), sy(p.z), sx(pts[0]!), sy(pts[1]!));
+    }
+    const house = this.host.house();
+    if (house) this.houseMarker(sx(house.x), sy(house.z), k);
+    const dest = this.host.destination();
+    if (dest) this.pin(sx(dest.x), sy(dest.z), k);
+    const p = this.host.player();
+    this.arrow(sx(p.x), sy(p.z), p.yaw, k);
+    // the pad's cross in the middle
+    if (now - this.padUsed < 4000) {
+      const cx = (v.width / 2) * k;
+      const cy = (v.height / 2) * k;
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2 * k;
+      c.beginPath();
+      c.moveTo(cx - 12 * k, cy);
+      c.lineTo(cx + 12 * k, cy);
+      c.moveTo(cx, cy - 12 * k);
+      c.lineTo(cx, cy + 12 * k);
+      c.stroke();
+    }
+    this.status.textContent = this.host.routeStatus();
+    this.clearButton.disabled = !dest;
+    this.updateScale();
+  }
+
+  private dashed(x0: number, y0: number, x1: number, y1: number): void {
+    const c = this.ctx;
+    const k = this.view.dpr;
+    c.save();
+    c.setLineDash([6 * k, 6 * k]);
+    c.strokeStyle = MAP_COLOURS.route;
+    c.lineWidth = 3 * k;
+    c.beginPath();
+    c.moveTo(x0, y0);
+    c.lineTo(x1, y1);
+    c.stroke();
+    c.restore();
+  }
+
+  private arrow(x: number, y: number, yaw: number, k: number): void {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    // yaw 0 looks north (up on the map), positive turns left
+    c.rotate(-yaw);
+    c.beginPath();
+    c.moveTo(0, -13 * k);
+    c.lineTo(9 * k, 10 * k);
+    c.lineTo(0, 5 * k);
+    c.lineTo(-9 * k, 10 * k);
+    c.closePath();
+    c.fillStyle = '#ffffff';
+    c.strokeStyle = '#0b1014';
+    c.lineWidth = 2.5 * k;
+    c.stroke();
+    c.fill();
+    c.restore();
+  }
+
+  private pin(x: number, y: number, k: number): void {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(-4 * k, -8 * k, -10 * k, -12 * k, -10 * k, -20 * k);
+    c.arc(0, -20 * k, 10 * k, Math.PI, 0);
+    c.bezierCurveTo(10 * k, -12 * k, 4 * k, -8 * k, 0, 0);
+    c.fillStyle = '#ffd23f';
+    c.strokeStyle = '#1a1300';
+    c.lineWidth = 2 * k;
+    c.fill();
+    c.stroke();
+    c.beginPath();
+    c.arc(0, -20 * k, 4 * k, 0, Math.PI * 2);
+    c.fillStyle = '#1a1300';
+    c.fill();
+    c.restore();
+  }
+
+  private houseMarker(x: number, y: number, k: number): void {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.beginPath();
+    c.moveTo(0, -11 * k);
+    c.lineTo(10 * k, -2 * k);
+    c.lineTo(7 * k, -2 * k);
+    c.lineTo(7 * k, 8 * k);
+    c.lineTo(-7 * k, 8 * k);
+    c.lineTo(-7 * k, -2 * k);
+    c.lineTo(-10 * k, -2 * k);
+    c.closePath();
+    c.fillStyle = '#7cff9a';
+    c.strokeStyle = '#06210e';
+    c.lineWidth = 2 * k;
+    c.fill();
+    c.stroke();
+    c.restore();
+  }
+
+  /** Settlement, station and stop names by zoom, without overlaps (the bigger first). */
+  private drawLabels(sx: (x: number) => number, sy: (z: number) => number): void {
+    const index = this.host.places();
+    if (!index) return;
+    const v = this.view;
+    const k = v.dpr;
+    const c = this.ctx;
+    const W = v.width * k;
+    const H = v.height * k;
+    const wanted: { p: PlaceHit; size: number; prio: number }[] = [];
+    for (const p of index.places) {
+      let size = 0;
+      let prio = 0;
+      if (p.kind === 'town') {
+        // bigger places from farther out
+        const shown = p.rank >= 5 ? 80 : p.rank >= 4 ? 40 : p.rank >= 3 ? 18 : p.rank >= 1 ? 7 : 3.5;
+        if (v.mpp > shown) continue;
+        size = 12 + Math.min(6, p.rank);
+        prio = 10 + p.rank;
+      } else if (p.kind === 'locality') {
+        if (v.mpp > 2.5) continue;
+        size = 11;
+        prio = 5;
+      } else if (p.kind === 'station') {
+        if (v.mpp > 8) continue;
+        size = 11;
+        prio = 8;
+      } else if (p.kind === 'stop' || p.kind === 'pier' || p.kind === 'lift') {
+        if (v.mpp > 1.2) continue;
+        size = 10;
+        prio = 2;
+      } else continue;
+      const x = sx(p.x);
+      const y = sy(p.z);
+      if (x < -200 || y < -50 || x > W + 200 || y > H + 50) continue;
+      wanted.push({ p, size, prio });
+    }
+    wanted.sort((a, b) => b.prio - a.prio);
+    const boxes: [number, number, number, number][] = [];
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    for (const { p, size } of wanted) {
+      const x = sx(p.x);
+      const y = sy(p.z);
+      const stop = p.kind !== 'town' && p.kind !== 'locality';
+      c.font = `${p.kind === 'town' ? 600 : 500} ${size * k}px system-ui, sans-serif`;
+      const w = c.measureText(p.name).width;
+      const ty = stop ? y - 10 * k : y;
+      const box: [number, number, number, number] = [x - w / 2 - 3 * k, ty - size * 0.7 * k, x + w / 2 + 3 * k, ty + size * 0.7 * k];
+      if (boxes.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) continue;
+      boxes.push(box);
+      if (stop) {
+        c.beginPath();
+        c.arc(x, y, (p.kind === 'station' ? 4.5 : 3) * k, 0, Math.PI * 2);
+        c.fillStyle = p.kind === 'station' ? '#ff6b6b' : p.kind === 'pier' ? '#6bc5ff' : '#ffffff';
+        c.strokeStyle = '#0b1014';
+        c.lineWidth = 1.5 * k;
+        c.fill();
+        c.stroke();
+      }
+      c.strokeStyle = 'rgba(10, 14, 18, 0.85)';
+      c.lineWidth = 3.5 * k;
+      c.strokeText(p.name, x, ty);
+      c.fillStyle = p.kind === 'town' ? '#ffffff' : stop ? '#e6e6e6' : '#cfd8de';
+      c.fillText(p.name, x, ty);
+    }
+  }
+
+  private updateScale(): void {
+    // a round length about 120 px long
+    const target = this.view.mpp * 120;
+    const pow = 10 ** Math.floor(Math.log10(target));
+    const m = [1, 2, 5, 10].map((f) => f * pow).filter((x) => x <= target).pop() ?? pow;
+    this.scale.style.width = `${m / this.view.mpp}px`;
+    this.scale.textContent = m >= 1000 ? `${m / 1000} km` : `${m} m`;
+  }
+
+  /** Zooms by `factor` (> 1 zooms out) keeping the world point under (px, py) (CSS pixels from the canvas' top left) in place. */
+  zoom(factor: number, px = this.view.width / 2, py = this.view.height / 2): void {
+    const v = this.view;
+    const mpp = Math.min(MAX_MPP, Math.max(MIN_MPP, v.mpp * factor));
+    const wx = v.cx + (px - v.width / 2) * v.mpp;
+    const wz = v.cz + (py - v.height / 2) * v.mpp;
+    v.cx = wx - (px - v.width / 2) * mpp;
+    v.cz = wz - (py - v.height / 2) * mpp;
+    v.mpp = mpp;
+    this.clampView();
+    this.dirty = true;
+  }
+
+  private pan(dxCss: number, dyCss: number): void {
+    this.view.cx -= dxCss * this.view.mpp;
+    this.view.cz -= dyCss * this.view.mpp;
+    this.clampView();
+    this.dirty = true;
+  }
+
+  private clampView(): void {
+    const e = this.host.extent;
+    this.view.cx = Math.min(e.maxX, Math.max(e.minX, this.view.cx));
+    this.view.cz = Math.min(e.maxZ, Math.max(e.minZ, this.view.cz));
+  }
+
+  /** The world point under (px, py) CSS pixels of the canvas. */
+  private worldAt(px: number, py: number): { x: number; z: number } {
+    const v = this.view;
+    return { x: v.cx + (px - v.width / 2) * v.mpp, z: v.cz + (py - v.height / 2) * v.mpp };
+  }
+
+  /** Sets the destination at a point, named after a place within 40 pixels if there is one. */
+  pick(x: number, z: number): void {
+    let label = 'Marked point';
+    let best = (40 * this.view.mpp) ** 2;
+    for (const p of this.host.places()?.places ?? []) {
+      if (p.kind === 'street') continue;
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < best) {
+        best = d;
+        label = p.name;
+      }
+    }
+    this.host.setDestination(x, z, label);
+    this.dirty = true;
+  }
+
+  private choose(hit: PlaceHit): void {
+    this.host.setDestination(hit.x, hit.z, hit.area ? `${hit.name}, ${hit.area}` : hit.name);
+    this.show(hit.x, hit.z, hit.kind === 'street' ? 1.5 : 4);
+    this.search.value = hit.name;
+    this.showResults([]);
+    this.search.blur();
+  }
+
+  private showResults(hits: PlaceHit[]): void {
+    this.hits = hits;
+    this.selected = 0;
+    this.results.replaceChildren(
+      ...hits.map((h, i) => {
+        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}` }));
+        li.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          this.choose(h);
+        });
+        return li;
+      }),
+    );
+  }
+
+  private listen(): void {
+    const cv = this.canvas;
+    cv.addEventListener('pointerdown', (e) => {
+      this.drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+      cv.setPointerCapture?.(e.pointerId);
+      this.search.blur();
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const d = this.drag;
+      if (!d || d.id !== e.pointerId) return;
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (!d.moved && Math.hypot(dx, dy) < 5) return;
+      d.moved = true;
+      this.pan(dx, dy);
+      d.x = e.clientX;
+      d.y = e.clientY;
+    });
+    const end = (e: PointerEvent) => {
+      const d = this.drag;
+      if (!d || d.id !== e.pointerId) return;
+      this.drag = undefined;
+      if (!d.moved && e.type === 'pointerup' && e.button === 0) {
+        const r = cv.getBoundingClientRect();
+        const w = this.worldAt(e.clientX - r.left, e.clientY - r.top);
+        this.pick(w.x, w.z);
+      }
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    cv.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const r = cv.getBoundingClientRect();
+        const lines = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+        this.zoom(Math.exp(e.deltaY * lines * 0.0015), e.clientX - r.left, e.clientY - r.top);
+      },
+      { passive: false },
+    );
+    this.search.addEventListener('input', () => {
+      const p = this.host.player();
+      this.showResults(this.host.places()?.search(this.search.value, 8, p) ?? []);
+    });
+    this.search.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!this.hits.length) return;
+        this.selected = (this.selected + (e.key === 'ArrowDown' ? 1 : this.hits.length - 1)) % this.hits.length;
+        [...this.results.children].forEach((li, i) => li.classList.toggle('selected', i === this.selected));
+      } else if (e.key === 'Enter') {
+        const h = this.hits[this.selected];
+        if (h) this.choose(h);
+      } else if (e.key === 'Escape') {
+        if (this.search.value) {
+          this.search.value = '';
+          this.showResults([]);
+        } else this.search.blur();
+      }
+    });
+    // keys while the map is open (the viewer's own keys are paused)
+    window.addEventListener('keydown', (e) => {
+      if (!this.open || e.target === this.search || e.ctrlKey || e.altKey || e.metaKey || e.timeStamp < this.openedAt) return;
+      const step = 120;
+      let used = true;
+      if (e.code === 'Escape' || (this.host.isMapKey(e.code) && !e.repeat)) this.close();
+      else if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+') this.zoom(1 / 1.5);
+      else if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-') this.zoom(1.5);
+      else if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.pan(step, 0);
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') this.pan(-step, 0);
+      else if (e.code === 'ArrowUp' || e.code === 'KeyW') this.pan(0, step);
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') this.pan(0, -step);
+      else if (e.code === 'KeyC' || e.code === 'Space') this.centreOnPlayer();
+      else if (e.code === 'Delete' || e.code === 'Backspace') {
+        this.host.clearDestination();
+        this.dirty = true;
+      } else if (e.code === 'Slash' || e.code === 'KeyF') {
+        e.preventDefault();
+        this.search.focus();
+        this.search.select();
+      } else used = false;
+      if (used) e.preventDefault();
+    });
+  }
+
+  // ---------------------------------------------------------------- gamepad
+
+  private pad(): PadState | undefined {
+    try {
+      return choosePad((navigator.getGamepads?.() ?? []) as readonly (PadState | null)[]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private padButtons(): number[] {
+    const p = this.pad();
+    return p ? p.buttons.flatMap((b, i) => (b.pressed ? [i] : [])) : [];
+  }
+
+  private pollPad(dt: number, now: number): void {
+    const p = this.pad();
+    if (!p) return;
+    const dead = (v: number | undefined) => (v === undefined || Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
+    const lx = dead(p.axes[0]);
+    const ly = dead(p.axes[1]);
+    const ry = dead(p.axes[3]);
+    const zoomIn = (p.buttons[7]?.value ?? 0) + Math.max(0, -ry);
+    const zoomOut = (p.buttons[6]?.value ?? 0) + Math.max(0, ry);
+    if (lx || ly) {
+      this.pan(-lx * 700 * dt, -ly * 700 * dt);
+      this.padUsed = now;
+    }
+    if (zoomIn > 0.05 || zoomOut > 0.05) {
+      this.zoom(Math.exp((zoomOut - zoomIn) * 2.2 * dt));
+      this.padUsed = now;
+    }
+    // buttons act on a new press only (those held when the map opened must be let go first)
+    const pressed = new Set(p.buttons.flatMap((b, i) => (b.pressed ? [i] : [])));
+    for (const b of [...this.padHeld]) if (!pressed.has(b)) this.padHeld.delete(b);
+    const press = (i: number) => pressed.has(i) && !this.padHeld.has(i) && (this.padHeld.add(i), true);
+    if (press(0)) {
+      this.pick(this.view.cx, this.view.cz);
+      this.padUsed = now;
+    }
+    if (press(2)) {
+      this.host.clearDestination();
+      this.dirty = true;
+    }
+    if (press(3)) this.centreOnPlayer();
+    if (press(1) || press(8)) this.close();
+  }
+}

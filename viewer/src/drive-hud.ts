@@ -1,7 +1,8 @@
 /**
  * Driving overlay on the desktop: speed, the checkpoint run (timer, best
  * time, an arrow towards the next checkpoint) and a heading-up minimap of
- * the roads drawn on a 2D canvas. Shown only while driving.
+ * the roads, with the route to the map's destination, drawn on a 2D canvas.
+ * Shown only while driving.
  */
 import type { Driving } from './drive.ts';
 import { formatTime } from './race.ts';
@@ -18,6 +19,8 @@ export class DriveHud {
   private readonly arrow: HTMLElement;
   private readonly map: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  /** The route to draw on the minimap: x, z, y per point (route.ts), from the distance `from` on (the part already driven is left out). */
+  route: { pts: Float32Array; cum: Float32Array; from: number } | undefined;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -91,6 +94,28 @@ export class DriveHud {
       c.lineTo(sx(s.bx, s.bz), sy(s.bx, s.bz));
       c.stroke();
     });
+    const route = this.route;
+    if (route) {
+      c.beginPath();
+      let started = false;
+      const near = (MAP_RANGE * 1.5) ** 2;
+      for (let i = 0; i < route.cum.length; i++) {
+        if (route.cum[i + 1] !== undefined && route.cum[i + 1]! < route.from) continue;
+        const x = route.pts[i * 3]!;
+        const z = route.pts[i * 3 + 1]!;
+        if ((x - v.position.x) ** 2 + (z - v.position.z) ** 2 > near) {
+          if (started) break;
+          continue;
+        }
+        if (started) c.lineTo(sx(x, z), sy(x, z));
+        else c.moveTo(sx(x, z), sy(x, z));
+        started = true;
+      }
+      c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(199, 125, 255, 0.9)';
+      c.lineWidth = 5 * (size / 200);
+      c.stroke();
+    }
     // checkpoints: the next one filled (held at the rim when far), later ones as rings
     const run = d.run;
     if (run) {

@@ -6,7 +6,7 @@
  * throws: unknown actions and malformed entries are left out (with a
  * warning), and data of an unknown version gives the defaults.
  */
-import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, MAX_KEYS, MAX_PAD_SOURCES, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
+import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, findConflicts, keyName, MAX_KEYS, MAX_PAD_SOURCES, padName, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
 
 export const STORAGE_KEY = 'vt.settings.v1';
 export const SETTINGS_VERSION = 1;
@@ -120,6 +120,8 @@ export function fromStored(raw: unknown): { settings: Settings; warnings: string
   let version = typeof data.version === 'number' ? data.version : NaN;
   while (version < SETTINGS_VERSION && MIGRATIONS[version]) data = { ...MIGRATIONS[version]!(data), version: ++version };
   if (version !== SETTINGS_VERSION) return { settings, warnings: [`settings of an unknown version (${String(raw.version)}); defaults used`] };
+  /** The lists the stored data set (the user's own choices). */
+  const own = new Set<string>();
   if (isRecord(data.bindings)) {
     for (const [id, entry] of Object.entries(data.bindings)) {
       if (!ACTIONS.some((a) => a.id === id)) {
@@ -135,9 +137,13 @@ export function fromStored(raw: unknown): { settings: Settings; warnings: string
         if (!(f in entry)) continue;
         const list = checkList(id as ActionId, f, entry[f]);
         if (typeof list === 'string') warnings.push(`${id}.${f}: ${list}; default kept`);
-        else settings.bindings[id as ActionId][f] = list;
+        else {
+          settings.bindings[id as ActionId][f] = list;
+          own.add(`${id}.${f}`);
+        }
       }
     }
+    warnings.push(...yieldDefaults(settings.bindings, own));
   } else if (data.bindings !== undefined) warnings.push('bindings are not an object; defaults used');
   if (isRecord(data.options)) {
     for (const [k, v] of Object.entries(data.options)) {
@@ -146,6 +152,33 @@ export function fromStored(raw: unknown): { settings: Settings; warnings: string
     }
   }
   return { settings, warnings };
+}
+
+/**
+ * A default key or pad input that one of the user's own bindings already uses
+ * (where both act) is taken from the action that still has its defaults: the
+ * user's choice wins. This happens when a new version gives an action a
+ * default the user had already chosen for another one (the map took M from
+ * the colours in spec v0.15: someone who had put M on another action keeps
+ * it there, and the map is then reached with its on-screen button until a
+ * key is set on the settings page). Changes `b`; returns warnings.
+ */
+function yieldDefaults(b: Bindings, own: ReadonlySet<string>): string[] {
+  const warnings: string[] = [];
+  for (const a of ACTIONS) {
+    for (const f of FIELDS) {
+      if (own.has(`${a.id}.${f}`)) continue;
+      const list = b[a.id][f];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const clash = findConflicts(b, { id: a.id, field: f, index: i }, list[i]!).find((c) => own.has(`${c.id}.${c.field}`));
+        if (!clash) continue;
+        const name = f === 'pad' ? padName(parsePad(a.kind, list[i]!)!) : keyName(list[i]!);
+        warnings.push(`${a.id}: ${name} is used by your own binding of ${clash.id}, so ${a.id} lost it; set another one on the settings page`);
+        list.splice(i, 1);
+      }
+    }
+  }
+  return warnings;
 }
 
 /** Sets one option from an untrusted value, clamped to its range; false when the name or type is wrong. */

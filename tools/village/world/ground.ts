@@ -10,8 +10,8 @@
  * buildings, special areas, wetland, forest, scree and rock, snow and ice,
  * water areas, streams, tracks and paths, paved roads.
  */
-import type { Rect } from '../../lib/geometry.ts';
-import { featuresInRect, hasTable, parseGpkg } from '../geopackage.ts';
+import type { Polygon, Rect } from '../../lib/geometry.ts';
+import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { classifyRoad, type RoadAttributes } from '../roads.ts';
 import { GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
@@ -178,6 +178,9 @@ export interface PlanRect {
 }
 
 /** Widens a rectangle given by its four corners by `m` on every side. */
+/** A polygon's rings as flat [E, N, E, N, …] lists (ClassRaster's form). */
+const flatRings = (p: Polygon): number[][] => p.map((r) => r.flat());
+
 export function widenRect(c: readonly number[], m: number): number[] {
   const ce = (c[0]! + c[2]! + c[4]! + c[6]!) / 4;
   const cn = (c[1]! + c[3]! + c[5]! + c[7]!) / 4;
@@ -233,21 +236,21 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   const gpkg = src.gpkg;
   const trees: number[] = [];
   if (gpkg) {
-    const table = (name: string) => hasTable(gpkg, name);
+    // tables missing from the GeoPackage give no rows
+    const rows = (name: string, columns: string[], r: Rect) => featuresInRect(gpkg, name, columns, r, 'geom', { optional: true });
     for (const [name, classes] of Object.entries(AREAS)) {
-      if (!table(name)) continue;
-      for (const row of featuresInRect(gpkg, name, ['objektart'], q)) {
+      for (const row of rows(name, ['objektart'], q)) {
         const cls = classes[row.objektart as string];
         if (!cls || !(row.geom instanceof Uint8Array)) continue;
         for (const p of parseGpkg(row.geom).polygons) {
-          raster.fillPolygon(p, cls);
+          raster.fillPolygon(flatRings(p), cls);
           stats.polygons++;
         }
       }
     }
-    if (table('tlm_bb_bodenbedeckung')) {
-      const byClass = new Map<GroundClass, number[][][]>();
-      for (const row of featuresInRect(gpkg, 'tlm_bb_bodenbedeckung', ['objektart'], q)) {
+    {
+      const byClass = new Map<GroundClass, Polygon[]>();
+      for (const row of rows('tlm_bb_bodenbedeckung', ['objektart'], q)) {
         const cls = LAND_COVER[row.objektart as string];
         if (!cls || !(row.geom instanceof Uint8Array)) continue;
         const list = byClass.get(cls) ?? [];
@@ -256,21 +259,20 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       }
       for (const cls of COVER_ORDER)
         for (const p of byClass.get(cls) ?? []) {
-          raster.fillPolygon(p, cls);
+          raster.fillPolygon(flatRings(p), cls);
           stats.polygons++;
         }
     }
-    if (table('tlm_gewaesser_fliessgewaesser'))
-      for (const row of featuresInRect(gpkg, 'tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
+    for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;
         for (const l of parseGpkg(row.geom).lines) {
           raster.strokeLine(l, 3, STREAM_WIDTH, 'water');
           stats.lines++;
         }
       }
-    if (table('tlm_strassen_strasse')) {
+    {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
-      for (const row of featuresInRect(gpkg, 'tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt'], q)) {
+      for (const row of rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt'], q)) {
         const c = classifyRoad(row as unknown as RoadAttributes);
         if (typeof c === 'string' || !(row.geom instanceof Uint8Array)) continue;
         for (const l of parseGpkg(row.geom).lines) roads.push({ width: c.width, cls: c.surface === 'paved' ? 'asphalt' : 'gravel', points: offsetLine(l, c.axisOffset) });
@@ -281,8 +283,8 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         stats.lines++;
       }
     }
-    if (src.trees && table('tlm_bb_einzelbaum'))
-      for (const row of featuresInRect(gpkg, 'tlm_bb_einzelbaum', [], rect)) {
+    if (src.trees)
+      for (const row of rows('tlm_bb_einzelbaum', [], rect)) {
         if (!(row.geom instanceof Uint8Array)) continue;
         for (const [e, n] of parseGpkg(row.geom).points) {
           if (e < rect.minE || e >= rect.maxE || n <= rect.minN || n > rect.maxN) continue;

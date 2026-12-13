@@ -14,6 +14,8 @@
  * - `roads-tile`: the road mesh and the centreline file of one road tile.
  * - `far`: one far-building tile of boxes.
  * - `ground`: the land-cover image of one terrain tile (ground.ts).
+ * - `nav`: the road graph and the place index of the whole area (navmap.ts).
+ * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -38,6 +40,8 @@ import { groundTile } from './ground.ts';
 import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
 import { Mosaic } from './mosaic.ts';
+import { PLACE_KINDS } from './nav-format.ts';
+import { buildGraph, buildMapTiles, buildPlaces, componentSizes, readGraphLines, readMapFeatures, readPlaces } from './navmap.ts';
 import { tileImage } from './texture.ts';
 import type { BuildingTileExtras, WorldLevel } from './types.ts';
 
@@ -63,6 +67,8 @@ export type JobDef =
   | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number }
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
+  | { kind: 'nav' }
+  | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number } }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
@@ -136,6 +142,10 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return farJob(def, ctx);
     case 'ground':
       return groundJob(def, ctx);
+    case 'nav':
+      return navJob(ctx);
+    case 'map':
+      return mapJob(def, ctx);
   }
 }
 
@@ -761,4 +771,59 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);
   return { files: [file], bytes: data.byteLength, ...stats };
+}
+
+// ------------------------------------------------------------------ map and navigation
+
+/** The graph reaches this far beyond the area, so routes near its edge may leave it briefly, m. */
+const NAV_MARGIN = 500;
+
+/** The road graph and the place index of the whole area. */
+async function navJob(ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile) return { files: [], bytes: 0, nodes: 0, edges: 0 };
+  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const graph = buildGraph(readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN)), ctx.origin);
+  const read = readPlaces(gpkg, ctx.area);
+  const places = buildPlaces(read.places, ctx.origin, ctx.area);
+  const files = ['nav/graph.json', 'nav/places.json'];
+  const texts = [JSON.stringify(graph), JSON.stringify(places)];
+  for (let i = 0; i < files.length; i++) await put(path.join(ctx.out, files[i]!), texts[i]!);
+  const parts = componentSizes(graph);
+  const edges = graph.edges.length / 6;
+  const counts: Record<string, number> = {};
+  for (const p of places.places) counts[PLACE_KINDS[p[1]]!] = (counts[PLACE_KINDS[p[1]]!] ?? 0) + 1;
+  return {
+    files,
+    bytes: texts.reduce((t, x) => t + x.length, 0),
+    nodes: graph.nodes.length / 2,
+    edges,
+    points: graph.geom.length / 3,
+    // share of the edges in the largest connected part, and how many parts
+    connected: parts.length ? parts[0]! / edges : 0,
+    parts: parts.length,
+    places: counts,
+  };
+}
+
+/** The map tiles of one block (a square of whole tiles of every map level). */
+async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile) return { files: [], bytes: 0, tiles: [] };
+  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  // only what lies in the area (and a little beyond, so lines run to its edge)
+  const a = pad(ctx.area, 50);
+  const rect = { minE: Math.max(def.rect.minE, a.minE), minN: Math.max(def.rect.minN, a.minN), maxE: Math.min(def.rect.maxE, a.maxE), maxN: Math.min(def.rect.maxN, a.maxN) };
+  if (rect.minE >= rect.maxE || rect.minN >= rect.maxN) return { files: [], bytes: 0, tiles: [] };
+  const tiles = buildMapTiles(readMapFeatures(gpkg, rect), def.rect, def.grid, ctx.origin);
+  const files: string[] = [];
+  let bytes = 0;
+  const list: [number, number, number][] = [];
+  for (const t of tiles.values()) {
+    const file = `map/${t.level}/${t.x}_${t.y}.json`;
+    const json = JSON.stringify(t.tile);
+    await put(path.join(ctx.out, file), json);
+    files.push(file);
+    bytes += json.length;
+    list.push([t.level, t.x, t.y]);
+  }
+  return { files, bytes, tiles: list };
 }

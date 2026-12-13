@@ -33,6 +33,7 @@ import { Hud } from './hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { padText, type ActionId } from './bindings.ts';
+import { Navigation } from './navigation.ts';
 import { effectiveOptions, loadSettings, saveSettings, urlOptions, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -147,12 +148,17 @@ let lastRender = { calls: 0, triangles: 0 };
 /** Driving mode, made on the first V press (undefined until then or without a village). */
 let driving: Driving | undefined;
 let drivingLoad: Promise<Driving | string> | undefined;
+/** The map, destination and route (M); made once the scenery is loaded. */
+let nav: Navigation | undefined;
 
 // ---------------------------------------------------------------- settings: bindings and look options
 
 const settingsStorage = localStore();
 /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
-let settings: Settings = loadSettings(settingsStorage).settings;
+const storedSettings = loadSettings(settingsStorage);
+let settings: Settings = storedSettings.settings;
+// e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
+if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
 const urlSettings = urlOptions(params);
 /** Key names of the keyboard layout, where the browser tells them (Chromium). */
 let keyLayout: ReadonlyMap<string, string> | undefined;
@@ -415,6 +421,7 @@ async function load(): Promise<void> {
   }
 
   walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
+  if (village) nav = makeNavigation(village);
   if (village) {
     // fly in over the site centre (a world package: the house), looking north at it
     const c = worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
@@ -433,6 +440,30 @@ async function load(): Promise<void> {
   }
   statusEl.textContent = `Loaded: ${info.join('; ')}.`;
   console.info(`[viewer] loaded ${info.join('; ')}`);
+}
+
+/** The map and routes over the scenery (a village package has no map data: the map key says so). */
+function makeNavigation(v: Scenery): Navigation {
+  return new Navigation({
+    map: worldPkg?.manifest.map,
+    baseUrl: VILLAGE_URL,
+    attribution: attributionEl.textContent ?? '',
+    extent: v.extent,
+    scene,
+    player: () => {
+      const d = driving?.active ? driving.vehicle : undefined;
+      const p = d?.position ?? walker!.position;
+      return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
+    },
+    house: () => (house ? { x: placement.x, z: placement.z } : undefined),
+    terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
+    note: (text) => hud.setNote(text),
+    isMapKey: (code) => settings.bindings.map.keys.includes(code),
+    onMapOpen(open) {
+      if (open && document.pointerLockElement) document.exitPointerLock();
+      desktop.setPaused(open);
+    },
+  });
 }
 
 // ---------------------------------------------------------------- actions
@@ -522,6 +553,10 @@ function measure(ms = MEASURE_MS): Promise<FrameSummary> {
 function onAction(a: Action): void {
   if (a === 'settings') return settingsPage.toggle();
   if (!walker) return;
+  if (a === 'map') {
+    if (renderer.xr.isPresenting) return hud.setNote('The map is on the desktop only');
+    return nav ? nav.toggleMap() : hud.setNote('No map without a village or world package');
+  }
   if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
     // Space is the handbrake while driving; moving the walker waits until one is out of the car
     if (a !== 'jump') hud.setNote(`Leave the car first (${keys('drive')})`);
@@ -746,6 +781,7 @@ function updateDriving(dt: number, now: number): void {
   rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
   rig.rotation.y = pose.yaw;
   camera.rotation.set(pose.pitch, 0, 0);
+  driveHud.route = nav?.minimapRoute;
   driveHud.update(d, now);
 }
 
@@ -862,7 +898,7 @@ function levelLabel(p: Vector3): string {
 function pollGamepad(): void {
   const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
   desktop.mode = mode;
-  const change = gamepad.poll(mode, settingsPage.isOpen);
+  const change = gamepad.poll(mode, settingsPage.isOpen || !!nav?.mapOpen);
   if (change.activated) {
     document.body.classList.add('gamepad');
     const help = padText(settings.bindings, 'help', true);
@@ -952,7 +988,10 @@ renderer.setAnimationLoop((time) => {
   const t0 = performance.now();
   if (walker && !renderer.xr.isPresenting) pollGamepad();
   settingsPage.update(performance.now());
-  if (walker) {
+  nav?.update(performance.now());
+  // the map pauses the game: nothing moves and the 3D view is not drawn behind it
+  const paused = !!nav?.mapOpen;
+  if (walker && !paused) {
     if (renderer.xr.isPresenting) updateXr(dt);
     else if (driving?.active) updateDriving(dt, time / 1000);
     else updateDesktop(dt);
@@ -972,7 +1011,7 @@ renderer.setAnimationLoop((time) => {
     village.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
   }
   graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
-  renderer.render(scene, camera);
+  if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
 
@@ -1087,6 +1126,10 @@ Object.assign(window, {
       driving?.vehicle.place(x, z, yaw);
     },
     toggleDriving,
+    /** The map and route state, with the map screen and place search (tests). */
+    get nav() {
+      return nav;
+    },
     get floors() {
       return floors.map((f) => ({ level: f.level, name: f.name }));
     },

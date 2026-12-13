@@ -64,10 +64,18 @@ export async function readState(dir: string): Promise<BuildState> {
   return { version: STATE_VERSION, jobs: {} };
 }
 
+/**
+ * Saves the state atomically. Jobs another build of the same package saved in
+ * the meantime (another layer built at the same time) are kept: the file's
+ * jobs are merged in, this build's own entries win.
+ */
 export async function writeState(dir: string, state: BuildState): Promise<void> {
   const file = path.join(dir, STATE_FILE);
-  await writeFile(`${file}.tmp`, JSON.stringify(state));
-  await rename(`${file}.tmp`, file);
+  const onDisk = await readState(dir);
+  for (const [id, s] of Object.entries(onDisk.jobs)) if (!(id in state.jobs)) state.jobs[id] = s;
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, JSON.stringify(state));
+  await rename(tmp, file);
 }
 
 /** Whether a job must be built: no state, a different hash, or an output file missing. */

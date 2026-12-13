@@ -38,7 +38,8 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | G | Autopilot: walk the stair that starts (or ends) on this level |
 | R | Hide / show the roof |
 | C | Toggle crouch while walking. Space jumps while crouched. Stand again once clear of the opening |
-| M | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes |
+| M | World package: the full-screen map with place search and routes (see [Map and routes](#map-and-routes)) |
+| J | Colours by surface kind (walls, floors, ceilings, stairs, roof) or from the plan finishes (was M before the map) |
 | T | Village: show or hide the roads and paths (to compare with the plain aerial imagery) |
 | B | Village buildings: coloured (roofs from the aerial imagery, plaster walls) or plain (one wall and one roof colour) |
 | Y | World packages: the ground as game textures with trees, or as the aerial imagery (see [Ground: game look](#ground-game-look)) |
@@ -63,7 +64,7 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | B; Circle | Toggle crouch while walking | Chase / hood camera |
 | X; Square | Fly / walk | Back onto the nearest road |
 | Y; Triangle | Get into the car | Get out |
-| View; Share / Create | | New checkpoint run |
+| View; Share / Create | The map | New checkpoint run |
 | Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
 | D-pad ↑ ↓ | Next / previous level of the house | |
 | D-pad ← → | Roof on / off; walk the stairs | |
@@ -75,6 +76,18 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 - **Rumble:** a short knock when the car runs into a building (stronger at speed), a light pulse at each checkpoint and a longer one at the finish, where the pad and browser support it (Chromium's `vibrationActuator`); elsewhere nothing happens.
 - **Disconnecting** the pad, even with a trigger or button held, releases everything at once (no stuck throttle); the overlay says so and the keyboard carries on. A pad plugged back in is switched on again by a button press.
 - Not in VR: in a WebXR session the Quest controllers are used as before. The mapping is a pure function of the pad state (`src/gamepad.ts`), tested in `src/gamepad.test.ts` with synthetic pads; it has not been tried with a real pad yet.
+
+## Map and routes
+
+A world package built with the `map` layer (`tools/village/README.md`) has a full-screen map: M opens and closes it (also Esc, or View on the pad while walking or flying). Village packages and world packages without the layer show a note instead; nothing else changes. The game is paused while the map is open: no key, mouse or pad input reaches the walker or the car, and the 3D view is not drawn.
+
+- **Moving the map:** north is up. Drag to pan, the wheel or + / − to zoom (from 80 m to 0.15 m per pixel), the arrow keys or W A S D pan, C or Space centres on you. The map shows land cover, water, roads by class, railways, cable cars, buildings when zoomed in, settlement, station and stop names by zoom, your position and heading, the house and the destination, with a scale bar and the attribution.
+- **Destination:** click the map (named after a nearby place if there is one), or search: / or F (or a click) in the search box, type part of a name (case, accents and punctuation do not matter; whole names first, then names and words that start with it, then the rest), ↑ ↓ and Enter or a click choose. Delete or the "Clear destination" button clears it.
+- **Pad on the map:** left stick pans, RT / LT or the right stick zoom, A sets the destination at the cross in the middle, X clears it, Y centres on you, B or View closes the map.
+- **Route:** the fastest route from where you are, by car while driving and on foot otherwise (walkers use paths and never motorways; cars keep to drivable roads and one-way rules), drawn on the map with the distance and time left, and dashed lines from you to the road and from the road's end to the destination. Over the 3D view a panel shows the next turn ("In 300 m turn left onto …", roundabouts with their exit) and the distance and time left; the driving minimap shows the route; a translucent ribbon lies over the road for the next 600 m. Getting into or out of the car gives a route for the new way of travelling; leaving the route (more than 40 m by car, 30 m on foot, 150 m flying, for 2 s, while another road is nearer) gives a new one; near the destination or the end of the road to it the route ends with "You have arrived".
+- **Cost:** the road graph and place index load when the map is first opened (8 MB and 0.4 MB for 40 × 40 km, ready in under a second from the local server); a route across the whole area takes about 15–35 ms, a few kilometres about 1 ms; map tiles load as needed. No measurable frame-rate cost while driving with a route.
+
+**Saved key bindings and the new M.** The map took M from the colour toggle, which moved to J. Saved bindings (`vt.settings.v1`) keep the keys their owner chose: when a saved binding of one action uses a key or pad input that another action has only by default (someone who had put M on another action, for example), the action with the default loses it and the browser console says so; the map is then reached with a key set on the settings page.
 
 ## Settings
 

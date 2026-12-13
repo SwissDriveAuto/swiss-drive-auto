@@ -1,0 +1,339 @@
+/**
+ * Navigation in a world package: the full-screen map (map-screen.ts), the
+ * destination and the route to it (route.ts) for the way one travels now
+ * (by car while driving, else on foot), the turn hint and the distance left
+ * over the 3D view, a ribbon over the road for the next few hundred metres,
+ * a new route when the player leaves it and a message on arrival. The road
+ * graph and the place index load when the map is first opened.
+ */
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
+import type { MapManifest } from '../../tools/village/world/nav-format.ts';
+import { MapData } from './map-tiles.ts';
+import { MapScreen } from './map-screen.ts';
+import { checkPlaces, PlaceIndex } from './places.ts';
+import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
+
+export interface NavigationHost {
+  /** The package's map (undefined: a package without one). */
+  map: MapManifest | undefined;
+  baseUrl: string;
+  attribution: string;
+  extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  scene: Object3D;
+  /** The player now: position, view direction (yaw 0 looks north), whether driving or flying. */
+  player(): { x: number; z: number; yaw: number; driving: boolean; flying: boolean };
+  house(): { x: number; z: number } | undefined;
+  terrainHeightAt(x: number, z: number): number | undefined;
+  note(text: string): void;
+  isMapKey(code: string): boolean;
+  /** The map opened or closed (pause the game's input). */
+  onMapOpen(open: boolean): void;
+}
+
+/** Metres from the route before a new one is found, by how one travels. */
+const OFF_ROUTE = { car: 40, foot: 30, fly: 150 };
+/** Seconds off the route before a new one (and at least between two). */
+const OFF_ROUTE_SECONDS = 2;
+const REROUTE_GAP_MS = 4000;
+/** Arrival: this close to the destination (m). */
+const ARRIVED = 25;
+/** The ribbon runs this far ahead (m), this wide (m), this high over the ground (m). */
+const RIBBON_AHEAD = 600;
+const RIBBON_WIDTH = { car: 3.2, foot: 1.4 };
+const RIBBON_LIFT = 0.35;
+
+interface Destination {
+  x: number;
+  z: number;
+  label: string;
+}
+
+export class Navigation {
+  private readonly host: NavigationHost;
+  private screen: MapScreen | undefined;
+  private graph: NavGraph | undefined;
+  private places: PlaceIndex | undefined;
+  private loading: Promise<void> | undefined;
+  private dest: Destination | undefined;
+  private route: Route | undefined;
+  private tracker: RouteTracker | undefined;
+  /** Why there is no route to the destination, if there is none. */
+  private problem = '';
+  private offSince = 0;
+  private offChecked = 0;
+  private lastRoute = 0;
+  private readonly panel: HTMLElement;
+  private readonly arrow: HTMLElement;
+  private readonly next: HTMLElement;
+  private readonly rest: HTMLElement;
+  private readonly ribbon: Mesh;
+  private ribbonAt = -Infinity;
+  /** The last route's search time, ms (tests). */
+  lastRouteMs = 0;
+
+  constructor(host: NavigationHost) {
+    this.host = host;
+    this.panel = Object.assign(document.createElement('div'), { id: 'nav', hidden: true });
+    this.arrow = Object.assign(document.createElement('div'), { className: 'nav-arrow' });
+    this.next = Object.assign(document.createElement('div'), { className: 'nav-next' });
+    this.rest = Object.assign(document.createElement('div'), { className: 'nav-rest' });
+    const text = document.createElement('div');
+    text.append(this.next, this.rest);
+    this.panel.append(this.arrow, text);
+    document.body.appendChild(this.panel);
+    this.ribbon = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xc77dff, transparent: true, opacity: 0.6, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
+    this.ribbon.frustumCulled = false;
+    this.ribbon.renderOrder = 5;
+    this.ribbon.visible = false;
+    this.ribbon.name = 'route-ribbon';
+    host.scene.add(this.ribbon);
+  }
+
+  get mapOpen(): boolean {
+    return this.screen?.isOpen ?? false;
+  }
+
+  /** Opens or closes the map (the `map` action). */
+  toggleMap(): void {
+    const map = this.host.map;
+    if (!map) {
+      this.host.note('No map data in this package (build a world package with the map layer: npm run world:build)');
+      return;
+    }
+    if (this.screen?.isOpen) {
+      this.screen.close();
+      return;
+    }
+    if (!this.screen) {
+      this.screen = new MapScreen({
+        data: new MapData(map, this.host.baseUrl),
+        places: () => this.places,
+        player: () => this.host.player(),
+        house: () => this.host.house(),
+        destination: () => this.dest,
+        route: () => this.route,
+        routeStatus: () => this.status(),
+        setDestination: (x, z, label) => this.setDestination(x, z, label),
+        clearDestination: () => this.clearDestination(),
+        isMapKey: (code) => this.host.isMapKey(code),
+        attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
+        extent: this.host.extent,
+        onClose: () => this.host.onMapOpen(false),
+      });
+      document.body.appendChild(this.screen.root);
+    }
+    this.screen.openAt();
+    this.host.onMapOpen(true);
+    void this.load();
+  }
+
+  /** Loads the road graph and the place index (once). */
+  load(): Promise<void> {
+    const map = this.host.map;
+    if (!map) return Promise.resolve();
+    this.loading ??= (async () => {
+      const get = async (path: string) => {
+        const r = await fetch(this.host.baseUrl + path);
+        if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+        return r.json() as Promise<unknown>;
+      };
+      const [g, p] = await Promise.all([get(map.graph), get(map.places)]);
+      this.graph = new NavGraph(checkGraph(g));
+      this.places = new PlaceIndex(checkPlaces(p));
+      if (this.dest && !this.route) this.plan();
+    })().catch((err: unknown) => {
+      console.error('[map]', err);
+      this.problem = `The road graph could not be loaded: ${err instanceof Error ? err.message : String(err)}`;
+    });
+    return this.loading;
+  }
+
+  setDestination(x: number, z: number, label: string): void {
+    this.dest = { x, z, label };
+    this.plan();
+  }
+
+  clearDestination(): void {
+    this.dest = undefined;
+    this.setRoute(undefined);
+    this.problem = '';
+  }
+
+  /** The way one travels now. */
+  private mode(): TravelMode {
+    return this.host.player().driving ? 'car' : 'foot';
+  }
+
+  /** Finds the route from the player to the destination. */
+  private plan(): void {
+    const dest = this.dest;
+    const g = this.graph;
+    if (!dest || !g) return;
+    const t0 = performance.now();
+    this.lastRoute = t0;
+    const mode = this.mode();
+    const p = this.host.player();
+    const from = g.nearest(p.x, p.z, mode, 5000, p.driving ? p.yaw : undefined, true);
+    const to = g.nearest(dest.x, dest.z, mode, 5000, undefined, true);
+    const route = from && to ? findRoute(g, from, to, mode, dest) : undefined;
+    this.lastRouteMs = performance.now() - t0;
+    this.problem = route ? '' : `No ${mode === 'car' ? 'road for cars' : 'way'} to ${dest.label}`;
+    this.setRoute(route);
+    console.info(`[map] route ${mode} ${route ? `${(route.length / 1000).toFixed(1)} km, ${route.maneuvers.length} turns` : 'none'} in ${this.lastRouteMs.toFixed(1)} ms (${route?.settled ?? 0} nodes)`);
+  }
+
+  private setRoute(route: Route | undefined): void {
+    this.route = route;
+    this.tracker = route && new RouteTracker(route);
+    this.offSince = 0;
+    this.ribbonAt = -Infinity;
+    this.ribbon.visible = false;
+    if (this.tracker) {
+      const p = this.host.player();
+      this.tracker.update(p.x, p.z);
+    }
+  }
+
+  private status(): string {
+    if (!this.graph) return this.problem || 'Loading the roads and places…';
+    if (!this.dest) return 'No destination: click the map or search for a place.';
+    if (!this.route || !this.tracker) return this.problem || `To ${this.dest.label}`;
+    const r = this.route;
+    const left = this.tracker.remaining;
+    const how = r.mode === 'car' ? 'By car' : 'On foot';
+    return `To ${this.dest.label}\n${how}: ${formatDistance(left)}, about ${formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap))}`;
+  }
+
+  /** The route for the driving minimap (drive-hud.ts), from where the player is on it. */
+  get minimapRoute(): { pts: Float32Array; cum: Float32Array; from: number } | undefined {
+    return this.route && this.tracker ? { pts: this.route.pts, cum: this.route.cum, from: this.tracker.s } : undefined;
+  }
+
+  /** State for tests. */
+  get state() {
+    return {
+      loaded: !!this.graph,
+      mapOpen: this.mapOpen,
+      view: this.screen?.state,
+      destination: this.dest,
+      route: this.route && { mode: this.route.mode, length: this.route.length, seconds: this.route.seconds, turns: this.route.maneuvers.length, settled: this.route.settled, ms: this.lastRouteMs, first: [this.route.pts[0], this.route.pts[1]] },
+      along: this.tracker?.s,
+      offset: this.tracker?.offset,
+      remaining: this.tracker?.remaining,
+      hint: this.panel.hidden ? '' : `${this.next.textContent} | ${this.rest.textContent}`,
+      problem: this.problem,
+    };
+  }
+
+  /** Search the places (tests). */
+  search(q: string) {
+    return this.places?.search(q, 8, this.host.player()) ?? [];
+  }
+
+  /** Map screen access for tests. */
+  get map(): MapScreen | undefined {
+    return this.screen;
+  }
+
+  /** Per frame. */
+  update(now: number): void {
+    this.screen?.update(now);
+    const dest = this.dest;
+    const r = this.route;
+    const t = this.tracker;
+    if (!dest || !r || !t) {
+      this.panel.hidden = true;
+      this.ribbon.visible = false;
+      return;
+    }
+    const p = this.host.player();
+    t.update(p.x, p.z);
+    // arrived: at the destination, or at the end of the road to it
+    if (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED)) {
+      this.host.note(`You have arrived: ${dest.label}`);
+      this.clearDestination();
+      this.panel.hidden = true;
+      return;
+    }
+    // a new route when the way of travelling changes, or after a while off the route
+    const mode = this.mode();
+    const limit = p.flying ? OFF_ROUTE.fly : OFF_ROUTE[mode];
+    // off the route: far from it, and a road is nearer (away from all roads, a new route would start at the same place)
+    if (t.offset > limit && !this.offSince && now - this.offChecked > 1000) {
+      this.offChecked = now;
+      const road = this.graph?.nearest(p.x, p.z, mode, t.offset, undefined, true);
+      if (road && road.distance + limit < t.offset) this.offSince = now;
+    } else if (t.offset <= limit) this.offSince = 0;
+    if (now - this.lastRoute > REROUTE_GAP_MS && (mode !== r.mode || (this.offSince && now - this.offSince > OFF_ROUTE_SECONDS * 1000))) {
+      this.plan();
+      if (this.route) this.host.note(mode !== r.mode ? `New route ${mode === 'car' ? 'by car' : 'on foot'}` : 'Off the route: new route');
+      return;
+    }
+    this.hud(t);
+    this.updateRibbon(t);
+  }
+
+  private hud(t: RouteTracker): void {
+    const r = t.route;
+    const next = t.next();
+    const left = t.remaining;
+    const eta = formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap));
+    this.panel.hidden = this.mapOpen;
+    if (next && next.distance < 3000) {
+      this.arrow.textContent = TURN_ARROWS[next.maneuver.kind];
+      this.next.textContent = `In ${formatDistance(next.distance)} ${turnText(next.maneuver)}`;
+    } else {
+      this.arrow.textContent = '↑';
+      const end = r.length - t.s;
+      this.next.textContent = next ? `Follow the road for ${formatDistance(next.distance)}` : end > 30 ? `Destination in ${formatDistance(left)}` : `Destination ahead, ${formatDistance(left)} off the road`;
+    }
+    this.rest.textContent = `${this.dest!.label} · ${formatDistance(left)} · ${eta}${t.offset > 30 ? ` · ${formatDistance(t.offset)} off the route` : ''}`;
+  }
+
+  /** The ribbon from the player's place on the route over the next few hundred metres (rebuilt every 10 m). */
+  private updateRibbon(t: RouteTracker): void {
+    const r = t.route;
+    if (this.mapOpen) return;
+    if (Math.abs(t.s - this.ribbonAt) < 10 && this.ribbon.visible) return;
+    this.ribbonAt = t.s;
+    const s0 = Math.max(0, t.s - 15);
+    const s1 = Math.min(r.length, t.s + RIBBON_AHEAD);
+    if (s1 - s0 < 2) {
+      this.ribbon.visible = false;
+      return;
+    }
+    // points every 4 m (and at the route's own corners)
+    const ss: number[] = [];
+    for (let s = s0; s < s1; s += 4) ss.push(s);
+    for (let i = 0; i < r.cum.length; i++) if (r.cum[i]! > s0 && r.cum[i]! < s1) ss.push(r.cum[i]!);
+    ss.push(s1);
+    ss.sort((a, b) => a - b);
+    const pts = ss.map((s) => pointAlong(r, s));
+    const half = RIBBON_WIDTH[r.mode] / 2;
+    const pos = new Float32Array(pts.length * 6);
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)]!;
+      const b = pts[Math.min(pts.length - 1, i + 1)]!;
+      let dx = b[0] - a[0];
+      let dz = b[1] - a[1];
+      const l = Math.hypot(dx, dz) || 1;
+      dx /= l;
+      dz /= l;
+      const [x, z, roadY] = pts[i]!;
+      const ground = this.host.terrainHeightAt(x, z);
+      // on the ground, or on the road's own height where it runs above (bridges) or the ground is not loaded
+      const y = (ground === undefined || roadY > ground + 2 ? roadY : ground) + RIBBON_LIFT;
+      pos.set([x - dz * half, y, z + dx * half, x + dz * half, y, z - dx * half], i * 6);
+    }
+    const index: number[] = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = this.ribbon.geometry;
+    geo.setAttribute('position', new BufferAttribute(pos, 3));
+    geo.setIndex(index);
+    geo.computeBoundingSphere();
+    this.ribbon.visible = true;
+  }
+}
