@@ -95,7 +95,7 @@ export function parseHomeXml(xml: string): Sh3dHome {
     ignoreAttributes: false,
     attributeNamePrefix: '',
     parseAttributeValue: false,
-    isArray: (name) => ARRAY_TAGS.has(name),
+    isArray: (name, _path, _leaf, isAttribute) => !isAttribute && ARRAY_TAGS.has(name),
   });
   const doc = parser.parse(xml) as XmlNode;
   const home = doc.home as XmlNode | undefined;

@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { strToU8, zipSync } from 'fflate';
+import { importSh3d, type ImportOptions } from './import-sh3d.ts';
+import { parseHomeXml, sh3dColor } from './sh3d.ts';
+import { SAMPLE_HOME_XML } from './test-helpers.ts';
+import { validatePlan } from './validate.ts';
+
+const OPTS: ImportOptions = { floorHeight: 2.8, slabThickness: 0.25, anchor: { lv95_e: 2600000, lv95_n: 1200000 } };
+const sampleXml = () => readFileSync(SAMPLE_HOME_XML, 'utf8');
+
+/** A single-floor file: a 4 × 3 m box with one window, in Sweet Home 3D's cm and y-down plan. */
+function floorXml(opts: { height?: number; north?: number; window?: boolean } = {}): string {
+  const h = opts.height === undefined ? '' : ` height='${opts.height}'`;
+  const compass = opts.north === undefined ? '' : `<compass x='0' y='0' diameter='100' northDirection='${opts.north}'/>`;
+  const win = opts.window ? `<doorOrWindow id='w' name='Window' x='200' y='-3' elevation='100' angle='3.1415927' width='100' depth='20' height='120'/>` : '';
+  return `<?xml version='1.0'?><home version='7200' wallHeight='243.84'>${compass}
+    <wall id='a' xStart='0' yStart='0' xEnd='400' yEnd='0' thickness='20'${h}/>
+    <wall id='b' xStart='400' yStart='0' xEnd='400' yEnd='300' thickness='20'${h}/>
+    <wall id='c' xStart='400' yStart='300' xEnd='0' yEnd='300' thickness='20'${h}/>
+    <wall id='d' xStart='0' yStart='300' xEnd='0' yEnd='0' thickness='20'/>${win}</home>`;
+}
+
+describe('parseHomeXml', () => {
+  it('reads levels, walls, doors and windows (also inside furniture groups) and rooms', () => {
+    const home = parseHomeXml(sampleXml());
+    assert.equal(home.levels.length, 2);
+    assert.equal(home.walls.length, 12);
+    assert.equal(home.walls[0]!.level, 'level-ground');
+    assert.equal(home.doorsOrWindows.length, 11);
+    const grouped = home.doorsOrWindows.find((d) => d.id === 'u-window-east')!;
+    assert.equal(grouped.level, 'level-upper');
+    assert.equal(home.rooms[0]!.points.length, 4);
+    assert.equal(home.northDirection, 0);
+  });
+
+  it('converts ARGB colours', () => {
+    assert.equal(sh3dColor('FFE8D9B5'), '#e8d9b5');
+    assert.equal(sh3dColor(undefined), undefined);
+  });
+});
+
+describe('importSh3d', () => {
+  it('imports a multi-level file into levels, walls, openings, rooms and slabs', () => {
+    const { plan, manifest, warnings } = importSh3d([{ label: 'Home.xml', xml: sampleXml() }], OPTS);
+    assert.deepEqual(
+      plan.levels.map((l) => [l.id, l.elevation, l.ceilingHeight, l.slabThickness]),
+      [
+        ['L0', 0, 2.55, 0.25],
+        ['L1', 2.8, 2.4, 0.25],
+      ],
+    );
+    assert.equal(plan.walls.length, 11, 'the zero-length wall is dropped');
+    assert.ok(warnings.some((w) => w.includes('zero-length')));
+    assert.ok(plan.walls.every((w) => w.height === undefined), 'heights equal to the level height are not repeated per wall');
+    const south = plan.walls.find((w) => w.source === 'Home.xml#g-south')!;
+    assert.deepEqual(south.left, { color: '#e8d9b5' });
+
+    const door = plan.openings.find((o) => o.source === 'Home.xml#g-front-door')!;
+    assert.equal(door.type, 'door');
+    assert.equal(door.wall, south.id);
+    assert.equal(door.offset, 2.25, 'distance from the wall start (8, 6) to the centre x 5.75');
+    assert.equal(door.sill, 0);
+    const win = plan.openings.find((o) => o.source === 'Home.xml#g-window-east')!;
+    assert.equal(win.type, 'window');
+    assert.deepEqual([win.width, win.height, win.sill], [0.8, 1.1, 1]);
+    assert.equal(plan.openings.find((o) => o.source === 'Home.xml#u-window-east')!.wall, 'L1-w2');
+
+    assert.equal(plan.rooms?.[0]?.name, 'Living room');
+    assert.deepEqual(plan.slabs[0]!.outline, [
+      [-0.15, -0.15],
+      [8.15, -0.15],
+      [8.15, 6.15],
+      [-0.15, 6.15],
+    ]);
+    assert.deepEqual(manifest.anchor.local, [4, 3]);
+    assert.equal(manifest.rotation_deg, 0);
+    assert.deepEqual(
+      manifest.floors.map((f) => f.glb),
+      ['build/floor_0.glb', 'build/floor_1.glb'],
+    );
+    assert.equal(validatePlan(plan, manifest).errors.length, 0);
+  });
+
+  it('stacks single-floor files and keeps only real wall heights', () => {
+    const { plan, manifest } = importSh3d(
+      [
+        { label: 'f0.xml', xml: floorXml({ north: 0 }) },
+        { label: 'f1.xml', xml: floorXml({ height: 243.84, north: 0 }) },
+        { label: 'f2.xml', xml: floorXml({ height: 180, north: Math.PI / 2, window: true }) },
+      ],
+      { ...OPTS, floorHeight: 2.7, slabThickness: 0.3 },
+    );
+    assert.deepEqual(
+      plan.levels.map((l) => [l.elevation, l.ceilingHeight]),
+      [
+        [0, 2.4],
+        [2.7, 2.4],
+        [5.4, 2.4],
+      ],
+    );
+    assert.ok(plan.levels.every((l) => Array.isArray(l.assumed)));
+    assert.deepEqual(
+      plan.walls.filter((w) => w.level === 'L2').map((w) => w.height),
+      [1.8, 1.8, 1.8, undefined],
+    );
+    assert.ok(plan.walls.filter((w) => w.level !== 'L2').every((w) => w.height === undefined));
+    assert.equal(manifest.rotation_deg, 90, 'the one compass that was turned applies to all levels');
+    const win = plan.openings[0]!;
+    assert.equal(win.wall, 'L2-w1');
+    assert.equal(win.offset, 2);
+  });
+
+  it('reads Home.xml out of a .sh3d zip', async () => {
+    const { readInputs } = await import('./import-sh3d.ts');
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const dir = mkdtempSync(path.join(tmpdir(), 'vt-house-'));
+    const file = path.join(dir, 'f.sh3d');
+    writeFileSync(file, zipSync({ Home: new Uint8Array([0]), 'Home.xml': strToU8(floorXml()) }));
+    const [input] = readInputs([file]);
+    assert.match(input!.xml, /<home/);
+  });
+
+  it('refuses a mix of multi-level and single-floor files', () => {
+    assert.throws(() => importSh3d([{ label: 'a', xml: sampleXml() }, { label: 'b', xml: floorXml() }], OPTS), /not a mix/);
+  });
+});

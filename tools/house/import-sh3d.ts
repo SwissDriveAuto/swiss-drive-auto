@@ -214,11 +214,14 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
   // ---- north / rotation
   let north = opts.northDeg;
   if (north === undefined) {
-    const values = homes.map((h) => h.home.northDirection).filter((v): v is number => v !== undefined && Math.abs(v) > 1e-6);
-    const distinct = [...new Set(values.map((v) => round(v, 4)))];
+    // A compass left at its default (0) says nothing; prefer files where it was turned.
+    const set = homes.map((h) => h.home.northDirection).filter((v): v is number => v !== undefined);
+    const turned = set.filter((v) => Math.abs(v) > 1e-6);
+    const distinct = [...new Set(turned.map((v) => round(v, 4)))];
     if (distinct.length > 1) warnings.push(`files disagree on the north direction (${distinct.join(', ')} rad); using the first`);
-    north = values.length ? (values[0]! * 180) / Math.PI : 0;
-    if (!values.length) warnings.push('no compass north direction in the files; assuming north is plan up (rotation 0)');
+    if (turned.length && turned.length < set.length) warnings.push(`using the north direction ${round(turned[0]!, 4)} rad of the files that set one for all levels`);
+    if (!set.length) warnings.push('no compass in the files; assuming north is plan up (rotation 0)');
+    north = turned.length ? (turned[0]! * 180) / Math.PI : 0;
   }
 
   const plan: Plan = {
