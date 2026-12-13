@@ -1,6 +1,6 @@
 /**
  * Village Twin viewer (P1a): loads the house package served at `./house/`
- * and lets one walk through it on the desktop (pointer lock, WASD) or in a
+ * and lets one walk through it on the desktop (pointer lock, W/S walk, A/D turn) or in a
  * WebXR headset (Quest 2 browser). See viewer/README.md.
  */
 import {
@@ -32,6 +32,8 @@ import { PathFollower, Walker } from './walker.ts';
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
 const EYE_HEIGHT = 1.6;
+/** Keyboard turn rate, radians per second. */
+const TURN_SPEED = 1.8;
 const WALK_SPEED = 1.4;
 const RUN_SPEED = 3;
 const FLY_SPEED = 4;
@@ -318,8 +320,12 @@ function updateDesktop(dt: number): void {
   let wish = autopilotWish(dt);
   let dy = 0;
   if (!wish) {
-    const fwd = desktop.axis('KeyS', 'KeyW');
-    const side = desktop.axis('KeyA', 'KeyD');
+    // A/D and the left/right arrows turn; Z/X step sideways.
+    const turn = desktop.axis('KeyD', 'KeyA') + desktop.axis('ArrowRight', 'ArrowLeft');
+    desktop.yaw += Math.sign(turn) * TURN_SPEED * dt;
+    rig.rotation.y = desktop.yaw;
+    const fwd = Math.sign(desktop.axis('KeyS', 'KeyW') + desktop.axis('ArrowDown', 'ArrowUp'));
+    const side = desktop.axis('KeyZ', 'KeyX');
     const speed = w.fly ? FLY_SPEED : desktop.keys.has('ShiftLeft') || desktop.keys.has('ShiftRight') ? RUN_SPEED : WALK_SPEED;
     const len = Math.hypot(fwd, side) || 1;
     const s = Math.sin(desktop.yaw);
