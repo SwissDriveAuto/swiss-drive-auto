@@ -56,6 +56,8 @@ const LEGACY_KEY_ACTIONS: Record<string, string> = {
   KeyG: 'stairs',
   KeyT: 'roads',
   KeyB: 'buildings',
+  // added after the bindings model: the ground look (game textures / aerial imagery)
+  KeyY: 'ground',
   KeyV: 'drive',
   KeyX: 'drive-view',
   KeyU: 'drive-reset',

@@ -1,0 +1,335 @@
+/**
+ * The game look of the ground: terrain shaded from the land cover of the
+ * world package (tools/village/world/ground-format.ts) instead of the aerial
+ * imagery. Per terrain tile one lit Lambert material (it takes the sun,
+ * the sky light and the shadows of the scene like everything else) whose
+ * shader
+ *
+ * - reads the tile's two land-cover planes (share of forest, rock, scree,
+ *   snow, water, wetland, gravel and asphalt per 2 m at the finest level;
+ *   grass is the rest), with the lookup wobbled by noise and the shares
+ *   sharpened near the camera, so borders are soft but not blurred;
+ * - adds rock on steep faces (more than about 45°) and alpine grass and snow
+ *   with height;
+ * - colours every surface from a small palette varied by two large noise
+ *   scales (fields, hill sides), times tiling detail from two procedural
+ *   textures made here at load time (grass, tree crowns seen from above,
+ *   rock, pebbles, scree, snow, noise; no downloaded assets), each sampled at
+ *   two scales and turned against each other so the tiling does not show;
+ *   rock is projected from three sides on steep faces;
+ * - draws water flat (its normal straight up) and dark, with the sky
+ *   reflected by a Fresnel term.
+ *
+ * The tiles' own vertex normals are computed from their height grid when the
+ * material is first used (`gridNormals`); their uv (north-west at 0, 0) maps
+ * the land cover as it maps the aerial image.
+ */
+import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RGBAFormat, UnsignedByteType, type BufferGeometry, type Texture } from 'three';
+import type { GroundTile } from '../../tools/village/world/ground-format.ts';
+import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
+
+/** Side of the procedural detail textures, px (two RGBA8 with mipmaps: about 0.7 MB of GPU memory). */
+export const DETAIL_SIZE = 256;
+
+/** Nearest feature point of a tiling cellular pattern: its offset from (x, y) in cells, its distance, the second distance and its hash. */
+function nearestCell(x: number, y: number, cells: number, seed: number): { dx: number; dy: number; f1: number; f2: number; id: number } {
+  const fx = x * cells;
+  const fy = y * cells;
+  const ix = Math.floor(fx);
+  const iy = Math.floor(fy);
+  let best = { dx: 0, dy: 0, f1: 9, f2: 9, id: 0 };
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      const cx = wrap(ix + i, cells);
+      const cy = wrap(iy + j, cells);
+      const px = ix + i + 0.15 + 0.7 * hash(cx, cy, seed);
+      const py = iy + j + 0.15 + 0.7 * hash(cx, cy, seed + 1);
+      const d = Math.hypot(px - fx, py - fy);
+      if (d < best.f1) best = { dx: fx - px, dy: fy - py, f1: d, f2: best.f1, id: hash(cx, cy, seed + 2) };
+      else if (d < best.f2) best.f2 = d;
+    }
+  return best;
+}
+
+/**
+ * The detail textures, values around 0.5 (brightness factors in the shader).
+ * A: grass, tree crowns from above (lit from the sun's side), rock, pebbles.
+ * B: scree, fields (patches with their own shade, darker margins), large-scale noise, mid-scale noise.
+ */
+export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8Array } {
+  const a = new Uint8Array(size * size * 4);
+  const b = new Uint8Array(size * size * 4);
+  // the sun's side in texture space (u east, v south; spec: sun bearing 130°)
+  const sx = 0.77;
+  const sy = 0.64;
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const o = (y * size + x) * 4;
+      // grass: tufts and darker gaps, a little clover-like mottling
+      const tuft = cellular(u, v, 24, 3);
+      // (features of 4–30 px: still there a few mip levels down, where grass is mostly seen)
+      const grass = 0.5 + 1.1 * (fbm(u, v, 8, 4, 1) - 0.5) + 0.3 * (noise(u, v, 48, 2) - 0.5) - 0.22 * (1 - Math.min(1, (tuft.f2 - tuft.f1) * 2.5));
+      // tree crowns from above: round, lit on the sun's side, dark gaps between them
+      const c = nearestCell(u, v, 6, 11);
+      const r = c.f1 / 0.62;
+      const crown = r < 1 ? Math.sqrt(1 - r * r) : 0;
+      const lit = r < 1 ? (c.dx * sx + c.dy * sy) / Math.max(c.f1, 1e-3) : 0;
+      const canopy = 0.18 + crown * (0.5 + 0.25 * lit * Math.min(1, r * 1.5)) * (0.8 + 0.4 * c.id) + 0.12 * (noise(u, v, 96, 13) - 0.5);
+      // rock: layered, with fine cracks
+      const crack = 1 - Math.min(1, Math.abs(fbm(u, v, 8, 3, 21) - 0.5) / 0.02);
+      const rock = 0.5 + 0.34 * (fbm(u * 1.0, v * 2.0, 4, 4, 23) - 0.5) + 0.16 * (noise(u, v, 64, 25) - 0.5) - 0.3 * crack;
+      // pebbles
+      const p = cellular(u, v, 48, 31);
+      const pebbles = 0.32 + 0.45 * Math.min(1, (p.f2 - p.f1) * 4) * (0.55 + 0.45 * p.id) + 0.06 * (noise(u, v, 128, 33) - 0.5);
+      a[o] = byte(grass);
+      a[o + 1] = byte(canopy);
+      a[o + 2] = byte(rock);
+      a[o + 3] = byte(pebbles);
+      // scree: angular stones of many sizes, shaded on the sun's side
+      const s = nearestCell(u, v, 20, 41);
+      const edge = Math.min(1, (s.f2 - s.f1) * 3);
+      const scree = 0.3 + 0.45 * edge * (0.5 + 0.5 * s.id) + 0.1 * ((s.dx * sx + s.dy * sy) / Math.max(s.f1, 1e-3)) * edge + 0.08 * (noise(u, v, 96, 43) - 0.5);
+      // fields: irregular patches, each with its own shade, a darker margin between them
+      const f = nearestCell(u + 0.03 * (noise(u, v, 16, 55) - 0.5), v + 0.03 * (noise(u, v, 16, 57) - 0.5), 8, 51);
+      const field = (0.15 + 0.8 * f.id) * Math.min(1, (f.f2 - f.f1) * 30);
+      b[o] = byte(scree);
+      b[o + 1] = byte(field);
+      b[o + 2] = byte(0.5 + (fbm(u, v, 4, 5, 61) - 0.5) * 1.7);
+      b[o + 3] = byte(0.5 + (fbm(u, v, 8, 3, 71) - 0.5) * 1.5);
+    }
+  return { a, b };
+}
+
+/** Colours (linear) of the surfaces and the sky the water reflects. */
+const PALETTE = {
+  grass: [0.072, 0.13, 0.028],
+  grassDry: [0.15, 0.17, 0.055],
+  grassAlpine: [0.15, 0.14, 0.07],
+  broadleaf: [0.03, 0.062, 0.016],
+  conifer: [0.018, 0.04, 0.02],
+  rock: [0.17, 0.16, 0.145],
+  scree: [0.25, 0.24, 0.22],
+  snow: [0.8, 0.84, 0.9],
+  water: [0.012, 0.03, 0.04],
+  wetland: [0.07, 0.085, 0.03],
+  gravel: [0.27, 0.245, 0.2],
+  asphalt: [0.085, 0.087, 0.092],
+  sky: [0.42, 0.58, 0.82],
+} as const;
+
+const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+
+const VERTEX_HEAD = /* glsl */ `
+varying vec3 vtGP;
+varying vec3 vtGN;
+varying vec2 vtGUv;`;
+
+const VERTEX_BODY = /* glsl */ `
+  vtGP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  vtGN = normalize(mat3(modelMatrix) * objectNormal);
+  vtGUv = uv;`;
+
+const FRAGMENT_HEAD = /* glsl */ `
+uniform sampler2D vtLcA;
+uniform sampler2D vtLcB;
+uniform sampler2D vtDetA;
+uniform sampler2D vtDetB;
+uniform float vtLcTexel;
+varying vec3 vtGP;
+varying vec3 vtGN;
+varying vec2 vtGUv;
+float vtWater;
+vec3 vtWaterLight;
+// a share sharpened into a crisp, noisy edge near the camera (k: 0 sharp … 1 as stored)
+float vtSharp(float w, float n, float width, float k) {
+  return mix(smoothstep(0.5 - width, 0.5 + width, w + (n - 0.5) * 0.6 * width * 2.0), w, k);
+}
+vec3 vtGroundColour() {
+  vec2 p = vtGP.xz;
+  vec3 n = normalize(vtGN);
+  float dist = length(vtGP - cameraPosition);
+  vec4 dA1 = texture2D(vtDetA, p * (1.0 / 6.7));
+  vec4 dA2 = texture2D(vtDetA, mat2(0.8, 0.6, -0.6, 0.8) * p * (1.0 / 29.0) + 0.37);
+  vec4 dB1 = texture2D(vtDetB, p * (1.0 / 11.3));
+  vec4 dB2 = texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53);
+  float macro = texture2D(vtDetB, p * (1.0 / 730.0)).b;
+  float macro2 = texture2D(vtDetB, mat2(0.8, -0.6, 0.6, 0.8) * p * (1.0 / 3100.0) + 0.21).b;
+  float mid = dB2.a;
+  // the land cover, its lookup wobbled so borders are not pixel-straight
+  vec2 wob = (vec2(dB2.b, mid) - 0.5) * vtLcTexel * 1.6 + (vec2(dB1.a, dA2.a) - 0.5) * vtLcTexel * 0.6;
+  vec4 a = texture2D(vtLcA, vtGUv + wob);
+  vec4 b = texture2D(vtLcB, vtGUv + wob);
+  float k = smoothstep(150.0, 2500.0, dist);
+  float forest = vtSharp(a.r, mid * 0.6 + dA2.a * 0.4, 0.18, k);
+  float rock = vtSharp(a.g, dB1.a, 0.25, k);
+  float scree = vtSharp(a.b, dB1.a, 0.25, k);
+  float snow = vtSharp(a.a, mid, 0.2, k);
+  float water = vtSharp(b.r, dB2.b, 0.12, k);
+  float wet = vtSharp(b.g, mid, 0.25, k);
+  float gravel = vtSharp(b.b, dB1.a, 0.3, k);
+  float asphalt = vtSharp(b.a, dB1.a, 0.3, k);
+  // steep faces are rock, except under water, snow and roads
+  float steep = smoothstep(0.74, 0.56, n.y + (mid - 0.5) * 0.18);
+  float soft = max(0.0, 1.0 - water - snow - asphalt - gravel);
+  rock = max(rock, steep * soft);
+  forest *= 1.0 - steep * 0.85;
+  scree *= 1.0 - steep;
+  // snow high up on gentle slopes
+  float h = vtGP.y + (macro - 0.5) * 300.0;
+  snow = max(snow, smoothstep(2650.0, 2900.0, h) * smoothstep(0.6, 0.8, n.y) * soft);
+  float sum = forest + rock + scree + snow + water + wet + gravel + asphalt;
+  if (sum > 1.0) {
+    forest /= sum; rock /= sum; scree /= sum; snow /= sum; water /= sum; wet /= sum; gravel /= sum; asphalt /= sum;
+    sum = 1.0;
+  }
+  float grass = 1.0 - sum;
+
+  // grass: meadow colour drifting with the fields and hill sides, drier and browner high up
+  vec3 gc = mix(${vec3(PALETTE.grass)}, ${vec3(PALETTE.grassDry)}, smoothstep(0.35, 0.85, macro * 0.6 + macro2 * 0.4));
+  gc *= 0.82 + 0.36 * smoothstep(0.2, 0.8, mid);
+  // fields in the valleys: mown, grazed and long grass side by side
+  float field = texture2D(vtDetB, p * (1.0 / 760.0) + 0.17).g;
+  vec3 fieldTint = field < 0.05 ? vec3(0.8, 0.78, 0.6) : mix(vec3(1.18, 1.1, 0.85), vec3(0.85, 0.95, 0.8), field);
+  gc *= mix(fieldTint, vec3(1.0), smoothstep(900.0, 1300.0, h) * 0.8 + 0.2 * k);
+  gc = mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
+  // close up a finer grass sample too (blades and tufts at a few centimetres)
+  float gd = mix(dA1.r, dA2.r, 0.4);
+  // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
+  float gf = texture2D(vtDetA, mat2(0.6, 0.8, -0.8, 0.6) * p * (1.0 / 0.8) + 0.71).r;
+  gd = mix(mix(gd, gf, 0.6), gd, smoothstep(15.0, 60.0, dist));
+  gc *= 0.55 + 0.9 * gd;
+  // forest seen from above: crowns, darker for conifers high up
+  vec3 fc = mix(${vec3(PALETTE.broadleaf)}, ${vec3(PALETTE.conifer)}, smoothstep(900.0, 1500.0, h));
+  fc *= (0.45 + 1.1 * dA2.g) * (0.85 + 0.3 * macro);
+  // rock: projected from the three sides on steep faces
+  float rd = dA1.b;
+  if (rock > 0.01) {
+    vec3 bw = pow(abs(n), vec3(4.0));
+    bw /= bw.x + bw.y + bw.z;
+    vec2 q = vec2(p.x, vtGP.y);
+    rd = bw.y * mix(dA1.b, dA2.b, 0.4) + bw.x * texture2D(vtDetA, vec2(p.y, vtGP.y) * (1.0 / 9.0)).b + bw.z * texture2D(vtDetA, q * (1.0 / 9.0)).b;
+  }
+  vec3 rc = ${vec3(PALETTE.rock)} * (0.5 + 1.0 * rd) * (0.85 + 0.3 * macro2);
+  vec3 sc = ${vec3(PALETTE.scree)} * (0.55 + 0.9 * dB1.r);
+  vec3 snc = ${vec3(PALETTE.snow)} * (0.9 + 0.2 * dB2.a);
+  vec3 wc = ${vec3(PALETTE.water)} * (0.9 + 0.2 * macro);
+  vec3 wlc = mix(${vec3(PALETTE.wetland)} * (0.7 + 0.6 * dA1.r), wc, smoothstep(0.62, 0.7, dB2.a) * 0.7);
+  vec3 grc = ${vec3(PALETTE.gravel)} * (0.6 + 0.8 * dA1.a) * (0.9 + 0.2 * mid);
+  vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a);
+  vec3 col = gc * grass + fc * forest + rc * rock + sc * scree + snc * snow + wc * water + wlc * wet + grc * gravel + ac * asphalt;
+
+  // water: flat, the sky reflected (Fresnel), a little ripple
+  vtWater = water;
+  vec3 v = normalize(cameraPosition - vtGP);
+  float fres = 0.03 + 0.97 * pow(1.0 - clamp(v.y, 0.0, 1.0), 5.0);
+  vtWaterLight = water * ${vec3(PALETTE.sky)} * fres * (0.9 + 0.2 * dB1.a);
+  return col;
+}`;
+
+const MAP_BODY = /* glsl */ `
+  diffuseColor.rgb = vtGroundColour();`;
+
+const NORMAL_BODY = /* glsl */ `
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), vtWater));`;
+
+const EMISSIVE_BODY = /* glsl */ `
+  totalEmissiveRadiance += vtWaterLight;`;
+
+/** What every tile's ground material shares: the detail textures. */
+export class GroundLook {
+  readonly detailA: DataTexture;
+  readonly detailB: DataTexture;
+  /** Time spent making the detail textures, ms. */
+  readonly ms: number;
+
+  constructor(anisotropy: number) {
+    const t0 = performance.now();
+    const d = groundDetailData();
+    this.detailA = tilingTexture(d.a, DETAIL_SIZE, anisotropy);
+    this.detailB = tilingTexture(d.b, DETAIL_SIZE, anisotropy);
+    this.ms = performance.now() - t0;
+  }
+
+  /** The material of one terrain tile, from its land cover textures. */
+  material(lcA: Texture, lcB: Texture, size: number): MeshLambertMaterial {
+    const m = new MeshLambertMaterial({ color: 0xffffff });
+    m.name = 'ground';
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.vtLcA = { value: lcA };
+      shader.uniforms.vtLcB = { value: lcB };
+      shader.uniforms.vtDetA = { value: this.detailA };
+      shader.uniforms.vtDetB = { value: this.detailB };
+      shader.uniforms.vtLcTexel = { value: 1 / size };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <project_vertex>', `#include <project_vertex>${VERTEX_BODY}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>${MAP_BODY}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL_BODY}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${EMISSIVE_BODY}`);
+    };
+    m.customProgramCacheKey = () => 'vt-ground';
+    return m;
+  }
+
+  dispose(): void {
+    this.detailA.dispose();
+    this.detailB.dispose();
+  }
+}
+
+/** The two land-cover textures of a decoded ground tile (linear, mipmapped, clamped at the tile edge). */
+export function groundTextures(tile: GroundTile, anisotropy = 1): [DataTexture, DataTexture] {
+  const make = (data: Uint8Array) => {
+    const t = new DataTexture(data, tile.size, tile.size, RGBAFormat, UnsignedByteType);
+    t.magFilter = LinearFilter;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = Math.min(anisotropy, 4);
+    t.colorSpace = NoColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  return [make(tile.a), make(tile.b)];
+}
+
+/**
+ * Vertex normals of a terrain tile from its grid of (n + 1)² posts (row by
+ * row, then the skirt, as the build writes them): central differences inside,
+ * one-sided at the edge; the skirt gets the normal of the edge post above it.
+ */
+export function gridNormals(geometry: BufferGeometry, n: number): void {
+  if (geometry.getAttribute('normal')) return;
+  const pos = geometry.getAttribute('position');
+  const s = n + 1;
+  const count = pos.count;
+  const out = new Float32Array(count * 3);
+  const h = (i: number, j: number) => pos.getY(j * s + i);
+  const dx = (pos.getX(n) - pos.getX(0)) / n;
+  const dz = (pos.getZ(n * s) - pos.getZ(0)) / n;
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const i0 = Math.max(0, i - 1);
+      const i1 = Math.min(n, i + 1);
+      const j0 = Math.max(0, j - 1);
+      const j1 = Math.min(n, j + 1);
+      const gx = (h(i1, j) - h(i0, j)) / ((i1 - i0) * dx);
+      const gz = (h(i, j1) - h(i, j0)) / ((j1 - j0) * dz);
+      const l = Math.hypot(gx, 1, gz);
+      const o = (j * s + i) * 3;
+      out[o] = -gx / l;
+      out[o + 1] = 1 / l;
+      out[o + 2] = -gz / l;
+    }
+  // the skirt: each vertex below an edge post gets that post's normal
+  for (let v = s * s; v < count; v++) {
+    const i = Math.round((pos.getX(v) - pos.getX(0)) / dx);
+    const j = Math.round((pos.getZ(v) - pos.getZ(0)) / dz);
+    const k = (Math.min(n, Math.max(0, j)) * s + Math.min(n, Math.max(0, i))) * 3;
+    out[v * 3] = out[k]!;
+    out[v * 3 + 1] = out[k + 1]!;
+    out[v * 3 + 2] = out[k + 2]!;
+  }
+  geometry.setAttribute('normal', new BufferAttribute(out, 3));
+}

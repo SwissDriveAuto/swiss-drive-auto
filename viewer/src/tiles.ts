@@ -52,6 +52,8 @@ export interface TileNode {
   children: TileNode[];
   refinable: boolean;
   empty: 'none' | 'part' | 'all';
+  /** The manifest's flags of the tile (types.ts `TILE_FLAG_*`). */
+  flags: number;
 }
 
 /** GPU memory of a texture of `size`² RGBA8 with mipmaps, bytes. */
@@ -90,6 +92,7 @@ export class TileTree {
         children: [],
         refinable: (f & TILE_FLAG_REFINABLE) !== 0,
         empty: f & TILE_FLAG_EMPTY ? 'all' : f & TILE_FLAG_PARTLY_EMPTY ? 'part' : 'none',
+        flags: f,
       };
       flags.set(id, f);
       this.byId.set(id, node);
