@@ -36,6 +36,9 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Driving: ghost car of the best run
 - [ ] Obstacles besides buildings: walls, trees, bridge railings (the game look's trees are drawn but have no collision yet)
 - [ ] Real junctions and measured road widths
+- [ ] Vegetation by distance, three steps: far away only the ground colour (done), at middle distance cheap flat tree pictures (billboards) so forests keep their shape from the air, close up the full 3D trees and later ground detail (grass tufts, bushes); budgets per quality level
+- [ ] Optional mixed ground look: aerial imagery far away, game textures and trees near the player, with a soft blend between them
+- [ ] Tree planting and ground decoding off the main thread, to remove the extra stutter when driving in the game look
 
 ## Imagery: download, toggle and streaming
 
