@@ -4,12 +4,15 @@
  * (by car while driving, else on foot), the turn hint and the distance left
  * over the 3D view, a ribbon over the road for the next few hundred metres,
  * a new route when the player leaves it and a message on arrival. The road
- * graph and the place index load when the map is first opened.
+ * graph and the place index load when the map is first opened. A
+ * destination is named from the address layer (place-label.ts) once its
+ * tile has loaded: the map panel, the banner and the arrival say the same.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
 import type { MapManifest } from '../../tools/village/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
+import type { LabelKind } from './place-label.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 
@@ -32,6 +35,12 @@ export interface NavigationHost {
   onMapOpen(open: boolean): void;
   /** A layer over the map (the race designer). */
   overlay?: MapOverlay;
+  /** The label of a destination from the address layer (undefined: a package without one). */
+  label?(x: number, z: number, kind: LabelKind): Promise<string>;
+  /** Teleports to a point chosen on the map (teleport.ts). */
+  teleport?(x: number, z: number, label: string): void;
+  /** The teleport's keys, pad button and text (the `map-teleport` binding). */
+  teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
 }
 
 /** Metres from the route before a new one is found, by how one travels. */
@@ -118,8 +127,10 @@ export class Navigation {
         route: () => this.route,
         routeStatus: () => this.status(),
         location: () => this.host.location(),
-        setDestination: (x, z, label) => this.setDestination(x, z, label),
+        setDestination: (x, z, label, resolve) => this.setDestination(x, z, label, resolve),
         clearDestination: () => this.clearDestination(),
+        ...(this.host.teleport ? { teleport: this.host.teleport } : {}),
+        ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
         extent: this.host.extent,
@@ -164,9 +175,20 @@ export class Navigation {
     return this.screen;
   }
 
-  setDestination(x: number, z: number, label: string): void {
-    this.dest = { x, z, label };
+  /** Sets the destination; `resolve` names it from the address layer when that has loaded (the label meanwhile: `label`). */
+  setDestination(x: number, z: number, label: string, resolve?: LabelKind): void {
+    const dest = { x, z, label };
+    this.dest = dest;
     this.plan();
+    if (resolve && this.host.label)
+      void this.host
+        .label(x, z, resolve)
+        .then((text) => {
+          if (this.dest !== dest || !text || text === dest.label) return;
+          dest.label = text;
+          if (this.problem) this.problem = this.problem.replace(label, text);
+        })
+        .catch((err: unknown) => console.warn('[map] label', err));
   }
 
   clearDestination(): void {

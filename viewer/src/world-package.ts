@@ -1495,6 +1495,32 @@ export class WorldStreamer implements Scenery {
     });
   }
 
+  // ---------------------------------------------------------------- teleport (teleport.ts)
+
+  /**
+   * Whether what a teleport to (x, z) stands on is loaded: the terrain there
+   * at the level the roads are fitted to (or the finest built there), the
+   * buildings tile over the point, and with `roads` the centreline tiles
+   * within 600 m (a failed or missing tile counts as loaded).
+   */
+  readyAt(x: number, z: number, roads = false): boolean {
+    const done = (key: string) => ['ready', 'missing', 'failed'].includes(this.items.get(key)?.state ?? '');
+    const t = this.readyTileAt(x, z);
+    const level = t ? (this.tree.byId.get(t.id)?.level ?? 0) : -1;
+    if (level < Math.min(this.fittedLevel, this.tree.finestAt(x, z)?.level ?? 0)) return false;
+    const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
+    if (b && !done(`buildings:${b.id}`)) return false;
+    return !roads || this.lineTiles.filter((lt) => boxDistance(lt.box, x, lt.box.minY, z) < 600).every((lt) => done(`lines:${lt.id}`));
+  }
+
+  /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there and the tallest building of the buildings tile. */
+  heightBound(x: number, z: number): number | undefined {
+    const terrain = this.tree.finestAt(x, z)?.box.maxY;
+    const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
+    const top = b && b.count > 0 ? b.box.maxY : undefined;
+    return terrain === undefined ? top : top === undefined ? terrain : Math.max(terrain, top);
+  }
+
   // ---------------------------------------------------------------- statistics
 
   /** Level of the terrain tile drawn at (x, z) now, and the finest built there (tests: does loading keep up?). */

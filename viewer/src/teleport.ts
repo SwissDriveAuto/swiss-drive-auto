@@ -191,7 +191,6 @@ export interface TeleportOptions {
 interface Hold {
   x: number;
   z: number;
-  mode: MoveMode;
   /** The altitude before (kept when flying) and the height held at. */
   y: number;
   hy: number;
@@ -258,7 +257,7 @@ export class Teleporter {
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, mode, y: p.y, hy, yaw, roads: !!opts.roads, label, since: undefined, resolve };
+      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads, label, since: undefined, resolve };
       h.hold(x, hy, z, yaw);
       if (!h.ready(x, z, !!opts.roads)) h.note(`Teleporting${label}: loading the area…`);
     });
@@ -274,7 +273,8 @@ export class Teleporter {
         return true;
       }
       this.pending = undefined;
-      const p = placeFor(hold.mode, hold, { y: hold.y, yaw: hold.yaw }, this.host.queries);
+      // the way one moves now (one may have got in or out meanwhile)
+      const p = placeFor(this.host.mode(), hold, { y: hold.y, yaw: hold.yaw }, this.host.queries);
       this.host.place(p);
       this.host.note(`${placementText(p)}${hold.label}${now - hold.since >= TELEPORT.holdMs ? ' (the area is still loading)' : ''}`);
       if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, y: p.y!, since: now, readySince: undefined, last: -Infinity };

@@ -1,6 +1,8 @@
 /**
- * Races on the full-screen map: a "Races" panel (list, new, rename,
- * duplicate, delete, route to a start, edit) and the 2D race designer drawn
+ * Races on the full-screen map: a "Races" panel (list, start, new, rename,
+ * duplicate, delete, route to a start, edit), the start flags of all races
+ * (a click on one shows the race with Start, Route there, Teleport there and
+ * Edit) and the 2D race designer drawn
  * over the map. Editing: a click on the map adds the current tool's item
  * (checkpoint, start, finish, ramp) on the nearest road, facing along it
  * the way the race goes; with Shift it is placed freely and the drag sets
@@ -24,6 +26,10 @@ export interface RaceMapHost {
   roads(): NavGraph | undefined;
   player(): { x: number; z: number; yaw: number };
   setDestination(x: number, z: number, label: string): void;
+  /** Closes the map, teleports to the race's start in the current vehicle (getting in when on foot) and starts it (races.ts `prepare`, then `start`). */
+  startRace(id: string): void;
+  /** Teleports to a point and closes the map. */
+  teleport?(x: number, z: number, label: string): void;
   /** Closes the map and turns the 3D designer on for the edited race. */
   design3d(): void;
   /** Closes the map and test-drives the edited race (from a little before checkpoint `from`, the finish when it is the number of checkpoints; else from the start). */
@@ -95,6 +101,8 @@ export class RaceMap implements MapOverlay {
   private readonly routes = new Map<string, Route | null>();
   private confirmDelete: string | undefined;
   private renaming: string | undefined;
+  /** The race whose start flag was clicked (its details on top of the panel). */
+  private picked: string | undefined;
   private lastMpp = 6;
 
   constructor(host: RaceMapHost) {
@@ -124,6 +132,7 @@ export class RaceMap implements MapOverlay {
       ev.stopPropagation();
       if (ev.key === 'Enter') create();
     });
+    const picked = !e && this.picked ? list.find((r) => r.id === this.picked) : undefined;
     const rows = list.map((r) => {
       const editing = e?.race.id === r.id;
       const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}`;
@@ -143,12 +152,13 @@ export class RaceMap implements MapOverlay {
         li.append(input);
         queueMicrotask(() => input.focus());
       } else li.append(el('div', { className: 'race-title', textContent: r.name }));
-      li.append(el('small', { textContent: info + (r.problem ? ` · not drivable: ${r.problem}` : '') + (r.mismatch ? ` · ${r.mismatch}` : '') }));
+      li.append(el('small', { textContent: info + (r.problem ? ` · not drivable: ${r.problem}` : '') + (r.unsaved ? ' · unsaved changes in a draft' : '') + (r.mismatch ? ` · ${r.mismatch}` : '') }));
       const confirming = this.confirmDelete === r.id;
       li.append(
         el(
           'div',
           { className: 'map-buttons' },
+          ...(r.startable ? [this.startButton(r.id, r.name)] : []),
           button(editing ? 'Editing' : 'Edit', 'Edit this race on the map', () => void races.edit(r.id), editing),
           button('Route', 'Route to its start', () => r.start && this.host.setDestination(r.start.x, r.start.z, `Start of ${r.name}`), !r.start),
           button('Rename', 'Rename the race', () => {
@@ -169,10 +179,74 @@ export class RaceMap implements MapOverlay {
       );
       return li;
     });
-    const parts: Node[] = [head, el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)), el('ul', { className: 'race-list' }, ...rows)];
+    const parts: Node[] = [head];
+    if (picked) parts.push(this.pickedBox(picked));
+    parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)), el('ul', { className: 'race-list' }, ...rows));
     if (!list.length) parts.push(el('p', { className: 'small', textContent: 'No races yet: name one and press New, then click on the map to add its start and checkpoints.' }));
     if (e) parts.push(this.editPanel(e));
     this.panel.replaceChildren(...parts);
+  }
+
+  private startButton(id: string, name: string): HTMLButtonElement {
+    const b = button('Start', `Close the map, go to the start of ${name} in your vehicle (getting in when on foot) and start it: the clock starts when you drive off`, () => this.host.startRace(id));
+    b.classList.add('race-start-button');
+    return b;
+  }
+
+  /** The race whose start flag was clicked: name, best times, Start, Route there, Teleport there, Edit. */
+  private pickedBox(r: ReturnType<Races['list']>[number]): HTMLElement {
+    const races = this.host.races;
+    const best = [r.best !== undefined ? `car ${formatRaceTime(r.best)}` : '', r.bikeBest !== undefined ? `motorbike ${formatRaceTime(r.bikeBest)}` : ''].filter(Boolean).join(' · ');
+    const why = r.startable ? '' : (races.promptFor(r.id, 'drive')?.reason ?? '');
+    const start = r.start!;
+    return el(
+      'div',
+      { className: 'race-picked' },
+      el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }),
+      el('small', { textContent: `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${best ? `best ${best}` : 'no best time yet'}${why ? ` · ${why}` : ''}` }),
+      el(
+        'div',
+        { className: 'map-buttons' },
+        ...(r.startable ? [this.startButton(r.id, r.name)] : []),
+        button('Route there', 'Route to its start', () => this.host.setDestination(start.x, start.z, `Start of ${r.name}`)),
+        ...(this.host.teleport ? [button('Teleport there', 'Close the map and teleport to its start', () => this.host.teleport!(start.x, start.z, `the start of ${r.name}`))] : []),
+        button('Edit', 'Edit this race on the map', () => {
+          this.picked = undefined;
+          void races.edit(r.id);
+        }),
+        button('×', 'Close', () => {
+          this.picked = undefined;
+          this.render();
+        }),
+      ),
+    );
+  }
+
+  /** The race start flag under (x, z) within 16 px (not the edited race's), if any. */
+  private flagAt(x: number, z: number, mpp: number): string | undefined {
+    let best: string | undefined;
+    let bestD = 16 * mpp;
+    for (const r of this.host.races.list()) {
+      if (!r.start || r.id === this.editor?.race.id) continue;
+      // the flag stands above its foot: the foot and the cloth count
+      const d = Math.min(Math.hypot(r.start.x - x, r.start.z - z), Math.hypot(r.start.x + 7 * mpp - x, r.start.z - 17 * mpp - z));
+      if (d < bestD) {
+        bestD = d;
+        best = r.id;
+      }
+    }
+    return best;
+  }
+
+  /** Selects the start flag under (x, z) (when no race is edited); true when there was one. */
+  private pickFlag(x: number, z: number, mpp: number): boolean {
+    if (this.editor) return false;
+    const id = this.flagAt(x, z, mpp);
+    if (id === this.picked) return !!id;
+    this.picked = id;
+    this.render();
+    this.redraw?.();
+    return !!id;
   }
 
   private editPanel(e: RaceEditor): HTMLElement {
@@ -448,13 +522,13 @@ export class RaceMap implements MapOverlay {
   }
 
   click(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
-    if (!this.editor) return false;
+    if (!this.editor) return this.pickFlag(x, z, mpp);
     this.place(x, z, ev.shiftKey, mpp);
     return true;
   }
 
   pick(x: number, z: number, mpp: number): boolean {
-    if (!this.editor) return false;
+    if (!this.editor) return this.pickFlag(x, z, mpp);
     const s = this.hit(x, z, mpp);
     if (s) this.editor.select(s);
     else this.place(x, z, false, mpp);
@@ -506,9 +580,16 @@ export class RaceMap implements MapOverlay {
       if (!r.start || r.id === e?.race.id) continue;
       const x = sx(r.start.x);
       const y = sy(r.start.z);
-      c.fillStyle = r.problem ? '#9a6b92' : '#ff4fd8';
-      c.strokeStyle = '#1a0516';
-      c.lineWidth = 2 * k;
+      const picked = r.id === this.picked && !e;
+      if (picked) {
+        c.beginPath();
+        c.arc(x, y, 9 * k, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(255, 79, 216, 0.35)';
+        c.fill();
+      }
+      c.fillStyle = r.startable ? '#ff4fd8' : '#9a6b92';
+      c.strokeStyle = picked ? '#ffffff' : '#1a0516';
+      c.lineWidth = (picked ? 3 : 2) * k;
       c.beginPath();
       c.moveTo(x, y);
       c.lineTo(x, y - 22 * k);
@@ -520,7 +601,7 @@ export class RaceMap implements MapOverlay {
       c.closePath();
       c.fill();
       c.stroke();
-      if (mpp < 10) {
+      if (mpp < 10 || picked) {
         c.font = `600 ${12 * k}px system-ui, sans-serif`;
         c.lineWidth = 3.5 * k;
         c.strokeStyle = 'rgba(10, 14, 18, 0.85)';
