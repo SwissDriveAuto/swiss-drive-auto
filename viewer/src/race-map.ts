@@ -28,19 +28,23 @@ export interface RaceMapHost {
   design3d(): void;
   /** Closes the map and test-drives the edited race (from checkpoint `from`, or the start). */
   testDrive(from?: number): void;
+  /** The "Remove object" tool's click (removal-tool.ts), and its part of the panel. */
+  removeAt?(x: number, z: number, mpp: number): void;
+  removalPanel?(toolOn: boolean): HTMLElement | undefined;
 }
 
-export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp';
+export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp' | 'remove';
 const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: 'select', label: 'Select / move', key: '0' },
   { id: 'checkpoint', label: 'Checkpoint', key: '1' },
   { id: 'start', label: 'Start', key: '2' },
   { id: 'finish', label: 'Finish', key: '3' },
   { id: 'ramp', label: 'Ramp', key: '4' },
+  { id: 'remove', label: 'Remove object', key: '5' },
 ];
 
 export const KEYS =
-  'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 0 select / move, 1–4 add tools';
+  'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = Object.assign(document.createElement(tag), props);
@@ -189,7 +193,7 @@ export class RaceMap implements MapOverlay {
         'div',
         { className: 'race-tools' },
         ...TOOLS.map((t) => {
-          const b = button(t.label, t.id === 'select' ? `Clicks only select, move and turn items; nothing is added (key ${t.key})` : `A click on the empty map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
+          const b = button(t.label, t.id === 'select' ? `Clicks only select, move and turn items; nothing is added (key ${t.key})` : t.id === 'remove' ? `A click on a building or a tree near you asks to remove it (key ${t.key})` : `A click on the empty map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
             this.tool = t.id;
             this.render();
           });
@@ -198,6 +202,8 @@ export class RaceMap implements MapOverlay {
         }),
       ),
     );
+    const removal = this.host.removalPanel?.(this.tool === 'remove');
+    if (removal) box.append(removal);
     // the selection
     const s = e.selection;
     const p = e.pose(s);
@@ -240,7 +246,7 @@ export class RaceMap implements MapOverlay {
       }
       buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
       sel.append(el('div', { className: 'map-buttons' }, ...buttons));
-    } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : `Click on the empty map to add a ${this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
+    } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : this.tool === 'remove' ? 'Click an item to select it.' : `Click on the empty map to add a ${this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
     box.append(sel);
     box.append(el('small', { className: 'race-length', textContent: this.lengthText(r) }));
     box.append(
@@ -332,6 +338,7 @@ export class RaceMap implements MapOverlay {
     const e = this.editor!;
     // the select tool never adds: a click on the empty map clears the selection
     if (this.tool === 'select') return e.select(undefined);
+    if (this.tool === 'remove') return this.host.removeAt?.(x, z, mpp);
     const yaw = this.wayAt(x, z, this.tool);
     const p = free ? { x, z, yaw } : this.snap(x, z, yaw, Math.min(60, Math.max(6, 25 * mpp)));
     if (this.tool === 'start') e.setStart(p);

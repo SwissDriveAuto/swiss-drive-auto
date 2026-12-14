@@ -231,13 +231,18 @@ export function describeLocation(tiles: readonly AddressTile[], w: Where, keep?:
     }
     if (ref) return { text: locality ? `Road ${ref}, ${locality}` : `Road ${ref}`, road: road.key };
   }
-  const a = nearestAddress(tiles, x, z, LOCATION_RULES.address);
-  if (a) {
-    const street = a.t.names[a.t.addrInfo[a.i * 3]!] ?? '';
-    const number = a.t.names[a.t.addrInfo[a.i * 3 + 1]!] ?? '';
-    return { text: `${[street, number].filter(Boolean).join(' ')}${placeOf(a)}`, ...(road ? { road: road.key } : {}) };
-  }
+  const a = addressText(tiles, x, z, LOCATION_RULES.address);
+  if (a) return { text: a, ...(road ? { road: road.key } : {}) };
   return { text: locality ?? '', ...(road ? { road: road.key } : {}) };
+}
+
+/** The nearest address within `radius` as "Street 12, Place" (also the label of a removed building), or undefined. */
+export function addressText(tiles: readonly AddressTile[], x: number, z: number, radius: number): string | undefined {
+  const a = nearestAddress(tiles, x, z, radius);
+  if (!a) return undefined;
+  const street = a.t.names[a.t.addrInfo[a.i * 3]!] ?? '';
+  const number = a.t.names[a.t.addrInfo[a.i * 3 + 1]!] ?? '';
+  return `${[street, number].filter(Boolean).join(' ')}${placeOf(a)}`;
 }
 
 const placeOf = (a: { t: AddressTile; i: number }): string => {

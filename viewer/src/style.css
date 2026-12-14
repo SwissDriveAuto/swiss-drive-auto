@@ -493,3 +493,58 @@ body.settings-open #VRButton {
   display: block;
   margin-top: 6px;
 }
+
+/* the 3D race designer's crosshair: the remove action picks what it points at */
+#design-aim {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  z-index: 5;
+}
+#design-aim[hidden] {
+  display: none;
+}
+#race-design .removal-ask small {
+  color: #93a3ad;
+}
+#race-design .removal-ask .warn {
+  color: #ff9f8a;
+}
+
+/* the settings page's list of removed objects (removal-tool.ts) */
+.removal-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.removal-list li {
+  padding: 6px 4px;
+  border-bottom: 1px solid #2a313d;
+}
+.removal-list small {
+  color: #a9b3c4;
+}
+.removal-list .map-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.removal-row.restored .race-title {
+  color: #a9b3c4;
+}
+.settings-panel select {
+  font: 13px system-ui, sans-serif;
+  color: #f3f3f3;
+  background: #2c3442;
+  border: 1px solid #4a5466;
+  border-radius: 4px;
+  padding: 3px 6px;
+}

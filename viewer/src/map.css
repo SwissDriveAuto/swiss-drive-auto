@@ -257,3 +257,21 @@ body.driving #nav {
   /* search results over the races panel */
   z-index: 2;
 }
+
+/* removed buildings and trees on the map (removal-tool.ts) */
+#map-screen .map-removals {
+  right: 14px;
+  bottom: 72px;
+  width: 260px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#map-screen .map-removals small,
+#map-screen .removal-ask small {
+  color: #93a3ad;
+}
+#map-screen .removal-ask .warn {
+  color: #ff9f8a;
+}
