@@ -31,7 +31,8 @@ export interface TerrainTile {
 }
 
 /** Encodes a terrain tile (before gzip). */
-export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<number> }): Uint8Array {
+/** `minStep`: the coarsest height step allowed, m (default 1 mm; coarser steps pack smaller). */
+export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<number>; minStep?: number }): Uint8Array {
   const count = (t.n + 1) ** 2;
   if (t.heights.length !== count) throw new Error(`terrain: ${t.heights.length} heights for ${t.n + 1}² posts`);
   let lo = Infinity;
@@ -40,7 +41,7 @@ export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<
     lo = Math.min(lo, t.heights[k]!);
     hi = Math.max(hi, t.heights[k]!);
   }
-  const step = Math.max((hi - lo) / 65535, 0.001);
+  const step = Math.max((hi - lo) / 65535, t.minStep ?? 0.001);
   const out = new Uint8Array(TERRAIN_HEADER_BYTES + count * 2);
   const dv = new DataView(out.buffer);
   dv.setUint32(0, TERRAIN_MAGIC, true);

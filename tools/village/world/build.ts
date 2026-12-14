@@ -29,7 +29,7 @@ import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 1, 'address-national': 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 2, 'address-national': 1 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];

@@ -449,6 +449,12 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   };
 }
 
+/** Height step of the national base's terrain tiles, m. */
+const NATIONAL_HEIGHT_STEP = 0.1;
+
+/** The national roads' profiles may miss the smoothed heights by this much, m: their terrain has 16 m posts, and fewer knots keep the road tiles small. */
+const NATIONAL_PROFILE_TOLERANCE = 0.1;
+
 /** Lines of the national network are kept this far into the region of detail, m, so their profiles near its edge read the same detailed heights as the region's roads. */
 const NATIONAL_OVERLAP = 2000;
 
@@ -507,7 +513,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     return Number.isNaN(v) || !inCorr ? v : v + sample(corr!, e, n);
   };
   const tRead = performance.now();
-  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, portals: read.portals });
+  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
   fine.clear();
   for (const node of net.nodes) node.bridge = node.ends.some((e) => net.lines[e.line]!.carried);
   const tNet = performance.now();
@@ -1013,7 +1019,8 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
   // the national roads (their own network, so their shards are merged apart): on coarse posts the whole spacing counts as under the road
   if (def.nationalShards?.length) fitted += fitTerrainToRoads(posts, await loadShards(def.nationalShards), spacing > 8 ? { insideReach: spacing } : {});
   const skirt = Math.max(20, 3 * spacing);
-  const data = gzipSync(encodeTerrain({ n: posts.nx, skirt, heights: posts.heights }), { level: 6 });
+  // the national base's tiles (DHM25, metres of accuracy) in 10 cm steps, which pack about a fifth smaller
+  const data = gzipSync(encodeTerrain({ n: posts.nx, skirt, heights: posts.heights, ...(def.national && !def.data ? { minStep: NATIONAL_HEIGHT_STEP } : {}) }), { level: 6 });
   const file = `terrain/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);
   let minY = Infinity;

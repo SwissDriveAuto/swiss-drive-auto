@@ -356,6 +356,8 @@ export interface NetworkOptions {
   heightAt: (e: number, n: number) => number;
   /** Tunnel ends (E, N): a dead end there is square. */
   portals?: readonly P2[];
+  /** How far the thinned profile may miss the smoothed one, m (default 1 cm; the national roads, on coarse heights, use more). */
+  profileTolerance?: number;
 }
 
 /** Builds the network of `lines` inside `area` (the square plus a margin, so the profiles near its edge see beyond it). */
@@ -412,7 +414,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   for (const node of net.nodes) if (node.kind === 'junction') junctions.set(node, junctionGeometry(net, node));
   const dense = net.lines.map((l) => denseProfile(l, opts.heightAt));
   pinProfiles(net, dense);
-  net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext)));
+  net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext, opts.profileTolerance ?? PROFILE_TOLERANCE)));
   for (const node of net.nodes) {
     const e = node.ends[0]!;
     const l = net.lines[e.line]!;
@@ -684,7 +686,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
 
 /** Keeps the knots where linear interpolation between kept knots would miss the height (or bank × ext) by more than the tolerance (Douglas–Peucker). */
-function thinProfile(d: Dense, ext: number): Profile {
+function thinProfile(d: Dense, ext: number, tolerance: number): Profile {
   const n = d.h.length - 1;
   const keep = new Uint8Array(n + 1);
   keep[0] = keep[n] = 1;
@@ -703,7 +705,7 @@ function thinProfile(d: Dense, ext: number): Profile {
         at = k;
       }
     }
-    if (at >= 0 && worst > PROFILE_TOLERANCE) {
+    if (at >= 0 && worst > tolerance) {
       keep[at] = 1;
       stack.push([a, at], [at, b]);
     }

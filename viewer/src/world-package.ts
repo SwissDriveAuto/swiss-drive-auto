@@ -69,7 +69,7 @@ import type { RoadLinesFile } from '../../tools/village/types.ts';
 import { tileFile } from '../../tools/village/world/quadtree.ts';
 import { decodeGround, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
-import { TILE_FLAG_GROUND, WORLD_FORMAT } from '../../tools/village/world/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/village/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/village/world/terrain-format.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
@@ -82,7 +82,7 @@ import { packageUrl } from './manifest.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
-import { boxDistance, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
+import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
 
 // ------------------------------------------------------------------ sources
@@ -178,6 +178,8 @@ export type { GroundLookId };
 
 /** Colour of a terrain tile loaded without its image until its land cover is there (sRGB). */
 const NO_IMAGE_COLOUR = 0x7d8466;
+/** Terrain roots farther than this are not loaded, m: the haze hides them (a national base has hundreds of 16 km roots). */
+const TERRAIN_HORIZON = 45000;
 
 interface Item {
   key: string;
@@ -603,6 +605,11 @@ export class WorldStreamer implements Scenery {
     this.cards.replant(changed);
   }
 
+  /** No imagery lies under the tile (the national base): the imagery looks show the game ground there. */
+  private noImagery(id: string): boolean {
+    return ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_NO_IMAGERY) !== 0;
+  }
+
   private hasGroundFile(id: string): boolean {
     return !!this.manifest.ground && ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_GROUND) !== 0;
   }
@@ -723,7 +730,7 @@ export class WorldStreamer implements Scenery {
     };
     const ready = (id: string) => this.items.get(`terrain:${id}`)?.state === 'ready';
     const view = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z, focal, inView };
-    const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes }, ready, this.refined);
+    const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes, horizon: TERRAIN_HORIZON }, ready, this.refined);
     this.refined = sel.refined;
     this.display = new Set(sel.display.map((t) => t.id));
     this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
@@ -751,8 +758,8 @@ export class WorldStreamer implements Scenery {
       const d = boxDistance(t.box, focus.x, t.box.minY, focus.z);
       wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: d * 0.5, bytes: 0 });
     }
-    // roots stay
-    for (const r0 of this.tree.roots) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
+    // roots stay (those within the horizon)
+    for (const r0 of this.tree.roots) if (boxDistanceXz(r0.box, p.x, p.z) <= TERRAIN_HORIZON) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
     const ground = this.manifest.ground;
     if (ground) {
@@ -762,7 +769,7 @@ export class WorldStreamer implements Scenery {
       for (const [key, w] of [...wanted]) {
         if (w.kind !== 'terrain') continue;
         const it = this.items.get(key);
-        if (this.look === 'game' || (it && it.hasImage === false)) want(this.tree.byId.get(w.id)!, w.priority + 0.5);
+        if (this.look === 'game' || (it && it.hasImage === false) || this.noImagery(w.id)) want(this.tree.byId.get(w.id)!, w.priority + 0.5);
         // back in the imagery look: tiles loaded without their image are loaded again with it
         if (this.look !== 'game' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
       }
@@ -1156,7 +1163,7 @@ export class WorldStreamer implements Scenery {
         if (show) shownTerrain.push(this.tree.byId.get(it.id)!);
         // the game look where its land cover is ready (also stands in for a missing image)
         const g = this.items.get(groundKey(it.id));
-        const useGame = (this.look === 'game' || it.hasImage === false) && g?.state === 'ready' && !!this.groundLook;
+        const useGame = (this.look === 'game' || it.hasImage === false || this.noImagery(it.id)) && g?.state === 'ready' && !!this.groundLook;
         if (useGame !== !!it.game) this.setGame(it, useGame ? g : undefined);
         if (this.separateImagery && (show || this.look === 'game')) this.setImage(it);
       }
@@ -1192,7 +1199,7 @@ export class WorldStreamer implements Scenery {
         for (const t of shownTerrain) {
           const tb = t.box;
           if (tb.maxX <= it.box.minX || tb.minX >= it.box.maxX || tb.maxZ <= it.box.minZ || tb.minZ >= it.box.maxZ) continue;
-          if (t.level < this.fittedLevel) {
+          if (t.level < this.fittedLevel && !(t.flags & TILE_FLAG_ROADS_FITTED)) {
             ok = false;
             break;
           }
