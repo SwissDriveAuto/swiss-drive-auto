@@ -171,7 +171,7 @@ const FRAGMENT_BODY = /* glsl */ `
     col *= 0.9 + 0.2 * macro;
     // in a tunnel: dark, brighter under each lamp
     float lampD = abs(mod(vtUv.y, ${LAMP_SPACING.toFixed(1)}) - ${(LAMP_SPACING / 2).toFixed(1)});
-    col *= mix(1.0, 0.22 + 0.4 * (1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD)), tunnel);
+    col *= mix(1.0, 0.4 + 0.45 * (1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD)), tunnel);
     float alpha = 1.0;
     if (shoulder > 0.0) {
       // soft, ragged edge over the shoulder

@@ -177,7 +177,7 @@ const FRAGMENT_BODY = /* glsl */ `
       // concrete walls and vault, dirtier near the road, lit in pools under the lamps
       col = vec3(0.40, 0.39, 0.37);
       col *= mix(0.55, 1.0, smoothstep(0.6, 1.3, h));
-      col *= 0.45 + 0.55 * pool;
+      col *= 0.4 + 0.5 * pool;
       // panel joints every 6 m
       col *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.06, abs(mod(s, 6.0) - 3.0) - 2.94));
       // the lamp: a bright strip on the crown

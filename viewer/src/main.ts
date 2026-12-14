@@ -1282,6 +1282,10 @@ Object.assign(window, {
     get worldRoads() {
       return worldPkg?.network;
     },
+    /** The road tunnels of a world package (tests). */
+    get worldTunnels() {
+      return worldPkg?.tunnels;
+    },
     /** Level of the world terrain tile drawn at (x, z), and the finest built there (tests). */
     worldLevelAt(x: number, z: number) {
       return worldPkg?.levelAt(x, z);
