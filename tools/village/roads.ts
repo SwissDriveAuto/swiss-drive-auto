@@ -54,6 +54,10 @@ export const SURFACE_COLOURS: Readonly<Record<RoadSurface, string>> = {
 const CARRIED = new Set(['Bruecke', 'Bruecke mit Galerie', 'Bruecke mit Treppe', 'Gedeckte Bruecke', 'Steg', 'Staudamm', 'Staumauer, Wehr']);
 /** `kunstbaute` value of a road under ground: left out, or a tunnel line where tunnels are built. */
 const TUNNEL = 'Tunnel';
+/** `kunstbaute` values of a road under a structure or in a roofed one: open roads, or tunnel lines where the ground lies over them (`coverBuried`). */
+const COVERED: Readonly<Record<string, 'gallery' | 'underpass'>> = { Galerie: 'gallery', Unterfuehrung: 'underpass' };
+/** Ground above a gallery's or underpass's own heights that makes it a tunnel line, m (less is a bridge or a light roof the terrain model does not hold). */
+export const BURIED_COVER = 3;
 /** `kunstbaute` values inside a building: not drawn. */
 const HIDDEN = new Set(['in/auf Gebaeude']);
 
@@ -76,6 +80,8 @@ export interface RoadLine {
   tunnel?: boolean;
   /** The tunnel's name (`name`), where the data has one. */
   name?: string;
+  /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
+  covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
   /**
    * How far the drawn road's centre lies to the right of the line, m. A
@@ -144,11 +150,44 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const surface = roadSurface(a.belagsart, width);
   const axisOffset = a.objektart === 'Autobahn' && a.richtungsgetrennt === 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
-  if (tunnel) {
-    line.tunnel = true;
-    if (typeof a.name === 'string' && a.name.trim()) line.name = a.name.trim();
-  }
+  if (tunnel) line.tunnel = true;
+  const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
+  if (covered && opts.tunnels) line.covered = covered;
+  if ((tunnel || line.covered) && typeof a.name === 'string' && a.name.trim()) line.name = a.name.trim();
   return line;
+}
+
+/**
+ * Makes tunnel lines of the galleries and underpasses that the terrain model
+ * covers (spec v0.34): where the ground lies more than `minCover` m above
+ * the line's own heights anywhere along it (sampled every 5 m), the line is
+ * built as a tunnel at its own heights, with portals and the terrain opened
+ * at its ends, instead of draped over the embankment or the slope above it.
+ * Returns how many lines it changed. Lines without terrain heights stay.
+ */
+export function coverBuried(lines: RoadLine[], heightAt: (e: number, n: number) => number, minCover = BURIED_COVER): { galleries: number; underpasses: number } {
+  const out = { galleries: 0, underpasses: 0 };
+  for (const l of lines) {
+    if (!l.covered || l.tunnel) continue;
+    const p = l.points;
+    let cover = -Infinity;
+    for (let i = 3; i < p.length && cover <= minCover; i += 3) {
+      const len = Math.hypot(p[i]! - p[i - 3]!, p[i + 1]! - p[i - 2]!);
+      const steps = Math.max(1, Math.ceil(len / 5));
+      for (let k = i === 3 ? 0 : 1; k <= steps; k++) {
+        const f = k / steps;
+        const e = p[i - 3]! + f * (p[i]! - p[i - 3]!);
+        const n = p[i - 2]! + f * (p[i + 1]! - p[i - 2]!);
+        const h = heightAt(e, n);
+        if (Number.isFinite(h)) cover = Math.max(cover, h - (p[i - 1]! + f * (p[i + 2]! - p[i - 1]!)));
+      }
+    }
+    if (cover <= minCover) continue;
+    l.tunnel = true;
+    if (l.covered === 'gallery') out.galleries++;
+    else out.underpasses++;
+  }
+  return out;
 }
 
 export interface RoadsRead {

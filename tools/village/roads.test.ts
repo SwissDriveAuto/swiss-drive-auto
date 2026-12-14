@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { parseGpkgLines } from './geopackage.ts';
-import { classifyRoad, clipPolyline, markingStyle, readRoads, roadSurface } from './roads.ts';
+import { classifyRoad, clipPolyline, coverBuried, markingStyle, readRoads, roadSurface, type RoadLine } from './roads.ts';
 import { gpkgLine, writeRoadsGpkg } from './test-helpers.ts';
 import { extractFirstEntry } from './zip.ts';
 
@@ -129,5 +129,33 @@ describe('roads', () => {
       assert.equal(await extractFirstEntry(zip), file);
       assert.equal((await stat(file)).mtimeMs, first, 'not extracted again');
     });
+  });
+});
+
+describe('galleries and underpasses under the terrain (v0.34)', () => {
+  const road = (kunstbaute: string, z: [number, number]): RoadLine => {
+    const c = classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute }, { tunnels: true });
+    assert.equal(typeof c, 'object');
+    return { ...(c as Omit<RoadLine, 'points'>), points: [0, 0, z[0], 50, 0, z[1]] };
+  };
+  // an embankment 15 m high in the middle of a 50 m line at 100 m
+  const hump = (e: number) => 100 + 15 * Math.max(0, 1 - Math.abs(e - 25) / 10);
+
+  it('marks galleries and underpasses only where tunnels are built', () => {
+    assert.equal((classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Galerie' }, { tunnels: true }) as RoadLine).covered, 'gallery');
+    assert.equal((classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Unterfuehrung' }, { tunnels: true }) as RoadLine).covered, 'underpass');
+    assert.equal((classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Galerie' }) as RoadLine).covered, undefined);
+  });
+
+  it('makes a tunnel line of one the ground covers by more than 3 m, and leaves a shallow one open', () => {
+    const buried = road('Unterfuehrung', [100, 101]);
+    const shallow = road('Unterfuehrung', [100, 101]);
+    const open = road('Keine', [100, 101]);
+    assert.deepEqual(coverBuried([buried, open], hump), { galleries: 0, underpasses: 1 });
+    assert.equal(buried.tunnel, true);
+    assert.equal(open.tunnel, undefined);
+    assert.deepEqual(coverBuried([shallow], (e) => 100 + 2 * Math.max(0, 1 - Math.abs(e - 25) / 10)), { galleries: 0, underpasses: 0 });
+    assert.equal(shallow.tunnel, undefined);
+    assert.deepEqual(coverBuried([road('Galerie', [100, 101])], () => Number.NaN), { galleries: 0, underpasses: 0 }, 'no heights: unchanged');
   });
 });

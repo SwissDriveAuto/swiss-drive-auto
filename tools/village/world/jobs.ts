@@ -42,7 +42,7 @@ import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
-import { clipPolyline, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
+import { clipPolyline, coverBuried, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
@@ -420,6 +420,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     const g = cells.get(`${Math.floor(e / 1000)},${Math.floor(n / 1000)}`);
     return g ? sample(g, e, n) : Number.NaN;
   };
+  coverBuried(read.lines, heightAt);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
   // the tunnel portals of the region's road tiles, and the terrain to open at them
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)) });
@@ -525,6 +526,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     return Number.isNaN(v) || !inCorr ? v : v + sample(corr!, e, n);
   };
   const tRead = performance.now();
+  coverBuried(read.lines, heightAt);
   const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
   // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });
