@@ -65,6 +65,15 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Private streets: a material choice applies to the whole stretch from one junction or corner to the next
 - [ ] Contributions are saved (separate from the swisstopo data) and loaded by the viewer in place of the imagery
 
+## Distribution: clone and set up
+
+[Hosting, storage and distribution considerations](HOSTING.md)
+
+- [ ] World build without imagery: terrain geometry only, roof colours from defaults, so the game look needs no imagery download
+- [ ] Setup command: installs dependencies, downloads the base swisstopo data for a chosen area and builds the package
+- [ ] Imagery streamed from swisstopo at runtime when it is switched on, cached locally (after the terms check above)
+- [ ] User-generated data (races, ghosts, decorations, map edits) saved as JSON files through the viewer's server; a database only when files are no longer enough
+
 ## Map, navigation and public transport
 
 - [x] Full-screen map on `M`: roads, buildings outline, water, the player's position and heading
