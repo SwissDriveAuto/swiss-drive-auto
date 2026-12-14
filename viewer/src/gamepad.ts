@@ -260,10 +260,44 @@ export class PadMapper {
   }
 }
 
-/** The pad to use among `pads`: the first connected one with the standard mapping, else the first connected one. */
-export function choosePad<T extends PadState & { mapping?: string }>(pads: readonly (T | null)[]): T | undefined {
-  const connected = pads.filter((p): p is T => !!p && p.connected);
-  return connected.find((p) => p.mapping === 'standard') ?? connected[0];
+/**
+ * Picks the pad to use and sticks with it: the pad whose input last changed (a
+ * button or a stick moved), so a second pad that never sends anything (a dead
+ * or ghost device in an earlier slot, or one with a stuck stick) cannot take
+ * over from the one in the player's hands. Before any pad has been used, or
+ * when the used one goes away: the first connected pad with the standard
+ * mapping, else the first connected one.
+ */
+export class PadPicker {
+  /** Last frame's held inputs per slot, to see which pad changed. */
+  private readonly seen = new Map<number, string>();
+  private used: number | undefined;
+
+  pick<T extends PadState & { mapping?: string }>(pads: readonly (T | null)[]): T | undefined {
+    pads.forEach((p, i) => {
+      if (!p?.connected) {
+        this.seen.delete(i);
+        return;
+      }
+      const now = padInputsDown(p).join(' ');
+      const before = this.seen.get(i);
+      // a pad's first sight does not count: a stuck stick would otherwise claim it
+      if (before !== undefined && before !== now && now !== '') this.used = i;
+      this.seen.set(i, now);
+    });
+    const used = this.used === undefined ? undefined : pads[this.used];
+    if (used?.connected) return used;
+    this.used = undefined;
+    const connected = pads.filter((p): p is T => !!p && p.connected);
+    return connected.find((p) => p.mapping === 'standard') ?? connected[0];
+  }
+}
+
+const sharedPicker = new PadPicker();
+
+/** The pad to use among `pads` (see `PadPicker`); the viewer's screens share one picker. */
+export function choosePad<T extends PadState & { mapping?: string }>(pads: readonly (T | null)[], picker = sharedPicker): T | undefined {
+  return picker.pick(pads);
 }
 
 interface Rumble {

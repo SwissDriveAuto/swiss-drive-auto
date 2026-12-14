@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUTTON, choosePad, PadMapper, shapeStick, shapeTrigger, type PadState } from './gamepad.ts';
+import { BUTTON, choosePad, PadMapper, PadPicker, shapeStick, shapeTrigger, type PadState } from './gamepad.ts';
 
 /** A synthetic standard pad: 17 buttons, 4 axes. */
 function pad(over: { axes?: number[]; pressed?: number[]; values?: Record<number, number>; connected?: boolean } = {}): PadState {
@@ -160,5 +160,27 @@ describe('gamepad mapping', () => {
     assert.equal(choosePad([null, c, a, b]), b);
     assert.equal(choosePad([a]), a);
     assert.equal(choosePad([null, c]), undefined);
+  });
+
+  it('follows the pad that is used, not a silent one in an earlier slot', () => {
+    const picker = new PadPicker();
+    const ghost = { ...pad(), mapping: 'standard' };
+    const idle = { ...pad(), mapping: 'standard' };
+    const pressed = { ...pad({ pressed: [BUTTON.south] }), mapping: 'standard' };
+    assert.equal(picker.pick([ghost, idle]), ghost, 'nothing used yet: the first standard pad');
+    assert.equal(picker.pick([ghost, pressed]), pressed, 'a button on the second pad');
+    assert.equal(picker.pick([ghost, idle]), idle, 'stays on it after the button is let go');
+    assert.equal(picker.pick([ghost, null]), ghost, 'unplugged: back to the first pad');
+  });
+
+  it('does not hand the pad to one with a stuck stick', () => {
+    const picker = new PadPicker();
+    const stuck = { ...pad({ axes: [0, 1] }), mapping: 'standard' };
+    const mine = { ...pad({ pressed: [BUTTON.south] }), mapping: 'standard' };
+    const mineIdle = { ...pad(), mapping: 'standard' };
+    picker.pick([stuck, mineIdle]);
+    assert.equal(picker.pick([stuck, mine]), mine);
+    assert.equal(picker.pick([stuck, mineIdle]), mineIdle);
+    assert.equal(picker.pick([stuck, mineIdle]), mineIdle);
   });
 });
