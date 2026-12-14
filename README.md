@@ -88,6 +88,8 @@ Options (`npm run setup -- --help` lists them all): `--imagery high` and `--heig
 
 The package is built from the swisstopo data as it is on the day of the download. swisstopo updates its datasets (new flights, new buildings and roads, addresses daily), so a package built later can differ from one built earlier.
 
+**Map blocks (in progress).** Switzerland is being cut into blocks of 16 km that are downloaded, built and loaded one at a time, so you can grow your map block by block across cantons. With the viewer running, open `https://localhost:5173/blocks.html`: a map of Switzerland with the canton borders, lakes, motorways and main roads, coloured by what is already downloaded and built; select blocks or cantons and download or build them with one click. The same from the terminal: `npm run blocks -- list|download|build` (see [`tools/blocks`](tools/blocks/README.md)). The viewer cannot show built blocks yet; until then, use a world package as above.
+
 ### 5. Your own place and house (optional, private)
 
 Put your own site in `data/personal/site.json`. It stays on your machine: all of `data/` is git-ignored, so never copy it into a tracked folder.
