@@ -110,6 +110,8 @@ export class Races {
   editor: RaceEditor | undefined;
   /** The 3D designer is on. */
   design3d = false;
+  /** Called when a race was duplicated (its race-only removals are copied). */
+  onDuplicate: ((from: string, to: string) => void) | undefined;
   private readonly listeners = new Set<() => void>();
   private sceneDirty = true;
   private lastEdit = 0;
@@ -241,6 +243,7 @@ export class Races {
     const next: RaceDoc = { ...structuredClone(r), id: copy.id, name: copy.name, created: copy.created, updated: copy.updated };
     if (!(await this.safely('Could not copy the race', () => this.host.store.put('races', next.id, next)))) return undefined;
     this.docs.set(next.id, next);
+    this.onDuplicate?.(id, next.id);
     this.emit();
     return next;
   }

@@ -4,7 +4,7 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/village/world/ground-f
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/village/world/ground.ts';
 import { Vector3 } from 'three';
-import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, visibleCount, type Planted, type Species, type TreeSource, type TreeView } from './trees.ts';
+import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
 function tile(): GroundTile {
@@ -280,5 +280,32 @@ test('the 3D trees: a new cell fades in, more ranks fade in alone, finer inputs 
   let n = 0;
   layer.trunksNear(50, 100, 10, () => n++);
   assert.ok(n > 0 && n < 50, `${n} trunks`);
+  layer.dispose();
+});
+
+test('a tree is picked by a ray, and a removal at its trunk plants it away', () => {
+  const layer = new TreeLayer();
+  const b = TREE_BUDGETS.high;
+  let edits: TreeEdits = { removed: [], placed: [] };
+  const src: TreeSource = { ...oneCell({ ground: 4 }), edits: () => edits };
+  layer.update(view(50, 100, 0), b, src);
+  // straight down onto the forest: the tallest crown over the point
+  const down = new Vector3(0, -1, 0);
+  const from = new Vector3(40, 600, 100);
+  const hit = layer.pickTree(from, down, 1000)!;
+  assert.ok(hit, 'a tree under the ray');
+  assert.ok(Math.hypot(hit.x - 40, hit.z - 100) <= CROWN_RADIUS[hit.species] * hit.scale);
+  assert.ok(Math.abs(hit.distance - (600 - hit.y - TREE_HEIGHT[hit.species] * hit.scale)) < 1e-3, 'enters through the top');
+  assert.equal(layer.pickTree(new Vector3(150, 600, 150), down, 1000), undefined, 'open grass');
+  assert.equal(layer.pickTree(from, down, 50), undefined, 'out of reach');
+  // removed: planted again without it, the ray finds another tree or none
+  edits = { removed: [{ x: hit.x, z: hit.z, r: 0.75 }], placed: [] };
+  layer.replant();
+  layer.update(view(50, 100, 10), b, src);
+  const again = layer.pickTree(from, down, 1000);
+  assert.ok(!again || again.x !== hit.x || again.z !== hit.z);
+  let trunks = 0;
+  layer.trunksNear(hit.x, hit.z, 0.1, (x, z) => (trunks += x === hit.x && z === hit.z ? 1 : 0));
+  assert.equal(trunks, 0, 'its trunk no longer collides');
   layer.dispose();
 });

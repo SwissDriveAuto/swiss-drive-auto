@@ -46,9 +46,11 @@ export interface SettingsHost {
   layout(): ReadonlyMap<string, string> | undefined;
   onOpen(): void;
   onClose(): void;
+  /** The "Removed objects" tab's content (removal-tool.ts), when there is a world package. */
+  removed?: HTMLElement;
 }
 
-type Tab = 'keys' | 'pad' | 'general';
+type Tab = 'keys' | 'pad' | 'general' | 'removed';
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
@@ -142,6 +144,7 @@ export class SettingsPage {
       ['keys', 'Keyboard'],
       ['pad', 'Gamepad'],
       ['general', 'General'],
+      ...(host.removed ? ([['removed', 'Removed objects']] as const) : []),
     ] as const) {
       const b = button(label, () => this.show(t));
       b.setAttribute('role', 'tab');
@@ -234,6 +237,7 @@ export class SettingsPage {
     const s = this.host.settings();
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s.bindings));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s.bindings));
+    else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, 'Removed buildings and trees'), this.host.removed);
     else this.body.replaceChildren(...this.generalTab(s));
     // keep the focus on the same control after a re-render
     if (focusKey) (this.body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`) as HTMLElement | null)?.focus();
@@ -752,8 +756,8 @@ export class SettingsPage {
         else this.close();
       } else if (x === 'b9' && !this.dialog) this.close();
       else if ((x === 'b4' || x === 'b5') && !this.dialog) {
-        const order: Tab[] = ['keys', 'pad', 'general'];
-        this.show(order[(order.indexOf(this.tab) + (x === 'b5' ? 1 : 2)) % 3]!);
+        const order = [...this.tabs.keys()];
+        this.show(order[(order.indexOf(this.tab) + (x === 'b5' ? 1 : order.length - 1)) % order.length]!);
       }
     }
   }
