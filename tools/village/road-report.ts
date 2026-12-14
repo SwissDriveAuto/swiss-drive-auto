@@ -6,13 +6,14 @@
  * acceleration at a speed), side-tilt flips and zero-length profile segments.
  * The output has counts and maxima only, no coordinates, so it can be shared.
  *
- *   node tools/village/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--json]
+ *   node tools/village/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]
  *
  * `--radius` keeps the lines with a point within that many metres of the
  * package origin (world packages: only the road tiles that reach it are
  * read). `--threshold` (default 5) is the grade change in percentage points
  * between neighbouring 2 m stretches that counts as a break, `--within`
- * (default 10 m) how far from a node a break counts as the node's.
+ * (default 10 m) how far from a node a break counts as the node's,
+ * `--min-width` (default 3 m) the narrowest paved road that counts.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,8 @@ export interface ReportOptions {
   within?: number;
   /** Speed for the vertical acceleration, m/s. */
   speed?: number;
+  /** Only paved roads at least this wide (drawn width) count, m (default 3: the roads the viewer puts a car on). */
+  minWidth?: number;
 }
 
 export interface RoadReport {
@@ -41,7 +44,7 @@ export interface RoadReport {
   curvature: { crossing: number; crossingP95: number; crossingOver: number; inside: number; insideP99: number };
   /** Largest vertical acceleration at `speed` (curvature × speed²), m/s². */
   acceleration: { crossing: number; inside: number };
-  /** Side tilt: changes of sign (from −2 % or less to +2 % or more, or back, within 10 m) along the lines and across the crossings (in the direction of travel), the largest jump at a node and the steepest change per metre. */
+  /** Side tilt: changes of sign (from −2 % or less to +2 % or more, or back, within 10 m) along the lines and across the crossings (in the direction of travel), the largest jump at a join (at a junction the car is on the patch) and the steepest change per metre. */
   bank: { flipsInside: number; flipsCrossing: number; nodeJump: number; rate: number };
 }
 
@@ -119,7 +122,8 @@ export function roadReport(lines: readonly RoadCentreline[], junctions: readonly
   const within = opts.within ?? 10;
   const v2 = (opts.speed ?? 50 / 3.6) ** 2;
   const all = lines.map(toLine).filter((l): l is Line => !!l);
-  const drivable = all.filter((l) => l.c.surface === 'paved' && !l.c.carried && !l.c.tunnel);
+  const minWidth = opts.minWidth ?? 3;
+  const drivable = all.filter((l) => l.c.surface === 'paved' && l.c.width >= minWidth && !l.c.carried && !l.c.tunnel);
   const patches = new Set(junctions.map((j) => key(j.points[0]!, j.points[2]!)));
   const report: RoadReport = {
     lines: all.length,
@@ -217,7 +221,7 @@ export function roadReport(lines: readonly RoadCentreline[], junctions: readonly
       report.bank.flipsCrossing += flips(bs, step);
       const near = route(-0.01);
       const far = route(0.01);
-      if (near && far) report.bank.nodeJump = Math.max(report.bank.nodeJump, Math.abs(near.b - far.b));
+      if (near && far && kind === 'join') report.bank.nodeJump = Math.max(report.bank.nodeJump, Math.abs(near.b - far.b));
     }
   }
   report.curvature = { crossing: Math.max(0, ...crossing), crossingP95: percentile(crossing, 0.95), crossingOver: crossing.filter((k) => k > 0.02).length, inside: Math.max(0, ...inside), insideP99: percentile(inside, 0.99) };
@@ -262,7 +266,7 @@ export function readPackageRoads(dir: string, radius = Infinity): { lines: RoadC
 function main(argv: string[]): void {
   const dir = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
   if (!dir) {
-    console.log('usage: node tools/village/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--json]');
+    console.log('usage: node tools/village/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]');
     process.exitCode = 1;
     return;
   }
@@ -272,17 +276,17 @@ function main(argv: string[]): void {
   };
   const speed = opt('speed', 50);
   const { lines, junctions } = readPackageRoads(dir, opt('radius', Infinity));
-  const r = roadReport(lines, junctions, { threshold: opt('threshold', 5) / 100, within: opt('within', 10), speed: speed / 3.6 });
+  const r = roadReport(lines, junctions, { threshold: opt('threshold', 5) / 100, within: opt('within', 10), speed: speed / 3.6, minWidth: opt('min-width', 3) });
   if (argv.includes('--json')) {
     console.log(JSON.stringify(r, null, 2));
     return;
   }
   const f = (v: number, d = 1) => v.toFixed(d);
-  console.log(`${r.lines} lines, ${r.zeroSegments} zero-length profile segments`);
+  console.log(`${r.lines} lines, ${r.zeroSegments} zero-length profile segments; paved roads from ${opt('min-width', 3)} m wide:`);
   console.log(`through routes across ${r.crossings.junction} junctions and ${r.crossings.join} joins: grade breaks over ${opt('threshold', 5)} pp within ${opt('within', 10)} m at ${r.breaks.junction} junctions and ${r.breaks.join} joins; levelled on a slope: ${r.levelled.junction} junctions, ${r.levelled.join} joins`);
   console.log(`vertical curvature (1/m over 2 m): per crossing max ${f(r.curvature.crossing, 4)} (p95 ${f(r.curvature.crossingP95, 4)}, ${r.curvature.crossingOver} crossings over 1/50 m), inside lines max ${f(r.curvature.inside, 4)} (p99 ${f(r.curvature.insideP99, 4)})`);
   console.log(`vertical acceleration at ${speed} km/h: across nodes max ${f(r.acceleration.crossing)} m/s², inside lines max ${f(r.acceleration.inside)} m/s²`);
-  console.log(`side tilt: ${r.bank.flipsInside} sign flips inside lines, ${r.bank.flipsCrossing} across nodes; largest jump at a node ${f(r.bank.nodeJump * 100, 2)} %, steepest change ${f(r.bank.rate * 100, 2)} %/m`);
+  console.log(`side tilt: ${r.bank.flipsInside} sign flips inside lines, ${r.bank.flipsCrossing} across nodes; largest jump at a join ${f(r.bank.nodeJump * 100, 2)} %, steepest change ${f(r.bank.rate * 100, 2)} %/m`);
 }
 
 if (import.meta.main) main(process.argv.slice(2));

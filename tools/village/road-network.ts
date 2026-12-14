@@ -14,23 +14,31 @@
  *   filled with one patch polygon (arm ends, the corner points between arms,
  *   an arc where arms leave a gap of more than 210°), so nothing overlaps.
  * - **Profile:** the terrain under the centreline every ~2 m (from a 2 m
- *   height grid, so the chunks' detail does not matter), extended beyond the
- *   line ends by a straight-line fit of its own last 2σ, smoothed with a Gaussian (σ from 4 m on
- *   narrow roads to 8 m on wide ones); the cross-fall (bank) is the terrain's
- *   own slope across the road, smoothed and limited to 5 %. Bridges use the
- *   line's own heights, lightly smoothed, without bank; tunnels (world
- *   packages) their own heights smoothed like a road's, without bank. At
- *   every node the lines meeting there are pinned to one height: a bridge's
- *   or a tunnel's own where one ends there (a tunnel portal: the road outside
- *   fades to the tunnel's height), else the mean weighted by width² (short stubs less), with a
- *   smoothstep correction that fades out over 15–24 m. A junction is one
- *   plane, sloped like its main roads: the arms follow it up to their trim
- *   (so the patch is flat and a steep side path does not warp it) and fade
- *   back to their own profiles beyond. The
- *   profile is then thinned to knots where linear interpolation stays within
- *   1 cm. The car rides on this profile and the ribbons are built from it, so
- *   both agree; small terrain errors, the 2–8 m terrain posts and chunk
- *   seams no longer shake the car, while real crests and slopes stay.
+ *   height grid, so the chunks' detail does not matter), smoothed with a
+ *   Gaussian (σ from 4 m on narrow roads to 8 m on wide ones). A road is
+ *   smoothed as one across its nodes: beyond a line end the samples go on
+ *   along the line it continues on (the other line of a join, the through
+ *   road of a junction: the straightest pair of arms within 60°, the wider
+ *   and the same class first); where it stops they continue a straight-line
+ *   fit of the line's own last 2σ. The cross-fall (bank) is the terrain's own
+ *   slope across the road, smoothed over twice the σ, limited to 5 % and to a
+ *   change of 0.5 % per metre, and continued across nodes in the direction of
+ *   travel. Bridges use the line's own heights, lightly smoothed, without
+ *   bank; tunnels (world packages) their own heights smoothed like a road's,
+ *   without bank. At every node the lines meeting there are pinned to one
+ *   height: a bridge's or a tunnel's own where one ends there (a tunnel
+ *   portal: the road outside fades to the tunnel's height), else the mean
+ *   weighted by width² (short stubs less), with a smoothstep correction that
+ *   fades out over 15–24 m. A junction is one plane that continues its
+ *   through road (its grade along it and its bank across; a crossing of
+ *   near-equal roads keeps both grades), else one fitted to its main roads;
+ *   the arms follow the plane up to their trim (so the patch is flat) and
+ *   bend back to their own profiles beyond with a continuous grade, over a
+ *   vertical curve of at least TRANSITION_RADIUS. The profile is then
+ *   thinned to knots where linear interpolation stays within 1 cm. The car
+ *   rides on this profile and the ribbons are built from it, so both agree;
+ *   small terrain errors, the 2–8 m terrain posts and chunk seams no longer
+ *   shake the car, while real crests and slopes stay.
  */
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
@@ -53,8 +61,8 @@ const BANK_SMOOTHING = 2;
  * keep their own grade through the junction and need no bend.
  */
 export const TRANSITION_RADIUS = 60;
-/** A second through road at a junction shapes its plane when it is at most this much narrower than the main one (and paved like it), m. */
-const EQUAL_WIDTH = 2;
+/** A second through road at a junction shapes its plane when it is paved like the main one, at least this share of its width and at most 2 m narrower (neighbouring classes of street). */
+const EQUAL_WIDTH = 0.6;
 /** Steepest change of the cross-fall where an arm turns from the junction's plane to its own, per metre. */
 const TRANSITION_BANK_RATE = 0.01;
 /** A turn sharper than this between two lines (or inside one) makes a junction patch instead of a mitre. */
@@ -861,14 +869,16 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
  * height, with each through road's grade along it (least squares over both
  * its arms near the node, which were smoothed as one road) and the main one's
  * bank across it. A second through road counts where it is the main one's
- * near equal (paved like it, at most 2 m narrower: neighbouring classes of street): a crossing of equal roads keeps
- * both grades. At most 30 %.
+ * near equal (EQUAL_WIDTH), so a crossing of such roads keeps both grades.
+ * At most 30 %.
  */
 function throughPlane(net: RoadNetwork, dense: Dense[], node: NetNode, pairs: [LineEnd, LineEnd][]): { h0: number; g: P2 } {
   const main = pairs[0]!;
   const lineOf = (e: LineEnd) => net.lines[e.line]!;
-  const top = Math.min(...main.map((e) => roadRank(lineOf(e))));
-  const used = pairs.filter((p, i) => i === 0 || p.every((e) => roadRank(lineOf(e)) >= top - EQUAL_WIDTH));
+  const surface = (e: LineEnd) => lineOf(e).surface === 'paved';
+  const width = Math.min(...main.map((e) => lineOf(e).width));
+  const equal = (e: LineEnd) => surface(e) === surface(main[0]!) && lineOf(e).width >= Math.max(EQUAL_WIDTH * width, width - 2);
+  const used = pairs.filter((p, i) => i === 0 || p.every(equal));
   let a11 = 0;
   let a12 = 0;
   let a22 = 0;
