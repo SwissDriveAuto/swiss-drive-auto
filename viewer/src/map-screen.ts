@@ -31,6 +31,28 @@ export interface MapScreenHost {
   /** The map's extent (world frame), to keep the view near it. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   onClose(): void;
+  /** Something drawn and edited over the map (the race designer, race-map.ts). */
+  overlay?: MapOverlay;
+}
+
+/** A layer over the map with its own panel, drawing, pointer and keys (world coordinates; `k` the device pixel ratio). */
+export interface MapOverlay {
+  readonly panel: HTMLElement;
+  /** Set by the map: ask for a redraw. */
+  redraw?: () => void;
+  draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void;
+  /** A press at (x, z): true when the overlay takes it (and the drag that follows) instead of panning and setting the destination. */
+  down?(x: number, z: number, e: PointerEvent, mpp: number): boolean;
+  move?(x: number, z: number, e: PointerEvent): void;
+  up?(x: number, z: number, e: PointerEvent, moved: boolean): void;
+  /** A click (no drag) on the map that `down` did not take: true when used (instead of setting the destination). */
+  click?(x: number, z: number, e: PointerEvent, mpp: number): boolean;
+  /** A key while the map is open (not in a text field): true when used. */
+  key?(e: KeyboardEvent): boolean;
+  /** The wheel at (x, z): true when used (instead of zooming). */
+  wheel?(x: number, z: number, e: WheelEvent): boolean;
+  /** The pad's A at the cross: true when used (instead of setting the destination). */
+  pick?(x: number, z: number, mpp: number): boolean;
 }
 
 const MIN_MPP = 0.15;
@@ -58,7 +80,7 @@ export class MapScreen {
   private dirty = true;
   private hits: PlaceHit[] = [];
   private selected = 0;
-  private drag: { x: number; y: number; moved: boolean; id: number } | undefined;
+  private drag: { x: number; y: number; moved: boolean; id: number; overlay?: boolean } | undefined;
   /** Pad: buttons held since before (they act only once released and pressed again), when the pad was last used. */
   private padHeld = new Set<number>();
   private padUsed = 0;
@@ -96,6 +118,10 @@ export class MapScreen {
       this.scale,
       el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),
     );
+    if (host.overlay) {
+      this.root.appendChild(host.overlay.panel);
+      host.overlay.redraw = () => (this.dirty = true);
+    }
     this.listen();
   }
 
@@ -204,6 +230,7 @@ export class MapScreen {
       const p = this.host.player();
       if (Math.hypot(p.x - pts[0]!, p.z - pts[1]!) > 3) this.dashed(sx(p.x), sy(p.z), sx(pts[0]!), sy(pts[1]!));
     }
+    this.host.overlay?.draw(c, sx, sy, k, v.mpp);
     const house = this.host.house();
     if (house) this.houseMarker(sx(house.x), sy(house.z), k);
     const dest = this.host.destination();
@@ -456,14 +483,30 @@ export class MapScreen {
 
   private listen(): void {
     const cv = this.canvas;
+    const at = (e: MouseEvent) => {
+      const r = cv.getBoundingClientRect();
+      return this.worldAt(e.clientX - r.left, e.clientY - r.top);
+    };
     cv.addEventListener('pointerdown', (e) => {
-      this.drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+      const w = at(e);
+      const overlay = e.button === 0 && !!this.host.overlay?.down?.(w.x, w.z, e, this.view.mpp);
+      this.drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, overlay };
       cv.setPointerCapture?.(e.pointerId);
       this.search.blur();
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      if (overlay) this.dirty = true;
     });
     cv.addEventListener('pointermove', (e) => {
       const d = this.drag;
       if (!d || d.id !== e.pointerId) return;
+      if (d.overlay) {
+        if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) return;
+        d.moved = true;
+        const w = at(e);
+        this.host.overlay?.move?.(w.x, w.z, e);
+        this.dirty = true;
+        return;
+      }
       const dx = e.clientX - d.x;
       const dy = e.clientY - d.y;
       if (!d.moved && Math.hypot(dx, dy) < 5) return;
@@ -476,10 +519,17 @@ export class MapScreen {
       const d = this.drag;
       if (!d || d.id !== e.pointerId) return;
       this.drag = undefined;
+      if (d.overlay) {
+        const w = at(e);
+        this.host.overlay?.up?.(w.x, w.z, e, d.moved);
+        this.dirty = true;
+        return;
+      }
       if (!d.moved && e.type === 'pointerup' && e.button === 0) {
         const r = cv.getBoundingClientRect();
         const w = this.worldAt(e.clientX - r.left, e.clientY - r.top);
-        this.pick(w.x, w.z);
+        if (this.host.overlay?.click?.(w.x, w.z, e, this.view.mpp)) this.dirty = true;
+        else this.pick(w.x, w.z);
       }
     };
     cv.addEventListener('pointerup', end);
@@ -490,6 +540,11 @@ export class MapScreen {
       (e) => {
         e.preventDefault();
         const r = cv.getBoundingClientRect();
+        const w = at(e);
+        if (this.host.overlay?.wheel?.(w.x, w.z, e)) {
+          this.dirty = true;
+          return;
+        }
         const lines = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
         this.zoom(Math.exp(e.deltaY * lines * 0.0015), e.clientX - r.left, e.clientY - r.top);
       },
@@ -518,7 +573,15 @@ export class MapScreen {
     });
     // keys while the map is open (the viewer's own keys are paused)
     window.addEventListener('keydown', (e) => {
-      if (!this.open || e.target === this.search || e.ctrlKey || e.altKey || e.metaKey || e.timeStamp < this.openedAt) return;
+      if (!this.open || e.target === this.search || e.timeStamp < this.openedAt) return;
+      // typing in a field of the overlay's panel
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      if (this.host.overlay?.key?.(e)) {
+        e.preventDefault();
+        this.dirty = true;
+        return;
+      }
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
       const step = 120;
       let used = true;
       if (e.code === 'Escape' || (this.host.isMapKey(e.code) && !e.repeat)) this.close();
@@ -578,7 +641,8 @@ export class MapScreen {
     for (const b of [...this.padHeld]) if (!pressed.has(b)) this.padHeld.delete(b);
     const press = (i: number) => pressed.has(i) && !this.padHeld.has(i) && (this.padHeld.add(i), true);
     if (press(0)) {
-      this.pick(this.view.cx, this.view.cz);
+      if (!this.host.overlay?.pick?.(this.view.cx, this.view.cz, this.view.mpp)) this.pick(this.view.cx, this.view.cz);
+      this.dirty = true;
       this.padUsed = now;
     }
     if (press(2)) {

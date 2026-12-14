@@ -55,6 +55,8 @@ export class DesktopInput {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => {
       if (this.paused) return;
+      // typing in a field of a panel (the race designer's numbers)
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       this.keys.add(e.code);
       // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;

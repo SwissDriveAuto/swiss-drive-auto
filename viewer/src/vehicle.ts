@@ -124,6 +124,8 @@ export class Vehicle {
   surface: Surface = 'paved';
   /** Set when the last step touched an obstacle. */
   hit = false;
+  /** Called after every physics step with its length, s (a race checks its gates and ramps per step). */
+  onStep: ((dt: number) => void) | undefined;
   /** A boost in progress: the speed to reach (m/s), how fast (m/s²) and the time left (s). */
   boost: { target: number; rate: number; left: number } | undefined;
   private readonly env: VehicleEnv;
@@ -174,7 +176,10 @@ export class Vehicle {
     let n = 0;
     while (this.acc >= CAR.step - 1e-9) {
       this.acc -= CAR.step;
-      for (let i = 0; i < parts; i++) this.fixedStep(CAR.step / parts, input);
+      for (let i = 0; i < parts; i++) {
+        this.fixedStep(CAR.step / parts, input);
+        this.onStep?.(CAR.step / parts);
+      }
       n++;
     }
     return n;
