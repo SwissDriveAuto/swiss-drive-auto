@@ -21,7 +21,7 @@ import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileS
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
-import { hashOf, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile } from './types.ts';
@@ -72,6 +72,13 @@ export interface WorldBuildOptions {
    * motorways and main roads of swissTLM3D. Needs swissBOUNDARIES3D.
    */
   national?: { heights: SourceFile; boundaries: SourceFile };
+  /** Only report what a run would build and skip (per kind); nothing is run or written but the caches of the plan. */
+  dryRun?: boolean;
+}
+
+/** The 1 km cells (keys "e,n" in km, as region.ts) a rectangle meets. */
+function* cellKeys(r: Rect): Generator<string> {
+  for (let e = Math.floor(r.minE / 1000); e < Math.ceil(r.maxE / 1000); e++) for (let n = Math.floor(r.minN / 1000); n < Math.ceil(r.maxN / 1000); n++) yield `${e},${n}`;
 }
 
 const exists = (f: string): Promise<boolean> => access(f).then(() => true, () => false);
@@ -107,6 +114,8 @@ export interface WorldBuildResult {
   manifest: WorldManifest;
   run: RunSummary;
   plan: WorldPlan;
+  /** A dry run's preview: per job kind, the jobs a run would build and skip. */
+  preview?: Record<string, { build: number; skip: number }>;
 }
 
 /** Memory a busy worker may need, bytes (leaf tiles: imagery grid, texture, mesh). */
@@ -159,6 +168,9 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     nationKey = `:national=${hashOf(...nc.cells)}:${fingerprint(opts.national.heights)}`;
   }
   const plan = planWorld(area, origin, coverage, shape, inRegion, nationalPlan);
+  // with the national base, imagery only for the region's tiles where some lies (the others show the game ground in every look)
+  const imageryCells = new Set(files.imagery.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
+  const imageryHere = (r: Rect): boolean => !nationalPlan || (inRegion(r) && rectsOverlap(r, area) && [...cellKeys(r)].some((k) => imageryCells.has(k)));
   const state = await readState(out);
 
   const g = plan.grid;
@@ -320,7 +332,8 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       const set: ImagerySet = sets.low.includes(level.level) ? 'low' : 'high';
       const sources = set === 'low' ? files.imagery : fineImagery;
       // no imagery job where no imagery lies (the national base): the tile shows the game ground in every look
-      if ((set === 'high' || plan.national) && !sources.some((s) => rectsOverlap(s.rect, t.rect))) continue;
+      if (set === 'high' && !sources.some((s) => rectsOverlap(s.rect, t.rect))) continue;
+      if (!imageryHere(t.rect)) continue;
       const size = level.texture;
       const read = set === 'low' ? Math.max(level.metresPerPixel, LOW_IMAGERY_GSD) : level.metresPerPixel;
       jobs.push({
@@ -473,6 +486,11 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       });
   }
 
+  if (opts.dryRun) {
+    const preview = previewJobs(jobs, state, out);
+    const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest;
+    return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
+  }
   // ---- run
   const concurrency = opts.jobs ?? defaultJobs();
   const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;
@@ -489,14 +507,14 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       // the manifest too, so a package being built can be viewed (it lists what is built so far)
       save: async () => {
         await writeState(out, state);
-        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), nationalCells);
+        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
       },
     });
   } finally {
     await exec.close();
   }
   for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
-  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), nationalCells);
+  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
   return { manifest, run, plan };
 }
 
@@ -579,7 +597,8 @@ function workerExecutor(ctx: JobContext, size: number): ExecutorHandle {
 }
 
 /** Writes manifest.json from the build state: every tile built so far. */
-export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date, nationalCells: readonly NationalCell[] = []): Promise<WorldManifest> {
+export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date, national: { nationalCells: readonly NationalCell[]; imageryHere: (r: Rect) => boolean } = { nationalCells: [], imageryHere: () => true }): Promise<WorldManifest> {
+  const { nationalCells } = national;
   const g = plan.grid;
   const built = (id: string): JobResult | undefined => state.jobs[id]?.result;
   const tiles: WorldTerrainTile[] = [];
@@ -611,8 +630,10 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     }
     if (all && t.children.length) flags |= TILE_FLAG_REFINABLE;
     const emptyPosts = (r.emptyPosts as number) ?? 0;
-    const low = legacy ? undefined : built(`imagery:low:${t.id}`);
-    const high = legacy ? undefined : built(`imagery:high:${t.id}`);
+    // no imagery under the tile (the national base): its images, if an earlier build made some, are not used
+    const noImagery = !legacy && !national.imageryHere(t.rect);
+    const low = legacy || noImagery ? undefined : built(`imagery:low:${t.id}`);
+    const high = legacy || noImagery ? undefined : built(`imagery:high:${t.id}`);
     // version 1: the image's emptiness is the terrain job's; version 2: the low image's, where the tile has one
     const emptyImage = legacy ? ((r.emptyImage as number) ?? 0) : low?.files.length ? ((low.empty as number) ?? 0) : emptyPosts >= 1 ? 1 : 0;
     if (emptyPosts > 0 || emptyImage > 0.001) flags |= TILE_FLAG_PARTLY_EMPTY;
@@ -628,7 +649,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
       textureBytes += res.bytes;
     }
     if (r.nationalFit) flags |= TILE_FLAG_ROADS_FITTED;
-    if (!legacy && !low?.files.length && !high?.files.length && !state.jobs[`imagery:low:${t.id}`]) flags |= TILE_FLAG_NO_IMAGERY;
+    if (noImagery) flags |= TILE_FLAG_NO_IMAGERY;
     if (built(`ground:${t.id}`)?.files.length) {
       flags |= TILE_FLAG_GROUND;
       groundTiles++;

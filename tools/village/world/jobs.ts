@@ -477,8 +477,9 @@ function reachesOutside(r: Rect, detail: (e: number, n: number) => boolean): boo
 /**
  * The national road network (national-roads.ts) outside the region of
  * detail, and up to NATIONAL_OVERLAP m into it, cut into the shards of the
- * national road tiles. Profiles on the detailed 2 m heights where the region
- * has them (the heights jobs' cache), else on DHM25 with the correction.
+ * national road tiles. Profiles on the detailed 2 m heights where the build
+ * read them (the heights jobs' cache, over the area), else on DHM25 with the
+ * correction.
  */
 async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile || !ctx.national) return { files: [], bytes: 0, lines: 0 };
@@ -501,7 +502,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     let g = fine.get(k);
     if (g === undefined) {
       const f = heightsFile(ctx, ce * 1000, cn * 1000);
-      g = detail(ce, cn) && existsSync(f) ? (deserialize(readFileSync(f)) as Grid) : null;
+      g = existsSync(f) ? (deserialize(readFileSync(f)) as Grid) : null;
       fine.set(k, g);
     }
     if (g) {

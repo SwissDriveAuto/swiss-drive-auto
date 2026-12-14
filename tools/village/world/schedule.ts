@@ -85,6 +85,31 @@ export function needsBuild(state: BuildState, id: string, hash: string, outDir: 
   return s.result.files.some((f) => !exists(path.join(outDir, f)));
 }
 
+/**
+ * What a run of `jobs` would do, without running anything: per kind, the
+ * jobs to build and to skip (a job's hash depends only on keys, so it is
+ * known before its dependencies run).
+ */
+export function previewJobs(jobs: readonly Job[], state: BuildState, outDir: string): Record<string, { build: number; skip: number }> {
+  const byId = new Map(jobs.map((j) => [j.id, j]));
+  const hashes = new Map<string, string>();
+  const hash = (id: string): string => {
+    const known = hashes.get(id);
+    if (known) return known;
+    const j = byId.get(id);
+    const h = j ? hashOf(j.key, ...j.deps.map(hash)) : (state.jobs[id]?.hash ?? 'missing');
+    hashes.set(id, h);
+    return h;
+  };
+  const out: Record<string, { build: number; skip: number }> = {};
+  for (const j of jobs) {
+    const k = (out[j.kind] ??= { build: 0, skip: 0 });
+    if (needsBuild(state, j.id, hash(j.id), outDir)) k.build++;
+    else k.skip++;
+  }
+  return out;
+}
+
 export type Executor = (id: string, def: JobDef) => Promise<{ result: JobResult; ms: number }>;
 
 export interface RunOptions {
