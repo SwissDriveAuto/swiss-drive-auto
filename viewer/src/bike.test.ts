@@ -88,7 +88,7 @@ describe('motorbike', () => {
     const angle = (pull: number): number => {
       const b = new Bike(env());
       b.place(0, 0, 0);
-      b.vz = -50 / 3.6;
+      b.vz = -80 / 3.6;
       ride(b, 1.5, input(1, pull));
       return b.wheelie;
     };
@@ -104,7 +104,7 @@ describe('motorbike', () => {
 
     const b = new Bike(env());
     b.place(0, 0, 0);
-    b.vz = -50 / 3.6;
+    b.vz = -80 / 3.6;
     ride(b, 1.5, input(1, 1));
     const up = b.pose();
     assert.ok(up.pitch > 0.4, 'the body pitches up');

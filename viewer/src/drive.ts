@@ -312,7 +312,10 @@ export class Driving {
     }
     if (event) this.styleMarkers();
     if (this.kind === 'car') this.model.sync(this.car);
-    else this.bikeModel.sync(this.bike, dt);
+    else {
+      this.bikeModel.firstPerson = this.view === 'hood' && !this.bike.crash;
+      this.bikeModel.sync(this.bike, dt);
+    }
     return event;
   }
 

@@ -70,8 +70,8 @@ export const BIKE = {
   bodyLow: 0.45,
   bodyCircles: [-0.5, 0.5],
   wheelie: {
-    /** The target angle with full throttle and full lean back at a standstill, rad. */
-    reach: 1.0,
+    /** The target angle with full throttle and full lean back at a standstill, rad (past the balance point: held fully, a slow wheelie loops out). */
+    reach: 1.2,
     /** Past this angle gravity pulls the bike over, rad (about 49°). */
     balance: 0.85,
     /** At this angle the bike loops out, rad (about 74°). */
@@ -348,7 +348,7 @@ export class Bike implements DriveVehicle {
     const pull = Math.max(0, lean);
     const push = Math.max(0, -lean);
     // the rear wheel's drive lifts the front: less of it as the speed nears the top
-    const drive = throttle > 0 && vf > -0.5 ? throttle * Math.max(0.3, 1 - (0.6 * Math.abs(vf)) / top) : 0;
+    const drive = throttle > 0 && vf > -0.5 ? throttle * Math.max(0.3, 1 - (0.5 * Math.abs(vf)) / top) : 0;
     let target = W.reach * pull * drive;
     if (push > 0 && throttle < 0 && vf > 3) target = -W.stoppieReach * push * -throttle * Math.min(1, vf / 8);
     const th = this.wheelie;
@@ -529,6 +529,8 @@ export class Bike implements DriveVehicle {
       const f = Math.exp(-3.5 * dt);
       r.vx *= f;
       r.vz *= f;
+      // the tumble ends lying flat
+      r.spin += (Math.round(r.spin / (2 * Math.PI)) * 2 * Math.PI - r.spin) * Math.min(1, dt * 8);
     } else r.spin += dt * 7;
     if (c.t >= BIKE.crash.time) {
       this.crash = undefined;
@@ -587,13 +589,14 @@ export const BIKE_CHASE = { distance: 5.2, height: 2.0, lookHeight: 1.05, follow
 const eye = new Vector3();
 const euler = new Euler(0, 0, 0, 'YXZ');
 
-/** The first-person view over the bars: the rider's eyes, half the wheelie's pitch, part of the lean. */
+/** The first-person view over the bars: from the rider's head, half the wheelie's pitch, a quarter of the lean. */
 export function barView(b: Bike, orbitYaw = 0, orbitPitch = 0): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number } {
   const pose = b.pose();
   euler.set(pose.pitch, pose.yaw, -pose.roll);
-  eye.set(0, 1.62, 0.02).applyEuler(euler);
+  // a little behind the rider's head (hidden in this view), so the bars show at the bottom of the screen
+  eye.set(0, 1.5, 0.12).applyEuler(euler);
   const pitch = b.grounded ? b.groundPitch + b.wheelie * 0.5 : b.pitch * 0.6;
-  return { x: pose.x + eye.x, y: pose.y + eye.y, z: pose.z + eye.z, yaw: b.yaw + orbitYaw, pitch: pitch - 0.1 + orbitPitch, roll: b.roll * 0.6 };
+  return { x: pose.x + eye.x, y: pose.y + eye.y, z: pose.z + eye.z, yaw: b.yaw + orbitYaw, pitch: pitch - 0.14 + orbitPitch, roll: b.roll * 0.25 };
 }
 
 /** The keyboard's lean: ramps towards the keys held (a wheelie builds up over about half a second) and drops back faster when they are let go. */

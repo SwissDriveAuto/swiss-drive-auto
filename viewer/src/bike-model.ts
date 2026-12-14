@@ -190,6 +190,8 @@ export class BikeModel {
   private readonly torso = new Group();
   private readonly limbs: { upper: Limb; fore: Limb; thigh: Limb; shin: Limb; hand: Mesh; knee: Mesh; elbow: Mesh; boot: Mesh }[] = [];
   private readonly grips: Vector3[] = [v3(-0.37, 0.24, 0.07), v3(0.37, 0.24, 0.07)];
+  /** The view over the bars: the rider's torso and head are hidden (the camera is there). */
+  firstPerson = false;
   private stand = 0;
   private back = 0;
   private readonly tmp = new Vector3();
@@ -329,9 +331,10 @@ export class BikeModel {
     p.add(S, new CylinderGeometry(0.08, 0.08, 0.05, 16).rotateZ(Math.PI / 2), cover, at(-0.13, 0.43, -0.16));
     for (const s of [-1, 1]) p.box(S, 0.035, 0.26, 0.2, dark, at(s * 0.13, 0.74, -0.3, 0.15, s * 0.12));
     p.pipe(S, [v3(0.03, 0.63, -0.31), v3(0.07, 0.52, -0.42), v3(0.14, 0.4, -0.32), v3(0.16, 0.42, -0.08), v3(0.16, 0.56, 0.12), v3(0.15, 0.66, 0.28)], 0.022, pipe);
-    p.tube(S, v3(0.15, 0.66, 0.25), v3(0.16, 0.81, 0.72), 0.057, chrome, 16);
-    p.tube(S, v3(0.16, 0.81, 0.72), v3(0.162, 0.825, 0.76), 0.05, dark, 16);
-    p.tube(S, v3(0.162, 0.82, 0.74), v3(0.164, 0.835, 0.8), 0.018, chrome);
+    p.pipe(S, [v3(0.15, 0.66, 0.28), v3(0.17, 0.7, 0.42)], 0.024, pipe);
+    p.tube(S, v3(0.17, 0.7, 0.4), v3(0.175, 0.84, 0.86), 0.055, chrome, 16);
+    p.tube(S, v3(0.175, 0.84, 0.86), v3(0.176, 0.853, 0.9), 0.048, dark, 16);
+    p.tube(S, v3(0.176, 0.85, 0.88), v3(0.177, 0.862, 0.94), 0.017, chrome);
 
     // ---------------------------------------------------------------- bodywork
     // tank between the shrouds
@@ -347,8 +350,8 @@ export class BikeModel {
     // airbox and the side number boards under it
     p.box(S, 0.2, 0.18, 0.3, dark, at(0, 0.74, 0.26));
     for (const s of [-1, 1]) {
-      p.box(S, 0.02, 0.18, 0.33, white, at(s * 0.13, 0.76, 0.42, -0.12, s * 0.04));
-      digits(p, S, dark, v3(s * 0.142, 0.76, 0.42), 0.09, s * (Math.PI / 2), 0.8);
+      p.box(S, 0.02, 0.17, 0.3, white, at(s * 0.13, 0.8, 0.4, -0.12, s * 0.04));
+      digits(p, S, dark, v3(s * 0.142, 0.8, 0.4), 0.085, -s * (Math.PI / 2), 0.8);
     }
     // rear mudguard sweeping up past the seat
     p.add(S, loft(shell(0.5, 1.04, [[0.5, 0.12], [0.75, 0.11], [1.04, 0.06]], curve([[0.5, 0.905], [0.8, 0.96], [1.04, 1.03]]), 0.018), 14, 12), white);
@@ -391,23 +394,21 @@ export class BikeModel {
     // torso: a jersey over a chest protector, a number on the back
     p.add(this.torso, new CapsuleGeometry(0.15, 0.26, 4, 12), jersey, at(0, 0.3, 0, 0, 0, 0, 1.2, 1, 0.82));
     p.add(this.torso, new SphereGeometry(0.14, 12, 8), pants, at(0, 0.02, 0.01, 0, 0, 0, 1.15, 0.7, 0.9));
-    p.box(this.torso, 0.22, 0.2, 0.02, black, at(0, 0.36, 0.125, 0.05));
-    digits(p, this.torso, jersey, v3(0, 0.36, 0.137), 0.08, Math.PI, 0.85);
+    digits(p, this.torso, black, v3(0, 0.36, 0.123), 0.09, Math.PI, 1);
     // helmet: shell, peak, chin bar, goggles with a strap, a stripe over the top
     const head = new Group();
     head.position.set(0, 0.66, -0.03);
     this.torso.add(head);
     p.add(head, new SphereGeometry(0.15, 16, 12), helmet, at(0, 0.02, 0, 0, 0, 0, 0.95, 1.02, 1.1));
-    p.box(head, 0.2, 0.02, 0.17, trim, at(0, 0.115, -0.15, 0.32));
+    p.box(head, 0.23, 0.014, 0.19, trim, at(0, 0.1, -0.17, 0.22));
     p.add(head, new SphereGeometry(0.085, 12, 8), helmet, at(0, -0.075, -0.115, 0.35, 0, 0, 0.95, 0.75, 1.35));
     p.box(head, 0.2, 0.055, 0.04, lens, at(0, 0.02, -0.155));
     p.add(head, new TorusGeometry(0.148, 0.012, 4, 24).rotateX(Math.PI / 2), black, at(0, 0.02, 0, 0, 0, 0, 1, 1, 1.08));
-    p.box(head, 0.05, 0.02, 0.3, trim, at(0, 0.165, 0.01, -0.1));
     // limbs: posed every frame
     const armGeo = this.geo(new CylinderGeometry(0.048, 0.042, 1, 10));
     const foreGeo = this.geo(new CylinderGeometry(0.042, 0.036, 1, 10));
-    const thighGeo = this.geo(new CylinderGeometry(0.075, 0.062, 1, 10));
-    const shinGeo = this.geo(new CylinderGeometry(0.065, 0.075, 1, 10));
+    const thighGeo = this.geo(new CylinderGeometry(0.066, 0.056, 1, 10));
+    const shinGeo = this.geo(new CylinderGeometry(0.052, 0.064, 1, 10));
     const ball = this.geo(new SphereGeometry(1, 10, 8));
     const bootGeo = this.geo(new BoxGeometry(0.11, 0.1, 0.27));
     for (let i = 0; i < 2; i++) {
@@ -415,8 +416,8 @@ export class BikeModel {
       hand.scale.setScalar(0.048);
       const elbow = new Mesh(ball, jersey);
       elbow.scale.setScalar(0.046);
-      const knee = new Mesh(ball, boot);
-      knee.scale.set(0.07, 0.075, 0.07);
+      const knee = new Mesh(ball, pants);
+      knee.scale.set(0.062, 0.066, 0.062);
       const bootMesh = new Mesh(bootGeo, boot);
       const limb = { upper: new Limb(armGeo, jersey), fore: new Limb(foreGeo, jersey), thigh: new Limb(thighGeo, pants), shin: new Limb(shinGeo, boot), hand, knee, elbow, boot: bootMesh };
       this.rider.add(limb.upper.mesh, limb.fore.mesh, limb.thigh.mesh, limb.shin.mesh, hand, knee, elbow, bootMesh);
@@ -479,6 +480,7 @@ export class BikeModel {
     hip.z += 0.14 * this.back;
     hip.y += 0.02 * this.back;
     this.pelvis.position.copy(hip);
+    this.torso.visible = !this.firstPerson;
     this.torso.rotation.x = -(0.42 + 0.3 * this.stand - 0.38 * this.back);
     this.root.updateMatrixWorld(true);
     this.inv.copy(this.rider.matrixWorld).invert();
@@ -495,9 +497,10 @@ export class BikeModel {
     const c = b.crash!;
     if (this.rider.parent !== this.root) this.root.add(this.rider);
     this.rider.rotation.order = 'YXZ';
-    this.rider.position.set(c.rider.x, c.rider.y + 0.05, c.rider.z);
+    this.rider.position.set(c.rider.x, c.rider.y + 0.16, c.rider.z);
     this.rider.rotation.set(1.45 + c.rider.spin, b.yaw + c.side * 0.5, c.side * 0.2);
     this.pelvis.position.copy(SEATED);
+    this.torso.visible = true;
     this.torso.rotation.x = 0;
     this.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
@@ -516,6 +519,7 @@ export class BikeModel {
     const hip = this.pelvis.localToWorld(v3(s * 0.11, 0, 0)).applyMatrix4(toRider);
     const elbow = solveLimb(shoulder, hand, UPPER_ARM, FOREARM, elbowPole);
     l.upper.set(shoulder, elbow);
+    l.upper.mesh.visible = l.elbow.visible = !this.firstPerson;
     l.fore.set(elbow, hand);
     l.elbow.position.copy(elbow);
     l.hand.position.copy(hand);
@@ -559,7 +563,8 @@ function digits(p: Parts, g: Group, m: Material, c: Vector3, h: number, yaw: num
   ['2', '7'].forEach((d, k) => {
     const ox = (k - 0.5) * w * 1.45;
     for (const [x, y, horiz] of SEG[d]!) {
-      const local = v3(ox + x * w, y * h, 0).applyMatrix4(rot);
+      // facing −z the reader's right is −x
+      const local = v3(-(ox + x * w), y * h, 0).applyMatrix4(rot);
       p.box(g, horiz ? w + t : t, horiz ? t : h / 2 + t * 0.5, 0.006 * depth + 0.002, m, at(c.x + local.x, c.y + local.y, c.z + local.z, 0, yaw));
     }
   });
