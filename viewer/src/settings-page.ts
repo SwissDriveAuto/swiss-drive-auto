@@ -508,12 +508,12 @@ export class SettingsPage {
   private exportFile(): void {
     const json = `${JSON.stringify({ ...toStored(this.host.settings()), exported: new Date().toISOString() }, null, 2)}\n`;
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = el('a', { href: url, download: 'village-twin-settings.json' });
+    const a = el('a', { href: url, download: 'your-map-your-rules-settings.json' });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    this.setStatus('Exported to village-twin-settings.json (your downloads folder).');
+    this.setStatus('Exported to your-map-your-rules-settings.json (your downloads folder).');
   }
 
   private importFile(): void {

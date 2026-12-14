@@ -1,5 +1,5 @@
 /**
- * Village Twin viewer: loads the house package served at `./house/` and,
+ * Your Map, Your Rules viewer: loads the house package served at `./house/` and,
  * when served, the village package at `./village/` (terrain, aerial imagery,
  * buildings; the house is placed in it by its anchor). One walks or flies on
  * the desktop (pointer lock, W/S walk, A/D turn) or in a WebXR headset

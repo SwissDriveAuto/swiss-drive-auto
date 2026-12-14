@@ -148,7 +148,7 @@ function install(dirs: { house?: string; village?: string; user?: string }, use:
 
 export function viewerPackages(dirs: { house?: string; village?: string; user?: string } = { ...servedDirs(), user: userDir(REPO_ROOT) }): Plugin {
   return {
-    name: 'village-twin-packages',
+    name: 'your-map-your-rules-packages',
     configureServer(server) {
       const log = (m: string) => server.config.logger.info(m);
       install(dirs, (h) => server.middlewares.use(h), log);

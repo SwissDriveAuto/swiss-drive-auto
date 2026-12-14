@@ -1,6 +1,7 @@
 {
-  "name": "village-twin",
+  "name": "your-map-your-rules",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24.2"

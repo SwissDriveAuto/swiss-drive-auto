@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://village-twin.local/schema/house/manifest.schema.json",
-  "title": "Village Twin house manifest",
+  "title": "Your Map, Your Rules house manifest",
   "description": "Georeference and file list of a house package. See docs/house-schema.md.",
   "type": "object",
   "required": ["schemaVersion", "anchor", "rotation_deg", "plan", "floors"],
