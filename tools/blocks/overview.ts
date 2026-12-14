@@ -17,32 +17,9 @@ import { parseGpkg } from '../village/geopackage.ts';
 import { ROADS_TABLE } from '../village/roads.ts';
 import { CANTONS } from '../village/world/region.ts';
 import { ringArea, simplify, simplifyRing } from '../village/world/navmap.ts';
+import { encodeLine, OVERVIEW_FORMAT, UNIT, type Overview, type OverviewCanton } from './overview-format.ts';
 
-export const OVERVIEW_FORMAT = 'your-map-overview';
-/** Size of a coordinate step, m. */
-export const UNIT = 100;
-
-export interface OverviewCanton {
-  code: string;
-  name: string;
-  /** Land area, km². */
-  area: number;
-  /** Outer rings (holes left out: the cantons inside them are drawn over). */
-  rings: number[][];
-}
-
-export interface Overview {
-  format: typeof OVERVIEW_FORMAT;
-  version: 1;
-  unit: number;
-  anchor: { e: number; n: number };
-  attribution: string;
-  sources: { boundaries: string; tlm: string };
-  cantons: OverviewCanton[];
-  lakes: number[][];
-  motorways: number[][];
-  mainRoads: number[][];
-}
+export { decodeLine, encodeLine } from './overview-format.ts';
 
 export interface OverviewOptions {
   /** Simplification of outlines and lakes, m. */
@@ -183,14 +160,3 @@ function dedupe(l: number[]): number[] {
   return out;
 }
 
-/** Delta-encodes a flat line: the first point as it is, each next one as the step from the one before. */
-export function encodeLine(l: readonly number[]): number[] {
-  return l.map((v, i) => (i < 2 ? v : v - l[i - 2]!));
-}
-
-/** Undoes `encodeLine`. */
-export function decodeLine(d: readonly number[]): number[] {
-  const out: number[] = [];
-  d.forEach((v, i) => out.push(i < 2 ? v : v + out[i - 2]!));
-  return out;
-}
