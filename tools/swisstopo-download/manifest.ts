@@ -24,11 +24,45 @@ export interface Manifest {
 
 export const MANIFEST_NAME = 'manifest.json';
 
-export async function readManifest(dir: string): Promise<Manifest | undefined> {
+/**
+ * The manifest, or undefined when there is none yet. A manifest that is
+ * there but cannot be read or parsed is read again a few times (a network
+ * file system may show a file half-replaced for a moment) and then is an
+ * error: it is never taken for an empty one, or the next write would drop
+ * every entry it held.
+ */
+export async function readManifest(dir: string, retries = 4, waitMs = 500, name = MANIFEST_NAME): Promise<Manifest | undefined> {
+  const file = path.join(dir, name);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const m = JSON.parse(await readFile(file, 'utf8')) as Manifest;
+      if (!Array.isArray(m.entries)) throw new Error('no entries');
+      return m;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      if (attempt >= retries) throw new Error(`cannot read ${file}: ${err instanceof Error ? err.message : String(err)}; not overwriting it`);
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
+/**
+ * Writes the manifest through a temporary file of this process and a rename.
+ * A rename that reports a missing source while the manifest holds what was
+ * written counts as done (a network file system may retry a rename that
+ * already went through).
+ */
+export async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
+  const file = path.join(dir, MANIFEST_NAME);
+  const tmp = `${file}.${process.pid}.tmp`;
+  const text = `${JSON.stringify(manifest, null, 2)}\n`;
+  await writeFile(tmp, text);
   try {
-    return JSON.parse(await readFile(path.join(dir, MANIFEST_NAME), 'utf8')) as Manifest;
-  } catch {
-    return undefined;
+    await rename(tmp, file);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    const now = await readFile(file, 'utf8').catch(() => '');
+    if (now !== text) throw err;
   }
 }
 
@@ -46,24 +80,30 @@ export function toEntry(f: PlannedFile): ManifestEntry {
   };
 }
 
+/** The previous manifest, kept by every write: the base when the manifest itself seems to be missing. */
+export const BACKUP_NAME = 'manifest.json.bak';
+
 /** Merges entries into the existing manifest by path (newer wins) and writes it atomically. */
 export async function updateManifest(dir: string, files: readonly PlannedFile[], source: string, now = new Date()): Promise<Manifest> {
-  const existing = await readManifest(dir);
+  return updateEntries(dir, files.map(toEntry), source, now);
+}
+
+/** updateManifest for entries as they are (e.g. from reindex.ts). */
+export async function updateEntries(dir: string, entries: readonly ManifestEntry[], source: string, now = new Date()): Promise<Manifest> {
+  const existing = (await readManifest(dir)) ?? (await readManifest(dir, 4, 500, BACKUP_NAME));
+  if (existing) await writeFile(path.join(dir, BACKUP_NAME), `${JSON.stringify(existing, null, 2)}\n`);
   const byPath = new Map((existing?.entries ?? []).map((e) => [e.path, e]));
-  for (const f of files) {
-    const entry = toEntry(f);
+  for (const entry of entries) {
     // a file without a published checksum keeps the one recorded when it was downloaded and verified
-    const old = byPath.get(f.relPath);
+    const old = byPath.get(entry.path);
     if (!entry.sha256 && old?.sha256 && old.size === entry.size) entry.sha256 = old.sha256;
-    byPath.set(f.relPath, entry);
+    byPath.set(entry.path, entry);
   }
   const manifest: Manifest = {
     source,
     updated: now.toISOString(),
     entries: [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path)),
   };
-  const file = path.join(dir, MANIFEST_NAME);
-  await writeFile(`${file}.tmp`, `${JSON.stringify(manifest, null, 2)}\n`);
-  await rename(`${file}.tmp`, file);
+  await writeManifest(dir, manifest);
   return manifest;
 }

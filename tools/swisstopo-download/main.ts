@@ -3,6 +3,7 @@
  * swisstopo-download — fetches swisstopo open data (STAC API) for a profile.
  * Dry run by default; downloads only with --yes. See README.md in this folder.
  */
+import { rename } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { formatBytes, table } from '../lib/format.ts';
@@ -10,7 +11,8 @@ import { mapPool, type FetchFn, type RetryOptions } from '../lib/http.ts';
 import { defaultSitePath, readSite, resolveDataDir, siteRect } from '../lib/site.ts';
 import { cantonArea, rectArea, type Area } from './area.ts';
 import { downloadFile, isComplete } from './download.ts';
-import { updateManifest } from './manifest.ts';
+import { readManifest, updateEntries, updateManifest } from './manifest.ts';
+import { reindexEntries } from './reindex.ts';
 import { planDataset, type DatasetPlan, type PlannedFile } from './plan.ts';
 import { DEFAULT_CANTON, HEIGHTS, IMAGERY_QUALITIES, PROFILES, profileDatasets, type Profile } from './profiles.ts';
 import { STAC_ROOT } from './stac.ts';
@@ -18,6 +20,7 @@ import { STAC_ROOT } from './stac.ts';
 const MAX_CONCURRENCY = 4;
 
 const USAGE = `Usage: swisstopo-download --profile <${Object.keys(PROFILES).join('|')}> [options]
+       swisstopo-download --reindex [--data-dir <path>]
 
 Options:
   --profile <name>      ${Object.values(PROFILES)
@@ -34,6 +37,7 @@ Options:
   --datasets <a,b>      Only these datasets of the profile (e.g. addresses). Default: all
   --concurrency <n>     Parallel requests, 1-${MAX_CONCURRENCY}. Default: ${MAX_CONCURRENCY}
   --yes                 Download. Without it, only print what would be downloaded.
+  --reindex             Add the downloads on disk that manifest.json does not list (no network).
   -h, --help            Show this help.`;
 
 export interface RunOptions {
@@ -92,11 +96,36 @@ export async function run(opts: RunOptions): Promise<number> {
       datasets: { type: 'string' },
       concurrency: { type: 'string', default: String(MAX_CONCURRENCY) },
       yes: { type: 'boolean', default: false },
+      reindex: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
   if (values.help) {
     log(USAGE);
+    return 0;
+  }
+  if (values.reindex) {
+    const dir = path.join(resolveDataDir(values['data-dir'], opts.env ?? process.env), 'swisstopo');
+    let manifest: Awaited<ReturnType<typeof readManifest>>;
+    try {
+      manifest = await readManifest(dir);
+    } catch (err) {
+      // unreadable: set it aside (never deleted) and rebuild every entry from the disk
+      const aside = path.join(dir, `manifest.json.unreadable-${Date.now()}`);
+      await rename(path.join(dir, 'manifest.json'), aside);
+      log(`${err instanceof Error ? err.message : String(err)}; set aside as ${path.basename(aside)}, rebuilding from the files on disk`);
+      manifest = undefined;
+    }
+    const known = new Set((manifest?.entries ?? []).map((e) => e.path));
+    const { entries, skipped } = await reindexEntries(dir, known);
+    for (const f of skipped) log(`not a known download, left out: ${f}`);
+    const byDataset = new Map<string, number>();
+    for (const e of entries) byDataset.set(e.dataset, (byDataset.get(e.dataset) ?? 0) + 1);
+    log(`${known.size} entries in the manifest; ${entries.length} downloads on disk not listed${entries.length ? `: ${[...byDataset].map(([d, n]) => `${n} ${d}`).join(', ')}` : ''}`);
+    if (entries.length) {
+      await updateEntries(dir, entries, manifest?.source ?? STAC_ROOT);
+      log(`Manifest: ${path.join(dir, 'manifest.json')} (${known.size + entries.length} entries)`);
+    }
     return 0;
   }
   const profile = values.profile ? PROFILES[values.profile] : undefined;
