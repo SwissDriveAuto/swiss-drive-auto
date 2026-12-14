@@ -61,13 +61,17 @@ function lengthOf(geom: Uint8Array): number {
 export function selectNationalRoads(gpkg: string): NationalRoads {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   try {
-    const cols = COLUMNS.map((c) => `"${c}"`).join(', ');
-    const main = db.prepare(`SELECT ${cols}, geom FROM ${ROADS_TABLE} WHERE verkehrsbedeutung IN (${quote(NATIONAL_IMPORTANCE)}) OR objektart IN (${quote(NATIONAL_CLASSES)}) ORDER BY uuid`).all() as Record<string, unknown>[];
+    // the columns this release has (an older or a test GeoPackage may lack some)
+    const have = new Set((db.prepare(`PRAGMA table_info(${ROADS_TABLE})`).all() as { name: string }[]).map((c) => c.name));
+    const cols = COLUMNS.filter((c) => have.has(c))
+      .map((c) => `"${c}"`)
+      .join(', ');
+    const main = db.prepare(`SELECT ${cols}, geom FROM ${ROADS_TABLE} WHERE verkehrsbedeutung IN (${quote(NATIONAL_IMPORTANCE)}) OR objektart IN (${quote(NATIONAL_CLASSES)}) ORDER BY ${have.has('uuid') ? 'uuid' : 'rowid'}`).all() as Record<string, unknown>[];
     // degree of every end point in the main network
     const degree = new Map<string, number>();
     for (const r of main) if (r.geom instanceof Uint8Array) for (const ends of endKeys(r.geom)) for (const k of ends) degree.set(k, (degree.get(k) ?? 0) + 1);
     const connectors: Record<string, unknown>[] = [];
-    const candidates = db.prepare(`SELECT ${cols}, geom FROM ${ROADS_TABLE} WHERE objektart IN (${quote(CONNECTOR_CLASSES)}) AND NOT (verkehrsbedeutung IN (${quote(NATIONAL_IMPORTANCE)})) ORDER BY uuid`);
+    const candidates = db.prepare(`SELECT ${cols}, geom FROM ${ROADS_TABLE} WHERE objektart IN (${quote(CONNECTOR_CLASSES)}) AND NOT (verkehrsbedeutung IN (${quote(NATIONAL_IMPORTANCE)})) ORDER BY ${have.has('uuid') ? 'uuid' : 'rowid'}`);
     for (const r of candidates.iterate() as Iterable<Record<string, unknown>>) {
       if (!(r.geom instanceof Uint8Array)) continue;
       const touches = endKeys(r.geom).some(([a, b]) => degree.get(a) === 1 || degree.get(b) === 1);

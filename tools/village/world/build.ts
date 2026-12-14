@@ -163,6 +163,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   let nationalPlan: NationalPlan | undefined;
   let nationKey = '';
   if (opts.national) {
+    if (shape.layerSize !== 1000) throw new Error('the national base needs 1 km building and road tiles (the country is listed by 1 km cells)');
     const nc = await nationCells(await extractFirstEntry(opts.national.boundaries.file, log, cache), cache);
     nationalPlan = { extent: nc.rect, inside: regionTest(nc.cells), levels: NATIONAL_LEVELS };
     nationKey = `:national=${hashOf(...nc.cells)}:${fingerprint(opts.national.heights)}`;
