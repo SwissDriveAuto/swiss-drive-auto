@@ -8,7 +8,8 @@
  *   every road across their edges) and cut into shards per road tile.
  * - `sheet`: one swissBUILDINGS3D sheet parsed and its buildings sorted into
  *   building tiles (cache).
- * - `terrain`: one terrain tile (heights, roads fitted, aerial image).
+ * - `terrain`: one terrain tile (heights, roads fitted; terrain-format.ts).
+ * - `imagery`: the aerial image of one terrain tile in one quality set.
  * - `buildings`: one detailed building tile, merged walls and roofs with
  *   colours, plus the boxes for the far tiles (cache).
  * - `roads-tile`: the road mesh and the centreline file of one road tile.
@@ -36,7 +37,7 @@ import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { clipPolyline, readRoads, ROAD_WIDTHS } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
-import { TerrainPosts, terrainMesh, type Origin } from '../terrain.ts';
+import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
@@ -49,7 +50,9 @@ import { buildAddressTiles, readAddresses, readAddressRoads, readExits, readLoca
 import { ADDRESS_FIELDS, EXIT_FIELDS, ROAD_FIELDS } from './address-format.ts';
 import { buildGraph, buildMapTiles, buildPlaces, componentSizes, readGraphLines, readMapFeatures, readPlaces } from './navmap.ts';
 import { tileImage } from './texture.ts';
-import type { BuildingTileExtras, WorldLevel } from './types.ts';
+import { encodeTerrain } from './terrain-format.ts';
+import { regionTest } from './region.ts';
+import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 
 export const GENERATOR = 'village-twin world build';
 
@@ -59,6 +62,8 @@ export interface JobContext {
   cache: string;
   origin: Origin;
   area: Rect;
+  /** The region of detail as 1 km cells (region.ts); roads, routes and addresses are kept near it. Default: the whole area. */
+  region?: string[];
   terrainTiles: RasterTile[];
   imageryTiles: RasterTile[];
   roadsFile?: SourceFile;
@@ -71,7 +76,8 @@ export type JobDef =
   | { kind: 'roads'; cells: { id: string; rect: Rect }[] }
   | { kind: 'heights'; cells: { e: number; n: number }[] }
   | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
-  | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; emptyTexture: number; data: boolean; full: boolean; fill: boolean; shards: string[] }
+  | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[] }
+  | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
   | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number }
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
@@ -97,6 +103,18 @@ export interface JobResult {
 }
 
 const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
+
+/** The bounding box of flat [E, N, H, …] points. */
+function pointsBox(pts: ArrayLike<number>): Rect {
+  const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
+  for (let i = 0; i + 1 < pts.length; i += 3) {
+    r.minE = Math.min(r.minE, pts[i]!);
+    r.maxE = Math.max(r.maxE, pts[i]!);
+    r.minN = Math.min(r.minN, pts[i + 1]!);
+    r.maxN = Math.max(r.maxN, pts[i + 1]!);
+  }
+  return r;
+}
 
 /** Writes a file atomically (through a temporary name), creating its folder. */
 async function put(file: string, data: Uint8Array | string): Promise<void> {
@@ -143,6 +161,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return sheetJob(def, ctx);
     case 'terrain':
       return terrainJob(def, ctx);
+    case 'imagery':
+      return imageryJob(def, ctx);
     case 'buildings':
       return buildingsJob(def, ctx);
     case 'roads-tile':
@@ -224,6 +244,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   const area = pad(ctx.area, NETWORK_MARGIN);
   const read = readRoads(gpkg, area);
+  // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
+  if (ctx.region) {
+    const near = regionTest(ctx.region);
+    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN)));
+  }
   // terrain heights at 2 m for the profiles, per 1 km cell (as the village build's 2 m height grid)
   const { heights } = worker(ctx);
   const cells = new Map<string, Grid>();
@@ -716,7 +741,7 @@ async function roadTileJob(def: Extract<JobDef, { kind: 'roads-tile' }>, ctx: Jo
 // ------------------------------------------------------------------ terrain
 
 async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobContext): Promise<JobResult> {
-  const { heights, imagery } = worker(ctx);
+  const { heights } = worker(ctx);
   const spacing = def.level.spacing;
   const t0 = performance.now();
   let grid: Grid;
@@ -744,26 +769,10 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
   const posts = new TerrainPosts(def.rect, spacing, grid);
   let fitted = 0;
   if (def.level.roadsFitted && def.shards.length) fitted = fitTerrainToRoads(posts, await loadShards(def.shards));
-  const tHeights = performance.now();
-  const mesh = terrainMesh(posts, ctx.origin, { skirt: Math.max(20, 3 * spacing) });
-  let size = def.level.texture;
-  let rgba: Uint8Array;
-  let emptyImage = 1;
-  if (def.data || imagery.covers(def.rect)) {
-    const ir = await imagery.read(def.rect, def.level.metresPerPixel);
-    const img = tileImage(ir.grid, def.rect, size);
-    rgba = img.rgba;
-    emptyImage = img.empty;
-  } else {
-    size = def.emptyTexture;
-    const empty: Grid = { minE: def.rect.minE, maxN: def.rect.maxN, res: def.rect.maxE - def.rect.minE, width: 1, height: 1, bands: 4, data: new Uint8Array(4) };
-    rgba = tileImage(empty, def.rect, size).rgba;
-  }
-  const tImage = performance.now();
-  const jpg = encodeJpeg(rgba, size, 80);
-  const file = `terrain/${def.id}.glb`;
-  const glb = writeGlb([{ name: `terrain/${def.id}`, mesh, texture: { mimeType: 'image/jpeg', data: jpg }, unlit: true, doubleSided: true, extras: { kind: 'terrain', tile: def.id } }], GENERATOR);
-  await put(path.join(ctx.out, file), glb);
+  const skirt = Math.max(20, 3 * spacing);
+  const data = gzipSync(encodeTerrain({ n: posts.nx, skirt, heights: posts.heights }), { level: 6 });
+  const file = `terrain/${def.id}.bin`;
+  await put(path.join(ctx.out, file), data);
   let minY = Infinity;
   let maxY = -Infinity;
   for (const h of posts.heights) {
@@ -773,17 +782,43 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
   const totalPosts = (posts.nx + 1) * (posts.ny + 1);
   return {
     files: [file],
-    bytes: glb.byteLength,
-    triangles: mesh.triangleCount,
-    texture: size,
-    textureBytes: jpg.byteLength,
-    minY: Math.round(minY * 100) / 100,
-    maxY: Math.round(maxY * 100) / 100,
+    bytes: data.byteLength,
+    // as the viewer meshes it: the grid's cells and the skirt
+    triangles: 2 * posts.nx * posts.ny + 4 * (posts.nx + posts.ny),
+    minY: Math.floor(minY * 100) / 100,
+    maxY: Math.ceil(maxY * 100) / 100,
     emptyPosts: emptyPosts / totalPosts,
-    emptyImage,
     fitted,
-    ms: { heights: tHeights - t0, image: tImage - tHeights, encode: performance.now() - tImage },
+    ms: { heights: performance.now() - t0 },
   };
+}
+
+/**
+ * The aerial image of one terrain tile in one set: the imagery mosaic read at
+ * `read` m per pixel (per 1 km cell the coarsest source still that fine, so
+ * the low set takes the 2 m imagery where it exists) and resampled to
+ * `size` px; without any imagery over the tile, the artificial ground at
+ * `emptySize` px.
+ */
+async function imageryJob(def: Extract<JobDef, { kind: 'imagery' }>, ctx: JobContext): Promise<JobResult> {
+  const { imagery } = worker(ctx);
+  let size = def.size;
+  let rgba: Uint8Array;
+  let empty = 1;
+  if (imagery.covers(def.rect)) {
+    const ir = await imagery.read(def.rect, def.read);
+    const img = tileImage(ir.grid, def.rect, size);
+    rgba = img.rgba;
+    empty = img.empty;
+  } else {
+    size = def.emptySize;
+    const none: Grid = { minE: def.rect.minE, maxN: def.rect.maxN, res: def.rect.maxE - def.rect.minE, width: 1, height: 1, bands: 4, data: new Uint8Array(4) };
+    rgba = tileImage(none, def.rect, size).rgba;
+  }
+  const jpg = encodeJpeg(rgba, size, 80);
+  const file = `imagery/${def.set}/${def.id}.jpg`;
+  await put(path.join(ctx.out, file), jpg);
+  return { files: [file], bytes: jpg.byteLength, size, empty };
 }
 
 // ------------------------------------------------------------------ ground (land cover)
@@ -820,7 +855,11 @@ const NAV_MARGIN = 500;
 async function navJob(ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, nodes: 0, edges: 0 };
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
-  const graph = buildGraph(readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN)), ctx.origin);
+  const near = regionTest(ctx.region);
+  const graph = buildGraph(
+    readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN)).filter((l) => near(pad(pointsBox(l.points), NAV_MARGIN))),
+    ctx.origin,
+  );
   const read = readPlaces(gpkg, ctx.area);
   const places = buildPlaces(read.places, ctx.origin, ctx.area);
   const files = ['nav/graph.json', 'nav/places.json'];
@@ -886,6 +925,11 @@ async function addressJob(def: Extract<JobDef, { kind: 'address' }>, ctx: JobCon
     localities: readLocalities(gpkg, rect),
   };
   const tiles = buildAddressTiles(input, def.grid, ctx.area, ctx.origin);
+  if (ctx.region) {
+    const near = regionTest(ctx.region);
+    const g = def.grid;
+    for (const [k, t] of tiles) if (!near({ minE: g.originE + t.x * g.size, maxE: g.originE + (t.x + 1) * g.size, maxN: g.originN - t.y * g.size, minN: g.originN - (t.y + 1) * g.size })) tiles.delete(k);
+  }
   const files: string[] = [];
   let bytes = 0;
   const list: [number, number][] = [];

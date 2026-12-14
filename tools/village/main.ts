@@ -10,6 +10,8 @@ import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { buildVillage } from './build.ts';
 import { readSwisstopoFiles } from './sources.ts';
 import { buildWorld, defaultJobs, LAYERS, type Layer } from './world/build.ts';
+import { cantonOutline, regionCells } from './world/region.ts';
+import { extractFirstEntry } from './zip.ts';
 
 function parseLayers(list: string): Layer[] {
   const out = list.split(',').map((s) => s.trim());
@@ -26,10 +28,12 @@ const USAGE = `Usage: village build [options]
 build: builds <out>/manifest.json and <out>/{terrain,buildings,roads}/<chunk>.glb
 for the square around the site centre in <data-dir>/personal/site.json.
 
-world: builds (or continues) a world package for a large area: a quadtree of
-terrain and imagery tiles, building, far-building and road tiles and the
-land cover of the game look, loaded by distance in the viewer. Incremental and resumable: run it again to continue
-or to rebuild what changed. See tools/village/README.md.
+world: builds (or continues) a world package for a large area or a whole
+canton: a quadtree of terrain tiles with the aerial imagery in two quality
+sets, building, far-building and road tiles, the land cover of the game look,
+the map and the addresses, loaded by distance in the viewer. Incremental and
+resumable: run it again to continue or to rebuild what changed. See
+tools/village/README.md.
 
 Options (both):
   --data-dir <path>   Data folder with personal/ and swisstopo/ (default: VT_DATA_DIR, else ./data of the repository).
@@ -40,13 +44,18 @@ Options (both):
   -h, --help          Show this help.
 
 Options (world):
+  --canton <code>     A whole canton (two-letter code, e.g. TI): its outline from the downloaded
+                      swissBOUNDARIES3D; tiles beyond it stay coarse. Default --out <data-dir>/world-<code>.
   --area <path>       File with the extent (same format as site.json; its aoi square). Default: the site's aoi.
   --jobs <n>          Jobs at once (default: CPU cores - 2, fewer when memory is short).
   --max-minutes <m>   Stop starting new jobs after m minutes (run again to continue).
   --radius <m>        Build only the tiles within m metres (square) of the site centre.
   --only <e0,n0,e1,n1>  Build only the tiles overlapping this LV95 rectangle.
   --levels <a,b,..>   Build only these terrain levels (0 = roots).
-  --layers <list>     Any of terrain,buildings,roads,far,map,ground,address (default all).`;
+  --layers <list>     Any of ${LAYERS.join(',')} (default all).
+
+The origin (the house and the start view) is the site centre of site.json; without a site file
+(a fresh clone) it is the centre of the area.`;
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -59,6 +68,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       chunk: { type: 'string' },
       out: { type: 'string' },
       area: { type: 'string' },
+      canton: { type: 'string' },
       jobs: { type: 'string' },
       'max-minutes': { type: 'string' },
       radius: { type: 'string' },
@@ -128,15 +138,30 @@ type Values = Record<string, string | boolean | undefined>;
 async function world(values: Values, log: (line: string) => void): Promise<number> {
   const str = (k: string) => (typeof values[k] === 'string' ? (values[k] as string) : undefined);
   const dataDir = resolveDataDir(str('data-dir') ?? process.env.VT_DATA_DIR ?? REPO_DATA, {});
+  const swisstopoDir = path.join(dataDir, 'swisstopo');
   const site = await readSite(str('site') ?? defaultSitePath(dataDir));
-  if (!site.ok) throw new Error(site.reason);
-  const areaFile = str('area');
-  const areaSite = areaFile ? await readSite(areaFile) : site;
-  if (!areaSite.ok) throw new Error(areaSite.reason);
-  const a = areaSite.site.aoi;
-  const size = str('size') !== undefined ? Number(str('size')) : a.size_m;
-  const area = { minE: a.center_lv95_e - size / 2, minN: a.center_lv95_n - size / 2, maxE: a.center_lv95_e + size / 2, maxN: a.center_lv95_n + size / 2 };
-  const origin = { e0: Math.round(site.site.aoi.center_lv95_e), n0: Math.round(site.site.aoi.center_lv95_n) };
+  const canton = str('canton');
+  const out = path.resolve(str('out') ?? path.join(dataDir, canton ? `world-${canton.toLowerCase()}` : 'world'));
+  let area: { minE: number; minN: number; maxE: number; maxN: number };
+  let region: string[] | undefined;
+  if (canton) {
+    const all = await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 });
+    const zip = all.boundaries[0];
+    if (!zip) throw new Error('--canton needs swissBOUNDARIES3D: npm run swisstopo:download -- --profile canton --datasets boundaries --yes');
+    const outline = cantonOutline(await extractFirstEntry(zip.file, log, path.join(out, '.cache')), canton);
+    area = outline.rect;
+    region = regionCells(outline.polygon);
+    log(`canton ${outline.name}: ${((area.maxE - area.minE) / 1000).toFixed(1)} × ${((area.maxN - area.minN) / 1000).toFixed(1)} km around it, ${region.length} km² cells meet its outline`);
+  } else {
+    const areaFile = str('area');
+    const areaSite = areaFile ? await readSite(areaFile) : site;
+    if (!areaSite.ok) throw new Error(areaSite.reason);
+    const a = areaSite.site.aoi;
+    const size = str('size') !== undefined ? Number(str('size')) : a.size_m;
+    area = { minE: a.center_lv95_e - size / 2, minN: a.center_lv95_n - size / 2, maxE: a.center_lv95_e + size / 2, maxN: a.center_lv95_n + size / 2 };
+  }
+  const origin = site.ok ? { e0: Math.round(site.site.aoi.center_lv95_e), n0: Math.round(site.site.aoi.center_lv95_n) } : { e0: Math.round((area.minE + area.maxE) / 2), n0: Math.round((area.minN + area.maxN) / 2) };
+  if (!site.ok) log(`no site file (${site.reason}): the origin is the centre of the area`);
   const num = (k: string) => (str(k) !== undefined ? Number(str(k)) : undefined);
   let only: { minE: number; minN: number; maxE: number; maxN: number } | undefined;
   const radius = num('radius');
@@ -146,13 +171,13 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
     if (v.length !== 4 || v.some((x) => !Number.isFinite(x))) throw new Error('--only needs e0,n0,e1,n1 (LV95 metres)');
     only = { minE: Math.min(v[0]!, v[2]!), minN: Math.min(v[1]!, v[3]!), maxE: Math.max(v[0]!, v[2]!), maxN: Math.max(v[1]!, v[3]!) };
   }
-  const out = path.resolve(str('out') ?? path.join(dataDir, 'world'));
-  const files = await readSwisstopoFiles(path.join(dataDir, 'swisstopo'), { minE: area.minE - 20000, minN: area.minN - 20000, maxE: area.maxE + 20000, maxN: area.maxN + 20000 });
+  const files = await readSwisstopoFiles(swisstopoDir, { minE: area.minE - 20000, minN: area.minN - 20000, maxE: area.maxE + 20000, maxN: area.maxN + 20000 });
   const t0 = performance.now();
   const res = await buildWorld({
     files,
     origin,
     area,
+    ...(region ? { region } : {}),
     out,
     jobs: num('jobs') ?? defaultJobs(),
     ...(num('max-minutes') !== undefined ? { maxMinutes: num('max-minutes')! } : {}),
@@ -166,6 +191,7 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
   log(table(['level', 'tile', 'posts', 'image', 'built', 'planned'], m.levels.map((l) => [String(l.level), `${l.size} m`, `${l.spacing} m`, `${l.texture} px (${l.metresPerPixel.toFixed(2)} m)`, String(m.progress[l.level]!.built), String(m.progress[l.level]!.planned)])));
   log('');
   log(`terrain ${m.totals.terrainTiles} tiles, ${m.totals.terrainTriangles} triangles; buildings ${m.totals.buildings} in ${m.buildings?.tiles.length ?? 0} tiles (${m.buildingsFar?.tiles.length ?? 0} far tiles); roads ${m.totals.roadTriangles} triangles in ${m.roads?.tiles.length ?? 0} tiles`);
+  if (m.imagery) log(`imagery: low ${m.imagery.sets.low.tiles} images (levels ${m.imagery.sets.low.levels.join(', ')}, ${formatBytes(m.imagery.sets.low.bytes)}), high ${m.imagery.sets.high.tiles} images (levels ${m.imagery.sets.high.levels.join(', ')}, ${formatBytes(m.imagery.sets.high.bytes)})`);
   if (m.map) log(`map: ${m.map.levels.map((l) => `${l.tiles.length} tiles of ${l.size / 1000} km`).join(', ')}; route graph ${m.map.counts.nodes} nodes, ${m.map.counts.edges} edges; places ${Object.entries(m.map.counts.places).map(([k, n]) => `${n} ${k}`).join(', ')}`);
   log(`package ${formatBytes(m.totals.bytes)}; this run: built ${res.run.built}, skipped ${res.run.skipped}, failed ${res.run.failed.length}, left ${res.run.left}, in ${((performance.now() - t0) / 60000).toFixed(1)} min`);
   if (res.run.left > 0) log(`not finished: run the same command again to continue`);

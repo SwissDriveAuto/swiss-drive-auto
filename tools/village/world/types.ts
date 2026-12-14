@@ -12,6 +12,12 @@ import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
 
 export const WORLD_FORMAT = 'village-twin-world';
+/**
+ * Version 1: terrain tiles are GLBs with their aerial image embedded.
+ * Version 2 (spec v0.21): terrain tiles hold heights only (terrain-format.ts)
+ * and the imagery is a layer of its own in two quality sets (`imagery`).
+ */
+export const WORLD_VERSION = 2;
 
 /** The quadtree: roots of `rootSize` m in a grid whose north-west corner is (originE, originN); level L tiles are rootSize / 2^L. */
 export interface WorldGrid {
@@ -59,7 +65,9 @@ export interface WorldLevel {
  * bits 0–3 the children that are built (NW, NE, SW, SE); bit 4 set when all
  * children the plan has are built, so the tile may be refined; bit 5 when
  * part of the tile has no source data (shown as artificial ground); bit 6 when
- * none of it has; bit 7 when its ground (land-cover) file is built.
+ * none of it has; bit 7 when its ground (land-cover) file is built; bit 8
+ * when its image of the low imagery set is built, bit 9 when its image of
+ * the high set is (version 2).
  */
 export type WorldTerrainTile = [level: number, x: number, y: number, minY: number, maxY: number, flags: number];
 
@@ -67,6 +75,27 @@ export const TILE_FLAG_REFINABLE = 16;
 export const TILE_FLAG_PARTLY_EMPTY = 32;
 export const TILE_FLAG_EMPTY = 64;
 export const TILE_FLAG_GROUND = 128;
+export const TILE_FLAG_IMAGERY_LOW = 256;
+export const TILE_FLAG_IMAGERY_HIGH = 512;
+
+/** The two quality sets of the imagery layer. */
+export type ImagerySet = 'low' | 'high';
+
+/**
+ * The imagery layer (version 2): one JPEG per terrain tile and set,
+ * `imagery/{set}/{level}/{x}_{y}.jpg`, the tile's square north up. The low
+ * set covers the coarse levels whose pixel is about the 2 m of the canton
+ * imagery or larger, everywhere; the high set the finer levels, only where
+ * imagery finer than 2 m was downloaded. A tile without an image of its own
+ * shows the part of its nearest ancestor's image (in the high state the
+ * nearest with a high or a low image, in the low state the nearest with a
+ * low one), so coarse pixels are never stored twice.
+ */
+export interface WorldImagery {
+  /** File of a tile's image: the pattern with `{set}`, `{level}`, `{x}` and `{y}` replaced. */
+  files: string;
+  sets: Record<ImagerySet, { levels: number[]; tiles: number; bytes: number }>;
+}
 
 /** A building, road or far-building tile on the grid of a given level: `[x, y, minY, maxY, count, triangles]`. */
 export type WorldLayerTile = [x: number, y: number, minY: number, maxY: number, count: number, triangles: number];
@@ -81,7 +110,8 @@ export interface WorldLayer {
 
 export interface WorldManifest {
   format: typeof WORLD_FORMAT;
-  version: 1;
+  /** 1: terrain GLBs with embedded images; 2: terrain heights and the imagery layer. */
+  version: 1 | 2;
   generator: string;
   created: string;
   /** Site origin (E0, N0) in LV95 metres; heights are LN02. The house and the start view are around it. */
@@ -93,8 +123,10 @@ export interface WorldManifest {
   levels: WorldLevel[];
   /** Terrain posts per tile side (the same at every level). */
   posts: number;
-  /** Terrain tiles: `terrain/{level}/{x}_{y}.glb`. */
+  /** Terrain tiles: `terrain/{level}/{x}_{y}.glb` (version 1) or `.bin` (version 2, terrain-format.ts). */
   terrain: { files: string; tiles: WorldTerrainTile[] };
+  /** The aerial imagery in two quality sets (version 2). */
+  imagery?: WorldImagery;
   /** Detailed buildings (LOD2, merged walls and roofs, with a building index in `extras`). */
   buildings?: WorldLayer;
   /** Far buildings: one box per building, merged, for a coarser level (see `farBuildingsCells`). */

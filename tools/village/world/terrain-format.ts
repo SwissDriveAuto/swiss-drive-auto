@@ -1,0 +1,173 @@
+/**
+ * Terrain tiles of a world package since format version 2 (spec §12): the
+ * heights of one tile's posts only, no mesh and no image. The positions,
+ * texture coordinates and triangles follow from the tile's square and the
+ * post count, so the viewer builds the mesh itself (the same mesh the build
+ * wrote as GLB in version 1: posts row by row from the north-west corner,
+ * then a skirt hanging down along the edge). The aerial imagery is a layer
+ * of its own (`imagery/`). Browser-safe (no Node imports): the build writes
+ * this format, the viewer reads it.
+ *
+ * A terrain file (`terrain/{level}/{x}_{y}.bin`, gzip-compressed) holds a
+ * 24-byte header and the (n + 1)² heights as unsigned 16-bit steps above the
+ * tile's lowest post, each row as differences from the post to its west (the
+ * first post of a row from the first post of the row above), which makes the
+ * file small after gzip. A step is (highest − lowest) / 65535, at least 1 mm:
+ * under 1 cm on almost every 500 m tile, about 3 cm on a 16 km root spanning
+ * 2,000 m.
+ */
+
+export const TERRAIN_MAGIC = 0x48545456; // "VTTH", little-endian
+export const TERRAIN_HEADER_BYTES = 24;
+
+/** A decoded terrain file. */
+export interface TerrainTile {
+  /** Posts per side minus one (the tile has n × n cells). */
+  n: number;
+  /** Depth of the skirt below the edge posts, m. */
+  skirt: number;
+  /** (n + 1)² heights, row by row from the north, m (LN02). */
+  heights: Float32Array;
+}
+
+/** Encodes a terrain tile (before gzip). */
+export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<number> }): Uint8Array {
+  const count = (t.n + 1) ** 2;
+  if (t.heights.length !== count) throw new Error(`terrain: ${t.heights.length} heights for ${t.n + 1}² posts`);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < count; k++) {
+    lo = Math.min(lo, t.heights[k]!);
+    hi = Math.max(hi, t.heights[k]!);
+  }
+  const step = Math.max((hi - lo) / 65535, 0.001);
+  const out = new Uint8Array(TERRAIN_HEADER_BYTES + count * 2);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, TERRAIN_MAGIC, true);
+  dv.setUint16(4, 1, true);
+  dv.setUint16(6, t.n, true);
+  dv.setFloat64(8, lo, true);
+  dv.setFloat32(16, step, true);
+  dv.setFloat32(20, t.skirt, true);
+  const s = t.n + 1;
+  const q = new Uint16Array(count);
+  for (let k = 0; k < count; k++) q[k] = Math.min(65535, Math.max(0, Math.round((t.heights[k]! - lo) / step)));
+  for (let j = 0; j < s; j++)
+    for (let i = 0; i < s; i++) {
+      const k = j * s + i;
+      const prev = i > 0 ? q[k - 1]! : j > 0 ? q[k - s]! : 0;
+      dv.setUint16(TERRAIN_HEADER_BYTES + k * 2, (q[k]! - prev) & 0xffff, true);
+    }
+  return out;
+}
+
+/** Decodes a terrain file (after gunzip). */
+export function decodeTerrain(bytes: Uint8Array): TerrainTile {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.byteLength < TERRAIN_HEADER_BYTES || dv.getUint32(0, true) !== TERRAIN_MAGIC) throw new Error('not a terrain tile');
+  if (dv.getUint16(4, true) !== 1) throw new Error(`terrain tile of unknown version ${dv.getUint16(4, true)}`);
+  const n = dv.getUint16(6, true);
+  const lo = dv.getFloat64(8, true);
+  const step = dv.getFloat32(16, true);
+  const skirt = dv.getFloat32(20, true);
+  const s = n + 1;
+  if (bytes.byteLength < TERRAIN_HEADER_BYTES + s * s * 2) throw new Error('terrain tile: too short');
+  const heights = new Float32Array(s * s);
+  const q = new Uint16Array(s * s);
+  for (let j = 0; j < s; j++)
+    for (let i = 0; i < s; i++) {
+      const k = j * s + i;
+      const prev = i > 0 ? q[k - 1]! : j > 0 ? q[k - s]! : 0;
+      q[k] = (prev + dv.getUint16(TERRAIN_HEADER_BYTES + k * 2, true)) & 0xffff;
+      heights[k] = lo + q[k]! * step;
+    }
+  return { n, skirt, heights };
+}
+
+/** The border posts (i, j) walked clockwise seen from above, as the skirt hangs from them: north edge west to east, then east, south, west. */
+export function skirtBorder(n: number): [number, number][] {
+  const border: [number, number][] = [];
+  for (let i = 0; i < n; i++) border.push([i, 0]);
+  for (let j = 0; j < n; j++) border.push([n, j]);
+  for (let i = n; i > 0; i--) border.push([i, n]);
+  for (let j = n; j > 0; j--) border.push([0, j]);
+  return border;
+}
+
+/**
+ * The triangles of a terrain tile of n × n cells with its skirt: the grid's
+ * cells split along the north-east to south-west diagonal, counter-clockwise
+ * seen from above (x east, z south), then the skirt's strips. The vertices
+ * are the (n + 1)² posts row by row, then one per border post at the skirt's foot.
+ */
+export function terrainIndices(n: number): Uint16Array | Uint32Array {
+  const s = n + 1;
+  const border = skirtBorder(n);
+  const vertices = s * s + border.length;
+  const out = vertices <= 65535 ? new Uint16Array(n * n * 6 + border.length * 6) : new Uint32Array(n * n * 6 + border.length * 6);
+  let o = 0;
+  const at = (i: number, j: number) => j * s + i;
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      out[o++] = at(i, j);
+      out[o++] = at(i, j + 1);
+      out[o++] = at(i + 1, j);
+      out[o++] = at(i + 1, j);
+      out[o++] = at(i, j + 1);
+      out[o++] = at(i + 1, j + 1);
+    }
+  for (let k = 0; k < border.length; k++) {
+    const a = at(...border[k]!);
+    const b = at(...border[(k + 1) % border.length]!);
+    const la = s * s + k;
+    const lb = s * s + ((k + 1) % border.length);
+    out[o++] = a;
+    out[o++] = b;
+    out[o++] = la;
+    out[o++] = b;
+    out[o++] = lb;
+    out[o++] = la;
+  }
+  return out;
+}
+
+/** Texture coordinates of the vertices (u east, v south, (0, 0) the north-west corner, as the images are stored top row first). */
+export function terrainUvs(n: number): Float32Array {
+  const s = n + 1;
+  const border = skirtBorder(n);
+  const out = new Float32Array((s * s + border.length) * 2);
+  for (let j = 0; j < s; j++)
+    for (let i = 0; i < s; i++) {
+      out[(j * s + i) * 2] = i / n;
+      out[(j * s + i) * 2 + 1] = j / n;
+    }
+  border.forEach(([i, j], k) => {
+    out[(s * s + k) * 2] = i / n;
+    out[(s * s + k) * 2 + 1] = j / n;
+  });
+  return out;
+}
+
+/** World-frame positions of the vertices of a tile whose square is `box` (x east, z south). */
+export function terrainPositions(t: TerrainTile, box: { minX: number; maxX: number; minZ: number; maxZ: number }): Float32Array {
+  const { n, heights, skirt } = t;
+  const s = n + 1;
+  const border = skirtBorder(n);
+  const out = new Float32Array((s * s + border.length) * 3);
+  const dx = (box.maxX - box.minX) / n;
+  const dz = (box.maxZ - box.minZ) / n;
+  for (let j = 0; j < s; j++)
+    for (let i = 0; i < s; i++) {
+      const k = j * s + i;
+      out[k * 3] = box.minX + i * dx;
+      out[k * 3 + 1] = heights[k]!;
+      out[k * 3 + 2] = box.minZ + j * dz;
+    }
+  border.forEach(([i, j], k) => {
+    const o = (s * s + k) * 3;
+    out[o] = box.minX + i * dx;
+    out[o + 1] = heights[j * s + i]! - skirt;
+    out[o + 2] = box.minZ + j * dz;
+  });
+  return out;
+}

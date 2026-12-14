@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planWorld } from './plan.ts';
+import { regionCells, regionTest } from './region.ts';
 import { ancestorAt, childIndex, childrenOf, gridFor, parentOf, parseTileId, tileAt, tileFile, tileId, tileRect, tilesIn, tileXz } from './quadtree.ts';
 
 const E = 2600000;
@@ -95,5 +96,18 @@ describe('world plan', () => {
     assert.ok(Math.hypot((first.minE + first.maxE) / 2 - origin.e0, (first.minN + first.maxN) / 2 - origin.n0) < 800);
     assert.equal(plan.cells.length, 16);
     assert.equal(plan.far.length, 4);
+  });
+
+  it('refines only inside a region, keeping all four children of a refined tile', () => {
+    // a triangle over the south-west 2 km, its corner cut off: the region meets three of the four 1 km cells there
+    const cells = regionCells([[[[E, N], [E + 1990, N], [E, N + 1990], [E, N]]]]);
+    assert.deepEqual(cells.sort(), [`${E / 1000},${N / 1000}`, `${E / 1000 + 1},${N / 1000}`, `${E / 1000},${N / 1000 + 1}`].sort());
+    const regional = planWorld(area, origin, coverage as never, shape, regionTest(cells));
+    const at = (level: number) => [...regional.terrain.values()].filter((t) => t.t.level === level);
+    assert.equal(at(2).length, 4, 'the 2 km tile with data meets the region: all four children');
+    // only the three 1 km tiles in the region are refined, each into four
+    assert.equal(at(3).length, 12);
+    for (const t of at(2)) assert.equal(t.children.length, regionTest(cells)(t.rect) ? 4 : 0);
+    assert.equal(regional.cells.length, 3, 'building and road tiles only in the region');
   });
 });

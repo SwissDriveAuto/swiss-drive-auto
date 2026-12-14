@@ -11,6 +11,7 @@ export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
 export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
 export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
+export const BOUNDARIES_COLLECTION = 'ch.swisstopo.swissboundaries3d';
 export { ADDRESSES_COLLECTION };
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
@@ -48,6 +49,8 @@ export interface SwisstopoFiles {
   roads: SourceFile[];
   /** The official directory of building addresses (zipped CSV), newest release first; empty when not downloaded. */
   addresses: SourceFile[];
+  /** swissBOUNDARIES3D (zipped GeoPackage), newest release first; empty when not downloaded. */
+  boundaries: SourceFile[];
 }
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
@@ -71,6 +74,10 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
     addresses: entries
       .filter((e) => e.collection === ADDRESSES_COLLECTION && e.path.endsWith('.csv.zip'))
+      .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
+      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+    boundaries: entries
+      .filter((e) => e.collection === BOUNDARIES_COLLECTION && e.path.endsWith('.gpkg.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
   };
