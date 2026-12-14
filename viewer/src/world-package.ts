@@ -1498,16 +1498,16 @@ export class WorldStreamer implements Scenery {
   // ---------------------------------------------------------------- teleport (teleport.ts)
 
   /**
-   * Whether what a teleport to (x, z) stands on is loaded: the terrain there
-   * at the level the roads are fitted to (or the finest built there), the
-   * buildings tile over the point, and with `roads` the centreline tiles
-   * within 600 m (a failed or missing tile counts as loaded).
+   * Whether what a teleport to (x, z) stands on is loaded: the finest
+   * terrain tile built there, the buildings tile over the point, and with
+   * `roads` the centreline tiles within 600 m (a failed or missing tile
+   * counts as loaded).
    */
   readyAt(x: number, z: number, roads = false): boolean {
     const done = (key: string) => ['ready', 'missing', 'failed'].includes(this.items.get(key)?.state ?? '');
     const t = this.readyTileAt(x, z);
     const level = t ? (this.tree.byId.get(t.id)?.level ?? 0) : -1;
-    if (level < Math.min(this.fittedLevel, this.tree.finestAt(x, z)?.level ?? 0)) return false;
+    if (level < (this.tree.finestAt(x, z)?.level ?? 0)) return false;
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
     if (b && !done(`buildings:${b.id}`)) return false;
     return !roads || this.lineTiles.filter((lt) => boxDistance(lt.box, x, lt.box.minY, z) < 600).every((lt) => done(`lines:${lt.id}`));

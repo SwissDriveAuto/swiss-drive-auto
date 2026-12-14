@@ -60,6 +60,8 @@ describe('named places', () => {
     assert.equal(namedLabel('Old Mill', 'Testville'), 'Old Mill, Testville');
     assert.equal(namedLabel('Testville station', 'Testville'), 'Testville station');
     assert.equal(namedLabel('Old Mill', ''), 'Old Mill');
+    assert.equal(namedLabel('Station, Testville (XY)', 'Testville XY'), 'Station, Testville (XY)');
+    assert.equal(namedLabel('Ecole de Testvillé', 'Testville'), 'Ecole de Testvillé');
     const p = w(E + 600, N + 700);
     assert.equal(localityAt(tiles, p.x, p.z), 'Testville');
   });

@@ -21,15 +21,15 @@ export const DECAL_RADIUS = 5.5;
 /** Grid of the draped icon: quads per side. */
 const DRAPE = 16;
 /** Above the road surface, m (with the polygon offset: no flicker). */
-const LIFT = 0.1;
+const LIFT = 0.15;
 /** The name floats this high over the start, m. */
 export const LABEL_LIFT = 5.5;
 /** The name is hidden beyond this, m. */
 export const LABEL_FAR = 450;
 
-/** The name's height in the world for a distance (m): about 3.4 % of the distance, at least 0.9 m (close by) and at most 9 m. */
+/** The name's height in the world for a distance (m): about 5 % of the distance (some 35 px on a 900 px high view), at least 1.1 m close by, at most 16 m. */
 export function labelHeight(distance: number): number {
-  return Math.min(9, Math.max(0.9, distance * 0.034));
+  return Math.min(16, Math.max(1.1, distance * 0.05));
 }
 
 /**

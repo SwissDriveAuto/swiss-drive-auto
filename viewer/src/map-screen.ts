@@ -211,7 +211,7 @@ export class MapScreen {
   private keysText(): string {
     const t = this.host.teleport ? this.host.teleportBinding?.() : undefined;
     const [key, pad] = (t?.text ?? '').split(' | ');
-    return `Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear${key ? ` · ${key} teleport there` : ''} · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre${pad ? `, ${pad} teleport` : ''}, B close.`;
+    return `Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear${key ? ` · ${key} teleport` : ''} · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre${pad ? `, ${pad} teleport` : ''}, B close.`;
   }
 
   /** Teleports to the destination, if there is one. */

@@ -31,7 +31,9 @@ export function localityAt(tiles: readonly AddressTile[], x: number, z: number):
 
 /** A named place (search, a race start): its name, with the locality when the name does not hold it already. */
 export function namedLabel(name: string, locality: string): string {
-  if (!locality || name.toLowerCase().includes(locality.toLowerCase())) return name;
+  // compared without case, accents, spaces and punctuation ("Testville (XY)" holds "Testville XY")
+  const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  if (!locality || fold(name).includes(fold(locality))) return name;
   return `${name}, ${locality}`;
 }
 

@@ -257,9 +257,9 @@ export class Teleporter {
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads, label, since: undefined, resolve };
+      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, resolve };
       h.hold(x, hy, z, yaw);
-      if (!h.ready(x, z, !!opts.roads)) h.note(`Teleporting${label}: loading the area…`);
+      if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(`Teleporting${label}: loading the area…`);
     });
   }
 

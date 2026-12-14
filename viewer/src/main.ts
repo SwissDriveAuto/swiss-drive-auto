@@ -62,7 +62,7 @@ import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays } from './map-screen.ts';
 import { AddressTiles, addressText, describeLocation } from './location.ts';
 import { resolvePlaceLabel } from './place-label.ts';
-import { Teleporter, type MoveMode } from './teleport.ts';
+import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 
 const params = new URLSearchParams(location.search);
@@ -562,12 +562,20 @@ let addressTiles: AddressTiles | undefined;
 /** Where the player is held while the world loads after a teleport (no physics until then). */
 let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
 let teleporter: Teleporter | undefined;
+let teleportQueries: PlaceQueries | undefined;
 
 function moveMode(): MoveMode {
   return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
 }
 
 function makeTeleporter(v: Scenery): Teleporter {
+  const tw = teleportWorld({
+    world,
+    terrainAt: (x, z) => v.terrainHeightAt(x, z),
+    roads: () => driving?.world.roads ?? worldPkg?.network,
+    ...(worldPkg ? { trunksNear: (x: number, z: number, reach: number) => worldPkg!.trunksNear(x, z, reach), streamer: worldPkg } : {}),
+  });
+  teleportQueries = tw.queries;
   return new Teleporter({
     mode: moveMode,
     player() {
@@ -577,12 +585,7 @@ function makeTeleporter(v: Scenery): Teleporter {
     },
     racing: () => !!races?.racing,
     extent: v.extent,
-    ...teleportWorld({
-      world,
-      terrainAt: (x, z) => v.terrainHeightAt(x, z),
-      roads: () => driving?.world.roads ?? worldPkg?.network,
-      ...(worldPkg ? { trunksNear: (x: number, z: number, reach: number) => worldPkg!.trunksNear(x, z, reach), streamer: worldPkg } : {}),
-    }),
+    ...tw,
     hold(x, y, z, yaw) {
       teleportHold = { x, y, z, yaw };
       autopilot?.resolve(false);
@@ -1604,6 +1607,10 @@ Object.assign(window, {
     startRace,
     get teleporter() {
       return teleporter;
+    },
+    /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point (tests). */
+    get teleportQueries() {
+      return teleportQueries;
     },
     /** Races, the 3D designer and the map's race panel (tests). */
     get races() {
