@@ -1,4 +1,4 @@
-# Village Twin game engines, graphics and gameplay
+# Your Map, Your Rules: game engines, graphics and gameplay
 
 **P8 proposal for discussion.** The [roadmap](ROADMAP.md) tracks tasks. The [project specification](PROJECT_SPEC.md) remains the source of truth. The engine choices, tuning values and development order below are suggestions.
 

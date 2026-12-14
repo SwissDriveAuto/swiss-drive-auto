@@ -1,4 +1,4 @@
-# Village Twin — instructions for coding agents
+# Your Map, Your Rules — instructions for coding agents
 
 These rules apply to any coding agent (and any human) working in this repository.
 

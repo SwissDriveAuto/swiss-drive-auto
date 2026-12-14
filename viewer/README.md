@@ -1,4 +1,4 @@
-# Village Twin viewer
+# Your Map, Your Rules viewer
 
 Web viewer for a house package (spec §5.3, [house schema](../docs/house-schema.md)) and the village package ([`tools/village`](../tools/village/README.md)): walk through the house, or fly over the village with the house placed in it, on the desktop and in the Meta Quest 2 browser (WebXR). TypeScript, three.js and three-mesh-bvh, served by Vite.
 

@@ -88,6 +88,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Imagery streamed from swisstopo at runtime when it is switched on, cached locally (after the terms check above)
 - [x] User-generated data saved as JSON files through the viewer's server (races, drafts, results and ghosts, v0.23); a database only when files are no longer enough
 - [ ] Decorations and map edits in the user folder
+- [x] Ready for a public repository: name "Your Map, Your Rules", MIT licence, README with the steps for a fresh clone (v0.29)
 
 ## Map, navigation and public transport
 

@@ -1,4 +1,4 @@
-# Village Twin
+# Your Map, Your Rules
 
 The project rules live in `AGENTS.md` so that every coding agent reads the same ones.
 
