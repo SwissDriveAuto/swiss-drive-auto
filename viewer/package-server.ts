@@ -5,10 +5,11 @@
  *
  * - a house package at `/house/`, from `HOUSE_DIR` (relative to the
  *   repository root or absolute). Without `HOUSE_DIR` it is the fictional
- *   sample house, unless a village is served. When the manifest lists no GLBs
+ *   sample house, unless a map is served. When the manifest lists no GLBs
  *   or one is missing, the package is built first with `npm run house -- build`.
- * - a village package at `/village/`, from `MAP_DIR` (built with
- *   `npm run village:build`).
+ * - a map package at `/village/`, from `MAP_DIR`: a world package (built with
+ *   `npm run world:build`) or a village package (`npm run village:build`). The
+ *   URL path keeps its old name; the viewer tells the two apart by the format.
  *
  * `/packages.json` says which of the two are served. User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
@@ -69,7 +70,7 @@ export function resolveHouseFile(dir: string, requestPath: string): string | und
 }
 
 /**
- * Like resolveHouseFile for the village package: `.json` and `.glb` files, and
+ * Like resolveHouseFile for the map package: `.json` and `.glb` files, and
  * of a world package the land cover and the terrain heights (`.bin` files
  * under `ground/` and `terrain/`) and the imagery (images under `imagery/`).
  */
@@ -153,7 +154,7 @@ export function viewerPackages(dirs: { house?: string; village?: string; user?: 
       const log = (m: string) => server.config.logger.info(m);
       install(dirs, (h) => server.middlewares.use(h), log);
       server.httpServer?.once('listening', () => {
-        const lines = [dirs.village ? `Village package: ${dirs.village}` : '', dirs.house ? `House package: ${dirs.house}` : '', dirs.user ? `User data (races): ${dirs.user}` : ''].filter(Boolean);
+        const lines = [dirs.village ? `Map package: ${dirs.village}` : '', dirs.house ? `House package: ${dirs.house}` : '', dirs.user ? `User data (races): ${dirs.user}` : ''].filter(Boolean);
         log(`\n  ${lines.join('\n  ')}\n  On the Quest, open the Network URL below (https, accept the certificate warning).\n`);
       });
     },

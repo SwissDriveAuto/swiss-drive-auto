@@ -14,7 +14,7 @@ MAP_DIR=data/village HOUSE_DIR=data/personal/house npm run viewer:dev   # the vi
 
 - `HOUSE_DIR` is the house package folder (relative to the repository root, or absolute). It is served in place at `/house/`; nothing is copied. Only `.json` and `.glb` files (and images under `materials/`) are served, so photos or Sweet Home 3D files kept next to the package never leave the machine.
 - If the manifest lists no GLBs or one is missing, the dev server first runs `npm run house -- build <dir>`. After editing `plan.json`, rebuild with `npm run house -- build <dir>` and reload the page.
-- `MAP_DIR` is the village package folder, served in place at `/village/` (only `.json` and `.glb`). With a village and no `HOUSE_DIR`, no house is shown (the sample house has a fictional anchor). `/packages.json` tells the page which packages are served.
+- `MAP_DIR` is the map package folder (a world package, or a village package), served in place at `/village/` (only its package files). With a map and no `HOUSE_DIR`, no house is shown (the sample house has a fictional anchor). `/packages.json` tells the page which packages are served.
 - The server listens on all interfaces with HTTPS (self-signed certificate from `@vitejs/plugin-basic-ssl`) and prints a `Local` and a `Network` URL, e.g. `https://192.168.1.20:5173/`.
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
 - `USER_DIR` is the folder for user-made data (races, drafts, results, ghosts), default `data/user` (git-ignored). The dev and preview servers create it on the first save; see [Races](#races).
