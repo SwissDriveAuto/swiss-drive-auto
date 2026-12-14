@@ -5,7 +5,8 @@
  *
  * - `fill`: the height field used where there is no terrain data (fill.ts).
  * - `roads`: the road network of the whole area, built once (so tiles agree on
- *   every road across their edges) and cut into shards per road tile.
+ *   every road across their edges) and cut into shards per road tile; its
+ *   tunnel portals and the terrain to open there (`roads/tunnels.json`).
  * - `sheet`: one swissBUILDINGS3D sheet parsed and its buildings sorted into
  *   building tiles (cache).
  * - `terrain`: one terrain tile (heights, roads fitted; terrain-format.ts).
@@ -40,11 +41,12 @@ import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, ownHeights, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { clipPolyline, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
+import { inRects, tunnelPortals } from '../tunnels.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { groundTile } from './ground.ts';
@@ -389,7 +391,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const t0 = performance.now();
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   const area = pad(ctx.area, NETWORK_MARGIN);
-  const read = readRoads(gpkg, area);
+  const read = readRoads(gpkg, area, { tunnels: true });
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);
@@ -419,11 +421,16 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     return g ? sample(g, e, n) : Number.NaN;
   };
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
+  // the tunnel portals of the region's road tiles, and the terrain to open at them
+  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)) });
   cells.clear();
-  for (const node of net.nodes) node.bridge = node.ends.some((e) => net.lines[e.line]!.carried);
+  for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
 
   const shards = await writeShards(ctx, net, def.cells);
+  const tunnelsFile = 'roads/tunnels.json';
+  const tunnelsJson = JSON.stringify(tunnels);
+  await put(path.join(ctx.out, tunnelsFile), tunnelsJson);
   // per class: line features and their length inside the area
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
@@ -437,10 +444,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     classes.set(l.kind, c);
   }
   return {
-    files: [],
-    bytes: 0,
+    files: [tunnelsFile],
+    bytes: tunnelsJson.length,
     features: read.features,
     skipped: read.skipped,
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,
@@ -454,6 +462,9 @@ const NATIONAL_HEIGHT_STEP = 0.1;
 
 /** The national roads' profiles may miss the smoothed heights by this much, m: their terrain has 16 m posts, and fewer knots keep the road tiles small. */
 const NATIONAL_PROFILE_TOLERANCE = 0.1;
+
+/** The national base's terrain (DHM25, 16 m posts) counts as covering a tunnel only this far above its roof, m. */
+const NATIONAL_OPEN_MARGIN = 8;
 
 /** Lines of the national network are kept this far into the region of detail, m, so their profiles near its edge read the same detailed heights as the region's roads. */
 const NATIONAL_OVERLAP = 2000;
@@ -491,7 +502,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     const b = rowBox(r);
     return !!b && reachesOutside(pad(b, NATIONAL_OVERLAP), detail);
   });
-  const read = roadsOf(kept);
+  const read = roadsOf(kept, { tunnels: true });
   const dhm = await loadDhm25(dhm25File(ctx));
   const corr = await readFill(correctionFile(ctx)).catch(() => undefined);
   const fine = new Map<string, Grid | null>();
@@ -515,10 +526,15 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   };
   const tRead = performance.now();
   const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
+  // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
+  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });
   fine.clear();
-  for (const node of net.nodes) node.bridge = node.ends.some((e) => net.lines[e.line]!.carried);
+  for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
   const shards = await writeShards(ctx, net, def.cells, (id) => nationalShardFile(ctx, id));
+  const tunnelsFile = 'roads/tunnels-national.json';
+  const tunnelsJson = JSON.stringify(tunnels);
+  await put(path.join(ctx.out, tunnelsFile), tunnelsJson);
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
     let length = 0;
@@ -529,12 +545,13 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     classes.set(l.kind, c);
   }
   return {
-    files: [],
-    bytes: 0,
+    files: [tunnelsFile],
+    bytes: tunnelsJson.length,
     selected: sel.rows.length,
     main: sel.main,
     kept: kept.length,
     skipped: read.skipped,
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,

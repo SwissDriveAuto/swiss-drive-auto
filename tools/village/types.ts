@@ -86,6 +86,13 @@ export const ROAD_STYLE_CODES = {
   'deck-side': 8,
 } as const;
 
+/**
+ * Added to the style code of a road vertex inside a tunnel (world packages
+ * since spec v0.24): the viewer lights it like the tunnel instead of by the
+ * sun. Codes below it are the plain style codes.
+ */
+export const ROAD_TUNNEL_CODE = 64;
+
 /** One road or path centreline inside the square, world frame. */
 export interface RoadCentreline {
   /** The swissTLM3D class (`objektart`). */
@@ -95,6 +102,13 @@ export interface RoadCentreline {
   width: number;
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
+  /**
+   * In a tunnel (world packages since spec v0.24; absent elsewhere): the
+   * profile is the tunnel's own deck under the terrain; `name` is the
+   * tunnel's name where the data has one. The tube's size follows from the
+   * width and shoulder (tools/village/tunnels.ts).
+   */
+  tunnel?: { name?: string };
   /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
   points: number[];
   /**

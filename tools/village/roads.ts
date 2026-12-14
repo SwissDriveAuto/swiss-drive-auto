@@ -3,9 +3,10 @@
  * that meet the square and classifying them: drawn width from the road class
  * (`objektart`), surface from `belagsart`, the painted markings from the
  * class, `richtungsgetrennt` (one carriageway per line), `kreisel`
- * (roundabout) and `verkehrsbedeutung`, the line's own heights on bridges,
- * tunnels left out. The network, the driving profile and the meshes are
- * built from these lines in road-network.ts and road-mesh.ts.
+ * (roundabout) and `verkehrsbedeutung`, the line's own heights on bridges;
+ * tunnels left out, or (world packages, `tunnels: true`) kept as tunnel lines
+ * at their own heights with their name. The network, the driving profile and
+ * the meshes are built from these lines in road-network.ts and road-mesh.ts.
  */
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
@@ -51,8 +52,10 @@ export const SURFACE_COLOURS: Readonly<Record<RoadSurface, string>> = {
 
 /** `kunstbaute` values on which the road is carried by a structure: the line's own heights are used. */
 const CARRIED = new Set(['Bruecke', 'Bruecke mit Galerie', 'Bruecke mit Treppe', 'Gedeckte Bruecke', 'Steg', 'Staudamm', 'Staumauer, Wehr']);
-/** `kunstbaute` values under ground or inside a building: not drawn. */
-const HIDDEN = new Set(['Tunnel', 'in/auf Gebaeude']);
+/** `kunstbaute` value of a road under ground: left out, or a tunnel line where tunnels are built. */
+const TUNNEL = 'Tunnel';
+/** `kunstbaute` values inside a building: not drawn. */
+const HIDDEN = new Set(['in/auf Gebaeude']);
 
 /**
  * Painted markings of a paved road (none on tracks and paths): a centre line
@@ -69,6 +72,10 @@ export interface RoadLine {
   width: number;
   /** On a bridge, dam or footbridge: drawn at the line's own heights. */
   carried: boolean;
+  /** In a tunnel (only where tunnels are built, `tunnels: true`): drawn at the line's own heights, under the terrain. */
+  tunnel?: boolean;
+  /** The tunnel's name (`name`), where the data has one. */
+  name?: string;
   markings: MarkingStyle;
   /**
    * How far the drawn road's centre lies to the right of the line, m. A
@@ -89,6 +96,13 @@ export interface RoadAttributes {
   kreisel?: string | null;
   /** Durchgangsstrasse, Verbindungsstrasse, Hochleistungsstrasse, or unknown. */
   verkehrsbedeutung?: string | null;
+  /** The object's name (a tunnel's, e.g.); read only where tunnels are built. */
+  name?: string | null;
+}
+
+export interface ClassifyOptions {
+  /** Keep tunnel lines (as `tunnel: true`) instead of leaving them out (world packages, spec v0.24). */
+  tunnels?: boolean;
 }
 
 /** Roads of through or connecting traffic: a 4–6 m road of this kind gets a dashed centre line. */
@@ -121,14 +135,20 @@ export function roadSurface(belagsart: string | null, width: number): RoadSurfac
 
 export type RoadSkip = 'tunnel' | 'other';
 
-/** How a road is drawn, or why it is not (tunnels; ferries, car trains and via ferratas, which have no road class width). */
-export function classifyRoad(a: RoadAttributes): Omit<RoadLine, 'points'> | RoadSkip {
-  if (a.kunstbaute && HIDDEN.has(a.kunstbaute)) return 'tunnel';
+/** How a road is drawn, or why it is not (tunnels unless kept; lines in buildings; ferries, car trains and via ferratas, which have no road class width). */
+export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omit<RoadLine, 'points'> | RoadSkip {
+  const tunnel = a.kunstbaute === TUNNEL;
+  if ((tunnel && !opts.tunnels) || (a.kunstbaute && HIDDEN.has(a.kunstbaute))) return 'tunnel';
   const width = ROAD_WIDTHS[a.objektart];
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
   const axisOffset = a.objektart === 'Autobahn' && a.richtungsgetrennt === 'Wahr' ? width / 2 - 0.5 : 0;
-  return { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
+  const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
+  if (tunnel) {
+    line.tunnel = true;
+    if (typeof a.name === 'string' && a.name.trim()) line.name = a.name.trim();
+  }
+  return line;
 }
 
 export interface RoadsRead {
@@ -138,21 +158,25 @@ export interface RoadsRead {
   /** Line features met by the rectangle (all of them, drawn or not). */
   features: number;
   skipped: Record<RoadSkip, number>;
+  /** Tunnel line features kept (`tunnels: true`). */
+  tunnels: number;
 }
 
 /** The columns `roadsOf` reads. */
 export const ROAD_COLUMNS = ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'] as const;
+/** The columns `roadsOf` reads where tunnels are kept: also the name (of the tunnel). */
+export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name'] as const;
 
-/** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are not read. */
-export function readRoads(gpkg: string, rect: Rect): RoadsRead {
-  return roadsOf(featuresInRect(gpkg, ROADS_TABLE, ROAD_COLUMNS, rect));
+/** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
+export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
+  return roadsOf(opts.tunnels ? featuresInRect(gpkg, ROADS_TABLE, TUNNEL_COLUMNS, rect, 'geom', { optional: true }) : featuresInRect(gpkg, ROADS_TABLE, ROAD_COLUMNS, rect), opts);
 }
 
 /** The drawn lines of road rows (with at least `ROAD_COLUMNS` and `geom`), the tunnel mouths and what was left out. */
-export function roadsOf(rows: readonly Record<string, unknown>[]): RoadsRead {
-  const out: RoadsRead = { lines: [], portals: [], features: rows.length, skipped: { tunnel: 0, other: 0 } };
+export function roadsOf(rows: readonly Record<string, unknown>[], opts: ClassifyOptions = {}): RoadsRead {
+  const out: RoadsRead = { lines: [], portals: [], features: rows.length, skipped: { tunnel: 0, other: 0 }, tunnels: 0 };
   for (const row of rows) {
-    const c = classifyRoad(row as unknown as RoadAttributes);
+    const c = classifyRoad(row as unknown as RoadAttributes, opts);
     if (typeof c === 'string') {
       out.skipped[c]++;
       if (c === 'tunnel' && row.geom instanceof Uint8Array)
@@ -160,6 +184,7 @@ export function roadsOf(rows: readonly Record<string, unknown>[]): RoadsRead {
       continue;
     }
     if (!(row.geom instanceof Uint8Array)) continue;
+    if (c.tunnel) out.tunnels++;
     for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, points });
   }
   return out;

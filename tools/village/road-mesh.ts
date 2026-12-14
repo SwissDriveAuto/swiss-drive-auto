@@ -21,7 +21,7 @@ import { Mesh } from '../house/mesh.ts';
 import { pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
-import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
+import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
 
 export interface RoadMeshOptions {
   /** Height of the drawn road above the driving surface, m. */
@@ -146,8 +146,10 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
 
   for (const line of net.lines) {
     const colour = hexColour(SURFACE_COLOURS[line.surface]);
-    const code = styleCode(line.markings, line.surface);
-    const capCode = styleCode('junction', line.surface);
+    // inside a tunnel the viewer lights the road like the tube
+    const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
+    const code = styleCode(line.markings, line.surface) + inTunnel;
+    const capCode = styleCode('junction', line.surface) + inTunnel;
     const sideCode = styleCode('deck-side', line.surface);
     const sideColour = colour.map((c) => c * 0.6);
     useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.width);
@@ -220,7 +222,10 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     if (!node.patch || !inRect(node.p, rect)) continue;
     const surface = node.surface ?? 'paved';
     const colour = hexColour(SURFACE_COLOURS[surface]);
-    const code = styleCode('junction', surface);
+    // a junction inside a tunnel (all its lines in the shard are tunnel lines) is lit like the tunnel
+    const known = node.ends.filter((e) => e.line >= 0);
+    const inTunnel = known.length > 0 && known.every((e) => net.lines[e.line]?.tunnel);
+    const code = styleCode('junction', surface) + (inTunnel ? ROAD_TUNNEL_CODE : 0);
     const widest = Math.max(...node.patch.map((p) => p.hw));
     useLayer(2, widest * 2);
     const centre = vertex(node.p, node.h, 0, 0, widest, code, colour);
@@ -267,7 +272,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const o = own[k] ? line.joinOffset[k] : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;
       }) as [[number, number] | null, [number, number] | null];
-      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, carried: line.carried, ...(line.tunnel ? { tunnel: line.name ? { name: line.name } : {} } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
     }
   }
   const junctions: RoadJunction[] = [];
