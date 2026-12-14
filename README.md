@@ -31,7 +31,7 @@ npm run world:build -- --area data/personal/area-40km.json             # optiona
 VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
 ```
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.14)
+- [Project specification](docs/PROJECT_SPEC.md) (currently v0.21)
 - [House schema and tools](docs/house-schema.md)
 - [Roadmap and progress](docs/ROADMAP.md)
 
