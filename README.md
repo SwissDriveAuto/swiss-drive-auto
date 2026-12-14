@@ -1,25 +1,73 @@
-# Village Twin
+# Your Map, Your Rules
 
-> Working title. A walkable 3D twin of a Swiss village, built on open swisstopo data and viewable in a browser or in VR.
+Race, fly and explore the place you live, built from open map data.
 
-## Status
+Your Map, Your Rules builds a 3D world of a Swiss canton (or any square you choose) from the free swisstopo open data, terrain, aerial imagery, buildings with their roofs, roads and addresses, and plays it in the browser. Everything runs on your own machine: the data is downloaded once, built into a local package and served to your browser by a small dev server.
 
-Early development. The project is defined by its specification, which is still under review. Three tool sets exist in `tools/`: a downloader for swisstopo open data, the house tools (import, validate, build), and the village build (terrain, aerial imagery, roads and paths, and buildings for the site square, or for a large area such as 40 × 40 km as a world package with levels of detail). The web viewer in `viewer/` walks through a house package on the desktop and in the Quest 2 browser, and flies over the village with the house placed in it, loading a world package's tiles by distance (`npm run viewer:dev`, see [`viewer/README.md`](viewer/README.md)).
+## What you can do today
 
-## Quick start
+- **Walk and fly** over the terrain, through the streets and across the canton, with the rest of Switzerland around it in a simplified form.
+- **Drive** a car or a motocross bike on the real road network, tunnels included.
+- **Race:** design your own races on the map or in the world (checkpoints, ramps), drive them against the clock and against your ghost.
+- **Map:** a full-screen map with place search, routes and teleport to any point.
+- **Your own house:** import a Sweet Home 3D model of your house and walk through it, placed in the world (see [house schema and tools](docs/house-schema.md)).
+- **VR (experimental):** a WebXR mode with smooth locomotion for a headset browser such as the Quest 2; it is not yet tested on a device.
+- Keyboard and mouse or a gamepad, keys re-mappable in the settings.
 
-Node 24.2 or newer. A whole canton with the low-quality aerial imagery (SWISSIMAGE 2 m) and 2 m terrain:
+Early development: the project is defined by its [specification](docs/PROJECT_SPEC.md) and its [roadmap](docs/ROADMAP.md). Ideas for later (for example a destruction sandbox, [game proposal](docs/GAME_PROPOSAL.md)) are plans, not features.
+
+## Run it locally
+
+### 1. Prerequisites
+
+- **Node.js 24.2 or newer** (it runs the TypeScript tools directly, without a build step) and **git**.
+- **Disk:** about 6 GB for a small square, about 21 GB for a whole canton (11 GB download, 4.5 GB package, 5.5 GB build cache that can be deleted afterwards). Most of the download is the national landscape model (4.8 GB), needed for any area.
+- **A desktop browser** with WebGL 2 (Chromium or Firefox). A gamepad is optional.
+- **OS:** developed on Linux. The commands below use the POSIX shell form `VAR=value npm run …`; on Windows use WSL, or set the variable first in PowerShell (`$env:VT_VILLAGE_DIR="data/world-ti"`) and then run `npm run viewer:dev`.
+
+### 2. Clone and install
 
 ```sh
+git clone https://github.com/firepol-ai/your-map-your-rules.git
+cd your-map-your-rules
 npm install
-npm run setup -- --canton TI          # dry run: what would be downloaded, and what is already on disk
+```
+
+### 3. Try it without any download
+
+```sh
+npm run viewer:dev
+```
+
+This serves the fictional sample house (`examples/sample-house/`, built on the first start). Open the `Local` URL it prints, `https://localhost:5173/`. The dev server uses HTTPS with a self-signed certificate (WebXR needs a secure context), so the browser warns that the connection is not private: this is expected for your own machine; choose **Advanced**, then **Proceed to localhost** (Chromium) or **Accept the risk and continue** (Firefox). Stop the server with Ctrl+C.
+
+### 4. Build a world
+
+All downloaded and built data goes to `data/`, which is git-ignored. The `setup` command downloads the swisstopo data and builds a world package from it. Without `--yes` it is a dry run: it lists what it would download, how large it is and what is already on disk, and stops. Both steps resume where they stopped when you run the same command again.
+
+**Fast path, a small square.** Write an area file with the centre (Swiss LV95 coordinates, metres; read them off [map.geo.admin.ch](https://map.geo.admin.ch)) and the side of the square, for example `data/personal/area-small.json`:
+
+```json
+{ "aoi": { "center_lv95_e": 2600000, "center_lv95_n": 1200000, "size_m": 2000 } }
+```
+
+```sh
+npm run setup -- --area data/personal/area-small.json --base none          # dry run: about 5.5 GB to download
+npm run setup -- --area data/personal/area-small.json --base none --yes    # download, then build data/world-area-small
+VT_VILLAGE_DIR=data/world-area-small npm run viewer:dev
+```
+
+The package is named after the area file (`data/world-<file name>`). `--base none` leaves out the coarse rest of Switzerland around the area, which saves about 8 minutes of build time.
+
+**A whole canton**, by its two-letter code:
+
+```sh
+npm run setup -- --canton TI          # dry run
 npm run setup -- --canton TI --yes    # download, then build data/world-ti (hours; run again to resume)
 VT_VILLAGE_DIR=data/world-ti npm run viewer:dev
 ```
 
-`--area <file>` takes the square of a file in the `site.json` format instead of a canton (the package goes to `data/world-<file name>`). `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger. The viewer starts in the game look (ground textures and trees); `Y` switches to the aerial imagery, low or high, for comparison. Around the canton the rest of Switzerland is added in simplified form (coarse terrain and ground cover, motorways and main roads you can drive; `--base none` leaves it out).
-
-What to expect, measured for one canton of about 2,800 km² on a 16-core machine:
+Measured for one canton of about 2,800 km² on a 16-core machine:
 
 | | |
 |---|---|
@@ -28,43 +76,63 @@ What to expect, measured for one canton of about 2,800 km² on a 16-core machine
 | Built package | about 4.5 GB with the national base (0.5 GB of it), plus a build cache of about 5.5 GB that makes later builds faster and can be deleted |
 | Building again | seconds when nothing changed; only the jobs whose inputs changed are redone |
 
-The package is built from the swisstopo data as it is on the day of the download. swisstopo updates its datasets (new flights, new buildings and roads, addresses daily), so a package built later can differ from one built earlier. Files already downloaded are not replaced unless they are downloaded again.
+Options (`npm run setup -- --help` lists them all): `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger; `--jobs <n>` sets the parallel build jobs (default: CPU cores − 2); `--data-dir <path>` puts the data elsewhere (default `data/` in the repository, or `VT_DATA_DIR`).
 
-## Step by step
+The package is built from the swisstopo data as it is on the day of the download. swisstopo updates its datasets (new flights, new buildings and roads, addresses daily), so a package built later can differ from one built earlier.
 
-```sh
-npm install
-npm run swisstopo:download -- --profile canton --data-dir data --yes   # swisstopo data for the canton (see tools/swisstopo-download)
-npm run swisstopo:download -- --profile site --data-dir data --yes     # 10 cm imagery and 0.5 m terrain for the site
-npm run village:build                                                  # data/village from data/personal/site.json
-VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev
-npm run world:build -- --area data/personal/area-40km.json             # optional: a large area -> data/world (resumable)
-VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
+### 5. Your own place and house (optional, private)
+
+Put your own site in `data/personal/site.json`. It stays on your machine: all of `data/` is git-ignored, so never copy it into a tracked folder.
+
+```json
+{
+  "aoi": { "center_lv95_e": 2600000, "center_lv95_n": 1200000, "size_m": 3000 },
+  "house": { "lv95_e": 2600000, "lv95_n": 1200000, "egid": null }
+}
 ```
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.21)
-- [House schema and tools](docs/house-schema.md)
-- [Roadmap and progress](docs/ROADMAP.md)
+- `aoi` centre: where the world starts (your start view) when you build a world; without `site.json` the start is the centre of the area or canton. Build again after adding it.
+- `house`: the anchor of your house. Import a Sweet Home 3D model with `npm run house -- import-sh3d <file.sh3d> --out data/personal/house --site data/personal/site.json`, then start the viewer with `VT_VILLAGE_DIR=data/world-ti VT_HOUSE_DIR=data/personal/house npm run viewer:dev`. See [house schema and tools](docs/house-schema.md).
+
+### 6. Controls
+
+The on-screen help (H) shows the keys in use; the settings page (comma key, or ⚙ top right) re-maps the keyboard and the gamepad.
+
+| Key | Action |
+|---|---|
+| Mouse drag, or L to lock the mouse | Look around |
+| W A S D or arrow keys | Walk and turn; Shift runs, Space jumps |
+| F | Fly on / off (Space up, Z down; = and − change the speed) |
+| V | Get into a car on the nearest road, and out again; F3 switches car and motorbike |
+| M | Map: search, destination, routes, teleport; the races panel and race designer |
+| Y | Ground look: game textures, or the aerial imagery |
+| O | Graphics quality |
+
+Everything else, including the gamepad, races, VR on the Quest 2 (open the `Network` URL on the headset) and the URL options, is in the [viewer README](viewer/README.md).
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `docs/` | Specification and design documents |
-| `tools/` | Command-line tools in TypeScript (Node 24.2+ runs them directly, no build step). `npm install`, then `npm run check` for type checks and tests. [`tools/swisstopo-download/`](tools/swisstopo-download/README.md) fetches geodata; `tools/house/` builds the house package ([schema](docs/house-schema.md)); [`tools/village/`](tools/village/README.md) builds the village package |
-| `viewer/` | Web viewer (three.js, WebXR, Vite): first-person walk through a house package, fly-over of the village package |
+| `docs/` | [Specification](docs/PROJECT_SPEC.md) (the source of truth), [roadmap](docs/ROADMAP.md), [house schema](docs/house-schema.md), hosting and game notes |
+| `tools/` | Command-line tools in TypeScript: [`setup`](tools/setup/main.ts), [`swisstopo-download`](tools/swisstopo-download/README.md), `house` (import, validate, build), [`village`](tools/village/README.md) (village and world packages) |
+| `viewer/` | Web viewer (three.js, WebXR, Vite), see [`viewer/README.md`](viewer/README.md) |
 | `examples/sample-house/` | Fictional sample house: documentation example and test fixture |
-| `AGENTS.md` | Rules for coding agents and contributors (`CLAUDE.md` points to it) |
-| `data/` | Git-ignored. `data/personal/` for your private house inputs, `data/swisstopo/` for downloaded geodata, `data/village/` for the built village package, `data/world/` for a world package |
+| `AGENTS.md` | Rules for contributors and their coding agents (`CLAUDE.md` points to it) |
+| `data/` | Git-ignored: `personal/` for your private inputs, `swisstopo/` for the downloads, `world-*/` for built packages, `user/` for your races and results |
+
+For step-by-step control of the download and the build (single datasets, the 3 × 3 km village package, rebuilding single layers), see [`tools/swisstopo-download`](tools/swisstopo-download/README.md) and [`tools/village`](tools/village/README.md).
+
+## Contributing
+
+`npm run check` runs the type checks and the tests; it must pass before a change is merged. `npm run viewer:build` builds the static viewer. Read [`AGENTS.md`](AGENTS.md) first: commits follow Conventional Commits, and nothing personal is ever committed.
 
 ## Private data
 
-This repository is kept generic: no names, locations, coordinates, floor plans or photos of a real house are ever committed. Put your own house files, measurements, photos and site coordinates in `data/personal/`. All of `data/` is git-ignored, and `*.sh3d` and `*.vtpkg` are ignored everywhere as a safeguard. See `AGENTS.md` for the full rule.
-
-## Data credits
-
-Base geodata: © swisstopo (open government data).
+This repository is kept generic: no names, locations, coordinates, floor plans or photos of a real house are ever committed. Put your own house files, measurements, photos and site coordinates in `data/personal/`. All of `data/` is git-ignored, and `*.sh3d` and `*.vtpkg` are ignored everywhere as a safeguard. A built package shows your area and your house, so it stays private too. See `AGENTS.md` for the full rule.
 
 ## Licence
 
-Not decided yet; see the open questions in the specification.
+The code is released under the [MIT licence](LICENSE).
+
+The map data is not part of this repository and is not covered by the MIT licence. The tools download it from swisstopo, the Swiss Federal Office of Topography, as open government data under the [swisstopo terms of use](https://www.swisstopo.admin.ch/ogd-conditions): free for any use, including commercial use and redistribution, with the source credited as "© swisstopo". This covers the terrain (swissALTI3D, DHM25), the aerial imagery (SWISSIMAGE), the buildings (swissBUILDINGS3D), the landscape model (swissTLM3D), the boundaries (swissBOUNDARIES3D) and the official directory of building addresses (Federal Statistical Office, published by swisstopo under the same terms). The viewer shows the credit with the dataset years. If you share a built package or screenshots of it, keep the credit "© swisstopo".
