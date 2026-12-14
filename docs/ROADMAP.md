@@ -36,9 +36,10 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Driving: ghost car of the best run
 - [ ] Obstacles besides buildings: walls, trees, bridge railings (the game look's trees are drawn but have no collision yet)
 - [ ] Real junctions and measured road widths
-- [ ] Vegetation by distance, three steps: far away only the ground colour (done), at middle distance cheap flat tree pictures (billboards) so forests keep their shape from the air, close up the full 3D trees and later ground detail (grass tufts, bushes); budgets per quality level
+- [x] Vegetation by distance, three steps: far away only the ground colour, at middle distance tree pictures on camera-facing cards (impostors) so forests keep their shape from the air, close up the full 3D trees; budgets per quality level
+- [ ] Close-up ground detail in the game look: grass tufts and bushes within a few tens of metres
 - [ ] Optional mixed ground look: aerial imagery far away, game textures and trees near the player, with a soft blend between them
-- [ ] Tree planting and ground decoding off the main thread, to remove the extra stutter when driving in the game look
+- [ ] Fewer long frames when driving in the game look: planting is now cheap (nested ranks, under 0.1 ms per frame) and ground decoding was never the cause; the remaining stutter follows GPU time while tiles stream in (spread uploads, fewer tree triangles), and the game look still has more frames over 20 ms than the imagery at medium and high
 
 ## Imagery: download, toggle and streaming
 
