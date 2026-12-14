@@ -255,6 +255,15 @@ With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analog
 - **Camera:** the chase camera follows smoothly behind and above, never closer than 0.8 m to the ground under it and never behind the first building between it and the car; X switches to the view over the bonnet.
 - **Cost:** the car is 24 small meshes and the beacons at most 4 more (a column and a ring for the next checkpoint and the one after); the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
 
+### Road tunnels
+
+World packages built since spec v0.24 have road tunnels (manifest key `tunnels`); older packages load as before, without them.
+
+- **Look:** each tunnel line of a loaded centreline tile becomes a tube (`tunnel-mesh.ts`): concrete walls and an arch, a dirty base, a lamp every 12 m on the crown with pools of light on the walls and on the road (the road shader darkens tunnel roads), rock outside. At each portal a collar and a head wall. One unlit material, no light sources; the tubes cast the sun's shadow, so the car inside is in the dark.
+- **Opening the hill** (`tunnels.ts`): the terrain materials discard what lies in the opening boxes of the portals nearest the camera (at most 32 boxes within 2 km, only where the tube is loaded), the same test at every level of detail. Trees and tree cards are not planted in an opening or in front of a head wall, and the terrain does not collide where it is not drawn.
+- **Car:** the deck is the ground while the wheels are in the tube, whatever the terrain above; the walls, arch, collars and head walls stop it (the `tunnels` collision part). The chase camera stays under the roof and the walls stop it like a building; the hood camera is unchanged. U puts the car into a tunnel only from inside it; random checkpoints are never in a tunnel.
+- **Walking and flying:** the walker walks in on the deck; flying inside a tube stops at its deck, not at the hilltop. The location line starts with the tunnel's name. Routes go through tunnels and their ribbon follows the road down into them.
+
 ## Races
 
 Races are made in the viewer and saved as JSON files in the user folder (`VT_USER_DIR`, default `data/user`). They need a world or village package with roads. Spec: §12 "User-made races (v0.23)".
