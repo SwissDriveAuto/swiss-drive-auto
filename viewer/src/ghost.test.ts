@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkGhost, decodeGhost, encodeGhost, GhostPlayer, GhostRecorder, GHOST_RATE, makeGhost, type GhostPose } from './ghost.ts';
+import { checkGhost, decodeGhost, encodeGhost, ghostId, ghostVehicle, GhostPlayer, GhostRecorder, GHOST_RATE, makeGhost, type GhostPose } from './ghost.ts';
+import { isSlug } from './race-model.ts';
 
 const STAMP = { format: 'village-twin-world', version: 2, data: 'invented' };
 
@@ -11,6 +12,20 @@ const poseAt = (t: number): GhostPose => {
 };
 
 describe('ghost car', () => {
+  it('keeps a ghost per vehicle: the car under the race id, the bike beside it', () => {
+    const samples = [poseAt(0), poseAt(0.1)];
+    const car = makeGhost('hill-climb-a1b2c', 12, samples, STAMP);
+    const bike = makeGhost('hill-climb-a1b2c', 11, samples, STAMP, new Date(), 'bike');
+    assert.equal(car.id, 'hill-climb-a1b2c');
+    assert.equal(car.vehicle, undefined, 'car ghosts are written as before');
+    assert.equal(ghostVehicle(checkGhost(car)), 'car');
+    assert.equal(bike.id, 'hill-climb-a1b2c-bike');
+    assert.ok(isSlug(bike.id));
+    assert.equal(ghostVehicle(checkGhost(bike)), 'bike');
+    assert.equal(ghostId('x'.repeat(64), 'bike').length, 63, 'a long id still fits');
+    assert.throws(() => checkGhost({ ...bike, vehicle: 'tractor' }), /vehicle/);
+  });
+
   it('records at a fixed rate from the frames it is fed', () => {
     const rec = new GhostRecorder();
     for (let i = 0; i <= 600; i++) rec.push(i / 60, poseAt(i / 60));

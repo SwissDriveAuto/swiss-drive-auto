@@ -61,6 +61,16 @@ describe('re-mapping the keyboard', () => {
     assert.equal(keyValue(w, 'throttle', new Set(['KeyW'])), 1, 'driving keeps W');
   });
 
+  it('leans the motorbike on Q / E and switches vehicles on F3 (also on foot), the lean only on the keyboard', () => {
+    const b = defaultBindings();
+    assert.equal(keyValue(b, 'lean', new Set(['KeyQ'])), 1, 'Q leans back');
+    assert.equal(keyValue(b, 'lean', new Set(['KeyE'])), -1, 'E leans forward');
+    assert.deepEqual(keyActions(b, 'KeyQ', 'drive'), [], 'leaning is held, not an action');
+    for (const mode of ['walk', 'fly', 'drive'] as const) assert.deepEqual(keyActions(b, 'F3', mode), ['vehicle'], mode);
+    assert.equal(padText(b, 'lean'), '', 'the pad leans with the right stick on the bike, no binding of its own');
+    assert.equal(padText(b, 'vehicle'), 'LB');
+  });
+
   it('takes two keys per action', () => {
     let b = assign(defaultBindings(), { id: 'jump', field: 'keys', index: 1 }, 'KeyJ');
     assert.deepEqual(b.jump.keys, ['Space', 'KeyJ']);

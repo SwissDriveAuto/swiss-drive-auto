@@ -36,6 +36,20 @@ describe('settings storage', () => {
     assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['Digit0'] } }, options: { padLook: 0.5 } });
   });
 
+  it('remembers the vehicle and the top speed of the motorbike, clamped to their ranges', () => {
+    assert.equal(DEFAULT_OPTIONS.vehicle, 0, 'the car by default');
+    assert.equal(DEFAULT_OPTIONS.bikeTopSpeed, 100);
+    const s = defaultSettings();
+    s.options.vehicle = 1;
+    s.options.bikeTopSpeed = 140;
+    const stored = toStored(s);
+    assert.deepEqual(stored.options, { vehicle: 1, bikeTopSpeed: 140 });
+    assert.deepEqual(fromStored(stored).settings.options, s.options);
+    const odd = fromStored({ version: 1, options: { vehicle: 7, bikeTopSpeed: 9999 } }).settings.options;
+    assert.equal(odd.vehicle, 1);
+    assert.equal(odd.bikeTopSpeed, 300);
+  });
+
   it('saves and loads, and removes the entry when everything is back at the defaults', () => {
     const store = new MemoryStorage();
     const s = defaultSettings();

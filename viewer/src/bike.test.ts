@@ -4,7 +4,10 @@ import { describe, it } from 'node:test';
 import type { Vector3 } from 'three';
 import { BIKE, Bike, rampLean } from './bike.ts';
 import type { CollisionWorld } from './collider.ts';
+import { Driving } from './drive.ts';
+import { RoadNetwork } from './roadnet.ts';
 import { Vehicle, type DriveVehicle, type Surface, type VehicleEnv, type VehicleInput } from './vehicle.ts';
+import { Walker } from './walker.ts';
 
 const BASE = 100;
 const env = (height: (x: number, z: number) => number = () => BASE, surface: Surface = 'paved', obstacles?: VehicleEnv['obstacles']): VehicleEnv => ({
@@ -251,5 +254,91 @@ describe('motorbike', () => {
     assert.equal(l, 1);
     for (let i = 0; i < 12; i++) l = rampLean(l, 0, 1 / 60);
     assert.equal(l, 0);
+  });
+});
+
+describe('wheelie meter', () => {
+  it('fills to the loop-out angle and turns red past the balance point', async () => {
+    const { wheelieGauge, wheelieText } = await import('./bike-hud.ts');
+    assert.deepEqual(wheelieGauge(0), { fill: 0, zone: 'flat' });
+    assert.equal(wheelieGauge(0.5).zone, 'ok');
+    assert.equal(wheelieGauge(BIKE.wheelie.balance + 0.01).zone, 'over');
+    assert.equal(wheelieGauge(2).fill, 1);
+    assert.equal(wheelieGauge(-0.3).fill, 0, 'a stoppie shows nothing');
+    const run = { time: 2.04, distance: 31.6 };
+    assert.equal(wheelieText({ wheelieRun: run, lastWheelie: undefined, bestWheelie: undefined, crash: undefined }), 'Wheelie 2.0 s · 32 m');
+    assert.equal(wheelieText({ wheelieRun: { time: 0, distance: 0 }, lastWheelie: run, bestWheelie: { time: 5, distance: 80 }, crash: undefined }), 'Last wheelie 2.0 s · 32 m · best 80 m');
+  });
+});
+
+describe('driving mode with the motorbike', () => {
+  /** One fictional straight road north, flat ground, no walls. */
+  const ground: CollisionWorld = {
+    groundAt: (_x, _z, fromY, depth) => (fromY >= BASE && fromY - depth <= BASE ? BASE : undefined),
+    pushOut: () => undefined,
+  };
+  const make = (store = new Map<string, string>()) =>
+    new Driving(
+      { roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [0, BASE, 400, 0, BASE, -400] }]), terrainHeightAt: () => BASE, obstacles: ground, bounds: { min: -500, max: 500 }, runStart: { x: 0, z: 0 } },
+      { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
+    );
+
+  it('swaps the vehicle in place, keeping the speed, and steps races with either', () => {
+    const d = make();
+    let steps = 0;
+    d.onStep = () => steps++;
+    assert.equal(d.switchTo('bike'), true, 'chosen before getting in');
+    const w = new Walker(ground);
+    w.position.set(5, BASE + 1, 0);
+    assert.equal(d.enter(w, 0), undefined);
+    assert.equal(d.vehicle, d.bike);
+    assert.ok(d.bikeModel.root.visible && !d.model.root.visible, 'the bike is shown');
+    for (let i = 0; i < 120; i++) d.update(1 / 60, input(1), i / 60, w);
+    assert.ok(steps > 200, 'the bike steps the race');
+    const { x, z } = d.bike.position;
+    const speed = d.bike.speed;
+    assert.equal(d.switchTo('bike'), false);
+    assert.equal(d.switchTo('car'), true);
+    assert.equal(d.vehicle, d.car);
+    assert.ok(Math.hypot(d.car.position.x - x, d.car.position.z - z) < 1e-6, 'the car takes its place');
+    assert.ok(Math.abs(d.car.speed - speed) < 1e-6, 'at the same speed');
+    assert.ok(d.model.root.visible && !d.bikeModel.root.visible);
+    const before = steps;
+    d.update(1 / 60, input(1), 3, w);
+    assert.ok(steps > before, 'the car steps it too');
+  });
+
+  it('keeps checkpoint-run best times per vehicle, the car under its old key', () => {
+    const store = new Map<string, string>();
+    const d = make(store);
+    const w = new Walker(ground);
+    w.position.set(5, BASE + 1, 0);
+    d.enter(w, 0);
+    const key = [...store.keys()];
+    assert.deepEqual(key, [], 'nothing stored yet');
+    const id = (d as unknown as { bestKey(): string }).bestKey();
+    store.set(id, '42.00');
+    store.set(`${id}.bike`, '30.00');
+    d.newRun(d.seed);
+    assert.equal(d.best, 42);
+    d.switchTo('bike');
+    assert.equal(d.best, 30);
+    d.switchTo('car');
+    assert.equal(d.best, 42);
+  });
+
+  it('puts a crashed bike back upright where it fell', () => {
+    const d = make();
+    d.switchTo('bike');
+    const w = new Walker(ground);
+    w.position.set(5, BASE + 1, 0);
+    d.enter(w, 0);
+    for (let i = 0; i < 300 && !d.bike.crash; i++) d.update(1 / 60, input(1, 1), i / 60, w);
+    assert.equal(d.bike.crash?.cause, 'loop');
+    const at = d.bike.position.z;
+    for (let i = 0; i < 200; i++) d.update(1 / 60, input(0), 5 + i / 60, w);
+    assert.equal(d.bike.crash, undefined);
+    assert.equal(d.bike.roll, 0);
+    assert.ok(Math.abs(d.bike.position.z - at) < 8 && Math.abs(d.bike.position.x) < 4, 'near where it fell, on the road');
   });
 });
