@@ -17,6 +17,7 @@ VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev 
 - `VT_VILLAGE_DIR` is the village package folder, served in place at `/village/` (only `.json` and `.glb`). With a village and no `VT_HOUSE_DIR`, no house is shown (the sample house has a fictional anchor). `/packages.json` tells the page which packages are served.
 - The server listens on all interfaces with HTTPS (self-signed certificate from `@vitejs/plugin-basic-ssl`) and prints a `Local` and a `Network` URL, e.g. `https://192.168.1.20:5173/`.
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
+- `VT_USER_DIR` is the folder for user-made data (races, drafts, results, ghosts), default `data/user` (git-ignored). The dev and preview servers create it on the first save; see [Races](#races).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
 URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` (or `0`) inverts the gamepad's up and down look; `?padLook=0.5`, `?padSteer=0.5`, `?deadZone=0.2` and `?mouseLook=1.5` set the right-stick look speed, the steering sensitivity, the stick dead zone and the mouse look speed (these win over the [settings](#settings) for that visit and are not saved); `?roads=0` starts with the village roads hidden; `?buildings=facades|coloured|plain` starts with that building look (default: the last choice made with B, at first `facades`; village packages show `facades` as `coloured`); `?ground=game|low|high` starts a world package with the game look of the ground or the aerial imagery in the low or high set (`imagery` means `high`; default: the last choice made with Y or on the settings page, at first the game look); `?quality=low|medium|high` sets the starting graphics quality (default `high`, see [Graphics quality](#graphics-quality)); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
@@ -65,8 +66,8 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | A; Cross | Jump | Handbrake (hold) |
 | B; Circle | Toggle crouch while walking | Chase / hood camera |
 | X; Square | Fly / walk | Back onto the nearest road |
-| Y; Triangle | Get into the car | Get out |
-| View; Share / Create | The map | New checkpoint run |
+| Y; Triangle | Get into the car | Get out; at a race start: start the race |
+| View; Share / Create | The map | New checkpoint run; in a race: restart it (hold: abort) |
 | Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
 | D-pad ↑ ↓ | Next / previous level of the house | |
 | D-pad ← → | Roof on / off; walk the stairs | |
@@ -252,6 +253,57 @@ With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analog
 - **Minimap:** heading-up, 260 m to the edge, roads by surface (paved light grey, tracks sand, paths brown), the next checkpoint filled (held at the rim when far), later ones as rings, N on the rim.
 - **Camera:** the chase camera follows smoothly behind and above, never closer than 0.8 m to the ground under it and never behind the first building between it and the car; X switches to the view over the bonnet.
 - **Cost:** the car is 24 small meshes and the beacons at most 4 more (a column and a ring for the next checkpoint and the one after); the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
+
+## Races
+
+Races are made in the viewer and saved as JSON files in the user folder (`VT_USER_DIR`, default `data/user`). They need a world or village package with roads. Spec: §12 "User-made races (v0.23)".
+
+**Playing.** Each race with a start shows a magenta light column with a green arch at its start (also a magenta flag on the map and a dot on the minimap). The map's Races panel (M) lists the races; Route sets a route to a start. Within 12 m of a start a prompt says "Start race <name>: Y / Enter". Enter (pad Y, only there and only in the car) puts the car on the start line, stopped; the clock starts when the car moves. Drive through the yellow arches in order, in their direction: the next arch is bright, the one after faint. The dashboard shows the time, gate i/n, the lap, the split against your best and hints (missed gate, wrong way); the finish shows a summary and saves a new best with its ghost. N (pad View) restarts, Backspace (pad: hold View) aborts. While a race is on, the random checkpoint run is hidden.
+
+**Ghost car.** The best run is replayed as a translucent car from the moment the clock starts; it does not collide. Settings → Display → Ghost car (default on).
+
+**Designer on the map.** In the Races panel: name a race and press New, or Edit, Rename, Duplicate, Delete (twice; the file goes to the trash folder). While editing:
+
+| Input | Action |
+|---|---|
+| Click on the map | Add the current tool's item on the nearest road, facing along the road the way the race goes (a checkpoint after the selected one, else at the end) |
+| Shift + click, drag | Place it freely; the drag sets its heading |
+| Drag an item | Move it (it snaps to the road again; with Shift it does not) |
+| Drag the round handle | Turn the selection |
+| 1 2 3 4 | Tool: checkpoint, start, finish, ramp |
+| [ ] | Select the previous / next item |
+| ; ' or Shift + wheel | Narrower / wider by 0.5 m |
+| \ | The race default width again |
+| Delete | Delete the selection |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+S | Save |
+| Pad A | Select the item at the cross, or add one there |
+
+The panel has the race settings (point to point or circuit with laps, default gate width, "always show its ramps"), the selection's fields (width with "Use race default", heading in degrees from north, earlier / later, insert after, test from here; for a ramp length, width, angle and boost), the length along the roads, Undo, Redo, Save, Edit in 3D, Test drive and Close. The number fields change with the wheel. A new checkpoint takes the width of the checkpoint made before it, custom or default; "Use race default" makes later ones follow the default again. Unsaved changes are kept in a draft after 3 s without changes and offered again on the next Edit.
+
+**Designer in the world.** F2 (or Edit in 3D) turns it on, walking, flying or driving; F2 again turns it off. A panel shows the selection with number fields. These keys work only while it is on (and win over the same keys elsewhere):
+
+| Key | Pad | Action |
+|---|---|---|
+| Insert | R3 | Add a checkpoint here (in the car exactly where it stands; on foot on the road beside) |
+| Home | | Add a ramp 4 m ahead |
+| [ ] | D-pad ← → | Previous / next item |
+| / | | The nearest item |
+| ; ' | D-pad ↑ ↓ | Narrower / wider |
+| \ | | Race default width |
+| . | | Move the selection here |
+| Numpad 8 2 4 6 | | Nudge it 0.5 m forward, back, left, right (as you look) |
+| Numpad 7 9 | | Turn it 5° left / right |
+| Delete | L3 | Delete (press twice) |
+| End | View | Save |
+| F9 | | Test drive from the selected checkpoint (not counted) |
+| Ctrl+Z, Ctrl+Y | | Undo, redo |
+
+All of these can be re-mapped on the settings page (group "Race designer").
+
+**Ramps.** A wedge with chevrons that the car drives up and jumps off; the walker walks up it too, and its sides stop both. Boost modes: percent (default +50 %), target (to 100 km/h) and add (+50 km/h), applied once per pass over 0.25 s, capped at 300 km/h, and above the car's top speed. Ramps are in the world while their race is run or edited, or always if the race says so.
+
+**Storage.** `GET /api/user/<collection>` lists, `GET`, `PUT` (JSON) and `DELETE` on `/api/user/<collection>/<id>` read, write and trash a document; collections `races`, `drafts`, `results`, `ghosts`; ids are slugs. Files are `<VT_USER_DIR>/<collection>/<id>.json`; the previous version of each is kept as `<id>.json.bak`, and a delete moves both to `trash/<collection>/<id>.<time>.json`. Every document has `format` (`village-twin-race`, `village-twin-race-result`, `village-twin-ghost`), `version` (1), `created`, `updated` and `package` (the world package's format, origin and build time). A race is `{ id, name, kind: "sprint"|"circuit", laps, gateWidth, start?, finish?, checkpoints: [{x, z, yaw, width?}], ramps: [{x, z, yaw, length, width, angle, boost: {mode, value}}], showRamps }` in the world frame of its package (metres from the package origin, x east, z south, yaw anticlockwise from north). A ghost is base64 of 18 bytes per sample at 10 Hz. Back up or share races by copying the folder.
 
 ## Quest 2
 

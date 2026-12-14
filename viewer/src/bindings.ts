@@ -18,15 +18,23 @@
  * with a leading `-` when inverted.
  */
 
-/** What the viewer is doing: which actions act depends on it. */
-export type Mode = 'walk' | 'fly' | 'drive';
+/**
+ * What the viewer is doing: which actions act depends on it. `design` is
+ * not a way of moving but a layer over walking, flying and driving: while
+ * the 3D race designer is on, its actions win over the others on the same
+ * key or pad button (pad buttons are scarce), and the rest act as before.
+ */
+export type Mode = 'walk' | 'fly' | 'drive' | 'design';
+/** The ways of moving (one of them is always the mode). */
 export const MODES: readonly Mode[] = ['walk', 'fly', 'drive'];
+export const ALL_MODES: readonly Mode[] = [...MODES, 'design'];
 
-export type GroupId = 'foot' | 'drive' | 'general';
+export type GroupId = 'foot' | 'drive' | 'design' | 'general';
 export const GROUPS: Readonly<Record<GroupId, { label: string; modes: readonly Mode[] }>> = {
   foot: { label: 'On foot and flying', modes: ['walk', 'fly'] },
   drive: { label: 'Driving', modes: ['drive'] },
-  general: { label: 'General', modes: MODES },
+  design: { label: 'Race designer (3D)', modes: ['design'] },
+  general: { label: 'General', modes: ALL_MODES },
 };
 
 /** `button`: acts once per press. `held`: on while down. `axis`: a value −1…1 (keys: one set each way). */
@@ -101,16 +109,38 @@ export const ACTIONS = [
   { id: 'handbrake', label: 'Handbrake', short: 'handbrake', group: 'drive', kind: 'held', keys: ['Space'], pad: ['b0'] },
   { id: 'drive-view', label: 'Chase / hood camera', short: 'camera', group: 'drive', kind: 'button', keys: ['KeyX'], pad: ['b1'] },
   { id: 'drive-reset', label: 'Back onto the nearest road', short: 'back on the road', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
-  { id: 'drive-run', label: 'New checkpoint run', short: 'new run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  { id: 'drive-run', label: 'New checkpoint run (in a race: restart it)', short: 'new run / restart', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  { id: 'race-start', label: 'Start the race at a start marker (pad: Y there)', short: 'start the race', group: 'drive', kind: 'button', keys: ['Enter', 'NumpadEnter'] },
+  { id: 'race-abort', label: 'Abort the race (pad: hold)', short: 'abort the race (hold)', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
+  // the race designer in the world (it acts over walking, flying and driving)
+  { id: 'design-add', label: 'Add a checkpoint here (where and how you stand or the car stands)', short: 'add checkpoint here', group: 'design', kind: 'button', keys: ['Insert'], pad: ['b11'] },
+  { id: 'design-add-ramp', label: 'Add a ramp here', short: 'add ramp here', group: 'design', kind: 'button', keys: ['Home'] },
+  { id: 'design-prev', label: 'Select the previous gate or ramp', short: 'select previous', group: 'design', kind: 'button', keys: ['BracketLeft'], pad: ['b14'] },
+  { id: 'design-next', label: 'Select the next gate or ramp', short: 'select next', group: 'design', kind: 'button', keys: ['BracketRight'], pad: ['b15'] },
+  { id: 'design-nearest', label: 'Select the nearest gate or ramp', short: 'select nearest', group: 'design', kind: 'button', keys: ['Slash'] },
+  { id: 'design-narrower', label: 'Selection narrower (0.5 m)', short: 'narrower', group: 'design', kind: 'button', keys: ['Semicolon'], pad: ['b13'] },
+  { id: 'design-wider', label: 'Selection wider (0.5 m)', short: 'wider', group: 'design', kind: 'button', keys: ['Quote'], pad: ['b12'] },
+  { id: 'design-default-width', label: 'Selection back to the race default width', short: 'race default width', group: 'design', kind: 'button', keys: ['Backslash'] },
+  { id: 'design-move-here', label: 'Move the selection here (position and heading)', short: 'move here', group: 'design', kind: 'button', keys: ['Period'] },
+  { id: 'design-nudge-forward', label: 'Nudge the selection 0.5 m forward (as you look)', short: 'nudge forward', group: 'design', kind: 'button', keys: ['Numpad8'] },
+  { id: 'design-nudge-back', label: 'Nudge the selection 0.5 m back', short: 'nudge back', group: 'design', kind: 'button', keys: ['Numpad2'] },
+  { id: 'design-nudge-left', label: 'Nudge the selection 0.5 m left', short: 'nudge left', group: 'design', kind: 'button', keys: ['Numpad4'] },
+  { id: 'design-nudge-right', label: 'Nudge the selection 0.5 m right', short: 'nudge right', group: 'design', kind: 'button', keys: ['Numpad6'] },
+  { id: 'design-turn-left', label: 'Turn the selection 5° left', short: 'turn left', group: 'design', kind: 'button', keys: ['Numpad7'] },
+  { id: 'design-turn-right', label: 'Turn the selection 5° right', short: 'turn right', group: 'design', kind: 'button', keys: ['Numpad9'] },
+  { id: 'design-delete', label: 'Delete the selection (press twice)', short: 'delete (twice)', group: 'design', kind: 'button', keys: ['Delete'], pad: ['b10'] },
+  { id: 'design-save', label: 'Save the race', short: 'save', group: 'design', kind: 'button', keys: ['End'], pad: ['b8'] },
+  { id: 'design-test', label: 'Test-drive from the selected checkpoint', short: 'test-drive from here', group: 'design', kind: 'button', keys: ['F9'] },
   // general
-  { id: 'drive', label: 'Get into a car on the nearest road / out again', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
+  { id: 'drive', label: 'Get into a car on the nearest road / out again (pad: at a race start, starts the race)', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
+  { id: 'design', label: 'Race designer in the world on / off (the race chosen on the map)', short: 'race designer', group: 'general', kind: 'button', keys: ['F2'] },
   { id: 'map', label: 'Map: places, destination and route (M or Esc closes it)', short: 'map', group: 'general', kind: 'button', keys: ['KeyM'], pad: ['b8'], padModes: ['walk', 'fly'] },
   { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
   { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button', keys: ['KeyJ'] },
   { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button', keys: ['KeyT'] },
   { id: 'buildings', label: 'Buildings: facades / coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'ground', label: 'Ground: game textures / aerial imagery low / high', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },
-  { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'] },
+  { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },
   { id: 'measure', label: 'Measure the frame rate for 30 s', short: 'measure', group: 'general', kind: 'button', keys: ['KeyP'] },
   { id: 'stats', label: 'Show / hide the frame-rate box', short: 'frame-rate box', group: 'general', kind: 'button', keys: ['Backquote'] },
   { id: 'coords', label: 'Show / hide the coordinates', short: 'coordinates', group: 'general', kind: 'button' },
@@ -186,10 +216,12 @@ export const keyHeld = (b: Bindings, id: ActionId, down: ReadonlySet<string>): b
  * that act in this mode, or else all bound to it, so that a key of a mode one
  * is not in still says why it does nothing (F while driving: "leave the car first").
  */
-export function keyActions(b: Bindings, code: string, mode: Mode): ActionId[] {
+export function keyActions(b: Bindings, code: string, mode: Mode, design = false): ActionId[] {
   const bound = SPECS.filter((a) => a.kind === 'button' && a.only !== 'pad' && b[a.id as ActionId].keys.includes(code));
-  const here = bound.filter((a) => modesOf(a).includes(mode));
-  return (here.length ? here : bound).map((a) => a.id as ActionId);
+  // the designer's keys win while it is on; outside it they do nothing
+  const designing = design ? bound.filter((a) => modesOf(a).includes('design')) : [];
+  const here = designing.length ? designing : bound.filter((a) => modesOf(a).includes(mode));
+  return (here.length ? here : bound.filter((a) => design || a.group !== 'design')).map((a) => a.id as ActionId);
 }
 
 /** Keys that cannot be bound, with the reason. */

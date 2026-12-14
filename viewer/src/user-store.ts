@@ -1,0 +1,133 @@
+/**
+ * User-made data (races, drafts, best times, ghosts) behind one interface,
+ * `UserStore`, so a database can replace the files later. Today's backend
+ * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
+ * folder (viewer/user-storage.ts, `VT_USER_DIR`, default `data/user`).
+ * `MemoryUserStore` is for tests.
+ *
+ * Every object is a JSON document of one collection with a slug id; each
+ * collection has a validator (shared with the server) and a size limit.
+ */
+import { checkGhost } from './ghost.ts';
+import { checkRace, checkResult, isSlug } from './race-model.ts';
+
+export const COLLECTIONS = {
+  /** Saved races. */
+  races: { check: checkRace, maxBytes: 512 * 1024 },
+  /** Autosaved drafts of races being edited (same format, saved without asking). */
+  drafts: { check: checkRace, maxBytes: 512 * 1024 },
+  /** Best time, splits and the last runs of a race (id: the race's id). */
+  results: { check: checkResult, maxBytes: 64 * 1024 },
+  /** The ghost of a race's best run (id: the race's id). */
+  ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
+} as const;
+
+export type Collection = keyof typeof COLLECTIONS;
+export const isCollection = (s: string): s is Collection => Object.hasOwn(COLLECTIONS, s);
+
+/** What a list returns per object: its id, size and last change (ms since 1970). */
+export interface StoredEntry {
+  id: string;
+  bytes: number;
+  modified: number;
+}
+
+export interface UserStore {
+  list(collection: Collection): Promise<StoredEntry[]>;
+  /** The document, or undefined when there is none. Validated. */
+  get<T = unknown>(collection: Collection, id: string): Promise<T | undefined>;
+  /** Writes the document (validated first); the previous version is kept by the backend. */
+  put(collection: Collection, id: string, doc: unknown): Promise<void>;
+  /** Removes the document from the collection (the file backend moves it to its trash). */
+  remove(collection: Collection, id: string): Promise<void>;
+}
+
+/** Checks a document before it is written or after it is read: id, collection, size and schema. Returns the JSON text. */
+export function validateDoc(collection: Collection, id: string, doc: unknown): string {
+  if (!isSlug(id)) throw new Error(`not a valid id: ${JSON.stringify(id).slice(0, 80)}`);
+  const c = COLLECTIONS[collection];
+  const checked = c.check(doc) as { id?: unknown };
+  if (checked.id !== id) throw new Error(`the document's id ${JSON.stringify(checked.id)} is not ${id}`);
+  const text = JSON.stringify(doc);
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > c.maxBytes) throw new Error(`${collection}/${id} is ${bytes} bytes, more than ${c.maxBytes}`);
+  return text;
+}
+
+/** In memory, for tests (and a page without the server's storage). */
+export class MemoryUserStore implements UserStore {
+  private readonly data = new Map<string, { text: string; modified: number }>();
+
+  async list(collection: Collection): Promise<StoredEntry[]> {
+    const out: StoredEntry[] = [];
+    for (const [key, v] of this.data) {
+      const [c, id] = key.split('/') as [string, string];
+      if (c === collection) out.push({ id, bytes: v.text.length, modified: v.modified });
+    }
+    return out.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async get<T>(collection: Collection, id: string): Promise<T | undefined> {
+    const v = this.data.get(`${collection}/${id}`);
+    return v ? (JSON.parse(v.text) as T) : undefined;
+  }
+
+  async put(collection: Collection, id: string, doc: unknown): Promise<void> {
+    this.data.set(`${collection}/${id}`, { text: validateDoc(collection, id, doc), modified: Date.now() });
+  }
+
+  async remove(collection: Collection, id: string): Promise<void> {
+    this.data.delete(`${collection}/${id}`);
+  }
+}
+
+/** The viewer server's storage API under `base` (default `./api/user/`). */
+export class HttpUserStore implements UserStore {
+  private readonly base: string;
+
+  constructor(base = './api/user/') {
+    this.base = base;
+  }
+
+  private url(collection: Collection, id?: string): string {
+    if (id !== undefined && !isSlug(id)) throw new Error(`not a valid id: ${id}`);
+    return `${this.base}${collection}${id !== undefined ? `/${id}` : ''}`;
+  }
+
+  private static async fail(res: Response, what: string): Promise<never> {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body.error) msg = body.error;
+    } catch {
+      // not JSON
+    }
+    throw new Error(`${what}: ${msg}`);
+  }
+
+  async list(collection: Collection): Promise<StoredEntry[]> {
+    const res = await fetch(this.url(collection), { cache: 'no-store' });
+    if (!res.ok) return HttpUserStore.fail(res, `list ${collection}`);
+    return ((await res.json()) as { entries: StoredEntry[] }).entries;
+  }
+
+  async get<T>(collection: Collection, id: string): Promise<T | undefined> {
+    const res = await fetch(this.url(collection, id), { cache: 'no-store' });
+    if (res.status === 404) return undefined;
+    if (!res.ok) return HttpUserStore.fail(res, `read ${collection}/${id}`);
+    const doc = (await res.json()) as unknown;
+    COLLECTIONS[collection].check(doc);
+    return doc as T;
+  }
+
+  async put(collection: Collection, id: string, doc: unknown): Promise<void> {
+    const body = validateDoc(collection, id, doc);
+    const res = await fetch(this.url(collection, id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+    if (!res.ok) return HttpUserStore.fail(res, `save ${collection}/${id}`);
+  }
+
+  async remove(collection: Collection, id: string): Promise<void> {
+    const res = await fetch(this.url(collection, id), { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) return HttpUserStore.fail(res, `delete ${collection}/${id}`);
+  }
+}

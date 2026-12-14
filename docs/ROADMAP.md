@@ -37,7 +37,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Loading by distance and level of detail (also the base for 3D Tiles)
 - [ ] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
-- [ ] Driving: ghost car of the best run
+- [x] Driving: ghost car of the best run (user-made races, v0.23)
 - [x] Obstacles besides buildings, trees: the game look's tree trunks stop the walker and the car (spatial hash, switch on the settings page)
 - [ ] Obstacles besides buildings: walls, fences, bridge railings
 - [ ] Real junctions and measured road widths
@@ -77,7 +77,8 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] World build without imagery: terrain geometry only, roof colours from defaults, so the game look needs no imagery download (v0.21: terrain tiles are geometry only and the imagery a separate layer; the default setup downloads only the small 2 m imagery, about 0.5 GB for a canton; a build with no imagery at all is not tested)
 - [x] Setup command: `npm run setup -- --canton <code>` (or `--area <file>`) checks Node, downloads the base swisstopo data (low imagery, 2 m heights) and builds the package (v0.21)
 - [ ] Imagery streamed from swisstopo at runtime when it is switched on, cached locally (after the terms check above)
-- [ ] User-generated data (races, ghosts, decorations, map edits) saved as JSON files through the viewer's server; a database only when files are no longer enough
+- [x] User-generated data saved as JSON files through the viewer's server (races, drafts, results and ghosts, v0.23); a database only when files are no longer enough
+- [ ] Decorations and map edits in the user folder
 
 ## Map, navigation and public transport
 
@@ -97,7 +98,11 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [x] Road textures, markings and smooth driving surfaces
 - [x] Lighting, shadows and atmosphere
 - [ ] Selectable cars, handling and camera
-- [ ] Turbo, ramps, jumps and stunt records
+- [ ] Turbo, ramps, jumps and stunt records (ramps with boosts and jumps are done, v0.23; turbo and stunt records open)
+- [x] User-made races: a designer on the map and in the world, sprints and circuits, start markers, HUD, best times (v0.23)
+- [ ] Record a race by driving it (checkpoints dropped along the driven line)
+- [ ] Share races: export and import a race file, and a list of races made on another package
+- [ ] Drivable roofs and other surfaces than the road, terrain, bridges and ramps
 - [x] Procedural facades (windows, doors, shutters and wall materials in the wall shader, roof patterns; B. The vegetation part is done too: textured ground from the land cover and instanced trees in the game look, Y)
 - [ ] Physics objects, crashes and recovery
 - [ ] Resettable on-foot destruction sandbox

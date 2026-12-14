@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { RaceEditor } from './race-editor.ts';
+import { checkRace, gateWidth, newRace } from './race-model.ts';
+
+const STAMP = { format: 'village-twin-world', version: 2, data: 'invented' };
+const editor = () => new RaceEditor(newRace('Invented', STAMP, new Date('2026-01-01T00:00:00Z'), () => 0.1));
+const widths = (e: RaceEditor) => e.race.checkpoints.map((g) => gateWidth(e.race, g));
+const custom = (e: RaceEditor) => e.race.checkpoints.map((g) => g.width !== undefined);
+
+describe('race editor', () => {
+  it('lets new checkpoints inherit the width of the one created before, until it is set back to the default', () => {
+    const e = editor();
+    e.setDefaultWidth(12);
+    e.addCheckpoint({ x: 0, z: -100, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -200, yaw: 0 });
+    assert.deepEqual(widths(e), [12, 12]);
+    // a custom width on the last one: later ones keep it
+    e.setWidth(20);
+    e.addCheckpoint({ x: 0, z: -300, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -400, yaw: 0 });
+    assert.deepEqual(widths(e), [12, 20, 20, 20]);
+    assert.deepEqual(custom(e), [false, true, true, true]);
+    // back to the race default on the last one: the next one follows the default
+    e.useDefaultWidth();
+    e.addCheckpoint({ x: 0, z: -500, yaw: 0 });
+    assert.deepEqual(widths(e), [12, 20, 20, 12, 12]);
+    // the default changes: the ones without a custom width follow it
+    e.setDefaultWidth(9);
+    assert.deepEqual(widths(e), [9, 20, 20, 9, 9]);
+  });
+
+  it('inherits from the one created last even when it was inserted between two', () => {
+    const e = editor();
+    e.addCheckpoint({ x: 0, z: -100, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -300, yaw: 0 });
+    e.insertAfter(0);
+    assert.deepEqual(
+      e.race.checkpoints.map((g) => g.z),
+      [-100, -200, -300],
+    );
+    e.setWidth(25);
+    e.addCheckpoint({ x: 0, z: -400, yaw: 0 });
+    assert.deepEqual(widths(e), [14, 25, 14, 25]);
+  });
+
+  it('reorders, deletes, undoes and redoes', () => {
+    const e = editor();
+    for (const z of [-100, -200, -300]) e.addCheckpoint({ x: 0, z, yaw: 0 });
+    e.reorder(2, 0);
+    assert.deepEqual(
+      e.race.checkpoints.map((g) => g.z),
+      [-300, -100, -200],
+    );
+    assert.equal(e.lastCreated, 0, 'the inherit source moved with it');
+    e.select({ kind: 'checkpoint', index: 1 });
+    e.remove();
+    assert.deepEqual(
+      e.race.checkpoints.map((g) => g.z),
+      [-300, -200],
+    );
+    e.undo();
+    assert.deepEqual(
+      e.race.checkpoints.map((g) => g.z),
+      [-300, -100, -200],
+    );
+    e.undo();
+    assert.deepEqual(
+      e.race.checkpoints.map((g) => g.z),
+      [-100, -200, -300],
+    );
+    e.redo();
+    e.redo();
+    assert.equal(e.race.checkpoints.length, 2);
+    assert.ok(!e.canRedo);
+    assert.ok(e.dirty);
+    e.markSaved();
+    assert.ok(!e.dirty);
+  });
+
+  it('sets the start and finish, moves, nudges and turns the selection', () => {
+    const e = editor();
+    e.setStart({ x: 1.234567, z: 2, yaw: 0.5 });
+    assert.deepEqual(e.race.start, { x: 1.23, z: 2, yaw: 0.5 });
+    e.setFinish({ x: 0, z: -500, yaw: 0 });
+    e.nudge(1, -1, 0.1);
+    assert.deepEqual(e.race.finish, { x: 1, z: -501, yaw: 0.1 });
+    e.step(1);
+    assert.deepEqual(e.selection, { kind: 'start' }, 'wraps round');
+    e.setKind('circuit');
+    assert.equal(e.race.laps, 2);
+    e.setLaps(99);
+    assert.equal(e.race.laps, 20);
+    checkRace(e.race);
+  });
+
+  it('adds ramps with the last ramp settings and clamps them', () => {
+    const e = editor();
+    e.addRamp({ x: 0, z: 0, yaw: 0 });
+    e.setRamp(0, { length: 500, angle: 20, boost: { mode: 'target', value: 120 } });
+    assert.equal(e.race.ramps[0]!.length, 80);
+    e.addRamp({ x: 10, z: 0, yaw: 0 });
+    assert.deepEqual(e.race.ramps[1]!.boost, { mode: 'target', value: 120 });
+    assert.equal(e.race.ramps[1]!.angle, 20);
+    e.widen(2);
+    assert.equal(e.race.ramps[1]!.width, 7);
+    checkRace(e.race);
+  });
+});

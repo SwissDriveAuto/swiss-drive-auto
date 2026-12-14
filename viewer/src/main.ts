@@ -34,7 +34,7 @@ import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
-import { padText, type ActionId } from './bindings.ts';
+import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, saveSettings, stepFlySpeed, urlOptions, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
@@ -50,6 +50,10 @@ import { DriveHud } from './drive-hud.ts';
 import { nextQuality, parseQuality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
+import { packageStamp, Races } from './races.ts';
+import { RaceMap } from './race-map.ts';
+import { Designer3d } from './race-design.ts';
+import { HttpUserStore } from './user-store.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
@@ -152,6 +156,10 @@ let driving: Driving | undefined;
 let drivingLoad: Promise<Driving | string> | undefined;
 /** The map, destination and route (M); made once the scenery is loaded. */
 let nav: Navigation | undefined;
+/** User-made races (races.ts), their designer on the map and in the world; made once the scenery is loaded. */
+let races: Races | undefined;
+let raceMap: RaceMap | undefined;
+let designer: Designer3d | undefined;
 
 // ---------------------------------------------------------------- settings: bindings and look options
 
@@ -173,7 +181,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 const xrInput = new XrInput(onAction);
 /** Gamepad on the desktop; `?invertY=1` makes pushing the right stick up look down (and other options, see settings.ts). */
-const gamepad = new GamepadInput(onAction, padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
+const gamepad = new GamepadInput((a) => onAction(a, 'pad'), padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
 
 /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
 /** The ground look of the settings last applied (see useSettings). */
@@ -439,6 +447,7 @@ async function load(): Promise<void> {
 
   locationHud.setPackage((worldPkg?.manifest ?? (village as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, VILLAGE_URL);
   walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
+  if (village) setupRaces(village);
   if (village) nav = makeNavigation(village);
   if (village) {
     // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
@@ -491,7 +500,83 @@ function makeNavigation(v: Scenery): Navigation {
       if (open && document.pointerLockElement) document.exitPointerLock();
       desktop.setPaused(open);
     },
+    ...(raceMap ? { overlay: raceMap } : {}),
   });
+}
+
+/** Races over the scenery: the store on the viewer's server, the 2D and 3D designers. */
+function setupRaces(v: Scenery): void {
+  const r = new Races({
+    store: new HttpUserStore(),
+    stamp: packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]),
+    scene,
+    world,
+    adopt: (root) => graphics.adopt(root),
+    groundAt(x, z) {
+      const t = v.terrainHeightAt(x, z);
+      return t === undefined ? undefined : (driving?.groundAt(x, z, t) ?? t);
+    },
+    async enterCar() {
+      if (!driving?.active) await toggleDriving();
+      return driving?.active ? driving : 'Get into the car first: no road near';
+    },
+    leaveCar,
+    driving: () => driving,
+    canDrive: () => v.hasRoads,
+    player() {
+      const d = driving?.active ? driving.vehicle : undefined;
+      const p = d?.position ?? walker!.position;
+      return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d };
+    },
+    note: (text) => hud.setNote(text),
+    hint(id) {
+      const b = settings.bindings;
+      // at a start the pad's get-in button (Y) starts the race
+      const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padText(b, id) + (actionSpec(id).longPress ? ' (hold)' : '') : '';
+      return [pad, keys(id).split(' / ')[0]].filter((x) => x && x !== '(not bound)').join(' / ');
+    },
+    rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
+    ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
+  });
+  races = r;
+  const testDrive = (from?: number) => {
+    if (nav?.mapOpen) nav.toggleMap();
+    if (r.editor) void r.start(r.editor.race, { ...(from !== undefined ? { from } : {}), test: true });
+  };
+  designer = new Designer3d({
+    races: r,
+    pose() {
+      const d = driving?.active ? driving.vehicle : undefined;
+      const p = d?.position ?? walker!.position;
+      return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, viewYaw: rig.rotation.y, driving: !!d };
+    },
+    snap(x, z, yaw) {
+      const hit = (driving?.world.roads ?? worldPkg?.network)?.nearest(x, z, 15, yaw);
+      return hit && hit.distance <= hit.segment.half + 0.5 ? { x: hit.x, z: hit.z, yaw: hit.yaw } : undefined;
+    },
+    note: (text) => hud.setNote(text),
+    keys: (id) => keys(id),
+    testDrive,
+    openMap: () => nav?.toggleMap(),
+  });
+  raceMap = new RaceMap({
+    races: r,
+    roads: () => nav?.roads,
+    player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
+    setDestination: (x, z, label) => nav?.setDestination(x, z, label),
+    design3d() {
+      if (nav?.mapOpen) nav.toggleMap();
+      void designer?.toggle(true);
+    },
+    testDrive,
+  });
+  void r.load();
+}
+
+function navPlayer(): { x: number; z: number; yaw: number } {
+  const d = driving?.active ? driving.vehicle : undefined;
+  const p = d?.position ?? walker!.position;
+  return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw };
 }
 
 // ---------------------------------------------------------------- actions
@@ -578,7 +663,7 @@ function measure(ms = MEASURE_MS): Promise<FrameSummary> {
   });
 }
 
-function onAction(a: Action): void {
+function onAction(a: Action, source?: 'pad'): void {
   if (a === 'settings') return settingsPage.toggle();
   if (!walker) return;
   if (a === 'map') {
@@ -591,9 +676,26 @@ function onAction(a: Action): void {
     return;
   }
   if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
+  if (a.startsWith('design-')) {
+    designer?.action(a as ActionId);
+    return;
+  }
   switch (a) {
     case 'drive':
-      void toggleDriving();
+      // the pad's Y at a race start, in the car: start the race (elsewhere, and V, as before)
+      if (source === 'pad' && driving?.active && races?.atStart && !races.racing) void races.startHere();
+      else void toggleDriving();
+      break;
+    case 'race-start':
+      if (!races?.atStart) hud.setNote(races?.racing ? 'A race is on' : 'No race start here: drive to a start marker (magenta, also on the map)');
+      else if (!driving?.active) hud.setNote(`Get into the car first (${keys('drive')})`);
+      else void races.startHere();
+      break;
+    case 'race-abort':
+      races?.abort();
+      break;
+    case 'design':
+      void designer?.toggle();
       break;
     case 'drive-view':
       if (!driving?.active) break;
@@ -606,6 +708,10 @@ function onAction(a: Action): void {
       break;
     case 'drive-run':
       if (!driving?.active) break;
+      if (races?.racing) {
+        races.restart();
+        break;
+      }
       driving.newRun(driving.seed + 1);
       hud.setNote(`New checkpoint run (number ${driving.seed}): drive to the green start gate`);
       break;
@@ -746,7 +852,7 @@ async function makeDriving(): Promise<Driving | string> {
       roads: dr.roads,
       terrainHeightAt: village.terrainHeightAt,
       // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
-      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees'),
+      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/')),
       cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
       bounds: dr.bounds,
       // a village: runs start at the site centre; a world: where one gets into the car (its road tiles are loaded there)
@@ -756,6 +862,7 @@ async function makeDriving(): Promise<Driving | string> {
   );
   graphics.adopt(d.model.root);
   scene.add(d.model.root, d.markers);
+  races?.attach(d);
   return d;
 }
 
@@ -841,6 +948,7 @@ function updateDriving(dt: number, now: number): void {
   rig.rotation.y = pose.yaw;
   camera.rotation.set(pose.pitch, 0, 0);
   driveHud.route = nav?.minimapRoute;
+  driveHud.race = races?.hud();
   driveHud.update(d, now);
 }
 
@@ -957,7 +1065,8 @@ function levelLabel(p: Vector3): string {
 function pollGamepad(): void {
   const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
   desktop.mode = mode;
-  const change = gamepad.poll(mode, settingsPage.isOpen || !!nav?.mapOpen);
+  desktop.design = !!designer?.on;
+  const change = gamepad.poll(mode, settingsPage.isOpen || !!nav?.mapOpen, desktop.design);
   if (change.activated) {
     document.body.classList.add('gamepad');
     const help = padText(settings.bindings, 'help', true);
@@ -1106,6 +1215,10 @@ renderer.setAnimationLoop((time) => {
     rig.updateMatrixWorld(true);
     village.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
   }
+  if (races && walker) {
+    camera.getWorldPosition(camPos);
+    races.update(time / 1000, camPos.x, camPos.z);
+  }
   graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
   if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -1232,6 +1345,16 @@ Object.assign(window, {
       driving?.vehicle.place(x, z, yaw);
     },
     toggleDriving,
+    /** Races, the 3D designer and the map's race panel (tests). */
+    get races() {
+      return races;
+    },
+    get designer() {
+      return designer;
+    },
+    get raceMap() {
+      return raceMap;
+    },
     /** The map and route state, with the map screen and place search (tests). */
     get nav() {
       return nav;

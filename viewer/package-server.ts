@@ -10,7 +10,9 @@
  * - a village package at `/village/`, from `VT_VILLAGE_DIR` (built with
  *   `npm run village:build`).
  *
- * `/packages.json` says which of the two are served.
+ * `/packages.json` says which of the two are served. User-made data (races,
+ * best times, ghosts) is read and written under `/api/user/` in the folder
+ * `VT_USER_DIR` (default `data/user`), see user-storage.ts.
  */
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -18,6 +20,7 @@ import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
 import type { Manifest } from '../tools/house/types.ts';
+import { FileStore, userDir, userStorage } from './user-storage.ts';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 export const SAMPLE_HOUSE = path.join(REPO_ROOT, 'examples', 'sample-house');
@@ -128,7 +131,7 @@ function middleware(prefix: string, dir: string | undefined, resolve: (dir: stri
   };
 }
 
-function install(dirs: { house?: string; village?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
+function install(dirs: { house?: string; village?: string; user?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
   if (dirs.house) ensureBuilt(dirs.house, log);
   if (dirs.village && !existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json in village folder ${dirs.village}; run npm run village:build`);
   // which packages there are, so the page asks only for those
@@ -140,16 +143,17 @@ function install(dirs: { house?: string; village?: string }, use: (h: Connect.Ne
   });
   use(middleware('/house/', dirs.house, resolveHouseFile));
   use(middleware('/village/', dirs.village, resolveVillageFile));
+  if (dirs.user) use(userStorage(new FileStore(dirs.user)));
 }
 
-export function viewerPackages(dirs = servedDirs()): Plugin {
+export function viewerPackages(dirs: { house?: string; village?: string; user?: string } = { ...servedDirs(), user: userDir(REPO_ROOT) }): Plugin {
   return {
     name: 'village-twin-packages',
     configureServer(server) {
       const log = (m: string) => server.config.logger.info(m);
       install(dirs, (h) => server.middlewares.use(h), log);
       server.httpServer?.once('listening', () => {
-        const lines = [dirs.village ? `Village package: ${dirs.village}` : '', dirs.house ? `House package: ${dirs.house}` : ''].filter(Boolean);
+        const lines = [dirs.village ? `Village package: ${dirs.village}` : '', dirs.house ? `House package: ${dirs.house}` : '', dirs.user ? `User data (races): ${dirs.user}` : ''].filter(Boolean);
         log(`\n  ${lines.join('\n  ')}\n  On the Quest, open the Network URL below (https, accept the certificate warning).\n`);
       });
     },

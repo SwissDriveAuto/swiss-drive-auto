@@ -18,6 +18,8 @@ export class DesktopInput {
   bindings: Bindings = defaultBindings();
   /** What the viewer is doing (which actions a shared key triggers). */
   mode: Mode = 'walk';
+  /** The race designer is on: its keys win (see `keyActions`). */
+  design = false;
   private paused = false;
   private drag: { x: number; y: number } | null = null;
   private readonly onAction: (a: Action) => void;
@@ -53,10 +55,12 @@ export class DesktopInput {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => {
       if (this.paused) return;
+      // typing in a field of a panel (the race designer's numbers)
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       this.keys.add(e.code);
       // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-      const actions = keyActions(this.bindings, e.code, this.mode);
+      const actions = keyActions(this.bindings, e.code, this.mode, this.design);
       if (actions.length) e.preventDefault();
       for (const action of actions) {
         if (action !== 'mouse-lock') this.onAction(action);
