@@ -261,5 +261,6 @@ describe('help from the bindings', () => {
     assert.deepEqual(rows.find((r) => r.input === 'Menu / Options'), { input: 'Menu / Options', foot: ['help', 'settings (hold)'], drive: ['help', 'settings (hold)'], design: [] });
     assert.deepEqual(rows.find((r) => r.input === 'D-pad ↑'), { input: 'D-pad ↑', foot: ['next level'], drive: [], design: ['wider'] }, 'the race designer takes the d-pad while it is on');
     assert.deepEqual(rows[0]?.input, 'Left stick');
+    assert.ok(rows.find((r) => r.input === 'Right stick')?.drive.includes('motorbike: lean (down: wheelie)'), 'the help says the right stick leans the bike');
   });
 });

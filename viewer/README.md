@@ -59,10 +59,10 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | Pad (Xbox name; PlayStation) | Walking and flying | Driving |
 |---|---|---|
 | Left stick | Walk and step sideways (analogue speed); click: run until you let go of the stick; flying: five times faster on / off | Steer (analogue) |
-| Right stick | Look around (turn and up / down) | Look around the car; the camera swings back when you let go |
+| Right stick | Look around (turn and up / down) | Look around the car; the camera swings back when you let go. On the motorbike up / down leans (down: lean back, wheelie) and the stick only looks sideways |
 | RT; R2 | Run; flying: up (analogue) | Throttle (analogue) |
 | LT; L2 | Flying: down (analogue) | Brake, and reverse once stopped (analogue) |
-| RB, LB; R1, L1 | Flying: up, down | |
+| RB, LB; R1, L1 | Flying: up, down; walking: LB car / motorbike | LB: car / motorbike |
 | A; Cross | Jump | Handbrake (hold) |
 | B; Circle | Toggle crouch while walking | Chase / hood camera |
 | X; Square | Fly / walk | Back onto the nearest road |
@@ -255,6 +255,24 @@ With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analog
 - **Camera:** the chase camera follows smoothly behind and above, never closer than 0.8 m to the ground under it and never behind the first building between it and the car; X switches to the view over the bonnet.
 - **Cost:** the car is 24 small meshes and the beacons at most 4 more (a column and a ring for the next checkpoint and the one after); the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
 
+### Motorbike
+
+A motocross bike is the second vehicle (spec §12, v0.26; `src/bike.ts`, `src/bike-model.ts`). **F3** (pad **LB**, walking or driving) switches between the car and the bike, in place and at the same speed; before getting in it picks the vehicle V gives you. The choice is remembered (settings page, "Vehicles and speed": vehicle and the motorbike's top speed, default 100 km/h).
+
+| Key (on the bike) | Pad | Action |
+|---|---|---|
+| W S A D, Space, X, U, N, V | as for the car | as for the car; X switches the chase camera and the view over the bars |
+| Q | Right stick down (pull it towards you) | Lean back: with throttle, a wheelie; in the air, nose up |
+| E | Right stick up | Lean forward: with hard braking, a stoppie; in the air, nose down |
+| F3 | LB | Car / motorbike |
+
+On the bike the right stick's up / down is the lean (analogue, never inverted), so the camera only looks sideways with it (left / right as before). Q and E ramp in over about half a second, so a tap is a small lean. Both keys can be re-mapped on the settings page.
+
+- **Riding:** it accelerates faster and turns tighter than the car and leans into corners; the top speed is lower (about 100 km/h on paved roads). It is narrow, so it slips through gaps, and lighter in the air, so ramps throw it further.
+- **Wheelies:** lean back with throttle. The front rises towards an angle set by how far you lean and how hard you accelerate (less at speed). The bar under the speed shows the pitch: the mark is the balance point (49°); past it the bar turns red and the bike keeps going over unless you ease off the lean or the throttle, or touch the brake. At 74° it loops out. With full lean and full throttle it loops out below about 65 km/h and holds about 36° above it, so start a long wheelie at speed and feather it. Steering is weak on the rear wheel. The meter counts the current wheelie (time and metres), the last and the best.
+- **Jumps:** in the air lean back / forward pitches the bike and steering turns it. Land on both wheels or the rear wheel, straight and level, and the speed is kept (landing on the rear wheel rolls straight into a wheelie); nose-first, sideways or tilted it crashes.
+- **Crashes:** a loop-out, going over the bars, a bad landing or a wall at more than 25 km/h throw the rider off; the bike slides and falls over, and after about 2 s it is put upright where it fell. A slower knock only stops it. The pad rumbles.
+
 ## Races
 
 Races are made in the viewer and saved as JSON files in the user folder (`VT_USER_DIR`, default `data/user`). They need a world or village package with roads. Spec: §12 "User-made races (v0.23)".
@@ -262,6 +280,8 @@ Races are made in the viewer and saved as JSON files in the user folder (`VT_USE
 **Playing.** Each race with a start shows a magenta light column with a green arch at its start (also a magenta flag on the map and a dot on the minimap). The map's Races panel (M) lists the races; Route sets a route to a start. Within 12 m of a start a prompt says "Start race <name>: Y / Enter". Enter (pad Y, only there and only in the car) puts the car on the start line, stopped; the clock starts when the car moves. Drive through the yellow arches in order, in their direction: the next arch is bright with a tall light column, the one after faint. A chevron with the distance floats over the next gate while it is on screen (it shows through trees and stays readable from far); when the gate is off screen an arrow at the screen edge points to it (left, right, or down at the bottom when it is behind), and the minimap draws a dashed line to it with a pulsing ring (`src/guide.ts`, `src/drive-hud.ts`; the same guide serves the random checkpoint run). The dashboard shows the time, gate i/n, the lap, the split against your best and hints (missed gate, wrong way); the finish shows a summary and saves a new best with its ghost. N (pad View) restarts, Backspace (pad: hold View) aborts. While a race is on, the random checkpoint run is hidden.
 
 **Ghost car.** The best run is replayed as a translucent car from the moment the clock starts; it does not collide. Settings → Display → Ghost car (default on).
+
+**Car or motorbike.** Either vehicle can drive any race. Best times and ghosts are kept per vehicle: the result file keeps the car's at its top level (older files are the car's) and the bike's under `bike`; the bike's ghost is saved as `ghosts/<race id>-bike.json`. The ghost is drawn as the vehicle that set it, and the list, the map and the HUD say "best (motorbike)" for the bike. Switching vehicle (F3) during a race restarts it with that vehicle's best and ghost.
 
 **Designer on the map.** In the Races panel: name a race and press New, or Edit, Rename, Duplicate, Delete (twice; the file goes to the trash folder). While editing:
 

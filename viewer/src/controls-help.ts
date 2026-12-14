@@ -81,6 +81,8 @@ function rowName(a: ActionSpec, source: string): { name: string; order: number }
   return { name: padName(r, true), order: r.type === 'button' ? 10 + r.index : 100 + r.index * 2 + (r.dir! > 0 ? 1 : 0) };
 }
 
+const BIKE_LEAN = 'motorbike: lean (down: wheelie)';
+
 /** The gamepad layout: one row per input, with what it does on foot / flying and driving. */
 export function padLayoutRows(b: Bindings): PadRow[] {
   const rows = new Map<string, PadRow & { order: number }>();
@@ -96,6 +98,8 @@ export function padLayoutRows(b: Bindings): PadRow[] {
       if (modes.includes('walk') || modes.includes('fly')) row.foot.includes(label) || row.foot.push(label);
       if (modes.includes('drive')) row.drive.includes(label) || row.drive.push(label);
       if (a.group === 'design') row.design.includes(label) || row.design.push(label);
+      // on the motorbike the stick that looks up and down leans instead (src/gamepad.ts)
+      if (a.id === 'look') row.drive.includes(BIKE_LEAN) || row.drive.push(BIKE_LEAN);
     }
   }
   return [...rows.values()].sort((x, y) => x.order - y.order).map(({ input, foot, drive, design }) => ({ input, foot, drive, design }));
