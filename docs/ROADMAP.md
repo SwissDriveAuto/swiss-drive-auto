@@ -71,6 +71,11 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Roads: pick the material and the kind of street or road
 - [ ] Private streets: a material choice applies to the whole stretch from one junction or corner to the next
 - [ ] Contributions are saved (separate from the swisstopo data) and loaded by the viewer in place of the imagery
+- [ ] Edit a stretch of road in the race designers: click where it starts and where it ends on the map, the route search finds the stretch between, and it is shown highlighted before any change
+- [ ] Road stretch, smooth: replace the heights of the stretch with an even slope between its two ends (no bumps), or a gently smoothed profile; the road surface, the car's driving line and the terrain beside it all follow, with no gap or step at either end
+- [ ] Road stretch, properties: width, road class (for example a main road with its markings) and surface
+- [ ] Road stretch, scope: ask whether a change applies only in this race or to the map everywhere; saved as records in the user folder with dates, restored and applied again like removed objects
+- [ ] Slow zone for races: a pad placed like a ramp that slows the car to a set speed or by a percentage (the opposite of a boost), for example before a hairpin
 
 ## Distribution: clone and set up
 
