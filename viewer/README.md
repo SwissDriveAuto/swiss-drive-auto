@@ -271,7 +271,8 @@ Races are made in the viewer and saved as JSON files in the user folder (`VT_USE
 | Shift + click, drag | Place it freely; the drag sets its heading |
 | Drag an item | Move it (it snaps to the road again; with Shift it does not) |
 | Drag the round handle | Turn the selection |
-| 1 2 3 4 | Tool: checkpoint, start, finish, ramp |
+| 1 2 3 4 5 | Tool: checkpoint, start, finish, ramp, remove object |
+| 0 | Select / move |
 | [ ] | Select the previous / next item |
 | ; ' or Shift + wheel | Narrower / wider by 0.5 m |
 | \ | The race default width again |
@@ -298,13 +299,21 @@ The panel has the race settings (point to point or circuit with laps, default ga
 | Delete | L3 | Delete (press twice) |
 | End | View | Save |
 | F9 | | Test drive from the selected checkpoint (not counted) |
+| F4, Numpad 0 | | Remove the building or tree at the crosshair (press twice; a tree: only in this race) |
+| F8, Numpad . | | Remove the tree at the crosshair from the map (after F4 has picked it, or press it twice) |
 | Ctrl+Z, Ctrl+Y | | Undo, redo |
 
 All of these can be re-mapped on the settings page (group "Race designer").
 
+**Removing buildings and trees.** While a race is edited, a building or a tree that is in the way can be taken out. In the world, aim the crosshair at it and press F4: it gets a red outline and the panel asks; F4 again removes it (a building from the map, a tree only in this race), F8 removes a tree from the map, Cancel or a new aim forgets it. On the map, tool 5 (Remove object) asks about the building under a click, or a tree near the player (trees are only planted around the player; farther away remove them in 3D); click again or press a button to remove it. "Undo removal" in the panel takes the last removal back for 60 s. A building is gone everywhere: walls, roof, far box, collision and shadow; a race-only tree only while that race is edited or run.
+
+Removed objects are drawn on the map while a race is edited (box "Removed objects" bottom right, "Also the restored ones" for the grey dashed restored markers): a building's outline with a cross, a tree as a circle with a cross, red from the map and orange only in a race. Click a marker for its details, Restore and Remove again. Settings → Removed objects lists them all, filtered by kind (all, buildings, trees) and state (removed, restored), with Restore, Remove again and Show on map.
+
+They are saved in the user folder as `removals/buildings.json` and `removals/trees.json` (collection `removals`, one document per kind): `{ format: "village-twin-removals", version: 1, id, kind, records: [{ id, kind, scope: "map"|"race", race?, e, n, ref?, building?: {w, d, ring?}, tree?: {species, scale, rank, grid}, label, deletedAt, restoredAt?, history: [{action: "delete"|"restore"|"redo", at}] }] }` with LV95 positions. `deletedAt` is the first removal and never changes; Restore sets `restoredAt`, Remove again clears it, both add to the history. A record finds its object by the swissBUILDINGS3D id first, else by the nearest one (3 m for buildings, 0.75 m for trees). A duplicated race gets copies of its race-only removals; a deleted race keeps them without effect. Code: `src/removals.ts` (records), `src/removal-tool.ts` (designers, map, settings), `src/world-package.ts` (hiding in the tiles).
+
 **Ramps.** A wedge with chevrons that the car drives up and jumps off; the walker walks up it too, and its sides stop both. Boost modes: percent (default +50 %), target (to 100 km/h) and add (+50 km/h), applied once per pass over 0.25 s, capped at 300 km/h, and above the car's top speed. Ramps are in the world while their race is run or edited, or always if the race says so.
 
-**Storage.** `GET /api/user/<collection>` lists, `GET`, `PUT` (JSON) and `DELETE` on `/api/user/<collection>/<id>` read, write and trash a document; collections `races`, `drafts`, `results`, `ghosts`; ids are slugs. Files are `<VT_USER_DIR>/<collection>/<id>.json`; the previous version of each is kept as `<id>.json.bak`, and a delete moves both to `trash/<collection>/<id>.<time>.json`. Every document has `format` (`village-twin-race`, `village-twin-race-result`, `village-twin-ghost`), `version` (1), `created`, `updated` and `package` (the world package's format, origin and build time). A race is `{ id, name, kind: "sprint"|"circuit", laps, gateWidth, start?, finish?, checkpoints: [{x, z, yaw, width?}], ramps: [{x, z, yaw, length, width, angle, boost: {mode, value}}], showRamps }` in the world frame of its package (metres from the package origin, x east, z south, yaw anticlockwise from north). A ghost is base64 of 18 bytes per sample at 10 Hz. Back up or share races by copying the folder.
+**Storage.** `GET /api/user/<collection>` lists, `GET`, `PUT` (JSON) and `DELETE` on `/api/user/<collection>/<id>` read, write and trash a document; collections `races`, `drafts`, `results`, `ghosts`, `removals`; ids are slugs. Files are `<VT_USER_DIR>/<collection>/<id>.json`; the previous version of each is kept as `<id>.json.bak`, and a delete moves both to `trash/<collection>/<id>.<time>.json`. Every document has `format` (`village-twin-race`, `village-twin-race-result`, `village-twin-ghost`), `version` (1), `created`, `updated` and `package` (the world package's format, origin and build time). A race is `{ id, name, kind: "sprint"|"circuit", laps, gateWidth, start?, finish?, checkpoints: [{x, z, yaw, width?}], ramps: [{x, z, yaw, length, width, angle, boost: {mode, value}}], showRamps }` in the world frame of its package (metres from the package origin, x east, z south, yaw anticlockwise from north). A ghost is base64 of 18 bytes per sample at 10 Hz. Back up or share races by copying the folder.
 
 ## Quest 2
 
