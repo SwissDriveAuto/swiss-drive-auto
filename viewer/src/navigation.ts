@@ -25,6 +25,8 @@ export interface NavigationHost {
   house(): { x: number; z: number } | undefined;
   terrainHeightAt(x: number, z: number): number | undefined;
   note(text: string): void;
+  /** The player's location line ('' when off or unknown), for the map's side panel. */
+  location(): string;
   isMapKey(code: string): boolean;
   /** The map opened or closed (pause the game's input). */
   onMapOpen(open: boolean): void;
@@ -113,6 +115,7 @@ export class Navigation {
         destination: () => this.dest,
         route: () => this.route,
         routeStatus: () => this.status(),
+        location: () => this.host.location(),
         setDestination: (x, z, label) => this.setDestination(x, z, label),
         clearDestination: () => this.clearDestination(),
         isMapKey: (code) => this.host.isMapKey(code),

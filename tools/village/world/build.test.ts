@@ -106,6 +106,18 @@ describe('world build', () => {
     assert.ok(Object.keys(tile.lines).length > 0);
   });
 
+  it('builds the address layer: road names per 1 km tile, without house numbers when the directory is not downloaded', async () => {
+    const address = manifest.address!;
+    assert.ok(address, 'manifest.address');
+    assert.equal(address.size, manifest.grid.rootSize / 2 ** manifest.roads!.level, "the tiles of the road and building layer");
+    assert.ok(address.tiles.length > 0 && address.counts.roads > 0);
+    assert.equal(address.counts.addresses, 0);
+    const [x, y] = address.tiles[0]!;
+    const tile = JSON.parse(await readFile(path.join(out, address.files.replace('{x}', String(x)).replace('{y}', String(y))), 'utf8')) as { format: string };
+    assert.equal(tile.format, 'village-twin-address-tile');
+    assert.ok(!manifest.sources.some((s) => s.dataset === 'Building addresses'));
+  });
+
   it('cuts the road centrelines at tile edges with matching ends', async () => {
     assert.ok(manifest.roadLines && manifest.roads);
     const files = await Promise.all(manifest.roadLines.tiles.map(async (t) => JSON.parse(await readFile(path.join(out, tileFile(manifest.roadLines!.files, { x: t[0], y: t[1] })), 'utf8')) as RoadLinesFile));

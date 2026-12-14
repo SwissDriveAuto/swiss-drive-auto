@@ -75,6 +75,13 @@
   width: 260px;
   padding: 10px 12px;
 }
+#map-screen .map-here {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+#map-screen .map-here:empty {
+  display: none;
+}
 #map-screen .map-status {
   white-space: pre-line;
   min-height: 2.6em;

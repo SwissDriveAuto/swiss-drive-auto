@@ -603,7 +603,7 @@ export function streetsOfLines(db: DatabaseSync, wanted: ReadonlySet<unknown>): 
 function readStreetLines(gpkg: string, rect: Rect): { id: string; name: string; area?: string; points: Polyline3 }[] {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   try {
-    if (!hasTables(db, ROADS, `rtree_${ROADS}_geom`)) return [];
+    if (!hasTables(db, ROADS, `rtree_${ROADS}_geom`, 'tlm_strassen_strassenname_strasse', 'tlm_strassen_strassenname')) return [];
     const rows = db
       .prepare(`SELECT t.uuid AS uuid, t.geom AS geom FROM "${ROADS}" t JOIN "rtree_${ROADS}_geom" r ON t.rowid = r.id WHERE r.minx <= ? AND r.maxx >= ? AND r.miny <= ? AND r.maxy >= ? AND t.strassenname IS NOT NULL`)
       .all(rect.maxE, rect.minE, rect.maxN, rect.minN) as Record<string, unknown>[];

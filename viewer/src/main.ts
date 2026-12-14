@@ -31,6 +31,7 @@ import { checkWorld, isWorldManifest, PackageSource, WorldStreamer } from './wor
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
+import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { padText, type ActionId } from './bindings.ts';
@@ -78,7 +79,8 @@ const app = document.getElementById('app')!;
 const statusEl = document.getElementById('status')!;
 const helpEl = document.getElementById('help')!;
 const attributionEl = document.getElementById('attribution')!;
-const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!);
+const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!, document.getElementById('location')!);
+const locationHud = new LocationHud(hud);
 const driveHud = new DriveHud(document.getElementById('drive')!);
 
 // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `?depth=standard` turns it off
@@ -181,6 +183,7 @@ function useSettings(s: Settings): void {
   desktop.bindings = s.bindings;
   desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
   desktop.invertY = o.invertMouseY;
+  hud.statsVisible = o.showStats;
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -422,6 +425,7 @@ async function load(): Promise<void> {
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
+  locationHud.setPackage((worldPkg?.manifest ?? (village as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, VILLAGE_URL);
   walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
   if (village) nav = makeNavigation(village);
   if (village) {
@@ -469,6 +473,7 @@ function makeNavigation(v: Scenery): Navigation {
     house: () => (house ? { x: placement.x, z: placement.z } : undefined),
     terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
     note: (text) => hud.setNote(text),
+    location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
     isMapKey: (code) => settings.bindings.map.keys.includes(code),
     onMapOpen(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();
@@ -637,6 +642,15 @@ function onAction(a: Action): void {
       break;
     case 'measure':
       if (!measurement) void measure();
+      break;
+    case 'stats':
+      toggleOption('showStats', 'Frame-rate box');
+      break;
+    case 'coords':
+      toggleOption('showCoords', 'Coordinates');
+      break;
+    case 'address':
+      toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run world:build -- --layers address)');
       break;
     case 'quality':
       if (renderer.xr.isPresenting) break;
@@ -933,6 +947,14 @@ function pollGamepad(): void {
   }
 }
 
+/** Switches a display option on or off and remembers it in the settings. */
+function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress', label: string): void {
+  const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
+  useSettings(next);
+  saveSettings(settingsStorage, next);
+  hud.setNote(`${label} ${next.options[key] ? 'on' : 'off'}`);
+}
+
 /** Y: the ground in the game look (land cover and trees) or as the aerial imagery; remembered in the settings. */
 function toggleGround(): void {
   if (!worldPkg) {
@@ -1048,6 +1070,12 @@ renderer.setAnimationLoop((time) => {
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
 
+  if (walker) {
+    const o = effectiveOptions(settings, urlSettings);
+    const car = driving?.active ? driving.vehicle : undefined;
+    const p = car?.position ?? walker.position;
+    locationHud.update(performance.now(), { coords: o.showCoords, address: o.showAddress }, { x: p.x, y: p.y, z: p.z, driving: !!car, aboveGround: heightAboveGround() });
+  }
   if (time - lastHud > 500) {
     lastHud = time;
     const s = frames.summary();

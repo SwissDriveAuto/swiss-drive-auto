@@ -33,9 +33,15 @@ export interface Options {
   gameGround: boolean;
   /** The building look (toggled with its key, not on the page): 0 facades, 1 coloured, 2 plain (BUILDING_LOOKS). */
   buildingLook: number;
+  /** The frame-rate box at the top left. */
+  showStats: boolean;
+  /** The coordinates line (WGS84, LV95 and height). */
+  showCoords: boolean;
+  /** The location line (address, street, motorway and exit, locality) of world packages with the address layer. */
+  showAddress: boolean;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0, showStats: true, showCoords: false, showAddress: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -50,6 +56,9 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   deadZone: { min: 0.05, max: 0.4, step: 0.01 },
   gameGround: 'boolean',
   buildingLook: { min: 0, max: 2, step: 1 },
+  showStats: 'boolean',
+  showCoords: 'boolean',
+  showAddress: 'boolean',
 };
 
 export interface Settings {
