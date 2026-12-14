@@ -42,6 +42,19 @@ export type P2 = [number, number];
 
 /** Steepest cross-fall of a road, as a slope. */
 export const MAX_BANK = 0.05;
+/** Steepest change of a road's own cross-fall along it, per metre (0 to 5 % over 10 m). */
+export const MAX_BANK_RATE = 0.005;
+/** The cross-fall is smoothed over this many times the height's σ (the terrain beside a road is noisier than under it). */
+const BANK_SMOOTHING = 2;
+/**
+ * Smallest radius of the vertical curve over which a junction arm bends from
+ * the junction's plane back to its own grade, m (at 50 km/h about 3 m/s²; a
+ * car leaves the ground over a crest only above about 87 km/h). Through roads
+ * keep their own grade through the junction and need no bend.
+ */
+export const TRANSITION_RADIUS = 60;
+/** Steepest change of the cross-fall where an arm turns from the junction's plane to its own, per metre. */
+const TRANSITION_BANK_RATE = 0.01;
 /** A turn sharper than this between two lines (or inside one) makes a junction patch instead of a mitre. */
 const SHARP_TURN = Math.PI / 3;
 const NODE_GRID = 0.02;
@@ -423,8 +436,14 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   // ---- junction plan views (the trims), then the profiles
   const junctions = new Map<NetNode, JunctionGeometry>();
   for (const node of net.nodes) if (node.kind === 'junction') junctions.set(node, junctionGeometry(net, node));
-  const dense = net.lines.map((l) => denseProfile(l, opts.heightAt));
-  pinProfiles(net, dense);
+  const through = new Map<NetNode, [LineEnd, LineEnd][]>();
+  for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
+  const next = continuations(through);
+  const dense = net.lines.map((l, i) => {
+    const pad = profilePad(l);
+    return denseProfile(l, opts.heightAt, [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)]);
+  });
+  pinProfiles(net, dense, through);
   net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext, opts.profileTolerance ?? PROFILE_TOLERANCE)));
   for (const node of net.nodes) {
     const e = node.ends[0]!;
@@ -474,6 +493,78 @@ export const smoothingSigma = (line: Pick<NetLine, 'width' | 'carried'>): number
 /** Whether a line keeps its own heights (a bridge or a tunnel): it holds the height at its ends, and the terrain is not fitted to it. */
 export const ownHeights = (line: Pick<NetLine, 'carried' | 'tunnel'>): boolean => line.carried || !!line.tunnel;
 
+/** Rank of a road at a junction: paved first, then the wider. */
+const roadRank = (l: NetLine): number => (l.surface === 'paved' ? 1000 : 0) + l.width;
+
+const endId = (e: LineEnd): string => `${e.line}:${e.atStart ? 0 : 1}`;
+
+/**
+ * The pairs of ground roads (not bridges or tunnels) that continue each other
+ * through a node, best first: at a join its two lines; at a junction the
+ * through roads, i.e. pairs of arms within 60° of straight on, taken greedily
+ * by the lower rank of the two (paved, then wide), the same class and width,
+ * then the straighter. A side road that ends at the junction is in no pair.
+ */
+function throughPairs(net: RoadNetwork, node: NetNode): [LineEnd, LineEnd][] {
+  const ends = node.ends.filter((e) => !ownHeights(net.lines[e.line]!));
+  const dirs = ends.map((e) => outward(net, e));
+  const cands: { i: number; j: number; rank: number; same: boolean; turn: number }[] = [];
+  for (let i = 0; i < ends.length; i++)
+    for (let j = i + 1; j < ends.length; j++) {
+      const turn = Math.acos(Math.max(-1, Math.min(1, -dot(dirs[i]!, dirs[j]!))));
+      if (turn > SHARP_TURN) continue;
+      const a = net.lines[ends[i]!.line]!;
+      const b = net.lines[ends[j]!.line]!;
+      cands.push({ i, j, rank: Math.min(roadRank(a), roadRank(b)), same: a.kind === b.kind && a.width === b.width, turn });
+    }
+  cands.sort((x, y) => y.rank - x.rank || Number(y.same) - Number(x.same) || x.turn - y.turn);
+  const used = new Set<number>();
+  const out: [LineEnd, LineEnd][] = [];
+  for (const c of cands) {
+    if (used.has(c.i) || used.has(c.j)) continue;
+    used.add(c.i);
+    used.add(c.j);
+    out.push([ends[c.i]!, ends[c.j]!]);
+  }
+  return out;
+}
+
+/** Per line end, the end of the line the road continues on through its node (both ways). */
+function continuations(through: Map<NetNode, [LineEnd, LineEnd][]>): Map<string, LineEnd> {
+  const next = new Map<string, LineEnd>();
+  for (const pairs of through.values())
+    for (const [a, b] of pairs) {
+      next.set(endId(a), b);
+      next.set(endId(b), a);
+    }
+  return next;
+}
+
+/** Samples beyond a line end needed by the smoothing, m. */
+const profilePad = (line: NetLine): number => 3 * smoothingSigma(line) * (ownHeights(line) ? 1 : BANK_SMOOTHING) + PROFILE_STEP;
+
+/** The centreline beyond line end e, along the roads it continues on, from the node out to about `length` m (just the node where the road stops). */
+function chainBeyond(net: RoadNetwork, next: Map<string, LineEnd>, e: LineEnd, length: number): P2[] {
+  const own = net.lines[e.line]!;
+  const out: P2[] = [e.atStart ? own.pts[0]! : own.pts[own.pts.length - 1]!];
+  if (ownHeights(own)) return out;
+  let total = 0;
+  let cur = next.get(endId(e));
+  const seen = new Set<number>();
+  while (cur && total < length && !seen.has(cur.line)) {
+    seen.add(cur.line);
+    const l = net.lines[cur.line]!;
+    const m = l.pts.length;
+    for (let k = 1; k < m && total < length; k++) {
+      const p = l.pts[cur.atStart ? k : m - 1 - k]!;
+      total += len(sub(p, out[out.length - 1]!));
+      out.push(p);
+    }
+    cur = next.get(endId({ line: cur.line, atStart: !cur.atStart }));
+  }
+  return out;
+}
+
 function gaussian(values: number[], sigmaSamples: number, pad: number): number[] {
   const r = Math.ceil(3 * sigmaSamples);
   const w = Array.from({ length: 2 * r + 1 }, (_, k) => Math.exp(-(((k - r) / sigmaSamples) ** 2) / 2));
@@ -492,11 +583,62 @@ function gaussian(values: number[], sigmaSamples: number, pad: number): number[]
   return out;
 }
 
-function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number): Dense {
+/**
+ * Limits the change between neighbouring values to `max`, symmetrically: the
+ * mean of the largest such sequence below the values and the smallest above
+ * them (values that already change slowly enough stay as they are).
+ */
+export function limitRate(values: number[], max: number): number[] {
+  const n = values.length;
+  const lo = values.slice();
+  const hi = values.slice();
+  for (let k = 1; k < n; k++) {
+    lo[k] = Math.min(lo[k]!, lo[k - 1]! + max);
+    hi[k] = Math.max(hi[k]!, hi[k - 1]! - max);
+  }
+  for (let k = n - 2; k >= 0; k--) {
+    lo[k] = Math.min(lo[k]!, lo[k + 1]! + max);
+    hi[k] = Math.max(hi[k]!, hi[k + 1]! - max);
+  }
+  return lo.map((v, k) => (v + hi[k]!) / 2);
+}
+
+/** Straight-line fit over `values[from … to]` (finite ones), as a function of the index; NaN when there are none. */
+function lineFit(values: number[], from: number, to: number): (k: number) => number {
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  let m = 0;
+  for (let k = Math.max(0, from); k <= Math.min(values.length - 1, to); k++) {
+    const v = values[k]!;
+    if (!Number.isFinite(v)) continue;
+    sx += k;
+    sy += v;
+    sxx += k * k;
+    sxy += k * v;
+    m++;
+  }
+  if (m === 0) return () => Number.NaN;
+  const den = m * sxx - sx * sx;
+  const slope = m > 1 && den > 0 ? (m * sxy - sx * sy) / den : 0;
+  return (k) => sy / m + slope * (k - sx / m);
+}
+
+/**
+ * The smoothed profile of a line every ≤ 2 m. Ground roads: the terrain under
+ * the centreline and its slope across the road; beyond each end the samples
+ * go on along the road it continues on (a join, the through road of a
+ * junction), so a road is smoothed as one across its nodes, and where it
+ * stops they continue its own trend. Bridges and tunnels: their own heights.
+ */
+function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number, beyond: [P2[], P2[]]): Dense {
   const n = Math.max(1, Math.ceil(line.length / PROFILE_STEP));
   const step = line.length / n;
   const sigma = smoothingSigma(line);
-  const pad = Math.ceil((3 * sigma) / step);
+  const own = ownHeights(line);
+  const sigmaB = own ? sigma : BANK_SMOOTHING * sigma;
+  const pad = Math.ceil((3 * Math.max(sigma, sigmaB)) / step);
   const zAt = (s: number): number => {
     const i = segmentAt(line, s);
     const l = line.cum[i + 1]! - line.cum[i]!;
@@ -504,9 +646,14 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
     return line.zs[i]! + (line.zs[i + 1]! - line.zs[i]!) * t;
   };
   const w = Math.max(line.hw, 1.5);
+  /** Height and cross-fall (towards `left`) of the terrain at p. */
+  const terrain = (p: P2, left: P2): [number, number] => {
+    const l = heightAt(p[0] + left[0] * w, p[1] + left[1] * w);
+    const r = heightAt(p[0] - left[0] * w, p[1] - left[1] * w);
+    return [heightAt(p[0], p[1]), Number.isFinite(l) && Number.isFinite(r) ? (l - r) / (2 * w) : Number.NaN];
+  };
   const hs: number[] = [];
   const bs: number[] = [];
-  const own = ownHeights(line);
   for (let k = 0; k <= n; k++) {
     const s = k * step;
     if (own) {
@@ -514,86 +661,97 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
       bs.push(0);
       continue;
     }
-    const p = pointAt(line, s);
-    const nrm = leftOf(directionAt(line, s));
-    let h = heightAt(p[0], p[1]);
+    let [h, b] = terrain(pointAt(line, s), leftOf(directionAt(line, s)));
     if (!Number.isFinite(h)) h = Number.isFinite(line.zs[0]!) ? zAt(s) : Number.NaN;
     hs.push(h);
-    const l = heightAt(p[0] + nrm[0] * w, p[1] + nrm[1] * w);
-    const r = heightAt(p[0] - nrm[0] * w, p[1] - nrm[1] * w);
-    bs.push(Number.isFinite(l) && Number.isFinite(r) ? (l - r) / (2 * w) : Number.NaN);
+    bs.push(b);
   }
-  // Beyond the ends the line's own trend continues (a straight-line fit over its last 2σ):
-  // the terrain past an end (a valley under the next bridge, a slope beside the junction)
-  // must not bend the road's end towards it.
+  // beyond each end: the road it continues on (its left is this line's left), as far as it goes
+  const ahead = (chain: P2[], atStart: boolean): [number[], number[]] => {
+    const h: number[] = [];
+    const b: number[] = [];
+    let i = 0;
+    let at = 0;
+    for (let k = 1; k <= pad; k++) {
+      const d = k * step;
+      while (i + 1 < chain.length && at + len(sub(chain[i + 1]!, chain[i]!)) < d) at += len(sub(chain[i + 1]!, chain[++i]!));
+      if (i + 1 >= chain.length) break;
+      const seg = sub(chain[i + 1]!, chain[i]!);
+      const t = unit(seg);
+      const [hh, bb] = terrain(add(chain[i]!, mul(t, d - at)), mul(leftOf(t), atStart ? -1 : 1));
+      h.push(hh);
+      b.push(bb);
+    }
+    return [h, b];
+  };
+  const [hBefore, bBefore] = own ? [[], []] : ahead(beyond[0], true);
+  const [hAfter, bAfter] = own ? [[], []] : ahead(beyond[1], false);
+  const H = [...Array<number>(pad - hBefore.length).fill(Number.NaN), ...hBefore.reverse(), ...hs, ...hAfter, ...Array<number>(pad - hAfter.length).fill(Number.NaN)];
+  const B = [...Array<number>(pad - bBefore.length).fill(Number.NaN), ...bBefore.reverse(), ...bs, ...bAfter, ...Array<number>(pad - bAfter.length).fill(Number.NaN)];
+  // where the samples stop: a bridge holds its end height; a road or tunnel continues its trend over its last 2σ
+  // (the terrain past an end, a valley under the next bridge or a slope beside a dead end, must not bend it)
   const fit = Math.max(1, Math.min(n, Math.round((2 * sigma) / step)));
-  const trend = (atStart: boolean): ((k: number) => number) => {
-    let sx = 0;
-    let sy = 0;
-    let sxx = 0;
-    let sxy = 0;
-    let m = 0;
-    for (let j = 0; j <= fit; j++) {
-      const k = atStart ? j : n - j;
-      const v = hs[k]!;
-      if (!Number.isFinite(v)) continue;
-      sx += k;
-      sy += v;
-      sxx += k * k;
-      sxy += k * v;
-      m++;
-    }
-    if (m === 0) return () => Number.NaN;
-    const den = m * sxx - sx * sx;
-    const slope = m > 1 && den > 0 ? (m * sxy - sx * sy) / den : 0;
-    return (k) => sy / m + slope * (k - sx / m);
-  };
-  const before = trend(true);
-  const after = trend(false);
-  const hold = (atStart: boolean): number => {
-    for (let j = 0; j <= n; j++) {
-      const v = bs[atStart ? j : n - j]!;
-      if (Number.isFinite(v)) return v;
-    }
-    return Number.NaN;
-  };
-  const b0 = hold(true);
-  const b1 = hold(false);
-  for (let k = 1; k <= pad; k++) {
-    // a tunnel continues its grade (so smoothing keeps the height at its portals), a bridge holds its end height
-    hs.unshift(line.carried ? hs[0]! : before(-k));
-    hs.push(line.carried ? hs[hs.length - 1]! : after(n + k));
-    bs.unshift(own ? 0 : b0);
-    bs.push(own ? 0 : b1);
-  }
-  const h = gaussian(hs, sigma / step, pad);
-  const b = gaussian(bs, sigma / step, pad).map((v) => Math.max(-MAX_BANK, Math.min(MAX_BANK, v)));
-  return { step, h, b };
+  const first = pad - hBefore.length;
+  const last = pad + n + hAfter.length;
+  const before = lineFit(H, first, first + fit);
+  const after = lineFit(H, last - fit, last);
+  for (let k = 0; k < first; k++) H[k] = line.carried ? H[first]! : before(k);
+  for (let k = last + 1; k < H.length; k++) H[k] = line.carried ? H[last]! : after(k);
+  const firstB = B.findIndex(Number.isFinite);
+  const lastB = B.findLastIndex(Number.isFinite);
+  for (let k = 0; k < B.length; k++) if (own || firstB < 0) B[k] = 0;
+  else if (k < firstB) B[k] = B[firstB]!;
+  else if (k > lastB) B[k] = B[lastB]!;
+  const h = gaussian(H, sigma / step, pad);
+  const b = gaussian(B, sigmaB / step, pad).map((v) => Math.max(-MAX_BANK, Math.min(MAX_BANK, v)));
+  return { step, h, b: own ? b : limitRate(b, MAX_BANK_RATE * step) };
+}
+
+/** Smoothstep from 1 at x = 0 to 0 at x = 1: a height difference fades out without a kink. */
+const fade = (x: number): number => (x >= 1 ? 0 : x <= 0 ? 1 : 1 - x * x * (3 - 2 * x));
+
+/** Peak curvature of `bend` per unit of grade change and length (1 + √2: the least any such blend can have). */
+const BEND_PEAK = 1 + Math.SQRT2;
+const BEND_KNEE = Math.SQRT1_2;
+/**
+ * Weight w(x), 1 at x = 0 and 0 from x = 1, such that x · w(x) has the least
+ * possible curvature (± BEND_PEAK) with slope 1 at 0 and 0 at 1: a difference
+ * in grade that starts at 0 is turned out over the unit length like a
+ * vertical curve (two parabolas), with no kink at either end.
+ */
+function bend(x: number): number {
+  if (x <= 0) return 1;
+  if (x >= 1) return 0;
+  const f = x <= BEND_KNEE ? x - (BEND_PEAK * x * x) / 2 : BEND_KNEE - (BEND_PEAK * BEND_KNEE * BEND_KNEE) / 2 + (1 - BEND_PEAK * BEND_KNEE) * (x - BEND_KNEE) + (BEND_PEAK * (x - BEND_KNEE) ** 2) / 2;
+  return Math.max(0, f / x);
 }
 
 /**
- * Pins the profiles of the lines meeting at each node to one height. At a
+ * Pins the profiles of the lines meeting at each node to one surface. At a
  * join or a bridge end: a common height and bank, as a correction fading out
- * along each line. At a junction: one plane through the node, sloped like its
- * main roads (the widest, paved first), which the arms follow exactly up to
- * where the junction patch trims them (so the patch is that plane) and fade
- * back from to their own profiles.
+ * along each line. At a junction: one plane through the node, which every arm
+ * follows exactly up to where the junction patch trims it (so the patch is
+ * that plane) and bends back from to its own profile, with its grade and bank
+ * continuous, over a length that keeps the bend's radius at least
+ * TRANSITION_RADIUS. The plane continues the through road (its grade along
+ * it, its bank across; at a crossing of equal roads both grades), else it is
+ * fitted to the main roads.
  */
-function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
+function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [LineEnd, LineEnd][]>): void {
   const endValue = (d: Dense, atStart: boolean, arr: 'h' | 'b'): number => (atStart ? d[arr][0]! : d[arr][d[arr].length - 1]!);
   const sampleAt = (values: number[], step: number, s: number): number => {
     const x = Math.max(0, Math.min(values.length - 1, s / step));
     const k = Math.min(values.length - 2, Math.floor(x));
     return k < 0 ? values[0]! : values[k]! + (values[k + 1]! - values[k]!) * (x - k);
   };
-  /** Per line end: up to `hold` m from the node the profile becomes the target, beyond it the difference fades out. */
+  /** Per line end: a plane to follow up to `hold` m from the node (junctions), else a shift at the node that fades out. */
   interface Pin {
+    plane: boolean;
     hold: number;
     h: (s: number) => number;
     b: (s: number) => number;
   }
   const pins = new Map<string, Pin>();
-  const id = (line: number, atStart: boolean) => `${line}:${atStart ? 0 : 1}`;
   for (const node of net.nodes) {
     if (node.ends.length < 2) continue;
     // a bridge's or tunnel's own heights hold its ends; otherwise wide and long roads weigh more than tracks and stubs
@@ -607,12 +765,16 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
       sum += wgt * endValue(dense[e.line]!, e.atStart, 'h');
       weights += wgt;
     }
-    const h0 = sum / weights;
+    let h0 = sum / weights;
     if (node.kind === 'junction') {
-      const g = junctionGrade(net, dense, node, carried.length > 0 ? carried : undefined);
+      const pairs = carried.length ? [] : (through.get(node) ?? []);
+      let g: P2;
+      if (pairs.length) ({ h0, g } = throughPlane(net, dense, node, pairs));
+      else g = junctionGrade(net, dense, node, carried.length > 0 ? carried : undefined);
       for (const e of node.ends) {
         const line = net.lines[e.line]!;
-        pins.set(id(e.line, e.atStart), {
+        pins.set(endId(e), {
+          plane: true,
           hold: line.trim[e.atStart ? 0 : 1],
           h: (s) => h0 + dot(g, sub(pointAt(line, s), node.p)),
           b: (s) => dot(g, leftOf(directionAt(line, s))),
@@ -631,27 +793,48 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
     }
     for (const e of node.ends) {
       const b = bank(e);
-      pins.set(id(e.line, e.atStart), { hold: 0, h: () => h0, b: () => b });
+      pins.set(endId(e), { plane: false, hold: 0, h: () => h0, b: () => b });
     }
   }
-  // smoothstep fade: the correction adds no kink where it ends, and leaves the line's own grade at the hold point
-  const fade = (x: number): number => (x >= 1 ? 0 : x <= 0 ? 1 : 1 - x * x * (3 - 2 * x));
   net.lines.forEach((line, i) => {
     const d = dense[i]!;
     const n = d.h.length - 1;
+    const ends = [true, false].map((atStart) => ({ atStart, pin: pins.get(endId({ line: i, atStart })) }));
+    // a bend may use the line between the two held stretches
+    const room = Math.max(1e-6, line.length - ends.reduce((r, e) => r + (e.pin?.hold ?? 0), 0));
+    const base = Math.max(15, 3 * smoothingSigma(line));
     for (const arr of ['h', 'b'] as const) {
       const orig = d[arr].slice();
-      for (const atStart of [true, false]) {
-        const pin = pins.get(id(i, atStart));
+      for (const { atStart, pin } of ends) {
         if (!pin) continue;
         const target = arr === 'h' ? pin.h : pin.b;
         const sHold = atStart ? pin.hold : line.length - pin.hold;
         const c = target(sHold) - sampleAt(orig, d.step, sHold);
-        const ramp = Math.max(1e-6, Math.min(Math.max(15, 3 * smoothingSigma(line)), line.length - pin.hold));
+        if (!pin.plane) {
+          // the shift fades out, leaving the line's own grade at the node
+          const ramp = Math.max(1e-6, Math.min(base, line.length - pin.hold));
+          for (let k = 0; k <= n; k++) d[arr][k] = d[arr][k]! + c * fade((atStart ? k * d.step : line.length - k * d.step) / ramp);
+          continue;
+        }
+        // grade (or bank) change at the end of the held stretch, along the line
+        const ds = Math.min(d.step, 1);
+        const sIn = Math.max(0, Math.min(line.length, sHold + (atStart ? -ds : ds)));
+        const sOut = Math.max(0, Math.min(line.length, sHold + (atStart ? ds : -ds)));
+        const slope = (f: (s: number) => number) => (f(sOut) - f(sIn)) / Math.max(1e-6, Math.abs(sOut - sIn));
+        const dg = Math.abs(slope(target) - slope((s) => sampleAt(orig, d.step, s)));
+        const lh = Math.max(base, BEND_PEAK * dg * TRANSITION_RADIUS, Math.sqrt(6 * Math.abs(c) * TRANSITION_RADIUS));
+        const L = Math.min(room, arr === 'h' ? lh : Math.max(lh, (1.5 * Math.abs(c)) / TRANSITION_BANK_RATE));
         for (let k = 0; k <= n; k++) {
           const s = k * d.step;
           const dist = atStart ? s : line.length - s;
-          d[arr][k] = d[arr][k]! + (dist <= pin.hold ? target(s) - orig[k]! : c * fade((dist - pin.hold) / ramp));
+          const diff = target(s) - orig[k]!;
+          if (dist <= pin.hold) d[arr][k] = d[arr][k]! + diff;
+          else {
+            const x = (dist - pin.hold) / L;
+            if (x >= 1) continue;
+            // heights: the offset fades out and the grade difference bends out like a vertical curve; bank: one smooth fade
+            d[arr][k] = d[arr][k]! + (arr === 'h' ? c * fade(x) + (diff - c) * bend(x) : diff * fade(x));
+          }
         }
       }
     }
@@ -659,15 +842,84 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
 }
 
 /**
- * Slope vector (dh/dE, dh/dN) of the plane a junction lies in: fitted to the
- * main roads' profiles over the first metres from the node (a bridge's when
- * one ends there), with a little ridge so a direction no main road runs in
- * stays level; at most 30 %.
+ * The plane of a junction with through roads: through the node at their mean
+ * height, with each through road's grade along it (least squares over both
+ * its arms near the node, which were smoothed as one road) and the main one's
+ * bank across it. A second through road counts where it is the main one's
+ * equal (paved like it, width within 1 m): a crossing of equal roads keeps
+ * both grades. At most 30 %.
+ */
+function throughPlane(net: RoadNetwork, dense: Dense[], node: NetNode, pairs: [LineEnd, LineEnd][]): { h0: number; g: P2 } {
+  const main = pairs[0]!;
+  const lineOf = (e: LineEnd) => net.lines[e.line]!;
+  const top = Math.min(...main.map((e) => roadRank(lineOf(e))));
+  const used = pairs.filter((p, i) => i === 0 || p.every((e) => roadRank(lineOf(e)) >= top - 1));
+  let a11 = 0;
+  let a12 = 0;
+  let a22 = 0;
+  let r1 = 0;
+  let r2 = 0;
+  let hs = 0;
+  let count = 0;
+  const route = ([a, b]: [LineEnd, LineEnd]): P2 => unit(sub(outward(net, b), outward(net, a)));
+  for (const pair of used) {
+    const dir = route(pair);
+    const fit = { sx: 0, sy: 0, sxx: 0, sxy: 0, m: 0 };
+    for (const e of pair) {
+      const line = lineOf(e);
+      const d = dense[e.line]!;
+      const n = d.h.length - 1;
+      const reach = Math.min(0.9 * line.length, Math.max(6, 2 * line.trim[e.atStart ? 0 : 1]));
+      for (let k = 0; k * d.step <= reach; k++) {
+        const x = dot(dir, sub(pointAt(line, e.atStart ? k * d.step : line.length - k * d.step), node.p));
+        const y = d.h[e.atStart ? k : n - k]!;
+        fit.sx += x;
+        fit.sy += y;
+        fit.sxx += x * x;
+        fit.sxy += x * y;
+        fit.m++;
+      }
+      hs += e.atStart ? d.h[0]! : d.h[n]!;
+      count++;
+    }
+    const den = fit.m * fit.sxx - fit.sx * fit.sx;
+    const grade = den > 1e-9 ? (fit.m * fit.sxy - fit.sx * fit.sy) / den : 0;
+    a11 += dir[0] * dir[0];
+    a12 += dir[0] * dir[1];
+    a22 += dir[1] * dir[1];
+    r1 += grade * dir[0];
+    r2 += grade * dir[1];
+  }
+  // across the main road: its own bank, in the frame of travel from its first arm into its second
+  const [a, b] = main;
+  const nrm = leftOf(route(main));
+  const bankOf = (e: LineEnd, outgoing: boolean): number => endBank(dense[e.line]!, e.atStart) * (e.atStart === outgoing ? 1 : -1);
+  const bank = (bankOf(a, false) + bankOf(b, true)) / 2;
+  const eps = 0.01;
+  a11 += eps * nrm[0] * nrm[0];
+  a12 += eps * nrm[0] * nrm[1];
+  a22 += eps * nrm[1] * nrm[1];
+  r1 += eps * bank * nrm[0];
+  r2 += eps * bank * nrm[1];
+  const det = a11 * a22 - a12 * a12;
+  let g: P2 = [(a22 * r1 - a12 * r2) / det, (a11 * r2 - a12 * r1) / det];
+  const l = len(g);
+  if (l > 0.3) g = mul(g, 0.3 / l);
+  return { h0: hs / count, g };
+}
+
+/** The bank of a dense profile at its start or end. */
+const endBank = (d: Dense, atStart: boolean): number => (atStart ? d.b[0]! : d.b[d.b.length - 1]!);
+
+/**
+ * Slope vector (dh/dE, dh/dN) of the plane of a junction without through
+ * roads: fitted to the main roads' profiles over the first metres from the
+ * node (a bridge's when one ends there), with a little ridge so a direction no
+ * main road runs in stays level; at most 30 %.
  */
 function junctionGrade(net: RoadNetwork, dense: Dense[], node: NetNode, only?: LineEnd[]): P2 {
-  const rank = (l: NetLine) => (l.surface === 'paved' ? 1000 : 0) + l.width;
   const ends = only ?? node.ends;
-  const top = Math.max(...ends.map((e) => rank(net.lines[e.line]!)));
+  const top = Math.max(...ends.map((e) => roadRank(net.lines[e.line]!)));
   let sxx = 1;
   let sxy = 0;
   let syy = 1;
@@ -675,7 +927,7 @@ function junctionGrade(net: RoadNetwork, dense: Dense[], node: NetNode, only?: L
   let syh = 0;
   for (const e of ends) {
     const line = net.lines[e.line]!;
-    if (rank(line) < top) continue;
+    if (roadRank(line) < top) continue;
     const d = dense[e.line]!;
     const n = d.h.length - 1;
     const reach = Math.min(0.9 * line.length, Math.max(6, 2 * line.trim[e.atStart ? 0 : 1]));
@@ -843,11 +1095,12 @@ function junctionPatch(node: NetNode, { arms, gaps }: JunctionGeometry): void {
 
 // ------------------------------------------------------------------ terrain under the roads
 
-/** Steepness of the profile at a line end (absolute slope over its first or last 2 m). */
-function endGrade(line: NetLine, atStart: boolean): number {
+/** Grade of the profile at a line end going out past it (over its first or last 2 m): positive where the road rises towards the end. */
+function outwardGrade(line: NetLine, atStart: boolean): number {
   const d = Math.min(2, line.length);
-  const [a, b] = atStart ? [0, d] : [line.length - d, line.length];
-  return d > 0 ? Math.abs(profileAt(line.profile, b).h - profileAt(line.profile, a).h) / d : 0;
+  if (d <= 0) return 0;
+  const p = line.profile;
+  return atStart ? (profileAt(p, 0).h - profileAt(p, d).h) / d : (profileAt(p, line.length).h - profileAt(p, line.length - d).h) / d;
 }
 
 export interface FitOptions {
@@ -909,12 +1162,13 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
           const d = len(sub(ap, mul(ab, t)));
           if (d > reach) continue;
           const k0 = profileAt(line.profile, line.cum[i]! + t * l);
-          // beyond a line end the posts go down with the road's grade there, so the end is not buried
           const along = dot(ap, ab) / l;
           const beyond = i === 0 && along < 0 ? -along : i === line.pts.length - 2 && along > l ? along - l : 0;
           const end = i === 0 && along < 0 ? 0 : 1;
           if (beyond > 0 && !fitsPast[end]) continue;
-          const target = k0.h + k0.b * (cross(ab, ap) / l) - sink - (beyond > 0 && dropsPast[end] ? beyond * endGrade(line, end === 0) : 0);
+          // past a dead end the posts go down with the end's grade; past a node with other roads (a junction's plane) the grade carries on
+          const past = beyond > 0 ? beyond * (dropsPast[end] ? -Math.abs(outwardGrade(line, end === 0)) : outwardGrade(line, end === 0)) : 0;
+          const target = k0.h + k0.b * (cross(ab, ap) / l) - sink + past;
           const idx = j * (posts.nx + 1) + k;
           if (d <= line.ext + insideReach) inside[idx] = Math.min(inside[idx]!, target);
           else band[idx] = Math.min(band[idx]!, target);

@@ -109,7 +109,9 @@ function profileAt(p: LineSurface, s: number): { h: number; b: number } {
     if (p.s[mid]! <= s) lo = mid;
     else hi = mid;
   }
-  const t = (s - p.s[lo]!) / (p.s[hi]! - p.s[lo]!);
+  // older packages may repeat a station (a zero-length segment): take its first knot rather than divide by zero
+  const d = p.s[hi]! - p.s[lo]!;
+  const t = d > 0 ? (s - p.s[lo]!) / d : 0;
   return { h: p.h[lo]! + (p.h[hi]! - p.h[lo]!) * t, b: p.b[lo]! + (p.b[hi]! - p.b[lo]!) * t };
 }
 
