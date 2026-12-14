@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BoostTracker, boostTarget, MAX_BOOST_SPEED, rampGround, rampRise, rampSurface, type Ramp } from './ramp.ts';
+import { BoostTracker, boostTarget, checkRamp, isPad, MAX_BOOST_SPEED, rampGround, rampRise, rampSurface, type Ramp } from './ramp.ts';
+import { Problems } from './race-model.ts';
 
 /** An invented ramp: foot at (0, 0), rising northwards (−z) over 10 m at 15°. */
 const ramp: Ramp = { x: 0, z: 0, yaw: 0, length: 10, width: 4, angle: 15, boost: { mode: 'off', value: 50 } };
@@ -51,5 +52,20 @@ describe('ramps', () => {
     t.reset();
     assert.equal(t.update([r], 0, -1, 0, 10, 10, on), undefined, 'driving down it');
     assert.equal(t.update([r], 0, -1, 0, -10, 10, () => false), undefined, 'wheels not on it (flying over)');
+  });
+
+  it('at 0° are a flat boost pad: on the ground all along, boosting once when driven over', () => {
+    const pad: Ramp = { ...ramp, angle: 0, boost: { mode: 'add', value: 50 } };
+    const p = new Problems();
+    checkRamp(pad, 'ramps[0]', p);
+    assert.equal(p.list.length, 0, p.list.join('; '));
+    assert.ok(isPad(pad) && !isPad(ramp));
+    assert.equal(rampRise(pad), 0);
+    assert.equal(rampSurface(pad, flat, 0, -9.9), 100, 'no lip at the end: nothing to jump from');
+    assert.equal(rampGround(pad, flat, 0, -9.9, 100), 100);
+    const t = new BoostTracker();
+    assert.ok(t.update([pad], 0, -1, 0, -10, 10, () => true), 'driven over in its direction');
+    t.reset();
+    assert.equal(t.update([pad], 0, -1, 0, 10, 10, () => true), undefined, 'not against it');
   });
 });

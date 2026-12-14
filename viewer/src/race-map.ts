@@ -295,7 +295,7 @@ export class RaceMap implements MapOverlay {
         const ramp = r.ramps[s.index]!;
         sel.append(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
         sel.append(numberField('Width', ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
-        sel.append(numberField('Steepness', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '° (higher is steeper)' }, (v) => e.setRamp(s.index, { angle: v })));
+        sel.append(numberField('Steepness', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '° (higher is steeper; 0 is a flat boost pad)' }, (v) => e.setRamp(s.index, { angle: v })));
         sel.append(el('small', { textContent: `Its top edge is ${(ramp.length * Math.tan((ramp.angle * Math.PI) / 180)).toFixed(1)} m above the ground. Steeper: raise the steepness. Higher at the same steepness: raise the length.` }));
         const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: { off: 'No boost', percent: 'Boost: % more speed', target: 'Boost: to a speed', add: 'Boost: add a speed' }[m], selected: ramp.boost.mode === m })));
         mode.addEventListener('change', () => {

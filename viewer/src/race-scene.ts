@@ -40,7 +40,7 @@ import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
 import type { GhostPose } from './ghost.ts';
 import type { Pose } from './race-model.ts';
-import { rampGround, rampRise, type Ramp, type RampBase } from './ramp.ts';
+import { isPad, rampGround, rampRise, type Ramp, type RampBase } from './ramp.ts';
 import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
@@ -158,6 +158,9 @@ function chevronTexture(): DataTexture {
   return t;
 }
 
+/** How far a flat boost pad (0°) is drawn over the road, m (the car's ground stays the road). */
+export const PAD_LIFT = 0.04;
+
 /** A wedge in world coordinates on its base: top with chevrons (uv: across, up), sides and back. */
 export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; sides: BufferGeometry } {
   const fx = -Math.sin(r.yaw);
@@ -165,10 +168,11 @@ export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; si
   const rx = Math.cos(r.yaw);
   const rz = -Math.sin(r.yaw);
   const hw = r.width / 2;
-  const rise = rampRise(r);
+  // a flat pad lies a few centimetres over the road so it never flickers into it; a wedge starts a little below the ground at its foot, so it never shows an edge there
+  const pad = isPad(r) ? PAD_LIFT : 0;
+  const rise = rampRise(r) + pad;
   const at = (u: number, v: number, y: number) => [r.x + fx * u + rx * v, y, r.z + fz * u + rz * v];
-  // a little below the ground at the foot, so it never shows an edge there
-  const foot = base.foot - 0.05;
+  const foot = pad ? base.foot + pad : base.foot - 0.05;
   const fl = at(0, -hw, foot);
   const fr = at(0, hw, foot);
   const tl = at(r.length, -hw, base.top + rise);

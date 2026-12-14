@@ -6,7 +6,8 @@
  * (it is ground, like a road), leaves the top edge and flies; the sides and
  * the back are walls. A boost, off by default, speeds the car up once per
  * pass as it drives up: by a percentage, to a target speed, or by an added
- * speed.
+ * speed. At 0° a ramp is a flat boost pad lying on the road: no jump, only
+ * its boost when driven over in its direction.
  */
 import type { Checkpoint as Pose } from './race.ts';
 import type { Problems } from './race-model.ts';
@@ -31,7 +32,7 @@ export interface Ramp extends Pose {
 export const RAMP_LIMITS = {
   length: { min: 2, max: 80 },
   width: { min: 1, max: 30 },
-  angle: { min: 2, max: 45 },
+  angle: { min: 0, max: 45 },
   boost: { percent: { min: 0, max: 300 }, target: { min: 0, max: 400 }, add: { min: 0, max: 300 } },
 } as const;
 
@@ -70,6 +71,9 @@ export function checkRamp(v: unknown, path: string, p: Problems): void {
     if (!isNum(b.value, lim.min, lim.max)) p.add(`${path}.boost.value`, `not ${lim.min}–${lim.max}`);
   } else p.add(`${path}.boost.mode`, 'not off, percent, target or add');
 }
+
+/** A flat ramp (0°): a boost pad on the road, no jump. */
+export const isPad = (r: Pick<Ramp, 'angle'>): boolean => r.angle === 0;
 
 /** Height of the top edge over the foot, m. */
 export const rampRise = (r: Pick<Ramp, 'length' | 'angle'>): number => r.length * Math.tan((r.angle * Math.PI) / 180);
