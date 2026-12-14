@@ -82,10 +82,11 @@ npm run world:build -- --area data/personal/area-40km.json --max-minutes 60   # 
 npm run world:build -- --area data/personal/area-40km.json --radius 5000      # only the tiles within 5 km of the site centre
 npm run world:build -- --area data/personal/area-40km.json --only 2600000,1200000,2610000,1210000 --levels 4,5
 npm run world:build -- --area data/personal/area-40km.json --layers map       # only the map, route graph and place index (about 11 s for 40 × 40 km)
+npm run world:build -- --area data/personal/area-40km.json --layers address   # only the address tiles for the location line (about 11 s for 40 × 40 km)
 VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
 ```
 
-`--area` names a file in the format of `site.json` whose `aoi` square is the extent (without it the site's own square is built); the origin stays the site centre of `site.json`, so the house and the start view are where they are in the village package. Other options: `--out` (default `<data-dir>/world`), `--jobs <n>` (default: CPU cores − 2, fewer when free memory is short), `--max-minutes <m>`, `--radius <m>` or `--only <e0,n0,e1,n1>` (LV95) for a sub-area, `--levels 0,1,…` and `--layers terrain,buildings,roads,far,map,ground` (default: all; `--layers ground` adds the land cover to a package built without it and touches nothing else). The build never writes outside `--out`; the village package in `data/village/` is left alone and still works.
+`--area` names a file in the format of `site.json` whose `aoi` square is the extent (without it the site's own square is built); the origin stays the site centre of `site.json`, so the house and the start view are where they are in the village package. Other options: `--out` (default `<data-dir>/world`), `--jobs <n>` (default: CPU cores − 2, fewer when free memory is short), `--max-minutes <m>`, `--radius <m>` or `--only <e0,n0,e1,n1>` (LV95) for a sub-area, `--levels 0,1,…` and `--layers terrain,buildings,roads,far,map,ground,address` (default: all; `--layers ground` adds the land cover to a package built without it and touches nothing else, and so does `--layers address` with the address tiles). The build never writes outside `--out`; the village package in `data/village/` is left alone and still works.
 
 ### Layout
 
@@ -101,6 +102,7 @@ data/world/
 ├── map/<size>/<x>_<y>.json          # map tiles for the viewer's full-screen map (8000, 2000 and 1000 m levels)
 ├── nav/graph.json                   # the road graph for routes
 ├── nav/places.json                  # the place index for the map's search (names: private, like the whole package)
+├── nav/address/<x>_<y>.json         # per 1 km tile: addresses, named and numbered roads, motorway exits, settlement areas (location line; private)
 ├── ground/<level>/<x>_<y>.bin       # the land cover of one terrain tile for the viewer's game look (gzip; see below)
 └── .cache/                          # intermediate files (fill field, road shards, parsed building sheets, far boxes); not served
 ```
@@ -120,6 +122,12 @@ data/world/
   - **Route graph:** every road and path line of `tlm_strassen_strasse` (tunnels included) as edges between nodes where lines meet (5 cm grid): `nodes` as x, z in decimetres; `edges` as from, to, class, flags, name index (−1 without), length in decimetres; `counts` and `geom` with the line simplified to 1 m (x, z, y in decimetres, each edge's first point absolute and the rest as differences). Flags: 1 cars (not a path class, `befahrbarkeit` not `Falsch`, not closed, not stairs), 2 one way in digitising direction (cars on `richtungsgetrennt` carriageways and `kreisel` roundabouts), 4 tunnel, 8 bridge, 16 walkers (all but motorways, expressways and ramps), 32 roundabout. Street names come from `strassenname`, their municipality from the street-name tables.
   - **Place index:** `[name, kind, x, z, rank, area?]` for settlements and localities (`tlm_namen_siedlungsname_zentrum`, rank from the population class), stations, stops, boat piers and lifts (`tlm_oev_haltestelle`), and one point per named street with its municipality; duplicates of the same name and kind within 50 m are merged.
   - For 40 × 40 km: 26 jobs in about 11 s; 24 + 301 + 1,148 map tiles (36 MB); 54,035 nodes and 65,876 edges (8.1 MB); about 8,300 places (0.4 MB).
+- **Address layer (`--layers address`):** the data of the viewer's location line, added like the map layer (its own job and hash in `build-state.json`, its own `address` key in the manifest, nothing else touched). One `address` job reads the area plus 100 m and writes one `nav/address/<x>_<y>.json` per 1 km tile of the building and road grid that holds anything (`world/address.ts`, format in `address-format.ts`): coordinates in decimetres from the tile's north-west corner in the world frame, a string table per tile, lines and rings delta-encoded.
+  - **Addresses** from the official directory of building addresses (the `addresses` dataset of `swisstopo-download`, the newest release in the swisstopo manifest): the zipped CSV is streamed (no extraction, about 5 s for the whole country) and its columns `STN_LABEL` (street), `ADR_NUMBER` (house number), `ZIP_LABEL` (postcode and locality), `ADR_STATUS` (only `real`, built addresses; `planned` ones are left out) and `ADR_EASTING` / `ADR_NORTHING` (LV95) are kept; EGIDs and the other columns are not read. Without the CSV the layer is built without addresses (streets, numbers of roads, exits and places only), and the source credit leaves it out.
+  - **Roads:** every line of the route graph (`tlm_strassen_strasse`, classes as in the graph) cut at the tile edges and simplified to 1 m, with its class, `strassenname`, the municipality of its official street (`tlm_strassen_strassenname.gdename` through `tlm_strassen_strassenname_strasse`) and its route number from `tlm_strassen_strassenroute` (`objektart`, `routennummer`) through `tlm_strassen_strassenroute_strasse`: the motorway numbers (HLS Bund, HLS Kanton: A…) and European routes (Europastrasse: E…) as "A2 · E35", else the main road numbers (Hauptstrasse A/B/C); the national road numbers (Nationalstrasse: N…) are not signposted and left out.
+  - **Exits:** `tlm_strassen_aus_einfahrt` points: exits (`Ausfahrt`, `Ein- und Ausfahrt`) and junctions between motorways (`Verzweigung`) with their `nummer` and `name`; entries (`Einfahrt`) have no name and are left out. swissTLM3D has no names of service areas or lane counts here.
+  - **Settlement areas:** `tlm_namen_siedlungsname` polygons of villages and their parts (`Ort`, `Ortsteil`), simplified to 5 m and cut at the tile edges.
+  - For 40 × 40 km: one job of about 10 s; 999 tiles with data (the rest of the area is outside Switzerland), 9.0 MB, at most 40 kB per tile; about 96,000 addresses, 74,000 road pieces, 29 exits and junctions and 1,250 settlement pieces.
 - **Parallel with bounded memory:** jobs run in worker threads (one job per thread at a time, each thread keeps at most 32 source files open); the default number of threads leaves two cores free and allows about 1.5 GB of memory per thread. Progress, the jobs left per kind and an estimate of the time left are printed every 15 s.
 
 ## Tests
@@ -128,4 +136,4 @@ data/world/
 
 ## Data credit
 
-© swisstopo (open government data). The viewer shows this credit, with the dataset years from the manifest.
+© swisstopo (open government data). The viewer shows this credit, with the dataset years from the manifest. The building addresses (the official directory of building addresses of the Federal Statistical Office, published by swisstopo under the same terms of use) appear in it as "Building addresses" with their year when the address layer was built with them.

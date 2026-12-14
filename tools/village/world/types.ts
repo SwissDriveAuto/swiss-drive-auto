@@ -9,6 +9,7 @@
  */
 import type { SourceDataset } from '../types.ts';
 import type { MapManifest } from './nav-format.ts';
+import type { AddressManifest } from './address-format.ts';
 
 export const WORLD_FORMAT = 'village-twin-world';
 
@@ -110,6 +111,8 @@ export interface WorldManifest {
   ground?: { files: string; size: number; tiles: number };
   /** The full-screen map's tiles, the road graph for routes and the place index for search (layer `map`, nav-format.ts). */
   map?: MapManifest;
+  /** Building addresses, named and numbered roads, motorway exits and settlement areas per 1 km tile, for the viewer's location line (layer `address`, address-format.ts). */
+  address?: AddressManifest;
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
   /** How much of the plan is built: tiles per level planned and built. */
   progress: { level: number; planned: number; built: number }[];

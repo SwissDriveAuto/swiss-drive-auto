@@ -8,6 +8,7 @@ import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, 
 export class Hud {
   private readonly stats: HTMLElement;
   private readonly message: HTMLElement;
+  private readonly location: HTMLElement;
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
   private readonly texture: CanvasTexture;
@@ -15,9 +16,11 @@ export class Hud {
   private lines: string[] = [];
   private note = '';
 
-  constructor(stats: HTMLElement, message: HTMLElement) {
+  /** `location` holds two lines: the location line and the coordinates (desktop only). */
+  constructor(stats: HTMLElement, message: HTMLElement, location: HTMLElement) {
     this.stats = stats;
     this.message = message;
+    this.location = location;
     this.canvas.width = 512;
     this.canvas.height = 256;
     this.ctx = this.canvas.getContext('2d')!;
@@ -42,6 +45,24 @@ export class Hud {
     this.lines = lines;
     this.stats.textContent = lines.join('\n');
     this.redraw();
+  }
+
+  /** Shows or hides the frame-rate box (the VR panel keeps its own toggle). */
+  set statsVisible(v: boolean) {
+    this.stats.hidden = !v;
+  }
+
+  get statsVisible(): boolean {
+    return !this.stats.hidden;
+  }
+
+  /** The location line and the coordinates line; the panel hides when both are empty. */
+  setLocation(address: string, coords: string): void {
+    const [a, c] = [this.location.children[0]!, this.location.children[1]!];
+    if (a.textContent === address && c.textContent === coords) return;
+    a.textContent = address;
+    c.textContent = coords;
+    this.location.hidden = !address && !coords;
   }
 
   /** A longer message (e.g. a measurement result); shown in the DOM panel and on the VR panel. */

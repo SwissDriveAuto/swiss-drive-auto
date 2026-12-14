@@ -16,6 +16,7 @@
  * - `ground`: the land-cover image of one terrain tile (ground.ts).
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
  * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
+ * - `address`: the address tiles of the whole area (address.ts).
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -44,6 +45,8 @@ import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
 import { Mosaic } from './mosaic.ts';
 import { PLACE_KINDS } from './nav-format.ts';
+import { buildAddressTiles, readAddresses, readAddressRoads, readExits, readLocalities } from './address.ts';
+import { ADDRESS_FIELDS, EXIT_FIELDS, ROAD_FIELDS } from './address-format.ts';
 import { buildGraph, buildMapTiles, buildPlaces, componentSizes, readGraphLines, readMapFeatures, readPlaces } from './navmap.ts';
 import { tileImage } from './texture.ts';
 import type { BuildingTileExtras, WorldLevel } from './types.ts';
@@ -59,6 +62,8 @@ export interface JobContext {
   terrainTiles: RasterTile[];
   imageryTiles: RasterTile[];
   roadsFile?: SourceFile;
+  /** The official directory of building addresses (zipped CSV), when downloaded. */
+  addressFile?: SourceFile;
 }
 
 export type JobDef =
@@ -72,6 +77,7 @@ export type JobDef =
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav' }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number } }
+  | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
@@ -147,6 +153,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return groundJob(def, ctx);
     case 'nav':
       return navJob(ctx);
+    case 'address':
+      return addressJob(def, ctx);
     case 'map':
       return mapJob(def, ctx);
   }
@@ -856,4 +864,43 @@ async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): P
     list.push([t.level, t.x, t.y]);
   }
   return { files, bytes, tiles: list };
+}
+
+/** The address tiles reach this far beyond the area (roads near its edge), m. */
+const ADDRESS_MARGIN = 100;
+
+/**
+ * The address tiles of the whole area: the addresses streamed from the
+ * national CSV (when downloaded), the roads, exits and settlement areas from
+ * swissTLM3D. Without the CSV the tiles still name the streets, without
+ * house numbers.
+ */
+async function addressJob(def: Extract<JobDef, { kind: 'address' }>, ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile) return { files: [], bytes: 0, tiles: [] };
+  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const rect = pad(ctx.area, ADDRESS_MARGIN);
+  const input = {
+    addresses: ctx.addressFile ? await readAddresses(ctx.addressFile.file, rect) : [],
+    roads: readAddressRoads(gpkg, rect),
+    exits: readExits(gpkg, rect),
+    localities: readLocalities(gpkg, rect),
+  };
+  const tiles = buildAddressTiles(input, def.grid, ctx.area, ctx.origin);
+  const files: string[] = [];
+  let bytes = 0;
+  const list: [number, number][] = [];
+  const counts = { addresses: 0, roads: 0, exits: 0, localities: 0 };
+  for (const t of tiles.values()) {
+    const file = `nav/address/${t.x}_${t.y}.json`;
+    const json = JSON.stringify(t.tile);
+    await put(path.join(ctx.out, file), json);
+    files.push(file);
+    bytes += json.length;
+    list.push([t.x, t.y]);
+    counts.addresses += t.tile.addresses.length / ADDRESS_FIELDS;
+    counts.roads += t.tile.roads.length / ROAD_FIELDS;
+    counts.exits += t.tile.exits.length / EXIT_FIELDS;
+    counts.localities += t.tile.localities.length;
+  }
+  return { files, bytes, tiles: list, counts, withNumbers: !!ctx.addressFile };
 }

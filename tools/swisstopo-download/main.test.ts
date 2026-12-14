@@ -32,7 +32,12 @@ test('canton profile with --yes downloads, writes a manifest, and is resumable',
   const { dataDir, api, lines, go } = await setup();
   assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 0);
   const manifest = JSON.parse(await readFile(path.join(dataDir, 'swisstopo', 'manifest.json'), 'utf8')) as Manifest;
-  assert.equal(manifest.entries.length, 6 + 6 + 1 + 1 + 1);
+  assert.equal(manifest.entries.length, 6 + 6 + 1 + 1 + 1 + 1);
+  // the address directory is republished under the same name: kept in a folder of its date
+  assert.deepEqual(
+    manifest.entries.filter((x) => x.dataset === 'addresses').map((x) => x.path),
+    ['ch.swisstopo.amtliches-gebaeudeadressverzeichnis/2026-12-12/amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip'],
+  );
   const e = manifest.entries.find((x) => x.dataset === 'roads')!;
   assert.equal(e.itemDate, '2026-02-01T00:00:00Z');
   assert.equal((await stat(path.join(dataDir, 'swisstopo', e.path))).size, e.size);
@@ -43,6 +48,15 @@ test('canton profile with --yes downloads, writes a manifest, and is resumable',
   assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 0);
   assert.equal(gets(), before, 'second run downloads nothing');
   assert.match(lines.join('\n'), /terrain-2m.*6 \(/);
+});
+
+test('--datasets limits the run to the named datasets', async () => {
+  const { lines, go } = await setup();
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--datasets', 'addresses'), 0);
+  const out = lines.join('\n');
+  assert.match(out, /addresses\s+ch\.swisstopo\.amtliches-gebaeudeadressverzeichnis\s+1\s/);
+  assert.doesNotMatch(out, /terrain-2m/);
+  assert.equal(await go('--profile', 'canton', '--datasets', 'nope'), 2);
 });
 
 test('site profile is skipped when site.json is not filled in', async () => {

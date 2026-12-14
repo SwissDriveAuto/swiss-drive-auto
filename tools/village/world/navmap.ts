@@ -534,10 +534,10 @@ export function buildMapTiles(features: readonly MapFeature[], block: Rect, grid
 
 // ------------------------------------------------------------------ reading the GeoPackage
 
-const ROADS = 'tlm_strassen_strasse';
+export const ROADS = 'tlm_strassen_strasse';
 /** Tables and attributes a GeoPackage does not have are left out (older releases, test files). */
-const OPTIONAL = { optional: true };
-const hasTables = (db: DatabaseSync, ...names: string[]) => names.every((n) => !!db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(n));
+export const OPTIONAL = { optional: true };
+export const hasTables = (db: DatabaseSync, ...names: string[]) => names.every((n) => !!db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(n));
 
 /** The road lines of the graph in `rect` with their street names. */
 export function readGraphLines(gpkg: string, rect: Rect): GraphLine[] {
@@ -578,10 +578,28 @@ export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; coun
 }
 
 /**
- * The named road lines in `rect` with their street (official street name and
- * municipality, `tlm_strassen_strassenname`). The link tables have no index,
- * so they are read whole into maps (about a second) instead of joined.
+ * The street of each road line in `wanted` (by its uuid): the official street
+ * (`tlm_strassen_strassenname`) with its name and municipality. The link
+ * tables have no index, so they are read whole into maps (about a second)
+ * instead of joined. Empty when the GeoPackage has no street tables.
  */
+export function streetsOfLines(db: DatabaseSync, wanted: ReadonlySet<unknown>): Map<unknown, { id: string; name: string; area?: string }> {
+  const out = new Map<unknown, { id: string; name: string; area?: string }>();
+  if (!wanted.size || !hasTables(db, 'tlm_strassen_strassenname_strasse', 'tlm_strassen_strassenname')) return out;
+  const streetOf = new Map<unknown, unknown>();
+  for (const l of db.prepare('SELECT tlm_strasse_uuid AS a, tlm_strassenname_uuid AS b FROM tlm_strassen_strassenname_strasse').iterate() as Iterable<Record<string, unknown>>) if (wanted.has(l.a)) streetOf.set(l.a, l.b);
+  const streets = new Set(streetOf.values());
+  const names = new Map<unknown, { name: string; area?: string }>();
+  for (const n of db.prepare('SELECT uuid, name, gdename FROM tlm_strassen_strassenname').iterate() as Iterable<Record<string, unknown>>)
+    if (streets.has(n.uuid) && typeof n.name === 'string') names.set(n.uuid, { name: n.name, ...(typeof n.gdename === 'string' ? { area: n.gdename } : {}) });
+  for (const [line, id] of streetOf) {
+    const street = names.get(id);
+    if (street && typeof id === 'string') out.set(line, { id, ...street });
+  }
+  return out;
+}
+
+/** The named road lines in `rect` with their street (official street name and municipality). */
 function readStreetLines(gpkg: string, rect: Rect): { id: string; name: string; area?: string; points: Polyline3 }[] {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   try {
@@ -589,19 +607,12 @@ function readStreetLines(gpkg: string, rect: Rect): { id: string; name: string; 
     const rows = db
       .prepare(`SELECT t.uuid AS uuid, t.geom AS geom FROM "${ROADS}" t JOIN "rtree_${ROADS}_geom" r ON t.rowid = r.id WHERE r.minx <= ? AND r.maxx >= ? AND r.miny <= ? AND r.maxy >= ? AND t.strassenname IS NOT NULL`)
       .all(rect.maxE, rect.minE, rect.maxN, rect.minN) as Record<string, unknown>[];
-    const wanted = new Set(rows.map((r) => r.uuid));
-    const streetOf = new Map<unknown, unknown>();
-    for (const l of db.prepare('SELECT tlm_strasse_uuid AS a, tlm_strassenname_uuid AS b FROM tlm_strassen_strassenname_strasse').iterate() as Iterable<Record<string, unknown>>) if (wanted.has(l.a)) streetOf.set(l.a, l.b);
-    const streets = new Set(streetOf.values());
-    const names = new Map<unknown, { name: string; area?: string }>();
-    for (const n of db.prepare('SELECT uuid, name, gdename FROM tlm_strassen_strassenname').iterate() as Iterable<Record<string, unknown>>)
-      if (streets.has(n.uuid) && typeof n.name === 'string') names.set(n.uuid, { name: n.name, ...(typeof n.gdename === 'string' ? { area: n.gdename } : {}) });
+    const streets = streetsOfLines(db, new Set(rows.map((r) => r.uuid)));
     const out: { id: string; name: string; area?: string; points: Polyline3 }[] = [];
     for (const row of rows) {
-      const id = streetOf.get(row.uuid);
-      const street = names.get(id);
-      if (!street || typeof id !== 'string' || !(row.geom instanceof Uint8Array)) continue;
-      for (const points of parseGpkg(row.geom).lines) out.push({ id, ...street, points });
+      const street = streets.get(row.uuid);
+      if (!street || !(row.geom instanceof Uint8Array)) continue;
+      for (const points of parseGpkg(row.geom).lines) out.push({ ...street, points });
     }
     return out;
   } finally {

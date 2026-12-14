@@ -21,10 +21,34 @@ body {
   margin: 0;
   pointer-events: none;
 }
-#stats {
+/* the frame-rate box and the location panel below it, at the top left (either may be hidden) */
+#hud-tl {
+  position: fixed;
   top: 10px;
   left: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+#hud-tl .panel {
+  position: static;
+}
+#stats {
   font: 13px/1.35 ui-monospace, monospace;
+}
+#location {
+  font: 15px/1.35 system-ui, sans-serif;
+  max-width: min(60ch, calc(100vw - 40px));
+}
+#location-coords {
+  font: 12px/1.35 ui-monospace, monospace;
+  color: #c9d4db;
+}
+#location-address:empty,
+#location-coords:empty {
+  display: none;
 }
 #message {
   top: 10px;
@@ -64,6 +88,8 @@ body {
 #drive[hidden],
 #drive-arrow[hidden],
 #help[hidden],
+#stats[hidden],
+#location[hidden],
 #message[hidden],
 #attribution[hidden] {
   display: none;

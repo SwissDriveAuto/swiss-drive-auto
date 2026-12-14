@@ -15,6 +15,12 @@ export interface Source {
 
 export interface DatasetSpec {
   name: string;
+  /**
+   * The file is republished under the same name (e.g. daily): it is stored in a
+   * folder named after its dataset date, so a newer release is added next to
+   * the older one instead of replacing it.
+   */
+  dated?: boolean;
   /** Tried in order; the first source with matching items in the area is used. */
   sources: Source[];
 }
@@ -28,13 +34,16 @@ export interface Profile {
   datasets: DatasetSpec[];
 }
 
+/** The official directory of building addresses (Amtliches Verzeichnis der Gebäudeadressen). */
+export const ADDRESSES_COLLECTION = 'ch.swisstopo.amtliches-gebaeudeadressverzeichnis';
+
 /** Default canton for the canton profile; override with --canton. */
 export const DEFAULT_CANTON = 'TI';
 
 export const PROFILES: Record<string, Profile> = {
   canton: {
     name: 'canton',
-    description: 'Whole canton at low resolution: terrain 2 m, imagery 2 m, buildings, road network, boundaries',
+    description: 'Whole canton at low resolution: terrain 2 m, imagery 2 m, buildings, road network, boundaries, building addresses',
     area: 'canton',
     datasets: [
       { name: 'terrain-2m', sources: [{ collection: 'ch.swisstopo.swissalti3d', asset: { suffix: '.tif', gsd: 2 } }] },
@@ -48,6 +57,8 @@ export const PROFILES: Record<string, Profile> = {
       },
       { name: 'roads', sources: [{ collection: 'ch.swisstopo.swisstlm3d', asset: { suffix: '.gpkg.zip' } }] },
       { name: 'boundaries', sources: [{ collection: 'ch.swisstopo.swissboundaries3d', asset: { suffix: '.gpkg.zip' } }] },
+      // the official directory of building addresses, one national CSV (updated daily; Liechtenstein is a separate item)
+      { name: 'addresses', dated: true, sources: [{ collection: ADDRESSES_COLLECTION, asset: { suffix: '_ch_2056.csv.zip' } }] },
     ],
   },
   site: {

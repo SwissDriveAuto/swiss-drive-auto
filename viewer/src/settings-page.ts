@@ -68,9 +68,13 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   invertY: { label: 'Invert right stick up / down' },
   gameGround: { label: 'Ground: game textures instead of the aerial imagery' },
   buildingLook: { label: 'Buildings: facades, coloured or plain' },
+  showStats: { label: 'Frame-rate box (top left)' },
+  showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
+  showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
 };
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
+const DISPLAY_OPTIONS: (keyof Options)[] = ['showStats', 'showCoords', 'showAddress'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { className?: string } = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -392,6 +396,8 @@ export class SettingsPage {
     const preview = el('p', { className: 'small pad-preview' });
     this.padView = { name: el('span'), buttons: el('div'), axes: el('div'), preview };
     return [
+      el('h3', {}, 'Display'),
+      this.optionsTable(s, DISPLAY_OPTIONS),
       el('h3', {}, 'Mouse'),
       this.optionsTable(s, MOUSE_OPTIONS),
       el('h3', {}, 'Gamepad'),

@@ -21,6 +21,8 @@ export interface MapScreenHost {
   route(): Route | undefined;
   /** What the route panel says (mode, distance, time, or why there is none). */
   routeStatus(): string;
+  /** The player's location line ('' when off or unknown), shown above the route status. */
+  location(): string;
   setDestination(x: number, z: number, label: string): void;
   clearDestination(): void;
   /** The keys that toggle the map (the `map` binding). */
@@ -48,6 +50,7 @@ export class MapScreen {
   private readonly search: HTMLInputElement;
   private readonly results: HTMLUListElement;
   private readonly status: HTMLElement;
+  private readonly here: HTMLElement;
   private readonly clearButton: HTMLButtonElement;
   private readonly scale: HTMLElement;
   private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
@@ -72,6 +75,7 @@ export class MapScreen {
     this.search = el('input', { type: 'search', placeholder: 'Search places, stations, stops, streets', className: 'map-search', spellcheck: false, autocomplete: 'off' });
     this.results = el('ul', { className: 'map-results' });
     this.status = el('div', { className: 'map-status' });
+    this.here = el('div', { className: 'map-here' });
     this.clearButton = el('button', { type: 'button', textContent: 'Clear destination', title: 'Clear the destination (Delete; pad X)' });
     this.clearButton.addEventListener('click', () => {
       host.clearDestination();
@@ -87,7 +91,7 @@ export class MapScreen {
       { id: 'map-screen', hidden: true },
       this.canvas,
       el('div', { className: 'map-panel map-top' }, this.search, this.results),
-      el('div', { className: 'map-panel map-side' }, this.status, el('div', { className: 'map-buttons' }, this.clearButton, centre, close)),
+      el('div', { className: 'map-panel map-side' }, this.here, this.status, el('div', { className: 'map-buttons' }, this.clearButton, centre, close)),
       el('div', { className: 'map-panel map-keys' }, 'Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre, B close.'),
       this.scale,
       el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),
@@ -220,6 +224,7 @@ export class MapScreen {
       c.stroke();
     }
     this.status.textContent = this.host.routeStatus();
+    this.here.textContent = this.host.location();
     this.clearButton.disabled = !dest;
     this.updateScale();
   }

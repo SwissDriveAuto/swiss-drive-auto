@@ -1,0 +1,116 @@
+/** The location line and the coordinates, with invented streets and places at fictional coordinates. */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { buildAddressTiles, type AddressInput } from '../../tools/village/world/address.ts';
+import type { AddressManifest } from '../../tools/village/world/address-format.ts';
+import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, LocationTracker, type AddressTile, type Where } from './location.ts';
+
+describe('coordinates', () => {
+  it('shows WGS84 and LV95 with the height, from the world frame', () => {
+    // swisstopo's published example: E 2 700 000, N 1 100 000 is 46° 02' 38.86" N, 8° 43' 49.80" E
+    assert.equal(formatCoordinates({ e0: 2699000, n0: 1101000 }, 1000, 600.4, 1000), "46.04413° N  8.73050° E  ·  E 2'700'000  N 1'100'000  ·  600 m");
+  });
+});
+
+// a fictional area: the origin at E 2'600'500 / N 1'200'500, tiles of 1 km from E 2'600'000 / N 1'201'000
+const E = 2600000;
+const N = 1200000;
+const origin = { e0: E + 500, n0: N + 500 };
+/** World frame of an LV95 point. */
+const w = (e: number, n: number) => ({ x: e - origin.e0, z: origin.n0 - n });
+const where = (e: number, n: number, extra: Partial<Where> = {}): Where => ({ ...w(e, n), driving: false, aboveGround: 1.6, ...extra });
+
+const input: AddressInput = {
+  addresses: [
+    { street: 'Invented Lane', number: '3', place: '9999 Testville', e: E + 200, n: N + 515 },
+    { street: 'Invented Lane', number: '5', place: '9999 Testville', e: E + 260, n: N + 515 },
+    { street: 'Side Alley', number: '1', place: '9999 Testville', e: E + 215, n: N + 512 },
+    { street: 'Far Farm Road', number: '90', place: '9999 Testville', e: E + 700, n: N + 150 },
+  ],
+  roads: [
+    { cls: 'road4', name: 'Invented Lane', area: 'Testville', points: [E + 100, N + 500, 400, E + 900, N + 500, 400] },
+    { cls: 'road4', name: 'Side Alley', area: 'Testville', points: [E + 200, N + 500, 400, E + 200, N + 700, 400] },
+    { cls: 'road6', ref: '12', points: [E + 100, N + 300, 400, E + 900, N + 300, 400] },
+    { cls: 'motorway', ref: 'A9 · E99', points: [E + 100, N + 100, 400, E + 900, N + 100, 400] },
+    { cls: 'path1', points: [E + 100, N + 800, 400, E + 900, N + 800, 400] },
+  ],
+  exits: [{ kind: 'exit', number: '42', name: 'Testville', e: E + 600, n: N + 110 }],
+  localities: [{ name: 'Testville', ring: [[E + 150, N + 450], [E + 950, N + 450], [E + 950, N + 950], [E + 150, N + 950]] }],
+};
+const built = buildAddressTiles(input, { originE: E, originN: N + 1000, size: 1000 }, { minE: E, minN: N, maxE: E + 1000, maxN: N + 1000 }, origin);
+const tiles: AddressTile[] = [...built.values()].map((t) => decodeAddressTile(JSON.parse(JSON.stringify(t.tile))));
+
+describe('the location line', () => {
+  it('names the street with the nearest number on it, postcode and locality', () => {
+    assert.equal(describeLocation(tiles, where(E + 210, N + 502)).text, 'Invented Lane 3, 9999 Testville');
+    assert.equal(describeLocation(tiles, where(E + 255, N + 502)).text, 'Invented Lane 5, 9999 Testville');
+  });
+
+  it('takes the number from the street one is on, not from a nearer address on another street', () => {
+    // 8 m from Side Alley 1, 19 m from Invented Lane 3, but on Invented Lane
+    assert.equal(describeLocation(tiles, where(E + 215, N + 504)).text, 'Invented Lane 3, 9999 Testville');
+    assert.equal(describeLocation(tiles, where(E + 201, N + 540)).text, 'Side Alley 1, 9999 Testville');
+    // Side Alley's only number is more than 80 m away
+    assert.equal(describeLocation(tiles, where(E + 201, N + 650)).text, 'Side Alley, Testville');
+  });
+
+  it('names the street and the locality where no house is near', () => {
+    assert.equal(describeLocation(tiles, where(E + 800, N + 502)).text, 'Invented Lane, Testville');
+  });
+
+  it('names a numbered road without a name by its number', () => {
+    assert.equal(describeLocation(tiles, where(E + 500, N + 305)).text, 'Road 12');
+  });
+
+  it('names the motorway by its numbers and the exit when near one', () => {
+    assert.equal(describeLocation(tiles, where(E + 500, N + 104, { driving: true })).text, 'A9 · E99 · exit 42 Testville');
+    assert.equal(describeLocation(tiles, where(E + 900, N + 104, { driving: true })).text, 'A9 · E99 · exit 42 Testville');
+  });
+
+  it('off the roads: the nearest address, else the locality, else nothing', () => {
+    assert.equal(describeLocation(tiles, where(E + 690, N + 170)).text, 'Far Farm Road 90, 9999 Testville');
+    assert.equal(describeLocation(tiles, where(E + 600, N + 650)).text, 'Testville');
+    assert.equal(describeLocation(tiles, where(E + 500, N + 200)).text, '');
+    // on an unnamed path: the locality
+    assert.equal(describeLocation(tiles, where(E + 500, N + 801)).text, 'Testville');
+  });
+
+  it('only the locality high above the ground', () => {
+    assert.equal(describeLocation(tiles, where(E + 210, N + 502, { aboveGround: 300 })).text, 'Testville');
+  });
+
+  it('keeps the road one is on while it is nearly as near as another', () => {
+    const at = where(E + 203, N + 503);
+    const first = describeLocation(tiles, at);
+    assert.ok(first.text.startsWith('Invented Lane'));
+    // 2 m from Side Alley, 3 m from Invented Lane: Invented Lane is kept
+    assert.ok(describeLocation(tiles, where(E + 202, N + 503), first.road).text.startsWith('Invented Lane'));
+    assert.ok(describeLocation(tiles, where(E + 202, N + 503)).text.startsWith('Side Alley'));
+  });
+});
+
+describe('loading and debouncing', () => {
+  it('loads the tiles around the player on demand and changes the line only when it holds', async () => {
+    const manifest: AddressManifest = { files: 'nav/address/{x}_{y}.json', size: 1000, originX: E - origin.e0, originZ: origin.n0 - (N + 1000), tiles: [[0, 0]], counts: { addresses: 0, roads: 0, exits: 0, localities: 0 } };
+    const urls: string[] = [];
+    const loader = new AddressTiles(manifest, './village/', async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(built.get('0_0')!.tile)) as unknown };
+    });
+    const p = where(E + 210, N + 502);
+    assert.deepEqual(loader.near(p.x, p.z, 600), []);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(urls, ['./village/nav/address/0_0.json']);
+    assert.equal(loader.near(p.x, p.z, 600).length, 1);
+    const tracker = new LocationTracker(loader);
+    assert.equal(tracker.update(0, p), false, 'a new line is a candidate first');
+    assert.equal(tracker.update(100, p), false, 'too soon');
+    assert.equal(tracker.update(300, p), true);
+    assert.equal(tracker.text, 'Invented Lane 3, 9999 Testville');
+    // one look elsewhere is not enough to change it
+    assert.equal(tracker.update(600, where(E + 800, N + 502)), false);
+    assert.equal(tracker.update(900, p), false);
+    assert.equal(tracker.text, 'Invented Lane 3, 9999 Testville');
+    assert.equal(urls.length, 1);
+  });
+});

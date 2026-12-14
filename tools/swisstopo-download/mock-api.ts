@@ -91,6 +91,16 @@ export const COLLECTIONS: Record<string, StacItem[]> = {
     nationalItem('ch.swisstopo.swisstlm3d', 'swisstlm3d', '2025-03', ['.gpkg.zip', '.shp.zip']),
     nationalItem('ch.swisstopo.swisstlm3d', 'swisstlm3d', '2026-02', ['.gpkg.zip', '.shp.zip']),
   ],
+  // national CSV, republished daily under the same name; Liechtenstein as its own item
+  'ch.swisstopo.amtliches-gebaeudeadressverzeichnis': ['ch', 'li'].map((c) => {
+    const id = `amtliches-gebaeudeadressverzeichnis_${c}`;
+    return {
+      id,
+      bbox: SWITZERLAND,
+      properties: { datetime: '2026-12-12T00:00:00Z' },
+      assets: Object.fromEntries(['.csv.zip', '.gdb.zip'].map((s) => asset('ch.swisstopo.amtliches-gebaeudeadressverzeichnis', id, `${id}_2056${s}`))),
+    };
+  }),
   'ch.swisstopo.swissboundaries3d': [nationalItem('ch.swisstopo.swissboundaries3d', 'swissboundaries3d', '2026-01', ['.gpkg.zip'])],
 };
 
