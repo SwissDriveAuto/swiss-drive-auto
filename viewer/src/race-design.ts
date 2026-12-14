@@ -198,7 +198,7 @@ export class Designer3d {
         const ramp = r.ramps[s.index]!;
         parts.push(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
         parts.push(numberField('Width', ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
-        parts.push(numberField('Angle', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '°' }, (v) => e.setRamp(s.index, { angle: v })));
+        parts.push(numberField('Steepness', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '° (higher is steeper)' }, (v) => e.setRamp(s.index, { angle: v })));
         const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: { off: 'No boost', percent: 'Boost: % more', target: 'Boost: to a speed', add: 'Boost: add a speed' }[m], selected: ramp.boost.mode === m })));
         mode.addEventListener('change', () => {
           const m = mode.value as BoostMode;

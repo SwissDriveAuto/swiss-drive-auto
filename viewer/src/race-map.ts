@@ -30,8 +30,9 @@ export interface RaceMapHost {
   testDrive(from?: number): void;
 }
 
-export type Tool = 'checkpoint' | 'start' | 'finish' | 'ramp';
+export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp';
 const TOOLS: { id: Tool; label: string; key: string }[] = [
+  { id: 'select', label: 'Select / move', key: '0' },
   { id: 'checkpoint', label: 'Checkpoint', key: '1' },
   { id: 'start', label: 'Start', key: '2' },
   { id: 'finish', label: 'Finish', key: '3' },
@@ -39,7 +40,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
 ];
 
 export const KEYS =
-  'Click: add · Shift+click: place freely, drag sets the heading · drag an item to move it · Del delete · [ ] select · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 1–4 tool';
+  'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 0 select / move, 1–4 add tools';
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = Object.assign(document.createElement(tag), props);
@@ -188,7 +189,7 @@ export class RaceMap implements MapOverlay {
         'div',
         { className: 'race-tools' },
         ...TOOLS.map((t) => {
-          const b = button(t.label, `Click on the map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
+          const b = button(t.label, t.id === 'select' ? `Clicks only select, move and turn items; nothing is added (key ${t.key})` : `A click on the empty map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
             this.tool = t.id;
             this.render();
           });
@@ -202,6 +203,7 @@ export class RaceMap implements MapOverlay {
     const p = e.pose(s);
     const sel = el('div', { className: 'race-selection' }, el('div', { className: 'race-title', textContent: selectionLabel(s) }));
     if (s && p) {
+      sel.append(el('small', { textContent: 'Drag it on the map to move it; drag the round handle at the tip of its arrow to turn it, or type the heading.' }));
       const width = e.widthOf(s);
       if (s.kind !== 'ramp' && width !== undefined) {
         const own = s.kind === 'start' ? 'the start line uses the race default' : (s.kind === 'finish' ? r.finish?.width : r.checkpoints[s.index]?.width) !== undefined ? 'custom width' : 'race default';
@@ -213,7 +215,8 @@ export class RaceMap implements MapOverlay {
         const ramp = r.ramps[s.index]!;
         sel.append(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
         sel.append(numberField('Width', ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
-        sel.append(numberField('Angle', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '°' }, (v) => e.setRamp(s.index, { angle: v })));
+        sel.append(numberField('Steepness', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '° (higher is steeper)' }, (v) => e.setRamp(s.index, { angle: v })));
+        sel.append(el('small', { textContent: `Its top edge is ${(ramp.length * Math.tan((ramp.angle * Math.PI) / 180)).toFixed(1)} m above the ground. Steeper: raise the steepness. Higher at the same steepness: raise the length.` }));
         const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: { off: 'No boost', percent: 'Boost: % more speed', target: 'Boost: to a speed', add: 'Boost: add a speed' }[m], selected: ramp.boost.mode === m })));
         mode.addEventListener('change', () => {
           const m = mode.value as BoostMode;
@@ -237,7 +240,7 @@ export class RaceMap implements MapOverlay {
       }
       buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
       sel.append(el('div', { className: 'map-buttons' }, ...buttons));
-    } else sel.append(el('small', { textContent: `Click on the map to add a ${this.tool}; click an item to select it. New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
+    } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : `Click on the empty map to add a ${this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
     box.append(sel);
     box.append(el('small', { className: 'race-length', textContent: this.lengthText(r) }));
     box.append(
@@ -327,6 +330,8 @@ export class RaceMap implements MapOverlay {
 
   private place(x: number, z: number, free: boolean, mpp: number): void {
     const e = this.editor!;
+    // the select tool never adds: a click on the empty map clears the selection
+    if (this.tool === 'select') return e.select(undefined);
     const yaw = this.wayAt(x, z, this.tool);
     const p = free ? { x, z, yaw } : this.snap(x, z, yaw, Math.min(60, Math.max(6, 25 * mpp)));
     if (this.tool === 'start') e.setStart(p);
@@ -350,7 +355,15 @@ export class RaceMap implements MapOverlay {
       let d = Math.hypot(p.x - x, p.z - z);
       // a gate: anywhere along its line
       const w = e.widthOf(s);
-      if (w !== undefined && s.kind !== 'ramp') {
+      if (s.kind === 'ramp') {
+        // a ramp: anywhere on its rectangle, which runs forward from its foot
+        const ramp = e.race.ramps[s.index]!;
+        const fx = -Math.sin(p.yaw);
+        const fz = -Math.cos(p.yaw);
+        const along = (x - p.x) * fx + (z - p.z) * fz;
+        const across = (x - p.x) * Math.cos(p.yaw) + (z - p.z) * -Math.sin(p.yaw);
+        d = Math.min(d, Math.hypot(along - Math.max(0, Math.min(ramp.length, along)), across - Math.max(-ramp.width / 2, Math.min(ramp.width / 2, across))));
+      } else if (w !== undefined) {
         const rx = Math.cos(p.yaw);
         const rz = -Math.sin(p.yaw);
         const along = (x - p.x) * rx + (z - p.z) * rz;
