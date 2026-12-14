@@ -23,6 +23,9 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] House sits on the terrain instead of floating on sloped ground (footprint rule, plinth, terrain cut)
 - [x] Gamepad support (walking, flying and driving), not yet tried with a real pad
 - [x] Settings page: re-map keyboard and gamepad, saved in the browser
+- [x] Frame-rate box can be hidden (backquote key, settings page), remembered with the settings
+- [x] Coordinates on screen: WGS84 latitude and longitude, LV95 east and north, height above sea level (settings page)
+- [x] Location line: address with house number, street, motorway number and exit, or locality, from the official address register and swissTLM3D (settings page; also in the map's side panel)
 
 ## In progress
 
@@ -67,7 +70,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [x] Full-screen map on `M`: roads, buildings outline, water, the player's position and heading
 - [x] Place search on the map: stops, stations, settlements and street names from the swisstopo data (names stay in the private package, never in the repo)
 - [x] Route to a destination along the road network, drawn on the map and the minimap, with distance and a next-turn hint
-- [ ] Building addresses (street and house number) from the official address register, if its terms allow
+- [x] Building addresses (street and house number) from the official address register, if its terms allow (open government data with source credit: downloaded as the `addresses` dataset, shown in the location line; not yet searchable on the map)
 - [ ] Railway tracks from the swisstopo data: ballast, rails, bridges, tunnel portals (drawn on the 2D map already)
 - [ ] Stations and stops shown as labelled markers in 3D (labelled on the 2D map already)
 - [ ] Cable cars and funiculars (lines on the 2D map already)
