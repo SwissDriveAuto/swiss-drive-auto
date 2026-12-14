@@ -102,8 +102,10 @@ const HEMI = {
 interface WorldUniforms {
   vtShadowTint: { value: Vector3 };
   vtPhotoDark: { value: Vector2 };
-  /** (centre x, centre z, half-size, fade width); width 0 turns the fade off. */
+  /** (centre x, centre z, half-size in x, half-size in z) of the area. */
   vtEdge: { value: Vector4 };
+  /** Width of the edge fade, m; 0 turns it off. */
+  vtEdgeWidth: { value: number };
 }
 
 /**
@@ -121,14 +123,14 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: 
       .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     let fragment = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;\nuniform vec4 vtEdge;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;')
       .replace(
         '#include <fog_fragment>',
         `#include <fog_fragment>
 #ifdef USE_FOG
-  if (vtEdge.w > 0.0) {
-    vec2 vtD = abs(vtWorldXZ - vtEdge.xy);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(vtEdge.z - vtEdge.w, vtEdge.z, max(vtD.x, vtD.y)));
+  if (vtEdgeWidth > 0.0) {
+    vec2 vtD = abs(vtWorldXZ - vtEdge.xy) - vtEdge.zw;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(-vtEdgeWidth, 0.0, max(vtD.x, vtD.y)));
   }
 #endif`,
       );
@@ -253,9 +255,10 @@ export class Graphics {
     vtShadowTint: { value: new Vector3(...ATMOS.shadowTint) },
     vtPhotoDark: { value: new Vector2(...ATMOS.photoDark) },
     vtEdge: { value: new Vector4(0, 0, 0, 0) },
+    vtEdgeWidth: { value: 0 },
   };
-  /** Village square: centre and half-size, once known. */
-  private square: { cx: number; cz: number; half: number } | undefined;
+  /** Village square or world area: centre and half-sizes, once known. */
+  private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
   private oldFog: Fog | undefined;
   private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
@@ -304,7 +307,7 @@ export class Graphics {
    * and a wider edge fade.
    */
   setVillage(size: number, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, atmosphere: { fogDensity?: number; edgeWidth?: number } = {}): void {
-    this.square = { cx: (bounds.minX + bounds.maxX) / 2, cz: (bounds.minZ + bounds.maxZ) / 2, half: Math.min(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 };
+    this.square = { cx: (bounds.minX + bounds.maxX) / 2, cz: (bounds.minZ + bounds.maxZ) / 2, hx: (bounds.maxX - bounds.minX) / 2, hz: (bounds.maxZ - bounds.minZ) / 2 };
     this.edgeWidth = atmosphere.edgeWidth ?? ATMOS.edgeWidth;
     // the old look: fog from 0.8 to 2.5 times the square size (at most 30 km away on a large world)
     this.oldFog = new Fog(OLD.sky, Math.min(size * 0.8, 12000), Math.min(size * 2.5, 30000));
@@ -470,7 +473,8 @@ export class Graphics {
     this.scene.background = atmos ? new Color(ATMOS.horizon) : new Color(OLD.sky);
     this.scene.fog = atmos ? this.atmosFog : (this.oldFog ?? null);
     const sq = this.square;
-    this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.half ?? 0, atmos && sq ? this.edgeWidth : 0);
+    this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
+    this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (atmos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
