@@ -45,12 +45,20 @@ export interface Options {
   ghostCar: boolean;
   /** The car's top speed on paved roads, km/h (other surfaces scale with it). */
   carTopSpeed: number;
+  /** The motorbike's top speed on paved roads, km/h (other surfaces scale with it). */
+  bikeTopSpeed: number;
+  /** The vehicle one gets into: 0 the car, 1 the motorbike (VEHICLE_CHOICES; the switch key changes it). */
+  vehicle: number;
   /** Flying speed over a village or world, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
   flySpeed: number;
 }
 
 /** The speed the built-in car reaches on paved roads, km/h. */
 export const CAR_TOP_SPEED = 120;
+/** The vehicles in the order of the `vehicle` option. */
+export const VEHICLE_CHOICES = ['car', 'bike'] as const;
+/** The speed the built-in motorbike reaches on paved roads, km/h (as bike.ts BIKE_TOP_SPEED). */
+export const BIKE_TOP_SPEED_KMH = 100;
 /** The fastest flight, km/h, with or without the run key. */
 export const FLY_SPEED_MAX = 2000;
 /** The steps of the faster / slower flying keys, km/h. */
@@ -62,7 +70,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, showCoords: false, showAddress: true, treeCollisions: true, ghostCar: true, carTopSpeed: CAR_TOP_SPEED, flySpeed: 144 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, showCoords: false, showAddress: true, treeCollisions: true, ghostCar: true, carTopSpeed: CAR_TOP_SPEED, bikeTopSpeed: BIKE_TOP_SPEED_KMH, vehicle: 0, flySpeed: 144 };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -83,6 +91,8 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   treeCollisions: 'boolean',
   ghostCar: 'boolean',
   carTopSpeed: { min: 50, max: 400, step: 10 },
+  bikeTopSpeed: { min: 50, max: 300, step: 10 },
+  vehicle: { min: 0, max: 1, step: 1 },
   flySpeed: { min: 20, max: FLY_SPEED_MAX, step: 10 },
 };
 

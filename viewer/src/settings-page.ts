@@ -80,9 +80,11 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides' },
   ghostCar: { label: 'Ghost car: replay the best run of a race', note: 'a translucent car, no collision' },
   carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: '120 is the built-in car; high speeds outrun the loading of the world' },
+  bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: '100 is the built-in motocross bike; it is quicker off the road than the car' },
+  vehicle: { label: 'Vehicle to drive', note: 'the switch-vehicle key changes it, also while driving', choices: ['Car', 'Motocross motorbike'] },
   flySpeed: { label: 'Flying speed over the village or world, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
 };
-const SPEED_OPTIONS: (keyof Options)[] = ['carTopSpeed', 'flySpeed'];
+const SPEED_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed', 'flySpeed'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
 const DISPLAY_OPTIONS: (keyof Options)[] = ['groundLook', 'showStats', 'showCoords', 'showAddress', 'treeCollisions', 'ghostCar'];
@@ -411,7 +413,7 @@ export class SettingsPage {
     return [
       el('h3', {}, 'Display'),
       this.optionsTable(s, DISPLAY_OPTIONS),
-      el('h3', {}, 'Speed'),
+      el('h3', {}, 'Vehicles and speed'),
       this.optionsTable(s, SPEED_OPTIONS),
       el('h3', {}, 'Mouse'),
       this.optionsTable(s, MOUSE_OPTIONS),

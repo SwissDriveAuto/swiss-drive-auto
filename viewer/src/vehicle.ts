@@ -63,6 +63,49 @@ export interface VehicleInput {
   /** +1 steers right, −1 left. */
   steer: number;
   handbrake: boolean;
+  /** The motorbike's rider: +1 leans back (wheelie; nose up in the air), −1 forward. The car ignores it. */
+  lean?: number;
+}
+
+/** The vehicles of the driving mode. */
+export type VehicleKind = 'car' | 'bike';
+export const VEHICLE_KINDS: readonly VehicleKind[] = ['car', 'bike'];
+
+/** Where a vehicle's model stands: its root's position and rotation (also what a race's ghost records). */
+export interface VehiclePose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+/** What the driving mode, the races and the HUD use of a vehicle: the car below or the motorbike (bike.ts). */
+export interface DriveVehicle {
+  readonly kind: VehicleKind;
+  readonly position: Vector3;
+  yaw: number;
+  vx: number;
+  vz: number;
+  vy: number;
+  pitch: number;
+  roll: number;
+  steer: number;
+  wheelSpin: number;
+  grounded: boolean;
+  braking: boolean;
+  surface: Surface;
+  hit: boolean;
+  onStep: ((dt: number) => void) | undefined;
+  boost: { target: number; rate: number; left: number } | undefined;
+  topSpeedScale: number;
+  readonly speed: number;
+  place(x: number, z: number, yaw: number, nearY?: number): void;
+  startBoost(target: number, seconds: number): void;
+  update(dt: number, input: VehicleInput): number;
+  /** The model's pose now. */
+  pose(): VehiclePose;
 }
 
 export const NO_INPUT: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
@@ -104,7 +147,8 @@ export const CAR = {
 /** Offsets of the collision capsules along the body, m. */
 const BODY_CIRCLES = [-1.25, 0, 1.25];
 
-export class Vehicle {
+export class Vehicle implements DriveVehicle {
+  readonly kind = 'car' as const;
   readonly position = new Vector3();
   yaw = 0;
   /** World velocity on the ground plane, m/s. */
@@ -163,6 +207,11 @@ export class Vehicle {
   /** Signed speed along the heading, m/s. */
   get speed(): number {
     return this.vx * -Math.sin(this.yaw) + this.vz * -Math.cos(this.yaw);
+  }
+
+  pose(): VehiclePose {
+    const p = this.position;
+    return { x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, roll: this.roll };
   }
 
   /** Scales every surface's top speed (1: the built-in car, about 120 km/h on paved roads). Air drag shrinks with it, so the car reaches the higher speed. */

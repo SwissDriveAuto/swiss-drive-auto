@@ -33,11 +33,13 @@ import {
   Box3,
 } from 'three';
 import { beaconOpacity, columnGeometry } from './beacon.ts';
+import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
 import type { GhostPose } from './ghost.ts';
 import type { Pose } from './race-model.ts';
 import { rampGround, rampRise, type Ramp, type RampBase } from './ramp.ts';
+import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
 
 export type GateLook = 'checkpoint' | 'start' | 'finish';
@@ -170,31 +172,38 @@ interface RampSet {
   bases: RampBase[];
 }
 
-/** A translucent copy of the car that replays the best run. */
+/** A translucent copy of the car (or the motorbike) that replays the best run. */
 export class GhostCar {
   readonly model = new CarModel();
+  readonly bike = new BikeModel();
 
   constructor() {
     this.model.root.name = 'ghost-car';
     this.model.root.visible = false;
+    this.bike.root.name = 'ghost-bike';
+    this.bike.root.visible = false;
     const tint = new Color(0x9fd8ff);
-    this.model.root.traverse((o) => {
-      const mesh = o as Mesh;
-      if (!mesh.isMesh) return;
-      const m = mesh.material as MeshBasicMaterial;
-      m.transparent = true;
-      m.opacity = m.opacity < 1 ? 0.12 : 0.38;
-      m.depthWrite = false;
-      m.color?.lerp(tint, 0.55);
-      mesh.castShadow = false;
-      mesh.renderOrder = 4;
-    });
+    for (const root of [this.model.root, this.bike.root]) {
+      root.traverse((o) => {
+        const mesh = o as Mesh;
+        if (!mesh.isMesh) return;
+        const m = mesh.material as MeshBasicMaterial;
+        m.transparent = true;
+        m.opacity = m.opacity < 1 ? 0.12 : 0.38;
+        m.depthWrite = false;
+        m.color?.lerp(tint, 0.55);
+        mesh.castShadow = false;
+        mesh.renderOrder = 4;
+      });
+    }
   }
 
-  show(p: GhostPose | undefined): void {
+  show(p: GhostPose | undefined, vehicle: VehicleKind = 'car'): void {
     const root = this.model.root;
-    root.visible = !!p;
+    root.visible = !!p && vehicle === 'car';
+    this.bike.root.visible = !!p && vehicle === 'bike';
     if (!p) return;
+    if (vehicle === 'bike') return this.bike.showPose(p);
     root.position.set(p.x, p.y, p.z);
     root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
@@ -228,7 +237,7 @@ export class RaceScene {
     // taller than the checkpoint run's beacons, so the next gate shows from far over roofs and trees
     this.column.scale.set(1.2, 2.6, 1.2);
     this.column.visible = false;
-    this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root);
+    this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root, this.ghost.bike.root);
   }
 
   // ---------------------------------------------------------------- gates

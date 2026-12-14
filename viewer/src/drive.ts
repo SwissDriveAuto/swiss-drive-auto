@@ -10,11 +10,13 @@
  */
 import { Vector3 } from 'three';
 import { Beacons } from './beacon.ts';
+import { barView, Bike, BIKE_CHASE } from './bike.ts';
+import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
 import { CheckpointRun, planRun, runId, type RunEvent } from './race.ts';
 import type { Bounds, RoadNetwork } from './roadnet.ts';
-import { CAR, Vehicle, type VehicleInput } from './vehicle.ts';
+import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 
 export interface DriveWorld {
@@ -45,19 +47,29 @@ export interface CameraPose {
   z: number;
   yaw: number;
   pitch: number;
+  /** Tilt of the view, rad (the bike's views follow its lean a little). */
+  roll?: number;
 }
 
 /** How far from the walker a road is looked for, m. */
 export const ROAD_REACH = 500;
-const CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
+const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
 const BEST_KEY = 'village-twin.drive.best.';
 
 export class Driving {
   readonly world: DriveWorld;
-  readonly vehicle: Vehicle;
+  readonly car: Vehicle;
+  readonly bike: Bike;
   readonly model = new CarModel();
+  readonly bikeModel = new BikeModel();
+  /** The vehicle in use (`switchTo` changes it). */
+  kind: VehicleKind = 'car';
+  /** Called after every physics step of either vehicle (a race's gates and ramps). */
+  onStep: ((dt: number) => void) | undefined;
+  /** A vehicle has been got into (it stays parked where it was left). */
+  private placed = false;
   private readonly beacons = new Beacons();
   /** Checkpoint beacons: visible only while driving. */
   readonly markers = this.beacons.group;
@@ -79,13 +91,54 @@ export class Driving {
   constructor(world: DriveWorld, storage?: BestTimes) {
     this.world = world;
     this.storage = storage;
-    this.vehicle = new Vehicle({
-      groundAt: (x, z, nearY) => this.groundAt(x, z, nearY),
-      surfaceAt: (x, z) => world.roads.surfaceAt(x, z),
+    const env = {
+      groundAt: (x: number, z: number, nearY: number) => this.groundAt(x, z, nearY),
+      surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
       obstacles: world.obstacles,
-    });
+    };
+    this.car = new Vehicle(env);
+    this.bike = new Bike(env);
+    for (const v of [this.car, this.bike]) v.onStep = (dt) => this.onStep?.(dt);
+    // after a crash the bike stands up where it fell (back on a road if that is inside a building)
+    this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw);
     this.model.root.visible = false;
+    this.bikeModel.root.visible = false;
     this.markers.visible = false;
+  }
+
+  /** The vehicle in use. */
+  get vehicle(): DriveVehicle {
+    return this.kind === 'bike' ? this.bike : this.car;
+  }
+
+  /**
+   * Changes the vehicle: the other one takes its place (position, heading and,
+   * driving, the speed along the heading). Returns false when it is the one in use.
+   */
+  switchTo(kind: VehicleKind): boolean {
+    if (kind === this.kind) return false;
+    const from = this.vehicle;
+    const p = from.position;
+    const speed = from.grounded ? from.speed : 0;
+    this.kind = kind;
+    const to = this.vehicle;
+    if (this.placed) {
+      to.place(p.x, p.z, from.yaw, p.y + 0.3);
+      if (this.active && speed) {
+        to.vx = -Math.sin(to.yaw) * speed;
+        to.vz = -Math.cos(to.yaw) * speed;
+      }
+    }
+    this.showModels();
+    if (this.run) this.loadBest();
+    return true;
+  }
+
+  private showModels(): void {
+    this.model.root.visible = this.placed && this.kind === 'car';
+    this.bikeModel.root.visible = this.placed && this.kind === 'bike';
+    if (this.kind === 'car') this.model.sync(this.car);
+    else this.bikeModel.sync(this.bike, 0);
   }
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
@@ -122,7 +175,7 @@ export class Driving {
     const p = this.vehicle.position;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
-    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, CAR.width / 2)) this.reset();
+    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : CAR.width / 2)) this.reset();
   }
 
   /**
@@ -136,7 +189,8 @@ export class Driving {
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
     this.camReady = false;
-    this.model.root.visible = true;
+    this.placed = true;
+    this.showModels();
     this.markers.visible = !this.quietRun;
     if (!this.run) this.newRun(this.seed);
     this.sync(walker);
@@ -211,13 +265,18 @@ export class Driving {
     this.seed = seed;
     const points = planRun(this.world.roads, seed, this.world.runStart, { bounds: this.world.bounds });
     this.run = new CheckpointRun(points);
-    const saved = Number(this.storage?.getItem(this.bestKey()) ?? NaN);
-    this.best = Number.isFinite(saved) && saved > 0 ? saved : undefined;
+    this.loadBest();
     this.buildMarkers();
   }
 
+  private loadBest(): void {
+    const saved = Number(this.storage?.getItem(this.bestKey()) ?? NaN);
+    this.best = Number.isFinite(saved) && saved > 0 ? saved : undefined;
+  }
+
+  /** Best times of a checkpoint run are kept per vehicle (the car's under the key of old). */
   private bestKey(): string {
-    return `${BEST_KEY}${runId(this.run?.points ?? [])}`;
+    return `${BEST_KEY}${runId(this.run?.points ?? [])}${this.kind === 'car' ? '' : `.${this.kind}`}`;
   }
 
   private buildMarkers(): void {
@@ -252,7 +311,11 @@ export class Driving {
       this.storage?.setItem(this.bestKey(), this.best.toFixed(2));
     }
     if (event) this.styleMarkers();
-    this.model.sync(this.vehicle);
+    if (this.kind === 'car') this.model.sync(this.car);
+    else {
+      this.bikeModel.firstPerson = this.view === 'hood' && !this.bike.crash;
+      this.bikeModel.sync(this.bike, dt);
+    }
     return event;
   }
 
@@ -265,7 +328,12 @@ export class Driving {
   camera(dt: number, orbitYaw = 0, orbitPitch = 0): CameraPose {
     const v = this.vehicle;
     const p = v.position;
-    if (this.view === 'hood') {
+    const bike = this.kind === 'bike';
+    if (this.view === 'hood' && bike && !this.bike.crash) {
+      this.camReady = false;
+      return barView(this.bike, orbitYaw, orbitPitch);
+    }
+    if (this.view === 'hood' && !bike) {
       const fx = -Math.sin(v.yaw);
       const fz = -Math.cos(v.yaw);
       this.camReady = false;
@@ -273,6 +341,7 @@ export class Driving {
       const ahead = 1.0;
       return { x: p.x + fx * ahead, y: p.y + 1.45 + Math.sin(v.pitch) * ahead, z: p.z + fz * ahead, yaw: v.yaw + orbitYaw, pitch: v.pitch - 0.04 + orbitPitch };
     }
+    const CHASE = bike ? BIKE_CHASE : CAR_CHASE;
     const yaw = v.yaw + orbitYaw;
     const elev = Math.max(-0.1, Math.min(1.2, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch));
     const tx = p.x;
@@ -306,6 +375,8 @@ export class Driving {
     const dx = tx - eye.x;
     const dy = ty - eye.y;
     const dz = tz - eye.z;
-    return { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+    // the bike's chase camera follows a little of its lean (not while it lies on its side)
+    const roll = bike && !this.bike.crash ? this.bike.roll * 0.25 : 0;
+    return { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), roll };
   }
 }

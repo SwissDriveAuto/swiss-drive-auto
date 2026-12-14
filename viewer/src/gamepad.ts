@@ -64,9 +64,11 @@ export interface PadIntent {
   /** Driving: left stick x, −1…1 (analogue). */
   steer: number;
   handbrake: boolean;
+  /** Driving the motorbike: the look axis's up / down leans, pulled towards the player (down) +1 leans back (wheelie), pushed up −1 forward; never inverted (`invertY` is for looking). */
+  lean: number;
 }
 
-export const NO_PAD_INTENT: PadIntent = Object.freeze({ move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, fast: false, climb: 0, throttle: 0, steer: 0, handbrake: false }) as PadIntent;
+export const NO_PAD_INTENT: PadIntent = Object.freeze({ move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, fast: false, climb: 0, throttle: 0, steer: 0, handbrake: false, lean: 0 }) as PadIntent;
 
 export interface PadOptions {
   /** Radial dead zone of the sticks (fraction of full deflection). */
@@ -198,7 +200,8 @@ export class PadMapper {
     const value = (id: ActionId) => this.axis(pad, id, mode);
     // walking sprint lasts while the stick is pushed
     if (mode !== 'fly' && !this.axis(pad, 'forward') && !this.axis(pad, 'strafe')) this.sprint = false;
-    const look = o.invertY ? -value('look') : value('look');
+    const rawLook = value('look');
+    const look = o.invertY ? -rawLook : rawLook;
     const intent: PadIntent = {
       move: { x: value('strafe') * o.moveSpeed, y: value('forward') * o.moveSpeed },
       look: { x: value('turn') * o.lookSpeed, y: look * o.lookSpeed },
@@ -207,6 +210,7 @@ export class PadMapper {
       throttle: value('throttle'),
       steer: value('steer'),
       handbrake: this.isHeld(pad, 'handbrake', mode),
+      lean: mode === 'drive' ? -rawLook : 0,
     };
     return { intent, actions, activated, lost: false };
   }

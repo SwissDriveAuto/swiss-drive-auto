@@ -39,6 +39,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
 - [x] Driving: ghost car of the best run (user-made races, v0.23)
+- [x] Driving: a motocross motorbike as a second vehicle, with wheelies, jumps with air control, crashes, best times and ghosts per vehicle (v0.26)
 - [x] Obstacles besides buildings, trees: the game look's tree trunks stop the walker and the car (spatial hash, switch on the settings page)
 - [ ] Obstacles besides buildings: walls, fences, bridge railings
 - [ ] Real junctions and measured road widths

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, checkRace, checkResult, crossGate, formatRaceTime, isSlug, newRace, playable, RaceRun, runGates, slugFor, stampDiffers, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
+import { addResult, checkRace, checkResult, crossGate, formatRaceTime, isSlug, newRace, playable, RaceRun, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
 
 const STAMP: PackageStamp = { format: 'village-twin-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
 const NORTH = 0; // forward is −z
@@ -198,6 +198,26 @@ describe('race files', () => {
     const c = addResult(b.doc, 'r-1', STAMP, 55, [19, 38, 55]);
     assert.ok(c.record);
     assert.equal(checkResult(c.doc).best!.time, 55);
+  });
+
+  it('keep results per vehicle: a bike time never replaces the car record, old files count as car', () => {
+    const t = new Date('2026-01-01T00:00:00Z');
+    const car = addResult(undefined, 'r-1', STAMP, 60, [60], t);
+    const bike = addResult(car.doc, 'r-1', STAMP, 50, [50], t, 'bike');
+    assert.ok(bike.record, 'the first bike time is the bike record');
+    assert.equal(bike.doc.best!.time, 60, 'the car record stays');
+    assert.equal(bike.doc.recent.length, 1, 'the car runs stay');
+    assert.equal(vehicleResults(bike.doc, 'bike')!.best!.time, 50);
+    const slower = addResult(bike.doc, 'r-1', STAMP, 70, [70], t, 'bike');
+    assert.ok(!slower.record);
+    assert.deepEqual(vehicleResults(slower.doc, 'bike')!.recent.map((r) => r.time), [70, 50]);
+    assert.equal(checkResult(structuredClone(slower.doc)).bike!.best!.time, 50, 'validates');
+    // a file written before the motorbike: everything is the car's
+    const old = structuredClone(car.doc);
+    assert.equal(vehicleResults(checkResult(old), 'car')!.best!.time, 60);
+    assert.equal(vehicleResults(old, 'bike'), undefined);
+    assert.throws(() => checkResult({ ...car.doc, bike: { recent: 'x' } }), /bike\.recent/);
+    assert.throws(() => checkResult({ ...car.doc, bike: 3 }), /bike/);
   });
 
   it('format times', () => {

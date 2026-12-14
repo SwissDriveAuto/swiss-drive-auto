@@ -9,6 +9,7 @@
  * text.
  */
 import { checkHead, Problems, type PackageStamp } from './race-model.ts';
+import type { VehicleKind } from './vehicle.ts';
 
 export const GHOST_FORMAT = 'village-twin-ghost';
 /** Samples a second. */
@@ -26,12 +27,18 @@ export interface GhostPose {
   roll: number;
 }
 
-/** The ghost of a race's best run, as saved. */
+/**
+ * The ghost of a race's best run with one vehicle, as saved: the car's under
+ * the race's id (as before the motorbike), the motorbike's under
+ * `ghostId(race, 'bike')`, with `vehicle: 'bike'`.
+ */
 export interface GhostDoc {
   format: typeof GHOST_FORMAT;
   version: 1;
-  /** The race's id. */
+  /** Its id in the store (see `ghostId`). */
   id: string;
+  /** The vehicle that set it (absent: the car). */
+  vehicle?: VehicleKind;
   created: string;
   updated: string;
   package: PackageStamp;
@@ -119,10 +126,16 @@ export function decodeGhost(data: string, count: number): GhostPose[] {
   return out;
 }
 
-export function makeGhost(raceId: string, time: number, samples: readonly GhostPose[], stamp: PackageStamp, now = new Date()): GhostDoc {
+/** Where a race's ghost of a vehicle is stored: the car's under the race's id, others under `<id>-<vehicle>` (race ids end in a five-character tail, so this never names a race). */
+export const ghostId = (raceId: string, vehicle: VehicleKind = 'car'): string => (vehicle === 'car' ? raceId : `${raceId.slice(0, 58)}-${vehicle}`);
+
+export function makeGhost(raceId: string, time: number, samples: readonly GhostPose[], stamp: PackageStamp, now = new Date(), vehicle: VehicleKind = 'car'): GhostDoc {
   const t = now.toISOString();
-  return { format: GHOST_FORMAT, version: 1, id: raceId, created: t, updated: t, package: stamp, time, rate: GHOST_RATE, count: samples.length, data: encodeGhost(samples) };
+  return { format: GHOST_FORMAT, version: 1, id: ghostId(raceId, vehicle), ...(vehicle === 'car' ? {} : { vehicle }), created: t, updated: t, package: stamp, time, rate: GHOST_RATE, count: samples.length, data: encodeGhost(samples) };
 }
+
+/** The vehicle a ghost shows. */
+export const ghostVehicle = (g: Pick<GhostDoc, 'vehicle'>): VehicleKind => g.vehicle ?? 'car';
 
 export function checkGhost(json: unknown): GhostDoc {
   const p = new Problems();
@@ -131,6 +144,7 @@ export function checkGhost(json: unknown): GhostDoc {
   checkHead(g, GHOST_FORMAT, p);
   if (typeof g.time !== 'number' || !(g.time > 0) || g.time > 24 * 3600) p.add('time', 'not a positive number of seconds');
   if (g.rate !== GHOST_RATE) p.add('rate', `not ${GHOST_RATE}`);
+  if (g.vehicle !== undefined && g.vehicle !== 'car' && g.vehicle !== 'bike') p.add('vehicle', 'not car or bike');
   const count = g.count;
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > GHOST_MAX_SECONDS * GHOST_RATE) p.add('count', 'not a sample count');
   if (typeof g.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(g.data)) p.add('data', 'not base64');

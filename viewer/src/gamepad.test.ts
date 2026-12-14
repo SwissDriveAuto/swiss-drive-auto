@@ -109,6 +109,24 @@ describe('gamepad mapping', () => {
     }
   });
 
+  it('leans the motorbike with the right stick up and down (pulled back: wheelie), never inverted, and switches vehicles on LB', () => {
+    for (const invertY of [false, true]) {
+      const m = new PadMapper({ invertY });
+      m.update(pad({ pressed: [BUTTON.start] }), 'drive');
+      assert.ok(near(m.update(pad({ axes: [0, 0, 0, 1] }), 'drive').intent.lean, 1), 'stick pulled towards the player leans back');
+      assert.ok(near(m.update(pad({ axes: [0, 0, 0, -1] }), 'drive').intent.lean, -1), 'pushed away leans forward');
+      assert.equal(m.update(pad({ axes: [0, 0, 0, 1] }), 'walk').intent.lean, 0, 'only while driving');
+    }
+    const m = new PadMapper();
+    m.update(pad({ pressed: [BUTTON.start] }), 'walk');
+    m.update(pad(), 'walk');
+    assert.deepEqual(m.update(pad({ pressed: [BUTTON.lb] }), 'walk').actions, ['vehicle'], 'on foot, before getting in');
+    m.update(pad(), 'drive');
+    assert.deepEqual(m.update(pad({ pressed: [BUTTON.lb] }), 'drive').actions, ['vehicle'], 'driving');
+    m.update(pad(), 'fly');
+    assert.deepEqual(m.update(pad({ pressed: [BUTTON.lb] }), 'fly').actions, [], 'flying: LB sinks');
+  });
+
   it('a button held across a mode change fires once', () => {
     const m = new PadMapper();
     m.update(pad({ pressed: [BUTTON.start] }), 'walk');

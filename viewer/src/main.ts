@@ -37,7 +37,7 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
-import { CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, saveSettings, stepFlySpeed, urlOptions, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, saveSettings, stepFlySpeed, urlOptions, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
@@ -48,6 +48,8 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { DriveHud } from './drive-hud.ts';
+import { rampLean } from './bike.ts';
+import { WheelieMeter } from './bike-hud.ts';
 import { nextQuality, parseQuality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
@@ -90,6 +92,7 @@ const attributionEl = document.getElementById('attribution')!;
 const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!, document.getElementById('location')!);
 const locationHud = new LocationHud(hud);
 const driveHud = new DriveHud(document.getElementById('drive')!);
+const wheelieMeter = new WheelieMeter(document.getElementById('drive-dash')!);
 
 // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `?depth=standard` turns it off
 const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: params.get('depth') !== 'standard' });
@@ -214,7 +217,7 @@ function useSettings(s: Settings): void {
   }
   if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
   if (village) flySpeed = o.flySpeed / 3.6;
-  if (driving) driving.vehicle.topSpeedScale = o.carTopSpeed / CAR_TOP_SPEED;
+  if (driving) useVehicleOptions(driving, o);
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -256,6 +259,29 @@ void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyM
   .catch(() => undefined);
 let carWasHit = false;
 let carSpeed = 0;
+/** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
+let keyLean = 0;
+
+/** The vehicle chosen in the settings. */
+const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
+
+/** Top speeds and the chosen vehicle (switching mid-race restarts the race with the other one). */
+function useVehicleOptions(d: Driving, o: Options): void {
+  d.car.topSpeedScale = o.carTopSpeed / CAR_TOP_SPEED;
+  d.bike.topSpeedScale = o.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
+  if (d.switchTo(chosenVehicle(o)) && races?.racing) races.restart();
+}
+
+const VEHICLE_NAMES = { car: 'car', bike: 'motocross motorbike' } as const;
+
+/** The switch-vehicle key: the other vehicle, remembered in the settings; while driving it takes the place of the one in use. */
+function switchVehicle(): void {
+  const next = { ...settings, options: { ...settings.options, vehicle: (settings.options.vehicle + 1) % VEHICLE_CHOICES.length } };
+  useSettings(next);
+  saveSettings(settingsStorage, next);
+  const kind = chosenVehicle(next.options);
+  hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]} (${keys('drive')} gets on)`);
+}
 const snap = new SnapTurn(30);
 let xrRecentre = false;
 
@@ -769,6 +795,9 @@ function onAction(a: Action, source?: 'pad'): void {
     case 'design':
       void designer?.toggle();
       break;
+    case 'vehicle':
+      switchVehicle();
+      break;
     case 'drive-view':
       if (!driving?.active) break;
       driving.view = driving.view === 'chase' ? 'hood' : 'chase';
@@ -933,7 +962,13 @@ async function makeDriving(): Promise<Driving | string> {
     localStore(),
   );
   graphics.adopt(d.model.root);
-  scene.add(d.model.root, d.markers);
+  graphics.adopt(d.bikeModel.root);
+  scene.add(d.model.root, d.bikeModel.root, d.markers);
+  d.bike.onCrash = (cause) => {
+    const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', wall: 'into a wall' }[cause];
+    hud.setNote(`Crash: ${why}. The bike is put back up in a moment`);
+    gamepad.rumble(1, 0.8, 450);
+  };
   races?.attach(d);
   return d;
 }
@@ -954,7 +989,7 @@ async function toggleDriving(): Promise<void> {
     return;
   }
   driving = d;
-  d.vehicle.topSpeedScale = effectiveOptions(settings, urlSettings).carTopSpeed / CAR_TOP_SPEED;
+  useVehicleOptions(d, effectiveOptions(settings, urlSettings));
   const msg = d.enter(walker, desktop.yaw);
   if (msg) {
     hud.setNote(msg);
@@ -968,8 +1003,9 @@ async function toggleDriving(): Promise<void> {
     const k = gamepad.active ? padText(b, id, true) : keys(id);
     return k && k !== '(not bound)' ? `${k} ${what}` : '';
   };
+  const bike = d.kind === 'bike';
   hud.setNote(
-    `Driving: ${[hint('throttle', 'throttle and brake'), hint('steer', 'steers'), hint('handbrake', 'handbrake'), hint('drive-view', 'camera'), hint('drive-reset', 'back on the road'), hint('drive', 'get out')]
+    `${bike ? 'Motorbike' : 'Driving'}: ${[hint('throttle', 'throttle and brake'), hint('steer', 'steers'), bike ? (gamepad.active ? 'Right stick ↓ ↑ leans back / forward (wheelie)' : hint('lean', 'lean back / forward (wheelie)')) : '', hint('handbrake', bike ? 'rear brake' : 'handbrake'), hint('drive-view', 'camera'), hint('vehicle', bike ? 'car' : 'motorbike'), hint('drive-reset', 'back on the road'), hint('drive', 'get out')]
       .filter(Boolean)
       .join(', ')}`,
   );
@@ -994,7 +1030,11 @@ function updateDriving(dt: number, now: number): void {
   // keyboard and pad add up; the pad's triggers and stick stay analogue
   const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
   const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
-  const event = d.update(dt, { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake }, now, walker);
+  // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
+  const bike = d.kind === 'bike';
+  keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
+  const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
+  const event = d.update(dt, { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean }, now, walker);
   if (event === 'start') hud.setNote('Go! The clock is running');
   else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
   else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
@@ -1004,11 +1044,12 @@ function updateDriving(dt: number, now: number): void {
   if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
   carWasHit = hit;
   carSpeed = Math.abs(d.vehicle.speed);
-  // the right stick looks around the car
+  // the right stick looks around the car (on the motorbike its up / down leans instead)
+  const lookY = bike ? 0 : pad.look.y;
   k.yaw -= pad.look.x * PAD_TURN * dt;
-  k.pitch = Math.max(-1.2, Math.min(1.2, k.pitch + pad.look.y * PAD_PITCH * dt));
+  k.pitch = Math.max(-1.2, Math.min(1.2, k.pitch + lookY * PAD_PITCH * dt));
   // the camera swings back behind the car once the mouse and the stick are let go
-  if (!k.dragging && !pad.look.x && !pad.look.y) {
+  if (!k.dragging && !pad.look.x && !lookY) {
     const back = Math.exp(-2 * dt);
     k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
     k.pitch *= back;
@@ -1018,10 +1059,11 @@ function updateDriving(dt: number, now: number): void {
   camera.position.y = EYE_HEIGHT;
   rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
   rig.rotation.y = pose.yaw;
-  camera.rotation.set(pose.pitch, 0, 0);
+  camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
   driveHud.route = nav?.minimapRoute;
   driveHud.race = races?.hud();
   driveHud.update(d, now, camera);
+  wheelieMeter.update(bike ? d.bike : undefined);
 }
 
 // ---------------------------------------------------------------- per frame
@@ -1374,6 +1416,10 @@ Object.assign(window, {
       return {
         active: driving.active,
         view: driving.view,
+        kind: driving.kind,
+        wheelie: driving.bike.wheelie,
+        crash: driving.bike.crash?.cause,
+        lastLanding: driving.bike.lastLanding,
         x: v.position.x,
         y: v.position.y,
         z: v.position.z,
