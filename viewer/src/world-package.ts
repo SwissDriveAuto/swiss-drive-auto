@@ -1236,30 +1236,32 @@ export class WorldStreamer implements Scenery {
   }
 
   /** Counts for the overlay and tests. */
-  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; ground: number; trees: number; cards: number; look: GroundLookId; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
+  info(): { terrain: number[]; shown: number; imagery: number; buildings: number; far: number; roads: number; lines: number; ground: number; trees: number; cards: number; look: GroundLookId; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
     const terrain = this.manifest.levels.map(() => 0);
     let buildings = 0;
     let far = 0;
     let roads = 0;
     let lines = 0;
     let ground = 0;
+    let imagery = 0;
     let parsed = 0;
     for (const it of this.items.values()) {
       if (it.state === 'parsed') parsed++;
       if (it.state !== 'ready') continue;
       if (it.kind === 'terrain') terrain[Number(it.id.split('/')[0])]!++;
       else if (it.kind === 'ground') ground++;
+      else if (it.kind === 'imagery') imagery++;
       else if (it.kind === 'buildings') buildings++;
       else if (it.kind === 'far') far++;
       else if (it.kind === 'roads') roads++;
       else lines++;
     }
-    return { terrain, shown: this.display.size, buildings, far, roads, lines, ground, trees: this.trees.count, cards: this.cards.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round((this.loadedBytes + this.trees.bytes + this.cards.bytes) / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
+    return { terrain, shown: this.display.size, imagery, buildings, far, roads, lines, ground, trees: this.trees.count, cards: this.cards.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round((this.loadedBytes + this.trees.bytes + this.cards.bytes) / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
   }
 
   stats(): string[] {
     const i = this.info();
-    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}${i.look === 'game' ? `  ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far` : ''}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
+    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)${i.imagery ? `  img ${i.imagery}` : ''}  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}${i.look === 'game' ? `  ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far` : ''}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
   }
 }
 
