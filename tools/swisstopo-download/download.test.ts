@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { downloadFile } from './download.ts';
-import { body, FILES, mockApi, multihash } from './mock-api.ts';
+import { body, FILES, mockApi, multihash, testZip } from './mock-api.ts';
+import { NATIONAL_HEIGHTS } from './profiles.ts';
+import { verifyZip } from './zip-check.ts';
 import type { PlannedFile } from './plan.ts';
 import { sha256FromMultihash } from './stac.ts';
 
@@ -65,4 +67,29 @@ test('a 404 is not retried', async () => {
   const f = { ...planned(), href: 'https://nowhere.test/missing.tif' };
   await assert.rejects(downloadFile(dir, f, { fetch: api.fetch, retry: fast }), /HTTP 404/);
   assert.equal(api.requests.length, 1);
+});
+
+test('a file without a published checksum is verified by its zip CRC-32s', async () => {
+  const dir = await tmp();
+  const api = mockApi();
+  const zip = testZip();
+  const f: PlannedFile = { dataset: 'heights-national', collection: 'c', item: 'i', itemDate: '', asset: 'a.zip', href: NATIONAL_HEIGHTS.direct!.url, size: zip.length, relPath: 'c/a.zip', verify: 'zip' };
+  assert.equal(await downloadFile(dir, f, { fetch: api.fetch, retry: fast }), 'downloaded');
+  assert.match(f.sha256 ?? '', /^[0-9a-f]{64}$/);
+  // a corrupted transfer of the same size fails the check
+  const g = { ...f, relPath: 'c/b.zip', sha256: undefined };
+  api.corrupt.add(f.href);
+  await assert.rejects(downloadFile(dir, g, { fetch: api.fetch, retry: fast }), /zip check failed/);
+  await assert.rejects(stat(path.join(dir, g.relPath)));
+});
+
+test('verifyZip finds a flipped byte', async () => {
+  const dir = await tmp();
+  const good = testZip('x.asc', 'hello hello hello hello\n');
+  await writeFile(path.join(dir, 'good.zip'), good);
+  assert.deepEqual(await verifyZip(path.join(dir, 'good.zip')), ['x.asc']);
+  const bad = Buffer.from(good);
+  bad[40]! ^= 0xff;
+  await writeFile(path.join(dir, 'bad.zip'), bad);
+  await assert.rejects(verifyZip(path.join(dir, 'bad.zip')));
 });

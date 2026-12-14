@@ -13,8 +13,23 @@ export interface Source {
   asset: AssetRule;
 }
 
+/**
+ * A national file published outside the STAC API, at a fixed address (the
+ * DHM25 height model). Its size and date come from the server; it has no
+ * published checksum, so the archive's own CRC-32s are verified instead.
+ */
+export interface DirectSource {
+  url: string;
+  /** Folder name under swisstopo/, and the manifest's collection (the geo.admin.ch layer id). */
+  collection: string;
+  item: string;
+  verify: 'zip';
+}
+
 export interface DatasetSpec {
   name: string;
+  /** Instead of STAC sources: one file at a fixed address. */
+  direct?: DirectSource;
   /**
    * The file is republished under the same name (e.g. daily): it is stored in a
    * folder named after its dataset date, so a newer release is added next to
@@ -36,6 +51,18 @@ export interface Profile {
 
 /** The official directory of building addresses (Amtliches Verzeichnis der Gebäudeadressen). */
 export const ADDRESSES_COLLECTION = 'ch.swisstopo.amtliches-gebaeudeadressverzeichnis';
+
+/**
+ * The coarse national height model DHM25 (25 m matrix model, ESRI ASCII grid
+ * in LV03, Switzerland and Liechtenstein), swisstopo open government data;
+ * for the national base of a world package (spec v0.22).
+ */
+export const DHM25_COLLECTION = 'ch.swisstopo.digitales-hoehenmodell_25';
+export const NATIONAL_HEIGHTS: DatasetSpec = {
+  name: 'heights-national',
+  sources: [],
+  direct: { url: 'https://cms.geo.admin.ch/ogd/topography/DHM25_MM_ASCII_GRID.zip', collection: DHM25_COLLECTION, item: 'dhm25_mm_ascii_grid', verify: 'zip' },
+};
 
 /** Default canton for the canton profile; override with --canton. */
 export const DEFAULT_CANTON = 'TI';
@@ -69,7 +96,7 @@ export function profileDatasets(profile: Profile, quality: { heights?: string; i
 export const PROFILES: Record<string, Profile> = {
   canton: {
     name: 'canton',
-    description: 'Whole canton at low resolution: terrain 2 m, imagery 2 m, buildings, road network, boundaries, building addresses',
+    description: 'Whole canton at low resolution: terrain 2 m, imagery 2 m, buildings, road network, boundaries, building addresses, national heights 25 m',
     area: 'canton',
     datasets: [
       HEIGHTS['2m']!,
@@ -85,6 +112,8 @@ export const PROFILES: Record<string, Profile> = {
       { name: 'boundaries', sources: [{ collection: 'ch.swisstopo.swissboundaries3d', asset: { suffix: '.gpkg.zip' } }] },
       // the official directory of building addresses, one national CSV (updated daily; Liechtenstein is a separate item)
       { name: 'addresses', dated: true, sources: [{ collection: ADDRESSES_COLLECTION, asset: { suffix: '_ch_2056.csv.zip' } }] },
+      // the coarse heights of the whole country, for the national base around the canton
+      NATIONAL_HEIGHTS,
     ],
   },
   site: {

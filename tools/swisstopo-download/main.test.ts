@@ -32,7 +32,12 @@ test('canton profile with --yes downloads, writes a manifest, and is resumable',
   const { dataDir, api, lines, go } = await setup();
   assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 0);
   const manifest = JSON.parse(await readFile(path.join(dataDir, 'swisstopo', 'manifest.json'), 'utf8')) as Manifest;
-  assert.equal(manifest.entries.length, 6 + 6 + 1 + 1 + 1 + 1);
+  assert.equal(manifest.entries.length, 6 + 6 + 1 + 1 + 1 + 1 + 1);
+  // the national heights: no published checksum, so the zip was checked and its SHA-256 recorded
+  const dhm = manifest.entries.find((x) => x.dataset === 'heights-national')!;
+  assert.equal(dhm.path, 'ch.swisstopo.digitales-hoehenmodell_25/DHM25_MM_ASCII_GRID.zip');
+  assert.equal(dhm.itemDate, '2021-02-05T15:44:41.000Z');
+  assert.match(dhm.sha256 ?? '', /^[0-9a-f]{64}$/);
   // the address directory is republished under the same name: kept in a folder of its date
   assert.deepEqual(
     manifest.entries.filter((x) => x.dataset === 'addresses').map((x) => x.path),
@@ -47,6 +52,8 @@ test('canton profile with --yes downloads, writes a manifest, and is resumable',
   lines.length = 0;
   assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 0);
   assert.equal(gets(), before, 'second run downloads nothing');
+  const again = JSON.parse(await readFile(path.join(dataDir, 'swisstopo', 'manifest.json'), 'utf8')) as Manifest;
+  assert.equal(again.entries.find((x) => x.dataset === 'heights-national')!.sha256, dhm.sha256, 'the recorded checksum is kept');
   assert.match(lines.join('\n'), /terrain-2m.*6 \(/);
 });
 

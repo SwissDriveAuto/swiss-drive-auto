@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { checkResponse, withRetry, type FetchFn, type RetryOptions } from '../lib/http.ts';
 import type { PlannedFile } from './plan.ts';
+import { verifyZip } from './zip-check.ts';
 
 export type DownloadOutcome = 'skipped' | 'downloaded';
 
@@ -40,8 +41,10 @@ class IncompleteDownload extends Error {}
 /**
  * Downloads one file to `<swisstopoDir>/<relPath>`. Writes to `<file>.part`,
  * resumes a partial file with an HTTP Range request, verifies size and
- * SHA-256 (when known), then renames into place. A checksum mismatch discards
- * the partial file and retries from zero.
+ * SHA-256 (when known; for a file without a published checksum and `verify:
+ * 'zip'`, the archive's CRC-32s, and the computed SHA-256 is recorded), then
+ * renames into place. A checksum mismatch discards the partial file and
+ * retries from zero.
  */
 export async function downloadFile(swisstopoDir: string, f: PlannedFile, deps: DownloadDeps): Promise<DownloadOutcome> {
   const dest = path.join(swisstopoDir, f.relPath);
@@ -84,6 +87,16 @@ export async function downloadFile(swisstopoDir: string, f: PlannedFile, deps: D
     if (f.sha256 && digest !== f.sha256) {
       await rm(part, { force: true });
       throw new IncompleteDownload(`checksum mismatch for ${f.relPath}`);
+    }
+    if (f.verify === 'zip') {
+      try {
+        await verifyZip(part);
+      } catch (err) {
+        await rm(part, { force: true });
+        throw new IncompleteDownload(`zip check failed for ${f.relPath}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      // no published checksum: record the verified file's own, so builds fingerprint it
+      f.sha256 = digest;
     }
   }, deps.retry);
 

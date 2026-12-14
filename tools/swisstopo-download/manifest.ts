@@ -50,7 +50,13 @@ export function toEntry(f: PlannedFile): ManifestEntry {
 export async function updateManifest(dir: string, files: readonly PlannedFile[], source: string, now = new Date()): Promise<Manifest> {
   const existing = await readManifest(dir);
   const byPath = new Map((existing?.entries ?? []).map((e) => [e.path, e]));
-  for (const f of files) byPath.set(f.relPath, toEntry(f));
+  for (const f of files) {
+    const entry = toEntry(f);
+    // a file without a published checksum keeps the one recorded when it was downloaded and verified
+    const old = byPath.get(f.relPath);
+    if (!entry.sha256 && old?.sha256 && old.size === entry.size) entry.sha256 = old.sha256;
+    byPath.set(f.relPath, entry);
+  }
   const manifest: Manifest = {
     source,
     updated: now.toISOString(),
