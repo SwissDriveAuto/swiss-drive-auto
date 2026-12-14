@@ -8,7 +8,8 @@ import { buildRoadNetwork, fitTerrainToRoads, profileAt } from './road-network.t
 import { classifyRoad } from './roads.ts';
 import { fixtureRoad, tunnelHill, tunnelLines } from './tunnel-fixture.ts';
 import { TerrainPosts } from './terrain.ts';
-import { collarDeck, halfWidthAt, insideOpening, MAX_OPEN, MIN_OPEN, portalPush, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, tunnelPortals } from './tunnels.ts';
+import { collarDeck, halfWidthAt, insideOpening, MAX_OPEN, MIN_OPEN, portalPush, roofAt, sectionOutline, TUBE_COLLAR, tubeSection } from './tunnels.ts';
+import { tunnelPortals } from './tunnel-portals.ts';
 import { ROAD_TUNNEL_CODE } from './types.ts';
 
 // fictional coordinates

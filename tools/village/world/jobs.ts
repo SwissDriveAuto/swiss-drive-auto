@@ -46,7 +46,7 @@ import { clipPolyline, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
-import { inRects, tunnelPortals } from '../tunnels.ts';
+import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { groundTile } from './ground.ts';
