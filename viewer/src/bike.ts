@@ -32,7 +32,7 @@
  * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
  */
 import { Euler, Vector3 } from 'three';
-import { CAR, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { CAR, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -94,6 +94,10 @@ export const BIKE = {
     pitch: 5.5,
     damping: 1.4,
     yaw: 1.1,
+    /** Without lean the bike settles towards its flight path (1/s²), held between this far nose-down and nose-up, rad (so let go it lands on both wheels or the rear). */
+    settle: 3,
+    settleDown: 0,
+    settleUp: 0.5,
   },
   /** Landing limits: nose down below the ground, nose up over it, sideways to the travel, leaned over (rad). */
   landing: { noseDown: 0.4, tail: 1.0, side: 0.6, roll: 0.75 },
@@ -228,7 +232,7 @@ export class Bike implements DriveVehicle {
 
   update(dt: number, input: VehicleInput): number {
     this.acc += Math.min(dt, 0.25);
-    const parts = Math.max(1, Math.ceil(this.topSpeedScale));
+    const parts = stepParts(this.topSpeedScale, this.speed);
     let n = 0;
     while (this.acc >= CAR.step - 1e-9) {
       this.acc -= CAR.step;
@@ -298,18 +302,22 @@ export class Bike implements DriveVehicle {
       this.roll += (leanTo - this.roll) * Math.min(1, dt * BIKE.leanRate);
       this.wheelSpin += (vf / BIKE.wheelRadius) * dt;
     } else {
-      // in the air: the rider pitches the bike, steering turns and leans it a little; the velocity keeps its way
+      // in the air: the rider pitches the bike; steering turns it and its flight together (arcade air control, so it never lands sideways) and leans it a little
       const A = BIKE.air;
-      this.pitchRate += (A.pitch * lean - A.damping * this.pitchRate - 0.25) * dt;
+      // let go, the bike settles towards its flight path, never further nose-down than A.settleDown (a safe landing)
+      const hs = Math.hypot(this.vx, this.vz);
+      const settle = lean === 0 ? A.settle * (Math.max(-A.settleDown, Math.min(A.settleUp, Math.atan2(this.vy, Math.max(hs, 1)))) - this.pitch) : 0;
+      this.pitchRate += (A.pitch * lean - A.damping * this.pitchRate + settle) * dt;
       this.pitch += this.pitchRate * dt;
+      const k = Math.exp(-BIKE.drag * hs * dt);
+      const wx = this.vx * k;
+      const wz = this.vz * k;
+      // the velocity in the bike's frame before it turns: it turns with the bike
+      vf = wx * -Math.sin(this.yaw) + wz * -Math.cos(this.yaw);
+      vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
       this.yaw -= steerIn * A.yaw * dt;
       this.roll += (steerIn * 0.35 - this.roll) * Math.min(1, dt * 3);
       this.steer += (0 - this.steer) * Math.min(1, dt * 4);
-      const k = Math.exp(-BIKE.drag * Math.hypot(this.vx, this.vz) * dt);
-      const wx = this.vx * k;
-      const wz = this.vz * k;
-      vf = wx * -Math.sin(this.yaw) + wz * -Math.cos(this.yaw);
-      vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
       this.wheelSpin += (vf / BIKE.wheelRadius) * dt;
     }
 

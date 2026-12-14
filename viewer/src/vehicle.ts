@@ -57,6 +57,18 @@ export interface VehicleEnv {
   obstacles?: Pick<CollisionWorld, 'pushOut'>;
 }
 
+/** The speed one physics step is made for, m/s (the built-in car's top speed: about 0.3 m per step). */
+const STEP_SPEED = 120 / 3.6;
+
+/**
+ * How many parts a fixed step is cut into: a faster vehicle (a higher top
+ * speed, or a boost far past it) takes shorter steps, so it still moves well
+ * under its body radius per step and does not pass through walls or gates.
+ */
+export function stepParts(topSpeedScale: number, speed: number): number {
+  return Math.max(1, Math.ceil(topSpeedScale), Math.ceil(Math.abs(speed) / STEP_SPEED));
+}
+
 export interface VehicleInput {
   /** +1 full throttle forward, −1 brake (and reverse once stopped). */
   throttle: number;
@@ -220,8 +232,7 @@ export class Vehicle implements DriveVehicle {
   /** Advances by `dt` seconds of frame time in fixed steps; returns the number of steps taken. */
   update(dt: number, input: VehicleInput): number {
     this.acc += Math.min(dt, 0.25);
-    // a faster car takes shorter steps, so it still moves well under the body radius per step
-    const parts = Math.max(1, Math.ceil(this.topSpeedScale));
+    const parts = stepParts(this.topSpeedScale, this.speed);
     let n = 0;
     while (this.acc >= CAR.step - 1e-9) {
       this.acc -= CAR.step;

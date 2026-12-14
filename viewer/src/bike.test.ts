@@ -173,11 +173,11 @@ describe('motorbike', () => {
     assert.ok(still.flew && back.flew && fwd.flew, 'off the lip');
     assert.ok(back.maxPitch > still.maxPitch + 0.2, `lean back pitches up (${back.maxPitch.toFixed(2)} vs ${still.maxPitch.toFixed(2)})`);
     assert.ok(still.b.lastLanding?.ok && !still.b.crash, `a 20° ramp without input lands (${still.b.lastLanding?.rel.toFixed(2)} rad)`);
-    assert.ok(still.b.wheelie > 0, 'nose up: on the rear wheel first');
+    assert.ok(Math.abs(still.b.lastLanding!.rel) < 0.12, `let go, it settles level: on both wheels (${still.b.lastLanding!.rel.toFixed(2)} rad)`);
     assert.ok(fwd.b.crash?.cause === 'landing', `full lean forward the whole jump lands on the nose (${fwd.b.lastLanding?.rel.toFixed(2)} rad)`);
   });
 
-  it('keeps its speed on a good landing and crashes landing sideways', () => {
+  it('keeps its speed on a good landing, turns its flight with the steering, and crashes landing sideways', () => {
     const b = new Bike(env());
     b.place(0, 0, 0);
     b.vz = -15;
@@ -192,9 +192,19 @@ describe('motorbike', () => {
     s.vz = -15;
     s.position.y = BASE + 3;
     s.grounded = false;
-    // steering in the air turns it across the way it flies
+    // steering in the air turns the bike and its flight together: it lands cleanly, going the new way
     ride(s, 2, input(0, 0, 1), () => s.grounded);
-    assert.equal(s.crash?.cause, 'landing');
+    assert.ok(s.lastLanding?.ok && !s.crash, 'steered in the air, still a clean landing');
+    assert.ok(s.yaw < -0.2 && Math.abs(Math.atan2(-s.vx, -s.vz) - s.yaw) < 0.05, `turned right and flies the way it points (yaw ${s.yaw.toFixed(2)})`);
+
+    const x = new Bike(env());
+    x.place(0, 0, 0);
+    // facing north but flying west (thrown sideways)
+    x.vx = -15;
+    x.position.y = BASE + 3;
+    x.grounded = false;
+    ride(x, 2, input(0), () => x.grounded);
+    assert.equal(x.crash?.cause, 'landing');
   });
 
   it('jumps further off a ramp than the car at the same speed', () => {
@@ -218,6 +228,21 @@ describe('motorbike', () => {
     const car = distance(new Vehicle(env(wedge(15))));
     const bike = distance(new Bike(env(wedge(15))));
     assert.ok(car > 5 && bike > car * 1.1, `bike ${bike.toFixed(1)} m, car ${car.toFixed(1)} m`);
+  });
+
+  it('does not pass through a thin wall at 2000 km/h (shorter steps at speed)', () => {
+    // a wall 1 m thick: only a body that ends a step inside it is pushed back
+    const thin: Pick<CollisionWorld, 'pushOut'> = {
+      pushOut(bottom: Vector3, _top: Vector3, r: number) {
+        const pen = -50 + r - bottom.z;
+        return pen > 0 && bottom.z > -51 - r ? { x: 0, z: pen } : undefined;
+      },
+    };
+    for (const v of [new Vehicle(env(undefined, 'paved', thin)), new Bike(env(undefined, 'paved', thin))]) {
+      launch(v, 0, 2000 / 3.6);
+      ride(v, 0.5, input(0));
+      assert.ok(v.position.z > -51, `${v instanceof Bike ? 'bike' : 'car'} stopped at the wall (z ${v.position.z.toFixed(1)})`);
+    }
   });
 
   it('throws the rider into a wall at speed and just stops at walking pace', () => {

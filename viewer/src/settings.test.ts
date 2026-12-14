@@ -38,7 +38,8 @@ describe('settings storage', () => {
 
   it('remembers the vehicle and the top speed of the motorbike, clamped to their ranges', () => {
     assert.equal(DEFAULT_OPTIONS.vehicle, 0, 'the car by default');
-    assert.equal(DEFAULT_OPTIONS.bikeTopSpeed, 100);
+    assert.equal(DEFAULT_OPTIONS.bikeTopSpeed, 300);
+    assert.equal(DEFAULT_OPTIONS.carTopSpeed, 300);
     const s = defaultSettings();
     s.options.vehicle = 1;
     s.options.bikeTopSpeed = 140;

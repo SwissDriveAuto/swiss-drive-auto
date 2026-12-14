@@ -33,7 +33,7 @@ export const RAMP_LIMITS = {
   length: { min: 2, max: 80 },
   width: { min: 1, max: 30 },
   angle: { min: 0, max: 45 },
-  boost: { percent: { min: 0, max: 300 }, target: { min: 0, max: 400 }, add: { min: 0, max: 300 } },
+  boost: { percent: { min: 0, max: 2000 }, target: { min: 0, max: 2000 }, add: { min: 0, max: 2000 } },
 } as const;
 
 /** The default value of each boost mode (percent, km/h, km/h). */
@@ -41,8 +41,8 @@ export const BOOST_DEFAULTS: Readonly<Record<Exclude<BoostMode, 'off'>, number>>
 
 export const DEFAULT_RAMP = { length: 10, width: 5, angle: 15, boost: { mode: 'off', value: BOOST_DEFAULTS.percent } } as const satisfies Omit<Ramp, keyof Pose>;
 
-/** No boost takes the car faster than this, m/s (300 km/h: a physics step still moves it less than its collision radius). */
-export const MAX_BOOST_SPEED = 300 / 3.6;
+/** No boost takes the car faster than this, m/s (2000 km/h; the vehicles cut their steps finer at speed, vehicle.ts `stepParts`). */
+export const MAX_BOOST_SPEED = 2000 / 3.6;
 /** A boost is reached over this time, s (smooth for the physics, still "at once" for the player). */
 export const BOOST_TIME = 0.25;
 
@@ -65,7 +65,7 @@ export function checkRamp(v: unknown, path: string, p: Problems): void {
   const b = r.boost as Record<string, unknown> | undefined;
   if (typeof b !== 'object' || b === null) return p.add(`${path}.boost`, 'not an object');
   if (b.mode === 'off') {
-    if (!isNum(b.value, 0, 400)) p.add(`${path}.boost.value`, 'not a number');
+    if (!isNum(b.value, 0, 2000)) p.add(`${path}.boost.value`, 'not a number');
   } else if (b.mode === 'percent' || b.mode === 'target' || b.mode === 'add') {
     const lim = RAMP_LIMITS.boost[b.mode];
     if (!isNum(b.value, lim.min, lim.max)) p.add(`${path}.boost.value`, `not ${lim.min}–${lim.max}`);

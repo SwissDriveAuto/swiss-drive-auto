@@ -37,7 +37,7 @@ describe('ramps', () => {
     assert.ok(Math.abs(boostTarget({ mode: 'target', value: 100 }, kmh(120)) - kmh(120)) < 1e-9, 'never slower');
     assert.ok(Math.abs(boostTarget({ mode: 'add', value: 50 }, kmh(40)) - kmh(90)) < 1e-9);
     assert.equal(boostTarget({ mode: 'off', value: 50 }, kmh(40)), kmh(40));
-    assert.equal(boostTarget({ mode: 'add', value: 300 }, kmh(200)), MAX_BOOST_SPEED, 'capped');
+    assert.equal(boostTarget({ mode: 'add', value: 2000 }, kmh(200)), MAX_BOOST_SPEED, 'capped at 2000 km/h');
   });
 
   it('boost once per pass, only driving up', () => {
