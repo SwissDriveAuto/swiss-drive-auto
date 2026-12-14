@@ -4,10 +4,13 @@
  * the route and place labels. Drag pans, the wheel and + / − zoom, a click
  * sets the destination, the search box finds places by name; a gamepad pans
  * with the left stick, zooms with the triggers or the right stick and sets
- * the destination at the cross with A. M or Esc closes it.
+ * the destination at the cross with A. "Teleport here" (T, the pad's RB by
+ * default: the `map-teleport` binding) takes the player to the destination
+ * (teleport.ts). M or Esc closes it.
  */
 import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
+import { POINT_LABEL, type LabelKind } from './place-label.ts';
 import { KIND_LABELS, type PlaceHit, type PlaceIndex } from './places.ts';
 import { formatDistance, formatDuration, type Route } from './route.ts';
 
@@ -23,8 +26,13 @@ export interface MapScreenHost {
   routeStatus(): string;
   /** The player's location line ('' when off or unknown), shown above the route status. */
   location(): string;
-  setDestination(x: number, z: number, label: string): void;
+  /** Sets the destination; `resolve` names it from the address layer once loaded (place-label.ts). */
+  setDestination(x: number, z: number, label: string, resolve?: LabelKind): void;
   clearDestination(): void;
+  /** Teleports the player to the destination (and closes the map); undefined: no teleport here. */
+  teleport?(x: number, z: number, label: string): void;
+  /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
+  teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
   /** The keys that toggle the map (the `map` binding). */
   isMapKey(code: string): boolean;
   attribution: string;
@@ -112,6 +120,8 @@ export class MapScreen {
   private readonly status: HTMLElement;
   private readonly here: HTMLElement;
   private readonly clearButton: HTMLButtonElement;
+  private readonly teleportButton: HTMLButtonElement;
+  private readonly keysHelp: HTMLElement;
   private readonly scale: HTMLElement;
   private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
   private open = false;
@@ -141,6 +151,9 @@ export class MapScreen {
       host.clearDestination();
       this.dirty = true;
     });
+    this.teleportButton = el('button', { type: 'button', textContent: 'Teleport here', className: 'map-teleport' });
+    this.teleportButton.hidden = !host.teleport;
+    this.teleportButton.addEventListener('click', () => this.teleport());
     const centre = el('button', { type: 'button', textContent: 'Centre on me', title: 'Centre on your position (C; pad Y)' });
     centre.addEventListener('click', () => this.centreOnPlayer());
     const close = el('button', { type: 'button', textContent: 'Close', title: 'Close the map (M or Esc; pad B)' });
@@ -151,8 +164,8 @@ export class MapScreen {
       { id: 'map-screen', hidden: true },
       this.canvas,
       el('div', { className: 'map-panel map-top' }, this.search, this.results),
-      el('div', { className: 'map-panel map-side' }, this.here, this.status, el('div', { className: 'map-buttons' }, this.clearButton, centre, close)),
-      el('div', { className: 'map-panel map-keys' }, 'Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre, B close.'),
+      el('div', { className: 'map-panel map-side' }, this.here, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre, close)),
+      (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       this.scale,
       el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),
     );
@@ -179,6 +192,7 @@ export class MapScreen {
     this.root.hidden = false;
     this.centreOnPlayer();
     this.padHeld = new Set(this.padButtons());
+    this.keysHelp.textContent = this.keysText();
     this.search.value = '';
     this.showResults([]);
     this.dirty = true;
@@ -191,6 +205,21 @@ export class MapScreen {
     this.search.blur();
     this.drag = undefined;
     this.host.onClose();
+  }
+
+  /** The keys line at the bottom (with the teleport's current binding). */
+  private keysText(): string {
+    const t = this.host.teleport ? this.host.teleportBinding?.() : undefined;
+    const [key, pad] = (t?.text ?? '').split(' | ');
+    return `Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear${key ? ` · ${key} teleport` : ''} · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre${pad ? `, ${pad} teleport` : ''}, B close.`;
+  }
+
+  /** Teleports to the destination, if there is one. */
+  teleport(): boolean {
+    const d = this.host.destination();
+    if (!d || !this.host.teleport) return false;
+    this.host.teleport(d.x, d.z, d.label);
+    return true;
   }
 
   /** Centres the map on a point (and zooms in to at most `mpp`). */
@@ -296,6 +325,8 @@ export class MapScreen {
     this.status.textContent = this.host.routeStatus();
     this.here.textContent = this.host.location();
     this.clearButton.disabled = !dest;
+    this.teleportButton.disabled = !dest;
+    this.teleportButton.title = dest ? `Teleport to ${dest.label}${this.host.teleportBinding ? ` (${this.host.teleportBinding().text.replace(' | ', '; pad ')})` : ''}` : 'Choose a point first: click the map or search';
     this.updateScale();
   }
 
@@ -486,24 +517,25 @@ export class MapScreen {
     return { x: v.cx + (px - v.width / 2) * v.mpp, z: v.cz + (py - v.height / 2) * v.mpp };
   }
 
-  /** Sets the destination at a point, named after a place within 40 pixels if there is one. */
+  /** Sets the destination at a point: named by the address there once the address tiles are loaded (else after a place within 40 pixels, else "Point on the map"). */
   pick(x: number, z: number): void {
-    let label = 'Marked point';
+    let label = POINT_LABEL;
     let best = (40 * this.view.mpp) ** 2;
     for (const p of this.host.places()?.places ?? []) {
       if (p.kind === 'street') continue;
       const d = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (d < best) {
         best = d;
-        label = p.name;
+        label = `Near ${p.name}`;
       }
     }
-    this.host.setDestination(x, z, label);
+    this.host.setDestination(x, z, label, { point: label });
     this.dirty = true;
   }
 
   private choose(hit: PlaceHit): void {
-    this.host.setDestination(hit.x, hit.z, hit.area ? `${hit.name}, ${hit.area}` : hit.name);
+    const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
+    this.host.setDestination(hit.x, hit.z, name, { named: name });
     this.show(hit.x, hit.z, hit.kind === 'street' ? 1.5 : 4);
     this.search.value = hit.name;
     this.showResults([]);
@@ -626,6 +658,10 @@ export class MapScreen {
         return;
       }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!e.repeat && this.host.teleportBinding?.().keys.includes(e.code) && this.teleport()) {
+        e.preventDefault();
+        return;
+      }
       const step = 120;
       let used = true;
       if (e.code === 'Escape' || (this.host.isMapKey(e.code) && !e.repeat)) this.close();
@@ -694,6 +730,8 @@ export class MapScreen {
       this.dirty = true;
     }
     if (press(3)) this.centreOnPlayer();
+    const tp = this.host.teleportBinding?.().pad;
+    if (tp !== undefined && press(tp)) this.teleport();
     if (press(1) || press(8)) this.close();
   }
 }

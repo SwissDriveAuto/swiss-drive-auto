@@ -111,6 +111,8 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [x] User-made races: a designer on the map and in the world, sprints and circuits, start markers, HUD, best times (v0.23)
 - [ ] Record a race by driving it (checkpoints dropped along the driven line)
 - [ ] Share races: export and import a race file, and a list of races made on another package
+- [x] Starting a race is obvious: start icon and name on the road, a start panel with the key and pad glyph (also on foot), the reason when it cannot start, Start in the races list and on the map's flags (v0.28)
+- [x] Teleport to a point chosen on the map (road while driving, above roofs while flying, outside buildings while walking), with the destination named by its address (v0.28)
 - [ ] Drivable roofs and other surfaces than the road, terrain, bridges and ramps
 - [x] Procedural facades (windows, doors, shutters and wall materials in the wall shader, roof patterns; B. The vegetation part is done too: textured ground from the land cover and instanced trees in the game look, Y)
 - [ ] Physics objects, crashes and recovery

@@ -1,0 +1,69 @@
+/**
+ * What a teleport (teleport.ts) asks of the loaded world, answered from the
+ * collision parts (world.ts: terrain, buildings, the house, ramps), the road
+ * centrelines (roadnet.ts: roads to drive onto, bridge decks), the planted
+ * trees and, before the tiles at a far point are loaded, the tile boxes of a
+ * world package (`readyAt`, `heightBound` in world-package.ts).
+ */
+import { Vector3 } from 'three';
+import type { RoadNetwork } from './roadnet.ts';
+import { highest, samplePoints, TELEPORT, type TeleportHost } from './teleport.ts';
+import { SPECIES, TREE_HEIGHT, TRUNK_HEIGHT } from './trees.ts';
+import type { CompositeWorld } from './world.ts';
+
+export interface TeleportWorldDeps {
+  /** All collision parts. */
+  world: CompositeWorld;
+  terrainAt(x: number, z: number): number | undefined;
+  /** The road centrelines loaded now (driving, bridges), if any. */
+  roads(): RoadNetwork | undefined;
+  /** The trunks of the trees planted near (x, z): foot y0, trunk top y1. */
+  trunksNear?(x: number, z: number, reach: number): { y0: number; y1: number }[];
+  /** A world package: what is loaded, and the safe bound before. */
+  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined };
+}
+
+/** A tree's top from its trunk: the tallest shape's height over its trunk's (a little high for broadleaves: safe). */
+const TREE_OVER_TRUNK = Math.max(...SPECIES.map((s) => TREE_HEIGHT[s] / TRUNK_HEIGHT[s]));
+/** A building's roof this far over the terrain counts as standing in it, m. */
+const INSIDE = 1;
+/** The walker's (and a little more) radius against walls, m. */
+const CLEAR_RADIUS = 0.6;
+
+export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' | 'ground' | 'bound' | 'queries'> {
+  const buildings = d.world.subset((n) => n === 'house' || n.startsWith('buildings/'));
+  const low = new Vector3();
+  const high = new Vector3();
+  return {
+    ready: (x, z, roads) => d.streamer?.readyAt(x, z, roads) ?? true,
+    ground: (x, z) => d.terrainAt(x, z),
+    bound: (x, z) => highest(d.streamer?.heightBound(x, z), d.terrainAt(x, z)),
+    queries: {
+      road(x, z, reach, yaw) {
+        const hit = d.roads()?.nearest(x, z, reach, yaw);
+        if (!hit) return undefined;
+        // keep right on a two-lane road (as getting in, drive.ts)
+        const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
+        return { x: hit.x + Math.cos(hit.yaw) * lane, z: hit.z - Math.sin(hit.yaw) * lane, yaw: hit.yaw };
+      },
+      blocked(x, z) {
+        const t = d.terrainAt(x, z);
+        if (t === undefined) return false;
+        // a roof over the terrain: inside the building's plan
+        if (buildings.groundAt(x, z, t + 2000, 2000 - INSIDE) !== undefined) return true;
+        // against a wall
+        low.set(x, t + 0.5, z);
+        high.set(x, t + 1.8, z);
+        return !!buildings.pushOut(low, high, CLEAR_RADIUS);
+      },
+      top(x, z) {
+        let top: number | undefined;
+        for (const [px, pz] of samplePoints(x, z)) top = highest(top, d.world.groundAt(px, pz, 1e5, 2e5), d.terrainAt(px, pz));
+        for (const t of d.trunksNear?.(x, z, TELEPORT.topRadius + 3) ?? []) top = highest(top, t.y0 + (t.y1 - t.y0) * TREE_OVER_TRUNK);
+        const bridge = d.roads()?.nearest(x, z, TELEPORT.topRadius + 2);
+        if (bridge?.segment.carried) top = highest(top, d.roads()!.heightOn(bridge.segment, bridge.t));
+        return top;
+      },
+    },
+  };
+}

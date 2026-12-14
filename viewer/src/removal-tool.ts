@@ -49,6 +49,8 @@ export interface RemovalHost {
   mapBuildingAt(x: number, z: number): [number, number][] | undefined;
   /** Opens the map centred on (x, z). */
   showOnMap(x: number, z: number): void;
+  /** Teleports there (and closes the map), teleport.ts. */
+  teleport?(x: number, z: number, label: string): void;
   /** The designers' panels need drawing again. */
   changed(): void;
 }
@@ -432,6 +434,14 @@ export class RemovalTool implements MapOverlay {
                 if (!active) this.showRestored = true;
                 this.host.showOnMap(p.x, p.z);
                 this.renderPanel();
+              }),
+            ]
+          : []),
+        ...(!mapButton && this.host.teleport
+          ? [
+              button('Teleport there', 'Close the map and teleport to where it stood', () => {
+                const p = this.toWorld(r);
+                this.host.teleport!(p.x, p.z, r.label);
               }),
             ]
           : []),

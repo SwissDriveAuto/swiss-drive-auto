@@ -276,3 +276,22 @@ body.driving #nav {
 #map-screen .removal-ask .warn {
   color: #ff9f8a;
 }
+#map-screen .map-teleport:not(:disabled) {
+  background: #3a2752;
+  border-color: #c77dff;
+}
+#map-screen .race-start-button {
+  background: #6b1d5c;
+  border-color: #ff4fd8;
+  font-weight: 600;
+}
+#map-screen .race-picked {
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid #ff4fd8;
+  border-radius: 6px;
+  background: rgba(255, 79, 216, 0.1);
+}
+#map-screen .race-picked small {
+  color: #d8b6cf;
+}

@@ -137,12 +137,12 @@ function appendChips(parent: HTMLElement, chips: string[][]): void {
 /** Fills the help table (on foot and flying, then general) and the driving paragraph. */
 export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>): void {
   table.replaceChildren();
-  for (const group of ['foot', 'general', 'design'] as const) {
-    if (group === 'design') {
+  for (const group of ['foot', 'general', 'map', 'design'] as const) {
+    if (group === 'design' || group === 'map') {
       const tr = table.insertRow();
       const th = tr.appendChild(document.createElement('th'));
       th.colSpan = 2;
-      th.textContent = `${GROUPS.design.label}, while it is on`;
+      th.textContent = group === 'map' ? `${GROUPS.map.label}, while it is open` : `${GROUPS.design.label}, while it is on`;
     }
     for (const row of keyHelpRows(b, group, layout)) {
       const tr = table.insertRow();

@@ -61,6 +61,9 @@ import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays } from './map-screen.ts';
 import { AddressTiles, addressText, describeLocation } from './location.ts';
+import { resolvePlaceLabel } from './place-label.ts';
+import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { teleportWorld } from './teleport-world.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
@@ -488,6 +491,8 @@ async function load(): Promise<void> {
   const tunnels = worldPkg?.tunnels;
   locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
   walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
+  if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, VILLAGE_URL);
+  if (village) teleporter = makeTeleporter(village);
   if (village) setupRaces(village);
   if (village) nav = makeNavigation(village);
   if (village) {
@@ -545,7 +550,110 @@ function makeNavigation(v: Scenery): Navigation {
       desktop.setPaused(open);
     },
     ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : {}),
+    ...(addressTiles ? { label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => resolvePlaceLabel(addressTiles!, x, z, kind) } : {}),
+    teleport: (x, z, label) => teleportTo(x, z, label),
+    teleportBinding() {
+      const b = settings.bindings['map-teleport'];
+      const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
+      return { keys: b.keys, pad: pad ? Number(pad[1]) : undefined, text: `${keys('map-teleport').replace('(not bound)', '')} | ${padText(settings.bindings, 'map-teleport')}` };
+    },
   });
+}
+
+// ---------------------------------------------------------------- teleport (teleport.ts)
+
+/** The address tiles for destination labels (a world package with the address layer). */
+let addressTiles: AddressTiles | undefined;
+/** Where the player is held while the world loads after a teleport (no physics until then). */
+let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
+let teleporter: Teleporter | undefined;
+let teleportQueries: PlaceQueries | undefined;
+
+function moveMode(): MoveMode {
+  return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
+}
+
+function makeTeleporter(v: Scenery): Teleporter {
+  const tw = teleportWorld({
+    world,
+    terrainAt: (x, z) => v.terrainHeightAt(x, z),
+    roads: () => driving?.world.roads ?? worldPkg?.network,
+    ...(worldPkg ? { trunksNear: (x: number, z: number, reach: number) => worldPkg!.trunksNear(x, z, reach), streamer: worldPkg } : {}),
+  });
+  teleportQueries = tw.queries;
+  return new Teleporter({
+    mode: moveMode,
+    player() {
+      const d = driving?.active ? driving.vehicle : undefined;
+      const p = d?.position ?? walker!.position;
+      return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw };
+    },
+    racing: () => !!races?.racing,
+    extent: v.extent,
+    ...tw,
+    hold(x, y, z, yaw) {
+      teleportHold = { x, y, z, yaw };
+      autopilot?.resolve(false);
+      autopilot = undefined;
+      walker!.position.set(x, y, z);
+      walker!.velocityY = 0;
+      // the streamer loads around the vehicle while driving: it waits at the point too
+      if (driving?.active) driving.vehicle.position.set(x, y, z);
+    },
+    place(p) {
+      teleportHold = undefined;
+      const w = walker!;
+      if (p.mode === 'drive' && driving?.active) {
+        driving.placeClear(p.x, p.z, p.yaw);
+        w.position.copy(driving.vehicle.position);
+        desktop.yaw = desktop.pitch = 0;
+      } else if (p.mode === 'fly') {
+        w.fly = true;
+        w.position.set(p.x, p.y!, p.z);
+        w.velocityY = 0;
+      } else {
+        w.fly = false;
+        w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
+        desktop.yaw = p.yaw;
+        desktop.pitch = 0;
+      }
+      rig.position.copy(w.position);
+      if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
+      xrRecentre = true;
+    },
+    setFlyY(y) {
+      walker!.position.y = y;
+      rig.position.y = y;
+    },
+    note: (text) => hud.setNote(text),
+  });
+}
+
+/** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. */
+function teleportTo(x: number, z: number, label: string): void {
+  if (!teleporter) return;
+  if (races?.racing) {
+    hud.setNote(`No teleport during a race: abort it first (${keys('race-abort')})`);
+    return;
+  }
+  if (nav?.mapOpen) nav.toggleMap();
+  void teleporter.go(x, z, { label });
+}
+
+/** The Start button of the Races list or a start flag: to the start in the current vehicle (getting in when on foot), then the race starts. */
+async function startRace(id: string): Promise<void> {
+  const r = races;
+  if (!r || !teleporter) return;
+  const action = r.promptFor(id, 'drive')?.action?.id;
+  if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? 'This race cannot be started');
+  if (nav?.mapOpen) nav.toggleMap();
+  const race = await r.prepare(id, action);
+  if (!race?.start) return;
+  if (r.racing) r.abort('');
+  const p = driving?.active ? driving.vehicle.position : walker!.position;
+  // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
+  if (Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200 && !(await teleporter.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
+  await r.start(race);
 }
 
 /** Races over the scenery: the store on the viewer's server, the 2D and 3D designers. */
@@ -570,7 +678,17 @@ function setupRaces(v: Scenery): void {
     player() {
       const d = driving?.active ? driving.vehicle : undefined;
       const p = d?.position ?? walker!.position;
-      return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d };
+      return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
+    },
+    vehicle: () => (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))),
+    startKeys: () => ({ key: keys('race-start').split(' / ')[0]!.replace('(not bound)', ''), pad: padText(settings.bindings, 'drive') }),
+    editOnMap(id) {
+      void r.edit(id).then(() => {
+        const st = r.current(id)?.start;
+        if (!nav) return;
+        if (!nav.mapOpen) nav.toggleMap();
+        if (st) nav.mapScreen?.show(st.x, st.z, 2);
+      });
     },
     note: (text) => hud.setNote(text),
     hint(id) {
@@ -617,7 +735,9 @@ function setupRaces(v: Scenery): void {
     races: r,
     roads: () => nav?.roads,
     player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
-    setDestination: (x, z, label) => nav?.setDestination(x, z, label),
+    setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
+    startRace: (id) => void startRace(id),
+    teleport: (x, z, label) => teleportTo(x, z, label),
     design3d() {
       if (nav?.mapOpen) nav.toggleMap();
       void designer?.toggle(true);
@@ -656,6 +776,7 @@ function setupRemovals(w: WorldStreamer, r: Races): void {
       return kind === 'building' ? (addressText(tiles, x, z, 40) ?? where) : where;
     },
     mapBuildingAt: (x, z) => nav?.mapScreen?.data.buildingAt(x, z),
+    teleport: (x, z, label) => teleportTo(x, z, label),
     showOnMap(x, z) {
       settingsPage.close();
       if (!nav) return;
@@ -785,15 +906,23 @@ function onAction(a: Action, source?: 'pad'): void {
   }
   switch (a) {
     case 'drive':
-      // the pad's Y at a race start, in the car: start the race (elsewhere, and V, as before)
-      if (source === 'pad' && driving?.active && races?.atStart && !races.racing) void races.startHere();
+      // the pad's Y at a race start: the start panel's action (start; on foot: get in and start); elsewhere, and V, as before
+      if (source === 'pad' && races && !races.racing && ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(races.prompt?.action?.id ?? '')) void races.act();
       else void toggleDriving();
       break;
     case 'race-start':
-      if (!races?.atStart) hud.setNote(races?.racing ? 'A race is on' : 'No race start here: drive to a start marker (magenta, also on the map)');
-      else if (!driving?.active) hud.setNote(`Get into the car first (${keys('drive')})`);
-      else void races.startHere();
+      if (races?.racing) hud.setNote('A race is on');
+      else if (!races?.prompt) hud.setNote('No race start here: go to a start flag (magenta, also on the map), or Start in the Races list (M)');
+      else if (!races.prompt.action) hud.setNote(races.prompt.reason);
+      else void races.act();
       break;
+    case 'map-teleport': {
+      // outside the map: to the destination chosen on it
+      const d = nav?.state.destination;
+      if (d) teleportTo(d.x, d.z, d.label);
+      else hud.setNote(`Teleport: open the map (${keys('map')}), choose a point, then Teleport here`);
+      break;
+    }
     case 'race-abort':
       races?.abort();
       break;
@@ -1315,7 +1444,15 @@ renderer.setAnimationLoop((time) => {
   nav?.update(performance.now());
   // the map pauses the game: nothing moves and the 3D view is not drawn behind it
   const paused = !!nav?.mapOpen;
-  if (walker && !paused) {
+  const held = !!teleporter?.update(performance.now()) && !!teleportHold;
+  if (walker && !paused && held) {
+    // held over a teleport's point while the world there loads: nothing moves, the camera looks on
+    const h = teleportHold!;
+    rig.position.set(h.x, h.y, h.z);
+    rig.rotation.y = desktop.yaw = driving?.active ? h.yaw : desktop.yaw;
+    camera.position.y = EYE_HEIGHT;
+    camera.rotation.set(-0.12, 0, 0);
+  } else if (walker && !paused) {
     if (renderer.xr.isPresenting) updateXr(dt);
     else if (driving?.active) updateDriving(dt, time / 1000);
     else updateDesktop(dt);
@@ -1336,7 +1473,7 @@ renderer.setAnimationLoop((time) => {
   }
   if (races && walker) {
     camera.getWorldPosition(camPos);
-    races.update(time / 1000, camPos.x, camPos.z);
+    races.update(time / 1000, camPos.x, camPos.z, camPos.y);
   }
   removals?.update();
   aimEl.hidden = !designer?.on || paused;
@@ -1474,6 +1611,16 @@ Object.assign(window, {
       driving?.vehicle.place(x, z, yaw);
     },
     toggleDriving,
+    /** Teleports to (x, z) by the rules of teleport.ts and closes the map (tests). */
+    teleportTo,
+    startRace,
+    get teleporter() {
+      return teleporter;
+    },
+    /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point (tests). */
+    get teleportQueries() {
+      return teleportQueries;
+    },
     /** Races, the 3D designer and the map's race panel (tests). */
     get races() {
       return races;

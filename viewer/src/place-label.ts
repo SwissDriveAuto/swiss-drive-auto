@@ -1,0 +1,46 @@
+/**
+ * The name of a destination chosen on the map, from the same address layer
+ * as the location line (location.ts): the address of the building at the
+ * point ("Street 12, 1234 Locality"), else what the location line says there
+ * (the street with the nearest number on it, the street and the locality, a
+ * road's number, the nearest address, the locality), else a neutral "Point on
+ * the map" — never coordinates. A place found by search keeps its own name,
+ * with the locality added when it does not name one. The address tiles load
+ * on demand: `resolvePlaceLabel` waits for them.
+ */
+import { addressText, describeLocation, type AddressTile, type AddressTiles } from './location.ts';
+
+/** The address of the building clicked: the nearest within this, m. */
+export const POINT_ADDRESS_REACH = 30;
+/** Tiles are read within this of the point, m (the location line's street number reach). */
+const READ_RADIUS = 100;
+export const POINT_LABEL = 'Point on the map';
+
+/** A clicked point: the address there, else the location line there, else `fallback`. */
+export function pointLabel(tiles: readonly AddressTile[], x: number, z: number, fallback: string = POINT_LABEL): string {
+  const address = addressText(tiles, x, z, POINT_ADDRESS_REACH);
+  if (address) return address;
+  return describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text || fallback;
+}
+
+/** The locality (settlement) at the point, '' when none. */
+export function localityAt(tiles: readonly AddressTile[], x: number, z: number): string {
+  // high above the ground the location line names only the locality
+  return describeLocation(tiles, { x, z, driving: false, aboveGround: Infinity }).text;
+}
+
+/** A named place (search, a race start): its name, with the locality when the name does not hold it already. */
+export function namedLabel(name: string, locality: string): string {
+  // compared without case, accents, spaces and punctuation ("Testville (XY)" holds "Testville XY")
+  const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  if (!locality || fold(name).includes(fold(locality))) return name;
+  return `${name}, ${locality}`;
+}
+
+export type LabelKind = { point: string } | { named: string };
+
+/** Resolves a destination's label once the address tiles there have loaded (`point`: the fallback when nothing is found; `named`: the place's own name). */
+export async function resolvePlaceLabel(tiles: Pick<AddressTiles, 'load'>, x: number, z: number, kind: LabelKind): Promise<string> {
+  const near = await tiles.load(x, z, READ_RADIUS);
+  return 'named' in kind ? namedLabel(kind.named, localityAt(near, x, z)) : pointLabel(near, x, z, kind.point);
+}

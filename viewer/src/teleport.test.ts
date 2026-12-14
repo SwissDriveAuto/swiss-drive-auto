@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { flyAltitude, highest, nearestFree, placeFor, Teleporter, TELEPORT, type MoveMode, type Placement, type PlaceQueries, type TeleportHost } from './teleport.ts';
+
+/**
+ * An invented flat world at height 100: a road along x = 0 (facing north or
+ * south), a square building of 20 m from x 30…50, z −10…10 with its roof at
+ * 130, a tree at (−40, 0) whose top is at 120.
+ */
+const inBuilding = (x: number, z: number) => x > 29.5 && x < 50.5 && z > -10.5 && z < 10.5;
+const world: PlaceQueries = {
+  road: (x, z, reach, yaw) => (Math.abs(x) <= reach ? { x: 0, z, yaw: Math.cos(yaw) >= 0 ? 0 : Math.PI } : undefined),
+  blocked: (x, z) => inBuilding(x, z),
+  top: (x, z) => highest(100, inBuilding(x, z) || inBuilding(x + 4, z) || inBuilding(x - 4, z) ? 130 : undefined, Math.hypot(x + 40, z) < 5 ? 120 : undefined),
+};
+
+describe('teleport height rule (flying)', () => {
+  it('keeps the altitude when it is 5 m or more above the highest thing', () => {
+    assert.equal(flyAltitude(300, 130), 300);
+    assert.equal(flyAltitude(135, 130), 135);
+  });
+
+  it('rises to 5 m above the highest thing when lower', () => {
+    assert.equal(flyAltitude(110, 130), 135);
+    assert.equal(flyAltitude(-20, 100), 105);
+  });
+
+  it('keeps the altitude where nothing is known', () => {
+    assert.equal(flyAltitude(220, undefined), 220);
+  });
+
+  it('takes the highest of the heights given', () => {
+    assert.equal(highest(100, undefined, 130, 120), 130);
+    assert.equal(highest(undefined, undefined), undefined);
+  });
+});
+
+describe('placement by mode', () => {
+  it('flying: over a tall building 5 m above the roof, the altitude kept elsewhere', () => {
+    const over = placeFor('fly', { x: 40, z: 0 }, { y: 110, yaw: 1 }, world);
+    assert.equal(over.y, 135);
+    assert.deepEqual([over.x, over.z, over.yaw], [40, 0, 1]);
+    assert.equal(placeFor('fly', { x: -200, z: 0 }, { y: 250, yaw: 0 }, world).y, 250);
+    // over the tree
+    assert.equal(placeFor('fly', { x: -40, z: 0 }, { y: 101, yaw: 0 }, world).y, 125);
+  });
+
+  it('driving: onto the nearest road within reach, facing along it', () => {
+    const p = placeFor('drive', { x: 25, z: -300 }, { y: 0, yaw: 0.2 }, world);
+    assert.deepEqual({ x: p.x, z: p.z, yaw: p.yaw, how: p.how }, { x: 0, z: -300, yaw: 0, how: 'road' });
+    const back = placeFor('drive', { x: -25, z: -300 }, { y: 0, yaw: 3 }, world);
+    assert.equal(back.yaw, Math.PI);
+  });
+
+  it('driving: no road within reach, on the ground at the point, or out of a building', () => {
+    const far = placeFor('drive', { x: 200, z: 50 }, { y: 0, yaw: 0.5 }, world);
+    assert.deepEqual({ x: far.x, z: far.z, yaw: far.yaw, how: far.how }, { x: 200, z: 50, yaw: 0.5, how: 'point' });
+    const noRoad: PlaceQueries = { ...world, road: () => undefined };
+    const out = placeFor('drive', { x: 40, z: 0 }, { y: 0, yaw: 0 }, noRoad);
+    assert.equal(out.how, 'outside');
+    assert.ok(!inBuilding(out.x, out.z));
+  });
+
+  it('walking: on the ground at the point', () => {
+    const p = placeFor('walk', { x: 80, z: 80 }, { y: 0, yaw: 0.3 }, world);
+    assert.deepEqual({ x: p.x, z: p.z, yaw: p.yaw, how: p.how }, { x: 80, z: 80, yaw: 0.3, how: 'point' });
+  });
+
+  it('walking: a point inside a building ends just outside its nearest wall, facing it', () => {
+    // 2 m inside the west wall (x 30)
+    const p = placeFor('walk', { x: 32, z: 0 }, { y: 0, yaw: 0 }, world);
+    assert.equal(p.how, 'outside');
+    assert.ok(!inBuilding(p.x, p.z));
+    assert.ok(p.x < 30 && p.x > 28, `just west of the wall: ${p.x}`);
+    // facing east, back to the building (yaw −π/2 looks along +x)
+    assert.ok(Math.abs(p.yaw + Math.PI / 2) < 1e-9, String(p.yaw));
+  });
+
+  it('walking: nothing free nearby, the nearest road', () => {
+    const solid: PlaceQueries = { ...world, blocked: (x) => x > 5 };
+    const p = placeFor('walk', { x: 300, z: 7 }, { y: 0, yaw: 0 }, solid);
+    assert.deepEqual({ x: p.x, z: p.z, how: p.how }, { x: 0, z: 7, how: 'road-fallback' });
+  });
+
+  it('the nearest free spot is the point itself when free, and none when all is blocked', () => {
+    assert.deepEqual(nearestFree(1, 2, () => false), { x: 1, z: 2 });
+    assert.equal(nearestFree(0, 0, () => true, 5), undefined);
+  });
+});
+
+/** A host over the invented world, recording what is done; `loaded` says whether the tiles are there. */
+function host(mode: MoveMode, opts: { loaded?: () => boolean; racing?: boolean; y?: number } = {}) {
+  const log: { holds: number; placed: Placement[]; flyY: number[]; notes: string[] } = { holds: 0, placed: [], flyY: [], notes: [] };
+  const me = { x: 1000, y: opts.y ?? 150, z: 1000, yaw: 0 };
+  const h: TeleportHost = {
+    mode: () => mode,
+    player: () => ({ ...me }),
+    racing: () => !!opts.racing,
+    extent: { minX: -5000, maxX: 5000, minZ: -5000, maxZ: 5000 },
+    ready: () => opts.loaded?.() ?? true,
+    ground: () => 100,
+    // the buildings tile's tallest building, before it is loaded
+    bound: () => (opts.loaded?.() ?? true ? undefined : 180),
+    queries: { ...world, top: (x, z) => (opts.loaded?.() ?? true ? world.top(x, z) : 100) },
+    hold() {
+      log.holds++;
+    },
+    place(p) {
+      log.placed.push(p);
+      me.x = p.x;
+      me.z = p.z;
+      if (p.y !== undefined) me.y = p.y;
+    },
+    setFlyY(y) {
+      log.flyY.push(y);
+      me.y = y;
+    },
+    note: (t) => log.notes.push(t),
+  };
+  return { h, log, me };
+}
+
+describe('teleporter', () => {
+  it('refuses during a race', async () => {
+    const { h, log } = host('drive', { racing: true });
+    assert.equal(await new Teleporter(h).go(0, 0), false);
+    assert.equal(log.placed.length, 0);
+    assert.match(log.notes[0]!, /race/);
+  });
+
+  it('holds a walker until the area is loaded, then places them', async () => {
+    let loaded = false;
+    const { h, log } = host('walk', { loaded: () => loaded });
+    const t = new Teleporter(h);
+    const done = t.go(32, 0);
+    assert.equal(t.update(0), true);
+    assert.equal(t.update(500), true);
+    assert.equal(log.placed.length, 0);
+    loaded = true;
+    assert.equal(t.update(600), false);
+    assert.equal(await done, true);
+    assert.equal(log.placed[0]!.how, 'outside');
+  });
+
+  it('places with what there is after the longest hold', async () => {
+    const { h, log } = host('drive', { loaded: () => false });
+    const t = new Teleporter(h);
+    const done = t.go(10, -50);
+    t.update(0);
+    t.update(TELEPORT.holdMs + 1);
+    assert.equal(await done, true);
+    assert.equal(log.placed[0]!.how, 'road');
+    assert.match(log.notes.at(-1)!, /still loading/);
+  });
+
+  it('flying: arrives at once over the safe bound, then settles to 5 m over the roof once loaded', () => {
+    let loaded = false;
+    const { h, log, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    void t.go(40, 0);
+    // the tile's tallest building (180) + 5, as the real roof is not known yet
+    assert.equal(log.placed[0]!.y, 185);
+    assert.equal(t.update(0), false);
+    loaded = true;
+    t.update(300);
+    // the trees may still appear: not down yet
+    assert.equal(me.y, 185);
+    t.update(300 + TELEPORT.settleMs + 300);
+    assert.equal(me.y, 135);
+    assert.ok(t.watching);
+  });
+
+  it('flying: the correction stops once the player moves', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    void t.go(40, 0);
+    t.update(0);
+    me.x += 10;
+    loaded = true;
+    t.update(5000);
+    assert.equal(t.watching, false);
+    assert.equal(me.y, 185);
+  });
+
+  it('keeps the target inside the area', () => {
+    const { h, log } = host('fly');
+    void new Teleporter(h).go(9000, -9000);
+    assert.deepEqual([log.placed[0]!.x, log.placed[0]!.z], [5000 - TELEPORT.edge, -5000 + TELEPORT.edge]);
+  });
+});

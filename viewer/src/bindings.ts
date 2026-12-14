@@ -23,17 +23,20 @@
  * not a way of moving but a layer over walking, flying and driving: while
  * the 3D race designer is on, its actions win over the others on the same
  * key or pad button (pad buttons are scarce), and the rest act as before.
+ * `map` is the full-screen map (map-screen.ts), which pauses the rest: its
+ * actions share no keys or buttons with the other modes.
  */
-export type Mode = 'walk' | 'fly' | 'drive' | 'design';
+export type Mode = 'walk' | 'fly' | 'drive' | 'design' | 'map';
 /** The ways of moving (one of them is always the mode). */
 export const MODES: readonly Mode[] = ['walk', 'fly', 'drive'];
 export const ALL_MODES: readonly Mode[] = [...MODES, 'design'];
 
-export type GroupId = 'foot' | 'drive' | 'design' | 'general';
+export type GroupId = 'foot' | 'drive' | 'design' | 'map' | 'general';
 export const GROUPS: Readonly<Record<GroupId, { label: string; modes: readonly Mode[] }>> = {
   foot: { label: 'On foot and flying', modes: ['walk', 'fly'] },
   drive: { label: 'Driving', modes: ['drive'] },
   design: { label: 'Race designer (3D)', modes: ['design'] },
+  map: { label: 'Map (M)', modes: ['map'] },
   general: { label: 'General', modes: ALL_MODES },
 };
 
@@ -112,7 +115,7 @@ export const ACTIONS = [
   { id: 'vehicle', label: 'Switch vehicle: car / motocross motorbike (also before getting in)', short: 'car / motorbike', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
   { id: 'drive-reset', label: 'Back onto the nearest road', short: 'back on the road', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
   { id: 'drive-run', label: 'New checkpoint run (in a race: restart it)', short: 'new run / restart', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
-  { id: 'race-start', label: 'Start the race at a start marker (pad: Y there)', short: 'start the race', group: 'drive', kind: 'button', keys: ['Enter', 'NumpadEnter'] },
+  { id: 'race-start', label: 'At a race start: start it (on foot or flying: get in and start; pad: Y there)', short: 'start the race', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
   { id: 'race-abort', label: 'Abort the race (pad: hold)', short: 'abort the race (hold)', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
   // the race designer in the world (it acts over walking, flying and driving)
   { id: 'design-add', label: 'Add a checkpoint here (where and how you stand or the car stands)', short: 'add checkpoint here', group: 'design', kind: 'button', keys: ['Insert'], pad: ['b11'] },
@@ -135,6 +138,8 @@ export const ACTIONS = [
   { id: 'design-remove-map', label: 'Remove the tree in the middle of the view from the map (everywhere, always)', short: 'remove tree from the map', group: 'design', kind: 'button', keys: ['F8', 'NumpadDecimal'] },
   { id: 'design-save', label: 'Save the race', short: 'save', group: 'design', kind: 'button', keys: ['End'], pad: ['b8'] },
   { id: 'design-test', label: 'Test-drive from the selected checkpoint', short: 'test-drive from here', group: 'design', kind: 'button', keys: ['F9'] },
+  // the map
+  { id: 'map-teleport', label: 'Teleport to the chosen point (the destination)', short: 'teleport here', group: 'map', kind: 'button', keys: ['KeyT'], pad: ['b5'] },
   // general
   { id: 'drive', label: 'Get into a car on the nearest road / out again (pad: at a race start, starts the race)', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
   { id: 'design', label: 'Race designer in the world on / off (the race chosen on the map)', short: 'race designer', group: 'general', kind: 'button', keys: ['F2'] },

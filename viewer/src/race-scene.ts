@@ -2,7 +2,8 @@
  * What a race puts into the 3D world: the gates (glowing half-ring arches
  * across the road), the ramps (wedges with chevrons that the car drives on
  * and the walker walks on), the start markers of all races (a magenta light
- * column with the start arch) and the ghost car.
+ * column with the start arch, an icon on the road and the name over it, see
+ * start-marker.ts) and the ghost car.
  *
  * Gates: a yellow arch whose span is the gate width, standing on the road
  * or terrain square to the gate's heading, unlit and outside the haze so it
@@ -28,6 +29,7 @@ import {
   type Material,
   type Object3D,
   RepeatWrapping,
+  type Sprite,
   SRGBColorSpace,
   TorusGeometry,
   Box3,
@@ -39,6 +41,7 @@ import { Collider } from './collider.ts';
 import type { GhostPose } from './ghost.ts';
 import type { Pose } from './race-model.ts';
 import { rampGround, rampRise, type Ramp, type RampBase } from './ramp.ts';
+import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
 
@@ -102,6 +105,27 @@ function glowGeometry(width: number): BufferGeometry {
   g.setAttribute('color', new BufferAttribute(new Float32Array(colour), 4));
   g.setIndex([0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5]);
   return g;
+}
+
+/** A race start to mark: where, the start line's width, the name, and whether it can be driven as saved. */
+export interface StartMarker {
+  id: string;
+  start: Pose;
+  width: number;
+  name: string;
+  drivable: boolean;
+}
+
+interface MarkerObject {
+  id: string;
+  pose: Pose;
+  root: Group;
+  column: MeshBasicMaterial;
+  decal: Mesh;
+  label: Sprite | undefined;
+  /** The icon lies on loaded ground. */
+  known: boolean;
+  drivable: boolean;
 }
 
 interface GateObject {
@@ -224,8 +248,12 @@ export class RaceScene {
   private readonly rampSets = new Map<string, RampSet>();
   private chevrons: DataTexture | undefined;
   private rampMaterials: [MeshLambertMaterial, MeshLambertMaterial] | undefined;
-  private markers: { id: string; pose: Pose; root: Group; column: MeshBasicMaterial }[] = [];
+  private markers: MarkerObject[] = [];
   private lastHeights = 0;
+  private lastDrape = 0;
+  private decalMap: DataTexture | undefined;
+  private decalMats: { live: MeshBasicMaterial; idle: MeshBasicMaterial } | undefined;
+  private archMat: MeshBasicMaterial | undefined;
 
   constructor(host: RaceSceneHost) {
     this.host = host;
@@ -306,12 +334,12 @@ export class RaceScene {
   }
 
   /** Pulse of the next gate's light column; gates placed before their ground was loaded are put on it. */
-  animate(now: number, camX: number, camZ: number): void {
+  animate(now: number, camX: number, camZ: number, camY?: number): void {
     if (this.column.visible) {
       const d = Math.hypot(this.column.position.x - camX, this.column.position.z - camZ);
       this.column.material.opacity = beaconOpacity('next', d, now) * 0.8;
     }
-    for (const m of this.markers) if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', Math.hypot(m.pose.x - camX, m.pose.z - camZ), now) * 1.2);
+    this.animateMarkers(now, camX, camZ, camY);
     if (now - this.lastHeights > 1) {
       this.lastHeights = now;
       for (const g of this.gates) {
@@ -320,13 +348,6 @@ export class RaceScene {
         if (y === undefined) continue;
         g.root.position.y = y;
         g.root.userData.heightKnown = true;
-      }
-      for (const m of this.markers) {
-        if (m.root.userData.heightKnown) continue;
-        const y = this.host.groundAt(m.pose.x, m.pose.z);
-        if (y === undefined) continue;
-        m.root.position.y = y;
-        m.root.userData.heightKnown = true;
       }
       const c = this.gates[this.columnGate];
       if (c) this.column.position.copy(c.root.position);
@@ -413,27 +434,50 @@ export class RaceScene {
 
   // ---------------------------------------------------------------- start markers
 
-  /** A marker at the start of each race: a magenta light column and the green start arch. */
-  setStartMarkers(list: readonly { id: string; start: Pose; width: number }[]): void {
-    for (const m of this.markers) m.column.dispose();
+  /**
+   * A marker at the start of each race: a magenta light column with the green
+   * start arch (seen from far), the ground icon on the road (start-marker.ts)
+   * and the race's name over it. Races that cannot be driven yet get a grey
+   * icon and column. The icon's texture and materials are shared.
+   */
+  setStartMarkers(list: readonly StartMarker[]): void {
+    for (const m of this.markers) {
+      m.column.dispose();
+      m.decal.geometry.dispose();
+      if (m.label) {
+        m.label.material.map?.dispose();
+        m.label.material.dispose();
+      }
+    }
     this.markers = [];
     this.markerRoot.clear();
+    if (!list.length) return;
     const col = columnGeometry();
-    for (const { id, start, width } of list) {
+    this.decalMats ??= decalMaterials((this.decalMap = decalTexture()));
+    this.archMat ??= new MeshBasicMaterial({ vertexColors: true, color: COLOURS.start, fog: false });
+    for (const { id, start, width, name, drivable } of list) {
       const root = new Group();
-      const column = new MeshBasicMaterial({ color: COLOURS.marker, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false });
+      const column = new MeshBasicMaterial({ color: drivable ? COLOURS.marker : 0x8a8a8a, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false });
       const c = new Mesh(col, column);
-      c.scale.set(0.8, 2.2, 0.8);
+      c.scale.set(0.8, 2.6, 0.8);
       c.renderOrder = 3;
-      const arch = new Mesh(this.arch(width, 'start'), new MeshBasicMaterial({ vertexColors: true, color: COLOURS.start, fog: false }));
-      arch.rotation.y = 0;
-      root.add(c, arch);
+      root.add(c);
+      if (drivable) root.add(new Mesh(this.arch(width, 'start'), this.archMat));
       const y = this.host.groundAt(start.x, start.z);
       root.position.set(start.x, y ?? 0, start.z);
       root.rotation.y = start.yaw;
-      root.userData.heightKnown = y !== undefined;
-      this.markerRoot.add(root);
-      this.markers.push({ id, pose: start, root, column });
+      const decal = new Mesh(decalGeometry(start), drivable ? this.decalMats.live : this.decalMats.idle);
+      decal.renderOrder = 2;
+      decal.name = `race-start-icon/${id}`;
+      const known = drape(decal.geometry, start, this.host.groundAt);
+      decal.visible = known;
+      const label = labelSprite(name);
+      if (label) {
+        label.position.set(start.x, (y ?? 0) + LABEL_LIFT, start.z);
+        label.name = `race-start-name/${id}`;
+      }
+      this.markerRoot.add(root, decal, ...(label ? [label] : []));
+      this.markers.push({ id, pose: start, root, column, decal, label, known, drivable });
     }
   }
 
@@ -445,9 +489,44 @@ export class RaceScene {
     return this.markerRoot.visible;
   }
 
-  /** Hides the marker of one race (the one being raced or edited shows its own gates). */
+  /** Hides the column and arch of one race (the one edited shows its own gates; its icon and name stay). */
   hideMarker(id: string | undefined): void {
     for (const m of this.markers) m.root.visible = m.id !== id;
+  }
+
+  /** The start markers (tests). */
+  get startMarkers(): readonly { id: string; drivable: boolean; known: boolean }[] {
+    return this.markers;
+  }
+
+  /** Per frame: the columns fade with distance, the icons pulse, the names keep their size on the screen; every two seconds the icons near the camera are laid on the ground again (it gets finer as tiles load). */
+  private animateMarkers(now: number, camX: number, camZ: number, camY: number | undefined): void {
+    if (!this.markers.length || !this.markerRoot.visible) return;
+    if (this.decalMats) this.decalMats.live.color.setScalar(0.82 + 0.18 * Math.sin((2 * Math.PI * now) / 2.4));
+    const redrape = now - this.lastDrape > 2;
+    if (redrape) this.lastDrape = now;
+    for (const m of this.markers) {
+      const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
+      if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
+      if ((redrape && d < 400) || (!m.known && redrape)) {
+        m.known = drape(m.decal.geometry, m.pose, this.host.groundAt);
+        m.decal.visible = m.known;
+        const y = this.host.groundAt(m.pose.x, m.pose.z);
+        if (y !== undefined) {
+          m.root.position.y = y;
+          if (m.label) m.label.position.y = y + LABEL_LIFT;
+        }
+      }
+      const l = m.label;
+      if (l) {
+        const dy = camY === undefined ? 0 : camY - l.position.y;
+        const dist = Math.hypot(d, dy);
+        l.visible = dist < LABEL_FAR;
+        const h = labelHeight(dist);
+        l.scale.set(h * (l.userData.aspect as number), h, 1);
+        l.material.opacity = 1 - Math.max(0, Math.min(1, (dist - LABEL_FAR * 0.75) / (LABEL_FAR * 0.25)));
+      }
+    }
   }
 
   /** Disposes everything (tests). */
@@ -457,5 +536,10 @@ export class RaceScene {
     for (const g of [...this.archCache.values(), ...this.glowCache.values()]) g.dispose();
     this.chevrons?.dispose();
     for (const m of this.rampMaterials ?? []) (m as Material).dispose();
+    this.setStartMarkers([]);
+    this.decalMap?.dispose();
+    this.decalMats?.live.dispose();
+    this.decalMats?.idle.dispose();
+    this.archMat?.dispose();
   }
 }
