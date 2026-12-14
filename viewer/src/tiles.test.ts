@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { childrenOf, tileId } from '../../tools/village/world/quadtree.ts';
-import { TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldManifest, type WorldTerrainTile } from '../../tools/village/world/types.ts';
-import { layerTiles, planUnload, selectLayer, selectTerrain, textureBytes, TileTree, type SelectOptions } from './tiles.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldManifest, type WorldTerrainTile } from '../../tools/village/world/types.ts';
+import { imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type SelectOptions } from './tiles.ts';
 import { checkVillage } from './village.ts';
 import { checkWorld, HeightField, isWorldManifest } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
@@ -223,5 +223,43 @@ describe('world package', () => {
     assert.equal(buildings.groundAt(5, 5, 20, 30), undefined);
     assert.equal(w.groundAt(5, 5, 20, 30), 1);
     assert.equal(buildings.size, 0);
+  });
+});
+
+describe('world tiles: imagery of a version 2 package', () => {
+  // the root and its children have low images, the leaves under the north-west child high ones
+  const m = manifest();
+  const v2: WorldManifest = {
+    ...m,
+    version: 2,
+    terrain: {
+      files: 'terrain/{level}/{x}_{y}.bin',
+      tiles: m.terrain.tiles.map((t): WorldTerrainTile => [t[0], t[1], t[2], t[3], t[4], t[5] | TILE_FLAG_GROUND | (t[0] < 2 ? TILE_FLAG_IMAGERY_LOW : t[1] < 2 && t[2] < 2 ? TILE_FLAG_IMAGERY_HIGH : 0)]),
+    },
+    imagery: { files: 'imagery/{set}/{level}/{x}_{y}.jpg', sets: { low: { levels: [0, 1], tiles: 5, bytes: 0 }, high: { levels: [2], tiles: 4, bytes: 0 } } },
+    ground: { files: 'ground/{level}/{x}_{y}.bin', size: 64, tiles: 21 },
+  };
+  const tree = new TileTree(v2);
+
+  it('finds the image a tile shows: its own, else the nearest ancestor of the set', () => {
+    const leafNw = tree.byId.get('2/0_0')!;
+    const leafSe = tree.byId.get('2/3_3')!;
+    assert.deepEqual(imageryOwner(leafNw, 'high'), { node: leafNw, set: 'high' });
+    assert.deepEqual(imageryOwner(leafNw, 'low'), { node: tree.byId.get('1/0_0')!, set: 'low' });
+    assert.deepEqual(imageryOwner(leafSe, 'high'), { node: tree.byId.get('1/1_1')!, set: 'low' }, 'no high image there: the low one');
+    assert.deepEqual(imageryOwner(tree.byId.get('0/0_0')!, 'high'), { node: tree.byId.get('0/0_0')!, set: 'low' });
+  });
+
+  it('counts the memory of the images a tile owns in the look shown, and only its positions otherwise', () => {
+    const leaf = tree.byId.get('2/0_0')!;
+    const mid = tree.byId.get('1/0_0')!;
+    tree.setLook('high');
+    assert.equal(leaf.bytes, terrainPositionBytes(100, false) + textureBytes(1024));
+    assert.equal(mid.bytes, terrainPositionBytes(100, false) + textureBytes(1024));
+    tree.setLook('low');
+    assert.equal(leaf.bytes, terrainPositionBytes(100, false), 'it shows its parent\'s image');
+    assert.equal(mid.bytes, terrainPositionBytes(100, false) + textureBytes(1024));
+    tree.setLook('game');
+    assert.equal(leaf.bytes, terrainPositionBytes(100, true) + 2 * textureBytes(64), 'the land cover instead');
   });
 });

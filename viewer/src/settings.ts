@@ -29,8 +29,8 @@ export interface Options {
   invertY: boolean;
   /** Radial stick dead zone, fraction of full deflection. */
   deadZone: number;
-  /** World packages: the ground in the game look (land cover, trees) instead of the aerial imagery (toggled with its key, not on the page). */
-  gameGround: boolean;
+  /** World packages: the ground's look (Y cycles it, also on the page): 0 the game look (land cover, trees), 1 the aerial imagery of the low set, 2 of the high set (GROUND_LOOKS). */
+  groundLook: number;
   /** The building look (toggled with its key, not on the page): 0 facades, 1 coloured, 2 plain (BUILDING_LOOKS). */
   buildingLook: number;
   /** The frame-rate box at the top left. */
@@ -41,7 +41,7 @@ export interface Options {
   showAddress: boolean;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0, showStats: true, showCoords: false, showAddress: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, showCoords: false, showAddress: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -54,7 +54,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   lookCurve: { min: 1, max: 3, step: 0.1 },
   invertY: 'boolean',
   deadZone: { min: 0.05, max: 0.4, step: 0.01 },
-  gameGround: 'boolean',
+  groundLook: { min: 0, max: 2, step: 1 },
   buildingLook: { min: 0, max: 2, step: 1 },
   showStats: 'boolean',
   showCoords: 'boolean',
@@ -195,6 +195,8 @@ function yieldDefaults(b: Bindings, own: ReadonlySet<string>): string[] {
 
 /** Sets one option from an untrusted value, clamped to its range; false when the name or type is wrong. */
 function setOption(o: Options, name: string, v: unknown): boolean {
+  // before spec v0.21 the ground was a switch between the imagery (the default then) and the game look, now the default: dropped quietly
+  if (name === 'gameGround') return typeof v === 'boolean';
   if (!(name in OPTION_RANGES)) return false;
   const key = name as keyof Options;
   const range = OPTION_RANGES[key];

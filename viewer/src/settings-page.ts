@@ -56,7 +56,7 @@ const CAPTURE_MS = 6000;
 /** An axis counts as moved when it is this far from where it rested when the capture began. */
 const AXIS_CAPTURE = 0.6;
 
-const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; note?: string }> = {
+const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; note?: string; choices?: readonly string[] }> = {
   mouseLook: { label: 'Mouse look speed', percent: true },
   invertMouseY: { label: 'Invert mouse up / down' },
   padLook: { label: 'Right stick: look speed (turn and up / down)', percent: true, note: 'lower turns more slowly' },
@@ -66,7 +66,11 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   moveCurve: { label: 'Left stick response curve', note: '1 is linear; higher is finer near the centre' },
   lookCurve: { label: 'Right stick response curve', note: '1 is linear; higher is finer near the centre' },
   invertY: { label: 'Invert right stick up / down' },
-  gameGround: { label: 'Ground: game textures instead of the aerial imagery' },
+  groundLook: {
+    label: 'Ground of world packages',
+    note: 'Y cycles it; the imagery is a reference layer: low is about 2 m per pixel everywhere, high the finest downloaded (low where there is none)',
+    choices: ['Game look: textures and trees', 'Aerial imagery, low', 'Aerial imagery, high'],
+  },
   buildingLook: { label: 'Buildings: facades, coloured or plain' },
   showStats: { label: 'Frame-rate box (top left)' },
   showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
@@ -74,7 +78,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
 };
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
-const DISPLAY_OPTIONS: (keyof Options)[] = ['showStats', 'showCoords', 'showAddress'];
+const DISPLAY_OPTIONS: (keyof Options)[] = ['groundLook', 'showStats', 'showCoords', 'showAddress'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { className?: string } = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -438,8 +442,14 @@ export class SettingsPage {
         this.host.apply(next);
         this.setStatus(`${meta.label}: ${format(v)}. Saved.`);
       };
-      const format = (v: number | boolean) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
-      if (range === 'boolean') {
+      const format = (v: number | boolean) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : meta.choices ? (meta.choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
+      if (meta.choices) {
+        const select = el('select', { id, disabled: fromUrl });
+        select.dataset.key = id;
+        meta.choices.forEach((text, i) => select.append(el('option', { value: String(i), selected: i === value }, text)));
+        select.addEventListener('change', () => commit(Number(select.value)));
+        cell.append(select);
+      } else if (range === 'boolean') {
         const box = el('input', { type: 'checkbox', id, checked: value as boolean, disabled: fromUrl });
         box.dataset.key = id;
         box.addEventListener('change', () => commit(box.checked));

@@ -17,14 +17,23 @@
  * point (no triangle BVH); buildings are collision parts of about 250 m,
  * their BVH built when the walker or the car first comes near.
  *
- * Two looks of the ground (`setLook`): the aerial imagery of the terrain
- * tiles (the default), or the game look: the terrain shaded from the
- * package's land cover (ground-material.ts), with trees near the camera
- * (trees.ts). In the game look the land-cover files of the wanted terrain
- * tiles are loaded too, and terrain tiles are loaded without their image
- * (not decoded, no GPU memory); a tile without its image that is needed for
- * the imagery look again is loaded once more in the background and swapped
- * in when ready, showing the game look meanwhile.
+ * Three looks of the ground (`setLook`): the game look (the default): the
+ * terrain shaded from the package's land cover (ground-material.ts), with
+ * trees near the camera (trees.ts); or the aerial imagery as a reference, in
+ * the low or the high set. In the game look the land-cover files of the
+ * wanted terrain tiles are loaded too.
+ *
+ * Packages of format version 2 keep the imagery apart from the terrain: a
+ * terrain tile is its heights (the mesh is made here), and in an imagery look
+ * each shown tile gets the image of the nearest tile at or above it that has
+ * one in the set (tiles.ts `imageryOwner`), loaded as a JPEG of its own and
+ * shared on the GPU by every tile under it (a part of it, by the texture's
+ * offset and scale); while a finer image loads, the coarser one stands in.
+ * Switching the look never reloads the terrain. Version 1 packages (terrain
+ * GLBs with their image inside) have one imagery set: in the game look their
+ * tiles are loaded without the image (not decoded, no GPU memory), and a tile
+ * without its image needed for the imagery again is loaded once more in the
+ * background and swapped in when ready, showing the game look meanwhile.
  *
  * Tile sources are pluggable (`TileSource`); a `fallback` source is asked
  * for files the package does not have and may add terrain tiles beyond the
@@ -42,6 +51,8 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  SRGBColorSpace,
+  Texture as ThreeTexture,
   Vector2,
   Vector3,
   WebGLCoordinateSystem,
@@ -59,6 +70,7 @@ import { tileFile } from '../../tools/village/world/quadtree.ts';
 import { decodeGround, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
 import { TILE_FLAG_GROUND, WORLD_FORMAT } from '../../tools/village/world/types.ts';
+import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/village/world/terrain-format.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
@@ -69,8 +81,8 @@ import type { Graphics } from './lighting.ts';
 import { packageUrl } from './manifest.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
-import type { BuildingStyle, DriveRoads, Scenery } from './scenery.ts';
-import { boxDistance, layerTiles, planUnload, selectLayer, selectTerrain, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
+import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
+import { boxDistance, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
 
 // ------------------------------------------------------------------ sources
@@ -150,20 +162,19 @@ export const isWorldManifest = (v: unknown): boolean => isObject(v) && v.format 
 
 export function checkWorld(manifest: unknown): WorldManifest {
   if (!isObject(manifest) || manifest.format !== WORLD_FORMAT) throw new Error('world: not a world manifest');
-  if (manifest.version !== 1) throw new Error(`world: unsupported version ${String(manifest.version)}`);
+  if (manifest.version !== 1 && manifest.version !== 2) throw new Error(`world: unsupported version ${String(manifest.version)}`);
   const m = manifest as unknown as WorldManifest;
   if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');
   if (!m.terrain.tiles.some((t) => t[0] === 0)) throw new Error('world: no root terrain tile is built yet');
-  for (const pattern of [m.terrain.files, m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
+  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
   return m;
 }
 
 // ------------------------------------------------------------------ loaded items
 
-type ItemKind = 'terrain' | 'buildings' | 'far' | 'roads' | 'lines' | 'ground';
+type ItemKind = 'terrain' | 'imagery' | 'buildings' | 'far' | 'roads' | 'lines' | 'ground';
 
-/** How the ground is drawn: the aerial imagery, or the game look from the land cover. */
-export type GroundLookId = 'imagery' | 'game';
+export type { GroundLookId };
 
 /** Colour of a terrain tile loaded without its image until its land cover is there (sRGB). */
 const NO_IMAGE_COLOUR = 0x7d8466;
@@ -198,9 +209,41 @@ interface Item {
   game?: Material;
   /** Ground: the decoded land cover. */
   ground?: GroundTile;
+  /** Terrain of a version 2 package: the key of the imagery item it shows ('' none), and the texture sharing that item's image. */
+  image?: string;
+  shown?: ThreeTexture;
 }
 
 const groundKey = (id: string) => `ground:${id}`;
+const imageryKey = (set: 'low' | 'high', id: string) => `imagery:${set}:${id}`;
+
+/** Gunzips bytes in the browser. */
+const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+
+/** The texture coordinates and triangles of version 2 terrain tiles, shared by every tile of a post count (one GPU buffer each). */
+const sharedTerrain = new Map<number, { uv: BufferAttribute; index: BufferAttribute }>();
+function terrainBuffers(n: number): { uv: BufferAttribute; index: BufferAttribute } {
+  let b = sharedTerrain.get(n);
+  if (!b) {
+    b = { uv: new BufferAttribute(terrainUvs(n), 2), index: new BufferAttribute(terrainIndices(n), 1) };
+    sharedTerrain.set(n, b);
+  }
+  return b;
+}
+
+/**
+ * A texture showing part of `src`'s image: the same source, so the same GPU
+ * texture and no upload (its version is set without marking the source for
+ * upload), scaled by `k` and offset by (ox, oy) in texture coordinates.
+ */
+function shareTexture(src: ThreeTexture, k: number, ox: number, oy: number): ThreeTexture {
+  const version = src.source.version;
+  const t = src.clone();
+  src.source.version = version;
+  t.repeat.set(k, k);
+  t.offset.set(ox, oy);
+  return t;
+}
 /** A terrain tile loaded again with its image, to replace one loaded without. */
 const UPGRADE = 'upgrade:';
 
@@ -333,8 +376,12 @@ export class WorldStreamer implements Scenery {
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
-  look: GroundLookId = 'imagery';
+  look: GroundLookId = 'game';
   readonly hasGround: boolean;
+  /** The ground looks this package can show (version 1 has one imagery set, shown as high). */
+  readonly looks: GroundLookId[];
+  /** Format version 2: terrain heights and a separate imagery layer. */
+  private readonly separateImagery: boolean;
   private groundLook: GroundLook | undefined;
   private readonly trees: TreeLayer;
   private readonly cards: ImpostorLayer;
@@ -365,6 +412,9 @@ export class WorldStreamer implements Scenery {
     this.hasRoads = this.roadTiles.length > 0;
     this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
     this.hasGround = !!m.ground && m.terrain.tiles.some((t) => t[5] & TILE_FLAG_GROUND);
+    this.separateImagery = m.version === 2;
+    const imagery = this.separateImagery ? !!m.imagery : true;
+    this.looks = [...(this.hasGround ? (['game'] as const) : []), ...(imagery && this.separateImagery ? (['low'] as const) : []), ...(imagery ? (['high'] as const) : [])];
     this.trees = new TreeLayer((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.trees.root);
     this.cards = new ImpostorLayer(this.trees.uniforms, (mat) => opts.graphics.fadeAtEdge(mat));
@@ -512,9 +562,10 @@ export class WorldStreamer implements Scenery {
     });
   }
 
-  /** Switches the look of the ground; returns the look shown (imagery when the package has no land cover). */
+  /** Switches the look of the ground; returns the look shown (the nearest the package has: version 1 shows its imagery as high, a package without land cover its imagery). */
   setLook(look: GroundLookId): GroundLookId {
-    this.look = look === 'game' && this.hasGround ? 'game' : 'imagery';
+    this.look = this.looks.includes(look) ? look : look === 'low' && this.looks.includes('high') ? 'high' : (this.looks[0] ?? 'high');
+    this.tree.setLook(this.look);
     if (this.look === 'game') this.groundLook ??= new GroundLook(this.opts.renderer.capabilities.getMaxAnisotropy());
     else {
       this.trees.clear();
@@ -661,7 +712,7 @@ export class WorldStreamer implements Scenery {
         const it = this.items.get(key);
         if (this.look === 'game' || (it && it.hasImage === false)) want(this.tree.byId.get(w.id)!, w.priority + 0.5);
         // back in the imagery look: tiles loaded without their image are loaded again with it
-        if (this.look === 'imagery' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
+        if (this.look !== 'game' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
       }
       if (this.look === 'game') {
         const tb = TREE_BUDGETS[this.opts.quality()];
@@ -669,6 +720,21 @@ export class WorldStreamer implements Scenery {
           const n = this.tree.byId.get(c.id)!;
           want(n, boxDistance(n.box, p.x, n.box.minY, p.z) + 200);
         }
+      }
+    }
+
+    // version 2 in an imagery look: the image each wanted terrain tile shows (its own or an ancestor's), as soon as the tile itself
+    const imagery = this.manifest.imagery;
+    if (imagery && this.separateImagery && this.look !== 'game') {
+      for (const [, w] of [...wanted]) {
+        if (w.kind !== 'terrain') continue;
+        const owner = imageryOwner(this.tree.byId.get(w.id)!, this.look);
+        if (!owner) continue;
+        const key = imageryKey(owner.set, owner.node.id);
+        const priority = w.priority + 0.1;
+        const had = wanted.get(key);
+        if (had) had.priority = Math.min(had.priority, priority);
+        else wanted.set(key, { kind: 'imagery', id: owner.node.id, file: tileFile(imagery.files.replace('{set}', owner.set), owner.node), box: owner.node.box, priority, bytes: 0 });
       }
     }
 
@@ -744,14 +810,46 @@ export class WorldStreamer implements Scenery {
           return;
         }
         if (it.kind === 'ground') {
-          const bytes = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-          it.ground = decodeGround(new Uint8Array(bytes));
+          it.ground = decodeGround(await gunzip(buf));
           it.textures = groundTextures(it.ground, this.opts.renderer.capabilities.getMaxAnisotropy());
           it.bytes = 2 * textureBytes(it.ground.size) + it.ground.trees.byteLength;
           it.state = 'parsed';
           return;
         }
-        // the game look does not show the aerial image: not decoded, not uploaded
+        if (it.kind === 'imagery') {
+          // decoded off the main thread; uploaded in makeReady
+          const bitmap = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+          if (this.items.get(key) !== it) {
+            bitmap.close();
+            return;
+          }
+          const tex = new ThreeTexture(bitmap);
+          tex.flipY = false;
+          tex.colorSpace = SRGBColorSpace;
+          tex.anisotropy = this.opts.renderer.capabilities.getMaxAnisotropy();
+          tex.needsUpdate = true;
+          it.textures = [tex];
+          it.bytes = textureBytes(bitmap.width);
+          it.state = 'parsed';
+          return;
+        }
+        if (it.kind === 'terrain' && this.separateImagery) {
+          const t = decodeTerrain(await gunzip(buf));
+          if (this.items.get(key) !== it) return;
+          const geometry = new BufferGeometry();
+          geometry.setAttribute('position', new BufferAttribute(terrainPositions(t, it.box), 3));
+          const shared = terrainBuffers(t.n);
+          geometry.setAttribute('uv', shared.uv);
+          geometry.setIndex(shared.index);
+          geometry.userData.shared = true;
+          const mesh = new Mesh(geometry, new MeshBasicMaterial({ color: NO_IMAGE_COLOUR, side: DoubleSide }));
+          mesh.name = 'terrain';
+          it.object = new Group().add(mesh);
+          this.prepare(it);
+          it.state = 'parsed';
+          return;
+        }
+        // version 1: the game look does not show the aerial image: not decoded, not uploaded
         it.hasImage = !(it.kind === 'terrain' && !key.startsWith(UPGRADE) && this.look === 'game' && this.hasGroundFile(it.id));
         const gltf = await this.opts.loader.parseAsync(it.hasImage ? buf : stripGlbImages(buf), '');
         if (this.items.get(key) !== it) {
@@ -793,8 +891,8 @@ export class WorldStreamer implements Scenery {
           it.bytes += textureBytes((mat.map.image as { width?: number } | undefined)?.width ?? 2048);
         }
         const pos = m.geometry.getAttribute('position');
-        it.bytes += m.geometry.index ? m.geometry.index.array.byteLength : 0;
-        it.bytes += pos.array.byteLength * 2;
+        if (m.geometry.userData.shared) it.bytes += terrainPositionBytes(this.manifest.posts, false);
+        else it.bytes += (m.geometry.index ? m.geometry.index.array.byteLength : 0) + pos.array.byteLength * 2;
         it.heights = HeightField.fromPositions(pos.array, this.manifest.posts);
       });
       this.applyCut(it);
@@ -882,7 +980,7 @@ export class WorldStreamer implements Scenery {
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
-    if (it.kind === 'ground') {
+    if (it.kind === 'ground' || it.kind === 'imagery') {
       it.state = 'ready';
       this.loadedBytes += it.bytes;
       this.counters.loaded++;
@@ -940,6 +1038,52 @@ export class WorldStreamer implements Scenery {
     });
   }
 
+  /**
+   * Version 2: gives a terrain tile the image it should show in the current
+   * look: its own or its nearest ancestor's of the set, or while that is not
+   * loaded the nearest coarser one that is; none in the game look.
+   */
+  private setImage(it: Item): void {
+    let src: Item | undefined;
+    let owner: TileNode | undefined;
+    if (this.look !== 'game') {
+      for (let n: TileNode | undefined = this.tree.byId.get(it.id); n; n = n.parent) {
+        const o = imageryOwner(n, this.look);
+        if (!o) break;
+        const cand = this.items.get(imageryKey(o.set, o.node.id));
+        if (cand?.state === 'ready') {
+          src = cand;
+          owner = o.node;
+          break;
+        }
+        n = o.node;
+      }
+    }
+    const key = src?.key ?? '';
+    if ((it.image ?? '') === key) return;
+    it.shown?.dispose();
+    it.shown = undefined;
+    it.image = key;
+    const node = this.tree.byId.get(it.id)!;
+    if (src && owner) {
+      const d = node.level - owner.level;
+      const k = 1 / 2 ** d;
+      it.shown = shareTexture(src.textures[0]!, k, (node.x - (owner.x << d)) * k, (node.y - (owner.y << d)) * k);
+    }
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh) this.opts.graphics.setTerrainMap(o as Mesh, it.shown ?? null, it.shown ? 0xffffff : NO_IMAGE_COLOUR);
+    });
+  }
+
+  private setImageNone(it: Item): void {
+    it.shown?.dispose();
+    it.shown = undefined;
+    it.image = '';
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh) this.opts.graphics.setTerrainMap(o as Mesh, null, NO_IMAGE_COLOUR);
+    });
+  }
+
   private applyVisibility(wanted: Map<string, unknown>, p: { x: number; y: number; z: number }): void {
     const b = this.budget;
     // terrain: the chosen cover
@@ -954,6 +1098,7 @@ export class WorldStreamer implements Scenery {
         const g = this.items.get(groundKey(it.id));
         const useGame = (this.look === 'game' || it.hasImage === false) && g?.state === 'ready' && !!this.groundLook;
         if (useGame !== !!it.game) this.setGame(it, useGame ? g : undefined);
+        if (this.separateImagery && (show || this.look === 'game')) this.setImage(it);
       }
     }
     // buildings: within the radius; far boxes where the detailed tile is not shown
@@ -1003,7 +1148,12 @@ export class WorldStreamer implements Scenery {
       resident.push({ id: it.key, bytes: Math.max(it.bytes, 1), lastUsed: it.lastUsed, distance: boxDistance(it.box, this.camPos.x, this.camPos.y, this.camPos.z) });
     }
     const keep = new Set<string>([...wanted.keys()]);
-    for (const id of this.display) keep.add(`terrain:${id}`);
+    for (const id of this.display) {
+      keep.add(`terrain:${id}`);
+      // and the image a shown tile uses (it may be a coarser one standing in)
+      const image = this.items.get(`terrain:${id}`)?.image;
+      if (image) keep.add(image);
+    }
     // everything not wanted for a while goes once over the budget; layers have their own share
     const budget = b.terrainBytes * 1.5 + 600e6;
     const go = planUnload(resident, keep, budget);
@@ -1023,6 +1173,13 @@ export class WorldStreamer implements Scenery {
       const t = this.items.get(`terrain:${it.id}`);
       if (t?.game) this.setGame(t, undefined);
       for (const tex of it.textures) tex.dispose();
+    } else if (it.kind === 'imagery') {
+      // tiles showing a part of it lose it (they take a coarser one next frame)
+      for (const t of this.items.values()) if (t.image === key) this.setImageNone(t);
+      for (const tex of it.textures) {
+        tex.dispose();
+        (tex.image as ImageBitmap | undefined)?.close?.();
+      }
     } else if (it.object) {
       it.object.removeFromParent();
       this.opts.graphics.release(it.object);
@@ -1031,6 +1188,7 @@ export class WorldStreamer implements Scenery {
         while (this.opts.world.remove(`buildings/${it.id}/${k}`)) k++;
       }
       if (it.game) this.setGame(it, undefined);
+      it.shown?.dispose();
       disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.plain] : []);
       for (const m of it.materials ?? []) m.dispose();
     }
@@ -1193,6 +1351,11 @@ export function disposeObject(root: Object3D, keep: readonly Material[] = []): v
   root.traverse((o) => {
     const m = o as Mesh;
     if (!m.isMesh) return;
+    // texture coordinates and triangles shared by every terrain tile (version 2) stay on the GPU
+    if (m.geometry.userData.shared) {
+      m.geometry.deleteAttribute('uv');
+      m.geometry.setIndex(null);
+    }
     m.geometry.dispose();
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     for (const mat of mats) {

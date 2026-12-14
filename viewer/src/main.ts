@@ -26,7 +26,7 @@ import { Collider } from './collider.ts';
 import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside, loadVillage, type BuildingStyle } from './village.ts';
-import { BUILDING_LOOKS, nextBuildingStyle, startBuildingStyle } from './scenery.ts';
+import { BUILDING_LOOKS, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
 import { checkWorld, isWorldManifest, PackageSource, WorldStreamer } from './world-package.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
@@ -140,7 +140,7 @@ let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'ki
 let showRoads = params.get('roads') !== '0';
 /** Building look; `?buildings=facades|coloured|plain` sets it for one visit, else the stored choice, else facades (set once the settings are read). */
 let buildingStyle: BuildingStyle = 'facades';
-/** Look of a world package's ground (Y): `?ground=game|imagery`, else the stored choice, else the aerial imagery. */
+/** Look of a world package's ground (Y): `?ground=game|low|high` (`imagery` is high) for one visit, else the stored choice, else the game look. */
 const groundParam = params.get('ground');
 let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
 let measurement: Measurement | undefined;
@@ -177,6 +177,9 @@ const xrInput = new XrInput(onAction);
 const gamepad = new GamepadInput(onAction, padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
 
 /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
+/** The ground look of the settings last applied (see useSettings). */
+let storedGround = -1;
+
 function useSettings(s: Settings): void {
   settings = s;
   const o = effectiveOptions(s, urlSettings);
@@ -184,6 +187,12 @@ function useSettings(s: Settings): void {
   desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
   desktop.invertY = o.invertMouseY;
   hud.statsVisible = o.showStats;
+  // the ground look when it was changed on the settings page (not otherwise: `?ground=` holds for the visit)
+  if (o.groundLook !== storedGround) {
+    storedGround = o.groundLook;
+    const look = GROUND_LOOKS[o.groundLook] ?? 'game';
+    if (worldPkg && look !== worldPkg.look) showGround(look, false);
+  }
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -353,7 +362,7 @@ async function load(): Promise<void> {
     village = worldPkg = w;
     w.roads.visible = showRoads;
     buildingStyle = w.setBuildingStyle(buildingStyle);
-    w.setLook(groundParam === 'game' || groundParam === 'imagery' ? groundParam : settings.options.gameGround ? 'game' : 'imagery');
+    w.setLook(startGroundLook(groundParam, settings.options.groundLook));
     scene.add(w.root);
     const e = w.extent;
     // a large area: a thinner haze, a wide fade at its edge, a far horizon
@@ -955,21 +964,31 @@ function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress', label: st
   hud.setNote(`${label} ${next.options[key] ? 'on' : 'off'}`);
 }
 
-/** Y: the ground in the game look (land cover and trees) or as the aerial imagery; remembered in the settings. */
+const GROUND_NOTES: Record<GroundLookId, string> = {
+  game: 'Ground: game textures and trees',
+  low: 'Ground: aerial imagery, low (about 2 m per pixel)',
+  high: 'Ground: aerial imagery, high (the finest downloaded)',
+};
+
+/** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
+function showGround(look: GroundLookId, remember: boolean): void {
+  if (!worldPkg) return;
+  const shown = worldPkg.setLook(look);
+  const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run world:build -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
+  hud.setNote(GROUND_NOTES[shown] + missing);
+  if (!remember) return;
+  const next = { ...settings, options: { ...settings.options, groundLook: GROUND_LOOKS.indexOf(shown) } };
+  useSettings(next);
+  saveSettings(settingsStorage, next);
+}
+
+/** Y: the ground in the game look (land cover and trees), or the aerial imagery low or high; remembered in the settings. */
 function toggleGround(): void {
   if (!worldPkg) {
     hud.setNote(village ? 'The game look of the ground needs a world package (npm run world:build)' : 'No village or world package loaded');
     return;
   }
-  if (!worldPkg.hasGround) {
-    hud.setNote('This world package has no land cover: add it with npm run world:build -- --layers ground');
-    return;
-  }
-  const look: GroundLookId = worldPkg.setLook(worldPkg.look === 'game' ? 'imagery' : 'game');
-  hud.setNote(look === 'game' ? 'Ground: game textures and trees' : 'Ground: aerial imagery');
-  const next = { ...settings, options: { ...settings.options, gameGround: look === 'game' } };
-  useSettings(next);
-  saveSettings(settingsStorage, next);
+  showGround(nextGroundLook(worldPkg.look, worldPkg.looks), true);
 }
 
 const QUALITY_NOTES = {

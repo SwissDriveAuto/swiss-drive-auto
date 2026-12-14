@@ -36,6 +36,8 @@ describe('package server', () => {
     assert.equal(resolveVillageFile(v, 'manifest.json'), path.join(v, 'manifest.json'));
     assert.equal(resolveVillageFile(v, 'terrain/0_0.glb'), path.join(v, 'terrain', '0_0.glb'));
     assert.equal(resolveVillageFile(v, 'ground/5/1_2.bin'), path.join(v, 'ground', '5', '1_2.bin'));
+    assert.equal(resolveVillageFile(v, 'terrain/5/1_2.bin'), path.join(v, 'terrain', '5', '1_2.bin'));
+    assert.equal(resolveVillageFile(v, 'imagery/high/5/1_2.jpg'), path.join(v, 'imagery', 'high', '5', '1_2.jpg'));
     for (const bad of ['../x.json', 'materials/a.jpg', 'terrain/0_0.jpg', 'x.tif', 'x.bin', '.cache/fill.bin']) assert.equal(resolveVillageFile(v, bad), undefined, bad);
   });
 });

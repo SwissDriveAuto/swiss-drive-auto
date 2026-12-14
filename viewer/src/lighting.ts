@@ -47,6 +47,7 @@ import {
   Vector4,
   type Camera,
   type MeshBasicMaterial,
+  type Texture,
   type Object3D,
   type Scene,
   type WebGLProgramParametersWithUniforms,
@@ -358,6 +359,23 @@ export class Graphics {
         sw.other = material;
       } else delete sw.other;
       mesh.material = material ?? (this.settings.atmosphere ? sw.photo : sw.unlit);
+      return;
+    }
+  }
+
+  /**
+   * Gives a terrain mesh taken over by `adoptTerrain` an image (and colour) of
+   * its own unlit look, in both its unlit and its photo material (a world
+   * package's imagery layer, chosen after the tile was loaded).
+   */
+  setTerrainMap(mesh: Mesh, map: Texture | null, colour: number): void {
+    for (const sw of this.swaps) {
+      if (sw.mesh !== mesh) continue;
+      for (const m of [sw.unlit, sw.photo] as (MeshBasicMaterial | MeshLambertMaterial)[]) {
+        if (!m.map !== !map) m.needsUpdate = true;
+        m.map = map;
+        m.color.set(colour);
+      }
       return;
     }
   }
