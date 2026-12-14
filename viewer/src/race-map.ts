@@ -26,7 +26,7 @@ export interface RaceMapHost {
   setDestination(x: number, z: number, label: string): void;
   /** Closes the map and turns the 3D designer on for the edited race. */
   design3d(): void;
-  /** Closes the map and test-drives the edited race (from checkpoint `from`, or the start). */
+  /** Closes the map and test-drives the edited race (from a little before checkpoint `from`, the finish when it is the number of checkpoints; else from the start). */
   testDrive(from?: number): void;
 }
 
@@ -232,13 +232,17 @@ export class RaceMap implements MapOverlay {
       const buttons: HTMLElement[] = [];
       if (s.kind === 'checkpoint') {
         buttons.push(
+          button('Test from here', 'Close the map and drive the race from a little before this checkpoint (not counted)', () => this.host.testDrive(s.index)),
+          button('Insert after', 'A new checkpoint between this one and the next', () => e.insertAfter(s.index)),
+        );
+      } else if (s.kind === 'finish') buttons.push(button('Test from here', 'Close the map and drive from a little before the finish (not counted)', () => this.host.testDrive(r.checkpoints.length)));
+      buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
+      if (s.kind === 'checkpoint') {
+        buttons.push(
           button('↑ Earlier', 'Move it one place earlier in the order', () => e.reorder(s.index, s.index - 1), s.index === 0),
           button('↓ Later', 'Move it one place later in the order', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
-          button('Insert after', 'A new checkpoint between this one and the next', () => e.insertAfter(s.index)),
-          button('Test from here', 'Close the map and drive the race from this checkpoint (not counted)', () => this.host.testDrive(s.index)),
         );
       }
-      buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
       sel.append(el('div', { className: 'map-buttons' }, ...buttons));
     } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : `Click on the empty map to add a ${this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
     box.append(sel);

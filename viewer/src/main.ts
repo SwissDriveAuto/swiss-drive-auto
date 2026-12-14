@@ -36,6 +36,7 @@ import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from 
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
+import { findRoute, pointAlong } from './route.ts';
 import { CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, saveSettings, stepFlySpeed, urlOptions, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -537,6 +538,13 @@ function setupRaces(v: Scenery): void {
     },
     rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
     ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
+    route(a, b) {
+      const g = nav?.roads;
+      const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
+      const to = g?.nearest(b.x, b.z, 'car', 300);
+      const route = g && from && to ? findRoute(g, from, to, 'car', b) : undefined;
+      return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number] };
+    },
   });
   races = r;
   const testDrive = (from?: number) => {
