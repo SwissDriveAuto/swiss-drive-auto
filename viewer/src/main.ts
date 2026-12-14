@@ -957,7 +957,7 @@ function updateDriving(dt: number, now: number): void {
   camera.rotation.set(pose.pitch, 0, 0);
   driveHud.route = nav?.minimapRoute;
   driveHud.race = races?.hud();
-  driveHud.update(d, now);
+  driveHud.update(d, now, camera);
 }
 
 // ---------------------------------------------------------------- per frame

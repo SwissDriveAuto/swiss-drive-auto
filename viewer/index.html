@@ -23,7 +23,13 @@
     <div id="attribution" class="panel" hidden></div>
     <button id="settings-button" type="button" title="Settings: keys, gamepad, look speed (comma key)" aria-label="Settings">⚙</button>
     <div id="drive" hidden>
-      <div id="drive-arrow" title="next checkpoint"></div>
+      <div id="drive-guide" hidden>
+        <div class="guide-body">
+          <span class="guide-dist"></span>
+          <svg class="guide-chevron" viewBox="0 0 40 38" aria-hidden="true"><path d="M4 2 L20 13 L36 2 L36 11 L20 22 L4 11 Z" opacity="0.55" /><path d="M4 16 L20 27 L36 16 L36 25 L20 36 L4 25 Z" /></svg>
+          <svg class="guide-arrow" viewBox="-20 -20 40 40" aria-hidden="true"><circle r="17" /><path d="M0 -13 L10 3 L3.2 0.5 L3.2 11 L-3.2 11 L-3.2 0.5 L-10 3 Z" /></svg>
+        </div>
+      </div>
       <div id="drive-dash" class="panel"><span id="drive-kmh">0</span> <small>km/h</small><pre id="drive-run"></pre></div>
       <canvas id="drive-map" width="200" height="200"></canvas>
       <div id="drive-keys" class="panel small"></div>

@@ -225,6 +225,8 @@ export class RaceScene {
     this.markerRoot.name = 'race-start-markers';
     this.column = new Mesh(columnGeometry(), new MeshBasicMaterial({ color: COLOURS.checkpoint, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false }));
     this.column.renderOrder = 3;
+    // taller than the checkpoint run's beacons, so the next gate shows from far over roofs and trees
+    this.column.scale.set(1.2, 2.6, 1.2);
     this.column.visible = false;
     this.root.add(this.gateRoot, this.markerRoot, this.column, this.ghost.model.root);
   }

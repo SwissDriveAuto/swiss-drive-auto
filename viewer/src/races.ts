@@ -14,6 +14,7 @@
  */
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
+import type { GuideTarget } from './drive-hud.ts';
 import { approachPose, type ApproachDeps } from './race-approach.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
@@ -615,7 +616,7 @@ export class Races {
   }
 
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
-  hud(): { text: string; target?: { x: number; z: number }; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
+  hud(): { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
     const starts = this.active ? [] : [...this.docs.values()].filter((r) => r.start && !playable(r)).map((r) => r.start!);
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
@@ -626,7 +627,8 @@ export class Races {
     const clock = t === undefined ? 'Drive off to start the clock' : formatRaceTime(t);
     const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${formatRaceTime(best.time)}` : a.counts ? 'no best time yet' : 'test drive');
     const next = r.gates[r.next];
-    return { text: `${head}\n${clock}\n${msg}`, ...(next && r.state !== 'finished' ? { target: next } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
+    const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : 'checkpoint' } : undefined;
+    return { text: `${head}\n${clock}\n${msg}`, ...(target ? { target } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
   }
 
   /** A step of the 3D designer on the edited race (see race-design.ts). */
