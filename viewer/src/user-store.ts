@@ -1,5 +1,5 @@
 /**
- * User-made data (races, drafts, best times, ghosts) behind one interface,
+ * User-made data (races, drafts, best times, ghosts, removed objects) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
  * folder (viewer/user-storage.ts, `VT_USER_DIR`, default `data/user`).
@@ -10,6 +10,7 @@
  */
 import { checkGhost } from './ghost.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';
+import { checkRemovals } from './removals.ts';
 
 export const COLLECTIONS = {
   /** Saved races. */
@@ -20,6 +21,8 @@ export const COLLECTIONS = {
   results: { check: checkResult, maxBytes: 64 * 1024 },
   /** The ghost of a race's best run (id: the race's id). */
   ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
+  /** Objects removed from the world, one document per kind (id: buildings, trees; removals.ts). */
+  removals: { check: checkRemovals, maxBytes: 4 * 1024 * 1024 },
 } as const;
 
 export type Collection = keyof typeof COLLECTIONS;
