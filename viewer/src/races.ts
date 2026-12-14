@@ -1,0 +1,650 @@
+/**
+ * User-made races in the viewer: the list of races from the user store,
+ * playing one (start markers, the prompt at a start, the run with its gates,
+ * best times and the ghost car), the ramps (ground and boost for the car),
+ * and the editing session that the map's designer (race-map.ts) and the 3D
+ * designer (race-design.ts) share. The 3D objects are in race-scene.ts, the
+ * rules in race-model.ts.
+ *
+ * Playing: arriving at a race's start in the car shows a prompt; the start
+ * action (Enter, or the pad's Y there) puts the car on the start line,
+ * stopped, facing the way to go; the clock starts when it first moves.
+ * Leaving the car or the abort action ends the run; restarting puts the car
+ * back on the start line.
+ */
+import type { Object3D } from 'three';
+import type { Driving } from './drive.ts';
+import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, type GhostDoc } from './ghost.ts';
+import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
+import { addResult, formatRaceTime, gateWidth, newRace, playable, RaceRun, stampDiffers, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
+import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
+import type { UserStore } from './user-store.ts';
+import type { CompositeWorld } from './world.ts';
+
+export interface RacesHost {
+  store: UserStore;
+  stamp: PackageStamp;
+  scene: Object3D;
+  world: CompositeWorld;
+  adopt(root: Object3D): void;
+  /** The road surface or terrain height at (x, z), undefined where not loaded. */
+  groundAt(x: number, z: number): number | undefined;
+  /** Gets into the car if one is not in it yet; the driving mode, or why there is none. */
+  enterCar(): Promise<Driving | string>;
+  /** Out of the car (aborting a run is done before). */
+  leaveCar(): void;
+  /** The driving mode if it has been made. */
+  driving(): Driving | undefined;
+  /** Whether driving is possible here at all (a village or world with roads). */
+  canDrive(): boolean;
+  player(): { x: number; y: number; z: number; yaw: number; driving: boolean };
+  note(text: string): void;
+  /** How to trigger an action, for prompts ("Y / Enter"). */
+  hint(id: 'race-start' | 'drive' | 'race-abort' | 'drive-run' | 'design'): string;
+  rumble(strong: number, weak: number, ms: number): void;
+  /** The ghost car setting. */
+  ghostOn(): boolean;
+}
+
+/** How close to a start the car must be for the prompt, m. */
+export const START_REACH = 12;
+/** Seconds after the last edit before a draft is saved. */
+const DRAFT_DELAY = 3;
+
+export interface RaceSummary {
+  id: string;
+  name: string;
+  kind: RaceDoc['kind'];
+  laps: number;
+  gates: number;
+  ramps: number;
+  start?: { x: number; z: number; yaw: number };
+  best?: number;
+  problem: string;
+  /** Made on another package or other data ('' when not). */
+  mismatch: string;
+}
+
+interface ActiveRun {
+  race: RaceDoc;
+  run: RaceRun;
+  /** The run counts for best times (not a test drive from the designer). */
+  counts: boolean;
+  /** How it was started (for a restart). */
+  opts: { from?: number; test?: boolean };
+  recorder: GhostRecorder;
+  ghost: GhostPlayer | undefined;
+  clock: number;
+  last: { x: number; z: number; t: number };
+  /** The finish summary, once finished. */
+  summary?: string;
+  message?: { text: string; until: number };
+}
+
+export class Races {
+  readonly scene: RaceScene;
+  private readonly host: RacesHost;
+  private docs = new Map<string, RaceDoc>();
+  private results = new Map<string, ResultDoc>();
+  /** Races with a ghost and with a draft in the store (so only those are fetched). */
+  private ghostIds = new Set<string>();
+  private draftIds = new Set<string>();
+  /** The race whose start the car is at (for the prompt and the start action). */
+  private atStartId: string | undefined;
+  private active: ActiveRun | undefined;
+  private readonly boosts = new BoostTracker();
+  private attached: Driving | undefined;
+  /** The race being edited (both designers). */
+  editor: RaceEditor | undefined;
+  /** The 3D designer is on. */
+  design3d = false;
+  private readonly listeners = new Set<() => void>();
+  private sceneDirty = true;
+  private lastEdit = 0;
+  private draftSaved = true;
+  private loaded: Promise<void> | undefined;
+  private readonly prompt: HTMLElement;
+  private now = 0;
+  /** Measured boosts (tests): speed before and the target, km/h. */
+  lastBoost: { from: number; target: number; ramp: number } | undefined;
+
+  constructor(host: RacesHost) {
+    this.host = host;
+    this.scene = new RaceScene({ groundAt: host.groundAt, world: host.world, adopt: host.adopt });
+    host.scene.add(this.scene.root);
+    this.prompt = Object.assign(document.createElement('div'), { id: 'race-prompt', hidden: true });
+    document.body.appendChild(this.prompt);
+  }
+
+  /** Calls `fn` when the list, a result or the edited race changes (the panels redraw); returns the unsubscribe. */
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit(): void {
+    for (const fn of this.listeners) fn();
+  }
+
+  // ---------------------------------------------------------------- the list
+
+  /** Loads the races and their best times from the store (once; again with `force`). */
+  load(force = false): Promise<void> {
+    if (this.loaded && !force) return this.loaded;
+    this.loaded = (async () => {
+      const store = this.host.store;
+      // listed first, so nothing is asked for that is not there
+      const [entries, withResults, ghosts, drafts] = await Promise.all((['races', 'results', 'ghosts', 'drafts'] as const).map(async (c) => new Set((await store.list(c)).map((e) => e.id))));
+      this.ghostIds = ghosts!;
+      this.draftIds = drafts!;
+      const docs = new Map<string, RaceDoc>();
+      const results = new Map<string, ResultDoc>();
+      await Promise.all(
+        [...entries!].map(async (id) => {
+          try {
+            const r = await store.get<RaceDoc>('races', id);
+            if (r) docs.set(r.id, r);
+            const res = withResults!.has(id) ? await store.get<ResultDoc>('results', id) : undefined;
+            if (res) results.set(id, res);
+          } catch (err) {
+            console.warn(`[races] ${id}:`, err);
+          }
+        }),
+      );
+      this.docs = docs;
+      this.results = results;
+      this.refreshScene();
+      this.emit();
+    })().catch((err: unknown) => {
+      console.error('[races] could not load the races', err);
+      this.host.note(`Races could not be loaded: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    return this.loaded;
+  }
+
+  /** The races (the one being edited as it is now), by name. */
+  list(): RaceSummary[] {
+    return [...this.docs.values()]
+      .map((saved) => (this.editor?.race.id === saved.id ? this.editor.race : saved))
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        kind: r.kind,
+        laps: r.laps,
+        gates: r.checkpoints.length,
+        ramps: r.ramps.length,
+        ...(r.start ? { start: r.start } : {}),
+        ...(this.results.get(r.id)?.best ? { best: this.results.get(r.id)!.best!.time } : {}),
+        problem: playable(r),
+        mismatch: stampDiffers(r.package, this.host.stamp),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  race(id: string): RaceDoc | undefined {
+    return this.docs.get(id);
+  }
+
+  /** A new race (saved at once) and an editing session on it. */
+  async create(name: string): Promise<RaceDoc | undefined> {
+    const r = newRace(name.trim() || 'New race', this.host.stamp);
+    if (!(await this.safely('Could not make the race', () => this.host.store.put('races', r.id, r)))) return undefined;
+    this.docs.set(r.id, r);
+    await this.edit(r.id);
+    return r;
+  }
+
+  /** Runs a store call; on failure says so and returns false. */
+  private async safely(what: string, fn: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await fn();
+      return true;
+    } catch (err) {
+      console.error(`[races] ${what}`, err);
+      this.host.note(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
+  async rename(id: string, name: string): Promise<void> {
+    const r = this.docs.get(id);
+    const n = name.trim();
+    if (!r || !n) return;
+    if (this.editor?.race.id === id) {
+      this.editor.rename(n);
+      await this.save();
+      return;
+    }
+    const next = { ...r, name: n.slice(0, 80), updated: new Date().toISOString() };
+    if (!(await this.safely('Could not rename the race', () => this.host.store.put('races', id, next)))) return;
+    this.docs.set(id, next);
+    this.emit();
+  }
+
+  async duplicate(id: string): Promise<RaceDoc | undefined> {
+    const r = this.docs.get(id);
+    if (!r) return undefined;
+    const copy = newRace(`${r.name} (copy)`.slice(0, 80), this.host.stamp);
+    const next: RaceDoc = { ...structuredClone(r), id: copy.id, name: copy.name, created: copy.created, updated: copy.updated };
+    if (!(await this.safely('Could not copy the race', () => this.host.store.put('races', next.id, next)))) return undefined;
+    this.docs.set(next.id, next);
+    this.emit();
+    return next;
+  }
+
+  /** Moves the race (with its draft, best times and ghost) into the store's trash. */
+  async remove(id: string): Promise<void> {
+    if (this.active?.race.id === id) this.abort('Race deleted');
+    if (this.editor?.race.id === id) this.closeEditor(true);
+    const s = this.host.store;
+    if (!(await this.safely('Could not delete the race', () => s.remove('races', id)))) return;
+    if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
+    if (this.results.has(id)) await s.remove('results', id).catch(() => undefined);
+    if (this.ghostIds.delete(id)) await s.remove('ghosts', id).catch(() => undefined);
+    this.docs.delete(id);
+    this.results.delete(id);
+    this.refreshScene();
+    this.emit();
+  }
+
+  // ---------------------------------------------------------------- editing
+
+  /** Opens an editing session on a race (a newer unsaved draft is taken up). */
+  async edit(id: string): Promise<RaceEditor | undefined> {
+    const saved = this.docs.get(id);
+    if (!saved) return undefined;
+    if (this.editor?.race.id === id) return this.editor;
+    if (this.editor) this.closeEditor();
+    let doc = saved;
+    try {
+      const draft = this.draftIds.has(id) ? await this.host.store.get<RaceDoc>('drafts', id) : undefined;
+      if (draft && Date.parse(draft.updated) > Date.parse(saved.updated)) {
+        doc = draft;
+        this.host.note(`${saved.name}: unsaved changes of ${new Date(draft.updated).toLocaleString()} taken up (save to keep them)`);
+      }
+    } catch {
+      // no draft
+    }
+    const e = new RaceEditor(doc);
+    if (doc !== saved) e.dirty = true;
+    e.onChange = () => {
+      this.sceneDirty = true;
+      this.lastEdit = this.now;
+      if (e.dirty) this.draftSaved = false;
+      this.emit();
+    };
+    this.editor = e;
+    this.draftSaved = true;
+    this.sceneDirty = true;
+    this.emit();
+    return e;
+  }
+
+  /** Ends the editing session (unsaved changes stay in the draft). */
+  closeEditor(discard = false): void {
+    const e = this.editor;
+    if (!e) return;
+    if (!discard && e.dirty) void this.saveDraft();
+    this.editor = undefined;
+    this.design3d = false;
+    this.sceneDirty = true;
+    this.refreshScene();
+    this.emit();
+  }
+
+  /** Saves the edited race. */
+  async save(): Promise<boolean> {
+    const e = this.editor;
+    if (!e) return false;
+    try {
+      const doc = structuredClone(e.race);
+      await this.host.store.put('races', doc.id, doc);
+      this.docs.set(doc.id, doc);
+      e.markSaved();
+      this.draftSaved = true;
+      this.host.note(`Saved: ${doc.name}`);
+      this.refreshScene();
+      this.emit();
+      return true;
+    } catch (err) {
+      this.host.note(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
+  private async saveDraft(): Promise<void> {
+    const e = this.editor;
+    if (!e || this.draftSaved) return;
+    this.draftSaved = true;
+    try {
+      await this.host.store.put('drafts', e.race.id, e.race);
+      this.draftIds.add(e.race.id);
+    } catch (err) {
+      console.warn('[races] draft not saved', err);
+      this.draftSaved = false;
+    }
+  }
+
+  // ---------------------------------------------------------------- the scene
+
+  /** The race whose ramps the car drives on: the edited one, the one being raced, and those set to show always. */
+  private refreshScene(): void {
+    const want = new Map<string, RaceDoc>();
+    for (const r of this.docs.values()) if (r.showRamps) want.set(r.id, r);
+    if (this.active) want.set(this.active.race.id, this.active.race);
+    if (this.editor) want.set(this.editor.race.id, this.editor.race);
+    for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
+    for (const [id, r] of want) this.scene.setRamps(id, r.ramps);
+    this.boosts.reset();
+    // start markers: every playable race (not the one being raced or edited: it shows its own gates)
+    this.scene.setStartMarkers([...this.docs.values()].filter((r) => r.start && !playable(r)).map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth })));
+    this.scene.hideMarker(this.active?.race.id ?? this.editor?.race.id);
+    this.styleGates();
+  }
+
+  /** Gates for the edited race (all, the selection highlighted) or the run (next, after). */
+  private styleGates(): void {
+    const run = this.active;
+    if (run) {
+      const gates: SceneGate[] = run.run.gates.map((g) => ({ x: g.x, z: g.z, yaw: g.yaw, width: g.width, look: g.ref === -1 ? 'start' : g.ref === -2 || (g.lapEnd && run.run.gates.indexOf(g) === run.run.gates.length - 1) ? 'finish' : 'checkpoint' }));
+      if (this.scene.gateCount !== gates.length || this.sceneDirty) this.scene.setGates(gates);
+      this.sceneDirty = false;
+      const n = run.run.next;
+      this.scene.styleGates(gates.map((_, i): GateState => (run.run.state === 'finished' ? 'hidden' : i === n ? 'next' : i === n + 1 ? 'after' : 'hidden')));
+      return;
+    }
+    const e = this.editor;
+    if (!e) {
+      this.scene.setGates([]);
+      return;
+    }
+    const { gates, items } = designGates(e.race);
+    this.scene.setGates(gates);
+    this.sceneDirty = false;
+    this.scene.styleGates(items.map((s) => (sameSelection(s, e.selection) ? 'selected' : 'design')));
+  }
+
+  // ---------------------------------------------------------------- playing
+
+  /** Hooks the race into the driving mode (its physics steps and ground) once it exists. */
+  attach(d: Driving): void {
+    if (this.attached === d) return;
+    this.attached = d;
+    d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
+    d.vehicle.onStep = (dt) => this.step(d, dt);
+  }
+
+  /** The race whose start the car (or the walker) is at, if any. */
+  get atStart(): RaceSummary | undefined {
+    return this.atStartId ? this.list().find((r) => r.id === this.atStartId) : undefined;
+  }
+
+  get racing(): boolean {
+    return !!this.active;
+  }
+
+  /** The run now (tests and the HUD). */
+  get run(): (ActiveRun & { elapsed: number | undefined }) | undefined {
+    const a = this.active;
+    return a && { ...a, elapsed: a.run.elapsed(a.clock) };
+  }
+
+  /** Starts the race at whose start one stands; returns false when there is none. */
+  async startHere(): Promise<boolean> {
+    const id = this.atStartId;
+    if (!id || this.active) return false;
+    const r = this.docs.get(id);
+    if (!r) return false;
+    await this.start(r);
+    return true;
+  }
+
+  /**
+   * Puts the car on the start line (or, for a test drive, on checkpoint
+   * `from`), stopped, and arms the run: the clock starts when the car moves.
+   */
+  async start(race: RaceDoc, opts: { from?: number; test?: boolean } = {}): Promise<boolean> {
+    const problem = playable(race);
+    if (problem) {
+      this.host.note(`${race.name} cannot be driven yet: ${problem}`);
+      return false;
+    }
+    const d = await this.host.enterCar();
+    if (typeof d === 'string') {
+      this.host.note(d);
+      return false;
+    }
+    this.attach(d);
+    if (this.active) this.abort();
+    const results = this.results.get(race.id);
+    const counts = !opts.test;
+    const run = new RaceRun(race, counts ? results?.best : undefined);
+    const from = opts.from !== undefined ? race.checkpoints[opts.from] : undefined;
+    const pose = from ?? race.start!;
+    if (from) run.next = opts.from! + 1;
+    d.quiet = true;
+    d.placeAt(pose.x, pose.z, pose.yaw);
+    const p = d.vehicle.position;
+    this.active = { race, run, counts, opts, recorder: new GhostRecorder(), ghost: undefined, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.boosts.reset();
+    this.sceneDirty = true;
+    this.refreshScene();
+    if (counts && this.host.ghostOn()) void this.loadGhost(race.id);
+    const what = from ? `Test drive of ${race.name} from checkpoint ${opts.from! + 1}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
+    this.host.note(`${what}: the clock starts when you drive off. ${this.host.hint('drive-run')} restarts, ${this.host.hint('race-abort')} aborts`);
+    return true;
+  }
+
+  private async loadGhost(id: string): Promise<void> {
+    try {
+      const g = this.ghostIds.has(id) ? await this.host.store.get<GhostDoc>('ghosts', id) : undefined;
+      if (!g || this.active?.race.id !== id) return;
+      checkGhost(g);
+      this.active.ghost = new GhostPlayer(decodeGhost(g.data, g.count), g.rate);
+    } catch (err) {
+      console.warn('[races] ghost not loaded', err);
+    }
+  }
+
+  /** Back to the start line of the race being run. */
+  restart(): void {
+    const a = this.active;
+    if (!a) return;
+    void this.start(a.race, a.opts);
+  }
+
+  /** Ends the run without a result. */
+  abort(message = 'Race aborted'): void {
+    const a = this.active;
+    if (!a) return;
+    this.active = undefined;
+    this.scene.ghost.show(undefined);
+    const d = this.host.driving();
+    if (d) d.quiet = false;
+    this.sceneDirty = true;
+    this.refreshScene();
+    if (message) this.host.note(message);
+  }
+
+  /** One physics step of the car: gates, ramps and boosts. */
+  private step(d: Driving, dt: number): void {
+    const v = d.vehicle;
+    // boosts on any shown ramp
+    const ramps = this.scene.shownRamps;
+    if (ramps.length && v.grounded) {
+      const hit = this.boosts.update(
+        ramps.map((r) => r.ramp),
+        v.position.x,
+        v.position.z,
+        v.vx,
+        v.vz,
+        v.speed,
+        (i) => {
+          const r = ramps[i]!;
+          const h = rampSurface(r.ramp, r.base, v.position.x, v.position.z);
+          return h !== undefined && Math.abs(h - v.position.y) < 0.6;
+        },
+      );
+      if (hit) {
+        this.lastBoost = { from: v.speed * 3.6, target: hit.target * 3.6, ramp: hit.ramp };
+        v.startBoost(hit.target, BOOST_TIME);
+        this.host.rumble(0.3, 0.8, 250);
+        this.message(`Boost ${boostLabel(ramps[hit.ramp]!.ramp.boost)}: ${Math.round(hit.target * 3.6)} km/h`);
+      }
+    }
+    const a = this.active;
+    if (!a) return;
+    const p = v.position;
+    const t0 = a.clock;
+    a.clock += dt;
+    const events = a.run.update(a.last.x, a.last.z, t0, p.x, p.z, a.clock, v.yaw, v.speed);
+    a.last = { x: p.x, z: p.z, t: a.clock };
+    for (const e of events) this.onEvent(a, e);
+  }
+
+  private message(text: string, seconds = 2.5): void {
+    if (this.active) this.active.message = { text, until: this.now + seconds };
+    else this.host.note(text);
+  }
+
+  private onEvent(a: ActiveRun, e: RaceEvent): void {
+    const total = a.run.gates.length;
+    if (e.type === 'start') this.message('Go!', 1.5);
+    else if (e.type === 'gate') {
+      const d = e.delta !== undefined ? ` (${formatRaceTime(e.delta, true)})` : '';
+      this.message(`Checkpoint ${e.index + 1}/${total} ${formatRaceTime(e.split)}${d}`);
+      this.host.rumble(0.15, 0.6, 140);
+    } else if (e.type === 'lap') {
+      this.message(`Lap ${e.lap + 1}/${a.run.laps} · ${formatRaceTime(e.split)}`);
+      this.host.rumble(0.25, 0.7, 200);
+    } else if (e.type === 'missed') this.message(`Missed checkpoint ${e.index + 1}: go back through it`, 3);
+    else if (e.type === 'wrong-way') this.message('Wrong way: the next checkpoint is behind you', 3);
+    else if (e.type === 'finish') void this.finish(a, e.time);
+    this.sceneDirty = false;
+    this.styleGates();
+  }
+
+  private async finish(a: ActiveRun, time: number): Promise<void> {
+    this.host.rumble(0.6, 1, 450);
+    let text = `Finished in ${formatRaceTime(time)}`;
+    if (!a.counts) {
+      a.summary = `${text} (test drive, not counted)`;
+      return;
+    }
+    const prev = this.results.get(a.race.id);
+    const { doc, record } = addResult(prev, a.race.id, this.host.stamp, time, a.run.splits);
+    this.results.set(a.race.id, doc);
+    if (prev?.best && record) text += ` · new record, ${formatRaceTime(time - prev.best.time, true)}`;
+    else if (record) text += ' · first time: the best so far';
+    else if (prev?.best) text += ` · best ${formatRaceTime(prev.best.time)} (${formatRaceTime(time - prev.best.time, true)})`;
+    a.summary = text;
+    this.emit();
+    try {
+      await this.host.store.put('results', a.race.id, doc);
+      if (record && a.recorder.samples.length) {
+        await this.host.store.put('ghosts', a.race.id, makeGhost(a.race.id, time, a.recorder.samples, this.host.stamp));
+        this.ghostIds.add(a.race.id);
+      }
+    } catch (err) {
+      this.host.note(`Result not saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. */
+  update(now: number, camX: number, camZ: number): void {
+    this.now = now;
+    const p = this.host.player();
+    const d = this.host.driving();
+    const driving = !!d?.active;
+    if (this.active && !driving) this.abort('Race aborted: you left the car');
+    // the prompt at a start
+    this.atStartId = undefined;
+    if (!this.active && this.host.canDrive()) {
+      let best = START_REACH;
+      for (const r of this.docs.values()) {
+        if (!r.start || playable(r) || this.editor?.race.id === r.id) continue;
+        const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
+        if (dist < best) {
+          best = dist;
+          this.atStartId = r.id;
+        }
+      }
+    }
+    const at = this.atStartId ? this.docs.get(this.atStartId) : undefined;
+    this.prompt.hidden = !at;
+    if (at) {
+      const best = this.results.get(at.id)?.best;
+      this.prompt.textContent = driving ? `Start race ${at.name}: ${this.host.hint('race-start')}${best ? ` · best ${formatRaceTime(best.time)}` : ''}` : `Race ${at.name}: get into the car to start it (${this.host.hint('drive')})`;
+    }
+    // drafts
+    const e = this.editor;
+    if (e && e.dirty && !this.draftSaved && now - this.lastEdit > DRAFT_DELAY) void this.saveDraft();
+    if (this.sceneDirty) {
+      if (e) this.scene.setRamps(e.race.id, e.race.ramps);
+      this.styleGates();
+    }
+    this.scene.markersVisible = this.host.canDrive() && !this.active;
+    this.scene.animate(now, camX, camZ);
+    // the run: recording and the ghost
+    const a = this.active;
+    if (a && d) {
+      const t = a.run.elapsed(a.clock);
+      if (t !== undefined && a.run.state === 'running') {
+        const v = d.vehicle;
+        a.recorder.push(t, { x: v.position.x, y: v.position.y, z: v.position.z, yaw: v.yaw, pitch: v.pitch, roll: v.roll });
+      }
+      this.scene.ghost.show(a.ghost && this.host.ghostOn() && t !== undefined ? a.ghost.at(t) : undefined);
+    } else this.scene.ghost.show(undefined);
+  }
+
+  /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
+  hud(): { text: string; target?: { x: number; z: number }; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
+    const starts = this.active ? [] : [...this.docs.values()].filter((r) => r.start && !playable(r)).map((r) => r.start!);
+    const a = this.active;
+    if (!a) return { text: '', gates: [], starts };
+    const r = a.run;
+    const t = r.elapsed(a.clock);
+    const best = this.results.get(a.race.id)?.best;
+    const head = `${a.race.name}${r.laps > 1 ? ` · lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}` : ''} · gate ${Math.min(r.next + 1, r.gates.length)}/${r.gates.length}`;
+    const clock = t === undefined ? 'Drive off to start the clock' : formatRaceTime(t);
+    const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${formatRaceTime(best.time)}` : a.counts ? 'no best time yet' : 'test drive');
+    const next = r.gates[r.next];
+    return { text: `${head}\n${clock}\n${msg}`, ...(next && r.state !== 'finished' ? { target: next } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
+  }
+
+  /** A step of the 3D designer on the edited race (see race-design.ts). */
+  get selection(): Selection | undefined {
+    return this.editor?.selection;
+  }
+}
+
+/** The gates of a race as the designer shows them: start, checkpoints, finish, with the selection each stands for. */
+export function designGates(r: RaceDoc): { gates: SceneGate[]; items: Selection[] } {
+  const gates: SceneGate[] = [];
+  const items: Selection[] = [];
+  if (r.start) {
+    gates.push({ ...r.start, width: r.gateWidth, look: 'start' });
+    items.push({ kind: 'start' });
+  }
+  r.checkpoints.forEach((g, index) => {
+    gates.push({ x: g.x, z: g.z, yaw: g.yaw, width: gateWidth(r, g), look: 'checkpoint' });
+    items.push({ kind: 'checkpoint', index });
+  });
+  if (r.finish && r.kind === 'sprint') {
+    gates.push({ x: r.finish.x, z: r.finish.z, yaw: r.finish.yaw, width: gateWidth(r, r.finish), look: 'finish' });
+    items.push({ kind: 'finish' });
+  }
+  return { gates, items };
+}
+
+/** What a saved object records about the package (see race-model.ts `PackageStamp`). */
+export function packageStamp(m: { format?: unknown; version?: unknown; origin?: { e0?: unknown; n0?: unknown }; sources?: readonly { dataset: string; dates: readonly string[] }[] } | undefined): PackageStamp {
+  const o = m?.origin;
+  return {
+    format: typeof m?.format === 'string' ? m.format : 'unknown',
+    version: typeof m?.version === 'number' ? m.version : 0,
+    ...(o && typeof o.e0 === 'number' && typeof o.n0 === 'number' ? { origin: { e0: o.e0, n0: o.n0 } } : {}),
+    data: (m?.sources ?? []).map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', '),
+  };
+}

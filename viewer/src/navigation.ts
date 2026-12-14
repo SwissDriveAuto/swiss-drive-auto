@@ -9,7 +9,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
 import type { MapManifest } from '../../tools/village/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
-import { MapScreen } from './map-screen.ts';
+import { MapScreen, type MapOverlay } from './map-screen.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 
@@ -30,6 +30,8 @@ export interface NavigationHost {
   isMapKey(code: string): boolean;
   /** The map opened or closed (pause the game's input). */
   onMapOpen(open: boolean): void;
+  /** A layer over the map (the race designer). */
+  overlay?: MapOverlay;
 }
 
 /** Metres from the route before a new one is found, by how one travels. */
@@ -122,6 +124,7 @@ export class Navigation {
         attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
         extent: this.host.extent,
         onClose: () => this.host.onMapOpen(false),
+        ...(this.host.overlay ? { overlay: this.host.overlay } : {}),
       });
       document.body.appendChild(this.screen.root);
     }
@@ -149,6 +152,16 @@ export class Navigation {
       this.problem = `The road graph could not be loaded: ${err instanceof Error ? err.message : String(err)}`;
     });
     return this.loading;
+  }
+
+  /** The road graph, once loaded with the map (the race designer snaps to it and draws routes on it). */
+  get roads(): NavGraph | undefined {
+    return this.graph;
+  }
+
+  /** The map's view (tests and the race designer). */
+  get mapScreen(): MapScreen | undefined {
+    return this.screen;
   }
 
   setDestination(x: number, z: number, label: string): void {

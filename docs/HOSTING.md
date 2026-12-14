@@ -14,10 +14,11 @@ Notes from the planning discussion of December 2026. Nothing here is built yet u
 | What | Where | Changed by playing |
 |---|---|---|
 | The world (terrain, buildings, roads, ground cover, map, addresses) | Files of the world package under `data/`, built from the swisstopo downloads | no |
-| Settings and best times | The browser's `localStorage` | yes, per browser |
+| Settings and the best times of the random checkpoint run | The browser's `localStorage` | yes, per browser |
+| Races, their drafts, results (best times) and ghost recordings | JSON files in the user folder (`VT_USER_DIR`, default `data/user`), written through the viewer's dev or preview server | yes |
 | A private house | House package files in the private data folder | no |
 
-There is no database. Best times will move to the JSON files together with the race system.
+There is no database. The viewer's server has a small storage API for the user folder (`/api/user/<collection>/<id>`, see `viewer/README.md`, "Races"): ids are slugs, documents are JSON with a size limit and are schema-checked, writes are atomic and keep the previous version as `.bak`, and deletes move files into `trash/`. The viewer reaches it through one interface (`UserStore`), so a database backend could replace the files later without touching the game code. A static copy of the viewer without its server (`viewer/dist` on a plain web server) has no user folder: races cannot be saved there.
 
 ## Size of a world package
 

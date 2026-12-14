@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { checkGhost, decodeGhost, encodeGhost, GhostPlayer, GhostRecorder, GHOST_RATE, makeGhost, type GhostPose } from './ghost.ts';
+
+const STAMP = { format: 'village-twin-world', version: 2, data: 'invented' };
+
+/** An invented drive: a circle of 200 m radius at 25 m/s. */
+const poseAt = (t: number): GhostPose => {
+  const a = (t * 25) / 200;
+  return { x: 200 * Math.cos(a), y: 300 + Math.sin(t), z: 200 * Math.sin(a), yaw: -a, pitch: 0.05 * Math.sin(t), roll: -0.02 };
+};
+
+describe('ghost car', () => {
+  it('records at a fixed rate from the frames it is fed', () => {
+    const rec = new GhostRecorder();
+    for (let i = 0; i <= 600; i++) rec.push(i / 60, poseAt(i / 60));
+    assert.equal(rec.samples.length, 10 * GHOST_RATE + 1);
+    const s = rec.samples[55]!;
+    assert.ok(Math.abs(s.x - poseAt(5.5).x) < 0.05, 'interpolated between frames');
+  });
+
+  it('encodes and decodes to the centimetre and a ten-thousandth of a radian', () => {
+    const samples = Array.from({ length: 300 }, (_, i) => poseAt(i / GHOST_RATE));
+    const out = decodeGhost(encodeGhost(samples), samples.length);
+    samples.forEach((p, i) => {
+      const q = out[i]!;
+      for (const k of ['x', 'y', 'z'] as const) assert.ok(Math.abs(p[k] - q[k]) <= 0.005 + 1e-9, `${k} ${i}`);
+      for (const k of ['yaw', 'pitch', 'roll'] as const) assert.ok(Math.abs(Math.atan2(Math.sin(p[k] - q[k]), Math.cos(p[k] - q[k]))) <= 0.00005 + 1e-9, `${k} ${i}`);
+    });
+  });
+
+  it('keeps a ten-minute run under 200 kB', () => {
+    const samples = Array.from({ length: 600 * GHOST_RATE }, (_, i) => poseAt(i / GHOST_RATE));
+    const doc = makeGhost('invented-race', 600, samples, STAMP);
+    const bytes = JSON.stringify(doc).length;
+    assert.ok(bytes < 200_000, `${bytes} bytes`);
+    assert.equal(checkGhost(JSON.parse(JSON.stringify(doc))).count, 6000);
+    assert.throws(() => checkGhost({ ...doc, count: 5999 }), /length/);
+  });
+
+  it('replays by time, between samples', () => {
+    const samples = Array.from({ length: 101 }, (_, i) => poseAt(i / GHOST_RATE));
+    const p = new GhostPlayer(samples);
+    assert.equal(p.duration, 10);
+    assert.ok(Math.abs(p.at(2.05)!.x - poseAt(2.05).x) < 0.05);
+    assert.deepEqual(p.at(99), samples[100], 'held at the end');
+  });
+});

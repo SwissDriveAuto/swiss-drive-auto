@@ -1,0 +1,643 @@
+/**
+ * Races on the full-screen map: a "Races" panel (list, new, rename,
+ * duplicate, delete, route to a start, edit) and the 2D race designer drawn
+ * over the map. Editing: a click on the map adds the current tool's item
+ * (checkpoint, start, finish, ramp) on the nearest road, facing along it
+ * the way the race goes; with Shift it is placed freely and the drag sets
+ * its heading. A click on an item selects it, a drag moves it, the handle
+ * at the tip of the selected item's arrow turns it. The selected item's
+ * width, heading, order and (ramps) size and boost are edited in the panel;
+ * Shift + wheel changes its width, keys do the rest (see `KEYS`). The line
+ * from gate to gate follows the roads (the router), as a guide and for the
+ * length; the racer may take any way through the gates.
+ */
+import type { MapOverlay } from './map-screen.ts';
+import { selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
+import { formatRaceTime, gateWidth, LIMITS, type Pose, type RaceDoc } from './race-model.ts';
+import type { Races } from './races.ts';
+import { BOOST_DEFAULTS, boostLabel, RAMP_LIMITS, type BoostMode } from './ramp.ts';
+import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
+
+export interface RaceMapHost {
+  races: Races;
+  /** The road graph (loaded with the map). */
+  roads(): NavGraph | undefined;
+  player(): { x: number; z: number; yaw: number };
+  setDestination(x: number, z: number, label: string): void;
+  /** Closes the map and turns the 3D designer on for the edited race. */
+  design3d(): void;
+  /** Closes the map and test-drives the edited race (from checkpoint `from`, or the start). */
+  testDrive(from?: number): void;
+}
+
+export type Tool = 'checkpoint' | 'start' | 'finish' | 'ramp';
+const TOOLS: { id: Tool; label: string; key: string }[] = [
+  { id: 'checkpoint', label: 'Checkpoint', key: '1' },
+  { id: 'start', label: 'Start', key: '2' },
+  { id: 'finish', label: 'Finish', key: '3' },
+  { id: 'ramp', label: 'Ramp', key: '4' },
+];
+
+export const KEYS =
+  'Click: add · Shift+click: place freely, drag sets the heading · drag an item to move it · Del delete · [ ] select · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 1–4 tool';
+
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+export const button = (text: string, title: string, onClick: () => void, disabled = false) => {
+  const b = el('button', { type: 'button', textContent: text, title, disabled });
+  b.addEventListener('click', onClick);
+  return b;
+};
+
+/** A number field that applies on change and steps with the wheel. */
+export function numberField(label: string, value: number, opts: { min: number; max: number; step: number; unit?: string }, apply: (v: number) => void): HTMLElement {
+  const input = el('input', { type: 'number', min: String(opts.min), max: String(opts.max), step: String(opts.step), value: String(Math.round(value * 100) / 100), className: 'race-number' });
+  input.addEventListener('change', () => {
+    const v = Number(input.value);
+    if (Number.isFinite(v)) apply(v);
+  });
+  input.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const v = Number(input.value) + (e.deltaY < 0 ? opts.step : -opts.step);
+      apply(Math.min(opts.max, Math.max(opts.min, v)));
+    },
+    { passive: false },
+  );
+  return el('label', { className: 'race-field' }, el('span', { textContent: label }), input, opts.unit ? el('small', { textContent: opts.unit }) : '');
+}
+
+const deg = (rad: number) => Math.round(((((rad * 180) / Math.PI) % 360) + 360) % 360);
+const fromDeg = (d: number) => (d * Math.PI) / 180;
+/** Compass heading of a yaw (0 north, 90 east). */
+export const heading = (yaw: number) => (360 - deg(yaw)) % 360;
+export const yawOfHeading = (h: number) => fromDeg(-h);
+const yawTo = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
+
+type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz: number } | { kind: 'rotate'; sel: Selection; yaw: number };
+
+export class RaceMap implements MapOverlay {
+  readonly panel: HTMLElement;
+  redraw?: () => void;
+  tool: Tool = 'checkpoint';
+  private readonly host: RaceMapHost;
+  private drag: Drag | undefined;
+  private readonly routes = new Map<string, Route | null>();
+  private confirmDelete: string | undefined;
+  private renaming: string | undefined;
+  private lastMpp = 6;
+
+  constructor(host: RaceMapHost) {
+    this.host = host;
+    this.panel = el('div', { className: 'map-panel map-races' });
+    host.races.subscribe(() => {
+      this.render();
+      this.redraw?.();
+    });
+    this.render();
+  }
+
+  private get editor(): RaceEditor | undefined {
+    return this.host.races.editor;
+  }
+
+  // ---------------------------------------------------------------- the panel
+
+  render(): void {
+    const races = this.host.races;
+    const e = this.editor;
+    const list = races.list();
+    const head = el('div', { className: 'race-head' }, el('strong', { textContent: 'Races' }));
+    const name = el('input', { type: 'text', placeholder: 'New race name', className: 'race-name', maxLength: LIMITS.name });
+    const create = () => void races.create(name.value || `Race ${list.length + 1}`);
+    name.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') create();
+    });
+    const rows = list.map((r) => {
+      const editing = e?.race.id === r.id;
+      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best ${formatRaceTime(r.best)}` : ''}`;
+      const li = el('li', { className: editing ? 'editing' : '' });
+      if (this.renaming === r.id) {
+        const input = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name });
+        input.addEventListener('keydown', (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') {
+            this.renaming = undefined;
+            void races.rename(r.id, input.value);
+          } else if (ev.key === 'Escape') {
+            this.renaming = undefined;
+            this.render();
+          }
+        });
+        li.append(input);
+        queueMicrotask(() => input.focus());
+      } else li.append(el('div', { className: 'race-title', textContent: r.name }));
+      li.append(el('small', { textContent: info + (r.problem ? ` · not drivable: ${r.problem}` : '') + (r.mismatch ? ` · ${r.mismatch}` : '') }));
+      const confirming = this.confirmDelete === r.id;
+      li.append(
+        el(
+          'div',
+          { className: 'map-buttons' },
+          button(editing ? 'Editing' : 'Edit', 'Edit this race on the map', () => void races.edit(r.id), editing),
+          button('Route', 'Route to its start', () => r.start && this.host.setDestination(r.start.x, r.start.z, `Start of ${r.name}`), !r.start),
+          button('Rename', 'Rename the race', () => {
+            this.renaming = r.id;
+            this.render();
+          }),
+          button('Duplicate', 'Make a copy of the race', () => void races.duplicate(r.id)),
+          button(confirming ? 'Really delete?' : 'Delete', 'Move the race into the trash folder (not deleted from the disk)', () => {
+            if (!confirming) {
+              this.confirmDelete = r.id;
+              this.render();
+              return;
+            }
+            this.confirmDelete = undefined;
+            void races.remove(r.id);
+          }),
+        ),
+      );
+      return li;
+    });
+    const parts: Node[] = [head, el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)), el('ul', { className: 'race-list' }, ...rows)];
+    if (!list.length) parts.push(el('p', { className: 'small', textContent: 'No races yet: name one and press New, then click on the map to add its start and checkpoints.' }));
+    if (e) parts.push(this.editPanel(e));
+    this.panel.replaceChildren(...parts);
+  }
+
+  private editPanel(e: RaceEditor): HTMLElement {
+    const r = e.race;
+    const box = el('div', { className: 'race-edit' });
+    box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `Editing: ${r.name}${e.dirty ? ' *' : ''}` })));
+    // race settings
+    const kind = el('select', { className: 'race-select' }, el('option', { value: 'sprint', textContent: 'Point to point', selected: r.kind === 'sprint' }), el('option', { value: 'circuit', textContent: 'Circuit (laps)', selected: r.kind === 'circuit' }));
+    kind.addEventListener('change', () => e.setKind(kind.value === 'circuit' ? 'circuit' : 'sprint'));
+    box.append(el('div', { className: 'race-row' }, kind, r.kind === 'circuit' ? numberField('Laps', r.laps, { min: 1, max: LIMITS.laps.max, step: 1 }, (v) => e.setLaps(v)) : ''));
+    box.append(numberField('Default gate width', r.gateWidth, { ...LIMITS.gateWidth, step: 0.5, unit: 'm' }, (v) => e.setDefaultWidth(v)));
+    const show = el('input', { type: 'checkbox', checked: r.showRamps });
+    show.addEventListener('change', () => e.setShowRamps(show.checked));
+    box.append(el('label', { className: 'race-field' }, show, el('span', { textContent: 'Always show its ramps in the world' })));
+    // tools
+    box.append(
+      el(
+        'div',
+        { className: 'race-tools' },
+        ...TOOLS.map((t) => {
+          const b = button(t.label, `Click on the map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
+            this.tool = t.id;
+            this.render();
+          });
+          if (this.tool === t.id) b.classList.add('active');
+          return b;
+        }),
+      ),
+    );
+    // the selection
+    const s = e.selection;
+    const p = e.pose(s);
+    const sel = el('div', { className: 'race-selection' }, el('div', { className: 'race-title', textContent: selectionLabel(s) }));
+    if (s && p) {
+      const width = e.widthOf(s);
+      if (s.kind !== 'ramp' && width !== undefined) {
+        const own = s.kind === 'start' ? 'the start line uses the race default' : (s.kind === 'finish' ? r.finish?.width : r.checkpoints[s.index]?.width) !== undefined ? 'custom width' : 'race default';
+        sel.append(numberField('Width', width, { ...LIMITS.gateWidth, step: 0.5, unit: `m · ${own}` }, (v) => e.setWidth(v)));
+        if (s.kind !== 'start') sel.append(button('Use race default', `Back to the race default width (${r.gateWidth} m); later new checkpoints follow it again`, () => e.useDefaultWidth()));
+      }
+      sel.append(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '° from north' }, (v) => e.rotate(yawOfHeading(v))));
+      if (s.kind === 'ramp') {
+        const ramp = r.ramps[s.index]!;
+        sel.append(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
+        sel.append(numberField('Width', ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
+        sel.append(numberField('Angle', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '°' }, (v) => e.setRamp(s.index, { angle: v })));
+        const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: { off: 'No boost', percent: 'Boost: % more speed', target: 'Boost: to a speed', add: 'Boost: add a speed' }[m], selected: ramp.boost.mode === m })));
+        mode.addEventListener('change', () => {
+          const m = mode.value as BoostMode;
+          e.setRamp(s.index, { boost: { mode: m, value: m === 'off' ? ramp.boost.value : ramp.boost.mode === m ? ramp.boost.value : BOOST_DEFAULTS[m] } });
+        });
+        sel.append(mode);
+        if (ramp.boost.mode !== 'off') {
+          const lim = RAMP_LIMITS.boost[ramp.boost.mode];
+          sel.append(numberField('Boost', ramp.boost.value, { ...lim, step: ramp.boost.mode === 'percent' ? 5 : 5, unit: ramp.boost.mode === 'percent' ? '%' : 'km/h' }, (v) => e.setRamp(s.index, { boost: { mode: ramp.boost.mode, value: v } })));
+        }
+        sel.append(el('small', { textContent: boostLabel(ramp.boost) }));
+      }
+      const buttons: HTMLElement[] = [];
+      if (s.kind === 'checkpoint') {
+        buttons.push(
+          button('↑ Earlier', 'Move it one place earlier in the order', () => e.reorder(s.index, s.index - 1), s.index === 0),
+          button('↓ Later', 'Move it one place later in the order', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
+          button('Insert after', 'A new checkpoint between this one and the next', () => e.insertAfter(s.index)),
+          button('Test from here', 'Close the map and drive the race from this checkpoint (not counted)', () => this.host.testDrive(s.index)),
+        );
+      }
+      buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
+      sel.append(el('div', { className: 'map-buttons' }, ...buttons));
+    } else sel.append(el('small', { textContent: `Click on the map to add a ${this.tool}; click an item to select it. New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
+    box.append(sel);
+    box.append(el('small', { className: 'race-length', textContent: this.lengthText(r) }));
+    box.append(
+      el(
+        'div',
+        { className: 'map-buttons' },
+        button('Undo', 'Undo (Ctrl+Z)', () => e.undo(), !e.canUndo),
+        button('Redo', 'Redo (Ctrl+Y)', () => e.redo(), !e.canRedo),
+        button(e.dirty ? 'Save *' : 'Saved', 'Save the race (Ctrl+S); drafts are kept automatically', () => void this.host.races.save(), !e.dirty),
+        button('Edit in 3D', 'Close the map and edit this race in the world', () => this.host.design3d()),
+        button('Test drive', 'Close the map and drive it from the start (not counted)', () => this.host.testDrive()),
+        button('Close', 'Stop editing (unsaved changes stay in a draft)', () => this.host.races.closeEditor()),
+      ),
+    );
+    box.append(el('small', { className: 'race-keys', textContent: KEYS }));
+    return box;
+  }
+
+  private lengthText(r: RaceDoc): string {
+    const pts = this.sequence(r);
+    if (pts.length < 2) return '';
+    let total = 0;
+    let routed = true;
+    for (let i = 1; i < pts.length; i++) {
+      const route = this.route(pts[i - 1]!, pts[i]!);
+      if (route) total += route.length;
+      else {
+        routed = false;
+        total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
+      }
+    }
+    const laps = r.kind === 'circuit' ? r.laps : 1;
+    return `Length ${routed ? 'along the roads' : 'about (partly straight lines)'}: ${formatDistance(total)}${laps > 1 ? ` a lap, ${formatDistance(total * laps)} in all` : ''}`;
+  }
+
+  /** The points the race passes in order: start, checkpoints, the finish (a circuit: back to the start). */
+  private sequence(r: RaceDoc): Pose[] {
+    const out: Pose[] = [];
+    if (r.start) out.push(r.start);
+    out.push(...r.checkpoints);
+    if (r.kind === 'sprint' && r.finish) out.push(r.finish);
+    if (r.kind === 'circuit' && r.start && r.checkpoints.length) out.push(r.start);
+    return out;
+  }
+
+  /** The road route from one gate to the next (cached), or undefined without the graph or a route. */
+  private route(a: Pose, b: Pose): Route | undefined {
+    const g = this.host.roads();
+    if (!g) return undefined;
+    const key = `${a.x},${a.z},${a.yaw}|${b.x},${b.z}`;
+    if (this.routes.has(key)) return this.routes.get(key) ?? undefined;
+    if (this.routes.size > 600) this.routes.clear();
+    const from = g.nearest(a.x, a.z, 'car', 300, a.yaw);
+    const to = g.nearest(b.x, b.z, 'car', 300);
+    const r = from && to ? findRoute(g, from, to, 'car', b) : undefined;
+    this.routes.set(key, r ?? null);
+    return r;
+  }
+
+  // ---------------------------------------------------------------- placing
+
+  /** The road point nearest (x, z) within `reach` m, facing along the road the way closest to `yaw`; else the point itself. */
+  snap(x: number, z: number, yaw: number, reach: number): Pose & { snapped: boolean } {
+    const g = this.host.roads();
+    const s = g?.nearest(x, z, 'car', reach);
+    if (!g || !s) return { x, z, yaw, snapped: false };
+    const a = g.pointAt(s.edge, Math.max(0, s.along - 2));
+    const b = g.pointAt(s.edge, s.along + 2);
+    let ry = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
+    if (Math.cos(ry - yaw) < 0) ry += Math.PI;
+    return { x: s.x, z: s.z, yaw: Math.atan2(Math.sin(ry), Math.cos(ry)), snapped: true };
+  }
+
+  /** The way the race goes at a new item: from the item before it (the last checkpoint or the start), else the player's heading. */
+  private wayAt(x: number, z: number, tool: Tool): number {
+    const r = this.editor!.race;
+    if (tool === 'start' && r.checkpoints[0]) return yawTo({ x, z }, r.checkpoints[0]);
+    const prev = tool === 'checkpoint' && this.editor!.selection?.kind === 'checkpoint' && this.insertAfterSelection ? r.checkpoints[this.editor!.selection.index] : (r.checkpoints[r.checkpoints.length - 1] ?? r.start);
+    return prev && Math.hypot(x - prev.x, z - prev.z) > 1 ? yawTo(prev, { x, z }) : this.host.player().yaw;
+  }
+
+  /** New checkpoints go after the selected one instead of at the end (when one is selected and is not the last). */
+  private get insertAfterSelection(): boolean {
+    const s = this.editor?.selection;
+    return s?.kind === 'checkpoint' && s.index < this.editor!.race.checkpoints.length - 1;
+  }
+
+  private place(x: number, z: number, free: boolean, mpp: number): void {
+    const e = this.editor!;
+    const yaw = this.wayAt(x, z, this.tool);
+    const p = free ? { x, z, yaw } : this.snap(x, z, yaw, Math.min(60, Math.max(6, 25 * mpp)));
+    if (this.tool === 'start') e.setStart(p);
+    else if (this.tool === 'finish') e.setFinish(p);
+    else if (this.tool === 'ramp') e.addRamp(p);
+    else if (this.insertAfterSelection) e.insertAfter((e.selection as { index: number }).index, p);
+    else e.addCheckpoint(p);
+  }
+
+  // ---------------------------------------------------------------- hit testing
+
+  /** The item under (x, z) within 14 px, the selected one first. */
+  private hit(x: number, z: number, mpp: number): Selection | undefined {
+    const e = this.editor;
+    if (!e) return undefined;
+    const reach = 14 * mpp;
+    let best: Selection | undefined;
+    let bestD = reach;
+    for (const s of e.items()) {
+      const p = e.pose(s)!;
+      let d = Math.hypot(p.x - x, p.z - z);
+      // a gate: anywhere along its line
+      const w = e.widthOf(s);
+      if (w !== undefined && s.kind !== 'ramp') {
+        const rx = Math.cos(p.yaw);
+        const rz = -Math.sin(p.yaw);
+        const along = (x - p.x) * rx + (z - p.z) * rz;
+        const t = Math.max(-w / 2, Math.min(w / 2, along));
+        d = Math.min(d, Math.hypot(p.x + rx * t - x, p.z + rz * t - z));
+      }
+      if (sameSelection(s, e.selection)) d -= 2 * mpp;
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  /** The tip of the selected item's heading arrow (a handle to turn it). */
+  private handle(mpp: number): { x: number; z: number } | undefined {
+    const p = this.editor?.pose();
+    if (!p) return undefined;
+    const len = 34 * mpp;
+    return { x: p.x - Math.sin(p.yaw) * len, z: p.z - Math.cos(p.yaw) * len };
+  }
+
+  // ---------------------------------------------------------------- MapOverlay
+
+  down(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
+    const e = this.editor;
+    if (!e) return false;
+    this.lastMpp = mpp;
+    const h = this.handle(mpp);
+    if (h && e.selection && Math.hypot(h.x - x, h.z - z) < 10 * mpp) {
+      this.drag = { kind: 'rotate', sel: e.selection, yaw: e.pose()!.yaw };
+      return true;
+    }
+    const s = this.hit(x, z, mpp);
+    if (s) {
+      e.select(s);
+      const p = e.pose(s)!;
+      this.drag = { kind: 'move', sel: s, x: p.x, z: p.z, dx: p.x - x, dz: p.z - z };
+      return true;
+    }
+    if (ev.shiftKey) {
+      // placed freely where pressed; the drag that follows sets its heading
+      this.place(x, z, true, mpp);
+      if (e.selection) this.drag = { kind: 'rotate', sel: e.selection, yaw: e.pose()!.yaw };
+      return true;
+    }
+    return false;
+  }
+
+  move(x: number, z: number): void {
+    const d = this.drag;
+    const p = d && this.editor?.pose(d.sel);
+    if (!d || !p) return;
+    if (d.kind === 'move') {
+      d.x = x + d.dx;
+      d.z = z + d.dz;
+    } else d.yaw = yawTo(p, { x, z });
+  }
+
+  up(_x: number, _z: number, ev: PointerEvent, moved: boolean): void {
+    const d = this.drag;
+    const e = this.editor;
+    this.drag = undefined;
+    if (!d || !e || !moved) return;
+    if (d.kind === 'rotate') return e.rotate(d.yaw, d.sel);
+    const p = e.pose(d.sel)!;
+    // a moved gate snaps to the road again (not with Shift), keeping its way
+    const snapped = ev.shiftKey ? { x: d.x, z: d.z, yaw: p.yaw } : this.snap(d.x, d.z, p.yaw, Math.min(60, Math.max(6, 25 * this.lastMpp)));
+    e.move(snapped.x, snapped.z, snapped.yaw, d.sel);
+  }
+
+  click(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
+    if (!this.editor) return false;
+    this.place(x, z, ev.shiftKey, mpp);
+    return true;
+  }
+
+  pick(x: number, z: number, mpp: number): boolean {
+    if (!this.editor) return false;
+    const s = this.hit(x, z, mpp);
+    if (s) this.editor.select(s);
+    else this.place(x, z, false, mpp);
+    return true;
+  }
+
+  wheel(_x: number, _z: number, ev: WheelEvent): boolean {
+    const e = this.editor;
+    if (!e?.selection || !ev.shiftKey) return false;
+    e.widen((ev.deltaY || ev.deltaX) < 0 ? 0.5 : -0.5);
+    return true;
+  }
+
+  key(ev: KeyboardEvent): boolean {
+    const e = this.editor;
+    if (!e) return false;
+    const k = ev.code;
+    if (ev.ctrlKey || ev.metaKey) {
+      if (k === 'KeyZ' && !ev.shiftKey) return e.undo() || true;
+      if (k === 'KeyY' || (k === 'KeyZ' && ev.shiftKey)) return e.redo() || true;
+      if (k === 'KeyS') return void this.host.races.save(), true;
+      return false;
+    }
+    if (ev.altKey) return false;
+    const tool = TOOLS.find((t) => `Digit${t.key}` === k);
+    if (tool) {
+      this.tool = tool.id;
+      this.render();
+      return true;
+    }
+    if (k === 'Delete' || k === 'Backspace') return e.selection ? (e.remove(), true) : false;
+    if (k === 'BracketLeft' || k === 'BracketRight') return e.step(k === 'BracketLeft' ? -1 : 1), true;
+    if (k === 'Semicolon' || k === 'Quote') return e.widen(k === 'Quote' ? 0.5 : -0.5), true;
+    if (k === 'Backslash') return e.useDefaultWidth(), true;
+    return false;
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void {
+    this.lastMpp = mpp;
+    const races = this.host.races;
+    const e = this.editor;
+    // starts of the other races: a magenta flag, the name when close enough
+    c.save();
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    for (const r of races.list()) {
+      if (!r.start || r.id === e?.race.id) continue;
+      const x = sx(r.start.x);
+      const y = sy(r.start.z);
+      c.fillStyle = r.problem ? '#9a6b92' : '#ff4fd8';
+      c.strokeStyle = '#1a0516';
+      c.lineWidth = 2 * k;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x, y - 22 * k);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(x, y - 22 * k);
+      c.lineTo(x + 14 * k, y - 17 * k);
+      c.lineTo(x, y - 12 * k);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      if (mpp < 10) {
+        c.font = `600 ${12 * k}px system-ui, sans-serif`;
+        c.lineWidth = 3.5 * k;
+        c.strokeStyle = 'rgba(10, 14, 18, 0.85)';
+        c.strokeText(r.name, x + 17 * k, y - 17 * k);
+        c.fillStyle = '#ffd6f6';
+        c.fillText(r.name, x + 17 * k, y - 17 * k);
+      }
+    }
+    c.restore();
+    if (!e) return;
+    const r = e.race;
+    const d = this.drag;
+    // poses with the drag applied
+    const poseOf = (s: Selection): Pose => {
+      const p = e.pose(s)!;
+      if (d && sameSelection(d.sel, s)) return d.kind === 'move' ? { x: d.x, z: d.z, yaw: p.yaw } : { x: p.x, z: p.z, yaw: d.yaw };
+      return p;
+    };
+    // the line along the roads from gate to gate
+    const items = e.items();
+    const seq: Selection[] = [...(r.start ? [{ kind: 'start' } as const] : []), ...r.checkpoints.map((_, index) => ({ kind: 'checkpoint', index }) as const), ...(r.kind === 'sprint' && r.finish ? [{ kind: 'finish' } as const] : []), ...(r.kind === 'circuit' && r.start && r.checkpoints.length ? [{ kind: 'start' } as const] : [])];
+    c.save();
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    for (let i = 1; i < seq.length; i++) {
+      const a = poseOf(seq[i - 1]!);
+      const b = poseOf(seq[i]!);
+      const route = this.route(a, b);
+      c.beginPath();
+      if (route) {
+        const pts = route.pts;
+        c.moveTo(sx(a.x), sy(a.z));
+        for (let j = 0; j < pts.length; j += 3) c.lineTo(sx(pts[j]!), sy(pts[j + 1]!));
+        c.lineTo(sx(b.x), sy(b.z));
+        c.setLineDash([]);
+      } else {
+        c.moveTo(sx(a.x), sy(a.z));
+        c.lineTo(sx(b.x), sy(b.z));
+        c.setLineDash([6 * k, 6 * k]);
+      }
+      c.strokeStyle = 'rgba(255, 210, 26, 0.55)';
+      c.lineWidth = 4 * k;
+      c.stroke();
+    }
+    c.setLineDash([]);
+    // ramps
+    r.ramps.forEach((ramp, index) => {
+      const s: Selection = { kind: 'ramp', index };
+      const p = poseOf(s);
+      const fx = -Math.sin(p.yaw);
+      const fz = -Math.cos(p.yaw);
+      const rx = Math.cos(p.yaw);
+      const rz = -Math.sin(p.yaw);
+      const hw = ramp.width / 2;
+      const corners = [
+        [p.x - rx * hw, p.z - rz * hw],
+        [p.x + rx * hw, p.z + rz * hw],
+        [p.x + rx * hw + fx * ramp.length, p.z + rz * hw + fz * ramp.length],
+        [p.x - rx * hw + fx * ramp.length, p.z - rz * hw + fz * ramp.length],
+      ];
+      c.beginPath();
+      corners.forEach(([x, z], i) => (i ? c.lineTo(sx(x!), sy(z!)) : c.moveTo(sx(x!), sy(z!))));
+      c.closePath();
+      const selected = sameSelection(s, e.selection);
+      c.fillStyle = selected ? 'rgba(79, 227, 255, 0.55)' : 'rgba(255, 196, 32, 0.55)';
+      c.strokeStyle = selected ? '#4fe3ff' : '#ffc420';
+      c.lineWidth = 2 * k;
+      c.fill();
+      c.stroke();
+      this.label(c, sx(p.x), sy(p.z), `R${index + 1}`, k, selected ? '#4fe3ff' : '#ffc420', ramp.boost.mode !== 'off' ? '#ff6b6b' : '#1a1300');
+      this.arrow(c, sx(p.x), sy(p.z), p.yaw, Math.max(14, ramp.length / mpp) * k, selected ? '#4fe3ff' : '#ffc420', k);
+    });
+    // gates: a bar across, an arrow along, a number
+    for (const s of items) {
+      if (s.kind === 'ramp') continue;
+      const p = poseOf(s);
+      const w = s.kind === 'start' ? r.gateWidth : s.kind === 'finish' ? gateWidth(r, r.finish!) : gateWidth(r, r.checkpoints[s.index]!);
+      const selected = sameSelection(s, e.selection);
+      const colour = selected ? '#4fe3ff' : s.kind === 'start' ? '#5dff86' : s.kind === 'finish' ? '#ffffff' : '#ffd21a';
+      const rx = Math.cos(p.yaw);
+      const rz = -Math.sin(p.yaw);
+      const half = Math.max(w / 2, 6 * mpp);
+      c.beginPath();
+      c.moveTo(sx(p.x - rx * half), sy(p.z - rz * half));
+      c.lineTo(sx(p.x + rx * half), sy(p.z + rz * half));
+      c.strokeStyle = '#0b1014';
+      c.lineWidth = 7 * k;
+      c.stroke();
+      c.strokeStyle = colour;
+      c.lineWidth = 4 * k;
+      if (s.kind === 'finish') c.setLineDash([4 * k, 4 * k]);
+      c.stroke();
+      c.setLineDash([]);
+      this.arrow(c, sx(p.x), sy(p.z), p.yaw, (selected ? 34 : 18) * k, colour, k);
+      const custom = s.kind === 'checkpoint' ? r.checkpoints[s.index]!.width !== undefined : s.kind === 'finish' ? r.finish?.width !== undefined : false;
+      const text = s.kind === 'start' ? 'S' : s.kind === 'finish' ? 'F' : String(s.index + 1);
+      this.label(c, sx(p.x + rx * (half + 8 * mpp)), sy(p.z + rz * (half + 8 * mpp)), selected ? `${text} · ${w} m${custom ? '*' : ''}` : text, k, colour, '#0b1014');
+    }
+    // the turning handle of the selection
+    const h = this.handle(mpp);
+    if (h && e.selection) {
+      const p = poseOf(e.selection);
+      const hx = d?.kind === 'rotate' ? p.x - Math.sin(p.yaw) * 34 * mpp : h.x;
+      const hz = d?.kind === 'rotate' ? p.z - Math.cos(p.yaw) * 34 * mpp : h.z;
+      c.beginPath();
+      c.arc(sx(hx), sy(hz), 6 * k, 0, Math.PI * 2);
+      c.fillStyle = '#4fe3ff';
+      c.strokeStyle = '#0b1014';
+      c.lineWidth = 2 * k;
+      c.fill();
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  private arrow(c: CanvasRenderingContext2D, x: number, y: number, yaw: number, len: number, colour: string, k: number): void {
+    c.save();
+    c.translate(x, y);
+    c.rotate(-yaw);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(0, -len);
+    c.moveTo(-5 * k, -len + 7 * k);
+    c.lineTo(0, -len);
+    c.lineTo(5 * k, -len + 7 * k);
+    c.strokeStyle = colour;
+    c.lineWidth = 2.5 * k;
+    c.stroke();
+    c.restore();
+  }
+
+  private label(c: CanvasRenderingContext2D, x: number, y: number, text: string, k: number, fill: string, edge: string): void {
+    c.save();
+    c.font = `700 ${12 * k}px system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineWidth = 3.5 * k;
+    c.strokeStyle = edge;
+    c.strokeText(text, x, y);
+    c.fillStyle = fill;
+    c.fillText(text, x, y);
+    c.restore();
+  }
+}

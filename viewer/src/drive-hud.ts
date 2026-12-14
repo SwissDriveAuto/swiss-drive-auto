@@ -21,6 +21,8 @@ export class DriveHud {
   private readonly ctx: CanvasRenderingContext2D;
   /** The route to draw on the minimap: x, z, y per point (route.ts), from the distance `from` on (the part already driven is left out). */
   route: { pts: Float32Array; cum: Float32Array; from: number } | undefined;
+  /** A user race (races.ts `hud()`): its text and gates replace the checkpoint run's; race starts show on the minimap. */
+  race: { text: string; target?: { x: number; z: number }; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } | undefined;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -39,10 +41,12 @@ export class DriveHud {
   update(d: Driving, now: number): void {
     const v = d.vehicle;
     this.speed.textContent = Math.round(Math.abs(v.speed) * 3.6).toString();
-    const run = d.run;
+    const run = d.quiet ? undefined : d.run;
     const best = d.best !== undefined ? `best ${formatTime(d.best)}` : 'no best time yet';
-    const target = run?.points[run.next];
-    if (!run || run.points.length === 0) {
+    const target = this.race?.text ? this.race.target : run?.points[run.next];
+    if (this.race?.text) {
+      this.run.textContent = this.race.text;
+    } else if (!run || run.points.length === 0) {
       this.run.textContent = 'No checkpoint run: no drivable roads';
     } else if (run.done) {
       this.run.textContent = `Finished in ${formatTime(run.finishedIn ?? 0)} (${best}). N: new run`;
@@ -116,8 +120,41 @@ export class DriveHud {
       c.lineWidth = 5 * (size / 200);
       c.stroke();
     }
+    // race starts (magenta) and the race's gates: the next one held at the rim when far
+    const u0 = size / 200;
+    for (const st of this.race?.starts ?? []) {
+      const x = sx(st.x, st.z);
+      const y = sy(st.x, st.z);
+      if (Math.hypot(x - half, y - half) > half - 6) continue;
+      c.beginPath();
+      c.arc(x, y, 5 * u0, 0, Math.PI * 2);
+      c.fillStyle = '#ff4fd8';
+      c.fill();
+    }
+    const gates = this.race?.gates ?? [];
+    for (let i = gates.length - 1; i >= 0; i--) {
+      const p = gates[i]!;
+      let x = sx(p.x, p.z) - half;
+      let y = sy(p.x, p.z) - half;
+      const r = Math.hypot(x, y);
+      if (r > half - 8) {
+        if (i) continue;
+        x *= (half - 8) / r;
+        y *= (half - 8) / r;
+      }
+      c.beginPath();
+      c.arc(half + x, half + y, (i ? 4 : 6) * u0, 0, Math.PI * 2);
+      if (i) {
+        c.strokeStyle = '#ffd23f';
+        c.lineWidth = 2;
+        c.stroke();
+      } else {
+        c.fillStyle = '#ffd23f';
+        c.fill();
+      }
+    }
     // checkpoints: the next one filled (held at the rim when far), later ones as rings
-    const run = d.run;
+    const run = d.quiet ? undefined : d.run;
     if (run) {
       for (let i = run.points.length - 1; i >= run.next; i--) {
         const p = run.points[i]!;

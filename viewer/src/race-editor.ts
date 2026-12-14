@@ -1,0 +1,356 @@
+/**
+ * Editing a race (pure): the operations both designers (the 2D map and the
+ * 3D world) use, with the selection, the width inherit rule and undo / redo
+ * for the session.
+ *
+ * Inherit rule: a new checkpoint takes the width of the checkpoint created
+ * before it as that one is now: a custom width, or none (the race default).
+ * Setting that one back to the race default ("use race default") ends the
+ * custom width for the ones created after it.
+ */
+import { LIMITS, type Gate, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
+
+export type Selection = { kind: 'start' } | { kind: 'finish' } | { kind: 'checkpoint'; index: number } | { kind: 'ramp'; index: number };
+
+const clamp = (v: number, lim: { min: number; max: number }) => Math.min(lim.max, Math.max(lim.min, v));
+const round = (v: number, step: number) => Math.round(v / step) * step;
+/** Positions are kept to the centimetre, angles to a thousandth of a radian. */
+const tidyPose = <T extends Pose>(p: T): T => ({ ...p, x: round(p.x, 0.01), z: round(p.z, 0.01), yaw: round(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw)), 0.001) });
+
+interface Snapshot {
+  race: string;
+  selection: Selection | undefined;
+  lastCreated: number | undefined;
+}
+
+const MAX_UNDO = 200;
+
+export class RaceEditor {
+  race: RaceDoc;
+  selection: Selection | undefined;
+  /** Index of the checkpoint created last (the inherit source), kept through reorders and deletes. */
+  lastCreated: number | undefined;
+  /** Edited since the last `markSaved`. */
+  dirty = false;
+  /** Called after every change (an edit, undo, redo, a new selection). */
+  onChange: (() => void) | undefined;
+  private readonly undoStack: Snapshot[] = [];
+  private readonly redoStack: Snapshot[] = [];
+  private readonly now: () => Date;
+
+  constructor(race: RaceDoc, now: () => Date = () => new Date()) {
+    this.race = structuredClone(race);
+    this.now = now;
+    this.lastCreated = race.checkpoints.length ? race.checkpoints.length - 1 : undefined;
+  }
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  /** The width a new checkpoint gets now: undefined is the race default. */
+  get inheritedWidth(): number | undefined {
+    return this.lastCreated === undefined ? undefined : this.race.checkpoints[this.lastCreated]?.width;
+  }
+
+  private snapshot(): Snapshot {
+    return { race: JSON.stringify(this.race), selection: this.selection && { ...this.selection }, lastCreated: this.lastCreated };
+  }
+
+  private restore(s: Snapshot): void {
+    this.race = JSON.parse(s.race) as RaceDoc;
+    this.selection = s.selection;
+    this.lastCreated = s.lastCreated;
+  }
+
+  /** Runs one edit as an undo step. */
+  private edit(fn: (r: RaceDoc) => void): void {
+    const before = this.snapshot();
+    fn(this.race);
+    if (JSON.stringify(this.race) === before.race && before.lastCreated === this.lastCreated) {
+      this.changed();
+      return;
+    }
+    this.race.updated = this.now().toISOString();
+    this.undoStack.push(before);
+    if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
+    this.redoStack.length = 0;
+    this.dirty = true;
+    this.changed();
+  }
+
+  private changed(): void {
+    this.onChange?.();
+  }
+
+  undo(): boolean {
+    const s = this.undoStack.pop();
+    if (!s) return false;
+    this.redoStack.push(this.snapshot());
+    this.restore(s);
+    this.dirty = true;
+    this.changed();
+    return true;
+  }
+
+  redo(): boolean {
+    const s = this.redoStack.pop();
+    if (!s) return false;
+    this.undoStack.push(this.snapshot());
+    this.restore(s);
+    this.dirty = true;
+    this.changed();
+    return true;
+  }
+
+  markSaved(): void {
+    this.dirty = false;
+  }
+
+  select(s: Selection | undefined): void {
+    this.selection = s && this.exists(s) ? s : undefined;
+    this.changed();
+  }
+
+  private exists(s: Selection): boolean {
+    const r = this.race;
+    if (s.kind === 'start') return !!r.start;
+    if (s.kind === 'finish') return !!r.finish;
+    if (s.kind === 'checkpoint') return s.index >= 0 && s.index < r.checkpoints.length;
+    return s.index >= 0 && s.index < r.ramps.length;
+  }
+
+  /** Everything selectable in order: start, checkpoints, finish, ramps. */
+  items(): Selection[] {
+    const r = this.race;
+    return [
+      ...(r.start ? [{ kind: 'start' } as const] : []),
+      ...r.checkpoints.map((_, index) => ({ kind: 'checkpoint', index }) as const),
+      ...(r.finish ? [{ kind: 'finish' } as const] : []),
+      ...r.ramps.map((_, index) => ({ kind: 'ramp', index }) as const),
+    ];
+  }
+
+  /** Selects the next (+1) or previous (−1) item, wrapping round. */
+  step(dir: 1 | -1): void {
+    const items = this.items();
+    if (!items.length) return this.select(undefined);
+    const cur = this.selection ? items.findIndex((s) => sameSelection(s, this.selection!)) : -1;
+    const i = cur < 0 ? (dir > 0 ? 0 : items.length - 1) : (cur + dir + items.length) % items.length;
+    this.select(items[i]);
+  }
+
+  /** The pose of a selection (undefined when it does not exist). */
+  pose(s: Selection | undefined = this.selection): (Pose & { width?: number }) | undefined {
+    if (!s) return undefined;
+    const r = this.race;
+    if (s.kind === 'start') return r.start;
+    if (s.kind === 'finish') return r.finish;
+    if (s.kind === 'checkpoint') return r.checkpoints[s.index];
+    return r.ramps[s.index];
+  }
+
+  // ---------------------------------------------------------------- race settings
+
+  rename(name: string): void {
+    const n = name.trim().slice(0, LIMITS.name);
+    if (n) this.edit((r) => (r.name = n));
+  }
+
+  setKind(kind: RaceKind): void {
+    this.edit((r) => {
+      r.kind = kind;
+      if (kind === 'sprint') r.laps = 1;
+      else r.laps = Math.max(r.laps, 2);
+    });
+  }
+
+  setLaps(laps: number): void {
+    if (!Number.isFinite(laps)) return;
+    this.edit((r) => (r.laps = r.kind === 'circuit' ? Math.round(clamp(laps, LIMITS.laps)) : 1));
+  }
+
+  setDefaultWidth(w: number): void {
+    if (!Number.isFinite(w)) return;
+    this.edit((r) => (r.gateWidth = round(clamp(w, LIMITS.gateWidth), 0.1)));
+  }
+
+  setShowRamps(on: boolean): void {
+    this.edit((r) => (r.showRamps = on));
+  }
+
+  // ---------------------------------------------------------------- gates
+
+  /** Adds a checkpoint at `pose` (at the end, or before `at`), with the inherited width; selects it. */
+  addCheckpoint(pose: Pose, at?: number): void {
+    this.edit((r) => {
+      const width = this.inheritedWidth;
+      const g: Gate = tidyPose({ x: pose.x, z: pose.z, yaw: pose.yaw });
+      if (width !== undefined) g.width = width;
+      const i = at === undefined ? r.checkpoints.length : Math.max(0, Math.min(r.checkpoints.length, at));
+      r.checkpoints.splice(i, 0, g);
+      this.lastCreated = i;
+      this.selection = { kind: 'checkpoint', index: i };
+    });
+  }
+
+  /** Inserts a checkpoint between checkpoint `index` and the one after it, at `pose` (default: half way). */
+  insertAfter(index: number, pose?: Pose): void {
+    const r = this.race;
+    const a = r.checkpoints[index];
+    if (!a) return;
+    const b = r.checkpoints[index + 1] ?? (r.kind === 'sprint' ? r.finish : r.start);
+    const p = pose ?? (b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, yaw: Math.atan2(-(b.x - a.x), -(b.z - a.z)) } : { x: a.x, z: a.z, yaw: a.yaw });
+    this.addCheckpoint(p, index + 1);
+  }
+
+  setStart(pose: Pose): void {
+    this.edit((r) => {
+      r.start = tidyPose({ x: pose.x, z: pose.z, yaw: pose.yaw });
+      this.selection = { kind: 'start' };
+    });
+  }
+
+  setFinish(pose: Pose | undefined): void {
+    this.edit((r) => {
+      if (!pose) {
+        delete r.finish;
+        if (this.selection?.kind === 'finish') this.selection = undefined;
+        return;
+      }
+      const g: Gate = tidyPose({ x: pose.x, z: pose.z, yaw: pose.yaw });
+      if (r.finish?.width !== undefined) g.width = r.finish.width;
+      r.finish = g;
+      this.selection = { kind: 'finish' };
+    });
+  }
+
+  /** Moves the selection (or `s`) to (x, z), keeping its heading unless `yaw` is given. */
+  move(x: number, z: number, yaw?: number, s: Selection | undefined = this.selection): void {
+    if (!s || !this.exists(s)) return;
+    this.edit(() => {
+      const p = this.pose(s)!;
+      Object.assign(p, tidyPose({ ...p, x, z, yaw: yaw ?? p.yaw }));
+    });
+  }
+
+  /** Moves by (dx, dz) and turns by `dyaw`. */
+  nudge(dx: number, dz: number, dyaw = 0, s: Selection | undefined = this.selection): void {
+    const p = this.pose(s);
+    if (p) this.move(p.x + dx, p.z + dz, p.yaw + dyaw, s);
+  }
+
+  rotate(yaw: number, s: Selection | undefined = this.selection): void {
+    const p = this.pose(s);
+    if (p) this.move(p.x, p.z, yaw, s);
+  }
+
+  /** The width of a gate selection as drawn (its own or the race default); undefined for others. */
+  widthOf(s: Selection | undefined = this.selection): number | undefined {
+    if (!s || s.kind === 'ramp') return s ? this.race.ramps[s.index]?.width : undefined;
+    if (s.kind === 'start') return this.race.start ? this.race.gateWidth : undefined;
+    const g = s.kind === 'finish' ? this.race.finish : this.race.checkpoints[s.index];
+    return g ? (g.width ?? this.race.gateWidth) : undefined;
+  }
+
+  /** Sets a custom width on the selected gate (the start line follows the race default, so it sets that); a ramp's width. */
+  setWidth(w: number, s: Selection | undefined = this.selection): void {
+    if (!s || !Number.isFinite(w)) return;
+    if (s.kind === 'ramp') return this.setRamp(s.index, { width: w });
+    if (s.kind === 'start') return this.setDefaultWidth(w);
+    this.edit((r) => {
+      const g = s.kind === 'finish' ? r.finish : r.checkpoints[s.index];
+      if (g) g.width = round(clamp(w, LIMITS.gateWidth), 0.1);
+    });
+  }
+
+  /** Width ± `step` m. */
+  widen(step: number, s: Selection | undefined = this.selection): void {
+    const w = this.widthOf(s);
+    if (w !== undefined) this.setWidth(w + step, s);
+  }
+
+  /** The selected gate follows the race default again. */
+  useDefaultWidth(s: Selection | undefined = this.selection): void {
+    if (!s || (s.kind !== 'checkpoint' && s.kind !== 'finish')) return;
+    this.edit((r) => {
+      const g = s.kind === 'finish' ? r.finish : r.checkpoints[s.index];
+      if (g) delete g.width;
+    });
+  }
+
+  /** Moves checkpoint `from` to position `to`. */
+  reorder(from: number, to: number): void {
+    const n = this.race.checkpoints.length;
+    if (from < 0 || from >= n || to < 0 || to >= n || from === to) return;
+    this.edit((r) => {
+      const [g] = r.checkpoints.splice(from, 1);
+      r.checkpoints.splice(to, 0, g!);
+      const lc = this.lastCreated;
+      if (lc !== undefined) this.lastCreated = lc === from ? to : lc > from && lc <= to ? lc - 1 : lc < from && lc >= to ? lc + 1 : lc;
+      this.selection = { kind: 'checkpoint', index: to };
+    });
+  }
+
+  /** Deletes the selection (or `s`). */
+  remove(s: Selection | undefined = this.selection): void {
+    if (!s || !this.exists(s)) return;
+    this.edit((r) => {
+      if (s.kind === 'start') delete r.start;
+      else if (s.kind === 'finish') delete r.finish;
+      else if (s.kind === 'ramp') r.ramps.splice(s.index, 1);
+      else {
+        r.checkpoints.splice(s.index, 1);
+        const lc = this.lastCreated;
+        // the inherit source goes with it: the one before takes its place
+        if (lc !== undefined) this.lastCreated = lc === s.index ? (s.index > 0 ? s.index - 1 : r.checkpoints.length ? 0 : undefined) : lc > s.index ? lc - 1 : lc;
+      }
+      const items = this.items();
+      this.selection = s.kind === 'checkpoint' && r.checkpoints.length ? { kind: 'checkpoint', index: Math.min(s.index, r.checkpoints.length - 1) } : s.kind === 'ramp' && r.ramps.length ? { kind: 'ramp', index: Math.min(s.index, r.ramps.length - 1) } : items[0];
+    });
+  }
+
+  // ---------------------------------------------------------------- ramps
+
+  /** Adds a ramp at `pose` with the settings of the last ramp (or the defaults); selects it. */
+  addRamp(pose: Pose): void {
+    this.edit((r) => {
+      const prev = r.ramps[r.ramps.length - 1];
+      const base = prev ? { length: prev.length, width: prev.width, angle: prev.angle, boost: { ...prev.boost } } : structuredClone(DEFAULT_RAMP);
+      r.ramps.push({ ...tidyPose({ x: pose.x, z: pose.z, yaw: pose.yaw }), ...base } as Ramp);
+      this.selection = { kind: 'ramp', index: r.ramps.length - 1 };
+    });
+  }
+
+  /** Changes a ramp's size, angle or boost (clamped to the limits). */
+  setRamp(index: number, change: Partial<Pick<Ramp, 'length' | 'width' | 'angle' | 'boost'>>): void {
+    if (!this.race.ramps[index]) return;
+    this.edit((r) => {
+      const ramp = r.ramps[index]!;
+      if (change.length !== undefined && Number.isFinite(change.length)) ramp.length = round(clamp(change.length, RAMP_LIMITS.length), 0.1);
+      if (change.width !== undefined && Number.isFinite(change.width)) ramp.width = round(clamp(change.width, RAMP_LIMITS.width), 0.1);
+      if (change.angle !== undefined && Number.isFinite(change.angle)) ramp.angle = round(clamp(change.angle, RAMP_LIMITS.angle), 0.5);
+      if (change.boost) {
+        const b = change.boost;
+        const lim = b.mode === 'off' ? { min: 0, max: 400 } : RAMP_LIMITS.boost[b.mode];
+        ramp.boost = { mode: b.mode, value: Number.isFinite(b.value) ? round(clamp(b.value, lim), 1) : ramp.boost.value };
+      }
+    });
+  }
+}
+
+export const sameSelection = (a: Selection | undefined, b: Selection | undefined): boolean =>
+  !!a && !!b && a.kind === b.kind && ('index' in a ? a.index : -1) === ('index' in b ? b.index : -1);
+
+/** A label for a selection: "Start", "Checkpoint 3", "Finish", "Ramp 2". */
+export function selectionLabel(s: Selection | undefined): string {
+  if (!s) return 'Nothing selected';
+  if (s.kind === 'start') return 'Start';
+  if (s.kind === 'finish') return 'Finish';
+  return `${s.kind === 'ramp' ? 'Ramp' : 'Checkpoint'} ${s.index + 1}`;
+}

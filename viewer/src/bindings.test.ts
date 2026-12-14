@@ -110,6 +110,30 @@ describe('re-mapping the keyboard', () => {
   });
 });
 
+describe('race designer and races on the pad', () => {
+  it('lets the designer take buttons while it is on, and gives them back after', () => {
+    const m = mapper();
+    const press = (i: number, mode: 'walk' | 'drive', design: boolean, now = 0) => {
+      const a = m.update(pad({ pressed: [i] }), mode, now, false, design).actions;
+      m.update(pad(), mode, now, false, design);
+      return a;
+    };
+    assert.deepEqual(press(11, 'walk', true), ['design-add'], 'R3 adds a checkpoint instead of the graphics quality');
+    assert.deepEqual(press(11, 'walk', false), ['quality']);
+    assert.deepEqual(press(12, 'walk', true), ['design-wider']);
+    assert.deepEqual(press(12, 'walk', false), ['level-up']);
+    assert.deepEqual(press(8, 'drive', true), ['design-save']);
+    assert.deepEqual(press(8, 'drive', false), ['drive-run']);
+    assert.deepEqual(press(3, 'drive', true), ['drive'], 'Y still gets in and out (and starts a race at a start marker)');
+  });
+
+  it('aborts a race on a long View press while driving', () => {
+    const m = mapper();
+    assert.deepEqual(m.update(pad({ pressed: [8] }), 'drive', 0).actions, ['drive-run']);
+    assert.deepEqual(m.update(pad({ pressed: [8] }), 'drive', 900).actions, ['race-abort']);
+  });
+});
+
 describe('re-mapping the gamepad', () => {
   it('toggles crouch once per B press on foot and keeps the driving camera binding', () => {
     const m = mapper(defaultBindings());
@@ -223,8 +247,9 @@ describe('help from the bindings', () => {
 
   it('lists the pad layout per input, on foot and driving', () => {
     const rows = padLayoutRows(defaultBindings());
-    assert.deepEqual(rows.find((r) => r.input === 'RT / R2'), { input: 'RT / R2', foot: ['run', 'flying up'], drive: ['throttle'] });
-    assert.deepEqual(rows.find((r) => r.input === 'Menu / Options'), { input: 'Menu / Options', foot: ['help', 'settings (hold)'], drive: ['help', 'settings (hold)'] });
+    assert.deepEqual(rows.find((r) => r.input === 'RT / R2'), { input: 'RT / R2', foot: ['run', 'flying up'], drive: ['throttle'], design: [] });
+    assert.deepEqual(rows.find((r) => r.input === 'Menu / Options'), { input: 'Menu / Options', foot: ['help', 'settings (hold)'], drive: ['help', 'settings (hold)'], design: [] });
+    assert.deepEqual(rows.find((r) => r.input === 'D-pad ↑'), { input: 'D-pad ↑', foot: ['next level'], drive: [], design: ['wider'] }, 'the race designer takes the d-pad while it is on');
     assert.deepEqual(rows[0]?.input, 'Left stick');
   });
 });
