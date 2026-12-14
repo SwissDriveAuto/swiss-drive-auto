@@ -71,6 +71,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Roads: pick the material and the kind of street or road
 - [ ] Private streets: a material choice applies to the whole stretch from one junction or corner to the next
 - [ ] Contributions are saved (separate from the swisstopo data) and loaded by the viewer in place of the imagery
+- [ ] Roads on a slope are bumpy at junctions: the build makes each junction level over a few metres, so a steep road gets a flat step at every side road (seen as slopes of 13–20 % dropping to 0 % and back within about 10 m); let the junction follow the slope of the through road, and check the side tilt that flips between neighbouring profile points
 - [ ] Edit a stretch of road in the race designers: click where it starts and where it ends on the map, the route search finds the stretch between, and it is shown highlighted before any change
 - [ ] Road stretch, smooth: replace the heights of the stretch with an even slope between its two ends (no bumps), or a gently smoothed profile; the road surface, the car's driving line and the terrain beside it all follow, with no gap or step at either end
 - [ ] Road stretch, properties: width, road class (for example a main road with its markings) and surface
