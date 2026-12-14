@@ -253,3 +253,7 @@ body.driving #nav {
   gap: 8px;
   align-items: center;
 }
+#map-screen .map-top {
+  /* search results over the races panel */
+  z-index: 2;
+}

@@ -87,6 +87,9 @@ export class Races {
   private readonly host: RacesHost;
   private docs = new Map<string, RaceDoc>();
   private results = new Map<string, ResultDoc>();
+  /** Races with a ghost and with a draft in the store (so only those are fetched). */
+  private ghostIds = new Set<string>();
+  private draftIds = new Set<string>();
   /** The race whose start the car is at (for the prompt and the start action). */
   private atStartId: string | undefined;
   private active: ActiveRun | undefined;
@@ -131,18 +134,21 @@ export class Races {
     if (this.loaded && !force) return this.loaded;
     this.loaded = (async () => {
       const store = this.host.store;
-      const entries = await store.list('races');
+      // listed first, so nothing is asked for that is not there
+      const [entries, withResults, ghosts, drafts] = await Promise.all((['races', 'results', 'ghosts', 'drafts'] as const).map(async (c) => new Set((await store.list(c)).map((e) => e.id))));
+      this.ghostIds = ghosts!;
+      this.draftIds = drafts!;
       const docs = new Map<string, RaceDoc>();
       const results = new Map<string, ResultDoc>();
       await Promise.all(
-        entries.map(async (e) => {
+        [...entries!].map(async (id) => {
           try {
-            const r = await store.get<RaceDoc>('races', e.id);
+            const r = await store.get<RaceDoc>('races', id);
             if (r) docs.set(r.id, r);
-            const res = await store.get<ResultDoc>('results', e.id);
-            if (res) results.set(e.id, res);
+            const res = withResults!.has(id) ? await store.get<ResultDoc>('results', id) : undefined;
+            if (res) results.set(id, res);
           } catch (err) {
-            console.warn(`[races] ${e.id}:`, err);
+            console.warn(`[races] ${id}:`, err);
           }
         }),
       );
@@ -157,8 +163,10 @@ export class Races {
     return this.loaded;
   }
 
+  /** The races (the one being edited as it is now), by name. */
   list(): RaceSummary[] {
     return [...this.docs.values()]
+      .map((saved) => (this.editor?.race.id === saved.id ? this.editor.race : saved))
       .map((r) => ({
         id: r.id,
         name: r.name,
@@ -179,12 +187,24 @@ export class Races {
   }
 
   /** A new race (saved at once) and an editing session on it. */
-  async create(name: string): Promise<RaceDoc> {
+  async create(name: string): Promise<RaceDoc | undefined> {
     const r = newRace(name.trim() || 'New race', this.host.stamp);
-    await this.host.store.put('races', r.id, r);
+    if (!(await this.safely('Could not make the race', () => this.host.store.put('races', r.id, r)))) return undefined;
     this.docs.set(r.id, r);
-    this.edit(r.id);
+    await this.edit(r.id);
     return r;
+  }
+
+  /** Runs a store call; on failure says so and returns false. */
+  private async safely(what: string, fn: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await fn();
+      return true;
+    } catch (err) {
+      console.error(`[races] ${what}`, err);
+      this.host.note(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
 
   async rename(id: string, name: string): Promise<void> {
@@ -197,7 +217,7 @@ export class Races {
       return;
     }
     const next = { ...r, name: n.slice(0, 80), updated: new Date().toISOString() };
-    await this.host.store.put('races', id, next);
+    if (!(await this.safely('Could not rename the race', () => this.host.store.put('races', id, next)))) return;
     this.docs.set(id, next);
     this.emit();
   }
@@ -207,7 +227,7 @@ export class Races {
     if (!r) return undefined;
     const copy = newRace(`${r.name} (copy)`.slice(0, 80), this.host.stamp);
     const next: RaceDoc = { ...structuredClone(r), id: copy.id, name: copy.name, created: copy.created, updated: copy.updated };
-    await this.host.store.put('races', next.id, next);
+    if (!(await this.safely('Could not copy the race', () => this.host.store.put('races', next.id, next)))) return undefined;
     this.docs.set(next.id, next);
     this.emit();
     return next;
@@ -218,8 +238,10 @@ export class Races {
     if (this.active?.race.id === id) this.abort('Race deleted');
     if (this.editor?.race.id === id) this.closeEditor(true);
     const s = this.host.store;
-    await s.remove('races', id);
-    for (const c of ['drafts', 'results', 'ghosts'] as const) await s.remove(c, id).catch(() => undefined);
+    if (!(await this.safely('Could not delete the race', () => s.remove('races', id)))) return;
+    if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
+    if (this.results.has(id)) await s.remove('results', id).catch(() => undefined);
+    if (this.ghostIds.delete(id)) await s.remove('ghosts', id).catch(() => undefined);
     this.docs.delete(id);
     this.results.delete(id);
     this.refreshScene();
@@ -236,7 +258,7 @@ export class Races {
     if (this.editor) this.closeEditor();
     let doc = saved;
     try {
-      const draft = await this.host.store.get<RaceDoc>('drafts', id);
+      const draft = this.draftIds.has(id) ? await this.host.store.get<RaceDoc>('drafts', id) : undefined;
       if (draft && Date.parse(draft.updated) > Date.parse(saved.updated)) {
         doc = draft;
         this.host.note(`${saved.name}: unsaved changes of ${new Date(draft.updated).toLocaleString()} taken up (save to keep them)`);
@@ -297,6 +319,7 @@ export class Races {
     this.draftSaved = true;
     try {
       await this.host.store.put('drafts', e.race.id, e.race);
+      this.draftIds.add(e.race.id);
     } catch (err) {
       console.warn('[races] draft not saved', err);
       this.draftSaved = false;
@@ -415,7 +438,7 @@ export class Races {
 
   private async loadGhost(id: string): Promise<void> {
     try {
-      const g = await this.host.store.get<GhostDoc>('ghosts', id);
+      const g = this.ghostIds.has(id) ? await this.host.store.get<GhostDoc>('ghosts', id) : undefined;
       if (!g || this.active?.race.id !== id) return;
       checkGhost(g);
       this.active.ghost = new GhostPlayer(decodeGhost(g.data, g.count), g.rate);
@@ -519,7 +542,10 @@ export class Races {
     this.emit();
     try {
       await this.host.store.put('results', a.race.id, doc);
-      if (record) await this.host.store.put('ghosts', a.race.id, makeGhost(a.race.id, time, a.recorder.samples, this.host.stamp));
+      if (record && a.recorder.samples.length) {
+        await this.host.store.put('ghosts', a.race.id, makeGhost(a.race.id, time, a.recorder.samples, this.host.stamp));
+        this.ghostIds.add(a.race.id);
+      }
     } catch (err) {
       this.host.note(`Result not saved: ${err instanceof Error ? err.message : String(err)}`);
     }

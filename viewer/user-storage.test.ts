@@ -90,6 +90,7 @@ describe('user storage', () => {
       assert.equal((await put(JSON.stringify({ ...r, kind: 'drag' }))).status, 422);
       assert.equal((await put('x'.repeat(600 * 1024))).status, 413);
       assert.equal((await put(JSON.stringify(r), 'application/json', r.id, { Origin: 'https://evil.example' })).status, 403);
+      assert.equal((await put(JSON.stringify(r), 'application/json', r.id, { Origin: new URL(base).origin })).status, 200);
       assert.equal((await fetch(`${base}races/..%2F..%2Fpackage`)).status, 404);
       assert.equal((await fetch(`${base}races`, { method: 'POST' })).status, 405);
     });

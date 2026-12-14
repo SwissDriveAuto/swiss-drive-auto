@@ -532,8 +532,8 @@ function setupRaces(v: Scenery): void {
     hint(id) {
       const b = settings.bindings;
       // at a start the pad's get-in button (Y) starts the race
-      const pad = id === 'race-start' ? padText(b, 'drive', true) : gamepad.active ? padText(b, id, true) + (actionSpec(id).longPress ? ' (hold)' : '') : '';
-      return [pad, keys(id)].filter((x) => x && x !== '(not bound)').join(' / ');
+      const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padText(b, id) + (actionSpec(id).longPress ? ' (hold)' : '') : '';
+      return [pad, keys(id).split(' / ')[0]].filter((x) => x && x !== '(not bound)').join(' / ');
     },
     rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
     ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,

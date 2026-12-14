@@ -146,7 +146,9 @@ function sameOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
-    return new URL(origin).host === req.headers.host;
+    // HTTP/2 (the dev server over https) has :authority instead of Host
+    const host = req.headers.host ?? (req.headers[':authority'] as string | undefined);
+    return new URL(origin).host === host;
   } catch {
     return false;
   }
