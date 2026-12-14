@@ -253,7 +253,9 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
     for (const [a, b] of insideIntervals(line, square)) {
       if (b - a < 0.5) continue;
       total += b - a;
-      const ss = [a, ...line.cum.filter((s) => s > a + 1e-6 && s < b - 1e-6), b];
+      // inner vertices and knots within 1 cm of the piece's ends are left out: rounded to centimetres they would repeat a station (a zero-length segment)
+      const inner = (s: number) => s > a + 0.01 && s < b - 0.01;
+      const ss = [a, ...line.cum.filter(inner), b];
       const points: number[] = [];
       for (const s of ss) {
         const p = pointAt(line, s);
@@ -261,7 +263,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         points.push(r2(x), r2(y), r2(z));
       }
       const profile: number[] = [];
-      for (const s of [a, ...line.profile.s.filter((s) => s > a + 1e-6 && s < b - 1e-6), b]) {
+      for (const s of [a, ...line.profile.s.filter(inner), b]) {
         const k = profileAt(line.profile, s);
         profile.push(r2(s - a), r2(k.h), r4(k.b));
       }

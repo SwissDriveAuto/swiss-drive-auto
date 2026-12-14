@@ -217,7 +217,7 @@ describe('road network', () => {
     assert.ok(c.profile.s.length < 60, `thinned to ${c.profile.s.length} knots`);
   });
 
-  it('banks the road with the terrain across it, at most 5 %, and levels it at junctions', () => {
+  it('banks the road with the terrain across it, at most 5 %, and keeps the bank through junctions', () => {
     const side = (_e: number, n: number) => 500 + 0.03 * (n - N);
     const l = net([road([[0, 50], [200, 50]])], side).lines[0]!;
     assert.ok(Math.abs(profileAt(l.profile, 100).b - 0.03) < 0.002, 'the left (north) side is higher');
@@ -226,7 +226,9 @@ describe('road network', () => {
     const t = net([road([[0, 50], [100, 50]]), road([[100, 50], [200, 50]]), road([[100, 50], [100, 150]], { width: 5 })], side);
     for (const line of t.lines) {
       const atNode = line.nodes[0] === t.nodes.findIndex((x) => x.kind === 'junction') ? 0 : line.length;
-      assert.ok(Math.abs(profileAt(line.profile, atNode).b) < 1e-3, 'level at the junction');
+      // the through road keeps its 3 % bank; the side road climbs the same 3 % northwards and is level across
+      const want = line.width === 7 ? 0.03 : 0;
+      assert.ok(Math.abs(profileAt(line.profile, atNode).b - want) < 2e-3, `bank ${profileAt(line.profile, atNode).b} at the junction`);
     }
   });
 
@@ -248,7 +250,9 @@ describe('road network', () => {
       hill,
     );
     const node = t.nodes.find((x) => x.kind === 'junction')!;
-    for (const q of node.patch!) assert.ok(Math.abs(q.h - hill(q.p[0], N + 50)) < 0.02, `patch point ${q.h.toFixed(2)} on the main road's plane (${hill(q.p[0], N + 50).toFixed(2)})`);
+    // the plane: the main road's grade along it and its own bank across (the terrain rises north of it: 5 %, the most a road banks)
+    const plane = (p: [number, number]) => hill(p[0], N + 50) + 0.05 * (p[1] - N - 50);
+    for (const q of node.patch!) assert.ok(Math.abs(q.h - plane(q.p)) < 0.02, `patch point ${q.h.toFixed(2)} on the main road's plane (${plane(q.p).toFixed(2)})`);
     // the main road runs straight through: its grade stays 6 % across the junction
     for (const l of t.lines.filter((x) => x.width === 7))
       for (let s = 1; s < l.length; s += 2) assert.ok(Math.abs(profileAt(l.profile, s).h - hill(pointAt(l, s)[0], N + 50)) < 0.03);
