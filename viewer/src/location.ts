@@ -31,6 +31,38 @@ export function formatCoordinates(origin: { e0: number; n0: number }, x: number,
   return `${lat}  ${lon}  ·  E ${swiss(e)}  N ${swiss(n)}  ·  ${Math.round(y)} m`;
 }
 
+/** A world point (x, z) in LV95, rounded to the metre. */
+export const lv95Of = (origin: { e0: number; n0: number }, x: number, z: number): { e: number; n: number } => ({ e: Math.round(origin.e0 + x), n: Math.round(origin.n0 - z) });
+
+/** The compass heading of a yaw (0 looks north, −z; positive turns left), degrees 0–359. */
+export const headingOf = (yaw: number): number => ((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360;
+
+/**
+ * A position as text to paste into a bug report or a chat: LV95 east and
+ * north, the height, the heading and a link that opens the viewer there
+ * (`?at=E,N,height above ground,heading`, main.ts).
+ */
+export function positionText(origin: { e0: number; n0: number }, p: { x: number; z: number; y?: number; aboveGround?: number; yaw?: number }, base = `${location.origin}${location.pathname}`): string {
+  const { e, n } = lv95Of(origin, p.x, p.z);
+  const heading = p.yaw === undefined ? undefined : headingOf(p.yaw);
+  const above = Math.max(2, Math.round(p.aboveGround ?? 30));
+  const parts = [`E ${e} N ${n}`];
+  if (p.y !== undefined) parts.push(`${Math.round(p.y)} m`);
+  if (heading !== undefined) parts.push(`heading ${heading}°`);
+  parts.push(`${base}?at=${e},${n},${above}${heading !== undefined ? `,${heading}` : ''}`);
+  return parts.join(' · ');
+}
+
+/** Copies `text` to the clipboard and shows "Copied" on `button` for a moment. */
+export function copyWithFeedback(button: HTMLButtonElement, text: string): void {
+  const label = button.textContent;
+  const done = (ok: boolean) => {
+    button.textContent = ok ? 'Copied' : 'Copy failed';
+    setTimeout(() => (button.textContent = label), 1200);
+  };
+  navigator.clipboard?.writeText(text).then(() => done(true), () => done(false)) ?? done(false);
+}
+
 // ------------------------------------------------------------------ tiles
 
 /** One address tile decoded into the world frame (metres). */

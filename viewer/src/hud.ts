@@ -4,6 +4,7 @@
  * when the text changes (twice a second), so it costs one extra draw call.
  */
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type Object3D } from 'three';
+import { copyWithFeedback } from './location.ts';
 
 export class Hud {
   private readonly stats: HTMLElement;
@@ -16,11 +17,23 @@ export class Hud {
   readonly panel: Mesh;
   private lines: string[] = [];
   private note = '';
+  /** The text the frame-rate box's Copy position button copies (the position with a link, main.ts). */
+  copyText?: () => string;
 
   /** `stats` gets the text and `statsBox` (around it, with its close button) shows or hides; `location` holds two lines: the location line and the coordinates (desktop only). */
   constructor(stats: HTMLElement, statsBox: HTMLElement, message: HTMLElement, location: HTMLElement) {
     this.stats = stats;
     this.statsBox = statsBox;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.id = 'stats-copy';
+    copy.textContent = 'Copy position';
+    copy.title = 'Copy the position (LV95, height, heading and a link that opens the viewer here)';
+    copy.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (this.copyText) copyWithFeedback(copy, this.copyText());
+    });
+    statsBox.appendChild(copy);
     this.message = message;
     this.location = location;
     this.canvas.width = 512;

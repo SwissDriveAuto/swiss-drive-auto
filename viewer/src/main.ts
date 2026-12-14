@@ -61,7 +61,7 @@ import { HttpUserStore } from './user-store.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays } from './map-screen.ts';
-import { AddressTiles, addressText, describeLocation } from './location.ts';
+import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText } from './location.ts';
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
@@ -570,6 +570,8 @@ function makeNavigation(v: Scenery): Navigation {
       return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
     },
     house: () => (house ? { x: placement.x, z: placement.z } : undefined),
+    origin: v.origin,
+    playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: walker?.fly ? heightAboveGround() : 5 },
     terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
     note: (text) => hud.setNote(text),
     location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
@@ -1426,6 +1428,20 @@ const QUALITY_NOTES = {
 const camPos = new Vector3();
 
 /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
+/** Where the player is: the car while driving, else the walker. */
+function playerPosition(): { x: number; y: number; z: number; yaw: number } | undefined {
+  const car = driving?.active ? driving.vehicle : undefined;
+  const p = car?.position ?? walker?.position;
+  return p && { x: p.x, y: p.y, z: p.z, yaw: car ? car.yaw : desktop.yaw };
+}
+
+// the frame-rate box's Copy button: the position with a link that opens the viewer there
+hud.copyText = () => {
+  const p = playerPosition();
+  if (!p || !village) return 'no position yet';
+  return positionText(village.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
+};
+
 function heightAboveGround(): number {
   if (!village || !walker?.fly) return 0;
   camera.getWorldPosition(camPos);
@@ -1544,6 +1560,11 @@ renderer.setAnimationLoop((time) => {
       `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
       `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}  gfx ${graphics.quality}`,
       p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
+      ...(village && playerPosition() ? [(() => {
+        const q = playerPosition()!;
+        const { e, n } = lv95Of(village.origin, q.x, q.z);
+        return `E ${e} N ${n}  ${Math.round(q.y)} m  heading ${headingOf(q.yaw)}°`;
+      })()] : []),
       ...(village?.stats?.() ?? []),
       measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
     ]);

@@ -12,6 +12,7 @@ import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
 import { POINT_LABEL, type LabelKind } from './place-label.ts';
 import { KIND_LABELS, type PlaceHit, type PlaceIndex } from './places.ts';
+import { copyWithFeedback, lv95Of, positionText } from './location.ts';
 import { formatDistance, formatDuration, type Route } from './route.ts';
 
 export interface MapScreenHost {
@@ -38,6 +39,10 @@ export interface MapScreenHost {
   attribution: string;
   /** The map's extent (world frame), to keep the view near it. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** The package origin: with it the panel shows the LV95 coordinates of the player and the destination with Copy buttons. */
+  origin?: { e0: number; n0: number };
+  /** The player's height and height above the ground, for the copied position. */
+  playerHeight?(): { y: number; aboveGround?: number } | undefined;
   onClose(): void;
   /** Something drawn and edited over the map (the race designer, race-map.ts). */
   overlay?: MapOverlay;
@@ -122,6 +127,9 @@ export class MapScreen {
   private readonly clearButton: HTMLButtonElement;
   private readonly teleportButton: HTMLButtonElement;
   private readonly keysHelp: HTMLElement;
+  private readonly youCoords = el('span', { className: 'map-coords-text' });
+  private readonly pointCoords = el('span', { className: 'map-coords-text' });
+  private readonly pointRow: HTMLElement;
   private readonly scale: HTMLElement;
   private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
   private open = false;
@@ -159,12 +167,33 @@ export class MapScreen {
     const close = el('button', { type: 'button', textContent: 'Close', title: 'Close the map (M or Esc; pad B)' });
     close.addEventListener('click', () => this.close());
     this.scale = el('div', { className: 'map-scale' });
+    const copyButton = (title: string, text: () => string | undefined) => {
+      const b = el('button', { type: 'button', textContent: 'Copy', title, className: 'map-copy' });
+      b.addEventListener('click', () => {
+        const t = text();
+        if (t) copyWithFeedback(b, t);
+      });
+      return b;
+    };
+    const origin = host.origin;
+    const youRow = el('div', { className: 'map-coords' }, 'You: ', this.youCoords, ' ', copyButton('Copy your position (LV95, height, heading and a link that opens the viewer here)', () => {
+      if (!origin) return undefined;
+      const p = host.player();
+      const h = host.playerHeight?.();
+      return positionText(origin, { x: p.x, z: p.z, yaw: p.yaw, ...(h ? { y: h.y, ...(h.aboveGround !== undefined ? { aboveGround: h.aboveGround } : {}) } : {}) });
+    }));
+    this.pointRow = el('div', { className: 'map-coords' }, 'Point: ', this.pointCoords, ' ', copyButton('Copy the chosen point (LV95 and a link that opens the viewer there)', () => {
+      const d = host.destination();
+      return origin && d ? positionText(origin, { x: d.x, z: d.z }) : undefined;
+    }));
+    youRow.hidden = !origin;
+    this.pointRow.hidden = true;
     this.root = el(
       'div',
       { id: 'map-screen', hidden: true },
       this.canvas,
       el('div', { className: 'map-panel map-top' }, this.search, this.results),
-      el('div', { className: 'map-panel map-side' }, this.here, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre, close)),
+      el('div', { className: 'map-panel map-side' }, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre, close)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       this.scale,
       el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),
@@ -324,6 +353,15 @@ export class MapScreen {
     }
     this.status.textContent = this.host.routeStatus();
     this.here.textContent = this.host.location();
+    if (this.host.origin) {
+      const you = lv95Of(this.host.origin, p.x, p.z);
+      this.youCoords.textContent = `E ${you.e} N ${you.n}`;
+      this.pointRow.hidden = !dest;
+      if (dest) {
+        const pt = lv95Of(this.host.origin, dest.x, dest.z);
+        this.pointCoords.textContent = `E ${pt.e} N ${pt.n}`;
+      }
+    }
     this.clearButton.disabled = !dest;
     this.teleportButton.disabled = !dest;
     this.teleportButton.title = dest ? `Teleport to ${dest.label}${this.host.teleportBinding ? ` (${this.host.teleportBinding().text.replace(' | ', '; pad ')})` : ''}` : 'Choose a point first: click the map or search';

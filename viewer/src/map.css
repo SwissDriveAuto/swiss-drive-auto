@@ -82,6 +82,21 @@
 #map-screen .map-here:empty {
   display: none;
 }
+#map-screen .map-coords {
+  font-size: 12px;
+  margin-bottom: 4px;
+  color: #c9d4db;
+}
+#map-screen .map-coords[hidden] {
+  display: none;
+}
+#map-screen .map-coords-text {
+  font-family: ui-monospace, monospace;
+}
+#map-screen .map-coords button {
+  font-size: 11px;
+  padding: 1px 6px;
+}
 #map-screen .map-status {
   white-space: pre-line;
   min-height: 2.6em;

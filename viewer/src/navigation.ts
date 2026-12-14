@@ -22,6 +22,10 @@ export interface NavigationHost {
   baseUrl: string;
   attribution: string;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** The package origin (the map shows LV95 coordinates with it). */
+  origin?: { e0: number; n0: number };
+  /** The player's height and height above the ground (copied with the position). */
+  playerHeight?(): { y: number; aboveGround?: number } | undefined;
   scene: Object3D;
   /** The player now: position, view direction (yaw 0 looks north), whether driving or flying. */
   player(): { x: number; z: number; yaw: number; driving: boolean; flying: boolean };
@@ -134,6 +138,8 @@ export class Navigation {
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
         extent: this.host.extent,
+        ...(this.host.origin ? { origin: this.host.origin } : {}),
+        ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
         onClose: () => this.host.onMapOpen(false),
         ...(this.host.overlay ? { overlay: this.host.overlay } : {}),
       });

@@ -59,6 +59,21 @@ body {
   cursor: pointer;
   pointer-events: auto;
 }
+/* the frame-rate box's Copy position button: takes clicks like the close button */
+#stats-copy {
+  pointer-events: auto;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font: 12px system-ui, sans-serif;
+  color: #dde6ec;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#stats-copy:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
 #stats-close:hover {
   background: rgba(255, 255, 255, 0.15);
   color: #fff;
