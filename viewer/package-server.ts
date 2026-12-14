@@ -3,16 +3,16 @@
  * `vite preview`), read in place and never copied, so the built viewer in
  * `viewer/dist` contains neither:
  *
- * - a house package at `/house/`, from `VT_HOUSE_DIR` (relative to the
- *   repository root or absolute). Without `VT_HOUSE_DIR` it is the fictional
+ * - a house package at `/house/`, from `HOUSE_DIR` (relative to the
+ *   repository root or absolute). Without `HOUSE_DIR` it is the fictional
  *   sample house, unless a village is served. When the manifest lists no GLBs
  *   or one is missing, the package is built first with `npm run house -- build`.
- * - a village package at `/village/`, from `VT_VILLAGE_DIR` (built with
+ * - a village package at `/village/`, from `MAP_DIR` (built with
  *   `npm run village:build`).
  *
  * `/packages.json` says which of the two are served. User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
- * `VT_USER_DIR` (default `data/user`), see user-storage.ts.
+ * `USER_DIR` (default `data/user`), see user-storage.ts.
  */
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -27,20 +27,20 @@ export const SAMPLE_HOUSE = path.join(REPO_ROOT, 'examples', 'sample-house');
 
 /** The house folder chosen at start-up. */
 export function houseDir(env: NodeJS.ProcessEnv = process.env): string {
-  const dir = env.VT_HOUSE_DIR?.trim();
+  const dir = env.HOUSE_DIR?.trim();
   return dir ? path.resolve(REPO_ROOT, dir) : SAMPLE_HOUSE;
 }
 
 /** The village folder chosen at start-up, if any. */
 export function villageDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const dir = env.VT_VILLAGE_DIR?.trim();
+  const dir = env.MAP_DIR?.trim();
   return dir ? path.resolve(REPO_ROOT, dir) : undefined;
 }
 
 /** What to serve: the village if given; the house if given, else the sample house only when there is no village. */
 export function servedDirs(env: NodeJS.ProcessEnv = process.env): { house?: string; village?: string } {
   const village = villageDir(env);
-  const house = env.VT_HOUSE_DIR?.trim() || !village ? houseDir(env) : undefined;
+  const house = env.HOUSE_DIR?.trim() || !village ? houseDir(env) : undefined;
   return { ...(house ? { house } : {}), ...(village ? { village } : {}) };
 }
 

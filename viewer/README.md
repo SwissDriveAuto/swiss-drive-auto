@@ -7,17 +7,17 @@ Web viewer for a house package (spec §5.3, [house schema](../docs/house-schema.
 ```
 npm install
 npm run viewer:dev                                        # the fictional sample house
-VT_HOUSE_DIR=data/personal/house npm run viewer:dev       # your own house package
-VT_VILLAGE_DIR=data/village npm run viewer:dev            # the village (npm run village:build first)
-VT_VILLAGE_DIR=data/village VT_HOUSE_DIR=data/personal/house npm run viewer:dev   # the village with your house in it
+HOUSE_DIR=data/personal/house npm run viewer:dev       # your own house package
+MAP_DIR=data/village npm run viewer:dev            # the village (npm run village:build first)
+MAP_DIR=data/village HOUSE_DIR=data/personal/house npm run viewer:dev   # the village with your house in it
 ```
 
-- `VT_HOUSE_DIR` is the house package folder (relative to the repository root, or absolute). It is served in place at `/house/`; nothing is copied. Only `.json` and `.glb` files (and images under `materials/`) are served, so photos or Sweet Home 3D files kept next to the package never leave the machine.
+- `HOUSE_DIR` is the house package folder (relative to the repository root, or absolute). It is served in place at `/house/`; nothing is copied. Only `.json` and `.glb` files (and images under `materials/`) are served, so photos or Sweet Home 3D files kept next to the package never leave the machine.
 - If the manifest lists no GLBs or one is missing, the dev server first runs `npm run house -- build <dir>`. After editing `plan.json`, rebuild with `npm run house -- build <dir>` and reload the page.
-- `VT_VILLAGE_DIR` is the village package folder, served in place at `/village/` (only `.json` and `.glb`). With a village and no `VT_HOUSE_DIR`, no house is shown (the sample house has a fictional anchor). `/packages.json` tells the page which packages are served.
+- `MAP_DIR` is the village package folder, served in place at `/village/` (only `.json` and `.glb`). With a village and no `HOUSE_DIR`, no house is shown (the sample house has a fictional anchor). `/packages.json` tells the page which packages are served.
 - The server listens on all interfaces with HTTPS (self-signed certificate from `@vitejs/plugin-basic-ssl`) and prints a `Local` and a `Network` URL, e.g. `https://192.168.1.20:5173/`.
 - Vite 8 allows one dev server per checkout; a second one needs `--bypass-lock` (e.g. `npm run viewer:dev -- --port 5174 --bypass-lock`).
-- `VT_USER_DIR` is the folder for user-made data (races, drafts, results, ghosts), default `data/user` (git-ignored). The dev and preview servers create it on the first save; see [Races](#races).
+- `USER_DIR` is the folder for user-made data (races, drafts, results, ghosts), default `data/user` (git-ignored). The dev and preview servers create it on the first save; see [Races](#races).
 - `npm run viewer:build` writes a static viewer to `viewer/dist/` (no house inside). `npm run viewer:preview` serves it with the same `/house/` folder.
 
 URL options: `?colours=finish` starts with the plan's colours instead of the per-kind colours; `?invertY=1` (or `0`) inverts the gamepad's up and down look; `?padLook=0.5`, `?padSteer=0.5`, `?deadZone=0.2` and `?mouseLook=1.5` set the right-stick look speed, the steering sensitivity, the stick dead zone and the mouse look speed (these win over the [settings](#settings) for that visit and are not saved); `?roads=0` starts with the village roads hidden; `?buildings=facades|coloured|plain` starts with that building look (default: the last choice made with B, at first `facades`; village packages show `facades` as `coloured`); `?ground=game|low|high` starts a world package with the game look of the ground or the aerial imagery in the low or high set (`imagery` means `high`; default: the last choice made with Y or on the settings page, at first the game look); `?quality=low|medium|high` sets the starting graphics quality (default `high`, see [Graphics quality](#graphics-quality)); `?fb=0.8` sets the WebXR framebuffer scale (default 1); `?foveation=0..1` sets fixed foveation (default 1, the strongest).
@@ -156,10 +156,10 @@ Low is the old rendering (the same counts as before). Medium and high cost about
 
 ## World packages (loaded by distance)
 
-`VT_VILLAGE_DIR` may also point at a world package (`npm run world:build`, see [`tools/village`](../tools/village/README.md#world-package-large-areas-loaded-by-distance)); the viewer tells the two apart by the manifest's `format`, and village packages load exactly as before.
+`MAP_DIR` may also point at a world package (`npm run world:build`, see [`tools/village`](../tools/village/README.md#world-package-large-areas-loaded-by-distance)); the viewer tells the two apart by the manifest's `format`, and village packages load exactly as before.
 
 ```sh
-VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
+MAP_DIR=data/world HOUSE_DIR=data/personal/house npm run viewer:dev
 ```
 
 At start the viewer loads the tiles under the house first, places the house on them (anchor, terrain cut, plinth; the building with the house's EGID is left out of the tile that holds it), then flies in as with a village. From then on `src/world-package.ts` streams the tiles every frame:
@@ -286,7 +286,7 @@ World packages built since spec v0.27 have road tunnels (manifest key `tunnels`)
 
 ## Races
 
-Races are made in the viewer and saved as JSON files in the user folder (`VT_USER_DIR`, default `data/user`). They need a world or village package with roads. Spec: §12 "User-made races (v0.23)".
+Races are made in the viewer and saved as JSON files in the user folder (`USER_DIR`, default `data/user`). They need a world or village package with roads. Spec: §12 "User-made races (v0.23)".
 
 **Playing.** Each race with a start shows a magenta light column with a green arch at its start (grey, without the arch, when the race cannot be driven yet), a round chequered icon draped on the road with a chevron pointing the way the race goes, and its name floating above, readable from about 80 m and hidden beyond 450 m (`src/start-marker.ts`, one shared texture and two shared materials for all starts). The map shows a flag per start (magenta when it can be started) and the minimap a dot. Within 25 m of a start (and 60 m in height) a panel in the lower middle of the screen shows the race's name, kind and laps, length and best time for the current vehicle, with a button that has the key cap and the pad glyph (Enter / Y); click it or press the key (`src/race-prompt.ts`). It also shows on foot or flying ("Get in and start"). When the race cannot start it says why and offers the remedy: still open in the editor ("Close editor and start"), unsaved changes in a draft ("Save and start"), not drivable ("Edit on the map"). Closing the editor says how to start the race. The map's Races panel (M) lists the races with Start (it routes the start and, more than 200 m away, teleports there first), Route, Edit and the rest; clicking a start flag on the map opens a box with the name, best times, why it cannot start, and Start, Route there, Teleport there and Edit. Starting puts the car on the start line, stopped; the clock starts when the car moves. Drive through the yellow arches in order, in their direction: the next arch is bright with a tall light column, the one after faint. A chevron with the distance floats over the next gate while it is on screen (it shows through trees and stays readable from far); when the gate is off screen an arrow at the screen edge points to it (left, right, or down at the bottom when it is behind), and the minimap draws a dashed line to it with a pulsing ring (`src/guide.ts`, `src/drive-hud.ts`; the same guide serves the random checkpoint run). The dashboard shows the time, gate i/n, the lap, the split against your best and hints (missed gate, wrong way); the finish shows a summary and saves a new best with its ghost. N (pad View) restarts, Backspace (pad: hold View) aborts. While a race is on, the random checkpoint run is hidden.
 
@@ -346,7 +346,7 @@ They are saved in the user folder as `removals/buildings.json` and `removals/tre
 
 **Ramps.** A wedge with chevrons that the car drives up and jumps off; the walker walks up it too, and its sides stop both. At 0° (Steepness 0) a ramp is a flat boost pad on the road: no jump, only its boost when driven over in its direction. Boost modes: percent (default +50 %), target (to 100 km/h) and add (+50 km/h), applied once per pass over 0.25 s, capped at 2000 km/h (each up to 2000), and above the car's top speed. At such speeds the vehicles cut each physics step into parts of at most about 0.3 m of travel, so they do not pass through walls or gates; the world's tiles cannot load as fast. Ramps are in the world while their race is run or edited, or always if the race says so.
 
-**Storage.** `GET /api/user/<collection>` lists, `GET`, `PUT` (JSON) and `DELETE` on `/api/user/<collection>/<id>` read, write and trash a document; collections `races`, `drafts`, `results`, `ghosts`, `removals`; ids are slugs. Files are `<VT_USER_DIR>/<collection>/<id>.json`; the previous version of each is kept as `<id>.json.bak`, and a delete moves both to `trash/<collection>/<id>.<time>.json`. Every document has `format` (`village-twin-race`, `village-twin-race-result`, `village-twin-ghost`), `version` (1), `created`, `updated` and `package` (the world package's format, origin and build time). A race is `{ id, name, kind: "sprint"|"circuit", laps, gateWidth, start?, finish?, checkpoints: [{x, z, yaw, width?}], ramps: [{x, z, yaw, length, width, angle, boost: {mode, value}}], showRamps }` in the world frame of its package (metres from the package origin, x east, z south, yaw anticlockwise from north). A ghost is base64 of 18 bytes per sample at 10 Hz. Back up or share races by copying the folder.
+**Storage.** `GET /api/user/<collection>` lists, `GET`, `PUT` (JSON) and `DELETE` on `/api/user/<collection>/<id>` read, write and trash a document; collections `races`, `drafts`, `results`, `ghosts`, `removals`; ids are slugs. Files are `<USER_DIR>/<collection>/<id>.json`; the previous version of each is kept as `<id>.json.bak`, and a delete moves both to `trash/<collection>/<id>.<time>.json`. Every document has `format` (`village-twin-race`, `village-twin-race-result`, `village-twin-ghost`), `version` (1), `created`, `updated` and `package` (the world package's format, origin and build time). A race is `{ id, name, kind: "sprint"|"circuit", laps, gateWidth, start?, finish?, checkpoints: [{x, z, yaw, width?}], ramps: [{x, z, yaw, length, width, angle, boost: {mode, value}}], showRamps }` in the world frame of its package (metres from the package origin, x east, z south, yaw anticlockwise from north). A ghost is base64 of 18 bytes per sample at 10 Hz. Back up or share races by copying the folder.
 
 ## Quest 2
 

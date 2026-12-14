@@ -28,12 +28,12 @@ Options:
   --heights <q>      2m (default) or 0.5m (large).
   --base <kind>      national (default): the rest of Switzerland around it, coarse, with its
                      motorways and main roads; none: only the canton or area.
-  --data-dir <path>  Data folder (default VT_DATA_DIR, else ./data of the repository).
+  --data-dir <path>  Data folder (default DATA_DIR, else ./data of the repository).
   --jobs <n>         Build jobs at once (default: CPU cores - 2).
   --yes              Download and build; without it, a dry run.
   -h, --help         Show this help.
 
-Then: VT_VILLAGE_DIR=data/world-<name> npm run viewer:dev`;
+Then: MAP_DIR=data/world-<name> npm run viewer:dev`;
 
 /** Whether `version` (e.g. "v24.2.0") is at least MIN_NODE. */
 export function nodeOk(version: string): boolean {
@@ -94,7 +94,7 @@ export async function run(opts: SetupOptions): Promise<number> {
     log(USAGE);
     return 2;
   }
-  const dataDir = path.resolve(values['data-dir'] ?? process.env.VT_DATA_DIR ?? REPO_DATA);
+  const dataDir = path.resolve(values['data-dir'] ?? process.env.DATA_DIR ?? REPO_DATA);
   const name = values.canton ? values.canton.toLowerCase() : path.basename(values.area!, path.extname(values.area!));
   const out = path.join(dataDir, `world-${name}`);
   const where = values.canton ? ['--canton', values.canton] : ['--area', values.area!];
@@ -122,7 +122,7 @@ export async function run(opts: SetupOptions): Promise<number> {
   log(`  ${'total'.padEnd(12)} ${formatBytes(sizes.reduce((t, [, b]) => t + b, 0))}`);
   log('');
   const rel = path.relative(process.cwd(), out);
-  log(`Done. Start the viewer: VT_VILLAGE_DIR=${rel.startsWith('..') ? out : rel} npm run viewer:dev`);
+  log(`Done. Start the viewer: MAP_DIR=${rel.startsWith('..') ? out : rel} npm run viewer:dev`);
   return 0;
 }
 

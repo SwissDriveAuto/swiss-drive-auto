@@ -23,7 +23,7 @@ Early development: the project is defined by its [specification](docs/PROJECT_SP
 - **Node.js 24.2 or newer** (it runs the TypeScript tools directly, without a build step) and **git**.
 - **Disk:** about 6 GB for a small square, about 21 GB for a whole canton (11 GB download, 4.5 GB package, 5.5 GB build cache that can be deleted afterwards). Most of the download is the national landscape model (4.8 GB), needed for any area.
 - **A desktop browser** with WebGL 2 (Chromium or Firefox). A gamepad is optional.
-- **OS:** developed on Linux. The commands below use the POSIX shell form `VAR=value npm run …`; on Windows use WSL, or set the variable first in PowerShell (`$env:VT_VILLAGE_DIR="data/world-ti"`) and then run `npm run viewer:dev`.
+- **OS:** developed on Linux. The commands below use the POSIX shell form `VAR=value npm run …`; on Windows use WSL, or set the variable first in PowerShell (`$env:MAP_DIR="data/world-ti"`) and then run `npm run viewer:dev`.
 
 ### 2. Clone and install
 
@@ -54,7 +54,7 @@ All downloaded and built data goes to `data/`, which is git-ignored. The `setup`
 ```sh
 npm run setup -- --area data/personal/area-small.json --base none          # dry run: about 5.5 GB to download
 npm run setup -- --area data/personal/area-small.json --base none --yes    # download, then build data/world-area-small
-VT_VILLAGE_DIR=data/world-area-small npm run viewer:dev
+MAP_DIR=data/world-area-small npm run viewer:dev
 ```
 
 The package is named after the area file (`data/world-<file name>`). `--base none` leaves out the coarse rest of Switzerland around the area, which saves about 8 minutes of build time.
@@ -64,7 +64,7 @@ The package is named after the area file (`data/world-<file name>`). `--base non
 ```sh
 npm run setup -- --canton TI          # dry run
 npm run setup -- --canton TI --yes    # download, then build data/world-ti (hours; run again to resume)
-VT_VILLAGE_DIR=data/world-ti npm run viewer:dev
+MAP_DIR=data/world-ti npm run viewer:dev
 ```
 
 Measured for one canton of about 2,800 km² on a 16-core machine:
@@ -76,7 +76,7 @@ Measured for one canton of about 2,800 km² on a 16-core machine:
 | Built package | about 4.5 GB with the national base (0.5 GB of it), plus a build cache of about 5.5 GB that makes later builds faster and can be deleted |
 | Building again | seconds when nothing changed; only the jobs whose inputs changed are redone |
 
-Options (`npm run setup -- --help` lists them all): `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger; `--jobs <n>` sets the parallel build jobs (default: CPU cores − 2); `--data-dir <path>` puts the data elsewhere (default `data/` in the repository, or `VT_DATA_DIR`).
+Options (`npm run setup -- --help` lists them all): `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger; `--jobs <n>` sets the parallel build jobs (default: CPU cores − 2); `--data-dir <path>` puts the data elsewhere (default `data/` in the repository, or `DATA_DIR`).
 
 The package is built from the swisstopo data as it is on the day of the download. swisstopo updates its datasets (new flights, new buildings and roads, addresses daily), so a package built later can differ from one built earlier.
 
@@ -92,7 +92,7 @@ Put your own site in `data/personal/site.json`. It stays on your machine: all of
 ```
 
 - `aoi` centre: where the world starts (your start view) when you build a world; without `site.json` the start is the centre of the area or canton. Build again after adding it.
-- `house`: the anchor of your house. Import a Sweet Home 3D model with `npm run house -- import-sh3d <file.sh3d> --out data/personal/house --site data/personal/site.json`, then start the viewer with `VT_VILLAGE_DIR=data/world-ti VT_HOUSE_DIR=data/personal/house npm run viewer:dev`. See [house schema and tools](docs/house-schema.md).
+- `house`: the anchor of your house. Import a Sweet Home 3D model with `npm run house -- import-sh3d <file.sh3d> --out data/personal/house --site data/personal/site.json`, then start the viewer with `MAP_DIR=data/world-ti HOUSE_DIR=data/personal/house npm run viewer:dev`. See [house schema and tools](docs/house-schema.md).
 
 ### 6. Controls
 

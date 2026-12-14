@@ -23,7 +23,7 @@ Options:
   --profile <name>      ${Object.values(PROFILES)
     .map((p) => `${p.name}: ${p.description}`)
     .join('\n                        ')}
-  --data-dir <path>     Data folder (contains personal/ and swisstopo/). Default: $VT_DATA_DIR
+  --data-dir <path>     Data folder (contains personal/ and swisstopo/). Default: $DATA_DIR
   --site <path>         Site file for the site profile. Default: <data-dir>/personal/site.json
   --area <path>         Instead of the canton or the site: the square of this file's aoi (site.json format).
   --canton <code>       Canton for the canton profile. Default: ${DEFAULT_CANTON}

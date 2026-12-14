@@ -18,8 +18,8 @@ export interface SiteConfig {
 export type SiteResult = { ok: true; site: SiteConfig } | { ok: false; reason: string };
 
 export function resolveDataDir(flag: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
-  const dir = flag ?? env.VT_DATA_DIR;
-  if (!dir) throw new Error('No data folder given: pass --data-dir <path> or set VT_DATA_DIR.');
+  const dir = flag ?? env.DATA_DIR;
+  if (!dir) throw new Error('No data folder given: pass --data-dir <path> or set DATA_DIR.');
   return path.resolve(dir);
 }
 

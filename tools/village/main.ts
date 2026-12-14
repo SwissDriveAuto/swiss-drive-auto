@@ -36,7 +36,7 @@ resumable: run it again to continue or to rebuild what changed. See
 tools/village/README.md.
 
 Options (both):
-  --data-dir <path>   Data folder with personal/ and swisstopo/ (default: VT_DATA_DIR, else ./data of the repository).
+  --data-dir <path>   Data folder with personal/ and swisstopo/ (default: DATA_DIR, else ./data of the repository).
   --site <path>       Site file (default <data-dir>/personal/site.json).
   --size <m>          Side of the square, m (default the site's aoi.size_m).
   --chunk <m>         Chunk size, m (default 500).
@@ -89,7 +89,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     return values.help ? 0 : 1;
   }
   if (positionals[0] === 'world') return world(values, log);
-  const dataDir = resolveDataDir(values['data-dir'] ?? process.env.VT_DATA_DIR ?? REPO_DATA, {});
+  const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? REPO_DATA, {});
   const siteFile = values.site ?? defaultSitePath(dataDir);
   const site = await readSite(siteFile);
   if (!site.ok) throw new Error(site.reason);
@@ -143,7 +143,7 @@ type Values = Record<string, string | boolean | undefined>;
 
 async function world(values: Values, log: (line: string) => void): Promise<number> {
   const str = (k: string) => (typeof values[k] === 'string' ? (values[k] as string) : undefined);
-  const dataDir = resolveDataDir(str('data-dir') ?? process.env.VT_DATA_DIR ?? REPO_DATA, {});
+  const dataDir = resolveDataDir(str('data-dir') ?? process.env.DATA_DIR ?? REPO_DATA, {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   const site = await readSite(str('site') ?? defaultSitePath(dataDir));
   const canton = str('canton');

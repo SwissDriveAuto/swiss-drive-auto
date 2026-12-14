@@ -17,10 +17,10 @@ describe('user storage', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'vt-user-'));
   after(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('takes the folder from VT_USER_DIR, default data/user', () => {
+  it('takes the folder from USER_DIR, default data/user', () => {
     assert.equal(userDir('/repo', {}), '/repo/data/user');
-    assert.equal(userDir('/repo', { VT_USER_DIR: 'data/user-test' }), '/repo/data/user-test');
-    assert.equal(userDir('/repo', { VT_USER_DIR: '/abs/x' }), '/abs/x');
+    assert.equal(userDir('/repo', { USER_DIR: 'data/user-test' }), '/repo/data/user-test');
+    assert.equal(userDir('/repo', { USER_DIR: '/abs/x' }), '/abs/x');
   });
 
   it('accepts only known collections and slug ids', () => {

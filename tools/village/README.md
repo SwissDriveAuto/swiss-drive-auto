@@ -5,10 +5,10 @@ Builds the village package: the site square (spec §5.1, phase P2) as terrain wi
 ```sh
 npm run village:build                         # square of aoi.size_m around the site centre -> data/village/
 npm run village:build -- --size 1000          # a smaller square, e.g. for a quick look
-VT_VILLAGE_DIR=data/village npm run viewer:dev
+MAP_DIR=data/village npm run viewer:dev
 ```
 
-Options: `--data-dir` (default `VT_DATA_DIR`, else the repository's `data/`), `--site`, `--size <m>`, `--chunk <m>` (default 500), `--out <dir>` (default `<data-dir>/village`). `npm run village -- --help` lists them.
+Options: `--data-dir` (default `DATA_DIR`, else the repository's `data/`), `--site`, `--size <m>`, `--chunk <m>` (default 500), `--out <dir>` (default `<data-dir>/village`). `npm run village -- --help` lists them.
 
 The package shows the site, so it is private like everything in `data/`: it is git-ignored and served only by the local dev server.
 
@@ -87,7 +87,7 @@ npm run world:build -- --area data/personal/area-40km.json --layers address   # 
 npm run world:build -- --canton TI                                     # a whole canton -> data/world-ti/ (its outline from swissBOUNDARIES3D), with the national base
 npm run world:build -- --canton TI --base none                         # the canton alone (no national base)
 npm run world:build -- --canton TI --dry-run                           # what a run would build and skip, per kind of job; nothing is built
-VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
+MAP_DIR=data/world HOUSE_DIR=data/personal/house npm run viewer:dev
 ```
 
 `--canton <code>` (two letters, e.g. `TI`) builds a whole canton: its outline comes from the downloaded swissBOUNDARIES3D (`tlm_kantonsgebiet`, extracted into `<out>/.cache`), the quadtree covers its bounding box, and only tiles that meet the outline (as 1 km cells) are refined, always into all four children, so the levels meet without cracks. Building, road, ground-cover and address tiles exist inside the outline only; the road network, route graph and map are clipped to it; outside it the coarse levels and the fill stay. Per 1 km cell the best heights (0.5 m where downloaded, else 2 m) and imagery are used. The default output is `<data-dir>/world-<code>`; the origin is the site centre if `site.json` is filled in, else the centre of the area. `npm run setup` (root README) runs the download and this build for a fresh clone.

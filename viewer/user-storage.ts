@@ -1,6 +1,6 @@
 /**
  * The storage API of the viewer's server (dev and preview): user-made data
- * as JSON files in a private folder, `VT_USER_DIR` (relative to the
+ * as JSON files in a private folder, `USER_DIR` (relative to the
  * repository root or absolute; default `data/user`, git-ignored like all of
  * `data/`). See viewer/README.md "Races: storage".
  *
@@ -29,7 +29,7 @@ export const API_PREFIX = '/api/user/';
 
 /** The user data folder chosen at start-up. */
 export function userDir(root: string, env: NodeJS.ProcessEnv = process.env): string {
-  const dir = env.VT_USER_DIR?.trim();
+  const dir = env.USER_DIR?.trim();
   return path.resolve(root, dir || path.join('data', 'user'));
 }
 

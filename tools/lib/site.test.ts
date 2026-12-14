@@ -27,8 +27,8 @@ test('reports a site that is not filled in or missing', async () => {
   assert.equal(missing.ok, false);
 });
 
-test('resolveDataDir prefers the flag, then VT_DATA_DIR', () => {
-  assert.equal(resolveDataDir('/a', { VT_DATA_DIR: '/b' }), '/a');
-  assert.equal(resolveDataDir(undefined, { VT_DATA_DIR: '/b' }), '/b');
+test('resolveDataDir prefers the flag, then DATA_DIR', () => {
+  assert.equal(resolveDataDir('/a', { DATA_DIR: '/b' }), '/a');
+  assert.equal(resolveDataDir(undefined, { DATA_DIR: '/b' }), '/b');
   assert.throws(() => resolveDataDir(undefined, {}), /--data-dir/);
 });

@@ -20,7 +20,7 @@ npm run swisstopo:download -- --profile site --area /path/to/area.json --data-di
 
 Measured dry run for a whole canton (Ticino) with the defaults (`--profile canton --canton TI --imagery low --heights 2m`): terrain-2m 3,019 files 3.52 GB, imagery-2m 3,019 files 536 MB, buildings 247 files 1.64 GB, roads (swissTLM3D, national) 4.80 GB, boundaries 37.4 MB, addresses 144 MB, national heights (DHM25) 269 MB; 6,289 files, 11.0 GB in all. The same canton's 10 cm imagery would be far larger (about 1 GB per 4 km² of 10 cm tiles in a built package's terms, hundreds of GB on disk), which is why it is downloaded per area.
 
-`--data-dir` (or `VT_DATA_DIR`) is the project's `data/` folder, the one that holds `personal/` and `swisstopo/`. Run with `--help` for all options.
+`--data-dir` (or `DATA_DIR`) is the project's `data/` folder, the one that holds `personal/` and `swisstopo/`. Run with `--help` for all options.
 
 ## Profiles
 

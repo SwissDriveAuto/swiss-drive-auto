@@ -2,7 +2,7 @@
  * User-made data (races, drafts, best times, ghosts, removed objects) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
- * folder (viewer/user-storage.ts, `VT_USER_DIR`, default `data/user`).
+ * folder (viewer/user-storage.ts, `USER_DIR`, default `data/user`).
  * `MemoryUserStore` is for tests.
  *
  * Every object is a JSON document of one collection with a slug id; each

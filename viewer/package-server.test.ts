@@ -6,10 +6,10 @@ import { houseDir, resolveHouseFile, resolveVillageFile, SAMPLE_HOUSE, servedDir
 describe('package server', () => {
   const dir = SAMPLE_HOUSE;
 
-  it('defaults to the sample house and resolves VT_HOUSE_DIR', () => {
+  it('defaults to the sample house and resolves HOUSE_DIR', () => {
     assert.equal(houseDir({}), dir);
-    assert.equal(houseDir({ VT_HOUSE_DIR: '/tmp/x' }), '/tmp/x');
-    assert.ok(houseDir({ VT_HOUSE_DIR: 'data/personal/house' }).endsWith(path.join('data', 'personal', 'house')));
+    assert.equal(houseDir({ HOUSE_DIR: '/tmp/x' }), '/tmp/x');
+    assert.ok(houseDir({ HOUSE_DIR: 'data/personal/house' }).endsWith(path.join('data', 'personal', 'house')));
   });
 
   it('serves package files', () => {
@@ -26,9 +26,9 @@ describe('package server', () => {
 
   it('serves the sample house only when no village is given', () => {
     assert.deepEqual(servedDirs({}), { house: dir });
-    const v = servedDirs({ VT_VILLAGE_DIR: '/tmp/village' });
+    const v = servedDirs({ MAP_DIR: '/tmp/village' });
     assert.deepEqual(v, { village: '/tmp/village' });
-    assert.deepEqual(servedDirs({ VT_VILLAGE_DIR: '/tmp/village', VT_HOUSE_DIR: '/tmp/house' }), { house: '/tmp/house', village: '/tmp/village' });
+    assert.deepEqual(servedDirs({ MAP_DIR: '/tmp/village', HOUSE_DIR: '/tmp/house' }), { house: '/tmp/house', village: '/tmp/village' });
   });
 
   it('serves only json and glb files of the village', () => {

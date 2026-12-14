@@ -1073,7 +1073,7 @@ function localStore(): Storage | undefined {
 
 /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
 async function makeDriving(): Promise<Driving | string> {
-  if (!village) return 'Driving needs a village: start the viewer with VT_VILLAGE_DIR';
+  if (!village) return 'Driving needs a village: start the viewer with MAP_DIR';
   const dr = await village.driveRoads();
   if (typeof dr === 'string') return dr;
   // a world package: wait for the road tiles around the player
