@@ -6,16 +6,21 @@
  * designer (race-design.ts) share. The 3D objects are in race-scene.ts, the
  * rules in race-model.ts.
  *
- * Playing: arriving at a race's start in the car shows a prompt; the start
- * action (Enter, or the pad's Y there) puts the car on the start line,
- * stopped, facing the way to go; the clock starts when it first moves.
- * Leaving the car or the abort action ends the run; restarting puts the car
- * back on the start line.
+ * Playing: every race start has an icon on the road with the name over it
+ * (race-scene.ts). Within `PROMPT_REACH` of a start, in a vehicle, on foot or
+ * flying, the start panel (race-prompt.ts) names the race and offers its
+ * action: start (Enter, or the pad's Y there, or a click) puts the vehicle on
+ * the start line, stopped, facing the way to go (getting in first when on
+ * foot); the clock starts when it first moves. When the race cannot start as
+ * it is, the panel says why and offers the remedy (close the editor, save
+ * the draft, edit it). Leaving the vehicle or the abort action ends the run;
+ * restarting puts it back on the start line.
  */
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
 import { approachPose, type ApproachDeps } from './race-approach.ts';
+import { PROMPT_HEIGHT, PROMPT_REACH, raceLength, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 import { addResult, formatRaceTime, gateWidth, newRace, playable, RaceRun, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
@@ -41,10 +46,16 @@ export interface RacesHost {
   driving(): Driving | undefined;
   /** Whether driving is possible here at all (a village or world with roads). */
   canDrive(): boolean;
-  player(): { x: number; y: number; z: number; yaw: number; driving: boolean };
+  player(): { x: number; y: number; z: number; yaw: number; driving: boolean; flying?: boolean };
+  /** The vehicle in use, or the one chosen to get into. */
+  vehicle(): VehicleKind;
   note(text: string): void;
   /** How to trigger an action, for prompts ("Y / Enter"). */
   hint(id: 'race-start' | 'drive' | 'race-abort' | 'drive-run' | 'design'): string;
+  /** The start panel's key cap and pad button ('' when unbound). */
+  startKeys(): { key: string; pad: string };
+  /** The start panel's "Edit on the map": opens the map designer on the race. */
+  editOnMap?(id: string): void;
   rumble(strong: number, weak: number, ms: number): void;
   /** The ghost car setting. */
   ghostOn(): boolean;
@@ -52,8 +63,8 @@ export interface RacesHost {
   route?: ApproachDeps['route'];
 }
 
-/** How close to a start the car must be for the prompt, m. */
-export const START_REACH = 12;
+/** How close to a start the player must be for the start panel, m (race-prompt.ts). */
+export const START_REACH = PROMPT_REACH;
 /** Seconds after the last edit before a draft is saved. */
 const DRAFT_DELAY = 3;
 
@@ -65,10 +76,14 @@ export interface RaceSummary {
   gates: number;
   ramps: number;
   start?: { x: number; z: number; yaw: number };
+  /** The start can be used now (Start in the list): the action the start panel offers in a vehicle, unless it is to edit. */
+  startable: boolean;
   /** Best times with the car and with the motorbike, s. */
   best?: number;
   bikeBest?: number;
   problem: string;
+  /** Has a draft newer than the saved race (closed without saving). */
+  unsaved: boolean;
   /** Made on another package or other data ('' when not). */
   mismatch: string;
 }
@@ -101,8 +116,13 @@ export class Races {
   /** Races with a ghost and with a draft in the store (so only those are fetched). */
   private ghostIds = new Set<string>();
   private draftIds = new Set<string>();
-  /** The race whose start the car is at (for the prompt and the start action). */
+  /** Drafts newer than their saved race (the editor was closed without saving), by race. */
+  private drafts = new Map<string, RaceDoc>();
+  /** The race whose start the player is at (for the start panel and the start action), and what the panel offers. */
   private atStartId: string | undefined;
+  private atPrompt: Prompt | undefined;
+  /** Race lengths, by race and version (`routed`: along the roads; else straight lines, tried again later). */
+  private lengths = new Map<string, { length: number; routed: boolean; at: number }>();
   private active: ActiveRun | undefined;
   private readonly boosts = new BoostTracker();
   private attached: Driving | undefined;
@@ -117,7 +137,7 @@ export class Races {
   private lastEdit = 0;
   private draftSaved = true;
   private loaded: Promise<void> | undefined;
-  private readonly prompt: HTMLElement;
+  private readonly panel: RacePromptPanel;
   private now = 0;
   /** Measured boosts (tests): speed before and the target, km/h. */
   lastBoost: { from: number; target: number; ramp: number } | undefined;
@@ -126,8 +146,9 @@ export class Races {
     this.host = host;
     this.scene = new RaceScene({ groundAt: host.groundAt, world: host.world, adopt: host.adopt });
     host.scene.add(this.scene.root);
-    this.prompt = Object.assign(document.createElement('div'), { id: 'race-prompt', hidden: true });
-    document.body.appendChild(this.prompt);
+    this.panel = new RacePromptPanel();
+    this.panel.onAction = (id) => void this.act(id);
+    document.body.appendChild(this.panel.root);
   }
 
   /** Calls `fn` when the list, a result or the edited race changes (the panels redraw); returns the unsubscribe. */
@@ -165,8 +186,21 @@ export class Races {
           }
         }),
       );
+      // drafts newer than their race: the start panel offers to save them
+      const newer = new Map<string, RaceDoc>();
+      await Promise.all(
+        [...this.draftIds].filter((id) => docs.has(id)).map(async (id) => {
+          try {
+            const d = await store.get<RaceDoc>('drafts', id);
+            if (d && Date.parse(d.updated) > Date.parse(docs.get(id)!.updated)) newer.set(id, d);
+          } catch {
+            // no draft
+          }
+        }),
+      );
       this.docs = docs;
       this.results = results;
+      this.drafts = newer;
       this.refreshScene();
       this.emit();
     })().catch((err: unknown) => {
@@ -179,8 +213,8 @@ export class Races {
   /** The races (the one being edited as it is now), by name. */
   list(): RaceSummary[] {
     return [...this.docs.values()]
-      .map((saved) => (this.editor?.race.id === saved.id ? this.editor.race : saved))
-      .map((r) => ({
+      .map((saved) => ({ saved, r: this.current(saved.id)! }))
+      .map(({ saved, r }) => ({
         id: r.id,
         name: r.name,
         kind: r.kind,
@@ -188,16 +222,24 @@ export class Races {
         gates: r.checkpoints.length,
         ramps: r.ramps.length,
         ...(r.start ? { start: r.start } : {}),
+        startable: !!r.start && ['start', 'close-editor-start', 'save-start'].includes(this.promptFor(r.id, 'drive')?.action?.id ?? ''),
         ...(this.results.get(r.id)?.best ? { best: this.results.get(r.id)!.best!.time } : {}),
         ...(this.results.get(r.id)?.bike?.best ? { bikeBest: this.results.get(r.id)!.bike!.best!.time } : {}),
         problem: playable(r),
-        mismatch: stampDiffers(r.package, this.host.stamp),
+        unsaved: this.drafts.has(r.id) && this.editor?.race.id !== r.id,
+        mismatch: stampDiffers(saved.package, this.host.stamp),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   race(id: string): RaceDoc | undefined {
     return this.docs.get(id);
+  }
+
+  /** The race as it is now: the edited version, else a newer unsaved draft, else the saved one. */
+  current(id: string): RaceDoc | undefined {
+    if (this.editor?.race.id === id) return this.editor.race;
+    return this.drafts.get(id) ?? this.docs.get(id);
   }
 
   /** A new race (saved at once) and an editing session on it. */
@@ -258,6 +300,7 @@ export class Races {
     if (this.results.has(id)) await s.remove('results', id).catch(() => undefined);
     for (const v of ['car', 'bike'] as const) if (this.ghostIds.delete(ghostId(id, v))) await s.remove('ghosts', ghostId(id, v)).catch(() => undefined);
     this.docs.delete(id);
+    this.drafts.delete(id);
     this.results.delete(id);
     this.refreshScene();
     this.emit();
@@ -273,7 +316,7 @@ export class Races {
     if (this.editor) this.closeEditor();
     let doc = saved;
     try {
-      const draft = this.draftIds.has(id) ? await this.host.store.get<RaceDoc>('drafts', id) : undefined;
+      const draft = this.drafts.get(id) ?? (this.draftIds.has(id) ? await this.host.store.get<RaceDoc>('drafts', id) : undefined);
       if (draft && Date.parse(draft.updated) > Date.parse(saved.updated)) {
         doc = draft;
         this.host.note(`${saved.name}: unsaved changes of ${new Date(draft.updated).toLocaleString()} taken up (save to keep them)`);
@@ -281,6 +324,7 @@ export class Races {
     } catch {
       // no draft
     }
+    this.drafts.delete(id);
     const e = new RaceEditor(doc);
     if (doc !== saved) e.dirty = true;
     e.onChange = () => {
@@ -297,15 +341,19 @@ export class Races {
   }
 
   /** Ends the editing session (unsaved changes stay in the draft). */
-  closeEditor(discard = false): void {
+  closeEditor(discard = false, quiet = false): void {
     const e = this.editor;
     if (!e) return;
-    if (!discard && e.dirty) void this.saveDraft();
+    if (!discard && e.dirty) {
+      void this.saveDraft();
+      this.drafts.set(e.race.id, structuredClone(e.race));
+    }
     this.editor = undefined;
     this.design3d = false;
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
+    if (!discard && !quiet) this.host.note(closedNote(e.race.name, playable(e.race), e.dirty, this.host.hint('race-start')));
   }
 
   /** Saves the edited race. */
@@ -316,6 +364,7 @@ export class Races {
       const doc = structuredClone(e.race);
       await this.host.store.put('races', doc.id, doc);
       this.docs.set(doc.id, doc);
+      this.drafts.delete(doc.id);
       e.markSaved();
       this.draftSaved = true;
       this.host.note(`Saved: ${doc.name}`);
@@ -352,8 +401,14 @@ export class Races {
     for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
     for (const [id, r] of want) this.scene.setRamps(id, r.ramps);
     this.boosts.reset();
-    // start markers: every playable race (not the one being raced or edited: it shows its own gates)
-    this.scene.setStartMarkers([...this.docs.values()].filter((r) => r.start && !playable(r)).map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth })));
+    // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
+    this.scene.setStartMarkers(
+      [...this.docs.keys()]
+        .filter((id) => this.editor?.race.id !== id)
+        .map((id) => this.current(id)!)
+        .filter((r) => r.start)
+        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !playable(r) })),
+    );
     this.scene.hideMarker(this.active?.race.id ?? this.editor?.race.id);
     this.styleGates();
   }
@@ -405,14 +460,100 @@ export class Races {
     return a && { ...a, elapsed: a.run.elapsed(a.clock) };
   }
 
-  /** Starts the race at whose start one stands; returns false when there is none. */
-  async startHere(): Promise<boolean> {
-    const id = this.atStartId;
-    if (!id || this.active) return false;
+  /** What the start panel at the start of race `id` says, for a player moving by `moving` (undefined: no such race). */
+  promptFor(id: string, moving: 'drive' | 'walk' | 'fly'): Prompt | undefined {
+    const saved = this.docs.get(id);
+    if (!saved) return undefined;
+    const e = this.editor?.race.id === id ? this.editor : undefined;
+    const draft = e ? undefined : this.drafts.get(id);
+    const vehicle = this.host.vehicle();
+    const best = vehicleResults(this.results.get(id), vehicle)?.best?.time;
+    const shown = e?.race ?? draft ?? saved;
+    return startPrompt({
+      name: shown.name,
+      kind: shown.kind,
+      laps: shown.laps,
+      problem: playable(saved),
+      ...(e ? { editing: { dirty: e.dirty, problem: playable(e.race) } } : {}),
+      ...(draft ? { draft: { problem: playable(draft) } } : {}),
+      moving,
+      canDrive: this.host.canDrive(),
+      vehicle,
+      ...(best !== undefined ? { best } : {}),
+      length: this.lengthOf(shown),
+    });
+  }
+
+  /** The prompt at the start the player is at (tests and main.ts). */
+  get prompt(): Prompt | undefined {
+    return this.atStartId ? this.atPrompt : undefined;
+  }
+
+  /** The length of a race (all laps), along the roads once the road graph is loaded. */
+  private lengthOf(r: RaceDoc): number {
+    const key = `${r.id}|${r.updated}`;
+    const had = this.lengths.get(key);
+    if (had && (had.routed || this.now - had.at < 5)) return had.length;
+    let routed = true;
+    const length = raceLength(r, (a, b) => {
+      const route = this.host.route?.(a, b);
+      if (route) return route.length;
+      routed = false;
+      return Math.hypot(b.x - a.x, b.z - a.z);
+    });
+    if (this.lengths.size > 200) this.lengths.clear();
+    this.lengths.set(key, { length, routed, at: this.now });
+    return length;
+  }
+
+  /**
+   * Gets race `id` ready to drive by the start panel's `action`: closes the
+   * editor (saving first for `save-start`), or saves the unsaved draft.
+   * Returns the race to drive, or undefined (the edit action opens the map
+   * designer instead).
+   */
+  async prepare(id: string, action: PromptActionId): Promise<RaceDoc | undefined> {
+    if (action === 'edit') {
+      this.host.editOnMap?.(id);
+      return undefined;
+    }
+    if (this.editor?.race.id === id) {
+      if (action === 'save-start' && this.editor.dirty && !(await this.save())) return undefined;
+      this.closeEditor(false, true);
+    } else if (action === 'save-start') {
+      const draft = this.drafts.get(id);
+      if (draft) {
+        const doc = structuredClone(draft);
+        if (!(await this.safely('Could not save the race', () => this.host.store.put('races', id, doc)))) return undefined;
+        this.docs.set(id, doc);
+        this.drafts.delete(id);
+        this.host.note(`Saved: ${doc.name}`);
+        this.refreshScene();
+        this.emit();
+      }
+    }
     const r = this.docs.get(id);
+    if (!r) return undefined;
+    const problem = playable(r);
+    if (problem) {
+      this.host.note(`${r.name} cannot be driven yet: ${problem}`);
+      return undefined;
+    }
+    return r;
+  }
+
+  /** The start panel's action at the start one is at (the start key, the pad's Y there, a click). Returns false when there is none. */
+  async act(action = this.atPrompt?.action?.id): Promise<boolean> {
+    const id = this.atStartId;
+    if (!id || !action || this.active) return false;
+    const r = await this.prepare(id, action);
     if (!r) return false;
-    await this.start(r);
-    return true;
+    return this.start(r);
+  }
+
+  /** Starts the race at whose start one stands; returns false when there is none. */
+  startHere(): Promise<boolean> {
+    return this.act();
   }
 
   /**
@@ -587,18 +728,22 @@ export class Races {
   }
 
   /** Per frame: the start prompt, autosave of drafts, the scene, the ghost and the recording, the HUD data. */
-  update(now: number, camX: number, camZ: number): void {
+  update(now: number, camX: number, camZ: number, camY?: number): void {
     this.now = now;
     const p = this.host.player();
     const d = this.host.driving();
     const driving = !!d?.active;
     if (this.active && !driving) this.abort('Race aborted: you left the car');
-    // the prompt at a start
+    // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
     this.atStartId = undefined;
-    if (!this.active && this.host.canDrive()) {
+    this.atPrompt = undefined;
+    if (!this.active) {
       let best = START_REACH;
-      for (const r of this.docs.values()) {
-        if (!r.start || playable(r) || this.editor?.race.id === r.id) continue;
+      for (const id of this.docs.keys()) {
+        const r = this.current(id)!;
+        if (!r.start) continue;
+        const ground = this.host.groundAt(r.start.x, r.start.z);
+        if (ground !== undefined && Math.abs(p.y - ground) > PROMPT_HEIGHT) continue;
         const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
         if (dist < best) {
           best = dist;
@@ -606,13 +751,10 @@ export class Races {
         }
       }
     }
-    const at = this.atStartId ? this.docs.get(this.atStartId) : undefined;
-    this.prompt.hidden = !at;
-    if (at) {
-      const kind = d?.kind ?? 'car';
-      const best = vehicleResults(this.results.get(at.id), kind)?.best;
-      this.prompt.textContent = driving ? `Start race ${at.name}: ${this.host.hint('race-start')}${best ? ` · best ${kind === 'bike' ? 'on the motorbike ' : ''}${formatRaceTime(best.time)}` : ''}` : `Race ${at.name}: get into the car to start it (${this.host.hint('drive')})`;
-    }
+    this.atPrompt = this.atStartId ? this.promptFor(this.atStartId, driving ? 'drive' : p.flying ? 'fly' : 'walk') : undefined;
+    const keys = this.host.startKeys();
+    const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
+    this.panel.show(this.atPrompt, { key: keys.key, pad: padActs ? keys.pad : '' });
     // drafts
     const e = this.editor;
     if (e && e.dirty && !this.draftSaved && now - this.lastEdit > DRAFT_DELAY) void this.saveDraft();
@@ -621,7 +763,7 @@ export class Races {
       this.styleGates();
     }
     this.scene.markersVisible = this.host.canDrive() && !this.active;
-    this.scene.animate(now, camX, camZ);
+    this.scene.animate(now, camX, camZ, camY);
     // the run: recording and the ghost
     const a = this.active;
     if (a && d) {
@@ -635,7 +777,7 @@ export class Races {
 
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
   hud(): { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
-    const starts = this.active ? [] : [...this.docs.values()].filter((r) => r.start && !playable(r)).map((r) => r.start!);
+    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable).map((r) => r.start!);
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
     const r = a.run;
@@ -653,6 +795,13 @@ export class Races {
   get selection(): Selection | undefined {
     return this.editor?.selection;
   }
+}
+
+/** The note when the editor is closed: how to start the race, or why it cannot be driven yet. */
+export function closedNote(name: string, problem: string, dirty: boolean, keys: string): string {
+  if (problem) return `${name} is not drivable yet: ${problem}${dirty ? ' (changes kept in a draft)' : ''}`;
+  const how = `Drive to the start flag and press ${keys || 'the start key'}, or Start in the Races list (M)`;
+  return dirty ? `${name}: unsaved changes kept in a draft. ${how}: it offers to save them` : `${name} is ready: ${how}`;
 }
 
 /** The gates of a race as the designer shows them: start, checkpoints, finish, with the selection each stands for. */
