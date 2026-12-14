@@ -122,7 +122,7 @@ export class RaceMap implements MapOverlay {
     });
     const rows = list.map((r) => {
       const editing = e?.race.id === r.id;
-      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best ${formatRaceTime(r.best)}` : ''}`;
+      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}`;
       const li = el('li', { className: editing ? 'editing' : '' });
       if (this.renaming === r.id) {
         const input = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name });

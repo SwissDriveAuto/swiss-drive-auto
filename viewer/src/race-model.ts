@@ -20,6 +20,7 @@
  */
 import type { Checkpoint as Pose } from './race.ts';
 import { checkRamp, type Ramp } from './ramp.ts';
+import type { VehicleKind } from './vehicle.ts';
 
 export type { Pose };
 
@@ -372,8 +373,19 @@ export function formatRaceTime(s: number, signed = false): string {
 
 export const RESULT_FORMAT = 'village-twin-race-result';
 
-/** The best run and the last runs of a race, kept apart from the race so editing it never touches them. */
-export interface ResultDoc {
+/** One vehicle's results: its best run and its last runs, newest first (at most RECENT_RUNS). */
+export interface VehicleResults {
+  best?: BestRun & { at: string };
+  recent: { time: number; at: string }[];
+}
+
+/**
+ * The best run and the last runs of a race, kept apart from the race so
+ * editing it never touches them. Per vehicle: the top-level `best` and
+ * `recent` are the car's (as in files written before the motorbike, which
+ * all count as car results), `bike` the motorbike's.
+ */
+export interface ResultDoc extends VehicleResults {
   format: typeof RESULT_FORMAT;
   version: 1;
   /** The race's id. */
@@ -381,33 +393,45 @@ export interface ResultDoc {
   created: string;
   updated: string;
   package: PackageStamp;
-  best?: BestRun & { at: string };
-  /** The last runs, newest first (at most RECENT_RUNS). */
-  recent: { time: number; at: string }[];
+  bike?: VehicleResults;
 }
 
 export const RECENT_RUNS = 20;
+
+function checkVehicleResults(v: Record<string, unknown>, path: string, p: Problems): void {
+  const b = v.best;
+  if (b !== undefined) {
+    if (!isObj(b) || !isNum(b.time, 0, 86400) || !isIso(b.at) || !Array.isArray(b.splits) || b.splits.length > LIMITS.checkpoints * LIMITS.laps.max + LIMITS.laps.max || !b.splits.every((s) => isNum(s, 0, 86400))) p.add(`${path}best`, 'not { time, splits, at }');
+  }
+  if (!Array.isArray(v.recent) || v.recent.length > RECENT_RUNS || !v.recent.every((r) => isObj(r) && isNum(r.time, 0, 86400) && isIso(r.at))) p.add(`${path}recent`, `not a list of at most ${RECENT_RUNS} { time, at }`);
+}
 
 export function checkResult(json: unknown): ResultDoc {
   const p = new Problems();
   if (!isObj(json)) throw new Error('invalid result: not an object');
   checkHead(json, RESULT_FORMAT, p);
-  const b = json.best;
-  if (b !== undefined) {
-    if (!isObj(b) || !isNum(b.time, 0, 86400) || !isIso(b.at) || !Array.isArray(b.splits) || b.splits.length > LIMITS.checkpoints * LIMITS.laps.max + LIMITS.laps.max || !b.splits.every((s) => isNum(s, 0, 86400))) p.add('best', 'not { time, splits, at }');
+  checkVehicleResults(json, '', p);
+  if (json.bike !== undefined) {
+    if (isObj(json.bike)) checkVehicleResults(json.bike, 'bike.', p);
+    else p.add('bike', 'not { best, recent }');
   }
-  if (!Array.isArray(json.recent) || json.recent.length > RECENT_RUNS || !json.recent.every((r) => isObj(r) && isNum(r.time, 0, 86400) && isIso(r.at))) p.add('recent', `not a list of at most ${RECENT_RUNS} { time, at }`);
   p.throwIfAny('result');
   return json as unknown as ResultDoc;
 }
 
-/** The results after a finished run: a new best when faster (or the first). Returns the new document and whether it is a record. */
-export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: PackageStamp, time: number, splits: readonly number[], now = new Date()): { doc: ResultDoc; record: boolean } {
+/** A vehicle's results in a result file (old files: everything is the car's). */
+export function vehicleResults(doc: ResultDoc | undefined, vehicle: VehicleKind): VehicleResults | undefined {
+  return vehicle === 'bike' ? doc?.bike : doc;
+}
+
+/** The results after a finished run with `vehicle`: a new best for that vehicle when faster (or its first). Returns the new document and whether it is a record. */
+export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: PackageStamp, time: number, splits: readonly number[], now = new Date(), vehicle: VehicleKind = 'car'): { doc: ResultDoc; record: boolean } {
   const at = now.toISOString();
   const doc: ResultDoc = prev ? structuredClone(prev) : { format: RESULT_FORMAT, version: 1, id: raceId, created: at, updated: at, package: stamp, recent: [] };
   doc.updated = at;
-  doc.recent = [{ time, at }, ...doc.recent].slice(0, RECENT_RUNS);
-  const record = !doc.best || time < doc.best.time;
-  if (record) doc.best = { time, splits: [...splits], at };
+  const r: VehicleResults = vehicle === 'bike' ? (doc.bike ??= { recent: [] }) : doc;
+  r.recent = [{ time, at }, ...r.recent].slice(0, RECENT_RUNS);
+  const record = !r.best || time < r.best.time;
+  if (record) r.best = { time, splits: [...splits], at };
   return { doc, record };
 }

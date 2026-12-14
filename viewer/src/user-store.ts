@@ -18,7 +18,7 @@ export const COLLECTIONS = {
   drafts: { check: checkRace, maxBytes: 512 * 1024 },
   /** Best time, splits and the last runs of a race (id: the race's id). */
   results: { check: checkResult, maxBytes: 64 * 1024 },
-  /** The ghost of a race's best run (id: the race's id). */
+  /** The ghost of a race's best run with a vehicle (id: the race's id for the car, see ghost.ts `ghostId`). */
   ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
 } as const;
 
