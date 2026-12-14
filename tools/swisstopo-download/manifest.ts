@@ -63,9 +63,14 @@ export async function writeManifest(dir: string, manifest: Manifest): Promise<vo
     await rename(tmp, file);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    const gone = await stat(tmp).then(() => false, () => true);
-    const there = await stat(file).then((s) => s.isFile(), () => false);
-    if (!gone || !there) throw err;
+    // the client's attribute cache may still show the temporary file: look again for a while
+    for (let i = 0; i < 10; i++) {
+      const gone = await stat(tmp).then(() => false, () => true);
+      const there = await stat(file).then((s) => s.isFile(), () => false);
+      if (gone && there) return;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    throw err;
   }
 }
 
