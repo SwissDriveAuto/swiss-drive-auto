@@ -72,6 +72,8 @@ export class Driving {
   /** A user race is on: the random checkpoint run neither shows nor counts. */
   private quietRun = false;
   private readonly cam = new Vector3();
+  private readonly probeLow = new Vector3();
+  private readonly probeHigh = new Vector3();
   private camReady = false;
 
   constructor(world: DriveWorld, storage?: BestTimes) {
@@ -112,6 +114,15 @@ export class Driving {
     const y = this.groundAt(x, z, near) ?? near;
     this.vehicle.place(x, z, yaw, y + 0.3);
     this.camReady = false;
+  }
+
+  /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
+  placeClear(x: number, z: number, yaw: number): void {
+    this.placeAt(x, z, yaw);
+    const p = this.vehicle.position;
+    this.probeLow.set(p.x, p.y + 0.3, p.z);
+    this.probeHigh.set(p.x, p.y + 1.4, p.z);
+    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, CAR.width / 2)) this.reset();
   }
 
   /**

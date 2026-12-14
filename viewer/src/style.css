@@ -86,7 +86,7 @@ body {
   display: none;
 }
 #drive[hidden],
-#drive-arrow[hidden],
+#drive-guide[hidden],
 #help[hidden],
 #stats[hidden],
 #location[hidden],
@@ -148,19 +148,80 @@ kbd {
   height: 200px;
   pointer-events: none;
 }
-#drive-arrow {
+/* the guide to the next gate: a chevron over it when on screen, else an arrow at the screen edge */
+#drive-guide {
+  --guide: #ffd23f;
   position: fixed;
-  top: 52px;
-  left: 50%;
-  margin-left: -18px;
-  width: 0;
-  height: 0;
-  border-left: 18px solid transparent;
-  border-right: 18px solid transparent;
-  border-bottom: 34px solid #ffd23f;
-  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.7));
-  transform-origin: 18px 22px;
+  left: 0;
+  top: 0;
   pointer-events: none;
+  will-change: transform;
+  filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.85));
+}
+#drive-guide.look-start {
+  --guide: #7cff9a;
+}
+#drive-guide.look-finish {
+  --guide: #ffffff;
+}
+#drive-guide .guide-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -100%);
+}
+#drive-guide .guide-dist {
+  font: 600 14px/1.3 ui-monospace, monospace;
+  color: #fff;
+  background: rgba(14, 18, 26, 0.75);
+  border: 1px solid var(--guide);
+  border-radius: 9px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+#drive-guide svg {
+  fill: var(--guide);
+  stroke: rgba(10, 12, 16, 0.85);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+#drive-guide .guide-chevron {
+  width: 38px;
+  height: 36px;
+  margin-top: 3px;
+  animation: guide-bob 1.1s ease-in-out infinite alternate;
+}
+#drive-guide .guide-arrow {
+  display: none;
+  width: 46px;
+  height: 46px;
+}
+#drive-guide .guide-arrow circle {
+  fill: rgba(14, 18, 26, 0.78);
+  stroke: var(--guide);
+  stroke-width: 2;
+}
+#drive-guide.edge .guide-body {
+  flex-direction: column-reverse;
+  transform: translate(-50%, -50%);
+}
+#drive-guide.edge .guide-chevron {
+  display: none;
+}
+#drive-guide.edge .guide-arrow {
+  display: block;
+  margin-bottom: 3px;
+}
+@keyframes guide-bob {
+  from {
+    transform: translateY(-6px);
+  }
+  to {
+    transform: translateY(0);
+  }
 }
 /* the VR button would sit on the dashboard; driving is desktop only anyway */
 body.driving #VRButton {

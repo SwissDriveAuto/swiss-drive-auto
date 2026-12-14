@@ -153,7 +153,7 @@ export class Designer3d {
         void this.host.races.save();
         break;
       case 'design-test':
-        this.host.testDrive(sel?.kind === 'checkpoint' ? sel.index : undefined);
+        this.host.testDrive(sel?.kind === 'checkpoint' ? sel.index : sel?.kind === 'finish' ? e.race.checkpoints.length : undefined);
         break;
       default:
         return false;
@@ -219,7 +219,7 @@ export class Designer3d {
         button('Undo', 'Ctrl+Z', () => e.undo(), !e.canUndo),
         button('Redo', 'Ctrl+Y', () => e.redo(), !e.canRedo),
         button(e.dirty ? 'Save *' : 'Saved', `Save (${k('design-save')})`, () => void this.host.races.save(), !e.dirty),
-        button('Test drive', `From the selected checkpoint, else the start (${k('design-test')})`, () => this.action('design-test')),
+        button('Test drive', `From a little before the selected checkpoint or finish, else from the start (${k('design-test')})`, () => this.action('design-test')),
         button('Map', 'The map with the race designer', () => this.host.openMap()),
         button('Close', `Designer off (${k('design')})`, () => void this.toggle(false)),
       ),

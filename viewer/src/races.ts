@@ -14,6 +14,8 @@
  */
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
+import type { GuideTarget } from './drive-hud.ts';
+import { approachPose, type ApproachDeps } from './race-approach.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 import { addResult, formatRaceTime, gateWidth, newRace, playable, RaceRun, stampDiffers, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
@@ -45,6 +47,8 @@ export interface RacesHost {
   rumble(strong: number, weak: number, ms: number): void;
   /** The ghost car setting. */
   ghostOn(): boolean;
+  /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
+  route?: ApproachDeps['route'];
 }
 
 /** How close to a start the car must be for the prompt, m. */
@@ -401,8 +405,10 @@ export class Races {
   }
 
   /**
-   * Puts the car on the start line (or, for a test drive, on checkpoint
-   * `from`), stopped, and arms the run: the clock starts when the car moves.
+   * Puts the car on the start line (or, for a test drive, a little before
+   * run gate `from`: checkpoint `from`, the finish after the last one; see
+   * race-approach.ts), stopped, and arms the run: the clock starts when the
+   * car moves.
    */
   async start(race: RaceDoc, opts: { from?: number; test?: boolean } = {}): Promise<boolean> {
     const problem = playable(race);
@@ -420,18 +426,29 @@ export class Races {
     const results = this.results.get(race.id);
     const counts = !opts.test;
     const run = new RaceRun(race, counts ? results?.best : undefined);
-    const from = opts.from !== undefined ? race.checkpoints[opts.from] : undefined;
-    const pose = from ?? race.start!;
-    if (from) run.next = opts.from! + 1;
+    // from a gate: a little before it on its approach, with it the next gate to pass
+    const roads = d.world.roads;
+    const from =
+      opts.from !== undefined
+        ? approachPose(race, opts.from, {
+            ...(this.host.route ? { route: this.host.route } : {}),
+            snap(x, z, yaw, reach) {
+              const hit = roads.nearest(x, z, reach, yaw);
+              return hit && { x: hit.x, z: hit.z, yaw: hit.yaw };
+            },
+          })
+        : undefined;
+    const pose = from?.pose ?? race.start!;
+    if (from) run.next = from.next;
     d.quiet = true;
-    d.placeAt(pose.x, pose.z, pose.yaw);
+    d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
     this.active = { race, run, counts, opts, recorder: new GhostRecorder(), ghost: undefined, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.sceneDirty = true;
     this.refreshScene();
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id);
-    const what = from ? `Test drive of ${race.name} from checkpoint ${opts.from! + 1}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
+    const what = from ? `Test drive of ${race.name} from ${run.gates[from.next]?.ref === -2 ? 'the finish' : `checkpoint ${opts.from! + 1}`}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
     this.host.note(`${what}: the clock starts when you drive off. ${this.host.hint('drive-run')} restarts, ${this.host.hint('race-abort')} aborts`);
     return true;
   }
@@ -599,7 +616,7 @@ export class Races {
   }
 
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
-  hud(): { text: string; target?: { x: number; z: number }; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
+  hud(): { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
     const starts = this.active ? [] : [...this.docs.values()].filter((r) => r.start && !playable(r)).map((r) => r.start!);
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
@@ -610,7 +627,8 @@ export class Races {
     const clock = t === undefined ? 'Drive off to start the clock' : formatRaceTime(t);
     const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${formatRaceTime(best.time)}` : a.counts ? 'no best time yet' : 'test drive');
     const next = r.gates[r.next];
-    return { text: `${head}\n${clock}\n${msg}`, ...(next && r.state !== 'finished' ? { target: next } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
+    const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : 'checkpoint' } : undefined;
+    return { text: `${head}\n${clock}\n${msg}`, ...(target ? { target } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
   }
 
   /** A step of the 3D designer on the edited race (see race-design.ts). */

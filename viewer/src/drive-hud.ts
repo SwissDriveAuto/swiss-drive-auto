@@ -1,34 +1,63 @@
 /**
- * Driving overlay on the desktop: speed, the checkpoint run (timer, best
- * time, an arrow towards the next checkpoint) and a heading-up minimap of
- * the roads, with the route to the map's destination, drawn on a 2D canvas.
- * Shown only while driving.
+ * Driving overlay on the desktop: speed, the checkpoint run or race (timer,
+ * best time), the guide to the next gate (a chevron with the distance over
+ * the gate while it is on screen, else an arrow at the screen edge pointing
+ * towards it; see guide.ts) and a heading-up minimap of the roads, with the
+ * route to the map's destination and a line to the next gate, drawn on a 2D
+ * canvas. Shown only while driving.
  */
+import { Vector3, type PerspectiveCamera } from 'three';
 import type { Driving } from './drive.ts';
+import { newPlace, placeGuide, type GuideFrame } from './guide.ts';
 import { formatTime } from './race.ts';
-import { yawOf, type Segment } from './roadnet.ts';
+import type { Segment } from './roadnet.ts';
+
+/** The next gate the guide points at: where it is, its width (m) and how it looks. */
+export interface GuideTarget {
+  x: number;
+  z: number;
+  width?: number;
+  look?: 'checkpoint' | 'start' | 'finish';
+}
 
 /** Metres from the car to the edge of the minimap. */
 const MAP_RANGE = 260;
 const ROAD_COLOURS: Record<Segment['surface'], string> = { paved: '#e8e8e8', track: '#d3b98a', path: '#9c8a6c' };
+const GUIDE_COLOURS = { checkpoint: '#ffd23f', start: '#7cff9a', finish: '#ffffff' } as const;
+/** The guide floats this far above the top of the gate's arch, m (above the checkpoint run's beacons: their width is unknown). */
+const GUIDE_LIFT = 2.5;
+const BEACON_LIFT = 7;
+/** Space the edge arrow keeps from the screen edges, px: clear of the dashboard and the minimap at the bottom. */
+const GUIDE_MARGIN = { side: 56, top: 64, bottom: 250 };
+const DASH: number[] = [6, 5];
+const NO_DASH: number[] = [];
 
 export class DriveHud {
   private readonly root: HTMLElement;
   private readonly speed: HTMLElement;
   private readonly run: HTMLElement;
-  private readonly arrow: HTMLElement;
+  private readonly guide: HTMLElement;
+  private readonly guideDist: HTMLElement;
+  private readonly guideArrow: SVGElement;
+  private readonly place = newPlace();
+  private readonly frame: GuideFrame = { left: 0, right: 1, top: 0, bottom: 1 };
+  private readonly anchor = new Vector3();
+  private guideText = '';
+  private guideClass = '';
   private readonly map: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   /** The route to draw on the minimap: x, z, y per point (route.ts), from the distance `from` on (the part already driven is left out). */
   route: { pts: Float32Array; cum: Float32Array; from: number } | undefined;
   /** A user race (races.ts `hud()`): its text and gates replace the checkpoint run's; race starts show on the minimap. */
-  race: { text: string; target?: { x: number; z: number }; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } | undefined;
+  race: { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } | undefined;
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.speed = root.querySelector('#drive-kmh')!;
     this.run = root.querySelector('#drive-run')!;
-    this.arrow = root.querySelector('#drive-arrow')!;
+    this.guide = root.querySelector('#drive-guide')!;
+    this.guideDist = this.guide.querySelector('.guide-dist')!;
+    this.guideArrow = this.guide.querySelector('.guide-arrow')!;
     this.map = root.querySelector('#drive-map')!;
     this.ctx = this.map.getContext('2d')!;
   }
@@ -38,12 +67,12 @@ export class DriveHud {
     document.body.classList.toggle('driving', on);
   }
 
-  update(d: Driving, now: number): void {
+  update(d: Driving, now: number, camera: PerspectiveCamera): void {
     const v = d.vehicle;
     this.speed.textContent = Math.round(Math.abs(v.speed) * 3.6).toString();
     const run = d.quiet ? undefined : d.run;
     const best = d.best !== undefined ? `best ${formatTime(d.best)}` : 'no best time yet';
-    const target = this.race?.text ? this.race.target : run?.points[run.next];
+    const target: GuideTarget | undefined = this.race?.text ? this.race.target : run && !run.done ? run.points[run.next] : undefined;
     if (this.race?.text) {
       this.run.textContent = this.race.text;
     } else if (!run || run.points.length === 0) {
@@ -56,15 +85,37 @@ export class DriveHud {
       const label = run.next === 0 ? 'Drive to the green start gate' : `Checkpoint ${run.next}/${run.points.length - 1}`;
       this.run.textContent = `${label} · ${dist < 1000 ? `${dist.toFixed(0)} m` : `${(dist / 1000).toFixed(1)} km`}\n${t === undefined ? '–:––.–' : formatTime(t)}  ·  ${best}`;
     }
-    this.arrow.hidden = !target;
-    if (target) {
-      const rel = yawOf(target.x - v.position.x, target.z - v.position.z) - v.yaw;
-      this.arrow.style.transform = `rotate(${-rel}rad)`;
-    }
-    this.drawMap(d);
+    this.guide.hidden = !target;
+    const look = run && !this.race?.text && run.next === 0 ? 'start' : (target?.look ?? 'checkpoint');
+    if (target) this.placeGuide(d, target, look, camera);
+    this.drawMap(d, target, look, now);
   }
 
-  private drawMap(d: Driving): void {
+  /** The chevron over the next gate, or the arrow at the screen edge towards it, with the distance. */
+  private placeGuide(d: Driving, t: GuideTarget, look: NonNullable<GuideTarget['look']>, camera: PerspectiveCamera): void {
+    const v = d.vehicle;
+    const ground = d.groundAt(t.x, t.z, v.position.y) ?? v.position.y;
+    const lift = t.width !== undefined ? t.width / 2 + GUIDE_LIFT : BEACON_LIFT;
+    camera.updateWorldMatrix(true, false);
+    const a = this.anchor.set(t.x, ground + lift, t.z).applyMatrix4(camera.matrixWorldInverse);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const f = this.frame;
+    f.left = GUIDE_MARGIN.side / w;
+    f.right = 1 - f.left;
+    f.top = GUIDE_MARGIN.top / h;
+    f.bottom = Math.max(f.top + 0.2, 1 - GUIDE_MARGIN.bottom / h);
+    const p = placeGuide(a.x, a.y, a.z, Math.tan((camera.fov * Math.PI) / 360), camera.aspect, f, this.place);
+    this.guide.style.transform = `translate(${(p.x * w).toFixed(1)}px, ${(p.y * h).toFixed(1)}px)`;
+    if (!p.on) this.guideArrow.style.transform = `rotate(${p.angle.toFixed(3)}rad)`;
+    const cls = `${p.on ? '' : 'edge '}look-${look}`;
+    if (cls !== this.guideClass) this.guide.className = this.guideClass = cls;
+    const dist = Math.hypot(t.x - v.position.x, t.z - v.position.z);
+    const text = dist < 1000 ? `${Math.round(dist)} m` : `${(dist / 1000).toFixed(1)} km`;
+    if (text !== this.guideText) this.guideDist.textContent = this.guideText = text;
+  }
+
+  private drawMap(d: Driving, target: GuideTarget | undefined, look: NonNullable<GuideTarget['look']>, now: number): void {
     const c = this.ctx;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const css = this.map.clientWidth || 200;
@@ -130,6 +181,33 @@ export class DriveHud {
       c.arc(x, y, 5 * u0, 0, Math.PI * 2);
       c.fillStyle = '#ff4fd8';
       c.fill();
+    }
+    // a dashed line from the car to the next gate (to the rim when it is far)
+    if (target) {
+      let x = sx(target.x, target.z) - half;
+      let y = sy(target.x, target.z) - half;
+      const r = Math.hypot(x, y);
+      if (r > half - 8) {
+        x *= (half - 8) / r;
+        y *= (half - 8) / r;
+      }
+      c.setLineDash(DASH);
+      c.strokeStyle = GUIDE_COLOURS[look];
+      c.globalAlpha = 0.85;
+      c.lineWidth = 2 * u0;
+      c.beginPath();
+      c.moveTo(half, half);
+      c.lineTo(half + x, half + y);
+      c.stroke();
+      c.setLineDash(NO_DASH);
+      // a pulsing ring around it
+      const pulse = 0.5 + 0.5 * Math.sin(now * 5);
+      c.beginPath();
+      c.arc(half + x, half + y, (9 + 3 * pulse) * u0, 0, Math.PI * 2);
+      c.globalAlpha = 0.9 - 0.5 * pulse;
+      c.lineWidth = 2 * u0;
+      c.stroke();
+      c.globalAlpha = 1;
     }
     const gates = this.race?.gates ?? [];
     for (let i = gates.length - 1; i >= 0; i--) {
