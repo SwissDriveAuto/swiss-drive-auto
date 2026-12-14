@@ -13,7 +13,8 @@
  *
  * `/packages.json` says which of the two are served. User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
- * `USER_DIR` (default `data/user`), see user-storage.ts.
+ * `USER_DIR` (default `data/user`), see user-storage.ts. The block picker's
+ * API is under `/api/blocks/` (blocks-server.ts).
  */
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -21,6 +22,7 @@ import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
 import type { Manifest } from '../tools/house/types.ts';
+import { blocksApi } from './blocks-server.ts';
 import { FileStore, userDir, userStorage } from './user-storage.ts';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -145,6 +147,15 @@ function install(dirs: { house?: string; village?: string; user?: string }, use:
   use(middleware('/house/', dirs.house, resolveHouseFile));
   use(middleware('/village/', dirs.village, resolveVillageFile));
   if (dirs.user) use(userStorage(new FileStore(dirs.user)));
+  // the block picker (blocks.html): downloads, builds and the saved selection
+  const dataDir = dataFolder();
+  use(blocksApi({ dataDir, mapDir: path.join(dataDir, 'ch'), repo: REPO_ROOT }));
+}
+
+/** The data folder: DATA_DIR (relative to the repository root or absolute), else data/ in the repository. */
+export function dataFolder(env: NodeJS.ProcessEnv = process.env): string {
+  const dir = env.DATA_DIR?.trim();
+  return dir ? path.resolve(REPO_ROOT, dir) : path.join(REPO_ROOT, 'data');
 }
 
 export function viewerPackages(dirs: { house?: string; village?: string; user?: string } = { ...servedDirs(), user: userDir(REPO_ROOT) }): Plugin {

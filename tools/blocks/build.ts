@@ -30,6 +30,8 @@ export interface BlockState {
   aerial: boolean;
   /** When the last build of the block finished, ISO time. */
   built?: string;
+  /** Size of the package after that build, bytes. */
+  bytes?: number;
 }
 
 /** The world origin of a block: its centre, LV95 m. */
@@ -96,7 +98,7 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
       continue;
     }
     await mkdir(dir, { recursive: true });
-    const state: BlockState = { format: BLOCK_FORMAT, version: 1, id: s.block.id, cells, aerial, built: new Date().toISOString() };
+    const state: BlockState = { format: BLOCK_FORMAT, version: 1, id: s.block.id, cells, aerial, built: new Date().toISOString(), bytes: res.manifest.totals.bytes };
     await writeFile(path.join(dir, BLOCK_FILE), JSON.stringify(state, null, 1) + '\n');
   }
   return failed;
