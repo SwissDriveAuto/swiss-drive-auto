@@ -2,11 +2,13 @@
  * The road centrelines of the village package (`roads/lines.json`) with a
  * uniform grid over their segments, for the driving mode: which surface is
  * under a point, the ground the car drives on (the roads' driving profile,
- * blended into the terrain beside them; bridge decks), the nearest road and
- * its direction, and the checkpoints of a run.
+ * blended into the terrain beside them; bridge decks; tunnel decks and the
+ * tunnels' walls and roofs), the nearest road and its direction, and the
+ * checkpoints of a run.
  */
 import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/village/types.ts';
 import { ROAD_LINES_FORMAT } from '../../tools/village/types.ts';
+import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/village/tunnels.ts';
 import type { Surface } from './vehicle.ts';
 
 /** A rectangle of the world frame (x east, z south), m. */
@@ -51,7 +53,22 @@ export interface Segment {
   /** Whether the line stops dead at a / b (no other line there): the drawn round cap, which the ground reaches past the end. */
   capA?: boolean;
   capB?: boolean;
+  /** In a tunnel (spec v0.24): the tube around the road, and the tunnel's name. */
+  tunnel?: { section: TubeSection; name?: string };
 }
+
+/** Where a point is inside a tunnel's tube: the deck under it, its lateral offset and the roof over it. */
+export interface TubeHit {
+  segment: Segment;
+  deck: number;
+  u: number;
+  roof: number;
+}
+
+/** A point counts as in a tube from this far below its deck, m (a wheel dipping in). */
+const TUBE_BELOW = 0.6;
+/** The walls stop what is within this far outside them (beyond, it is in the rock: the terrain's business), m. */
+const WALL_BAND = 1.5;
 
 const leftOf = (dx: number, dz: number): [number, number] => {
   const l = Math.hypot(dx, dz);
@@ -219,6 +236,7 @@ export class RoadNetwork {
       const p = l.points;
       const prof = Array.isArray(l.profile) && l.profile.length >= 6 ? l.profile : undefined;
       const ext = l.width / 2 + (l.shoulder ?? 0);
+      const tunnel = l.tunnel ? { section: tubeSection(l.width, l.shoulder ?? 0), ...(l.tunnel.name ? { name: l.tunnel.name } : {}) } : undefined;
       const line = this.slot(
         this.surfaces,
         this.free.lines,
@@ -264,9 +282,10 @@ export class RoadNetwork {
         };
         s0 += length;
         if (length === 0) continue;
+        if (tunnel) s.tunnel = tunnel;
         if (q === 0 && l.caps) s.capA = l.caps[0];
         if (q === n - 2 && l.caps) s.capB = l.caps[1];
-        parts.segments.push(this.add(s, prof ? ext + ROAD_BLEND : s.half));
+        parts.segments.push(this.add(s, this.padOf(s, prof ? ext : undefined)));
         added.push(s);
       }
     });
@@ -300,7 +319,7 @@ export class RoadNetwork {
     const c = this.cell;
     for (const i of parts.segments) {
       const s = this.segments[i]!;
-      const pad = this.surfaces[s.line] ? this.surfaces[s.line]!.ext + ROAD_BLEND : s.half;
+      const pad = this.padOf(s, this.surfaces[s.line]?.ext);
       this.forCells(s, pad, (k) => {
         const list = this.grid.get(k);
         if (!list) return;
@@ -340,6 +359,12 @@ export class RoadNetwork {
       this.junctions[i] = undefined;
       this.free.junctions.push(i);
     }
+  }
+
+  /** How far around a segment its grid cells reach: the blend beside the drawn road, or a tunnel's walls and their band. */
+  private padOf(s: Segment, ext: number | undefined): number {
+    const road = ext !== undefined ? ext + ROAD_BLEND : s.half;
+    return s.tunnel ? Math.max(road, s.tunnel.section.halfWidth + WALL_BAND) : road;
   }
 
   /** Puts `value` in a free slot of `list` (or at its end) and returns the index. */
@@ -465,6 +490,9 @@ export class RoadNetwork {
    * (older packages): the terrain, or a bridge deck above it.
    */
   groundAt(x: number, z: number, nearY: number, terrain: number | undefined, reach = 1.5): number | undefined {
+    // in a tunnel the deck is the ground, whatever the terrain far above
+    const tube = this.tubeAt(x, z, nearY, reach);
+    if (tube) return tube.deck;
     if (!this.hasProfiles) {
       const deck = this.deckAt(x, z, nearY, reach);
       return deck !== undefined && (terrain === undefined || deck > terrain) ? deck : terrain;
@@ -475,7 +503,7 @@ export class RoadNetwork {
     if (patch !== undefined) best = { w: 1, d: 0, y: patch, top: Infinity };
     this.forEachNear(x, z, 0, (s) => {
       const surf = this.surfaces[s.line];
-      if (!surf) return;
+      if (!surf || s.tunnel) return;
       const at = RoadNetwork.station(s, x, z);
       if (!at) return;
       const { t, u, d } = at;
@@ -549,6 +577,70 @@ export class RoadNetwork {
     return { t, u, d: Math.abs(u) };
   }
 
+  /**
+   * The tunnel tube that (x, z) at height y is in: within its walls and
+   * between its deck (less `below`) and its roof. Where tubes meet, the one
+   * whose deck is highest (and still under y + below).
+   */
+  tubeAt(x: number, z: number, y: number, below = TUBE_BELOW): TubeHit | undefined {
+    let best: TubeHit | undefined;
+    this.forEachNear(x, z, 0, (s) => {
+      if (!s.tunnel) return;
+      const at = RoadNetwork.station(s, x, z);
+      if (!at || at.past) return;
+      const sec = s.tunnel.section;
+      if (Math.abs(at.u) > sec.halfWidth) return;
+      const deck = this.heightOn(s, at.t);
+      const roof = deck + roofAt(sec, at.u);
+      if (y < deck - below || y > roof) return;
+      if (!best || deck > best.deck) best = { segment: s, deck, u: at.u, roof };
+    });
+    return best;
+  }
+
+  /** The roof over (x, z) when that point at height y is inside a tunnel, else undefined (the chase camera stays under it). */
+  tunnelCeilingAt(x: number, z: number, y: number): number | undefined {
+    return this.tubeAt(x, z, y)?.roof;
+  }
+
+  /**
+   * Horizontal push that keeps a vertical capsule (axis at x, z from `lo` to
+   * `hi`, `radius`) inside the tunnel tubes: undefined where it is clear of
+   * the walls in some tube (tubes that meet, at junctions or forks, form one
+   * space), else the smallest push back in from a wall it is within
+   * WALL_BAND of. Away from every tube (the open road, the rock) nothing.
+   */
+  tunnelPush(x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number } | undefined {
+    let push: { x: number; z: number; d: number } | undefined;
+    let inside = false;
+    this.forEachNear(x, z, radius, (s) => {
+      if (inside || !s.tunnel) return;
+      const at = RoadNetwork.station(s, x, z);
+      if (!at || at.past) return;
+      const sec = s.tunnel.section;
+      const deck = this.heightOn(s, at.t);
+      // the capsule's height range must meet the tube's
+      if (hi < deck - TUBE_BELOW || lo > deck + sec.height) return;
+      const h = Math.max(0, Math.min(sec.height, hi - deck));
+      const room = Math.max(0, halfWidthAt(sec, h) - radius);
+      const au = Math.abs(at.u);
+      if (au <= room) {
+        inside = true;
+        return;
+      }
+      if (au > sec.halfWidth + WALL_BAND) return;
+      const d = au - room;
+      if (push && push.d <= d) return;
+      // back towards the centreline: along the station's left offset, against the side the point is on
+      const ox = s.ma[0] + (s.mb[0] - s.ma[0]) * at.t;
+      const oz = s.ma[1] + (s.mb[1] - s.ma[1]) * at.t;
+      const ol = Math.hypot(ox, oz) || 1;
+      const k = (-Math.sign(at.u) * d) / ol;
+      push = { x: ox * k, z: oz * k, d };
+    });
+    return inside || !push ? undefined : { x: push.x, z: push.z };
+  }
+
   /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined. */
   junctionAt(x: number, z: number): number | undefined {
     for (const i of this.junctionGrid.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) ?? []) {
@@ -592,13 +684,19 @@ export class RoadNetwork {
   /**
    * The nearest drivable road to (x, z) within `maxDistance`, or undefined.
    * Its `yaw` is turned to the side of the road closest to `preferYaw`.
+   * With `nearY`, tunnels count only if that height is about inside them
+   * (someone on the hill is not put into the tunnel under it).
    */
-  nearest(x: number, z: number, maxDistance = 500, preferYaw?: number): RoadHit | undefined {
+  nearest(x: number, z: number, maxDistance = 500, preferYaw?: number, nearY?: number): RoadHit | undefined {
     let best: RoadHit | undefined;
     for (let r = Math.min(this.cell, maxDistance); ; r = Math.min(r * 2, maxDistance)) {
       this.forEachNear(x, z, r, (s) => {
         if (!isDrivable(s)) return;
         const h = RoadNetwork.project(s, x, z);
+        if (s.tunnel && nearY !== undefined) {
+          const deck = this.heightOn(s, h.t);
+          if (nearY < deck - 3 || nearY > deck + s.tunnel.section.height + 3) return;
+        }
         if (h.distance <= maxDistance && (!best || h.distance < best.distance)) best = h;
       });
       // a hit within r is the nearest overall: everything closer lies in the cells searched
@@ -611,12 +709,12 @@ export class RoadNetwork {
     return best;
   }
 
-  /** Points every `spacing` m along the drivable roads, not on bridges, at least `margin` inside the bounds. */
+  /** Points every `spacing` m along the drivable roads, not on bridges or in tunnels, at least `margin` inside the bounds. */
   samples(spacing: number, bounds: Bounds, margin = 50): { x: number; z: number; yaw: number }[] {
     const out: { x: number; z: number; yaw: number }[] = [];
     const b = extentOf(bounds);
     for (const s of this.segments) {
-      if (!s || !isDrivable(s) || s.carried) continue;
+      if (!s || !isDrivable(s) || s.carried || s.tunnel) continue;
       const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
       for (let d = spacing / 2; d < len; d += spacing) {
         const t = d / len;

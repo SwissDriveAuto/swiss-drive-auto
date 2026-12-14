@@ -446,14 +446,19 @@ async function load(): Promise<void> {
   }
 
   locationHud.setPackage((worldPkg?.manifest ?? (village as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, VILLAGE_URL);
+  const tunnels = worldPkg?.tunnels;
+  locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
   walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
   if (village) setupRaces(village);
   if (village) nav = makeNavigation(village);
   if (village) {
     // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
     const v = village;
-    walker.flyFloor = (x, z) => {
+    walker.flyFloor = (x, z, y) => {
       if (overHouse(x, z)) return undefined;
+      // in a road tunnel its deck, not the hill above
+      const tube = y === undefined ? undefined : worldPkg?.network.tubeAt(x, z, y, 1);
+      if (tube) return tube.deck + FLY_CLEARANCE;
       const g = v.terrainHeightAt(x, z);
       return g === undefined ? undefined : g + FLY_CLEARANCE;
     };
@@ -852,8 +857,8 @@ async function makeDriving(): Promise<Driving | string> {
       roads: dr.roads,
       terrainHeightAt: village.terrainHeightAt,
       // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
-      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/')),
-      cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
+      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/') || name === 'tunnels'),
+      cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       bounds: dr.bounds,
       // a village: runs start at the site centre; a world: where one gets into the car (its road tiles are loaded there)
       runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },

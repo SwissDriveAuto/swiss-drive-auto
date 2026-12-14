@@ -337,8 +337,8 @@ export class Navigation {
       dz /= l;
       const [x, z, roadY] = pts[i]!;
       const ground = this.host.terrainHeightAt(x, z);
-      // on the ground, or on the road's own height where it runs above (bridges) or the ground is not loaded
-      const y = (ground === undefined || roadY > ground + 2 ? roadY : ground) + RIBBON_LIFT;
+      // on the ground, or on the road's own height where it runs above (bridges), far below (tunnels) or the ground is not loaded
+      const y = (ground === undefined || roadY > ground + 2 || roadY < ground - 3 ? roadY : ground) + RIBBON_LIFT;
       pos.set([x - dz * half, y, z + dx * half, x + dz * half, y, z - dx * half], i * 6);
     }
     const index: number[] = [];

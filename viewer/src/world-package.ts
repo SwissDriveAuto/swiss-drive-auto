@@ -17,6 +17,10 @@
  * point (no triangle BVH); buildings are collision parts of about 250 m,
  * their BVH built when the walker or the car first comes near.
  *
+ * Road tunnels (packages since spec v0.24, tunnels.ts): the portals are
+ * loaded at start, the tubes with the centreline tiles; the terrain
+ * materials open the hill at the portals near the camera.
+ *
  * Three looks of the ground (`setLook`): the game look (the default): the
  * terrain shaded from the package's land cover (ground-material.ts), with
  * trees near the camera (trees.ts); or the aerial imagery as a reference, in
@@ -81,6 +85,7 @@ import type { Graphics } from './lighting.ts';
 import { packageUrl } from './manifest.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
@@ -345,6 +350,8 @@ export class WorldStreamer implements Scenery {
   buildingStyle: BuildingStyle = 'coloured';
   /** The road network of the loaded centreline tiles (driving, minimap, nearest road). */
   readonly network = new RoadNetwork();
+  /** The road tunnels, in packages that have them. */
+  readonly tunnels: Tunnels | undefined;
 
   private readonly items = new Map<string, Item>();
   private readonly buildingTiles: LayerTile[];
@@ -432,7 +439,7 @@ export class WorldStreamer implements Scenery {
       heights: (box) => this.heightsOver(box),
       levelOver: (box) => this.heightsOver(box)?.level ?? -1,
       version: () => this.loadVersion,
-      blocked: (x, z) => !!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2,
+      blocked: (x, z) => (!!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2) || !!this.tunnels?.blocked(x, z),
       edits: () => this.treeEdits,
     };
     // the trunks of the trees drawn near the player: a collision part over the whole area
@@ -447,11 +454,27 @@ export class WorldStreamer implements Scenery {
         groundAt: (x, z, fromY, depth) => {
           if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideRing(this.cut, x, z)) return undefined;
           const h = this.terrainHeightAt(x, z) ?? this.edgeHeight(x, z);
+          // not where a tunnel portal opens the hill
+          if (h !== undefined && this.tunnels?.hidesTerrain(x, h, z)) return undefined;
           return h !== undefined && h <= fromY && h >= fromY - depth ? h : undefined;
         },
         pushOut: () => undefined,
       }),
     });
+    if (m.tunnels?.files.length) {
+      const tunnels = new Tunnels(this.network);
+      this.tunnels = tunnels;
+      this.root.add(tunnels.root);
+      opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
+      void Promise.all(
+        m.tunnels.files.map((f) =>
+          this.source
+            .fetch(f)
+            .then((buf) => (buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
+            .catch((err: unknown) => console.warn(`[world] ${f}:`, err)),
+        ),
+      ).then((files) => tunnels.setPortals(files.filter((f) => !!f)));
+    }
   }
 
   private get budget(): StreamBudget {
@@ -834,6 +857,7 @@ export class WorldStreamer implements Scenery {
     }
 
     this.applyVisibility(wanted, p);
+    this.tunnels?.update(this.camPos.x, this.camPos.z);
     if (this.look === 'game') {
       const tb = TREE_BUDGETS[this.opts.quality()];
       // planting shares about 2 ms per frame, the 3D trees first
@@ -961,6 +985,7 @@ export class WorldStreamer implements Scenery {
         if (m.geometry.userData.shared) it.bytes += terrainPositionBytes(this.manifest.posts, false);
         else it.bytes += (m.geometry.index ? m.geometry.index.array.byteLength : 0) + pos.array.byteLength * 2;
         it.heights = HeightField.fromPositions(pos.array, this.manifest.posts);
+        this.tunnels?.patch(mat);
       });
       this.applyCut(it);
       this.opts.graphics.adoptTerrain(obj);
@@ -1040,7 +1065,10 @@ export class WorldStreamer implements Scenery {
   /** Uploads the item's textures and puts it in the scene (hidden until chosen). */
   private makeReady(it: Item): void {
     if (it.kind === 'lines') {
-      if (it.lines) this.network.addTile(it.id, it.lines);
+      if (it.lines) {
+        this.network.addTile(it.id, it.lines);
+        this.tunnels?.addTile(it.id, it.lines);
+      }
       it.state = 'ready';
       this.counters.loaded++;
       return;
@@ -1091,6 +1119,7 @@ export class WorldStreamer implements Scenery {
       const [a, b] = ground.textures as [Texture, Texture];
       const mat = this.groundLook!.material(a, b, ground.ground!.size);
       if (this.cut && this.overlapsCut(it.box)) this.opts.cutMaterial(mat, this.cut);
+      this.tunnels?.patch(mat);
       it.game = mat;
     } else if (!ground && it.game) {
       it.game.dispose();
@@ -1236,6 +1265,7 @@ export class WorldStreamer implements Scenery {
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
+      this.tunnels?.removeTile(it.id);
     } else if (it.kind === 'ground') {
       const t = this.items.get(`terrain:${it.id}`);
       if (t?.game) this.setGame(t, undefined);

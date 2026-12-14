@@ -38,7 +38,7 @@ const OPENING_PIECE = 20;
 const OPENING_BELOW = 1.5;
 const OPENING_ABOVE = 0.8;
 /** ... and this far beside the walls, m. */
-const OPENING_SIDE = 0.6;
+const OPENING_SIDE = 0.3;
 /** A dead end this far under the terrain (above the roof) is closed, m. */
 const CLOSED_DEPTH = 25;
 
@@ -209,13 +209,13 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
             open = s;
           }
         }
-        open = Math.min(line.length, Math.max(MIN_OPEN, open + 4));
+        open = Math.min(line.length, MAX_OPEN, Math.max(MIN_OPEN, open + 4));
       }
       const [x, y, z] = toWorld(opts.origin, start.p[0], start.p[1], start.h);
       const openings: OpeningBox[] = [];
       if (!closed) {
-        // pieces from outside the collar to the end of the opening, each a box along its chord
-        const from = -TUBE_COLLAR - 1;
+        // pieces from the head wall (the collar's outer end) to the end of the opening, each a box along its chord
+        const from = -TUBE_COLLAR;
         const pieces = Math.max(1, Math.ceil((open - from) / OPENING_PIECE));
         for (let k = 0; k < pieces; k++) {
           const s0 = from + ((open - from) * k) / pieces;
@@ -262,3 +262,69 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
 
 /** Whether a point lies in one of the rectangles. */
 export const inRects = (rects: readonly Rect[]) => (p: P2): boolean => rects.some((r) => p[0] >= r.minE && p[0] < r.maxE && p[1] > r.minN && p[1] <= r.maxN);
+
+// ------------------------------------------------------------------ queries (the viewer's terrain opening and portal collision)
+
+/** Whether the world point (x, y, z) lies in the opening box `b` (where the terrain is not drawn). */
+export function insideOpening(b: OpeningBox, x: number, y: number, z: number): boolean {
+  const qx = x - b[0];
+  const qz = z - b[1];
+  const a = qx * b[2] + qz * b[3];
+  if (Math.abs(a) > b[4]) return false;
+  const u = -qx * b[3] + qz * b[2];
+  if (Math.abs(u) > b[5]) return false;
+  const dy = y - (b[6] + b[7] * a);
+  return dy > -b[8] && dy < b[9];
+}
+
+/** Coordinates relative to a portal: `a` along the tunnel (into it positive, the head wall at −TUBE_COLLAR), `u` across it, and the deck height there. */
+export function portalLocal(p: Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade'>, x: number, z: number): { a: number; u: number; deck: number } {
+  const qx = x - p.x;
+  const qz = z - p.z;
+  const a = qx * p.dx + qz * p.dz;
+  return { a, u: -qx * p.dz + qz * p.dx, deck: p.y + p.grade * a };
+}
+
+/** The head wall reaches this far beside the tube, and this far above its crown, m. */
+export const HEAD_WALL_WING = 4;
+export const HEAD_WALL_TOP = 2.5;
+/** ... and is this thick (into the hill). */
+const HEAD_WALL_DEPTH = 2;
+
+/** The deck of the collar (from the head wall to the portal) under (x, z), or undefined outside it. */
+export function collarDeck(p: TunnelPortal, x: number, z: number): number | undefined {
+  if (p.closed) return undefined;
+  const { a, u, deck } = portalLocal(p, x, z);
+  if (a < -TUBE_COLLAR || a > 0.5) return undefined;
+  return Math.abs(u) <= tubeSection(p.width, p.shoulder).halfWidth ? deck : undefined;
+}
+
+/**
+ * Horizontal push that keeps a vertical capsule (axis at x, z from height
+ * `lo` to `hi`, `radius`) out of a portal's collar walls and head wall, or
+ * undefined. Inside the collar the walls hold it in; outside, the head wall
+ * beside and above the mouth stops it.
+ */
+export function portalPush(p: TunnelPortal, x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number } | undefined {
+  if (p.closed) return undefined;
+  const sec = tubeSection(p.width, p.shoulder);
+  const { a, u, deck } = portalLocal(p, x, z);
+  if (hi + radius < deck || lo - radius > deck + sec.height + HEAD_WALL_TOP) return undefined;
+  const room = halfWidthAt(sec, Math.max(0, Math.min(sec.height, hi - deck))) - radius;
+  const au = Math.abs(u);
+  const side = u >= 0 ? 1 : -1;
+  // the lateral direction of +u in the world: (−dz, dx)
+  if (a >= -TUBE_COLLAR && a <= 0.5) {
+    if (au <= room) return undefined;
+    if (au > sec.halfWidth + HEAD_WALL_WING) return undefined;
+    const push = -(au - Math.max(0, room)) * side;
+    return { x: -p.dz * push, z: p.dx * push };
+  }
+  // in front of the head wall: stopped by its face where it is not the mouth
+  const front = -TUBE_COLLAR - radius;
+  if (a < front || a > -TUBE_COLLAR + HEAD_WALL_DEPTH) return undefined;
+  if (au <= room && hi < deck + sec.height) return undefined;
+  if (au > sec.halfWidth + HEAD_WALL_WING + radius) return undefined;
+  const push = front - a;
+  return { x: p.dx * push, z: p.dz * push };
+}
