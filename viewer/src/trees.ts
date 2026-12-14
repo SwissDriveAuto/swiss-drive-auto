@@ -11,6 +11,16 @@
  *   trees of swissTLM3D. Everything is seeded by the world position, so the
  *   same tree stands in the same place every time, whichever cell plants it.
  *   Conifers become likelier with height.
+ * - **Clearance** (since v0.20): where the land cover carries the clearance
+ *   plane (ground-format.ts), a generated tree keeps its whole crown, plus
+ *   `CLEARANCE_MARGIN`, off every road, track and bridge 2 m wide or more and
+ *   off the buildings' plans, and its trunk off narrow paths (the canopy may
+ *   close over a footpath). The plane is part of the land cover both steps
+ *   plant from, so the 3D trees and the cards keep the same trees. Mapped
+ *   single trees are real: they stay where mapped (the build only moves one
+ *   whose trunk stands in a carriageway).
+ * - **Edits** (`TreeEdits`): the hook for a designer tool: spots where no tree
+ *   may stand, and trees placed by hand, which no rule removes.
  * - **Ranks:** every tree has a rank, and density by distance keeps the
  *   trees whose rank is below `treeDensity(distance)`. The ranks are nested
  *   in blocks of 2 × 2, 4 × 4, … grid points (`representative`): each block
@@ -31,7 +41,9 @@
  *   the shader turns, scales and tints them, so building a cell is no work
  *   per tree.
  *
- * No collision with trees yet.
+ * Collision: `trunksNear` gives the trunks (thin vertical cylinders, no
+ * crowns) of the planted trees near a point, from a spatial hash per cell
+ * built on first use (`TreeTrunks`, a collision part for walker and car).
  */
 import {
   BufferAttribute,
@@ -54,7 +66,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { GroundTile } from '../../tools/village/world/ground-format.ts';
+import { clearanceAt, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
 import { hash } from './procedural.ts';
 
@@ -105,6 +117,47 @@ export interface GroundPiece {
   ground: GroundTile;
 }
 
+/** A tree placed by hand (designer tool): planted whatever the land cover and the rules say. */
+export interface PlacedTree {
+  x: number;
+  z: number;
+  species: Species;
+  /** Size, 1 = the shape's own (about 14 m broadleaf, 18 m conifer); default 1. */
+  scale?: number;
+  /** Turn about the vertical, radians; default from the position. */
+  turn?: number;
+}
+
+/** A spot where no tree may stand: any generated or mapped tree whose trunk is within `r` of (x, z) is left out. */
+export interface TreeRemoval {
+  x: number;
+  z: number;
+  /** m; default `REMOVAL_RADIUS`. */
+  r?: number;
+}
+
+/** Changes a designer tool makes to the planting (not stored here; the tool keeps them). */
+export interface TreeEdits {
+  removed: readonly TreeRemoval[];
+  placed: readonly PlacedTree[];
+}
+
+export const REMOVAL_RADIUS = 1.5;
+
+/** Horizontal reach of each shape's crown at scale 1 (the broadleaf's bumps reach 1.15 × 4.3 m; the conifer's lowest tier), m. */
+export const CROWN_RADIUS: Readonly<Record<Species, number>> = { broadleaf: 4.95, conifer: 3.3 };
+/** Radius of each shape's trunk at its foot at scale 1, m. */
+export const TRUNK_RADIUS: Readonly<Record<Species, number>> = { broadleaf: 0.38, conifer: 0.32 };
+/** Generated trees keep this much more than their crown off roads and buildings (their trunk off paths), m. */
+export const CLEARANCE_MARGIN = 0.5;
+
+const fract = (v: number): number => v - Math.floor(v);
+/** The horizontal stretch the shaders give a tree from its turn (the larger of `vtTreeAxes` x and z). */
+export const treeSpread = (turn: number): number => {
+  const r = turn / (Math.PI * 2);
+  return Math.max(0.88 + 0.24 * fract(r * 13.7), 0.88 + 0.24 * fract(r * 5.1));
+};
+
 export interface PlantOptions {
   /** World-frame square to plant (trees whose position falls inside it). */
   box: Box2;
@@ -114,6 +167,8 @@ export interface PlantOptions {
   heightAt: (x: number, z: number) => number | undefined;
   /** No tree where this is true (the house). */
   blocked?: (x: number, z: number) => boolean;
+  /** A designer tool's removals and placed trees (all of them; those outside the box are ignored). */
+  edits?: TreeEdits;
   /** Only trees with a rank below this (cells far away need few). */
   maxRank?: number;
   spacing?: number;
@@ -178,18 +233,36 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
   const maxRank = o.maxRank ?? 1;
   const pieces: GroundPiece[] = Array.isArray(o.ground) ? o.ground : [{ box, ground: o.ground }];
   const lists: Record<Species, number[]> = { broadleaf: [], conifer: [] };
-  const add = (x: number, z: number, seed: number, rank: number, sizeScale: number): boolean => {
-    const y = o.heightAt(x, z);
-    if (y === undefined) return false;
-    const h = (k: number) => hash(Math.round(x * 16), Math.round(z * 16), seed + k);
-    const species: Species = h(1) < coniferShare(y) ? 'conifer' : 'broadleaf';
-    lists[species].push(x, y, z, (0.72 + 0.56 * h(2)) * sizeScale, h(3) * Math.PI * 2, rank);
-    return true;
-  };
+  const inBox = (x: number, z: number) => x >= box.minX && x < box.maxX && z >= box.minZ && z < box.maxZ;
+  const removed = (o.edits?.removed ?? []).filter((r) => {
+    const rr = r.r ?? REMOVAL_RADIUS;
+    return r.x + rr >= box.minX && r.x - rr < box.maxX && r.z + rr >= box.minZ && r.z - rr < box.maxZ;
+  });
+  const isRemoved = (x: number, z: number) => removed.some((r) => Math.hypot(x - r.x, z - r.z) < (r.r ?? REMOVAL_RADIUS));
   /** The piece of land cover holding (x, z). */
   const pieceAt = (x: number, z: number): GroundPiece | undefined => {
     for (const p of pieces) if (x >= p.box.minX && x < p.box.maxX && z >= p.box.minZ && z < p.box.maxZ) return p;
     return undefined;
+  };
+  /** Whether a generated tree of this crown and trunk stands clear of roads, buildings and paths (true without the clearance plane). */
+  const clear = (p: GroundPiece, x: number, z: number, crown: number, trunk: number): boolean => {
+    const u = (x - p.box.minX) / (p.box.maxX - p.box.minX);
+    const v = (z - p.box.minZ) / (p.box.maxZ - p.box.minZ);
+    const roads = clearanceAt(p.ground, u, v, 0);
+    if (roads === undefined) return true;
+    return roads >= crown + CLEARANCE_MARGIN && clearanceAt(p.ground, u, v, 1)! >= trunk + CLEARANCE_MARGIN;
+  };
+  /** Adds a tree; false when the terrain under it is not loaded (the cell waits), undefined when the clearance rule leaves it out. */
+  const add = (x: number, z: number, seed: number, rank: number, sizeScale: number, rule?: GroundPiece, fixed?: PlacedTree): boolean | undefined => {
+    const y = o.heightAt(x, z);
+    if (y === undefined) return false;
+    const h = (k: number) => hash(Math.round(x * 16), Math.round(z * 16), seed + k);
+    const species: Species = fixed?.species ?? (h(1) < coniferShare(y) ? 'conifer' : 'broadleaf');
+    const scale = fixed ? (fixed.scale ?? 1) : (0.72 + 0.56 * h(2)) * sizeScale;
+    const turn = fixed?.turn ?? h(3) * Math.PI * 2;
+    if (rule && !clear(rule, x, z, CROWN_RADIUS[species] * scale * treeSpread(turn), TRUNK_RADIUS[species] * scale)) return undefined;
+    lists[species].push(x, y, z, scale, turn, rank);
+    return true;
   };
   const k0 = rankLevel(maxRank);
   const step = 2 ** k0;
@@ -202,7 +275,7 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
       const [gx, gz] = representative(k0, bx, bz);
       const x = (gx + 0.1 + 0.8 * hash(gx, gz, 101)) * g;
       const z = (gz + 0.1 + 0.8 * hash(gx, gz, 102)) * g;
-      if (x < box.minX || x >= box.maxX || z < box.minZ || z >= box.maxZ) continue;
+      if (!inBox(x, z)) continue;
       const p = pieceAt(x, z);
       if (!p) continue;
       const n = p.ground.size;
@@ -218,8 +291,8 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
       if (a[k + 1]! > 128 || a[k + 3]! > 76 || b[k]! > 38 || b[k + 2]! > 64 || b[k + 3]! > 38) continue;
       const rank = rankOf(k0, bx, bz, gx, gz);
       if (rank >= maxRank) continue;
-      if (o.blocked?.(x, z)) continue;
-      if (!add(x, z, 200, rank, forest > 0.8 ? 1 : 0.85)) return undefined;
+      if (o.blocked?.(x, z) || isRemoved(x, z)) continue;
+      if (add(x, z, 200, rank, forest > 0.8 ? 1 : 0.85, p) === false) return undefined;
     }
   // the single trees: they stand out of the fields, so they are kept further away (lower rank)
   for (const p of pieces) {
@@ -229,11 +302,18 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
       const x = pb.minX + (t[i]! / 65536) * (pb.maxX - pb.minX);
       const z = pb.minZ + (t[i + 1]! / 65536) * (pb.maxZ - pb.minZ);
       // inside the box, and from the piece that covers the point (finer pieces win)
-      if (x < box.minX || x >= box.maxX || z < box.minZ || z >= box.maxZ || pieceAt(x, z) !== p) continue;
+      if (!inBox(x, z) || pieceAt(x, z) !== p) continue;
       const rank = hash(Math.round(x * 16), Math.round(z * 16), 304) * 0.4;
-      if (rank >= maxRank || o.blocked?.(x, z)) continue;
-      if (!add(x, z, 300, rank, 0.9)) return undefined;
+      if (rank >= maxRank || o.blocked?.(x, z) || isRemoved(x, z)) continue;
+      if (add(x, z, 300, rank, 0.9) === false) return undefined;
     }
+  }
+  // trees placed by hand: always (no rule, no removal), ranked like the single trees
+  for (const t of o.edits?.placed ?? []) {
+    if (!inBox(t.x, t.z)) continue;
+    const rank = hash(Math.round(t.x * 16), Math.round(t.z * 16), 304) * 0.4;
+    if (rank >= maxRank) continue;
+    if (add(t.x, t.z, 300, rank, 1, undefined, t) === false) return undefined;
   }
   const out = {} as Planted;
   for (const s of SPECIES) out[s] = sortByRank(lists[s]);
