@@ -30,6 +30,17 @@ describe('collider', () => {
 });
 
 describe('walker', () => {
+  it('does not fly below the fly floor', () => {
+    const w = new Walker(world);
+    w.fly = true;
+    w.position.set(0, 5, 0);
+    w.flyFloor = (x) => (x > 100 ? undefined : 2);
+    w.step(1 / 60, 0, 0, -10);
+    assert.equal(w.position.y, 2);
+    w.step(1 / 60, 200, 0, -10);
+    assert.equal(w.position.y, -8);
+  });
+
   it('stands on the spawn floor', () => {
     const s = computeSpawn(plan);
     const w = new Walker(world);

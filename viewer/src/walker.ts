@@ -34,6 +34,8 @@ export class Walker {
   onGround = false;
   /** No collision and no gravity (debugging a draft house). */
   fly = false;
+  /** While flying, the lowest height allowed at (x, z), if any: keeps the flight above the terrain. */
+  flyFloor?: (x: number, z: number) => number | undefined;
   respawnTo = new Vector3();
   private readonly bottom = new Vector3();
   private readonly top = new Vector3();
@@ -96,6 +98,8 @@ export class Walker {
       this.position.x += dx;
       this.position.y += dy;
       this.position.z += dz;
+      const floor = this.flyFloor?.(this.position.x, this.position.z);
+      if (floor !== undefined && this.position.y < floor) this.position.y = floor;
       this.velocityY = 0;
       this.onGround = false;
       return;

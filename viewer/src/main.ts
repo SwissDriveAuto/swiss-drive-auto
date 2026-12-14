@@ -425,6 +425,15 @@ async function load(): Promise<void> {
   walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
   if (village) nav = makeNavigation(village);
   if (village) {
+    // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
+    const v = village;
+    walker.flyFloor = (x, z) => {
+      if (overHouse(x, z)) return undefined;
+      const g = v.terrainHeightAt(x, z);
+      return g === undefined ? undefined : g + FLY_CLEARANCE;
+    };
+  }
+  if (village) {
     // fly in over the site centre (a world package: the house), looking north at it
     const c = worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
     const ground = village.terrainHeightAt(c.x, c.z) ?? 0;
@@ -962,13 +971,22 @@ function insideHouse(): boolean {
   camera.getWorldPosition(camPos);
   const top = houseTop ?? (houseTop = new Box3().setFromObject(house).max.y);
   if (camPos.y < placement.y + footprint.floor - 0.5 || camPos.y > top) return false;
+  return overHouse(camPos.x, camPos.z);
+}
+
+/** Whether (x, z) lies over the house's lowest level outline. */
+function overHouse(x: number, z: number): boolean {
+  if (!house || !footprint) return false;
   // into house-local coordinates (the inverse of toWorld)
-  const dx = camPos.x - placement.x;
-  const dz = camPos.z - placement.z;
+  const dx = x - placement.x;
+  const dz = z - placement.z;
   const c = Math.cos(placement.yaw);
   const s = Math.sin(placement.yaw);
   return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
 }
+
+/** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
+const FLY_CLEARANCE = 0.3;
 let houseTop: number | undefined;
 
 let last = performance.now();
