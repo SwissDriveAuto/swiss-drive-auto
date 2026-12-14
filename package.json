@@ -11,6 +11,7 @@
     "test": "node --test \"tools/**/*.test.ts\" \"viewer/**/*.test.ts\"",
     "check": "npm run typecheck && npm test",
     "setup": "node tools/setup/main.ts",
+    "blocks": "node tools/blocks/main.ts",
     "swisstopo:download": "node tools/swisstopo-download/main.ts",
     "house": "node tools/house/main.ts",
     "house:import-sh3d": "node tools/house/main.ts import-sh3d",
