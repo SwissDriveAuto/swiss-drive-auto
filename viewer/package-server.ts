@@ -10,6 +10,9 @@
  * - a map package at `/village/`, from `MAP_DIR`: a world package (built with
  *   `npm run world:build`) or a village package (`npm run village:build`). The
  *   URL path keeps its old name; the viewer tells the two apart by the format.
+ *   When `MAP_DIR` is a folder of map blocks (`data/ch`), the built blocks are
+ *   served as one world (stitch.ts), in the frame of block `MAP_START`
+ *   (default: the first).
  *
  * `/packages.json` says which of the two are served. User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
@@ -23,6 +26,7 @@ import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
 import type { Manifest } from '../tools/house/types.ts';
 import { blocksApi } from './blocks-server.ts';
+import { isBlocksFolder, readBlocks, StitchedWorld } from './stitch.ts';
 import { FileStore, userDir, userStorage } from './user-storage.ts';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -134,9 +138,56 @@ function middleware(prefix: string, dir: string | undefined, resolve: (dir: stri
   };
 }
 
+/**
+ * Serves the built blocks in `dir` as one world package at `prefix`. The
+ * stitch is made again on every request for the manifest, so a block built
+ * while the server runs appears after a reload.
+ */
+export function stitchedMiddleware(prefix: string, dir: string, start: string | undefined, log: (m: string) => void): Connect.NextHandleFunction {
+  let world: StitchedWorld | undefined;
+  const restitch = () => {
+    world = new StitchedWorld(readBlocks(dir), start);
+    if (world.skipped.length) log(`blocks left out (another grid or format): ${world.skipped.join(', ')}`);
+    return world;
+  };
+  return (req, res, next) => {
+    const url = req.url ?? '';
+    if (!url.startsWith(prefix)) return next();
+    let rel: string;
+    try {
+      rel = decodeURIComponent(url.slice(prefix.length).split('?')[0]!);
+    } catch {
+      rel = '';
+    }
+    const notFound = () => {
+      res.statusCode = 404;
+      res.end('not found');
+    };
+    if (rel.split('/').some((p) => p === '..' || p.startsWith('.'))) return notFound();
+    try {
+      const w = rel === 'manifest.json' || !world ? restitch() : world;
+      const body = rel === 'manifest.json' ? Buffer.from(JSON.stringify(w.manifest)) : (() => {
+        const route = w.route(rel);
+        return route && w.read(route);
+      })();
+      if (!body) return notFound();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', TYPES[path.extname(rel).toLowerCase()] ?? 'application/octet-stream');
+      res.setHeader('Content-Length', String(body.byteLength));
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(body);
+    } catch (err) {
+      log(`stitch: ${rel}: ${err instanceof Error ? err.message : String(err)}`);
+      res.statusCode = 500;
+      res.end('stitch failed');
+    }
+  };
+}
+
 function install(dirs: { house?: string; village?: string; user?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
   if (dirs.house) ensureBuilt(dirs.house, log);
-  if (dirs.village && !existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json in village folder ${dirs.village}; run npm run village:build`);
+  const blocks = !!dirs.village && isBlocksFolder(dirs.village);
+  if (dirs.village && !blocks && !existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json and no built blocks in map folder ${dirs.village}; run npm run village:build or npm run blocks -- build`);
   // which packages there are, so the page asks only for those
   use((req, res, next) => {
     if ((req.url ?? '').split('?')[0] !== '/packages.json') return next();
@@ -145,7 +196,11 @@ function install(dirs: { house?: string; village?: string; user?: string }, use:
     res.end(JSON.stringify({ house: !!dirs.house, village: !!dirs.village, interior: !!dirs.house && existsSync(path.join(dirs.house, 'interior.glb')) }));
   });
   use(middleware('/house/', dirs.house, resolveHouseFile));
-  use(middleware('/village/', dirs.village, resolveVillageFile));
+  if (blocks) {
+    const start = process.env.MAP_START?.trim() || undefined;
+    log(`map blocks in ${dirs.village}: ${readBlocks(dirs.village!).map((b) => b.id).join(', ')}${start ? `, starting in ${start}` : ''}`);
+    use(stitchedMiddleware('/village/', dirs.village!, start, log));
+  } else use(middleware('/village/', dirs.village, resolveVillageFile));
   if (dirs.user) use(userStorage(new FileStore(dirs.user)));
   // the block picker (blocks.html): downloads, builds and the saved selection
   const dataDir = dataFolder();
