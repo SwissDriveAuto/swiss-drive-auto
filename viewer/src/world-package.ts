@@ -71,14 +71,16 @@ import { decodeGround, type GroundTile } from '../../tools/village/world/ground-
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/village/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/village/world/terrain-format.ts';
+import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
 import { packageUrl } from './manifest.ts';
+import { matchObjects, matchTolerance } from './removals.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
@@ -214,7 +216,47 @@ interface Item {
   /** Terrain of a version 2 package: the key of the imagery item it shows ('' none), and the texture sharing that item's image. */
   image?: string;
   shown?: ThreeTexture;
+  /** Buildings: the tile's buildings and its two meshes. */
+  extras?: BuildingTileExtras;
+  walls?: Mesh;
+  roofs?: Mesh;
+  /** Buildings: each building's box (`BOX_STRIDE` values), measured on the untouched triangles. */
+  boxes?: Float32Array;
+  /** Buildings and far boxes: the triangles as loaded (and after the house's cut), kept once something was hidden in the tile, so a restored object comes back. */
+  base?: (ArrayLike<number> & { slice(): ArrayLike<number> })[];
+  /** Buildings: the buildings hidden as removed (indices into `extras.buildings`). */
+  removed?: Set<number>;
+  /** Far: the centre of each box's top in plan. */
+  farCentres?: Float32Array;
 }
+
+/** A building removed by the player (removals.ts), in the world frame: its id in the tile data if known, its plan's centre and extent. */
+export interface HiddenBuilding {
+  /** The removal record's id. */
+  key: string;
+  ref?: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
+/** A building of a loaded tile found by a ray or a point. */
+export interface PickedBuilding {
+  tile: string;
+  index: number;
+  /** Its id in the tile data. */
+  ref: string;
+  /** From the ray's origin, m (0 for a point). */
+  distance: number;
+  /** Its box (world frame) and its plan's convex outline [x, z]. */
+  min: Vector3;
+  max: Vector3;
+  hull: Vec2[];
+}
+
+/** Removed buildings this far outside a tile are still matched against it, m. */
+const REMOVAL_MARGIN = 60;
 
 const groundKey = (id: string) => `ground:${id}`;
 const imageryKey = (set: 'low' | 'high', id: string) => `imagery:${set}:${id}`;
@@ -393,6 +435,9 @@ export class WorldStreamer implements Scenery {
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
   treeCollisions = true;
   private treeEdits: TreeEdits | undefined;
+  private buildingRemovals: HiddenBuilding[] = [];
+  /** Called when a removed building without an id was found by its position (the record can take the id). */
+  onBuildingResolved: ((key: string, ref: string) => void) | undefined;
   /** The camera's smoothed velocity in plan (m/s) and the last position and time it was measured at (the trees plant ahead of the motion). */
   private readonly velocity = { x: 0, z: 0, px: NaN, pz: NaN, t: 0 };
   private readonly treeView: TreeView = { eye: new Vector3(), ahead: { x: 0, z: 0 }, now: 0 };
@@ -599,10 +644,188 @@ export class WorldStreamer implements Scenery {
    * A designer tool's tree edits (removed spots, placed trees): the cells over
    * `changed` (or all) are planted again. The edits are kept by the tool.
    */
-  setTreeEdits(edits: TreeEdits | undefined, changed?: Box2): void {
+  setTreeEdits(edits: TreeEdits | undefined, changed?: Box2 | readonly Box2[]): void {
     this.treeEdits = edits;
-    this.trees.replant(changed);
-    this.cards.replant(changed);
+    for (const box of Array.isArray(changed) ? changed : [changed as Box2 | undefined]) {
+      this.trees.replant(box);
+      this.cards.replant(box);
+    }
+  }
+
+  // ---------------------------------------------------------------- removed objects
+
+  /** The 3D tree drawn now that the ray from `o` along the unit `dir` meets first within `far` m (game look only). */
+  pickTree(o: Vector3, dir: Vector3, far: number): PickedTree | undefined {
+    return this.look === 'game' ? this.trees.pickTree(o, dir, far) : undefined;
+  }
+
+  /**
+   * The buildings removed by the player: hidden from the detailed tiles
+   * (their triangles collapsed, so no drawing, shadow or collision) and from
+   * the far boxes. Records are matched to a tile's buildings by id, then by
+   * the centre of their plan (removals.ts `matchObjects`). Only the tiles
+   * near a changed record are touched; tiles loaded later apply the list then.
+   */
+  setBuildingRemovals(list: readonly HiddenBuilding[]): void {
+    const same = (a: HiddenBuilding, b: HiddenBuilding | undefined) => !!b && a.x === b.x && a.z === b.z && a.ref === b.ref;
+    const before = new Map(this.buildingRemovals.map((h) => [h.key, h]));
+    const after = new Map(list.map((h) => [h.key, h]));
+    // a record that only took its id counts as unchanged (it was found already)
+    const changed = [...list.filter((h) => !before.has(h.key) || (!same(h, before.get(h.key)) && !(before.get(h.key)!.ref === undefined && h.ref !== undefined))), ...this.buildingRemovals.filter((h) => !after.has(h.key))];
+    this.buildingRemovals = [...list];
+    if (!changed.length) return;
+    for (const it of this.items.values()) {
+      if (!it.object || (it.state !== 'ready' && it.state !== 'parsed') || !changed.some((h) => nearBox(it.box, h.x, h.z, REMOVAL_MARGIN))) continue;
+      if (it.kind === 'buildings') this.hideBuildings(it);
+      else if (it.kind === 'far') this.hideFarBoxes(it);
+    }
+  }
+
+  private removalsNear(box: Box3Like): HiddenBuilding[] {
+    return this.buildingRemovals.filter((h) => nearBox(box, h.x, h.z, REMOVAL_MARGIN));
+  }
+
+  /** The boxes of a building tile's buildings (measured once, before anything of it is hidden as removed). */
+  private boxesOf(it: Item): Float32Array {
+    it.boxes ??= buildingBoxes(it.walls?.geometry, it.roofs?.geometry, it.extras?.buildings ?? []);
+    return it.boxes;
+  }
+
+  /** Puts the tile's triangles back as loaded (once something was hidden), or keeps them as loaded when something is about to be. */
+  private resetIndices(it: Item, geometries: BufferGeometry[], hiding: boolean): void {
+    if (it.base) {
+      geometries.forEach((g, k) => (g.index!.array as unknown as { set(a: ArrayLike<number>): void }).set(it.base![k]!));
+      for (const g of geometries) g.index!.needsUpdate = true;
+    } else if (hiding) it.base = geometries.map((g) => g.index!.array.slice());
+  }
+
+  /**
+   * Hides the buildings the house replaces and the removed ones in a
+   * building tile (from its triangles as loaded) and gives it fresh
+   * collision parts of about 250 m (each built on first use).
+   */
+  private hideBuildings(it: Item): void {
+    const extras = it.extras;
+    if (!extras) return;
+    const walls = it.walls?.geometry;
+    const roofs = it.roofs?.geometry;
+    const geometries = [walls, roofs].filter((g): g is BufferGeometry => !!g?.index);
+    const wanted = this.removalsNear(it.box);
+    this.resetIndices(it, geometries, wanted.length > 0);
+    const removed = new Set<number>();
+    if (wanted.length) {
+      const boxes = this.boxesOf(it);
+      const found = matchObjects(
+        wanted,
+        extras.buildings.map((b, i) => ({ ref: b.id, ...boxCentre(boxes, i) })),
+        matchTolerance('building'),
+      );
+      found.forEach((j, i) => {
+        if (j < 0) return;
+        removed.add(j);
+        if (wanted[i]!.ref === undefined) this.onBuildingResolved?.(wanted[i]!.key, extras.buildings[j]!.id);
+      });
+    }
+    let count = 0;
+    extras.buildings.forEach((b, j) => {
+      const egids = b.egids ?? (b.egid !== undefined ? [b.egid] : []);
+      const house = egids.some((e) => this.hideEgidSet.has(e));
+      if (house || removed.has(j)) {
+        if (walls) degenerate(walls, b.walls);
+        if (roofs) degenerate(roofs, b.roofs);
+        if (house) this.hiddenIds.add(b.id);
+      } else count++;
+    });
+    it.removed = removed;
+    it.count = count;
+    // collision per group of about 250 m, built on first use
+    for (let k = 0; this.opts.world.remove(`buildings/${it.id}/${k}`); k++);
+    extras.groups.forEach((g, k) => {
+      this.opts.world.add({
+        name: `buildings/${it.id}/${k}`,
+        box: { min: { x: g.min[0], y: g.min[1], z: g.min[2] }, max: { x: g.max[0], y: g.max[1], z: g.max[2] } },
+        make: () => new Collider([walls && rangeGeometry(walls, g.walls), roofs && rangeGeometry(roofs, g.roofs)].filter((x): x is BufferGeometry => !!x)),
+      });
+    });
+  }
+
+  /** Hides the far boxes of the removed buildings (the box whose top's centre is nearest the building's, within half its size, at least 3 m). */
+  private hideFarBoxes(it: Item): void {
+    const geometries: BufferGeometry[] = [];
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh && (o as Mesh).geometry.index) geometries.push((o as Mesh).geometry);
+    });
+    const g = geometries[0];
+    if (!g) return;
+    const wanted = this.removalsNear(it.box);
+    if (!wanted.length && !it.base) return;
+    this.resetIndices(it, [g], wanted.length > 0);
+    if (this.cut) hideBoxesInside(g, this.cut);
+    it.farCentres ??= farBoxCentres(g.getAttribute('position').array);
+    for (const h of wanted) {
+      const k = nearestFarBox(it.farCentres, h.x, h.z, Math.min(10, Math.max(3, Math.min(h.w, h.d) / 2)));
+      if (k >= 0) degenerate(g, [k * FAR_BOX_TRIANGLES, FAR_BOX_TRIANGLES]);
+    }
+    g.index!.needsUpdate = true;
+  }
+
+  /** What is known of building `i` of a loaded tile. */
+  private describeBuilding(it: Item, i: number, distance: number): PickedBuilding {
+    const boxes = this.boxesOf(it);
+    const o = i * BOX_STRIDE;
+    return {
+      tile: it.id,
+      index: i,
+      ref: it.extras!.buildings[i]!.id,
+      distance,
+      min: new Vector3(boxes[o]!, boxes[o + 1]!, boxes[o + 2]!),
+      max: new Vector3(boxes[o + 3]!, boxes[o + 4]!, boxes[o + 5]!),
+      hull: buildingHull(it.walls?.geometry, it.roofs?.geometry, it.extras!.buildings[i]!),
+    };
+  }
+
+  /** The shown building that the ray from `o` along the unit `dir` meets first within `far` m (not a removed one). */
+  pickBuilding(o: Vector3, dir: Vector3, far: number): PickedBuilding | undefined {
+    let best: { it: Item; i: number; d: number } | undefined;
+    const tileBox = new Float32Array(BOX_STRIDE);
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || it.state !== 'ready' || !it.object?.visible || !it.extras) continue;
+      const b = it.box;
+      tileBox.set([b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ]);
+      if (rayBox(o, dir, tileBox, 0, far) === Infinity) continue;
+      const boxes = this.boxesOf(it);
+      const hits: [number, number][] = [];
+      for (let i = 0; i < it.extras.buildings.length; i++) {
+        if (it.removed?.has(i)) continue;
+        const t = rayBox(o, dir, boxes, i, far);
+        if (t < Infinity) hits.push([t, i]);
+      }
+      hits.sort((p, q) => p[0] - q[0]);
+      for (const [t, i] of hits) {
+        if (best && t > best.d) break;
+        const d = rayBuilding(o, dir, it.walls?.geometry, it.roofs?.geometry, it.extras.buildings[i]!, far);
+        if (d < (best?.d ?? Infinity)) best = { it, i, d };
+      }
+    }
+    return best && this.describeBuilding(best.it, best.i, best.d);
+  }
+
+  /** The loaded building whose plan holds (x, z) (the smallest, if several), not a removed one. */
+  buildingAt(x: number, z: number): PickedBuilding | undefined {
+    let best: { it: Item; i: number; area: number } | undefined;
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || (it.state !== 'ready' && it.state !== 'parsed') || !it.extras || !nearBox(it.box, x, z, 0)) continue;
+      const boxes = this.boxesOf(it);
+      for (let i = 0; i < it.extras.buildings.length; i++) {
+        const o = i * BOX_STRIDE;
+        if (it.removed?.has(i) || x < boxes[o]! || x > boxes[o + 3]! || z < boxes[o + 2]! || z > boxes[o + 5]!) continue;
+        const area = (boxes[o + 3]! - boxes[o]!) * (boxes[o + 5]! - boxes[o + 2]!);
+        if (best && area >= best.area) continue;
+        if (!insideConvex(buildingHull(it.walls?.geometry, it.roofs?.geometry, it.extras.buildings[i]!), x, z)) continue;
+        best = { it, i, area };
+      }
+    }
+    return best && this.describeBuilding(best.it, best.i, 0);
   }
 
   /** No imagery lies under the tile (the national base): the imagery looks show the game ground there. */
@@ -966,41 +1189,25 @@ export class WorldStreamer implements Scenery {
       this.opts.graphics.adoptTerrain(obj);
     } else if (it.kind === 'buildings') {
       const extras = findExtras(obj);
-      let walls: Mesh | undefined;
-      let roofs: Mesh | undefined;
       obj.traverse((o) => {
         const m = o as Mesh;
         if (!m.isMesh) return;
         (m.material as Material).dispose();
-        if (m.userData.kind === 'building-roofs' || m.name === 'roofs') roofs = m;
+        if (m.userData.kind === 'building-roofs' || m.name === 'roofs') it.roofs = m;
         else {
-          walls = m;
+          it.walls = m;
           it.facades = prepareFacadeGeometry(m.geometry);
         }
         // and the facade attributes: 8 shorts per vertex
-        it.bytes += m.geometry.getAttribute('position').array.byteLength * 3 + (it.facades && m === walls ? m.geometry.getAttribute('position').count * 16 : 0);
+        it.bytes += m.geometry.getAttribute('position').array.byteLength * 3 + (it.facades && m === it.walls ? m.geometry.getAttribute('position').count * 16 : 0);
       });
       this.setBuildingMaterials(it);
-      let count = 0;
+      it.count = 0;
       if (extras) {
-        for (const b of extras.buildings) {
-          const egids = b.egids ?? (b.egid !== undefined ? [b.egid] : []);
-          if (egids.some((e) => this.hideEgidSet.has(e))) {
-            if (walls) degenerate(walls.geometry, b.walls);
-            if (roofs) degenerate(roofs.geometry, b.roofs);
-            this.hiddenIds.add(b.id);
-          } else count++;
-        }
-        // collision per group of about 250 m, built on first use
-        extras.groups.forEach((g, k) => {
-          this.opts.world.add({
-            name: `buildings/${it.id}/${k}`,
-            box: { min: { x: g.min[0], y: g.min[1], z: g.min[2] }, max: { x: g.max[0], y: g.max[1], z: g.max[2] } },
-            make: () => new Collider([walls && rangeGeometry(walls.geometry, g.walls), roofs && rangeGeometry(roofs.geometry, g.roofs)].filter((x): x is BufferGeometry => !!x)),
-          });
-        });
+        it.extras = extras;
+        // the house's buildings and the removed ones, and the collision parts
+        this.hideBuildings(it);
       }
-      it.count = count;
       this.opts.graphics.adoptBuildings(obj);
     } else if (it.kind === 'far') {
       const hide = { value: new Array<number>(16).fill(0) };
@@ -1023,6 +1230,7 @@ export class WorldStreamer implements Scenery {
         if (this.cut) hideBoxesInside(m.geometry, this.cut);
         it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
       });
+      this.hideFarBoxes(it);
       this.opts.graphics.adoptBuildings(obj, { cast: false });
     } else if (it.kind === 'roads') {
       obj.traverse((o) => {
@@ -1341,6 +1549,9 @@ function findExtras(obj: Object3D): BuildingTileExtras | undefined {
   });
   return out;
 }
+
+/** Whether (x, z) lies within `margin` of a box in plan. */
+const nearBox = (b: Box3Like, x: number, z: number, margin: number): boolean => x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
 
 /** Collapses the triangles [first, first + count) of an indexed geometry to points (not drawn, no collision). */
 function degenerate(g: BufferGeometry, [first, count]: [number, number]): void {
