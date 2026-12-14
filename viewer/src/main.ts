@@ -184,6 +184,7 @@ function useSettings(s: Settings): void {
   desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
   desktop.invertY = o.invertMouseY;
   hud.statsVisible = o.showStats;
+  if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -351,6 +352,7 @@ async function load(): Promise<void> {
     const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: new PackageSource(VILLAGE_URL), quality: () => graphics.quality, cutMaterial: discardInside });
     if (typeof egid === 'number') w.hideEgids([egid]);
     village = worldPkg = w;
+    w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
     w.roads.visible = showRoads;
     buildingStyle = w.setBuildingStyle(buildingStyle);
     w.setLook(groundParam === 'game' || groundParam === 'imagery' ? groundParam : settings.options.gameGround ? 'game' : 'imagery');
@@ -652,6 +654,9 @@ function onAction(a: Action): void {
     case 'address':
       toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run world:build -- --layers address)');
       break;
+    case 'tree-collisions':
+      toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'Tree collisions' : 'Tree collisions (trees are drawn in the game look only, Y)');
+      break;
     case 'quality':
       if (renderer.xr.isPresenting) break;
       graphics.setQuality(nextQuality(graphics.quality));
@@ -726,8 +731,9 @@ async function makeDriving(): Promise<Driving | string> {
     {
       roads: dr.roads,
       terrainHeightAt: village.terrainHeightAt,
-      // buildings and the house stop the car; the terrain is its ground, not a wall
-      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
+      // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
+      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees'),
+      cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
       bounds: dr.bounds,
       // a village: runs start at the site centre; a world: where one gets into the car (its road tiles are loaded there)
       runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },
@@ -948,7 +954,7 @@ function pollGamepad(): void {
 }
 
 /** Switches a display option on or off and remembers it in the settings. */
-function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress', label: string): void {
+function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
   const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
   useSettings(next);
   saveSettings(settingsStorage, next);

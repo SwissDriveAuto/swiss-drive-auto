@@ -48,6 +48,7 @@
 import {
   BufferAttribute,
   ConeGeometry,
+  InstancedBufferAttribute,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -68,6 +69,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clearanceAt, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
+import type { CollisionWorld } from './collider.ts';
 import { hash } from './procedural.ts';
 
 export interface TreeBudget {
@@ -355,6 +357,8 @@ export interface TreeUniforms {
   vtTreeEye: { value: Vector3 };
   /** full, radius, card radius (0: none), falloff */
   vtTreeBudget: { value: Vector4 };
+  /** Trees cast shadows within this distance, fading out over its last fifth, m. */
+  vtTreeShadow: { value: number };
 }
 
 export const DENSITY_GLSL = /* glsl */ `
@@ -394,7 +398,10 @@ vec3 vtTurn(vec3 v, float a) {
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTree;
 attribute vec2 vtTree2;
+attribute vec2 vtCell;
+uniform float vtTreeShadow;
 varying float vtSolid;
+varying float vtLeave;
 ${DENSITY_GLSL}`;
 
 // the instance's distance from the camera decides whether it is drawn and how big; trees grow in as they are included
@@ -405,26 +412,39 @@ const VERTEX_BODY = /* glsl */ `
     float vtDensity = vtTreeDensity(vtD);
     float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
     transformed = vtTurn(transformed * vtTreeAxes(vtR) * (vtTree.w * vtGrow * vtTreeScale(vtD)), vtTree2.x) + vtTree.xyz - vec3(0.0, 0.3, 0.0);
-    vtSolid = vtTreeSolid(vtD);
+    // the cell's fade in (its new ranks only) or out (negative: replaced, the dither inverted so both together cover once)
+    vtSolid = vtTreeSolid(vtD) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
+    vtLeave = vtCell.x < 0.0 ? 1.0 : 0.0;
+    VT_SHADOW
   }`;
 
 const FRAGMENT_HEAD = /* glsl */ `
-varying float vtSolid;`;
+varying float vtSolid;
+varying float vtLeave;`;
 
-// dithered fade before the cards take over (interleaved gradient noise)
+// dithered fade before the cards take over, and of cells fading in or out (interleaved gradient noise)
 const FRAGMENT_BODY = /* glsl */ `
-  if (vtSolid < 0.999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vtSolid) discard;`;
+  if (vtSolid < 0.999) {
+    float vtNoise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (vtLeave > 0.5) vtNoise = 1.0 - vtNoise;
+    if (vtNoise > vtSolid) discard;
+  }`;
+
+/** In the shadow pass: trees fade out over the last fifth of the shadow distance, and beyond it are collapsed (no fragments). */
+const SHADOW_BODY = /* glsl */ `
+    vtSolid *= smoothstep(vtTreeShadow, vtTreeShadow * 0.8, vtD);
+    if (vtSolid <= 0.0) transformed = vec3(0.0);`;
 
 function patchTrees(material: Material, uniforms: TreeUniforms, key: string, colour: boolean): void {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms);
-    let v = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY}`);
+    let v = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY.replace('VT_SHADOW', colour ? '' : SHADOW_BODY)}`);
     if (colour)
       v = v
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = vtTurn(objectNormal, vtTree2.x);')
         .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb *= vtTreeTint(vtTree2.x / 6.28318530718);');
     shader.vertexShader = v;
-    if (colour) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${FRAGMENT_BODY}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${FRAGMENT_BODY}`);
   };
   material.customProgramCacheKey = () => key;
 }
@@ -512,6 +532,21 @@ export interface TreeCell {
   /** Quality of the inputs (the coarser of the terrain and land-cover levels): planted again when finer ones are loaded. */
   detail: number;
   meshes: Mesh[];
+  /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
+  born: number;
+  shownRank: number;
+  /** Per cell, read by the shaders as `vtCell`: (fade, shown rank); the fade is negative while the cell leaves (crossfading to a planting from finer inputs). Shared by the cell's meshes. */
+  fade: InstancedBufferAttribute;
+  /** Planted again at the next update (the tree edits changed). */
+  stale?: boolean;
+}
+
+/** A cell planted again from finer inputs fades out over the same time as its replacement fades in. */
+interface Leaving {
+  cell: TreeCell;
+  /** Its fade when it started to leave. */
+  from: number;
+  at: number;
 }
 
 /** A cell wanted near the camera, with what it can be planted from (once loaded). */
@@ -535,6 +570,16 @@ export interface TreeSource {
   /** Changes whenever terrain or land cover is loaded or unloaded. */
   version(): number;
   blocked?(x: number, z: number): boolean;
+  /** A designer tool's edits (removed spots, placed trees). */
+  edits?(): TreeEdits | undefined;
+}
+
+/** Where the camera is and where it is heading: `ahead` is where it will be in about `LOOKAHEAD_S` (the eye when still). */
+export interface TreeView {
+  eye: Vector3;
+  ahead: { x: number; z: number };
+  /** ms (performance.now). */
+  now: number;
 }
 
 export const boxDist = (b: Box2, p: { x: number; z: number }): number => Math.hypot(Math.max(b.minX - p.x, 0, p.x - b.maxX), Math.max(b.minZ - p.z, 0, p.z - b.maxZ));
@@ -545,17 +590,32 @@ export const LOD_DISTANCE = 400;
 
 /** The cells are looked up again after the camera has moved this far, m. */
 const REFRESH_DISTANCE = 20;
+/** Cells are planted for the density they will need this much closer than they are (a ring beyond each step's radius), m. */
+export const PLANT_MARGIN = 60;
+/** Planting looks this far ahead along the camera's motion, s (at most `LOOKAHEAD_MAX` m). */
+export const LOOKAHEAD_S = 1.5;
+export const LOOKAHEAD_MAX = 600;
+/** A newly shown cell (or the new ranks of one planted again) fades in over this time, ms. */
+export const FADE_MS = 700;
+
+/** The fade of a cell at time `now`: 0 → 1 over FADE_MS from its birth. */
+export const fadeAt = (born: number, now: number): number => Math.min(1, Math.max(0, (now - born) / FADE_MS));
 
 /**
- * The cells of one step around the camera: plants them nearest first within
- * a time budget per frame, plants a cell again when it needs more ranks or
- * finer inputs are loaded, and drops cells out of range. The cells are
- * looked up again only when the camera has moved a little, the source has
- * changed or planting is pending; every frame only sets how many trees each
- * cell draws.
+ * The cells of one step around the camera: plants them nearest first (by the
+ * nearer of the camera and the point ahead of it) within a time budget per
+ * frame, for the density they will need a little closer, plants a cell again
+ * when it needs more ranks or finer inputs are loaded, and drops cells out of
+ * range. A new cell fades in over FADE_MS; one planted again with more ranks
+ * fades in only the new ones; one planted again from finer inputs crossfades
+ * with the old planting. The cells are looked up again only when the camera
+ * has moved a little, the source has changed or planting is pending; every
+ * frame sets the fades and, for a share of the cells, how many trees each
+ * draws.
  */
 export class CellSet {
   readonly cells = new Map<string, TreeCell>();
+  readonly leaving = new Map<string, Leaving>();
   private readonly kind: 'leaf' | 'card';
   private readonly build: (cell: TreeCell) => Mesh[];
   private readonly draw: (cell: TreeCell, near: number) => void;
@@ -575,8 +635,9 @@ export class CellSet {
   }
 
   /** `need(near, far)`: the rank needed by a cell whose nearest and farthest points are that far away (0: none). Returns the time spent planting, ms. */
-  update(eye: Vector3, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
+  update(view: TreeView, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
     const t0 = performance.now();
+    const { eye, ahead, now } = view;
     let spent = 0;
     const version = src.version();
     const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH_DISTANCE;
@@ -585,17 +646,20 @@ export class CellSet {
       this.lastVersion = version;
       this.lastRadius = radius;
       this.pending = false;
-      const tq = performance.now();
-      const near = src.cellsNear(eye.x, eye.z, radius, this.kind);
+      const lead = Math.hypot(ahead.x - eye.x, ahead.z - eye.z);
+      const soon = REFRESH_DISTANCE + PLANT_MARGIN;
+      const near = src.cellsNear(eye.x, eye.z, radius + soon + lead, this.kind);
       const keep = new Set(near.map((c) => c.id));
-      for (const [id, cell] of this.cells) if (!keep.has(id) && boxDist(cell.box, eye) > radius * 1.1) this.drop(id);
-      near.sort((p, q) => boxDist(p.box, eye) - boxDist(q.box, eye));
+      for (const [id, cell] of this.cells) if (!keep.has(id) && boxDist(cell.box, eye) > (radius + soon + lead) * 1.1) this.drop(id);
+      /** How far a cell is, for what it needs and when: the nearer of the camera and the point ahead. */
+      const dist = (b: Box2) => Math.min(boxDist(b, eye), boxDist(b, ahead));
+      near.sort((p, q) => dist(p.box) - dist(q.box));
+      const edits = src.edits?.();
       for (const c of near) {
-        // the rank needed soon: as if the camera were already a refresh step closer
-        const d = Math.max(0, boxDist(c.box, eye) - REFRESH_DISTANCE);
-        const want = need(d, farDist(c.box, eye) + REFRESH_DISTANCE);
+        // the rank needed soon: as if the camera were already a little closer
+        const want = need(Math.max(0, dist(c.box) - soon), Math.max(farDist(c.box, eye), farDist(c.box, ahead)) + soon);
         const cell = this.cells.get(c.id);
-        if (!(want > 0) || !c.ground || (cell && cell.rank >= want && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
+        if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
         if (spent >= budgetMs) {
           this.pending = true;
           break;
@@ -603,19 +667,30 @@ export class CellSet {
         const h = src.heights(c.box);
         if (!h) continue;
         const detail = Math.min(h.level, c.groundLevel);
-        if (cell && cell.rank >= want && detail <= cell.detail) continue;
-        const rank = bandTop(want);
-        const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}) });
+        if (cell && !cell.stale && cell.rank >= want && detail <= cell.detail) continue;
+        const rank = bandTop(Math.max(want, cell && detail <= cell.detail ? cell.rank : 0));
+        const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
         if (p) {
-          if (cell) this.drop(c.id);
-          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [] };
+          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: now, shownRank: 0, fade: new InstancedBufferAttribute(new Float32Array(2), 2, false, 1 << 30) };
+          if (cell) this.replace(cell, fresh, now);
           fresh.meshes = this.build(fresh);
+          for (const m of fresh.meshes) (m.geometry as InstancedBufferGeometry).setAttribute('vtCell', fresh.fade);
           this.cells.set(c.id, fresh);
+          this.setFade(fresh, now);
         }
         spent = performance.now() - t0;
       }
     }
-    const td = performance.now();
+    // fades: cells coming in, cells leaving
+    for (const cell of this.cells.values()) if (cell.fade.array[0] !== 1 || cell.fade.array[1] !== 0) this.setFade(cell, now);
+    for (const [id, l] of this.leaving) {
+      const a = l.from * (1 - fadeAt(l.at, now));
+      if (a <= 0.01) this.dispose(this.leaving.get(id)!.cell, () => this.leaving.delete(id));
+      else if (l.cell.fade.array[0] !== -a) {
+        l.cell.fade.array[0] = -a;
+        l.cell.fade.needsUpdate = true;
+      }
+    }
     // how many trees each cell draws: a share of the cells per frame (the shader thins the trees in between)
     const k = this.frame++ % this.stagger;
     let i = 0;
@@ -625,21 +700,69 @@ export class CellSet {
         this.draw(cell, need(d, farDist(cell.box, eye)) > 0 ? d : Infinity);
       }
     }
+    for (const l of this.leaving.values()) {
+      const d = boxDist(l.cell.box, eye);
+      this.draw(l.cell, need(d, farDist(l.cell.box, eye)) > 0 ? d : Infinity);
+    }
     return spent;
+  }
+
+  /** A cell planted again: with more ranks from the same inputs, the new one keeps the old one's fade and fades in only its new ranks; from other inputs it crossfades. */
+  private replace(old: TreeCell, fresh: TreeCell, now: number): void {
+    const t = fadeAt(old.born, now);
+    if (!old.stale && fresh.detail === old.detail) {
+      if (t >= 1) fresh.shownRank = old.rank;
+      else {
+        fresh.born = old.born;
+        fresh.shownRank = old.shownRank;
+      }
+      this.drop(old.id);
+      return;
+    }
+    this.cells.delete(old.id);
+    if (t < 0.05) {
+      this.dispose(old);
+      return;
+    }
+    const prev = this.leaving.get(old.id);
+    if (prev) this.dispose(prev.cell);
+    this.leaving.set(old.id, { cell: old, from: t, at: now });
+  }
+
+  private setFade(cell: TreeCell, now: number): void {
+    const t = fadeAt(cell.born, now);
+    const a = cell.fade.array as Float32Array;
+    const shown = t >= 1 ? 0 : cell.shownRank;
+    if (a[0] === t && a[1] === shown) return;
+    a[0] = t;
+    a[1] = shown;
+    cell.fade.needsUpdate = true;
   }
 
   /** Bytes of the instances' buffers (GPU memory). */
   get bytes(): number {
     const arrays = new Set<ArrayBufferView>();
-    for (const c of this.cells.values()) for (const m of c.meshes) arrays.add((m.geometry.getAttribute('vtTree') as InterleavedBufferAttribute).data.array as ArrayBufferView);
+    for (const c of [...this.cells.values(), ...[...this.leaving.values()].map((l) => l.cell)]) for (const m of c.meshes) arrays.add((m.geometry.getAttribute('vtTree') as InterleavedBufferAttribute).data.array as ArrayBufferView);
     let n = 0;
     for (const a of arrays) n += a.byteLength;
     return n;
   }
 
+  /** Plants the cells over `box` (all without) again at the next update. */
+  replant(box?: Box2): void {
+    for (const c of this.cells.values()) if (!box || !(c.box.maxX < box.minX || c.box.minX > box.maxX || c.box.maxZ < box.minZ || c.box.minZ > box.maxZ)) c.stale = true;
+    this.pending = true;
+  }
+
   drop(id: string): void {
     const cell = this.cells.get(id);
-    if (!cell) return;
+    if (cell) {
+      this.cells.delete(id);
+      this.dispose(cell);
+    }
+  }
+
+  private dispose(cell: TreeCell, after?: () => void): void {
     for (const m of cell.meshes) {
       m.removeFromParent();
       // the shape's attributes are shared with other cells: only the instances' own (vt…) buffers go
@@ -648,11 +771,14 @@ export class CellSet {
       geo.setIndex(null);
       geo.dispose();
     }
-    this.cells.delete(id);
+    cell.meshes = [];
+    after?.();
   }
 
   clear(): void {
     for (const id of [...this.cells.keys()]) this.drop(id);
+    for (const l of this.leaving.values()) this.dispose(l.cell);
+    this.leaving.clear();
   }
 }
 
@@ -679,11 +805,112 @@ export function instanceAttributes(geo: InstancedBufferGeometry, list: Float32Ar
   geo.instanceCount = 0;
 }
 
+// ------------------------------------------------------------------ trunks (collision)
+
+/** Height of each shape's trunk at scale 1 (above it the crown, which does not collide), m. */
+export const TRUNK_HEIGHT: Readonly<Record<Species, number>> = { broadleaf: 5.5, conifer: 4 };
+/** Collision radius of a trunk: its foot's, kept within these, m. */
+export const TRUNK_COLLISION = { min: 0.2, max: 0.5 } as const;
+/** Side of the spatial hash's squares, m. */
+const TRUNK_GRID = 8;
+
+/** A cell's trunks for collision: x, z, foot, top, radius, rank per trunk, in squares of `TRUNK_GRID`. */
+export class TrunkHash {
+  readonly data: Float32Array;
+  private readonly squares = new Map<number, number[]>();
+
+  constructor(planted: Planted) {
+    const n = (planted.broadleaf.length + planted.conifer.length) / STRIDE;
+    this.data = new Float32Array(n * 6);
+    let k = 0;
+    for (const s of SPECIES) {
+      const list = planted[s];
+      for (let i = 0; i < list.length; i += STRIDE) {
+        const x = list[i]!;
+        const z = list[i + 2]!;
+        const scale = list[i + 3]!;
+        // the shader sinks the tree 0.3 m into the ground
+        this.data.set([x, z, list[i + 1]! - 0.3, list[i + 1]! - 0.3 + TRUNK_HEIGHT[s] * scale, Math.min(TRUNK_COLLISION.max, Math.max(TRUNK_COLLISION.min, TRUNK_RADIUS[s] * scale)), list[i + 5]!], k * 6);
+        const key = TrunkHash.key(Math.floor(x / TRUNK_GRID), Math.floor(z / TRUNK_GRID));
+        let sq = this.squares.get(key);
+        if (!sq) this.squares.set(key, (sq = []));
+        sq.push(k);
+        k++;
+      }
+    }
+  }
+
+  private static key(i: number, j: number): number {
+    return (i + 32768) * 65536 + (j + 32768);
+  }
+
+  /** Calls `visit` with the index (into `data`, × 6) of every trunk whose square meets the square of side 2 × `reach` around (x, z). */
+  near(x: number, z: number, reach: number, visit: (k: number) => void): void {
+    const i0 = Math.floor((x - reach) / TRUNK_GRID);
+    const i1 = Math.floor((x + reach) / TRUNK_GRID);
+    const j0 = Math.floor((z - reach) / TRUNK_GRID);
+    const j1 = Math.floor((z + reach) / TRUNK_GRID);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const k of this.squares.get(TrunkHash.key(i, j)) ?? []) visit(k * 6);
+  }
+}
+
+/** Where the trunks come from: the trees drawn now near a point. */
+export interface TrunkSource {
+  /** Calls `visit` for each trunk drawn now within `reach` of (x, z) (roughly: the caller tests the distance). */
+  trunksNear(x: number, z: number, reach: number, visit: (x: number, z: number, y0: number, y1: number, r: number) => void): void;
+}
+
+/**
+ * The trees' trunks as a collision part (world.ts): vertical cylinders that
+ * push a vertical capsule out sideways, the largest push per direction as
+ * the colliders do. Nothing to stand on; switched off by `enabled`.
+ */
+export class TrunkCollision implements CollisionWorld {
+  private readonly src: TrunkSource;
+  private readonly enabled: () => boolean;
+
+  constructor(src: TrunkSource, enabled: () => boolean) {
+    this.src = src;
+    this.enabled = enabled;
+  }
+
+  groundAt(): number | undefined {
+    return undefined;
+  }
+
+  pushOut(bottom: Vector3, top: Vector3, radius: number): { x: number; z: number } | undefined {
+    if (!this.enabled()) return undefined;
+    // the capsules here are vertical (walker, car body, probes): one axis point in plan
+    const cx = (bottom.x + top.x) / 2;
+    const cz = (bottom.z + top.z) / 2;
+    const lo = Math.min(bottom.y, top.y) - radius;
+    const hi = Math.max(bottom.y, top.y) + radius;
+    let px = 0;
+    let pz = 0;
+    let touched = false;
+    this.src.trunksNear(cx, cz, radius + TRUNK_COLLISION.max, (x, z, y0, y1, r) => {
+      if (y1 < lo || y0 > hi) return;
+      const dx = cx - x;
+      const dz = cz - z;
+      const d = Math.hypot(dx, dz);
+      const depth = radius + r - d;
+      if (depth <= 0) return;
+      touched = true;
+      // on the axis: out along x
+      const hx = d > 1e-6 ? (dx / d) * depth : depth;
+      const hz = d > 1e-6 ? (dz / d) * depth : 0;
+      if (Math.abs(hx) > Math.abs(px)) px = hx;
+      if (Math.abs(hz) > Math.abs(pz)) pz = hz;
+    });
+    return touched ? { x: px, z: pz } : undefined;
+  }
+}
+
 // ------------------------------------------------------------------ the layer
 
-export class TreeLayer {
+export class TreeLayer implements TrunkSource {
   readonly root = new Group();
-  readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) } };
+  readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeShadow: { value: 300 } };
   /** Per species the shape close up and the simpler one for cells beyond `LOD_DISTANCE`. */
   private readonly geometry: Record<Species, [BufferGeometry, BufferGeometry]>;
   private readonly material: MeshLambertMaterial;
@@ -720,12 +947,36 @@ export class TreeLayer {
     return this.cells.bytes;
   }
 
+  private readonly trunks = new WeakMap<TreeCell, TrunkHash>();
+
+  /** The trunks of the 3D trees drawn now (rank below the density at their distance from the camera) near (x, z). */
+  trunksNear(x: number, z: number, reach: number, visit: (x: number, z: number, y0: number, y1: number, r: number) => void): void {
+    const eye = this.uniforms.vtTreeEye.value;
+    const p = { x, z };
+    for (const cell of this.cells.cells.values()) {
+      if (boxDist(cell.box, p) > reach) continue;
+      let h = this.trunks.get(cell);
+      if (!h) this.trunks.set(cell, (h = new TrunkHash(cell.planted)));
+      const d = h.data;
+      h.near(x, z, reach, (k) => {
+        if (d[k + 5]! >= treeDensity(Math.hypot(d[k]! - eye.x, d[k + 1]! - eye.z), this.budget)) return;
+        visit(d[k]!, d[k + 1]!, d[k + 2]!, d[k + 3]!, d[k + 4]!);
+      });
+    }
+  }
+
   /** Plants, thins and drops cells around the camera, planting for at most `budgetMs` (the rest next time); returns the time spent planting. */
-  update(eye: Vector3, b: TreeBudget, src: TreeSource, budgetMs = 2): number {
+  update(view: TreeView, b: TreeBudget, src: TreeSource, budgetMs = 2): number {
     this.budget = b;
-    this.uniforms.vtTreeEye.value.copy(eye);
+    this.uniforms.vtTreeEye.value.copy(view.eye);
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
-    return this.cells.update(eye, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
+    this.uniforms.vtTreeShadow.value = b.shadows;
+    return this.cells.update(view, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
+  }
+
+  /** Plants the cells over `box` (all without) again (the tree edits changed). */
+  replant(box?: Box2): void {
+    this.cells.replant(box);
   }
 
   private buildCell(cell: TreeCell): Mesh[] {
