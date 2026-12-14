@@ -83,6 +83,12 @@ export function numberField(label: string, value: number, opts: { min: number; m
   return el('label', { className: 'race-field' }, el('span', { textContent: label }), input, opts.unit ? el('small', { textContent: opts.unit }) : '');
 }
 
+/** A checkpoint's number in the order: type another number to move it there (the ones between shift by one). */
+export function orderField(e: RaceEditor, index: number): HTMLElement {
+  const n = e.race.checkpoints.length;
+  return numberField('Number', index + 1, { min: 1, max: n, step: 1, unit: `of ${n} · type a number to move it there` }, (v) => e.reorder(index, Math.min(n, Math.max(1, Math.round(v))) - 1));
+}
+
 const deg = (rad: number) => Math.round(((((rad * 180) / Math.PI) % 360) + 360) % 360);
 const fromDeg = (d: number) => (d * Math.PI) / 180;
 /** Compass heading of a yaw (0 north, 90 east). */
@@ -291,6 +297,7 @@ export class RaceMap implements MapOverlay {
         if (s.kind !== 'start') sel.append(button('Use race default', `Back to the race default width (${r.gateWidth} m); later new checkpoints follow it again`, () => e.useDefaultWidth()));
       }
       sel.append(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '° from north' }, (v) => e.rotate(yawOfHeading(v))));
+      if (s.kind === 'checkpoint') sel.append(orderField(e, s.index));
       if (s.kind === 'ramp') {
         const ramp = r.ramps[s.index]!;
         sel.append(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
@@ -319,12 +326,13 @@ export class RaceMap implements MapOverlay {
       buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
       if (s.kind === 'checkpoint') {
         buttons.push(
-          button('↑ Earlier', 'Move it one place earlier in the order', () => e.reorder(s.index, s.index - 1), s.index === 0),
-          button('↓ Later', 'Move it one place later in the order', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
+          button('← Earlier', 'Move it one place earlier in the order (it takes the number before)', () => e.reorder(s.index, s.index - 1), s.index === 0),
+          button('Later →', 'Move it one place later in the order (it takes the number after)', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
         );
       }
       sel.append(el('div', { className: 'map-buttons' }, ...buttons));
-    } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : this.tool === 'remove' ? 'Click an item to select it.' : `Click on the empty map to add a ${this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
+      if (this.tool === 'checkpoint') sel.append(el('small', { className: 'race-insert', textContent: `A click on the empty map adds ${e.insertText}.` }));
+    } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : this.tool === 'remove' ? 'Click an item to select it.' : `Click on the empty map to add a ${this.tool === 'checkpoint' ? e.insertText : this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
     box.append(sel);
     box.append(el('small', { className: 'race-length', textContent: this.lengthText(r) }));
     box.append(
@@ -402,14 +410,8 @@ export class RaceMap implements MapOverlay {
   private wayAt(x: number, z: number, tool: Tool): number {
     const r = this.editor!.race;
     if (tool === 'start' && r.checkpoints[0]) return yawTo({ x, z }, r.checkpoints[0]);
-    const prev = tool === 'checkpoint' && this.editor!.selection?.kind === 'checkpoint' && this.insertAfterSelection ? r.checkpoints[this.editor!.selection.index] : (r.checkpoints[r.checkpoints.length - 1] ?? r.start);
+    const prev = tool === 'checkpoint' ? this.editor!.insertAfterPose : (r.checkpoints[r.checkpoints.length - 1] ?? r.start);
     return prev && Math.hypot(x - prev.x, z - prev.z) > 1 ? yawTo(prev, { x, z }) : this.host.player().yaw;
-  }
-
-  /** New checkpoints go after the selected one instead of at the end (when one is selected and is not the last). */
-  private get insertAfterSelection(): boolean {
-    const s = this.editor?.selection;
-    return s?.kind === 'checkpoint' && s.index < this.editor!.race.checkpoints.length - 1;
   }
 
   private place(x: number, z: number, free: boolean, mpp: number): void {
@@ -422,8 +424,7 @@ export class RaceMap implements MapOverlay {
     if (this.tool === 'start') e.setStart(p);
     else if (this.tool === 'finish') e.setFinish(p);
     else if (this.tool === 'ramp') e.addRamp(p);
-    else if (this.insertAfterSelection) e.insertAfter((e.selection as { index: number }).index, p);
-    else e.addCheckpoint(p);
+    else e.addCheckpointHere(p);
   }
 
   // ---------------------------------------------------------------- hit testing

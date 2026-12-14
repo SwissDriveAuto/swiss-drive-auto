@@ -199,6 +199,35 @@ export class RaceEditor {
     });
   }
 
+  /**
+   * Where a new checkpoint goes in the order (its index): right after the
+   * selected checkpoint, first when the start is selected, else at the end.
+   */
+  get insertIndex(): number {
+    const s = this.selection;
+    if (s?.kind === 'checkpoint' && this.exists(s)) return s.index + 1;
+    if (s?.kind === 'start') return 0;
+    return this.race.checkpoints.length;
+  }
+
+  /** Where a new checkpoint goes, in words ("checkpoint 10, after checkpoint 9"). */
+  get insertText(): string {
+    const i = this.insertIndex;
+    const n = this.race.checkpoints.length;
+    return `checkpoint ${i + 1}, ${i === n ? (n ? `at the end (after checkpoint ${n})` : 'the first') : i === 0 ? 'right after the start' : `after checkpoint ${i}`}`;
+  }
+
+  /** The gate a new checkpoint follows (the one before it in the order, else the start). */
+  get insertAfterPose(): Pose | undefined {
+    const i = this.insertIndex;
+    return i > 0 ? this.race.checkpoints[i - 1] : this.race.start;
+  }
+
+  /** Adds a checkpoint at `pose` where `insertIndex` says; selects it. */
+  addCheckpointHere(pose: Pose): void {
+    this.addCheckpoint(pose, this.insertIndex);
+  }
+
   /** Inserts a checkpoint between checkpoint `index` and the one after it, at `pose` (default: half way). */
   insertAfter(index: number, pose?: Pose): void {
     const r = this.race;

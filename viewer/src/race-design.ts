@@ -9,7 +9,7 @@
  * while it is on (bindings.ts, group `design`); Ctrl+Z / Ctrl+Y undo and redo.
  */
 import type { ActionId } from './bindings.ts';
-import { button, el, heading, numberField, yawOfHeading } from './race-map.ts';
+import { button, el, heading, numberField, orderField, yawOfHeading } from './race-map.ts';
 import { selectionLabel, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose } from './race-model.ts';
 import type { Races } from './races.ts';
@@ -96,9 +96,7 @@ export class Designer3d {
     const sel = e.selection;
     switch (a) {
       case 'design-add': {
-        const s = e.selection;
-        if (s?.kind === 'checkpoint' && s.index < e.race.checkpoints.length - 1) e.insertAfter(s.index, here());
-        else e.addCheckpoint(here());
+        e.addCheckpointHere(here());
         this.host.note(`${selectionLabel(e.selection)} added (${e.widthOf()} m)`);
         break;
       }
@@ -194,7 +192,7 @@ export class Designer3d {
     const s = e.selection;
     const p = e.pose(s);
     const k = (id: ActionId) => this.host.keys(id);
-    const parts: (Node | string)[] = [el('div', { className: 'race-head' }, el('strong', { textContent: `Race designer: ${r.name}${e.dirty ? ' *' : ''}` })), el('div', { className: 'race-title', textContent: `${selectionLabel(s)} · ${r.checkpoints.length} checkpoints · ${r.ramps.length} ramps` })];
+    const parts: (Node | string)[] = [el('div', { className: 'race-head' }, el('strong', { textContent: `Race designer: ${r.name}${e.dirty ? ' *' : ''}` })), el('div', { className: 'race-title', textContent: `${selectionLabel(s)} · ${r.checkpoints.length} checkpoints · ${r.ramps.length} ramps` }), el('small', { textContent: `${k('design-add')} adds ${e.insertText}` })];
     if (s && p) {
       const w = e.widthOf(s);
       if (w !== undefined && s.kind !== 'ramp') {
@@ -202,6 +200,7 @@ export class Designer3d {
         if (s.kind !== 'start') parts.push(button('Use race default', `Back to the race default (${r.gateWidth} m) (${k('design-default-width')})`, () => e.useDefaultWidth()));
       }
       parts.push(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '°' }, (v) => e.rotate(yawOfHeading(v))));
+      if (s.kind === 'checkpoint') parts.push(orderField(e, s.index));
       if (s.kind === 'ramp') {
         const ramp = r.ramps[s.index]!;
         parts.push(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));

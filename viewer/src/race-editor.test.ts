@@ -44,6 +44,36 @@ describe('race editor', () => {
     assert.deepEqual(widths(e), [14, 25, 14, 25]);
   });
 
+  it('adds new checkpoints after the selected one, one after the other, and says where', () => {
+    const e = editor();
+    for (const z of [-100, -200, -300, -400]) e.addCheckpoint({ x: 0, z, yaw: 0 });
+    assert.equal(e.insertText, 'checkpoint 5, at the end (after checkpoint 4)');
+    e.select({ kind: 'checkpoint', index: 1 });
+    assert.equal(e.insertText, 'checkpoint 3, after checkpoint 2');
+    e.addCheckpointHere({ x: 10, z: -210, yaw: 0 });
+    e.addCheckpointHere({ x: 10, z: -220, yaw: 0 });
+    e.addCheckpointHere({ x: 10, z: -230, yaw: 0 });
+    assert.deepEqual(
+      e.race.checkpoints.map((g) => g.z),
+      [-100, -200, -210, -220, -230, -300, -400],
+      'each new one right after the one added before it, not at the end',
+    );
+    assert.deepEqual(e.selection, { kind: 'checkpoint', index: 4 });
+    assert.equal(e.insertAfterPose?.z, -230);
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    assert.equal(e.insertIndex, 0, 'the start selected: first');
+    e.select(undefined);
+    assert.equal(e.insertIndex, 7, 'nothing selected: at the end');
+  });
+
+  it('moves a checkpoint to another number', () => {
+    const e = editor();
+    for (const z of [-1, -2, -3, -4, -5]) e.addCheckpoint({ x: 0, z, yaw: 0 });
+    e.reorder(4, 1);
+    assert.deepEqual(e.race.checkpoints.map((g) => g.z), [-1, -5, -2, -3, -4]);
+    assert.deepEqual(e.selection, { kind: 'checkpoint', index: 1 });
+  });
+
   it('reorders, deletes, undoes and redoes', () => {
     const e = editor();
     for (const z of [-100, -200, -300]) e.addCheckpoint({ x: 0, z, yaw: 0 });
