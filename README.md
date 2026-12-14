@@ -17,15 +17,15 @@ npm run setup -- --canton TI --yes    # download, then build data/world-ti (hour
 VT_VILLAGE_DIR=data/world-ti npm run viewer:dev
 ```
 
-`--area <file>` takes the square of a file in the `site.json` format instead of a canton (the package goes to `data/world-<file name>`). `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger. The viewer starts in the game look (ground textures and trees); `Y` switches to the aerial imagery, low or high, for comparison.
+`--area <file>` takes the square of a file in the `site.json` format instead of a canton (the package goes to `data/world-<file name>`). `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger. The viewer starts in the game look (ground textures and trees); `Y` switches to the aerial imagery, low or high, for comparison. Around the canton the rest of Switzerland is added in simplified form (coarse terrain and ground cover, motorways and main roads you can drive; `--base none` leaves it out).
 
 What to expect, measured for one canton of about 2,800 km² on a 16-core machine:
 
 | | |
 |---|---|
-| Download | 10.7 GB in about 6,300 files (4.8 GB of it is the national landscape model, shared by every canton) |
-| Build | about 75 minutes with 10 parallel jobs (11 CPU hours; it included 10 cm imagery for a part of the area, so a low-imagery build is somewhat shorter) |
-| Built package | about 4 GB, plus a build cache of about 5 GB that makes later builds faster and can be deleted |
+| Download | 11.0 GB in about 6,300 files (4.8 GB of it is the national landscape model and 0.27 GB the national 25 m heights, shared by every canton) |
+| Build | about 75 minutes with 10 parallel jobs (11 CPU hours; it included 10 cm imagery for a part of the area, so a low-imagery build is somewhat shorter), plus about 8 minutes for the national base |
+| Built package | about 4.5 GB with the national base (0.5 GB of it), plus a build cache of about 5.5 GB that makes later builds faster and can be deleted |
 | Building again | seconds when nothing changed; only the jobs whose inputs changed are redone |
 
 The package is built from the swisstopo data as it is on the day of the download. swisstopo updates its datasets (new flights, new buildings and roads, addresses daily), so a package built later can differ from one built earlier. Files already downloaded are not replaced unless they are downloaded again.
