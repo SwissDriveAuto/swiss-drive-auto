@@ -43,7 +43,7 @@
  *
  * Collision: `trunksNear` gives the trunks (thin vertical cylinders, no
  * crowns) of the planted trees near a point, from a spatial hash per cell
- * built on first use (`TreeTrunks`, a collision part for walker and car).
+ * built on first use (`TrunkCollision`, a collision part for walker and car).
  */
 import {
   BufferAttribute,

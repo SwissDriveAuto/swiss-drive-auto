@@ -535,6 +535,13 @@ export class WorldStreamer implements Scenery {
     return this.look;
   }
 
+  /** The tree trunks that collide now within `reach` of (x, z) (tests). */
+  trunksNear(x: number, z: number, reach: number): { x: number; z: number; y0: number; y1: number; r: number }[] {
+    const out: { x: number; z: number; y0: number; y1: number; r: number }[] = [];
+    if (this.look === 'game') this.trees.trunksNear(x, z, reach, (tx, tz, y0, y1, r) => { if (Math.hypot(tx - x, tz - z) <= reach) out.push({ x: tx, z: tz, y0, y1, r }); });
+    return out;
+  }
+
   /**
    * A designer tool's tree edits (removed spots, placed trees): the cells over
    * `changed` (or all) are planted again. The edits are kept by the tool.

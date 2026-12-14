@@ -1180,6 +1180,10 @@ Object.assign(window, {
       const p = driving.vehicle.position;
       return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
     },
+    /** The tree trunks that collide now within `reach` of (x, z), in the game look of a world package (tests). */
+    trunksNear(x: number, z: number, reach: number) {
+      return worldPkg?.trunksNear(x, z, reach) ?? [];
+    },
     /** The stored settings (bindings and options) and whether the settings page is open (tests). */
     get settings() {
       return { ...settings, open: settingsPage.isOpen };
