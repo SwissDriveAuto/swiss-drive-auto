@@ -82,6 +82,12 @@ const VR_SPEED = 1.5;
 const PAD_TURN = 2.6;
 const PAD_PITCH = 1.8;
 const MEASURE_MS = 30_000;
+/** `?at=E,N[,height[,heading]]`: start over this LV95 point (height above the ground, m, default 180; heading in degrees from north, default 0). */
+const atParam = ((): { e: number; n: number; height: number; heading: number } | undefined => {
+  const v = (params.get('at') ?? '').split(',').map(Number);
+  if (v.length < 2 || v.some((x) => !Number.isFinite(x))) return undefined;
+  return { e: v[0]!, n: v[1]!, height: v[2] ?? 180, heading: v[3] ?? 0 };
+})();
 const numberParam = (name: string, fallback: number) => {
   const v = Number(params.get(name));
   return params.has(name) && Number.isFinite(v) ? v : fallback;
@@ -436,7 +442,7 @@ async function load(): Promise<void> {
     attributionEl.textContent = w.attribution;
     attributionEl.hidden = false;
     // the tiles under the house (or the site centre) first: the house stands on them
-    const start = houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
+    const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
     rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
     statusEl.textContent = 'Loading the tiles around the house…';
     await w.settled(30000, (done, total) => splash.step(`Loading the tiles around the house… ${done}/${total}`, 0.05, 0.6, total ? done / total : 0));
@@ -521,14 +527,20 @@ async function load(): Promise<void> {
   }
   if (village) {
     // fly in over the site centre (a world package: the house), looking north at it
-    const c = worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
+    const c = atParam ? { x: atParam.e - village.origin.e0, z: village.origin.n0 - atParam.n } : worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
     const ground = village.terrainHeightAt(c.x, c.z) ?? 0;
     const e = village.extent;
     const back = Math.min(400, (e.maxZ - e.minZ) / 8);
     walker.respawnTo.set(c.x, ground + 2, c.z);
     walker.fly = true;
-    teleport(c.x, ground + 180, c.z + back, 0);
-    desktop.pitch = -Math.atan2(180, back);
+    if (atParam) {
+      // yaw 0 looks north (−z); a heading turns clockwise seen from above
+      teleport(c.x, ground + atParam.height, c.z, -(atParam.heading * Math.PI) / 180);
+      desktop.pitch = -0.15;
+    } else {
+      teleport(c.x, ground + 180, c.z + back, 0);
+      desktop.pitch = -Math.atan2(180, back);
+    }
     hud.setNote(`Flying over the village: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
   } else {
     const start = spawns[0]!;
