@@ -74,7 +74,8 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
     choices: ['Game look: textures and trees', 'Aerial imagery, low', 'Aerial imagery, high'],
   },
   buildingLook: { label: 'Buildings: facades, coloured or plain' },
-  showStats: { label: 'Frame-rate box (top left)' },
+  showStats: { label: 'Frame-rate box (top left)', note: 'also its × and the key under Esc' },
+  helpLevel: { label: 'Key help on screen', note: 'H steps through it: while driving full, driving keys only, none', choices: ['None', 'Driving keys only', 'Full help'] },
   showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
   showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
   treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides' },
@@ -87,7 +88,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
 const SPEED_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed', 'flySpeed'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
-const DISPLAY_OPTIONS: (keyof Options)[] = ['groundLook', 'showStats', 'showCoords', 'showAddress', 'treeCollisions', 'ghostCar'];
+const DISPLAY_OPTIONS: (keyof Options)[] = ['groundLook', 'showStats', 'helpLevel', 'showCoords', 'showAddress', 'treeCollisions', 'ghostCar'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { className?: string } = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);

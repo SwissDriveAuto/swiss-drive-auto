@@ -37,7 +37,7 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
-import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, saveSettings, stepFlySpeed, urlOptions, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, urlOptions, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
@@ -93,8 +93,9 @@ const app = document.getElementById('app')!;
 const statusEl = document.getElementById('status')!;
 const splash = new Splash(document.getElementById('splash')!);
 const helpEl = document.getElementById('help')!;
+const driveKeysEl = document.getElementById('drive-keys')!;
 const attributionEl = document.getElementById('attribution')!;
-const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!, document.getElementById('location')!);
+const hud = new Hud(document.getElementById('stats')!, document.getElementById('stats-box')!, document.getElementById('message')!, document.getElementById('location')!);
 const locationHud = new LocationHud(hud);
 const driveHud = new DriveHud(document.getElementById('drive')!);
 const wheelieMeter = new WheelieMeter(document.getElementById('drive-dash')!);
@@ -214,6 +215,10 @@ function useSettings(s: Settings): void {
   desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
   desktop.invertY = o.invertMouseY;
   hud.statsVisible = o.showStats;
+  // the full help also hides while the mouse is locked and in VR; the setting only says what H last chose
+  if (o.helpLevel < 2) helpEl.hidden = true;
+  else if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) helpEl.hidden = false;
+  driveKeysEl.hidden = o.helpLevel < 1;
   // the ground look when it was changed on the settings page (not otherwise: `?ground=` holds for the visit)
   if (o.groundLook !== storedGround) {
     storedGround = o.groundLook;
@@ -227,7 +232,7 @@ function useSettings(s: Settings): void {
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
   renderPadLayout(document.getElementById('help-pad-keys') as HTMLTableElement, s.bindings);
-  renderDriveKeys(document.getElementById('drive-keys')!, s.bindings, keyLayout);
+  renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
 }
 
 const settingsPage = new SettingsPage({
@@ -1030,7 +1035,7 @@ function onAction(a: Action, source?: 'pad'): void {
       hud.setNote(`Graphics ${graphics.quality}: ${QUALITY_NOTES[graphics.quality]}`);
       break;
     case 'help':
-      helpEl.hidden = !helpEl.hidden;
+      stepHelp();
       break;
     case 'hud':
       hud.panel.visible = !hud.panel.visible;
@@ -1348,6 +1353,25 @@ function stepFlying(dir: 1 | -1): void {
 }
 
 /** Switches a display option on or off and remembers it in the settings. */
+const HELP_NOTES = ['Key help hidden (H brings it back)', 'Key help: the driving keys only', 'Key help: full'];
+
+/** The help key: the next help level, kept in the settings (see nextHelpLevel). */
+function stepHelp(): void {
+  const level = settings.options.helpLevel;
+  const shown = helpEl.hidden ? Math.min(level, 1) : level;
+  const next = nextHelpLevel(shown, !!driving?.active);
+  const s = { ...settings, options: { ...settings.options, helpLevel: next } };
+  useSettings(s);
+  helpEl.hidden = next < 2;
+  saveSettings(settingsStorage, s);
+  // on foot the driving keys line is not on screen: level 1 looks hidden there
+  hud.setNote(!driving?.active && next === 1 ? 'Key help hidden (H shows it)' : HELP_NOTES[next]!);
+}
+
+document.getElementById('stats-close')!.addEventListener('click', () => {
+  if (settings.options.showStats) toggleOption('showStats', 'Frame-rate box');
+});
+
 function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
   const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
   useSettings(next);

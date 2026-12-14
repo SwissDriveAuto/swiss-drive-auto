@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, saveSettings, stepFlySpeed, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
 
 class MemoryStorage implements SettingsStorage {
   readonly data = new Map<string, string>();
@@ -161,5 +161,14 @@ describe('a new default against saved bindings', () => {
     // a saved map binding is the user's own too: nothing is taken
     const both = fromStored({ version: 1, bindings: { colours: { keys: ['KeyM'] }, map: { keys: ['KeyM'] } } });
     assert.deepEqual([both.settings.bindings.colours.keys, both.settings.bindings.map.keys], [['KeyM'], ['KeyM']]);
+  });
+});
+
+describe('nextHelpLevel', () => {
+  it('steps full, driving keys only, none and back while driving', () => {
+    assert.deepEqual([2, 1, 0].map((l) => nextHelpLevel(l, true)), [1, 0, 2]);
+  });
+  it('on foot only hides or shows the full help', () => {
+    assert.deepEqual([2, 1, 0].map((l) => nextHelpLevel(l, false)), [1, 2, 2]);
   });
 });

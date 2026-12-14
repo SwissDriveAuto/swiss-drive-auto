@@ -33,8 +33,10 @@ export interface Options {
   groundLook: number;
   /** The building look (toggled with its key, not on the page): 0 facades, 1 coloured, 2 plain (BUILDING_LOOKS). */
   buildingLook: number;
-  /** The frame-rate box at the top left. */
+  /** The frame-rate box at the top left (H does not touch it; its own key and its × do). */
   showStats: boolean;
+  /** How much key help is on screen (H steps through it): 2 the full help, 1 only the driving keys line, 0 none . */
+  helpLevel: number;
   /** The coordinates line (WGS84, LV95 and height). */
   showCoords: boolean;
   /** The location line (address, street, motorway and exit, locality) of world packages with the address layer. */
@@ -51,6 +53,16 @@ export interface Options {
   vehicle: number;
   /** Flying speed over a village or world, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
   flySpeed: number;
+}
+
+/**
+ * The help level after a press of the help key. `shown` is the level on screen now (the full help also hides while the
+ * mouse is locked). Driving steps full → driving keys only → none → full; on foot the driving keys line is not on screen,
+ * so the key just hides or shows the full help.
+ */
+export function nextHelpLevel(shown: number, driving: boolean): number {
+  if (!driving) return shown >= 2 ? 1 : 2;
+  return shown <= 0 ? 2 : shown - 1;
 }
 
 /** The speed the built-in car reaches on paved roads, km/h. */
@@ -70,7 +82,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, showCoords: false, showAddress: true, treeCollisions: true, ghostCar: true, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, flySpeed: 144 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showCoords: false, showAddress: true, treeCollisions: true, ghostCar: true, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, flySpeed: 144 };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -86,6 +98,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   groundLook: { min: 0, max: 2, step: 1 },
   buildingLook: { min: 0, max: 2, step: 1 },
   showStats: 'boolean',
+  helpLevel: { min: 0, max: 2, step: 1 },
   showCoords: 'boolean',
   showAddress: 'boolean',
   treeCollisions: 'boolean',

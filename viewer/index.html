@@ -16,7 +16,10 @@
   <body>
     <div id="app"></div>
     <div id="hud-tl">
-      <pre id="stats" class="panel"></pre>
+      <div id="stats-box" class="panel">
+        <button id="stats-close" type="button" title="Hide the frame-rate box (it stays hidden; turn it back on in the settings)" aria-label="Hide the frame-rate box">×</button>
+        <pre id="stats"></pre>
+      </div>
       <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>
     </div>
     <div id="message" class="panel" hidden></div>

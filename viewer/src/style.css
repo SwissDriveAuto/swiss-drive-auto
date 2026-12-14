@@ -36,7 +36,32 @@ body {
   position: static;
 }
 #stats {
+  margin: 0;
+  padding-right: 18px;
   font: 13px/1.35 ui-monospace, monospace;
+}
+#stats-box {
+  position: relative;
+}
+/* the frame-rate box's close button: the panels let clicks through, this one takes them */
+#stats-close {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(243, 243, 243, 0.6);
+  font: 18px/22px system-ui, sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#stats-close:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
 }
 #location {
   font: 15px/1.35 system-ui, sans-serif;
@@ -88,7 +113,8 @@ body {
 #drive[hidden],
 #drive-guide[hidden],
 #help[hidden],
-#stats[hidden],
+#stats-box[hidden],
+#drive-keys[hidden],
 #location[hidden],
 #message[hidden],
 #attribution[hidden] {

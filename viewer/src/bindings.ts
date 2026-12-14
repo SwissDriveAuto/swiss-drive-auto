@@ -156,7 +156,7 @@ export const ACTIONS = [
   { id: 'address', label: 'Show / hide the location line (address, street, motorway exit)', short: 'location line', group: 'general', kind: 'button' },
   { id: 'tree-collisions', label: 'Tree collisions on / off (trunks stop the walker and the car)', short: 'tree collisions', group: 'general', kind: 'button' },
   { id: 'mouse-lock', label: 'Lock the mouse for looking (Esc releases it)', short: 'lock the mouse', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },
-  { id: 'help', label: 'Hide / show the help', short: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
+  { id: 'help', label: 'Help: full, driving keys only, none (steps through them; remembered)', short: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
   { id: 'settings', label: 'Settings: re-map keys and gamepad', short: 'settings (hold)', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },
 ] as const satisfies readonly ActionSpec[];
 
