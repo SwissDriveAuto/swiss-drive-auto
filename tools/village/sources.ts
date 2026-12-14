@@ -5,11 +5,13 @@
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { ADDRESSES_COLLECTION } from '../swisstopo-download/profiles.ts';
 
 export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
 export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
 export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
+export { ADDRESSES_COLLECTION };
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
 export interface RasterTile {
@@ -44,6 +46,8 @@ export interface SwisstopoFiles {
   buildings: SourceFile[];
   /** The swissTLM3D GeoPackage (zipped), newest release first; empty when not downloaded. */
   roads: SourceFile[];
+  /** The official directory of building addresses (zipped CSV), newest release first; empty when not downloaded. */
+  addresses: SourceFile[];
 }
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
@@ -63,6 +67,10 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
     roads: entries
       .filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip'))
+      .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
+      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+    addresses: entries
+      .filter((e) => e.collection === ADDRESSES_COLLECTION && e.path.endsWith('.csv.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
   };

@@ -46,7 +46,7 @@ Options (world):
   --radius <m>        Build only the tiles within m metres (square) of the site centre.
   --only <e0,n0,e1,n1>  Build only the tiles overlapping this LV95 rectangle.
   --levels <a,b,..>   Build only these terrain levels (0 = roots).
-  --layers <list>     Any of terrain,buildings,roads,far,map,ground (default all).`;
+  --layers <list>     Any of terrain,buildings,roads,far,map,ground,address (default all).`;
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
   const { values, positionals } = parseArgs({

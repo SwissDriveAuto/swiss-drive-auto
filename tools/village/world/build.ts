@@ -12,7 +12,7 @@ import type { Rect } from '../../lib/geometry.ts';
 import { rectsOverlap } from '../../lib/geometry.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
-import { datasetYear, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
+import { ADDRESSES_COLLECTION, datasetYear, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
 import { boxesFile, GENERATOR, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
@@ -20,14 +20,15 @@ import { MAP_LEVELS } from './navmap.ts';
 import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
+import type { AddressManifest } from './address-format.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldLayer, type WorldManifest, type WorldTerrainTile } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 1, address: 1 } as const;
 
-export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map' | 'ground';
-export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map', 'ground'];
+export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
+export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
 
 export interface WorldBuildOptions {
   files: SwisstopoFiles;
@@ -103,7 +104,8 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const g = plan.grid;
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(g, plan.layerLevel), rows: levelRows(g, plan.layerLevel) };
   const tlm = files.roads[0];
-  const ctx: JobContext = { out, cache, origin, area, terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}) };
+  const addressCsv = files.addresses[0];
+  const ctx: JobContext = { out, cache, origin, area, terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}) };
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
   const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
 
@@ -280,6 +282,19 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         def: () => ({ kind: 'map', id: b.id, rect: b.rect, grid: { originE: g.originE, originN: g.originN } }),
       });
     }
+  }
+
+  // ---- addresses: one job for the whole area (the national CSV is streamed once), tiles on the 1 km grid
+  if (layers.has('address') && tlm) {
+    const grid = { originE: g.originE, originN: g.originN, size: layerGrid.size };
+    jobs.push({
+      id: 'address',
+      kind: 'address',
+      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}`,
+      deps: [],
+      priority: -0.5,
+      def: () => ({ kind: 'address', grid }),
+    });
   }
 
   // ---- run
@@ -464,11 +479,14 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
       sourceOf('SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
       ...(buildings ? [sourceOf('swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`)))] : []),
       ...(files.roads[0] && (roads || groundTiles) ? [sourceOf('swissTLM3D', ROADS_COLLECTION, [files.roads[0]])] : []),
+      ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? [sourceOf('Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]])] : []),
     ],
     attribution: ATTRIBUTION,
   };
   const map = mapManifest(plan, state);
   if (map) manifest.map = map;
+  const address = addressManifest(plan, state);
+  if (address) manifest.address = address;
   return writeMergedManifest(out, manifest);
 }
 
@@ -500,6 +518,22 @@ export function mapManifest(plan: WorldPlan, state: BuildState): MapManifest | u
     graph: 'nav/graph.json',
     places: 'nav/places.json',
     counts: { nodes: nav.nodes as number, edges: nav.edges as number, places: (nav.places as MapManifest['counts']['places']) ?? {} },
+  };
+}
+
+/** The manifest's `address` entry from the build state, or undefined before the address job ran. */
+export function addressManifest(plan: WorldPlan, state: BuildState): AddressManifest | undefined {
+  const r = state.jobs.address?.result;
+  if (!r?.files.length) return undefined;
+  const g = plan.grid;
+  const tiles = ((r.tiles as [number, number][] | undefined) ?? []).slice().sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  return {
+    files: 'nav/address/{x}_{y}.json',
+    size: tileSize(g, plan.layerLevel),
+    originX: g.originE - plan.origin.e0,
+    originZ: plan.origin.n0 - g.originN,
+    tiles,
+    counts: r.counts as AddressManifest['counts'],
   };
 }
 
