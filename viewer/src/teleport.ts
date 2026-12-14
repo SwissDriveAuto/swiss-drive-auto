@@ -1,0 +1,313 @@
+/**
+ * Teleporting to a point chosen on the map (spec §12, "Teleport"). The rules
+ * by the way one moves:
+ *
+ * - **Driving** (car or motorbike): the vehicle comes along. It is put on the
+ *   nearest drivable road within `TELEPORT.roadReach` of the point, facing
+ *   along it; without one, on the ground at the point (or at the nearest free
+ *   spot when the point is inside a building). Standing still and upright;
+ *   the caller's clear placement (`Driving.placeClear`) still moves it back
+ *   on a road should a wall be in the way.
+ * - **Flying**: the altitude is kept, but at least `TELEPORT.flyMargin` above
+ *   the highest thing at the point (terrain, roofs, tree tops, bridge decks).
+ *   Before the tiles there are loaded, a safe bound from the tile boxes is
+ *   used (the tallest building of the buildings tile, the highest terrain of
+ *   the finest terrain tile); once they are loaded the altitude is corrected
+ *   to the real rule, as long as the player has not moved.
+ * - **Walking**: on the ground at the point; inside a building's plan, just
+ *   outside its nearest wall (the nearest free spot), else on the nearest road.
+ *
+ * Walking and driving (and a race start, which needs the roads) hold the
+ * player still over the point until what the placement stands on is loaded
+ * (at most `TELEPORT.holdMs`); the world streams in meanwhile, nothing blocks.
+ * During a race a teleport is refused. Pure apart from the host: tested
+ * under `node:test`.
+ */
+
+export type MoveMode = 'drive' | 'fly' | 'walk';
+
+export const TELEPORT = {
+  /** Flying: at least this far above the highest thing at the point, m. */
+  flyMargin: 5,
+  /** Driving: a road within this of the point is driven onto, m. */
+  roadReach: 60,
+  /** A free spot (out of a building) is looked for within this of the point, m. */
+  outsideReach: 40,
+  /** Then the nearest road within this, m. */
+  roadFallback: 500,
+  /** The highest thing is looked for within this of the point (the player's size and a margin), m. */
+  topRadius: 4,
+  /** At most this long the player is held while the world loads, ms. */
+  holdMs: 12000,
+  /** Flying: the altitude follows the loading tiles for this long, ms. */
+  watchMs: 20000,
+  /** Flying: the altitude may go down only once the tiles have been ready this long (the trees are planted after them), ms. */
+  settleMs: 1500,
+  /** Kept this far inside the area, m. */
+  edge: 5,
+} as const;
+
+export interface Pose2 {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** Flying: the altitude `current` is kept, but at least `margin` above `top` (the highest thing at the point). */
+export function flyAltitude(current: number, top: number | undefined, margin: number = TELEPORT.flyMargin): number {
+  return top === undefined ? current : Math.max(current, top + margin);
+}
+
+/** The highest of heights (undefined ones left out). */
+export function highest(...hs: (number | undefined)[]): number | undefined {
+  let best: number | undefined;
+  for (const h of hs) if (h !== undefined && Number.isFinite(h) && (best === undefined || h > best)) best = h;
+  return best;
+}
+
+/** The point and points on a circle of `radius` around it (where the highest thing is looked for). */
+export function samplePoints(x: number, z: number, radius: number = TELEPORT.topRadius, n = 8): [number, number][] {
+  const out: [number, number][] = [[x, z]];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    out.push([x + Math.cos(a) * radius, z + Math.sin(a) * radius]);
+  }
+  return out;
+}
+
+/**
+ * The free spot nearest (x, z): the point itself when `blocked` says it is
+ * free, else on the first ring of growing radius (`step` m apart, `dirs`
+ * directions each) within `reach` with a free spot: the middle of its longest
+ * free arc (straight out of the nearest wall); undefined when there is none.
+ */
+export function nearestFree(x: number, z: number, blocked: (x: number, z: number) => boolean, reach: number = TELEPORT.outsideReach, step = 1, dirs = 24): { x: number; z: number } | undefined {
+  if (!blocked(x, z)) return { x, z };
+  for (let r = step; r <= reach + 1e-9; r += step) {
+    const at = (i: number) => {
+      const a = (i / dirs) * Math.PI * 2;
+      return { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+    };
+    const free = Array.from({ length: dirs }, (_, i) => {
+      const p = at(i);
+      return !blocked(p.x, p.z);
+    });
+    if (!free.some(Boolean)) continue;
+    if (free.every(Boolean)) return at(0);
+    // the longest run of free directions around the ring (it may wrap), and its middle
+    let best = { start: 0, length: 0 };
+    const first = free.indexOf(false);
+    for (let k = 0, run = 0; k < dirs; k++) {
+      const i = (first + 1 + k) % dirs;
+      run = free[i] ? run + 1 : 0;
+      if (run > best.length) best = { start: i - run + 1, length: run };
+    }
+    return at((best.start + (best.length - 1) / 2 + dirs) % dirs);
+  }
+  return undefined;
+}
+
+/** What a placement asks of the world. */
+export interface PlaceQueries {
+  /** The drivable road point nearest (x, z) within `reach`, facing along it the way nearest `yaw`, or undefined. */
+  road(x: number, z: number, reach: number, yaw: number): Pose2 | undefined;
+  /** Nobody can stand at (x, z): inside a building's plan, or against a wall. */
+  blocked(x: number, z: number): boolean;
+  /** The highest thing at (x, z) (terrain, roofs, tree tops, bridge decks), undefined where nothing is loaded. */
+  top(x: number, z: number): number | undefined;
+}
+
+export interface Placement extends Pose2 {
+  mode: MoveMode;
+  /** Flying: the altitude. */
+  y?: number;
+  /** How the spot was found: on a road, at the point, outside the building at the point, or on the nearest road because nothing nearer was free. */
+  how: 'road' | 'point' | 'outside' | 'road-fallback';
+}
+
+const yawTo = (from: { x: number; z: number }, to: { x: number; z: number }) => Math.atan2(-(to.x - from.x), -(to.z - from.z));
+
+/** Where a teleport to `target` puts the player who moves by `mode`, now at altitude `player.y` looking along `player.yaw` (see the module comment). */
+export function placeFor(mode: MoveMode, target: { x: number; z: number }, player: { y: number; yaw: number }, q: PlaceQueries): Placement {
+  const { x, z } = target;
+  const yaw = player.yaw;
+  if (mode === 'fly') return { mode, x, z, yaw, y: flyAltitude(player.y, q.top(x, z)), how: 'point' };
+  if (mode === 'drive') {
+    const road = q.road(x, z, TELEPORT.roadReach, yaw);
+    if (road) return { mode, ...road, how: 'road' };
+  }
+  const free = nearestFree(x, z, (px, pz) => q.blocked(px, pz));
+  if (free) {
+    const moved = Math.hypot(free.x - x, free.z - z) > 0.01;
+    // out of a building on foot: facing it
+    return { mode, x: free.x, z: free.z, yaw: moved && mode === 'walk' ? yawTo(free, target) : yaw, how: moved ? 'outside' : 'point' };
+  }
+  const road = q.road(x, z, TELEPORT.roadFallback, yaw);
+  if (road) return { mode, ...road, how: 'road-fallback' };
+  return { mode, x, z, yaw, how: 'point' };
+}
+
+/** A few words for the note after a teleport. */
+export function placementText(p: Placement): string {
+  const how = { road: 'on the road', point: '', outside: 'just outside the building at the point', 'road-fallback': 'on the nearest road (nothing free nearer)' }[p.how];
+  const what = p.mode === 'drive' ? 'Teleported with the vehicle' : p.mode === 'fly' ? 'Teleported, flying' : 'Teleported';
+  return how ? `${what} ${how}` : what;
+}
+
+/** The world and the player as the teleport sees them (main.ts). */
+export interface TeleportHost {
+  mode(): MoveMode;
+  player(): { x: number; y: number; z: number; yaw: number };
+  racing(): boolean;
+  /** The area one can be in. */
+  extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Whether what a placement at (x, z) stands on is loaded; `roads`: also the road centrelines around it. */
+  ready(x: number, z: number, roads: boolean): boolean;
+  /** The terrain height at (x, z) now, if any terrain is loaded there. */
+  ground(x: number, z: number): number | undefined;
+  /** A safe upper bound of everything at (x, z) before its tiles are loaded (from the tile boxes). */
+  bound(x: number, z: number): number | undefined;
+  queries: PlaceQueries;
+  /** Holds the player still at (x, y, z) looking along `yaw` while the world loads (no physics). */
+  hold(x: number, y: number, z: number, yaw: number): void;
+  /** Puts the player at the placement (and ends a hold). */
+  place(p: Placement): void;
+  /** Flying: sets the altitude. */
+  setFlyY(y: number): void;
+  note(text: string): void;
+}
+
+export interface TeleportOptions {
+  /** Preferred heading (a race start), else the player's. */
+  yaw?: number;
+  /** Wait for the road centrelines too (a race start needs them to put the car on the line). */
+  roads?: boolean;
+  /** Also during a race (starting another race from the list aborts the run first). */
+  force?: boolean;
+  /** Name of the place, for the note. */
+  label?: string;
+}
+
+interface Hold {
+  x: number;
+  z: number;
+  mode: MoveMode;
+  /** The altitude before (kept when flying) and the height held at. */
+  y: number;
+  hy: number;
+  yaw: number;
+  roads: boolean;
+  label: string;
+  since: number | undefined;
+  resolve: (ok: boolean) => void;
+}
+
+interface Watch {
+  x: number;
+  z: number;
+  /** The altitude kept (before the teleport) and the one set now. */
+  kept: number;
+  y: number;
+  since: number | undefined;
+  readySince: number | undefined;
+  last: number;
+}
+
+export class Teleporter {
+  private readonly host: TeleportHost;
+  private pending: Hold | undefined;
+  private watch: Watch | undefined;
+
+  constructor(host: TeleportHost) {
+    this.host = host;
+  }
+
+  /** Whether the player is held while the world loads (main.ts skips moving them). */
+  get holding(): boolean {
+    return !!this.pending;
+  }
+
+  /** Teleports to (x, z); resolves with whether it happened (false: refused, or replaced by another). */
+  go(x: number, z: number, opts: TeleportOptions = {}): Promise<boolean> {
+    const h = this.host;
+    if (h.racing() && !opts.force) {
+      h.note('No teleport during a race: abort it first');
+      return Promise.resolve(false);
+    }
+    const e = h.extent;
+    const m = TELEPORT.edge;
+    x = Math.min(e.maxX - m, Math.max(e.minX + m, x));
+    z = Math.min(e.maxZ - m, Math.max(e.minZ + m, z));
+    const mode = h.mode();
+    const p = h.player();
+    const yaw = opts.yaw ?? p.yaw;
+    const label = opts.label ? ` to ${opts.label}` : '';
+    this.pending?.resolve(false);
+    this.pending = undefined;
+    this.watch = undefined;
+    // the safe bound until the tiles there are loaded
+    const safe = highest(h.bound(x, z), h.queries.top(x, z), h.ground(x, z));
+    if (mode === 'fly' && !opts.roads) {
+      const y = flyAltitude(p.y, safe);
+      h.place({ mode, x, z, yaw, y, how: 'point' });
+      this.watch = { x, z, kept: p.y, y, since: undefined, readySince: undefined, last: -Infinity };
+      h.note(`Teleported${label}, flying${y > p.y + 0.5 ? ` (${Math.round(y - p.y)} m higher, clear of what is below)` : ''}`);
+      return Promise.resolve(true);
+    }
+    // walking and driving: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded
+    const g = h.ground(x, z);
+    const hy = (g ?? safe ?? p.y) + 2;
+    return new Promise((resolve) => {
+      this.pending = { x, z, mode, y: p.y, hy, yaw, roads: !!opts.roads, label, since: undefined, resolve };
+      h.hold(x, hy, z, yaw);
+      if (!h.ready(x, z, !!opts.roads)) h.note(`Teleporting${label}: loading the area…`);
+    });
+  }
+
+  /** Per frame (`now` in ms): ends a hold when the world is ready, corrects a flight's altitude. Returns whether the player is held. */
+  update(now: number): boolean {
+    const hold = this.pending;
+    if (hold) {
+      hold.since ??= now;
+      if (!this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < TELEPORT.holdMs) {
+        this.host.hold(hold.x, hold.hy, hold.z, hold.yaw);
+        return true;
+      }
+      this.pending = undefined;
+      const p = placeFor(hold.mode, hold, { y: hold.y, yaw: hold.yaw }, this.host.queries);
+      this.host.place(p);
+      this.host.note(`${placementText(p)}${hold.label}${now - hold.since >= TELEPORT.holdMs ? ' (the area is still loading)' : ''}`);
+      if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, y: p.y!, since: now, readySince: undefined, last: -Infinity };
+      hold.resolve(true);
+    }
+    this.follow(now);
+    return false;
+  }
+
+  /** Flying after a teleport: the altitude follows the rule as the tiles at the point load, until the player moves. */
+  private follow(now: number): void {
+    const w = this.watch;
+    if (!w) return;
+    w.since ??= now;
+    const p = this.host.player();
+    if (this.host.mode() !== 'fly' || Math.hypot(p.x - w.x, p.z - w.z) > 1.5 || Math.abs(p.y - w.y) > 0.5 || now - w.since > TELEPORT.watchMs) {
+      this.watch = undefined;
+      return;
+    }
+    if (now - w.last < 250) return;
+    w.last = now;
+    if (!this.host.ready(w.x, w.z, false)) return;
+    w.readySince ??= now;
+    const y = flyAltitude(w.kept, this.host.queries.top(w.x, w.z));
+    // up at once; down (from the safe bound to the rule) only once the trees there have had time to appear
+    if (y > w.y + 0.3 || (y < w.y - 0.3 && now - w.readySince >= TELEPORT.settleMs)) {
+      this.host.setFlyY(y);
+      w.y = y;
+    }
+  }
+
+  /** The flight being corrected (tests). */
+  get watching(): boolean {
+    return !!this.watch;
+  }
+}

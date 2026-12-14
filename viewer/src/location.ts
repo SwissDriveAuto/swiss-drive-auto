@@ -305,17 +305,30 @@ export class AddressTiles {
 
   /** The loaded tiles within `radius` of (x, z); starts loading the missing ones. */
   near(x: number, z: number, radius: number): AddressTile[] {
-    const m = this.manifest;
     const out: AddressTile[] = [];
+    for (const [tx, ty] of this.cells(x, z, radius)) {
+      const t = this.tile(tx, ty);
+      if (t) out.push(t);
+    }
+    return out;
+  }
+
+  /** The tiles within `radius` of (x, z) once those being loaded have arrived (a destination's label: the tile may not be loaded yet). */
+  async load(x: number, z: number, radius: number): Promise<AddressTile[]> {
+    this.near(x, z, radius);
+    await Promise.all(this.cells(x, z, radius).map(([tx, ty]) => this.tiles.get(`${tx}_${ty}`)).filter((t): t is Promise<void> => t instanceof Promise));
+    return this.near(x, z, radius);
+  }
+
+  /** The grid cells within `radius` of (x, z). */
+  private cells(x: number, z: number, radius: number): [number, number][] {
+    const m = this.manifest;
+    const out: [number, number][] = [];
     const x0 = Math.floor((x - radius - m.originX) / m.size);
     const x1 = Math.floor((x + radius - m.originX) / m.size);
     const y0 = Math.floor((z - radius - m.originZ) / m.size);
     const y1 = Math.floor((z + radius - m.originZ) / m.size);
-    for (let ty = y0; ty <= y1; ty++)
-      for (let tx = x0; tx <= x1; tx++) {
-        const t = this.tile(tx, ty);
-        if (t) out.push(t);
-      }
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) out.push([tx, ty]);
     return out;
   }
 
