@@ -55,6 +55,42 @@ export interface MapOverlay {
   pick?(x: number, z: number, mpp: number): boolean;
 }
 
+/**
+ * Several overlays as one: drawn in order, the last on top; a press, a click,
+ * a key, the wheel or the pad's A goes to the first that takes it (the drag
+ * after a press to the one that took the press). Their panels sit side by side.
+ */
+export function stackOverlays(...list: MapOverlay[]): MapOverlay {
+  let pressed: MapOverlay | undefined;
+  const panel = el('div', { className: 'map-overlays' }, ...list.map((o) => o.panel));
+  panel.style.display = 'contents';
+  return {
+    panel,
+    set redraw(fn: (() => void) | undefined) {
+      for (const o of list) o.redraw = fn;
+    },
+    get redraw() {
+      return list[0]?.redraw;
+    },
+    draw: (c, sx, sy, k, mpp) => {
+      for (const o of list) o.draw(c, sx, sy, k, mpp);
+    },
+    down(x, z, e, mpp) {
+      pressed = list.find((o) => o.down?.(x, z, e, mpp));
+      return !!pressed;
+    },
+    move: (x, z, e) => pressed?.move?.(x, z, e),
+    up(x, z, e, moved) {
+      pressed?.up?.(x, z, e, moved);
+      pressed = undefined;
+    },
+    click: (x, z, e, mpp) => list.some((o) => o.click?.(x, z, e, mpp)),
+    key: (e) => list.some((o) => o.key?.(e)),
+    wheel: (x, z, e) => list.some((o) => o.wheel?.(x, z, e)),
+    pick: (x, z, mpp) => list.some((o) => o.pick?.(x, z, mpp)),
+  };
+}
+
 const MIN_MPP = 0.15;
 /** Farthest zoom out, m per CSS pixel: the area's overview; a package with the country overview (national base) shows the whole country. */
 const MAX_MPP = 80;
@@ -129,6 +165,11 @@ export class MapScreen {
 
   get isOpen(): boolean {
     return this.open;
+  }
+
+  /** The map tiles (the race designer's removal tool finds mapped buildings in them). */
+  get data(): MapData {
+    return this.host.data;
   }
 
   openAt(): void {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { newRace } from './src/race-model.ts';
+import { emptyDoc, newRemoval, restoreRemoval, type RemovalsDoc } from './src/removals.ts';
 import { MemoryUserStore } from './src/user-store.ts';
 import { FileStore, parseApiPath, userDir, userStorage } from './user-storage.ts';
 
@@ -93,6 +94,20 @@ describe('user storage', () => {
       assert.equal((await put(JSON.stringify(r), 'application/json', r.id, { Origin: new URL(base).origin })).status, 200);
       assert.equal((await fetch(`${base}races/..%2F..%2Fpackage`)).status, 404);
       assert.equal((await fetch(`${base}races`, { method: 'POST' })).status, 405);
+    });
+
+    it('keeps removed objects, one document per kind, with the first deletion date', async () => {
+      // invented coordinates
+      const r = newRemoval({ kind: 'building', scope: 'map', e: 2_100_000, n: 1_100_000, label: 'Invented building' }, new Date('2026-03-01T10:00:00Z'));
+      const doc: RemovalsDoc = { ...emptyDoc('building'), records: [restoreRemoval(r, new Date('2026-03-02T10:00:00Z'))] };
+      const put = (id: string, body: unknown) => fetch(`${base}removals/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal((await put('buildings', doc)).status, 200);
+      const back = (await (await fetch(`${base}removals/buildings`)).json()) as RemovalsDoc;
+      assert.equal(back.records[0]!.deletedAt, '2026-03-01T10:00:00.000Z');
+      assert.equal(back.records[0]!.restoredAt, '2026-03-02T10:00:00.000Z');
+      assert.equal((await put('trees', doc)).status, 422, 'the buildings document under the trees id');
+      assert.equal((await put('buildings', { ...doc, records: [{ ...r, history: [] }] })).status, 422);
+      assert.deepEqual(((await (await fetch(`${base}removals`)).json()) as { entries: { id: string }[] }).entries.map((e) => e.id), ['buildings']);
     });
   });
 

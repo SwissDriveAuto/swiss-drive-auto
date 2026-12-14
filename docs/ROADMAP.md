@@ -62,7 +62,8 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 
 - [ ] Forest area: the player clicks points on the terrain (slopes included) to outline an area, and the inside is filled with forest
 - [ ] Forest mix: choose the tree species for an area, or a mixed forest with a percentage per species
-- [ ] Tree edits in the designer: delete single generated trees and place trees by hand (the viewer already takes them as `TreeEdits`; an editor and storage are missing)
+- [x] Remove buildings and trees in the race designers: a building from the map, a tree only in one race or from the map, saved in the user folder with the first removal date; restore and remove again on the settings page and the map
+- [ ] Tree edits in the designer: place trees by hand (removing single trees is done, see above)
 - [ ] Tree catalogue: start with the best-known trees of the canton of Ticino (for example chestnut, beech, birch, larch, spruce, palm)
 - [ ] Single trees: place one tree and set its species, height and crown width
 - [ ] Lights: place street lamps and other lights

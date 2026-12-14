@@ -55,6 +55,10 @@ import { packageStamp, Races } from './races.ts';
 import { RaceMap } from './race-map.ts';
 import { Designer3d } from './race-design.ts';
 import { HttpUserStore } from './user-store.ts';
+import { RemovalBook } from './removals.ts';
+import { RemovalTool } from './removal-tool.ts';
+import { stackOverlays } from './map-screen.ts';
+import { AddressTiles, addressText, describeLocation } from './location.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
@@ -161,6 +165,13 @@ let nav: Navigation | undefined;
 let races: Races | undefined;
 let raceMap: RaceMap | undefined;
 let designer: Designer3d | undefined;
+/** Removing buildings and trees in the race designers (removal-tool.ts); world packages only. */
+let removals: RemovalTool | undefined;
+/** The settings page's "Removed objects" tab (filled once a world package is loaded). */
+const removedTab = Object.assign(document.createElement('div'), { textContent: 'Buildings and trees can be removed in the race designers of a world package; none is loaded.' });
+/** The crosshair of the 3D race designer (the remove action picks what it points at). */
+const aimEl = Object.assign(document.createElement('div'), { id: 'design-aim', hidden: true });
+document.body.appendChild(aimEl);
 
 // ---------------------------------------------------------------- settings: bindings and look options
 
@@ -229,6 +240,7 @@ const settingsPage = new SettingsPage({
     desktop.setPaused(false);
     document.body.classList.remove('settings-open');
   },
+  removed: removedTab,
 });
 document.body.appendChild(settingsPage.root);
 const gear = document.getElementById('settings-button')!;
@@ -501,7 +513,7 @@ function makeNavigation(v: Scenery): Navigation {
       if (open && document.pointerLockElement) document.exitPointerLock();
       desktop.setPaused(open);
     },
-    ...(raceMap ? { overlay: raceMap } : {}),
+    ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : {}),
   });
 }
 
@@ -551,6 +563,7 @@ function setupRaces(v: Scenery): void {
     if (nav?.mapOpen) nav.toggleMap();
     if (r.editor) void r.start(r.editor.race, { ...(from !== undefined ? { from } : {}), test: true });
   };
+  if (worldPkg) setupRemovals(worldPkg, r);
   designer = new Designer3d({
     races: r,
     pose() {
@@ -566,6 +579,8 @@ function setupRaces(v: Scenery): void {
     keys: (id) => keys(id),
     testDrive,
     openMap: () => nav?.toggleMap(),
+    remove: (map) => removals?.action(map),
+    removalPanel: () => removals?.designerPanel('3d'),
   });
   raceMap = new RaceMap({
     races: r,
@@ -577,8 +592,57 @@ function setupRaces(v: Scenery): void {
       void designer?.toggle(true);
     },
     testDrive,
+    removeAt: (x, z, mpp) => removals?.mapClick(x, z, mpp),
+    removalPanel: (toolOn) => removals?.designerPanel('map', toolOn),
   });
   void r.load();
+}
+
+/** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
+function setupRemovals(w: WorldStreamer, r: Races): void {
+  const book = new RemovalBook(new HttpUserStore());
+  const address = w.manifest.address ? new AddressTiles(w.manifest.address, VILLAGE_URL) : undefined;
+  const tool = new RemovalTool({
+    book,
+    world: w,
+    races: r,
+    scene,
+    aim() {
+      const origin = camera.getWorldPosition(new Vector3());
+      return { origin, dir: camera.getWorldDirection(new Vector3()) };
+    },
+    note: (text) => hud.setNote(text),
+    keys: (id) => keys(id),
+    async label(kind, x, z) {
+      if (!address) return '';
+      // the address tiles load on demand: wait a little for them
+      let tiles = address.near(x, z, 100);
+      for (let i = 0; i < 15 && !tiles.length; i++) {
+        await new Promise((res) => setTimeout(res, 100));
+        tiles = address.near(x, z, 100);
+      }
+      const where = describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text;
+      return kind === 'building' ? (addressText(tiles, x, z, 40) ?? where) : where;
+    },
+    mapBuildingAt: (x, z) => nav?.mapScreen?.data.buildingAt(x, z),
+    showOnMap(x, z) {
+      settingsPage.close();
+      if (!nav) return;
+      if (!nav.mapOpen) nav.toggleMap();
+      nav.mapScreen?.show(x, z, 1.5);
+    },
+    changed() {
+      designer?.render();
+      raceMap?.render();
+    },
+  });
+  removals = tool;
+  r.onDuplicate = (from, to) => void book.copyRace(from, to).catch((err: unknown) => console.warn('[removals] copy', err));
+  removedTab.replaceChildren(tool.list);
+  void book.load().catch((err: unknown) => {
+    console.error('[removals] could not load', err);
+    hud.setNote(`Removed objects could not be loaded: ${err instanceof Error ? err.message : String(err)}`);
+  });
 }
 
 function navPlayer(): { x: number; z: number; yaw: number } {
@@ -1227,6 +1291,8 @@ renderer.setAnimationLoop((time) => {
     camera.getWorldPosition(camPos);
     races.update(time / 1000, camPos.x, camPos.z);
   }
+  removals?.update();
+  aimEl.hidden = !designer?.on || paused;
   graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
   if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -1362,6 +1428,14 @@ Object.assign(window, {
     },
     get raceMap() {
       return raceMap;
+    },
+    /** Removed buildings and trees (tests). */
+    get removals() {
+      return removals;
+    },
+    /** The world package's streamer (tests). */
+    get worldStreamer() {
+      return worldPkg;
     },
     /** The map and route state, with the map screen and place search (tests). */
     get nav() {

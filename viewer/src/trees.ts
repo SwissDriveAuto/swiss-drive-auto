@@ -145,6 +145,21 @@ export interface TreeEdits {
 
 export const REMOVAL_RADIUS = 1.5;
 
+/** A planted tree found by a ray (the designer's removal tool). */
+export interface PickedTree {
+  x: number;
+  y: number;
+  z: number;
+  species: Species;
+  scale: number;
+  rank: number;
+  /** From the ray's origin, m. */
+  distance: number;
+}
+
+/** Height of each shape at scale 1 (about), m: the picking cylinder's. */
+export const TREE_HEIGHT: Readonly<Record<Species, number>> = { broadleaf: 14, conifer: 18 };
+
 /** Horizontal reach of each shape's crown at scale 1 (the broadleaf's bumps reach 1.15 × 4.3 m; the conifer's lowest tier), m. */
 export const CROWN_RADIUS: Readonly<Record<Species, number>> = { broadleaf: 4.95, conifer: 3.3 };
 /** Radius of each shape's trunk at its foot at scale 1, m. */
@@ -975,6 +990,61 @@ export class TreeLayer implements TrunkSource {
         visit(d[k]!, d[k + 1]!, d[k + 2]!, d[k + 3]!, d[k + 4]!);
       });
     }
+  }
+
+  /**
+   * The 3D tree drawn now (rank below the density at its distance) that the
+   * ray from `o` along the unit `dir` meets first within `far` m, each tree
+   * taken as an upright cylinder of three quarters of its crown's reach.
+   */
+  pickTree(o: Vector3, dir: Vector3, far: number): PickedTree | undefined {
+    const eye = this.uniforms.vtTreeEye.value;
+    const hd = Math.hypot(dir.x, dir.z);
+    let best: PickedTree | undefined;
+    let bestT = far;
+    for (const cell of this.cells.cells.values()) {
+      if (boxDist(cell.box, o) > far) continue;
+      for (const s of SPECIES) {
+        const list = cell.planted[s];
+        for (let i = 0; i < list.length; i += STRIDE) {
+          const x = list[i]!;
+          const z = list[i + 2]!;
+          const ex = x - o.x;
+          const ez = z - o.z;
+          const scale = list[i + 3]!;
+          const r = CROWN_RADIUS[s] * scale * 0.75;
+          if (ex * ex + ez * ez > (far + r) ** 2 || list[i + 5]! >= treeDensity(Math.hypot(x - eye.x, z - eye.z), this.budget)) continue;
+          // the part of the ray inside the infinite cylinder, then within its height
+          let t0: number;
+          let t1: number;
+          if (hd < 1e-9) {
+            if (ex * ex + ez * ez > r * r) continue;
+            t0 = 0;
+            t1 = far;
+          } else {
+            const along = (ex * dir.x + ez * dir.z) / hd;
+            const off2 = ex * ex + ez * ez - along * along;
+            if (off2 > r * r) continue;
+            const half = Math.sqrt(r * r - off2);
+            t0 = (along - half) / hd;
+            t1 = (along + half) / hd;
+          }
+          const y0 = list[i + 1]!;
+          const y1 = y0 + TREE_HEIGHT[s] * scale;
+          if (Math.abs(dir.y) > 1e-9) {
+            const a = (y0 - o.y) / dir.y;
+            const b = (y1 - o.y) / dir.y;
+            t0 = Math.max(t0, Math.min(a, b));
+            t1 = Math.min(t1, Math.max(a, b));
+          } else if (o.y < y0 || o.y > y1) continue;
+          t0 = Math.max(t0, 0);
+          if (t0 > t1 || t0 >= bestT) continue;
+          bestT = t0;
+          best = { x, y: y0, z, species: s, scale, rank: list[i + 5]!, distance: t0 };
+        }
+      }
+    }
+    return best;
   }
 
   /** Plants, thins and drops cells around the camera, planting for at most `budgetMs` (the rest next time); returns the time spent planting. */

@@ -138,6 +138,28 @@ export class MapData {
     return pending ? undefined : out;
   }
 
+  /** The outline (world [x, z]) of the mapped building under (x, z) on the finest level's loaded tile, if any (the race designer's removal tool). */
+  buildingAt(x: number, z: number): [number, number][] | undefined {
+    const level = this.manifest.levels.length - 1;
+    const l = this.manifest.levels[level]!;
+    const t = this.tile(level, Math.floor((x - this.manifest.originX) / l.size), Math.floor((z - this.manifest.originZ) / l.size));
+    for (const s of t?.areas.get('building') ?? []) {
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      // even-odd over the outer ring and its holes
+      let inside = false;
+      for (const ring of s.parts)
+        for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+          const xi = ring[i]!;
+          const zi = ring[i + 1]!;
+          const xj = ring[j]!;
+          const zj = ring[j + 1]!;
+          if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+        }
+      if (inside) return Array.from({ length: s.parts[0]!.length / 2 }, (_, i) => [s.parts[0]![i * 2]!, s.parts[0]![i * 2 + 1]!]);
+    }
+    return undefined;
+  }
+
   private tile(level: number, x: number, y: number): Tile | null | undefined {
     if (!this.exists[level]!.has(`${x}_${y}`)) return null;
     const key = `${level}/${x}_${y}`;

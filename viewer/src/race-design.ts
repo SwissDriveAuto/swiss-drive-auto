@@ -26,6 +26,10 @@ export interface Designer3dHost {
   testDrive(from?: number): void;
   /** The map, to choose a race. */
   openMap(): void;
+  /** Removing the building or tree in the middle of the view (removal-tool.ts); `map`: a tree from the map. */
+  remove?(map: boolean): void;
+  /** The removal part of the panel, if any. */
+  removalPanel?(): HTMLElement | undefined;
 }
 
 const STEP = 0.5;
@@ -155,6 +159,10 @@ export class Designer3d {
       case 'design-test':
         this.host.testDrive(sel?.kind === 'checkpoint' ? sel.index : sel?.kind === 'finish' ? e.race.checkpoints.length : undefined);
         break;
+      case 'design-remove':
+      case 'design-remove-map':
+        this.host.remove?.(a === 'design-remove-map');
+        break;
       default:
         return false;
     }
@@ -224,7 +232,9 @@ export class Designer3d {
         button('Close', `Designer off (${k('design')})`, () => void this.toggle(false)),
       ),
     );
-    parts.push(el('small', { className: 'race-keys', textContent: `${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-delete')} delete · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, L3 delete (twice), View save.` }));
+    const removal = this.host.removalPanel?.();
+    if (removal) parts.push(removal);
+    parts.push(el('small', { className: 'race-keys', textContent: `${k('design-remove')} remove building or tree (${k('design-remove-map')} tree from the map) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-delete')} delete · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, L3 delete (twice), View save.` }));
     this.panel.replaceChildren(...parts);
   }
 }
