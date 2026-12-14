@@ -18,6 +18,14 @@ Early development: the project is defined by its [specification](docs/PROJECT_SP
 
 ## Run it locally
 
+**Everyday command,** once a world and your house are built (steps 4 and 5 below):
+
+```sh
+MAP_DIR=data/world-ti HOUSE_DIR=data/personal/house npm run viewer:dev
+```
+
+`MAP_DIR` is the built world package and `HOUSE_DIR` your house package; leave out `HOUSE_DIR=…` for the world without the house. Then open `https://localhost:5173/`.
+
 ### 1. Prerequisites
 
 - **Node.js 24.2 or newer** (it runs the TypeScript tools directly, without a build step) and **git**.
