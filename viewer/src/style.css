@@ -721,3 +721,126 @@ body.settings-open #VRButton {
   border-radius: 4px;
   padding: 3px 6px;
 }
+
+/* the start screen over the scene while it loads (splash.ts) */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 40%, #2b3a52 0%, #1d2430 45%, #0f131a 100%);
+  transition: opacity 0.7s ease;
+}
+#splash.splash-out {
+  opacity: 0;
+  pointer-events: none;
+}
+#splash[hidden] {
+  display: none;
+}
+.splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: min(360px, 80vw);
+  animation: splash-in 0.6s ease-out both;
+}
+.splash-logo {
+  width: 112px;
+  height: auto;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
+}
+.splash-pin {
+  animation: splash-bob 2.4s ease-in-out infinite;
+}
+.splash-shadow {
+  fill: rgba(0, 0, 0, 0.35);
+  transform-origin: 60px 124px;
+  animation: splash-shadow 2.4s ease-in-out infinite;
+}
+.splash-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-align: center;
+  line-height: 1.15;
+}
+.splash-title em {
+  font-style: normal;
+  color: #ff5a4e;
+}
+.splash-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.splash-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ff7a6e, #ff5a4e);
+  transition: width 0.3s ease-out;
+}
+/* a light sweep along the track: something is happening even while the share stands still */
+.splash-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: splash-sweep 1.4s ease-in-out infinite;
+}
+.splash-status {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 13px;
+  color: rgba(243, 243, 243, 0.7);
+  text-align: center;
+}
+#splash.splash-error .splash-status {
+  color: #ff8a80;
+}
+#splash.splash-error .splash-track::after,
+#splash.splash-error .splash-pin,
+#splash.splash-error .splash-shadow {
+  animation: none;
+}
+@keyframes splash-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes splash-bob {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes splash-shadow {
+  50% {
+    transform: scale(0.8);
+    opacity: 0.6;
+  }
+}
+@keyframes splash-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-pin,
+  .splash-shadow,
+  .splash-track::after {
+    animation: none;
+  }
+}

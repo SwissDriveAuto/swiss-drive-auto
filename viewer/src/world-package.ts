@@ -421,7 +421,7 @@ export class WorldStreamer implements Scenery {
   private readonly box = new Box3();
   private readonly size = new Vector2();
   private lastFocus = new Vector3();
-  private settleWaiters: { resolve: () => void; until: number }[] = [];
+  private settleWaiters: { resolve: () => void; until: number; onProgress?: (done: number, total: number) => void }[] = [];
   private loadedBytes = 0;
   private counters = { loaded: 0, unloaded: 0, failed: 0 };
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
@@ -1088,17 +1088,29 @@ export class WorldStreamer implements Scenery {
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
     }
     this.unload(wanted, b);
-    for (const w of this.settleWaiters) if (now > w.until || this.isSettled(wanted)) w.resolve();
-    this.settleWaiters = this.settleWaiters.filter((w) => !(now > w.until || this.isSettled(wanted)));
+    if (this.settleWaiters.length) {
+      const done = this.settledCount(wanted);
+      for (const w of this.settleWaiters) {
+        w.onProgress?.(done, wanted.size);
+        if (now > w.until || done === wanted.size) w.resolve();
+      }
+      this.settleWaiters = this.settleWaiters.filter((w) => !(now > w.until || done === wanted.size));
+    }
   }
 
-  private isSettled(wanted: Map<string, unknown>): boolean {
-    for (const key of wanted.keys()) if (this.items.get(key)?.state !== 'ready' && this.items.get(key)?.state !== 'missing' && this.items.get(key)?.state !== 'failed') return false;
-    return true;
+  /** How many of the wanted items are done: ready, missing or failed. */
+  private settledCount(wanted: Map<string, unknown>): number {
+    let n = 0;
+    for (const key of wanted.keys()) {
+      const state = this.items.get(key)?.state;
+      if (state === 'ready' || state === 'missing' || state === 'failed') n++;
+    }
+    return n;
   }
 
-  settled(timeoutMs = 30000): Promise<void> {
-    return new Promise((resolve) => this.settleWaiters.push({ resolve, until: performance.now() + timeoutMs }));
+  /** Resolves when every item the view wants is done (or after the timeout); `onProgress` hears the count each frame meanwhile. */
+  settled(timeoutMs = 30000, onProgress?: (done: number, total: number) => void): Promise<void> {
+    return new Promise((resolve) => this.settleWaiters.push({ resolve, until: performance.now() + timeoutMs, onProgress }));
   }
 
   private startLoad(key: string, w: { kind: ItemKind; id: string; file: string; box: Box3Like; priority: number }): void {

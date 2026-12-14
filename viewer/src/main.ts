@@ -45,6 +45,7 @@ import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
 import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
+import { Splash } from './splash.ts';
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { DriveHud } from './drive-hud.ts';
@@ -90,6 +91,7 @@ const numberParam = (name: string, fallback: number) => {
 
 const app = document.getElementById('app')!;
 const statusEl = document.getElementById('status')!;
+const splash = new Splash(document.getElementById('splash')!);
 const helpEl = document.getElementById('help')!;
 const attributionEl = document.getElementById('attribution')!;
 const hud = new Hud(document.getElementById('stats')!, document.getElementById('message')!, document.getElementById('location')!);
@@ -390,6 +392,7 @@ async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoade
 }
 
 async function load(): Promise<void> {
+  splash.step('Reading the packages…', 0, 0.05);
   const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; village?: boolean; interior?: boolean } | undefined;
   const [houseJson, villageJson] = await Promise.all([
     served?.house === false ? undefined : fetchOptionalJson(`${HOUSE_URL}manifest.json`),
@@ -431,7 +434,7 @@ async function load(): Promise<void> {
     const start = houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
     rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
     statusEl.textContent = 'Loading the tiles around the house…';
-    await w.settled(30000);
+    await w.settled(30000, (done, total) => splash.step(`Loading the tiles around the house… ${done}/${total}`, 0.05, 0.6, total ? done / total : 0));
     info.push(`world ${((e.maxX - e.minX) / 1000).toFixed(0)} × ${((e.maxZ - e.minZ) / 1000).toFixed(0)} km, ${m.terrain.tiles.length} terrain tiles in ${m.levels.length} levels, first tiles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     if (houseManifest) {
       placement = placeHouse(houseManifest, m.origin, (x, z) => w.terrainHeightAt(x, z), footprint);
@@ -443,7 +446,7 @@ async function load(): Promise<void> {
           }),
         );
         // the tiles under the house load again with the cut
-        await w.settled(30000);
+        await w.settled(30000, (done, total) => splash.step('Shaping the ground under the house…', 0.6, 0.7, total ? done / total : 0));
       }
     }
   } else if (villageJson) {
@@ -453,7 +456,10 @@ async function load(): Promise<void> {
       hideEgids: typeof egid === 'number' ? [egid] : [],
       anisotropy: renderer.capabilities.getMaxAnisotropy(),
       world,
-      onProgress: (done, total) => (statusEl.textContent = `Loading village… ${done}/${total} chunks`),
+      onProgress: (done, total) => {
+        statusEl.textContent = `Loading village… ${done}/${total} chunks`;
+        splash.step(statusEl.textContent, 0.05, 0.7, total ? done / total : 0);
+      },
     });
     village = v;
     v.roads.visible = showRoads;
@@ -483,6 +489,7 @@ async function load(): Promise<void> {
     graphics.adoptVillage(v.root, v.roads);
   }
   if (houseFiles && plan) {
+    splash.step('Building the house…', 0.7, 0.8);
     const surfaces = await loadHouse(houseFiles, plan, loader, !!served?.interior && params.get('interior') !== '0');
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
@@ -523,6 +530,11 @@ async function load(): Promise<void> {
     walker.respawnTo.set(start.x, start.y, start.z);
     setLevel(0);
   }
+  if (worldPkg) {
+    // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash
+    await worldPkg.settled(15000, (done, total) => splash.step('Preparing the view…', 0.8, 1, total ? done / total : 0));
+  }
+  splash.done();
   statusEl.textContent = `Loaded: ${info.join('; ')}.`;
   console.info(`[viewer] loaded ${info.join('; ')}`);
 }
@@ -1508,6 +1520,7 @@ const ready = load().catch((err: unknown) => {
   const msg = err instanceof Error ? err.message : String(err);
   statusEl.textContent = `Could not load: ${msg}`;
   statusEl.className = 'error';
+  splash.fail(msg);
   console.error('[viewer]', err);
   throw err;
 });
