@@ -247,32 +247,32 @@ test('the 3D trees: a new cell fades in, more ranks fade in alone, finer inputs 
   const src = oneCell(level);
   // far away (1100 m): only the low ranks are planted
   layer.update(view(-1100, 100, 0), b, src);
-  const cells = (layer as unknown as { cells: { cells: Map<string, { rank: number; fade: { array: Float32Array }; meshes: unknown[] }>; leaving: Map<string, { cell: { fade: { array: Float32Array } } }> } }).cells;
+  const cells = (layer as unknown as { cells: { cells: Map<string, { rank: number; fade: Float32Array; meshes: unknown[] }>; leaving: Map<string, { cell: { fade: Float32Array } }> } }).cells;
   const c0 = cells.cells.get('c')!;
   assert.ok(c0.rank < 1);
-  assert.equal(c0.fade.array[0], 0, 'fades in from nothing');
+  assert.equal(c0.fade[0], 0, 'fades in from nothing');
   layer.update(view(-1100, 100, FADE_MS / 2), b, src);
-  assert.ok(Math.abs(c0.fade.array[0]! - 0.5) < 1e-6);
+  assert.ok(Math.abs(c0.fade[0]! - 0.5) < 1e-6);
   layer.update(view(-1100, 100, FADE_MS), b, src);
-  assert.equal(c0.fade.array[0], 1);
+  assert.equal(c0.fade[0], 1);
   // close: planted again with all ranks; the old ones stay shown, the new ones fade in
   layer.update(view(50, 100, 2000), b, src);
   const c1 = cells.cells.get('c')!;
   assert.notEqual(c1, c0);
   assert.equal(c1.rank, 1);
-  assert.deepEqual([...c1.fade.array], [0, c0.rank]);
+  assert.deepEqual([...c1.fade], [0, c0.rank]);
   assert.equal(cells.leaving.size, 0);
   layer.update(view(50, 100, 2000 + FADE_MS), b, src);
-  assert.deepEqual([...c1.fade.array], [1, 0]);
+  assert.deepEqual([...c1.fade], [1, 0]);
   // finer land cover: planted again, the old planting fades out as the new one fades in
   level.ground = 5;
   layer.update(view(50, 100, 5000), b, src);
   const c2 = cells.cells.get('c')!;
   assert.notEqual(c2, c1);
-  assert.equal(c2.fade.array[0], 0);
+  assert.equal(c2.fade[0], 0);
   assert.equal(cells.leaving.get('c')!.cell, c1);
   layer.update(view(50, 100, 5000 + FADE_MS * 0.25), b, src);
-  assert.ok(Math.abs(c1.fade.array[0]! + 0.75) < 1e-6, 'leaving: negative fade');
+  assert.ok(Math.abs(c1.fade[0]! + 0.75) < 1e-6, 'leaving: negative fade');
   layer.update(view(50, 100, 5000 + FADE_MS), b, src);
   assert.equal(cells.leaving.size, 0);
   assert.equal(c1.meshes.length, 0, 'disposed');

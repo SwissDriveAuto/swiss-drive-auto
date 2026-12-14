@@ -48,7 +48,6 @@
 import {
   BufferAttribute,
   ConeGeometry,
-  InstancedBufferAttribute,
   CylinderGeometry,
   Group,
   IcosahedronGeometry,
@@ -535,10 +534,27 @@ export interface TreeCell {
   /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
   born: number;
   shownRank: number;
-  /** Per cell, read by the shaders as `vtCell`: (fade, shown rank); the fade is negative while the cell leaves (crossfading to a planting from finer inputs). Shared by the cell's meshes. */
-  fade: InstancedBufferAttribute;
+  /** (fade, shown rank), read by the shaders as `vtCell`; the fade is negative while the cell leaves (crossfading to a planting from finer inputs). */
+  fade: Float32Array;
+  /** The `vtCell` attribute of each of its meshes: a plain vertex attribute holding `fade` at every vertex (an instance attribute with a large divisor is emulated slowly by ANGLE), written only while it changes. */
+  fadeAttributes: BufferAttribute[];
   /** Planted again at the next update (the tree edits changed). */
   stale?: boolean;
+}
+
+/** Sets a cell's (fade, shown rank) and its meshes' `vtCell` attributes when they change. */
+function writeFade(cell: TreeCell, fade: number, shown: number): void {
+  if (cell.fade[0] === fade && cell.fade[1] === shown) return;
+  cell.fade[0] = fade;
+  cell.fade[1] = shown;
+  for (const attr of cell.fadeAttributes) {
+    const a = attr.array as Float32Array;
+    for (let i = 0; i < a.length; i += 2) {
+      a[i] = fade;
+      a[i + 1] = shown;
+    }
+    attr.needsUpdate = true;
+  }
 }
 
 /** A cell planted again from finer inputs fades out over the same time as its replacement fades in. */
@@ -671,10 +687,14 @@ export class CellSet {
         const rank = bandTop(Math.max(want, cell && detail <= cell.detail ? cell.rank : 0));
         const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
         if (p) {
-          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: now, shownRank: 0, fade: new InstancedBufferAttribute(new Float32Array(2), 2, false, 1 << 30) };
+          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
           if (cell) this.replace(cell, fresh, now);
           fresh.meshes = this.build(fresh);
-          for (const m of fresh.meshes) (m.geometry as InstancedBufferGeometry).setAttribute('vtCell', fresh.fade);
+          for (const m of fresh.meshes) {
+            const attr = new BufferAttribute(new Float32Array(m.geometry.getAttribute('position').count * 2), 2);
+            m.geometry.setAttribute('vtCell', attr);
+            fresh.fadeAttributes.push(attr);
+          }
           this.cells.set(c.id, fresh);
           this.setFade(fresh, now);
         }
@@ -682,14 +702,11 @@ export class CellSet {
       }
     }
     // fades: cells coming in, cells leaving
-    for (const cell of this.cells.values()) if (cell.fade.array[0] !== 1 || cell.fade.array[1] !== 0) this.setFade(cell, now);
+    for (const cell of this.cells.values()) if (cell.fade[0] !== 1 || cell.fade[1] !== 0) this.setFade(cell, now);
     for (const [id, l] of this.leaving) {
       const a = l.from * (1 - fadeAt(l.at, now));
       if (a <= 0.01) this.dispose(this.leaving.get(id)!.cell, () => this.leaving.delete(id));
-      else if (l.cell.fade.array[0] !== -a) {
-        l.cell.fade.array[0] = -a;
-        l.cell.fade.needsUpdate = true;
-      }
+      else writeFade(l.cell, -a, 0);
     }
     // how many trees each cell draws: a share of the cells per frame (the shader thins the trees in between)
     const k = this.frame++ % this.stagger;
@@ -731,12 +748,7 @@ export class CellSet {
 
   private setFade(cell: TreeCell, now: number): void {
     const t = fadeAt(cell.born, now);
-    const a = cell.fade.array as Float32Array;
-    const shown = t >= 1 ? 0 : cell.shownRank;
-    if (a[0] === t && a[1] === shown) return;
-    a[0] = t;
-    a[1] = shown;
-    cell.fade.needsUpdate = true;
+    writeFade(cell, t, t >= 1 ? 0 : cell.shownRank);
   }
 
   /** Bytes of the instances' buffers (GPU memory). */
