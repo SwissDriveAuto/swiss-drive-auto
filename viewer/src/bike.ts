@@ -1,0 +1,604 @@
+/**
+ * The motocross motorbike of the driving mode: a pure arcade model with no
+ * rendering, stepped at the car's fixed rate (vehicle.ts) and used through
+ * the same `DriveVehicle` interface, so the driving mode, races, ramps,
+ * ghosts and the HUD work with either.
+ *
+ * - Single track: the bicycle model of the car with a shorter wheelbase, more
+ *   lock and a higher grip cap (the bike leans), so it turns tighter. The
+ *   visual lean (`roll`) follows the cornering: atan(v · yaw rate / g).
+ * - Quicker acceleration, a lower top speed (about 100 km/h on paved roads,
+ *   scaled by `topSpeedScale`), more grip off the road than the car.
+ * - Lighter: the suspension follows less of a falling ground (it leaves crests
+ *   sooner), the springs add a little to the take-off off a lip, and gravity
+ *   in the air is a bit lower (an arcade float), so it flies further.
+ * - Wheelie: `wheelie` is the angle of the bike over the ground, pivoting
+ *   about the rear contact (negative: a stoppie about the front). Leaning
+ *   back with throttle sets a target angle (more of both, higher; less as
+ *   the speed rises), which a damped spring follows. Past the balance point
+ *   gravity pulls it over: held there it loops out (a crash). Releasing lets
+ *   it fall back; braking brings it down. Steering on one wheel is weak.
+ *   Leaning forward while braking hard lifts the rear (a stoppie).
+ * - Air: leaning back or forward pitches the bike, steering turns and leans
+ *   it a little. Landing too nose-down, too far back, sideways or leaned over
+ *   is a crash; a good landing keeps the speed (on the rear wheel it lands in
+ *   a wheelie).
+ * - Crash (loop-out, stoppie over the bars, bad landing, a wall at speed): the
+ *   rider is thrown, the bike slides and falls on its side; after
+ *   `BIKE.crash.time` it is put back upright (`onRecover`, else in place).
+ *   Slow knocks into walls just stop it, as for the car.
+ *
+ * Frame and signs as the car's (vehicle.ts): x east, y up, z south; forward
+ * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
+ */
+import { Euler, Vector3 } from 'three';
+import { CAR, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+
+/** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
+export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
+  paved: { topSpeed: 29, grip: 1, rolling: 0.2 },
+  track: { topSpeed: 25, grip: 0.92, rolling: 0.4 },
+  path: { topSpeed: 22, grip: 0.88, rolling: 0.55 },
+  off: { topSpeed: 20, grip: 0.82, rolling: 0.7 },
+};
+
+export const BIKE = {
+  wheelbase: 1.48,
+  length: 2.2,
+  width: 0.85,
+  wheelRadius: 0.36,
+  /** Steering lock at a standstill, rad; halved at `steerFade` m/s. */
+  maxSteer: 0.7,
+  steerFade: 8,
+  steerRate: 4,
+  engine: 9,
+  reverseTop: 3,
+  brake: 11,
+  handbrake: 5.5,
+  drag: 0.0006,
+  /** Gravity in the air, m/s² (an arcade float; the car falls with 9.81). */
+  airGravity: 8.3,
+  /** Extra downward acceleration the suspension follows before the bike leaves the ground (the car: 8). */
+  suspension: 4,
+  /** The springs' rebound: the upward speed off a lip is multiplied by this. */
+  pop: 1.1,
+  /** The most the bike leans in a corner, rad (about 49°), and how fast it gets there, 1/s. */
+  maxLean: 0.85,
+  leanRate: 7,
+  /** Collision spheres: radius and the lowest point above the wheels' contact, m; offsets along the bike. */
+  bodyRadius: 0.45,
+  bodyLow: 0.45,
+  bodyCircles: [-0.5, 0.5],
+  wheelie: {
+    /** The target angle with full throttle and full lean back at a standstill, rad. */
+    reach: 1.0,
+    /** Past this angle gravity pulls the bike over, rad (about 49°). */
+    balance: 0.85,
+    /** At this angle the bike loops out, rad (about 74°). */
+    loopOut: 1.3,
+    spring: 14,
+    damping: 5,
+    /** How hard gravity pulls past the balance point, 1/s². */
+    over: 40,
+    /** The share of the steering left on the rear wheel. */
+    steerKeep: 0.15,
+    /** Stoppie: the target angle with full front brake and full lean forward, rad; past `stoppieBalance` it goes over; at `stoppieLimit` the rider is thrown. */
+    stoppieReach: 0.65,
+    stoppieBalance: 0.5,
+    stoppieLimit: 0.75,
+    /** The wheelie counter counts above this angle, rad. */
+    counts: 0.1,
+  },
+  air: {
+    /** Pitch acceleration at full lean, rad/s², its damping, 1/s, and the yaw rate at full steer, rad/s. */
+    pitch: 5.5,
+    damping: 1.4,
+    yaw: 1.1,
+  },
+  /** Landing limits: nose down below the ground, nose up over it, sideways to the travel, leaned over (rad). */
+  landing: { noseDown: 0.4, tail: 1.0, side: 0.6, roll: 0.75 },
+  crash: {
+    /** Seconds until the bike is put back upright. */
+    time: 2.2,
+    /** Speed into a wall that throws the rider, m/s (about 25 km/h). */
+    wallSpeed: 7,
+    /** How fast the fallen bike slides to a stop, m/s². */
+    slide: 6,
+  },
+} as const;
+
+/** The bike's built-in top speed on paved roads, km/h (`topSpeedScale` 1). */
+export { BIKE_TOP_SPEED_KMH as BIKE_TOP_SPEED } from './settings.ts';
+
+export type CrashCause = 'loop' | 'endo' | 'landing' | 'wall';
+
+export interface BikeCrash {
+  /** Seconds since the crash. */
+  t: number;
+  cause: CrashCause;
+  /** The side the bike falls to: 1 right, −1 left. */
+  side: 1 | -1;
+  /** The thrown rider: position, velocity and tumble angle. */
+  rider: { x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number };
+}
+
+/** A wheelie's time (s) and distance (m). */
+export interface WheelieRun {
+  time: number;
+  distance: number;
+}
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+export class Bike implements DriveVehicle {
+  readonly kind = 'bike' as const;
+  readonly position = new Vector3();
+  yaw = 0;
+  vx = 0;
+  vz = 0;
+  vy = 0;
+  /** The body's pitch: the ground's plus the wheelie on the ground, its own in the air. */
+  pitch = 0;
+  /** The lean, left side up positive (leaning right). */
+  roll = 0;
+  steer = 0;
+  wheelSpin = 0;
+  grounded = true;
+  braking = false;
+  surface: Surface = 'paved';
+  hit = false;
+  onStep: ((dt: number) => void) | undefined;
+  boost: { target: number; rate: number; left: number } | undefined;
+  topSpeedScale = 1;
+  /** The ground's pitch under the wheels (smoothed), rad. */
+  groundPitch = 0;
+  /** Angle over the ground: positive a wheelie (about the rear contact), negative a stoppie (about the front), rad. */
+  wheelie = 0;
+  wheelieRate = 0;
+  /** Pitch rate in the air, rad/s. */
+  pitchRate = 0;
+  /** Fork and shock compression for the model, 0…1 (set on landing, springs back). */
+  compress = 0;
+  /** The crash in progress. */
+  crash: BikeCrash | undefined;
+  /** The wheelie in progress, the last one and the best of this session. */
+  wheelieRun: WheelieRun = { time: 0, distance: 0 };
+  lastWheelie: WheelieRun | undefined;
+  bestWheelie: WheelieRun | undefined;
+  /** The last landing: its angle to the ground (rad) and whether it was clean (tests and the HUD). */
+  lastLanding: { rel: number; ok: boolean } | undefined;
+  /** Called when the rider is thrown. */
+  onCrash: ((cause: CrashCause) => void) | undefined;
+  /** Called when a crash is over, to put the bike back (default: upright where it lies). */
+  onRecover: (() => void) | undefined;
+  private readonly env: VehicleEnv;
+  private acc = 0;
+  private readonly bottom = new Vector3();
+  private readonly top = new Vector3();
+
+  constructor(env: VehicleEnv) {
+    this.env = env;
+  }
+
+  place(x: number, z: number, yaw: number, nearY = Infinity): void {
+    this.position.set(x, 0, z);
+    this.yaw = yaw;
+    this.vx = this.vz = this.vy = 0;
+    this.steer = 0;
+    this.acc = 0;
+    this.boost = undefined;
+    this.crash = undefined;
+    this.wheelie = this.wheelieRate = this.pitchRate = 0;
+    this.roll = 0;
+    this.compress = 0;
+    this.wheelieRun = { time: 0, distance: 0 };
+    const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
+    this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
+    this.groundPitch = this.pitch = g?.pitch ?? 0;
+    this.grounded = true;
+    this.surface = this.env.surfaceAt(x, z);
+  }
+
+  startBoost(target: number, seconds: number): void {
+    const gain = target - this.speed;
+    if (gain <= 0) return;
+    this.boost = { target, rate: gain / Math.max(seconds, 1e-3), left: seconds + 0.25 };
+  }
+
+  get speed(): number {
+    return this.vx * -Math.sin(this.yaw) + this.vz * -Math.cos(this.yaw);
+  }
+
+  /** The model's root: on the ground at the middle of the wheelbase, moved so a wheelie pivots about the rear contact (a stoppie about the front), raised a little while lying on its side. */
+  pose(): VehiclePose {
+    const p = this.position;
+    const out = { x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, roll: this.roll };
+    if (this.grounded && this.wheelie !== 0) {
+      const h = (BIKE.wheelbase / 2) * (this.wheelie > 0 ? 1 : -1);
+      const g = this.groundPitch;
+      const t = g + this.wheelie;
+      const dz = h * (Math.cos(g) - Math.cos(t));
+      out.y += h * (Math.sin(t) - Math.sin(g));
+      out.x += dz * Math.sin(this.yaw);
+      out.z += dz * Math.cos(this.yaw);
+    }
+    if (this.crash) out.y += 0.3 * Math.abs(Math.sin(this.roll));
+    return out;
+  }
+
+  update(dt: number, input: VehicleInput): number {
+    this.acc += Math.min(dt, 0.25);
+    const parts = Math.max(1, Math.ceil(this.topSpeedScale));
+    let n = 0;
+    while (this.acc >= CAR.step - 1e-9) {
+      this.acc -= CAR.step;
+      for (let i = 0; i < parts; i++) {
+        this.fixedStep(CAR.step / parts, input);
+        this.onStep?.(CAR.step / parts);
+      }
+      n++;
+    }
+    return n;
+  }
+
+  private fixedStep(dt: number, input: VehicleInput): void {
+    if (this.crash) return this.crashStep(dt);
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const rx = Math.cos(this.yaw);
+    const rz = -Math.sin(this.yaw);
+    let vf = this.vx * fx + this.vz * fz;
+    let vr = this.vx * rx + this.vz * rz;
+    const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
+    const s = BIKE_SURFACES[surface];
+    const throttle = Math.max(-1, Math.min(1, input.throttle));
+    const steerIn = Math.max(-1, Math.min(1, input.steer));
+    const lean = Math.max(-1, Math.min(1, input.lean ?? 0));
+    const top = s.topSpeed * this.topSpeedScale;
+    this.braking = input.handbrake || (throttle < 0 && vf > 0.5) || (throttle > 0 && vf < -0.5);
+    this.compress = Math.max(0, this.compress - dt * 2.5);
+
+    if (this.grounded) {
+      // steering: the lock shrinks with speed, and almost goes on one wheel
+      const lock = BIKE.maxSteer / (1 + Math.abs(vf) / BIKE.steerFade);
+      const keep = 1 - (1 - BIKE.wheelie.steerKeep) * Math.min(1, Math.abs(this.wheelie) / 0.25);
+      const want = steerIn * lock * keep;
+      this.steer += Math.max(-BIKE.steerRate * dt, Math.min(BIKE.steerRate * dt, want - this.steer));
+
+      let a = 0;
+      if (throttle > 0 && vf >= -0.5) a += BIKE.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
+      else if (throttle < 0 && vf <= 0.5) a += BIKE.engine * 0.4 * throttle * Math.max(0, 1 - (vf / BIKE.reverseTop) ** 2);
+      let resist = s.rolling + (BIKE.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
+      // the front brake bites harder with the weight forward
+      if (this.braking && !input.handbrake) resist += BIKE.brake * Math.min(1, s.grip + 0.2) * Math.abs(throttle) * (1 + 0.3 * Math.max(0, -lean));
+      if (input.handbrake) resist += BIKE.handbrake * s.grip;
+      if (throttle === 0 && Math.abs(vf) < 1) resist += 3;
+      a -= CAR.gravity * Math.sin(this.groundPitch);
+      vf += a * dt;
+      const slow = resist * dt;
+      vf = Math.abs(vf) <= slow ? 0 : vf - Math.sign(vf) * slow;
+
+      this.wheelieStep(dt, throttle, lean, vf, top);
+      if (this.crash) return;
+
+      // yaw: bicycle model, the cap set by how far the bike can lean
+      let yawRate = (-vf / BIKE.wheelbase) * Math.tan(this.steer);
+      const maxRate = (s.grip * CAR.gravity * Math.tan(BIKE.maxLean)) / Math.max(1, Math.abs(vf));
+      yawRate = Math.max(-maxRate, Math.min(maxRate, yawRate));
+      if (input.handbrake) yawRate *= 1.4;
+      const wx = vf * fx + vr * rx;
+      const wz = vf * fz + vr * rz;
+      this.yaw += yawRate * dt;
+      vf = wx * -Math.sin(this.yaw) + wz * -Math.cos(this.yaw);
+      vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
+      vr *= Math.exp(-s.grip * (input.handbrake ? 1.5 : 12) * dt);
+      // lean into the corner
+      const leanTo = Math.max(-BIKE.maxLean, Math.min(BIKE.maxLean, -Math.atan((vf * yawRate) / CAR.gravity)));
+      this.roll += (leanTo - this.roll) * Math.min(1, dt * BIKE.leanRate);
+      this.wheelSpin += (vf / BIKE.wheelRadius) * dt;
+    } else {
+      // in the air: the rider pitches the bike, steering turns and leans it a little; the velocity keeps its way
+      const A = BIKE.air;
+      this.pitchRate += (A.pitch * lean - A.damping * this.pitchRate - 0.25) * dt;
+      this.pitch += this.pitchRate * dt;
+      this.yaw -= steerIn * A.yaw * dt;
+      this.roll += (steerIn * 0.35 - this.roll) * Math.min(1, dt * 3);
+      this.steer += (0 - this.steer) * Math.min(1, dt * 4);
+      const k = Math.exp(-BIKE.drag * Math.hypot(this.vx, this.vz) * dt);
+      const wx = this.vx * k;
+      const wz = this.vz * k;
+      vf = wx * -Math.sin(this.yaw) + wz * -Math.cos(this.yaw);
+      vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
+      this.wheelSpin += (vf / BIKE.wheelRadius) * dt;
+    }
+
+    if (this.boost) {
+      const b = this.boost;
+      vf = Math.min(b.target, vf + b.rate * dt);
+      b.left -= dt;
+      if (vf >= b.target - 1e-6 || b.left <= 0) this.boost = undefined;
+    }
+
+    this.vx = vf * -Math.sin(this.yaw) + vr * Math.cos(this.yaw);
+    this.vz = vf * -Math.cos(this.yaw) - vr * Math.sin(this.yaw);
+
+    const ox = p.x;
+    const oz = p.z;
+    p.x += this.vx * dt;
+    p.z += this.vz * dt;
+    const impact = this.collide();
+    if (impact > BIKE.crash.wallSpeed) {
+      this.startCrash('wall');
+      return;
+    }
+    const g = this.wheelGround(p.y);
+    if (!g) {
+      p.x = ox;
+      p.z = oz;
+      this.vx = this.vz = 0;
+      return;
+    }
+    this.vertical(dt, g);
+  }
+
+  /** The wheelie (or stoppie) angle: a damped spring towards what the rider asks for, gravity past the balance points. */
+  private wheelieStep(dt: number, throttle: number, lean: number, vf: number, top: number): void {
+    const W = BIKE.wheelie;
+    const pull = Math.max(0, lean);
+    const push = Math.max(0, -lean);
+    // the rear wheel's drive lifts the front: less of it as the speed nears the top
+    const drive = throttle > 0 && vf > -0.5 ? throttle * Math.max(0.3, 1 - (0.6 * Math.abs(vf)) / top) : 0;
+    let target = W.reach * pull * drive;
+    if (push > 0 && throttle < 0 && vf > 3) target = -W.stoppieReach * push * -throttle * Math.min(1, vf / 8);
+    const th = this.wheelie;
+    let a = W.spring * (target - th) - W.damping * this.wheelieRate;
+    if (th > W.balance) a += W.over * (th - W.balance);
+    if (th < -W.stoppieBalance) a -= W.over * (-th - W.stoppieBalance);
+    // let go, the front drops (gravity); the rear brake brings it down harder
+    if (th > 0 && pull === 0) a -= 6;
+    if (throttle < 0 && th > 0) a -= 8 * -throttle;
+    this.wheelieRate += a * dt;
+    let next = th + this.wheelieRate * dt;
+    // a wheel comes back to the ground
+    if ((th >= 0 && next < 0 && target >= 0) || (th <= 0 && next > 0 && target <= 0)) {
+      next = 0;
+      if (Math.abs(this.wheelieRate) > 1.5) this.compress = Math.max(this.compress, Math.min(1, Math.abs(this.wheelieRate) / 6));
+      this.wheelieRate = 0;
+    }
+    this.wheelie = next;
+    this.pitch = this.groundPitch + next;
+    if (next > W.loopOut) return this.startCrash('loop');
+    if (next < -W.stoppieLimit) return this.startCrash('endo');
+    // the wheelie counter
+    if (next > W.counts) {
+      this.wheelieRun.time += dt;
+      this.wheelieRun.distance += Math.abs(vf) * dt;
+    } else this.endWheelie();
+  }
+
+  private endWheelie(): void {
+    const r = this.wheelieRun;
+    if (r.time <= 0) return;
+    if (r.time > 0.3) {
+      this.lastWheelie = { ...r };
+      if (!this.bestWheelie || r.distance > this.bestWheelie.distance) this.bestWheelie = { ...r };
+    }
+    this.wheelieRun = { time: 0, distance: 0 };
+  }
+
+  /** Ground height and pitch under the two wheels. */
+  private wheelGround(nearY: number): { height: number; pitch: number } | undefined {
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const h = BIKE.wheelbase / 2;
+    const front = this.env.groundAt(p.x + fx * h, p.z + fz * h, nearY);
+    const rear = this.env.groundAt(p.x - fx * h, p.z - fz * h, nearY);
+    if (front === undefined || rear === undefined) return undefined;
+    return { height: (front + rear) / 2, pitch: Math.atan2(front - rear, BIKE.wheelbase) };
+  }
+
+  private vertical(dt: number, g: { height: number; pitch: number }): void {
+    const p = this.position;
+    if (this.grounded) {
+      const follow = (g.height - p.y) / dt;
+      if (follow < this.vy - (CAR.gravity + BIKE.suspension) * dt && g.height < p.y - 0.02) {
+        // off a crest or a lip: the body keeps its pitch and turn rate into the air
+        this.grounded = false;
+        if (this.vy > 0) this.vy *= BIKE.pop;
+        this.pitchRate = this.wheelieRate;
+        this.wheelie = this.wheelieRate = 0;
+        this.endWheelie();
+        this.vy -= BIKE.airGravity * dt;
+        p.y += this.vy * dt;
+      } else {
+        p.y = g.height;
+        this.vy = Math.max(-30, Math.min(30, follow));
+        this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 20);
+        this.pitch = this.groundPitch + this.wheelie;
+        return;
+      }
+    } else {
+      this.vy -= BIKE.airGravity * dt;
+      p.y += this.vy * dt;
+    }
+    if (p.y <= g.height) this.land(g);
+  }
+
+  /** Touch-down: clean on both wheels or the rear (a wheelie), else a crash. */
+  private land(g: { height: number; pitch: number }): void {
+    const p = this.position;
+    const impact = -this.vy;
+    p.y = g.height;
+    this.vy = 0;
+    this.grounded = true;
+    const L = BIKE.landing;
+    const rel = wrap(this.pitch - g.pitch);
+    const speed = Math.hypot(this.vx, this.vz);
+    const side = speed > 3 ? wrap(Math.atan2(-this.vx, -this.vz) - this.yaw) : 0;
+    const sideways = Math.min(Math.abs(side), Math.PI - Math.abs(side));
+    const ok = rel > -L.noseDown && rel < L.tail && sideways < L.side && Math.abs(this.roll) < L.roll;
+    this.lastLanding = { rel, ok };
+    this.groundPitch = g.pitch;
+    if (!ok) {
+      this.wheelie = 0;
+      this.startCrash('landing');
+      return;
+    }
+    this.compress = Math.max(this.compress, Math.min(1, impact / 8));
+    if (rel > 0.06) {
+      this.wheelie = rel;
+      this.wheelieRate = Math.min(this.pitchRate, 0.5);
+    } else if (rel < -0.12) {
+      // front first: a short stoppie that falls back
+      this.wheelie = rel;
+      this.wheelieRate = 0.5;
+    } else {
+      this.wheelie = 0;
+      this.wheelieRate = 0;
+    }
+    this.pitchRate = 0;
+    this.pitch = this.groundPitch + this.wheelie;
+  }
+
+  private startCrash(cause: CrashCause): void {
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    // over the bars forwards; a loop-out drops the rider behind
+    const ahead = cause === 'loop' ? -0.6 : 0.4;
+    this.crash = {
+      t: 0,
+      cause,
+      side: this.roll >= 0 ? 1 : -1,
+      rider: { x: p.x + fx * ahead, y: p.y + 1.0, z: p.z + fz * ahead, vx: this.vx * (cause === 'loop' ? 0.5 : 0.85), vy: cause === 'wall' ? 2 : 3, vz: this.vz * (cause === 'loop' ? 0.5 : 0.85), spin: 0 },
+    };
+    this.endWheelie();
+    this.wheelie = this.wheelieRate = this.pitchRate = 0;
+    this.boost = undefined;
+    this.braking = false;
+    this.onCrash?.(cause);
+  }
+
+  /** The fallen bike slides to a stop on its side, the rider tumbles; after a moment it is put back. */
+  private crashStep(dt: number): void {
+    const c = this.crash!;
+    const p = this.position;
+    c.t += dt;
+    const sp = Math.hypot(this.vx, this.vz);
+    const slow = BIKE.crash.slide * dt;
+    const k = sp <= slow ? 0 : (sp - slow) / sp;
+    this.vx *= k;
+    this.vz *= k;
+    const ox = p.x;
+    const oz = p.z;
+    p.x += this.vx * dt;
+    p.z += this.vz * dt;
+    this.collide();
+    const g = this.wheelGround(p.y + 1);
+    if (!g) {
+      p.x = ox;
+      p.z = oz;
+      this.vx = this.vz = 0;
+    } else {
+      if (this.grounded || p.y <= g.height) {
+        p.y = g.height;
+        this.vy = 0;
+        this.grounded = true;
+      } else {
+        this.vy -= BIKE.airGravity * dt;
+        p.y = Math.max(g.height, p.y + this.vy * dt);
+      }
+      this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 10);
+      this.pitch += (g.pitch - this.pitch) * Math.min(1, dt * 8);
+    }
+    this.roll += (c.side * 1.45 - this.roll) * Math.min(1, dt * 6);
+    this.steer += (c.side * 0.5 - this.steer) * Math.min(1, dt * 4);
+    this.wheelSpin += (sp / BIKE.wheelRadius) * dt * 0.5;
+    // the rider: thrown, then sliding on the ground
+    const r = c.rider;
+    r.vy -= CAR.gravity * dt;
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    r.z += r.vz * dt;
+    const under = this.env.groundAt(r.x, r.z, r.y + 1);
+    if (under !== undefined && r.y <= under) {
+      r.y = under;
+      r.vy = 0;
+      const f = Math.exp(-3.5 * dt);
+      r.vx *= f;
+      r.vz *= f;
+    } else r.spin += dt * 7;
+    if (c.t >= BIKE.crash.time) {
+      this.crash = undefined;
+      if (this.onRecover) this.onRecover();
+      else this.place(p.x, p.z, this.yaw, p.y + 0.3);
+    }
+  }
+
+  /** Pushes the bike out of obstacles; returns the speed it had into the wall, m/s (0 without a hit). */
+  private collide(): number {
+    this.hit = false;
+    const world = this.env.obstacles;
+    if (!world) return 0;
+    const p = this.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    let nx = 0;
+    let nz = 0;
+    for (let iter = 0; iter < 3; iter++) {
+      let moved = false;
+      for (const off of BIKE.bodyCircles) {
+        const cx = p.x + fx * off;
+        const cz = p.z + fz * off;
+        this.top.set(cx, p.y + BIKE.bodyLow + BIKE.bodyRadius, cz);
+        this.bottom.set(cx, this.top.y - 0.01, cz);
+        const push = world.pushOut(this.bottom, this.top, BIKE.bodyRadius);
+        if (!push) continue;
+        p.x += push.x;
+        p.z += push.z;
+        nx += push.x;
+        nz += push.z;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    const len = Math.hypot(nx, nz);
+    if (len < 1e-9) return 0;
+    this.hit = true;
+    nx /= len;
+    nz /= len;
+    const vn = this.vx * nx + this.vz * nz;
+    if (vn >= 0) return 0;
+    const tx = this.vx - vn * nx;
+    const tz = this.vz - vn * nz;
+    const speed = Math.hypot(this.vx, this.vz);
+    const keep = Math.max(0, 1 - 0.6 * (-vn / Math.max(speed, 1e-6)) - 0.05);
+    this.vx = tx * keep - 0.1 * vn * nx;
+    this.vz = tz * keep - 0.1 * vn * nz;
+    return -vn;
+  }
+}
+
+/** The chase camera for the bike: closer and lower than the car's. */
+export const BIKE_CHASE = { distance: 5.2, height: 2.0, lookHeight: 1.05, follow: 6 } as const;
+
+const eye = new Vector3();
+const euler = new Euler(0, 0, 0, 'YXZ');
+
+/** The first-person view over the bars: the rider's eyes, half the wheelie's pitch, part of the lean. */
+export function barView(b: Bike, orbitYaw = 0, orbitPitch = 0): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number } {
+  const pose = b.pose();
+  euler.set(pose.pitch, pose.yaw, -pose.roll);
+  eye.set(0, 1.62, 0.02).applyEuler(euler);
+  const pitch = b.grounded ? b.groundPitch + b.wheelie * 0.5 : b.pitch * 0.6;
+  return { x: pose.x + eye.x, y: pose.y + eye.y, z: pose.z + eye.z, yaw: b.yaw + orbitYaw, pitch: pitch - 0.1 + orbitPitch, roll: b.roll * 0.6 };
+}
+
+/** The keyboard's lean: ramps towards the keys held (a wheelie builds up over about half a second) and drops back faster when they are let go. */
+export function rampLean(current: number, want: number, dt: number): number {
+  const rate = Math.abs(want) > Math.abs(current) && Math.sign(want) !== -Math.sign(current) ? 2.2 : 5;
+  const step = rate * dt;
+  return current + Math.max(-step, Math.min(step, want - current));
+}
