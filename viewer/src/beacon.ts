@@ -57,7 +57,7 @@ export function beaconOpacity(role: BeaconRole, distance: number, now: number): 
 }
 
 /** An open column whose vertex alpha falls from 1 at the bottom to 0 at the top. */
-function columnGeometry(): BufferGeometry {
+export function columnGeometry(): BufferGeometry {
   const g = new CylinderGeometry(BEACON.radius, BEACON.radius, BEACON.height, 32, 6, true);
   g.translate(0, BEACON.height / 2 - BEACON.sink, 0);
   const pos = g.getAttribute('position');

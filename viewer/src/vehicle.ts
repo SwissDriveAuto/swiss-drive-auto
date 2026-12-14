@@ -18,6 +18,9 @@
  *   and some of the rest, so the car stops or slides along. Steps of
  *   1/120 s move at most 0.3 m at top speed, well under the sphere radius,
  *   so it never tunnels.
+ * - Boost (ramps of a race): `startBoost` raises the speed along the heading
+ *   to a target over a short time, beyond the surface's top speed; while it
+ *   lasts the ground does not brake the car for being over that speed.
  *
  * Frame: x east, y up, z south (spec §4.1). `yaw` as the walker's: forward
  * is (−sin yaw, −cos yaw), right is (cos yaw, −sin yaw); positive yaw turns
@@ -121,6 +124,8 @@ export class Vehicle {
   surface: Surface = 'paved';
   /** Set when the last step touched an obstacle. */
   hit = false;
+  /** A boost in progress: the speed to reach (m/s), how fast (m/s²) and the time left (s). */
+  boost: { target: number; rate: number; left: number } | undefined;
   private readonly env: VehicleEnv;
   private acc = 0;
   private readonly bottom = new Vector3();
@@ -137,12 +142,20 @@ export class Vehicle {
     this.vx = this.vz = this.vy = 0;
     this.steer = 0;
     this.acc = 0;
+    this.boost = undefined;
     const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.pitch = g?.pitch ?? 0;
     this.roll = g?.roll ?? 0;
     this.grounded = true;
     this.surface = this.env.surfaceAt(x, z);
+  }
+
+  /** Speeds the car up along its heading to `target` m/s within `seconds` (a ramp's boost). */
+  startBoost(target: number, seconds: number): void {
+    const gain = target - this.speed;
+    if (gain <= 0) return;
+    this.boost = { target, rate: gain / Math.max(seconds, 1e-3), left: seconds + 0.25 };
   }
 
   /** Signed speed along the heading, m/s. */
@@ -192,7 +205,8 @@ export class Vehicle {
       if (throttle > 0 && vf >= -0.5) a += CAR.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
       else if (throttle < 0 && vf <= 0.5) a += CAR.engine * 0.6 * throttle * Math.max(0, 1 - (vf / CAR.reverseTop) ** 2);
       // over the surface's top speed (e.g. leaving the road fast) the ground slows the car hard
-      let resist = s.rolling + (CAR.drag / this.topSpeedScale ** 2) * vf * vf + Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5));
+      // (not while a boost lifts it over that speed)
+      let resist = s.rolling + (CAR.drag / this.topSpeedScale ** 2) * vf * vf + (this.boost ? 0 : Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5)));
       if (this.braking && !input.handbrake) resist += CAR.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
       if (input.handbrake) resist += CAR.handbrake * s.grip;
       // without throttle a crawling car comes to rest instead of creeping (an automatic's hold)
@@ -225,6 +239,13 @@ export class Vehicle {
       vf *= k;
       vr *= k;
       this.wheelSpin += (vf / CAR.wheelRadius) * dt;
+    }
+
+    if (this.boost) {
+      const b = this.boost;
+      vf = Math.min(b.target, vf + b.rate * dt);
+      b.left -= dt;
+      if (vf >= b.target - 1e-6 || b.left <= 0) this.boost = undefined;
     }
 
     // back to world velocity along the new heading

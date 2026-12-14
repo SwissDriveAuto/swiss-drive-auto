@@ -67,6 +67,10 @@ export class Driving {
   run: CheckpointRun | undefined;
   best: number | undefined;
   private readonly storage: BestTimes | undefined;
+  /** More ground for the car (a race's ramps): a height at (x, z) for wheels near `nearY`, or undefined. */
+  extraGround: ((x: number, z: number, nearY: number) => number | undefined) | undefined;
+  /** A user race is on: the random checkpoint run neither shows nor counts. */
+  private quietRun = false;
   private readonly cam = new Vector3();
   private camReady = false;
 
@@ -84,7 +88,30 @@ export class Driving {
 
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
   groundAt(x: number, z: number, nearY: number): number | undefined {
-    return this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z));
+    const g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z));
+    const extra = this.extraGround?.(x, z, nearY);
+    return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
+  }
+
+  /** Hides and stops the random checkpoint run while a user race is on (and shows it again after). */
+  set quiet(on: boolean) {
+    this.quietRun = on;
+    this.markers.visible = this.active && !on;
+  }
+
+  get quiet(): boolean {
+    return this.quietRun;
+  }
+
+  /** Puts the car at rest at (x, z) facing `yaw`, on the road (a bridge deck if one is there) or the ground. */
+  placeAt(x: number, z: number, yaw: number): void {
+    const t = this.world.terrainHeightAt(x, z);
+    // on a bridge the deck (as when getting in), elsewhere the road on the ground
+    const hit = this.world.roads.nearest(x, z, 10, yaw);
+    const near = hit && hit.segment.carried && hit.distance <= hit.segment.half ? this.world.roads.heightOn(hit.segment, hit.t) : (t ?? 0);
+    const y = this.groundAt(x, z, near) ?? near;
+    this.vehicle.place(x, z, yaw, y + 0.3);
+    this.camReady = false;
   }
 
   /**
@@ -99,7 +126,7 @@ export class Driving {
     walker.fly = false;
     this.camReady = false;
     this.model.root.visible = true;
-    this.markers.visible = true;
+    this.markers.visible = !this.quietRun;
     if (!this.run) this.newRun(this.seed);
     this.sync(walker);
     return undefined;
@@ -208,7 +235,7 @@ export class Driving {
     if (!this.active) return undefined;
     this.vehicle.update(dt, input);
     if (walker) this.sync(walker);
-    const event = this.run?.update(this.vehicle.position.x, this.vehicle.position.z, now);
+    const event = this.quietRun ? undefined : this.run?.update(this.vehicle.position.x, this.vehicle.position.z, now);
     if (event === 'finish' && this.run?.finishedIn !== undefined && (this.best === undefined || this.run.finishedIn < this.best)) {
       this.best = this.run.finishedIn;
       this.storage?.setItem(this.bestKey(), this.best.toFixed(2));

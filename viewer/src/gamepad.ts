@@ -145,8 +145,9 @@ export class PadMapper {
    * One frame: `pad` is the current state (undefined when none is connected),
    * `now` the time in ms (for long presses). `silent` (the settings page is
    * open) keeps track of the buttons but acts on nothing and gives no intent.
+   * `design`: the race designer is on, its buttons win over the mode's.
    */
-  update(pad: PadState | undefined, mode: PadMode, now = 0, silent = false): PadFrame {
+  update(pad: PadState | undefined, mode: PadMode, now = 0, silent = false, design = false): PadFrame {
     const o = this.options;
     if (!pad || !pad.connected) {
       // nothing stays held: a pad pulled out mid-input leaves no stuck throttle or button
@@ -168,8 +169,9 @@ export class PadMapper {
     const b = this.bindings;
     const actions: Action[] = [];
     const fire = (input: string, longPress: boolean) => {
-      for (const a of BUTTON_ACTIONS) {
-        if (!!('longPress' in a && a.longPress) !== longPress || !padModesOf(a).includes(mode) || !b[a.id].pad.includes(input)) continue;
+      const bound = BUTTON_ACTIONS.filter((a) => !!('longPress' in a && a.longPress) === longPress && b[a.id].pad.includes(input));
+      const designing = design ? bound.filter((a) => padModesOf(a).includes('design')) : [];
+      for (const a of designing.length ? designing : bound.filter((a) => padModesOf(a).includes(mode))) {
         if (a.id === 'sprint') this.sprint = mode === 'fly' ? !this.sprint : true;
         else actions.push(a.id);
       }
@@ -288,7 +290,7 @@ export class GamepadInput {
   }
 
   /** Reads the pads; returns what changed (activated / lost) for a note on the overlay. `silent`: track the pad but act on nothing (the settings page is open). */
-  poll(mode: PadMode, silent = false): Pick<PadFrame, 'activated' | 'lost'> {
+  poll(mode: PadMode, silent = false, design = false): Pick<PadFrame, 'activated' | 'lost'> {
     let pads: readonly (Gamepad | null)[] = [];
     try {
       pads = navigator.getGamepads?.() ?? [];
@@ -296,7 +298,7 @@ export class GamepadInput {
       pads = []; // blocked by a permissions policy: no pad
     }
     this.pad = choosePad(pads as readonly ((PadState & { mapping?: string; id?: string }) | null)[]);
-    const frame = this.mapper.update(this.pad, mode, performance.now(), silent);
+    const frame = this.mapper.update(this.pad, mode, performance.now(), silent, design);
     this.intent = frame.intent;
     this.name = this.mapper.active ? (this.pad?.id ?? 'gamepad') : '';
     for (const a of frame.actions) this.onAction(a);

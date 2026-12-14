@@ -109,13 +109,21 @@ describe('default keyboard bindings (characterisation)', () => {
     }
   });
 
-  it('trigger the same actions for every key in every mode (plus L and the new settings key)', () => {
+  it('trigger the same actions for every key in every mode (plus L, the new settings key and Enter for races)', () => {
     const codes = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `Key${c}`).concat([...'0123456789'].map((d) => `Digit${d}`), ['Space', 'PageUp', 'PageDown', 'ArrowUp', 'ShiftLeft', 'Comma', 'Escape', 'Enter', 'F1']);
     for (const mode of MODES) {
       for (const code of codes) {
-        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : legacyAction(code);
+        // Enter starts a race (in the car; on foot it says to get in)
+        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : legacyAction(code);
         assert.deepEqual(keyActions(b, code, mode), legacy ? [legacy] : [], `${code} in ${mode}`);
       }
     }
+  });
+
+  it('keep every old key while the race designer is on, and give it only keys that are free elsewhere', () => {
+    const codes = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `Key${c}`).concat([...'0123456789'].map((d) => `Digit${d}`), ['Space', 'PageUp', 'PageDown', 'ArrowUp', 'ShiftLeft', 'Comma', 'Escape', 'F1']);
+    for (const mode of MODES) for (const code of codes) assert.deepEqual(keyActions(b, code, mode, true), keyActions(b, code, mode), `${code} in ${mode}`);
+    assert.deepEqual(keyActions(b, 'Insert', 'drive', true), ['design-add']);
+    assert.deepEqual(keyActions(b, 'Insert', 'walk', false), [], 'nothing outside the designer');
   });
 });

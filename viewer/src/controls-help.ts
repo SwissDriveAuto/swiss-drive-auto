@@ -4,7 +4,7 @@
  * do now, not the defaults. The row builders are pure (tested); `render*`
  * fill the page's elements.
  */
-import { actionSpec, canBind, keyChips, keyText, padModesOf, padName, padText, parsePad, SPECS, type ActionId, type ActionSpec, type Bindings, type GroupId } from './bindings.ts';
+import { actionSpec, canBind, GROUPS, keyChips, keyText, padModesOf, padName, padText, parsePad, SPECS, type ActionId, type ActionSpec, type Bindings, type GroupId } from './bindings.ts';
 
 export interface HelpRow {
   /** Key groups: each is shown as adjacent keys, groups separated by " / ". */
@@ -63,6 +63,8 @@ export interface PadRow {
   input: string;
   foot: string[];
   drive: string[];
+  /** While the race designer is on (over the other two). */
+  design: string[];
 }
 
 /** What a pad source does, in a few words: a trigger of an axis says its direction ("throttle", "brake, reverse"). */
@@ -88,14 +90,15 @@ export function padLayoutRows(b: Bindings): PadRow[] {
     for (const s of b[a.id as ActionId].pad) {
       if (!parsePad(a.kind, s)) continue;
       const { name, order } = rowName(a, s);
-      const row = rows.get(name) ?? { input: name, foot: [], drive: [], order };
+      const row = rows.get(name) ?? { input: name, foot: [], drive: [], design: [], order };
       rows.set(name, row);
       const label = sourceLabel(a, s);
       if (modes.includes('walk') || modes.includes('fly')) row.foot.includes(label) || row.foot.push(label);
       if (modes.includes('drive')) row.drive.includes(label) || row.drive.push(label);
+      if (a.group === 'design') row.design.includes(label) || row.design.push(label);
     }
   }
-  return [...rows.values()].sort((x, y) => x.order - y.order).map(({ input, foot, drive }) => ({ input, foot, drive }));
+  return [...rows.values()].sort((x, y) => x.order - y.order).map(({ input, foot, drive, design }) => ({ input, foot, drive, design }));
 }
 
 /** The driving hints: "W S / ↑ ↓ throttle / brake", one per driving action with keys, and getting out. */
@@ -130,7 +133,13 @@ function appendChips(parent: HTMLElement, chips: string[][]): void {
 /** Fills the help table (on foot and flying, then general) and the driving paragraph. */
 export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>): void {
   table.replaceChildren();
-  for (const group of ['foot', 'general'] as const) {
+  for (const group of ['foot', 'general', 'design'] as const) {
+    if (group === 'design') {
+      const tr = table.insertRow();
+      const th = tr.appendChild(document.createElement('th'));
+      th.colSpan = 2;
+      th.textContent = `${GROUPS.design.label}, while it is on`;
+    }
     for (const row of keyHelpRows(b, group, layout)) {
       const tr = table.insertRow();
       appendChips(tr.insertCell(), row.chips);
@@ -166,13 +175,14 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
 export function renderPadLayout(table: HTMLTableElement, b: Bindings): void {
   table.replaceChildren();
   const head = table.createTHead().insertRow();
-  for (const t of ['', 'On foot and flying', 'Driving']) head.appendChild(document.createElement('th')).textContent = t;
+  for (const t of ['', 'On foot and flying', 'Driving', 'Race designer']) head.appendChild(document.createElement('th')).textContent = t;
   const body = table.createTBody();
   for (const row of padLayoutRows(b)) {
     const tr = body.insertRow();
     tr.insertCell().textContent = row.input;
     tr.insertCell().textContent = row.foot.join('; ');
     tr.insertCell().textContent = row.drive.join('; ');
+    tr.insertCell().textContent = row.design.join('; ');
   }
 }
 
