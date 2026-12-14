@@ -82,3 +82,21 @@ test('rejects bad arguments', async () => {
   assert.equal(await go('--profile', 'nope'), 2);
   assert.equal(await go('--profile', 'canton', '--concurrency', '8'), 2);
 });
+
+test('--imagery and --heights choose the qualities; --area replaces the canton or the site', async () => {
+  const { dataDir, lines, go } = await setup();
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--imagery', 'none', '--heights', '0.5m', '--datasets', 'terrain-0.5m'), 0);
+  assert.match(lines.join('\n'), /terrain-0\.5m\s+ch\.swisstopo\.swissalti3d\s/);
+  lines.length = 0;
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--imagery', 'none'), 0);
+  assert.doesNotMatch(lines.join('\n'), /imagery-/);
+  lines.length = 0;
+  const area = path.join(dataDir, 'area.json');
+  await writeFile(area, JSON.stringify({ aoi: { center_lv95_e: 2501000, center_lv95_n: 1100500, size_m: 1000 } }));
+  assert.equal(await go('--profile', 'canton', '--area', area, '--imagery', 'high', '--datasets', 'imagery-0.1m'), 0);
+  const out = lines.join('\n');
+  assert.match(out, /for area \(1000 m square from area\.json\)/);
+  assert.match(out, /imagery-0\.1m\s+ch\.swisstopo\.swissimage-dop10\s+2\s/);
+  assert.equal(await go('--profile', 'canton', '--imagery', 'best'), 2);
+  assert.equal(await go('--profile', 'canton', '--heights', '1m'), 2);
+});

@@ -4,7 +4,7 @@
  * its local header, so archives of several GB (zip64) need no zip library.
  */
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -42,13 +42,14 @@ export async function firstZipEntryStream(file: string): Promise<Readable> {
 }
 
 /**
- * Extracts the first file of `zipFile` next to it, once: returns its path,
- * extracting only when it is not there yet (through a `.part` file, so an
- * interrupted extraction is never taken for a complete one).
+ * Extracts the first file of `zipFile` next to it (or into `dir`), once:
+ * returns its path, extracting only when it is not there yet (through a
+ * `.part` file, so an interrupted extraction is never taken for a complete one).
  */
-export async function extractFirstEntry(zipFile: string, log: (line: string) => void = () => {}): Promise<string> {
+export async function extractFirstEntry(zipFile: string, log: (line: string) => void = () => {}, dir = path.dirname(zipFile)): Promise<string> {
   const { name } = await firstZipEntry(zipFile);
-  const target = path.join(path.dirname(zipFile), path.basename(name));
+  await mkdir(dir, { recursive: true });
+  const target = path.join(dir, path.basename(name));
   if (existsSync(target)) return target;
   const part = `${target}.part`;
   log(`extracting ${path.basename(name)} from ${path.basename(zipFile)} (once)…`);

@@ -12,7 +12,7 @@ import { cantonArea, rectArea, type Area } from './area.ts';
 import { downloadFile, isComplete } from './download.ts';
 import { updateManifest } from './manifest.ts';
 import { planDataset, type DatasetPlan, type PlannedFile } from './plan.ts';
-import { DEFAULT_CANTON, PROFILES, type Profile } from './profiles.ts';
+import { DEFAULT_CANTON, HEIGHTS, IMAGERY_QUALITIES, PROFILES, profileDatasets, type Profile } from './profiles.ts';
 import { STAC_ROOT } from './stac.ts';
 
 const MAX_CONCURRENCY = 4;
@@ -25,7 +25,12 @@ Options:
     .join('\n                        ')}
   --data-dir <path>     Data folder (contains personal/ and swisstopo/). Default: $VT_DATA_DIR
   --site <path>         Site file for the site profile. Default: <data-dir>/personal/site.json
+  --area <path>         Instead of the canton or the site: the square of this file's aoi (site.json format).
   --canton <code>       Canton for the canton profile. Default: ${DEFAULT_CANTON}
+  --imagery <q>         Aerial imagery: low (SWISSIMAGE 2 m), high (10 cm) or none.
+                        Default: low for the canton profile, high for the site profile.
+  --heights <q>         Terrain heights: 2m or 0.5m (swissALTI3D).
+                        Default: 2m for the canton profile, 0.5m for the site profile.
   --datasets <a,b>      Only these datasets of the profile (e.g. addresses). Default: all
   --concurrency <n>     Parallel requests, 1-${MAX_CONCURRENCY}. Default: ${MAX_CONCURRENCY}
   --yes                 Download. Without it, only print what would be downloaded.
@@ -55,7 +60,12 @@ function summarizeDates(files: readonly PlannedFile[]): string {
 
 const sum = (files: readonly PlannedFile[]) => files.reduce((s, f) => s + f.size, 0);
 
-async function resolveArea(profile: Profile, opts: { fetch: FetchFn; dataDir: string; site?: string; canton: string; retry?: RetryOptions; cantonApiUrl?: string }, log: (l: string) => void): Promise<Area | undefined> {
+async function resolveArea(profile: Profile, opts: { fetch: FetchFn; dataDir: string; site?: string; area?: string; canton: string; retry?: RetryOptions; cantonApiUrl?: string }, log: (l: string) => void): Promise<Area | undefined> {
+  if (opts.area) {
+    const result = await readSite(opts.area);
+    if (!result.ok) throw new Error(`--area: ${result.reason}`);
+    return rectArea(`area (${result.site.aoi.size_m} m square from ${path.basename(opts.area)})`, siteRect(result.site));
+  }
   if (profile.area === 'canton') return cantonArea(opts.fetch, opts.canton, { retry: opts.retry, apiUrl: opts.cantonApiUrl });
   const result = await readSite(opts.site ?? defaultSitePath(opts.dataDir));
   if (!result.ok) {
@@ -75,7 +85,10 @@ export async function run(opts: RunOptions): Promise<number> {
       profile: { type: 'string' },
       'data-dir': { type: 'string' },
       site: { type: 'string' },
+      area: { type: 'string' },
       canton: { type: 'string', default: DEFAULT_CANTON },
+      imagery: { type: 'string' },
+      heights: { type: 'string' },
       datasets: { type: 'string' },
       concurrency: { type: 'string', default: String(MAX_CONCURRENCY) },
       yes: { type: 'boolean', default: false },
@@ -91,10 +104,19 @@ export async function run(opts: RunOptions): Promise<number> {
     log(USAGE);
     return 2;
   }
+  if (values.imagery !== undefined && !(values.imagery in IMAGERY_QUALITIES)) {
+    log(`--imagery must be one of ${Object.keys(IMAGERY_QUALITIES).join(', ')}`);
+    return 2;
+  }
+  if (values.heights !== undefined && !(values.heights in HEIGHTS)) {
+    log(`--heights must be one of ${Object.keys(HEIGHTS).join(', ')}`);
+    return 2;
+  }
+  const datasets = profileDatasets(profile, { heights: values.heights, imagery: values.imagery });
   const wanted = values.datasets?.split(',').map((d) => d.trim()).filter(Boolean);
-  const unknown = wanted?.filter((d) => !profile.datasets.some((s) => s.name === d)) ?? [];
+  const unknown = wanted?.filter((d) => !datasets.some((s) => s.name === d)) ?? [];
   if (unknown.length) {
-    log(`unknown dataset(s) for profile "${profile.name}": ${unknown.join(', ')} (known: ${profile.datasets.map((d) => d.name).join(', ')})`);
+    log(`unknown dataset(s) for profile "${profile.name}": ${unknown.join(', ')} (known: ${datasets.map((d) => d.name).join(', ')})`);
     return 2;
   }
   const concurrency = Number(values.concurrency);
@@ -105,13 +127,13 @@ export async function run(opts: RunOptions): Promise<number> {
   const dataDir = resolveDataDir(values['data-dir'], opts.env ?? process.env);
   const swisstopoDir = path.join(dataDir, 'swisstopo');
 
-  const area = await resolveArea(profile, { fetch: fetchFn, dataDir, site: values.site, canton: values.canton, retry: opts.retry, cantonApiUrl: opts.cantonApiUrl }, log);
+  const area = await resolveArea(profile, { fetch: fetchFn, dataDir, site: values.site, area: values.area, canton: values.canton, retry: opts.retry, cantonApiUrl: opts.cantonApiUrl }, log);
   if (!area) return 0;
   log(`Profile "${profile.name}" for ${area.label}. Querying ${opts.stacRoot ?? STAC_ROOT} …`);
 
   const deps = { fetch: fetchFn, stacRoot: opts.stacRoot, retry: opts.retry, concurrency };
   const plans: DatasetPlan[] = [];
-  for (const spec of profile.datasets.filter((d) => !wanted || wanted.includes(d.name))) {
+  for (const spec of datasets.filter((d) => !wanted || wanted.includes(d.name))) {
     const plan = await planDataset(spec, area, deps);
     log(`  ${spec.name}: ${plan.files.length} files${plan.notes.length ? ` (${plan.notes.join('; ')})` : ''}`);
     plans.push(plan);

@@ -22,7 +22,8 @@
  *   a distance of the camera, with the same hysteresis.
  */
 import type { WorldLayer, WorldManifest } from '../../tools/village/world/types.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/village/world/types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/village/world/types.ts';
+import type { GroundLookId } from './scenery.ts';
 import { tileFile, tileId, tileXz } from '../../tools/village/world/quadtree.ts';
 
 export interface Box3Like {
@@ -45,7 +46,7 @@ export interface TileNode {
   texel: number;
   /** Relative to the package folder. */
   file: string;
-  /** Estimated GPU memory of the tile when loaded (texture with mipmaps and geometry), bytes. */
+  /** Estimated GPU memory of the tile when loaded in the current ground look (its geometry and the textures it brings), bytes (`TileTree.setLook`). */
   bytes: number;
   parent: TileNode | undefined;
   /** Built children (only when all planned ones are built: `refinable`). */
@@ -64,6 +65,26 @@ export const terrainGeometryBytes = (posts: number): number => {
   return v * 20 + (posts * posts * 6 + 4 * posts * 6) * 2;
 };
 
+/**
+ * GPU memory of a version 2 terrain tile's own geometry, bytes: positions,
+ * and normals in the game look (the texture coordinates and the triangles are
+ * shared by all tiles).
+ */
+export const terrainPositionBytes = (posts: number, normals: boolean): number => ((posts + 1) ** 2 + 4 * posts) * (normals ? 24 : 12);
+
+/**
+ * The tile whose image a tile shows in an imagery look of a version 2
+ * package: itself or its nearest ancestor with an image of the set (in the
+ * high look the nearest with a high or a low image), or undefined.
+ */
+export function imageryOwner(t: TileNode, look: 'low' | 'high'): { node: TileNode; set: 'low' | 'high' } | undefined {
+  for (let n: TileNode | undefined = t; n; n = n.parent) {
+    if (look === 'high' && n.flags & TILE_FLAG_IMAGERY_HIGH) return { node: n, set: 'high' };
+    if (n.flags & TILE_FLAG_IMAGERY_LOW) return { node: n, set: 'low' };
+  }
+  return undefined;
+}
+
 export class TileTree {
   readonly roots: TileNode[] = [];
   readonly byId = new Map<string, TileNode>();
@@ -78,7 +99,6 @@ export class TileTree {
       const level0 = m.levels[level]!;
       const xz = tileXz(m.grid, { level, x, y }, m.origin);
       const id = tileId({ level, x, y });
-      const tex = f & TILE_FLAG_EMPTY ? 256 : level0.texture;
       const node: TileNode = {
         id,
         level,
@@ -87,7 +107,7 @@ export class TileTree {
         box: { minX: xz.minX, maxX: xz.maxX, minZ: xz.minZ, maxZ: xz.maxZ, minY, maxY },
         texel: level0.metresPerPixel,
         file: tileFile(m.terrain.files, { level, x, y }),
-        bytes: textureBytes(tex) + terrainGeometryBytes(m.posts),
+        bytes: 0,
         parent: undefined,
         children: [],
         refinable: (f & TILE_FLAG_REFINABLE) !== 0,
@@ -109,6 +129,30 @@ export class TileTree {
       } else this.roots.push(node); // orphan (parent not built): treat as a root
     }
     for (const node of this.byId.values()) if (node.refinable && node.children.length === 0) node.refinable = false;
+    this.setLook('high');
+  }
+
+  /**
+   * Sets every tile's estimated memory for a ground look. Version 1: the
+   * geometry and, in the imagery look, the embedded image. Version 2: the
+   * positions, and the images the tile owns that the look shows (a tile that
+   * shows its ancestor's image costs nothing more). The game look adds the
+   * land cover's two textures.
+   */
+  setLook(look: GroundLookId): void {
+    const m = this.manifest;
+    const ground = m.ground ? 2 * textureBytes(m.ground.size) : 0;
+    for (const n of this.byId.values()) {
+      const image = n.flags & TILE_FLAG_EMPTY ? 256 : m.levels[n.level]!.texture;
+      const game = look === 'game' && n.flags & TILE_FLAG_GROUND ? ground : 0;
+      if (m.version === 1) n.bytes = terrainGeometryBytes(m.posts) + (look === 'game' && game ? game : textureBytes(image));
+      else {
+        let own = 0;
+        if (look !== 'game' && n.flags & TILE_FLAG_IMAGERY_LOW) own += textureBytes(image);
+        if (look === 'high' && n.flags & TILE_FLAG_IMAGERY_HIGH) own += textureBytes(image);
+        n.bytes = terrainPositionBytes(m.posts, look === 'game') + own + game;
+      }
+    }
   }
 
   /** The finest built tile containing world point (x, z) whose level is at most `maxLevel`. */

@@ -84,8 +84,13 @@ export function worldLevels(grid: WorldGrid, shape: WorldShape): WorldLevel[] {
  * children it needs inside the area (those without data become artificial
  * ground), and the tree stops one level below the last data.
  * `coverage(rect)` tells how much of a rectangle the terrain sources cover: 'none', 'part' or 'all'.
+ * `region(rect)` tells whether a rectangle meets the region of detail (e.g. a
+ * canton's outline; default: the whole area): only tiles that meet it are
+ * refined, and only building and road tiles that meet it are planned. A
+ * refined tile always gets all four children (those beyond the region stay
+ * coarse), so the tree covers the area's square without holes.
  */
-export function planWorld(area: Rect, origin: { e0: number; n0: number }, coverage: (r: Rect) => 'none' | 'part' | 'all', shape: WorldShape = DEFAULT_SHAPE): WorldPlan {
+export function planWorld(area: Rect, origin: { e0: number; n0: number }, coverage: (r: Rect) => 'none' | 'part' | 'all', shape: WorldShape = DEFAULT_SHAPE, region: (r: Rect) => boolean = () => true): WorldPlan {
   const grid = gridFor(area, shape.leafSize, shape.levels);
   const levels = worldLevels(grid, shape);
   const layerLevel = levelOfSize(grid, shape.layerSize);
@@ -98,27 +103,29 @@ export function planWorld(area: Rect, origin: { e0: number; n0: number }, covera
     const a = ancestorAt(t, layerLevel);
     return layerLevel * 1e7 + 1e6 + dist(tileRect(grid, a)) * 10 + (t.level - layerLevel);
   };
-  const visit = (t: TileAddress, parentData: boolean): void => {
+  /** `parentRefines`: the parent has data and meets the region, so this tile exists even without data of its own. */
+  const visit = (t: TileAddress, parentRefines: boolean): void => {
     const rect = tileRect(grid, t);
     if (!lvOverlap(rect, area)) return;
     const cov = coverage(rect);
     const data = cov !== 'none';
-    if (!data && !parentData) return;
+    const inRegion = region(rect);
+    if (!parentRefines && !(data && inRegion)) return;
     const id = tileId(t);
     const tile: PlannedTile = { t, id, rect, data, full: cov === 'all', children: [], priority: priority(t, rect) };
     terrain.set(id, tile);
-    if (t.level + 1 >= grid.levels) return;
+    if (t.level + 1 >= grid.levels || !data || !inRegion) return;
     for (const c of childrenOf(t)) {
-      visit(c, data);
+      visit(c, true);
       if (terrain.has(tileId(c))) tile.children.push(tileId(c));
     }
   };
   for (let y = 0; y < grid.rows; y++) for (let x = 0; x < grid.cols; x++) visit({ level: 0, x, y }, false);
 
   const layerTiles = (level: number): PlannedTile[] =>
-    tilesIn(grid, level, area).map((t) => {
+    tilesIn(grid, level, area).flatMap((t) => {
       const rect = tileRect(grid, t);
-      return { t, id: `${t.x}_${t.y}`, rect, data: true, full: true, children: [], priority: priority(t, rect) };
+      return region(rect) ? [{ t, id: `${t.x}_${t.y}`, rect, data: true, full: true, children: [], priority: priority(t, rect) }] : [];
     });
   return { shape, grid, levels, area, origin, terrain, layerLevel, farLevel, cells: layerTiles(layerLevel), far: layerTiles(farLevel) };
 }

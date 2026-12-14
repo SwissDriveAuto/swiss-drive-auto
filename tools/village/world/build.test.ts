@@ -8,14 +8,14 @@ import { readFile, rm, stat } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { readGlbInfo } from '../../house/gltf.ts';
 import { readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
-import { buildWorld, type WorldBuildOptions } from './build.ts';
+import { buildWorld, imageryLevels, type WorldBuildOptions } from './build.ts';
+import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
 
 const c = FIXTURE_CENTRE;
 // the fixture's data covers 2 km × 2 km; the area reaches 250 m beyond it on every side
@@ -43,6 +43,7 @@ describe('world build', () => {
     const onDisk = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8')) as WorldManifest;
     assert.deepEqual(onDisk, manifest);
     assert.equal(manifest.format, 'village-twin-world');
+    assert.equal(manifest.version, 2);
     assert.deepEqual(manifest.origin, { e0: c.e, n0: c.n });
     assert.equal(manifest.levels.length, 4);
     assert.deepEqual(
@@ -50,11 +51,43 @@ describe('world build', () => {
       [manifest.grid.rootSize / 10, manifest.grid.rootSize / 20, manifest.grid.rootSize / 40, manifest.grid.rootSize / 80],
     );
     for (const p of manifest.progress) assert.equal(p.built, p.planned, `level ${p.level} complete`);
-    for (const [level, x, y] of manifest.terrain.tiles) {
-      const info = readGlbInfo(new Uint8Array(await readFile(path.join(out, tileFile(manifest.terrain.files, { level, x, y })))));
-      assert.ok(info.triangles > 0);
+    for (const [level, x, y, minY, maxY] of manifest.terrain.tiles) {
+      const t = decodeTerrain(gunzipSync(await readFile(path.join(out, tileFile(manifest.terrain.files, { level, x, y })))));
+      assert.equal(t.n, 10);
+      assert.equal(t.heights.length, 121);
+      assert.ok(t.skirt >= 20);
+      for (const h of t.heights) assert.ok(h >= minY - 0.01 && h <= maxY + 0.01, `${h} within ${minY}…${maxY}`);
     }
     assert.equal(manifest.attribution, '© swisstopo');
+  });
+
+  it('writes the imagery as a layer of its own: every tile in the low set at these coarse levels, no high set without fine imagery', async () => {
+    assert.deepEqual(imageryLevels(manifest.levels), { low: [0, 1, 2, 3], high: [] });
+    const im = manifest.imagery!;
+    assert.equal(im.files, 'imagery/{set}/{level}/{x}_{y}.jpg');
+    assert.equal(im.sets.low.tiles, manifest.terrain.tiles.length);
+    assert.equal(im.sets.high.tiles, 0);
+    assert.ok(manifest.terrain.tiles.every((t) => t[5] & TILE_FLAG_IMAGERY_LOW && !(t[5] & TILE_FLAG_IMAGERY_HIGH)));
+    const [level, x, y] = manifest.terrain.tiles[0]!;
+    const jpg = await readFile(path.join(out, im.files.replace('{set}', 'low').replace('{level}', String(level)).replace('{x}', String(x)).replace('{y}', String(y))));
+    assert.deepEqual([...jpg.subarray(0, 2)], [0xff, 0xd8], 'a JPEG');
+    assert.equal(im.sets.low.bytes + im.sets.high.bytes, manifest.totals.textureBytes);
+  });
+
+  it('adds a high set at the levels finer than 2 m where imagery finer than 2 m exists', async () => {
+    // the fixture's imagery is coarse; one of its tiles is passed as if it were 0.5 m
+    const fine = { ...opts.files.imagery[0]!, gsd: 0.5 };
+    const res = await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-high'), files: { ...opts.files, imagery: [...opts.files.imagery, fine] }, shape: { ...shape, texture: 512 }, layers: ['terrain', 'imagery'] });
+    assert.deepEqual(res.run.failed, []);
+    const m = res.manifest;
+    assert.deepEqual(m.imagery!.sets.low.levels, [0, 1]);
+    assert.deepEqual(m.imagery!.sets.high.levels, [2, 3]);
+    for (const t of m.terrain.tiles) {
+      const r = tileRect(m.grid, { level: t[0], x: t[1], y: t[2] });
+      const overFine = r.minE < fine.rect.maxE && fine.rect.minE < r.maxE && r.minN < fine.rect.maxN && fine.rect.minN < r.maxN;
+      assert.equal(!!(t[5] & TILE_FLAG_IMAGERY_LOW), t[0] <= 1, `low only at the coarse levels: ${t.join(',')}`);
+      assert.equal(!!(t[5] & TILE_FLAG_IMAGERY_HIGH), t[0] >= 2 && overFine, `high only over the fine imagery: ${t.join(',')}`);
+    }
   });
 
   it('flags refinable tiles and the children they have', () => {

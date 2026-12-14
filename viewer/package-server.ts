@@ -52,7 +52,7 @@ const TYPES: Record<string, string> = {
   '.bin': 'application/octet-stream',
 };
 const IMAGE = new Set(['.ktx2', '.png', '.jpg', '.jpeg', '.webp']);
-/** Binary data files: only the land cover of a world package (`ground/`). */
+/** Binary data files: only the land cover and the terrain of a world package (`ground/`, `terrain/`). */
 const DATA = new Set(['.bin']);
 
 /**
@@ -65,9 +65,13 @@ export function resolveHouseFile(dir: string, requestPath: string): string | und
   return resolvePackageFile(dir, requestPath, (parts) => parts[0] === 'materials');
 }
 
-/** Like resolveHouseFile for the village package: `.json` and `.glb` only (its images are inside the GLBs), and a world package's land cover (`.bin` files under `ground/`). */
+/**
+ * Like resolveHouseFile for the village package: `.json` and `.glb` files, and
+ * of a world package the land cover and the terrain heights (`.bin` files
+ * under `ground/` and `terrain/`) and the imagery (images under `imagery/`).
+ */
 export function resolveVillageFile(dir: string, requestPath: string): string | undefined {
-  return resolvePackageFile(dir, requestPath, () => false, (parts) => parts[0] === 'ground');
+  return resolvePackageFile(dir, requestPath, (parts) => parts[0] === 'imagery', (parts) => parts[0] === 'ground' || parts[0] === 'terrain');
 }
 
 function resolvePackageFile(dir: string, requestPath: string, imagesAllowed: (parts: string[]) => boolean, dataAllowed: (parts: string[]) => boolean = () => false): string | undefined {

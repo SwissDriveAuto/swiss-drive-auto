@@ -11,7 +11,14 @@ npm run swisstopo:download -- --profile canton --data-dir /path/to/data --yes
 
 # only some datasets of a profile, e.g. the building addresses
 npm run swisstopo:download -- --profile canton --datasets addresses --data-dir /path/to/data --yes
+
+# the 10 cm imagery and 0.5 m heights for a square of your choice (a file in the site.json format)
+npm run swisstopo:download -- --profile site --area /path/to/area.json --data-dir /path/to/data
 ```
+
+**Qualities:** `--imagery low|high|none` (SWISSIMAGE 2 m, SWISSIMAGE 10 cm, or no imagery) and `--heights 2m|0.5m` (swissALTI3D) replace the imagery and heights datasets of the profile; the defaults are the profile's own (canton: low and 2 m; site: high and 0.5 m). `--area <file>` takes the `aoi` square of a site-format file instead of the canton outline or the site. The viewer's default game look needs no imagery at all, but the world build takes the roof colours of the buildings from it, so the low imagery is the recommended minimum. `npm run setup` (root README) runs this with the canton defaults.
+
+Measured dry run for a whole canton (Ticino) with the defaults (`--profile canton --canton TI --imagery low --heights 2m`): terrain-2m 3,019 files 3.52 GB, imagery-2m 3,019 files 536 MB, buildings 247 files 1.64 GB, roads (swissTLM3D, national) 4.80 GB, boundaries 37.4 MB, addresses 144 MB; 6,288 files, 10.7 GB in all. The same canton's 10 cm imagery would be far larger (about 1 GB per 4 km² of 10 cm tiles in a built package's terms, hundreds of GB on disk), which is why it is downloaded per area.
 
 `--data-dir` (or `VT_DATA_DIR`) is the project's `data/` folder, the one that holds `personal/` and `swisstopo/`. Run with `--help` for all options.
 

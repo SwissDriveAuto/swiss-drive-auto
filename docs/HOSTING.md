@@ -32,7 +32,23 @@ Measured on a 40 × 40 km package:
 | Ground cover | 81 MB |
 | Map and navigation (with addresses) | 53 MB |
 
-The imagery is by far the largest part. How large the terrain tiles are without it has not been measured; the build cannot leave it out yet.
+That package is format version 1. Measured since: geometry, not the imagery, was most of the 18 GB (about 2 MB of positions, texture coordinates and indices per terrain tile against about 0.9 MB of JPEG).
+
+**Built since (spec v0.21): world format 2 and a whole canton.** Terrain tiles are compact heights (about 80 kB each, the mesh is made in the viewer) and the imagery is a separate layer in two sets, `low` (2 m, everywhere) and `high` (10 cm, where downloaded). Measured on a whole-canton package (Ticino, 60 × 90 km bounding box, full detail inside the outline, 10 cm imagery and 0.5 m heights inside a 40 × 40 km square, 2 m elsewhere):
+
+| Layer | Size |
+|---|---|
+| Terrain heights (16,494 tiles) | 1.37 GB |
+| Imagery, low set (360 images) | 0.31 GB |
+| Imagery, high set (5,086 images, only where 10 cm exists) | 5.64 GB |
+| Buildings (187,000, with facade attributes) | 1.15 GB |
+| Roads | 0.74 GB |
+| Far building boxes | 0.17 GB |
+| Ground cover | 0.21 GB |
+| Map and navigation (with addresses) | 0.16 GB |
+| Total | 9.76 GB |
+
+Without the high set (what a fresh setup with the low imagery gets) the package is about 4.1 GB, from a download of 10.7 GB (swissTLM3D alone is 4.8 GB). The build took 75 minutes with 10 parallel jobs on a 16-core machine (about 11 CPU hours, half of it parsing the building sheets), plus a 4.7 GB intermediate cache that can be deleted after the build.
 
 ## Clone and set up (the chosen direction)
 
@@ -40,16 +56,16 @@ The aim: someone clones the repository, runs one setup command, and can play in 
 
 What this needs:
 
-- **A build without imagery.** Today the terrain tiles carry the imagery and the roof colours are taken from it. The build needs a mode that writes terrain geometry only and takes roof colours from defaults (or from a small, coarse imagery mosaic).
+- **A build without imagery.** Built in v0.21 as far as needed: terrain tiles carry geometry only, the imagery is a separate layer, and the roof colours come from the 2 m imagery (0.5 GB for a canton), so a fresh setup downloads only that. A build with no imagery at all is not tested.
 - **A smaller base download.** The imagery is the largest download and would no longer be needed. Still needed are the heights, the buildings, the landscape model (roads, land cover, names; one national file of several GB) and the address directory. Coarser heights (2 m instead of 0.5 m) would cut the download further at some cost in terrain detail close up.
-- **A setup command.** It takes the area (a centre and a size) and runs the download and the build with sensible defaults. The build time grows with the area: the full 40 × 40 km package took about 38 minutes on a 16-core machine with imagery.
-- **Imagery streamed at runtime.** swisstopo offers the aerial imagery as ready-made map tiles that a browser can load on demand. The viewer's tile loading already goes through a pluggable source with a documented fallback hook, so a streaming source fits in. Streamed tiles would be cached locally.
+- **A setup command.** Built in v0.21: `npm run setup -- --canton <code>` (or `--area <file>`), see the root README. It takes the area (a centre and a size) and runs the download and the build with sensible defaults. The build time grows with the area: the full 40 × 40 km package took about 38 minutes on a 16-core machine with imagery.
+- **Imagery streamed at runtime.** Not built (v0.21, see below). swisstopo offers the aerial imagery as ready-made map tiles that a browser can load on demand. The viewer's tile loading already goes through a pluggable source with a documented fallback hook, so a streaming source fits in. Streamed tiles would be cached locally.
 - **A sample area by default.** The setup needs a default area that is not anyone's private location, or it must ask for one.
 
 Open checks before building it:
 
-- The terms of use and traffic limits of the swisstopo tile service for this kind of use. The downloads are open data (free use, the source must be named); the tile service has not been checked.
-- Whether the tile service allows loading from a locally served page (cross-origin access). If not, the viewer's own server can relay and cache the tiles.
+- Checked in v0.21. The geo.admin.ch WMTS (`wmts.geo.admin.ch`, SWISSIMAGE down to 10 cm at zoom 28) is free of charge and answers with `Access-Control-Allow-Origin: *`, so a page could load it directly. But the [general terms of use of the FSDI](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) make use subject to fair use, ask to avoid automated querying at high intensity, and say that data outside the context of the web services should be obtained through the download service; the limits per time unit are in a table that could not be read (an older figure for the WMTS was 600 requests per minute, and [the limits were doubled from 2025](https://www.geo.admin.ch/en/change-limits-fair-use)); for high volumes swisstopo asks to be contacted first. A relay that fetches and caches 10 cm tiles for a 3D viewer is not clearly covered, so it was not built. Attribution would be "© swisstopo" ([WMTS docs](https://docs.geo.admin.ch/visualize-data/wmts.html)). Next step: ask swisstopo (info@geo.admin.ch) before building it.
+- Only imagery could be streamed this way: terrain, buildings and roads must be downloaded and built.
 
 ## A hosted public version (not planned now)
 

@@ -18,17 +18,27 @@ import { boxesFile, GENERATOR, networkCells, sheetPartFile, shardFile, type JobC
 import { DEFAULT_SHAPE, planWorld, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
 import { MAP_LEVELS } from './navmap.ts';
 import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
-import { readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { hashOf, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldLayer, type WorldManifest, type WorldTerrainTile } from './types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
+import { regionTest } from './region.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1 } as const;
 
-export type Layer = 'terrain' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
-export const LAYERS: readonly Layer[] = ['terrain', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
+export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
+export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
+
+/** Ground size of a pixel of the canton imagery, m: the low set covers the levels this coarse or coarser, and reads its images at least this coarse. */
+export const LOW_IMAGERY_GSD = 2;
+
+/** The levels of the low imagery set (pixel about LOW_IMAGERY_GSD or larger) and of the high set (the finer ones). */
+export function imageryLevels(levels: readonly WorldLevel[]): { low: number[]; high: number[] } {
+  const low = levels.filter((l) => l.metresPerPixel >= LOW_IMAGERY_GSD * 0.95).map((l) => l.level);
+  return { low, high: levels.filter((l) => !low.includes(l.level)).map((l) => l.level) };
+}
 
 export interface WorldBuildOptions {
   files: SwisstopoFiles;
@@ -36,6 +46,8 @@ export interface WorldBuildOptions {
   origin: { e0: number; n0: number };
   /** The extent of the package, LV95. */
   area: Rect;
+  /** The region of detail inside the extent (e.g. a canton), as its 1 km cells (region.ts); default: the whole extent. */
+  region?: string[];
   out: string;
   shape?: Partial<WorldShape>;
   /** Jobs at once (default: cores − 2, fewer when memory is short). */
@@ -95,7 +107,8 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     const n = cells.filter((c) => terrainCells.has(`${c.minE / 1000},${c.minN / 1000}`)).length;
     return n === 0 ? 'none' : n === cells.length ? 'all' : 'part';
   };
-  const plan = planWorld(area, origin, coverage, shape);
+  const inRegion = regionTest(opts.region);
+  const plan = planWorld(area, origin, coverage, shape, inRegion);
   const out = path.resolve(opts.out);
   const cache = path.join(out, '.cache');
   await mkdir(cache, { recursive: true });
@@ -105,7 +118,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(g, plan.layerLevel), rows: levelRows(g, plan.layerLevel) };
   const tlm = files.roads[0];
   const addressCsv = files.addresses[0];
-  const ctx: JobContext = { out, cache, origin, area, terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}) };
+  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}) };
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
   const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
 
@@ -113,6 +126,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const jobs: Job[] = [];
   const gridRect: Rect = { minE: g.originE, maxN: g.originN, maxE: g.originE + g.cols * g.rootSize, minN: g.originN - g.rows * g.rootSize };
   const FILL_RES = 32;
+  const regionKey = opts.region ? `:region=${hashOf(...opts.region)}` : '';
   if (layers.has('terrain')) jobs.push({
     id: 'fill',
     kind: 'fill',
@@ -144,7 +158,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
@@ -185,11 +199,34 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         id: `terrain:${t.id}`,
         kind: `terrain:${t.t.level}`,
         // a tile fully covered by data does not change with the fill field (its hash ignores it, but it still waits for it)
-        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${shape.emptyTexture}:${origin.e0},${origin.n0}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}:${rasterKey(files.imagery, t.rect)}${full ? ':full' : ':fill2'}`,
+        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}${full ? ':full' : ':fill2'}`,
         deps: full ? deps.filter((d) => d !== 'fill') : deps,
         after: full ? ['fill'] : [],
         priority: t.priority,
-        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, emptyTexture: shape.emptyTexture, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [] }),
+        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [] }),
+      });
+    }
+
+  // ---- imagery per terrain tile: the low set at the coarse levels everywhere, the high set at the fine levels where imagery finer than 2 m exists
+  const sets = imageryLevels(plan.levels);
+  const fineImagery = files.imagery.filter((t) => t.gsd < LOW_IMAGERY_GSD);
+  if (layers.has('imagery'))
+    for (const t of plan.terrain.values()) {
+      if (opts.levels && !opts.levels.includes(t.t.level)) continue;
+      if (!selected(t.rect)) continue;
+      const level = plan.levels[t.t.level]!;
+      const set: ImagerySet = sets.low.includes(level.level) ? 'low' : 'high';
+      const sources = set === 'low' ? files.imagery : fineImagery;
+      if (set === 'high' && !sources.some((s) => rectsOverlap(s.rect, t.rect))) continue;
+      const size = level.texture;
+      const read = set === 'low' ? Math.max(level.metresPerPixel, LOW_IMAGERY_GSD) : level.metresPerPixel;
+      jobs.push({
+        id: `imagery:${set}:${t.id}`,
+        kind: `imagery:${set}`,
+        key: `imagery:${JOB_VERSIONS.imagery}:${set}:${t.id}:${size}:${read}:${shape.emptyTexture}:${rasterKey(files.imagery, t.rect)}`,
+        deps: [],
+        priority: t.priority + 0.2,
+        def: () => ({ kind: 'imagery', id: t.id, rect: t.rect, set, size, read, emptySize: shape.emptyTexture }),
       });
     }
 
@@ -266,13 +303,13 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     jobs.push({
       id: 'nav',
       kind: 'nav',
-      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${fingerprint(tlm)}`,
+      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}`,
       deps: [],
       priority: -1,
       def: () => ({ kind: 'nav' }),
     });
     for (const b of mapBlocks(g, area)) {
-      if (!selected(b.rect)) continue;
+      if (!selected(b.rect) || !inRegion(b.rect)) continue;
       jobs.push({
         id: `map:${b.id}`,
         kind: 'map',
@@ -290,7 +327,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     jobs.push({
       id: 'address',
       kind: 'address',
-      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}`,
+      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}`,
       deps: [],
       priority: -0.5,
       def: () => ({ kind: 'address', grid }),
@@ -411,6 +448,12 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   let bytes = 0;
   let groundTiles = 0;
   const progress = plan.levels.map((l) => ({ level: l.level, planned: 0, built: 0 }));
+  // a package whose terrain was built as GLBs with their images (version 1) stays one until its terrain is rebuilt
+  const legacy = [...plan.terrain.values()].some((t) => built(`terrain:${t.id}`)?.files[0]?.endsWith('.glb'));
+  const imagery: WorldImagery['sets'] = { low: { levels: [], tiles: 0, bytes: 0 }, high: { levels: [], tiles: 0, bytes: 0 } };
+  const sets = imageryLevels(plan.levels);
+  imagery.low.levels = sets.low;
+  imagery.high.levels = sets.high;
   for (const t of plan.terrain.values()) {
     progress[t.t.level]!.planned++;
     const r = built(`terrain:${t.id}`);
@@ -428,16 +471,29 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     }
     if (all && t.children.length) flags |= TILE_FLAG_REFINABLE;
     const emptyPosts = (r.emptyPosts as number) ?? 0;
-    const emptyImage = (r.emptyImage as number) ?? 0;
+    const low = legacy ? undefined : built(`imagery:low:${t.id}`);
+    const high = legacy ? undefined : built(`imagery:high:${t.id}`);
+    // version 1: the image's emptiness is the terrain job's; version 2: the low image's, where the tile has one
+    const emptyImage = legacy ? ((r.emptyImage as number) ?? 0) : low?.files.length ? ((low.empty as number) ?? 0) : emptyPosts >= 1 ? 1 : 0;
     if (emptyPosts > 0 || emptyImage > 0.001) flags |= TILE_FLAG_PARTLY_EMPTY;
     if (emptyPosts >= 1 && emptyImage >= 0.999) flags |= TILE_FLAG_EMPTY;
+    for (const [set, res, flag] of [
+      ['low', low, TILE_FLAG_IMAGERY_LOW],
+      ['high', high, TILE_FLAG_IMAGERY_HIGH],
+    ] as const) {
+      if (!res?.files.length) continue;
+      flags |= flag;
+      imagery[set].tiles++;
+      imagery[set].bytes += res.bytes;
+      textureBytes += res.bytes;
+    }
     if (built(`ground:${t.id}`)?.files.length) {
       flags |= TILE_FLAG_GROUND;
       groundTiles++;
     }
     tiles.push([t.t.level, t.t.x, t.t.y, r.minY as number, r.maxY as number, flags]);
     terrainTriangles += r.triangles as number;
-    textureBytes += r.textureBytes as number;
+    if (legacy) textureBytes += r.textureBytes as number;
   }
   for (const s of Object.values(state.jobs)) bytes += s.result.bytes;
   const layer = (level: number, files: string, cells: readonly PlannedTile[], prefix: string, count: string, keep: (r: JobResult) => boolean): WorldLayer | undefined => {
@@ -457,7 +513,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
   const manifest: WorldManifest = {
     format: WORLD_FORMAT,
-    version: 1,
+    version: legacy ? 1 : WORLD_VERSION,
     generator: GENERATOR,
     created: now.toISOString(),
     origin: plan.origin,
@@ -466,7 +522,8 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     grid: g,
     levels: plan.levels,
     posts: plan.shape.posts,
-    terrain: { files: 'terrain/{level}/{x}_{y}.glb', tiles },
+    terrain: { files: legacy ? 'terrain/{level}/{x}_{y}.glb' : 'terrain/{level}/{x}_{y}.bin', tiles },
+    ...(!legacy && (imagery.low.tiles || imagery.high.tiles) ? { imagery: { files: 'imagery/{set}/{level}/{x}_{y}.jpg', sets: imagery } } : {}),
     ...(buildings ? { buildings } : {}),
     ...(buildingsFar ? { buildingsFar } : {}),
     ...(roads ? { roads } : {}),

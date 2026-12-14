@@ -6,6 +6,21 @@
 
 Early development. The project is defined by its specification, which is still under review. Three tool sets exist in `tools/`: a downloader for swisstopo open data, the house tools (import, validate, build), and the village build (terrain, aerial imagery, roads and paths, and buildings for the site square, or for a large area such as 40 × 40 km as a world package with levels of detail). The web viewer in `viewer/` walks through a house package on the desktop and in the Quest 2 browser, and flies over the village with the house placed in it, loading a world package's tiles by distance (`npm run viewer:dev`, see [`viewer/README.md`](viewer/README.md)).
 
+## Quick start
+
+Node 24.2 or newer. A whole canton with the low-quality aerial imagery (SWISSIMAGE 2 m) and 2 m terrain:
+
+```sh
+npm install
+npm run setup -- --canton TI          # dry run: what would be downloaded, and what is already on disk
+npm run setup -- --canton TI --yes    # download, then build data/world-ti (hours; run again to resume)
+VT_VILLAGE_DIR=data/world-ti npm run viewer:dev
+```
+
+`--area <file>` takes the square of a file in the `site.json` format instead of a canton (the package goes to `data/world-<file name>`). `--imagery high` and `--heights 0.5m` download the 10 cm imagery and the 0.5 m terrain, which are much larger. The viewer starts in the game look (ground textures and trees); `Y` switches to the aerial imagery, low or high, for comparison.
+
+## Step by step
+
 ```sh
 npm install
 npm run swisstopo:download -- --profile canton --data-dir data --yes   # swisstopo data for the canton (see tools/swisstopo-download)
@@ -16,7 +31,7 @@ npm run world:build -- --area data/personal/area-40km.json             # optiona
 VT_VILLAGE_DIR=data/world VT_HOUSE_DIR=data/personal/house npm run viewer:dev
 ```
 
-- [Project specification](docs/PROJECT_SPEC.md) (currently v0.14)
+- [Project specification](docs/PROJECT_SPEC.md) (currently v0.21)
 - [House schema and tools](docs/house-schema.md)
 - [Roadmap and progress](docs/ROADMAP.md)
 

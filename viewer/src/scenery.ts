@@ -25,6 +25,27 @@ export function startBuildingStyle(param: string | null, stored: number): Buildi
   return BUILDING_LOOKS[Math.round(stored)] ?? 'facades';
 }
 
+/**
+ * How a world package's ground is drawn: the game look (land cover, textures
+ * and trees; the default), or the aerial imagery of the low set (about 2 m) or
+ * the high set (the finest downloaded, low where there is none).
+ */
+export type GroundLookId = 'game' | 'low' | 'high';
+export const GROUND_LOOKS: readonly GroundLookId[] = ['game', 'low', 'high'];
+
+/** The look named by a URL value (`?ground=game|low|high`, `imagery` meaning high), else the stored code, else the game look. */
+export function startGroundLook(param: string | null, stored: number): GroundLookId {
+  if (param === 'imagery') return 'high';
+  if (param && (GROUND_LOOKS as readonly string[]).includes(param)) return param as GroundLookId;
+  return GROUND_LOOKS[Math.round(stored)] ?? 'game';
+}
+
+/** The look after `look` in the cycle game → low → high, skipping what the package does not have (`looks`). */
+export function nextGroundLook(look: GroundLookId, looks: readonly GroundLookId[]): GroundLookId {
+  const list = GROUND_LOOKS.filter((l) => looks.includes(l));
+  return list[(list.indexOf(look) + 1) % list.length] ?? look;
+}
+
 /** The road network for driving: all of it (a village), or the tiles around the car (a world). */
 export interface DriveRoads {
   roads: RoadNetwork;

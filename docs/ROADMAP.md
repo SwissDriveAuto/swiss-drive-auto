@@ -33,7 +33,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 
 ## Next: village and game
 
-- [ ] Whole canton at low resolution around the site square (horizon, no hard edge)
+- [x] Whole canton around the site square (horizon, no hard edge): `world:build --canton <code>`, full detail inside the canton's outline with 2 m heights and imagery where nothing finer is downloaded (v0.21)
 - [x] Loading by distance and level of detail (also the base for 3D Tiles)
 - [ ] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
@@ -48,10 +48,11 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 
 ## Imagery: download, toggle and streaming
 
-- [ ] High-resolution imagery downloaded only for a zone of interest (for example a 4–5 km square around the site), set in the site file
+- [x] High-resolution imagery downloaded only for a zone of interest: `swisstopo:download -- --imagery high --area <file>` (or the site profile); the package's high imagery set covers only where it exists (v0.21)
+- [x] Aerial imagery in two qualities, low (2 m, everywhere) and high (10 cm where downloaded), switched in the viewer (Y: game, imagery low, imagery high; the game look is the default) (v0.21)
 - [x] Imagery layer can be switched on and off in the viewer, so the ground can show game textures or builder content (forest, lake) instead of the aerial photo (Y: game textures from the swissTLM3D land cover, with trees)
 - [ ] When imagery is on and the player leaves the downloaded area, the missing imagery is streamed from swisstopo and cached locally
-- [ ] Check the swisstopo terms of use and attribution rules for streamed tiles before this is built
+- [x] Check the swisstopo terms of use and attribution rules for streamed tiles before this is built: checked in v0.21, not clearly allowed for a caching relay (see the specification §12), so streaming is not built
 
 ## Designer tool: build the map without the imagery
 
@@ -72,8 +73,8 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 
 [Hosting, storage and distribution considerations](HOSTING.md)
 
-- [ ] World build without imagery: terrain geometry only, roof colours from defaults, so the game look needs no imagery download
-- [ ] Setup command: installs dependencies, downloads the base swisstopo data for a chosen area and builds the package
+- [ ] World build without imagery: terrain geometry only, roof colours from defaults, so the game look needs no imagery download (v0.21: terrain tiles are geometry only and the imagery a separate layer; the default setup downloads only the small 2 m imagery, about 0.5 GB for a canton; a build with no imagery at all is not tested)
+- [x] Setup command: `npm run setup -- --canton <code>` (or `--area <file>`) checks Node, downloads the base swisstopo data (low imagery, 2 m heights) and builds the package (v0.21)
 - [ ] Imagery streamed from swisstopo at runtime when it is switched on, cached locally (after the terms check above)
 - [ ] User-generated data (races, ghosts, decorations, map edits) saved as JSON files through the viewer's server; a database only when files are no longer enough
 
