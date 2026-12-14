@@ -113,7 +113,7 @@ export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps)
         href: asset.href,
         size: info.size,
         sha256: sha256FromMultihash(asset['file:checksum']) ?? info.sha256,
-        relPath: `${source.collection}/${fileName(asset.href)}`,
+        relPath: spec.dated ? `${source.collection}/${itemDate(item).slice(0, 10)}/${fileName(asset.href)}` : `${source.collection}/${fileName(asset.href)}`,
       };
       return file;
     });

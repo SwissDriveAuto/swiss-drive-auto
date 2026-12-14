@@ -26,6 +26,7 @@ Options:
   --data-dir <path>     Data folder (contains personal/ and swisstopo/). Default: $VT_DATA_DIR
   --site <path>         Site file for the site profile. Default: <data-dir>/personal/site.json
   --canton <code>       Canton for the canton profile. Default: ${DEFAULT_CANTON}
+  --datasets <a,b>      Only these datasets of the profile (e.g. addresses). Default: all
   --concurrency <n>     Parallel requests, 1-${MAX_CONCURRENCY}. Default: ${MAX_CONCURRENCY}
   --yes                 Download. Without it, only print what would be downloaded.
   -h, --help            Show this help.`;
@@ -75,6 +76,7 @@ export async function run(opts: RunOptions): Promise<number> {
       'data-dir': { type: 'string' },
       site: { type: 'string' },
       canton: { type: 'string', default: DEFAULT_CANTON },
+      datasets: { type: 'string' },
       concurrency: { type: 'string', default: String(MAX_CONCURRENCY) },
       yes: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -87,6 +89,12 @@ export async function run(opts: RunOptions): Promise<number> {
   const profile = values.profile ? PROFILES[values.profile] : undefined;
   if (!profile) {
     log(USAGE);
+    return 2;
+  }
+  const wanted = values.datasets?.split(',').map((d) => d.trim()).filter(Boolean);
+  const unknown = wanted?.filter((d) => !profile.datasets.some((s) => s.name === d)) ?? [];
+  if (unknown.length) {
+    log(`unknown dataset(s) for profile "${profile.name}": ${unknown.join(', ')} (known: ${profile.datasets.map((d) => d.name).join(', ')})`);
     return 2;
   }
   const concurrency = Number(values.concurrency);
@@ -103,7 +111,7 @@ export async function run(opts: RunOptions): Promise<number> {
 
   const deps = { fetch: fetchFn, stacRoot: opts.stacRoot, retry: opts.retry, concurrency };
   const plans: DatasetPlan[] = [];
-  for (const spec of profile.datasets) {
+  for (const spec of profile.datasets.filter((d) => !wanted || wanted.includes(d.name))) {
     const plan = await planDataset(spec, area, deps);
     log(`  ${spec.name}: ${plan.files.length} files${plan.notes.length ? ` (${plan.notes.join('; ')})` : ''}`);
     plans.push(plan);
