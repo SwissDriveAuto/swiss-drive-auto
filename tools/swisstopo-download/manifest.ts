@@ -1,4 +1,4 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PlannedFile } from './plan.ts';
 
@@ -48,9 +48,11 @@ export async function readManifest(dir: string, retries = 4, waitMs = 500, name 
 
 /**
  * Writes the manifest through a temporary file of this process and a rename.
- * A rename that reports a missing source while the manifest holds what was
- * written counts as done (a network file system may retry a rename that
- * already went through).
+ * A rename that reports a missing source counts as done when that temporary
+ * file is gone and the manifest is there: an NFS client can retry a rename
+ * the server already did and report ENOENT for it (seen on NFS 4.2), and
+ * its cache may still show the old manifest for a moment, so the contents
+ * are not compared. No other process uses this temporary name.
  */
 export async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
   const file = path.join(dir, MANIFEST_NAME);
@@ -61,8 +63,9 @@ export async function writeManifest(dir: string, manifest: Manifest): Promise<vo
     await rename(tmp, file);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    const now = await readFile(file, 'utf8').catch(() => '');
-    if (now !== text) throw err;
+    const gone = await stat(tmp).then(() => false, () => true);
+    const there = await stat(file).then((s) => s.isFile(), () => false);
+    if (!gone || !there) throw err;
   }
 }
 
