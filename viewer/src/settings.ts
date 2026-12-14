@@ -41,9 +41,26 @@ export interface Options {
   showAddress: boolean;
   /** The trunks of the game look's trees stop the walker and the car (flying never collides). */
   treeCollisions: boolean;
+  /** The car's top speed on paved roads, km/h (other surfaces scale with it). */
+  carTopSpeed: number;
+  /** Flying speed over a village or world, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
+  flySpeed: number;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0, showStats: true, showCoords: false, showAddress: true, treeCollisions: true };
+/** The speed the built-in car reaches on paved roads, km/h. */
+export const CAR_TOP_SPEED = 120;
+/** The fastest flight, km/h, with or without the run key. */
+export const FLY_SPEED_MAX = 2000;
+/** The steps of the faster / slower flying keys, km/h. */
+export const FLY_SPEEDS: readonly number[] = [20, 40, 70, 100, 144, 200, 300, 500, 700, 1000, 1500, 2000];
+
+/** The next flying speed above (`dir` 1) or below (-1) `kmh` on the ladder. */
+export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
+  if (dir > 0) return FLY_SPEEDS.find((v) => v > kmh + 0.5) ?? FLY_SPEEDS[FLY_SPEEDS.length - 1]!;
+  return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
+}
+
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0, showStats: true, showCoords: false, showAddress: true, treeCollisions: true, carTopSpeed: CAR_TOP_SPEED, flySpeed: 144 };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -62,6 +79,8 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   showCoords: 'boolean',
   showAddress: 'boolean',
   treeCollisions: 'boolean',
+  carTopSpeed: { min: 50, max: 400, step: 10 },
+  flySpeed: { min: 20, max: FLY_SPEED_MAX, step: 10 },
 };
 
 export interface Settings {

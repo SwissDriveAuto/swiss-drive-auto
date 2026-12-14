@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, saveSettings, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, saveSettings, stepFlySpeed, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
 
 class MemoryStorage implements SettingsStorage {
   readonly data = new Map<string, string>();
@@ -15,6 +15,17 @@ class MemoryStorage implements SettingsStorage {
     this.data.delete(k);
   }
 }
+
+describe('flying speed steps', () => {
+  it('moves along the ladder and stops at its ends', () => {
+    assert.equal(stepFlySpeed(144, 1), 200);
+    assert.equal(stepFlySpeed(144, -1), 100);
+    assert.equal(stepFlySpeed(150, 1), 200);
+    assert.equal(stepFlySpeed(150, -1), 144);
+    assert.equal(stepFlySpeed(2000, 1), 2000);
+    assert.equal(stepFlySpeed(20, -1), 20);
+  });
+});
 
 describe('settings storage', () => {
   it('stores only the differences from the defaults', () => {

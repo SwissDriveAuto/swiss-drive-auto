@@ -34,6 +34,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | I K | Look up and down |
 | Q E | Step sideways left and right |
 | F | Fly / no-clip: moving forward follows where you look; Space up, Z down, Shift five times faster. For drafts with modelling errors, and for flying over the village |
+| = / - | Flying over a village or world: faster / slower, in steps from 20 to 2000 km/h (144 by default; Shift still flies five times faster, up to 2000 km/h). The speed is remembered and is also a slider on the settings page, next to the car's top speed (120 km/h by default, up to 400) |
 | 1 … 9, PgUp, PgDn | Jump to a level (spawn point of that level); over the village this also lands you in the house |
 | G | Autopilot: walk the stair that starts (or ends) on this level |
 | R | Hide / show the roof |

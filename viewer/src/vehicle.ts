@@ -150,13 +150,18 @@ export class Vehicle {
     return this.vx * -Math.sin(this.yaw) + this.vz * -Math.cos(this.yaw);
   }
 
+  /** Scales every surface's top speed (1: the built-in car, about 120 km/h on paved roads). Air drag shrinks with it, so the car reaches the higher speed. */
+  topSpeedScale = 1;
+
   /** Advances by `dt` seconds of frame time in fixed steps; returns the number of steps taken. */
   update(dt: number, input: VehicleInput): number {
     this.acc += Math.min(dt, 0.25);
+    // a faster car takes shorter steps, so it still moves well under the body radius per step
+    const parts = Math.max(1, Math.ceil(this.topSpeedScale));
     let n = 0;
     while (this.acc >= CAR.step - 1e-9) {
       this.acc -= CAR.step;
-      this.fixedStep(CAR.step, input);
+      for (let i = 0; i < parts; i++) this.fixedStep(CAR.step / parts, input);
       n++;
     }
     return n;
@@ -180,13 +185,14 @@ export class Vehicle {
     this.steer += Math.max(-CAR.steerRate * dt, Math.min(CAR.steerRate * dt, want - this.steer));
 
     this.braking = input.handbrake || (throttle < 0 && vf > 0.5) || (throttle > 0 && vf < -0.5);
+    const top = s.topSpeed * this.topSpeedScale;
     if (this.grounded) {
       // longitudinal
       let a = 0;
-      if (throttle > 0 && vf >= -0.5) a += CAR.engine * throttle * Math.max(0, 1 - (vf / s.topSpeed) ** 2);
+      if (throttle > 0 && vf >= -0.5) a += CAR.engine * throttle * Math.max(0, 1 - (vf / top) ** 2);
       else if (throttle < 0 && vf <= 0.5) a += CAR.engine * 0.6 * throttle * Math.max(0, 1 - (vf / CAR.reverseTop) ** 2);
       // over the surface's top speed (e.g. leaving the road fast) the ground slows the car hard
-      let resist = s.rolling + CAR.drag * vf * vf + Math.max(0, Math.min(4, (Math.abs(vf) - s.topSpeed) * 0.5));
+      let resist = s.rolling + (CAR.drag / this.topSpeedScale ** 2) * vf * vf + Math.max(0, Math.min(4, (Math.abs(vf) - top) * 0.5));
       if (this.braking && !input.handbrake) resist += CAR.brake * Math.min(1, s.grip + 0.25) * Math.abs(throttle);
       if (input.handbrake) resist += CAR.handbrake * s.grip;
       // without throttle a crawling car comes to rest instead of creeping (an automatic's hold)

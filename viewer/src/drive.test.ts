@@ -59,6 +59,15 @@ describe('vehicle', () => {
     assert.ok(v.position.z < -1000, 'forward is north (−z) at yaw 0');
   });
 
+  it('reaches a higher top speed with a larger top-speed scale', () => {
+    const v = new Vehicle(env());
+    v.topSpeedScale = 2.5;
+    v.place(0, 0, 0);
+    drive(v, 120, full);
+    assert.ok(kmh(v.speed) > 270 && kmh(v.speed) < 330, `top speed ${kmh(v.speed).toFixed(1)} km/h`);
+    assert.ok(Math.abs(v.position.x) < 1e-6, 'straight on');
+  });
+
   it('stops from 100 km/h in a plausible distance, then reverses slowly', () => {
     const v = new Vehicle(env());
     v.place(0, 0, 0);

@@ -88,6 +88,8 @@ export const ACTIONS = [
   { id: 'jump', label: 'Jump', short: 'jump', group: 'foot', kind: 'button', modes: ['walk'], keys: ['Space'], pad: ['b0'], helpWith: 'forward' },
   { id: 'crouch', label: 'Crouch / stand', short: 'crouch / stand', group: 'foot', kind: 'button', modes: ['walk'], keys: ['KeyC'], pad: ['b1'] },
   { id: 'fly', label: 'Fly / no-clip (forward follows the view)', short: 'fly / walk', group: 'foot', kind: 'button', keys: ['KeyF'], pad: ['b2'] },
+  { id: 'fly-faster', label: 'Flying: faster', short: 'flying: faster', group: 'foot', kind: 'button', modes: ['fly'], keys: ['Equal'] },
+  { id: 'fly-slower', label: 'Flying: slower', short: 'flying: slower', group: 'foot', kind: 'button', modes: ['fly'], keys: ['Minus'] },
   { id: 'climb', label: 'Flying: up and down', short: 'flying: up / down', group: 'foot', kind: 'axis', modes: ['fly'], pos: 'flying up', neg: 'flying down', keys: ['Space'], negKeys: ['KeyZ'], pad: ['b7', '-b6', 'b5', '-b4'], helpWith: 'fly' },
   ...LEVELS,
   { id: 'level-up', label: 'Next level', short: 'next level', group: 'foot', kind: 'button', keys: ['PageUp'], pad: ['b12'], helpRow: 'levels' },
