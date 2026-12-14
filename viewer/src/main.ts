@@ -36,7 +36,7 @@ import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from 
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
-import { effectiveOptions, loadSettings, saveSettings, urlOptions, type Options, type Settings } from './settings.ts';
+import { CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, saveSettings, stepFlySpeed, urlOptions, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
@@ -60,8 +60,7 @@ const TURN_SPEED = 1.8;
 const WALK_SPEED = 1.4;
 const RUN_SPEED = 3;
 const FLY_SPEED = 4;
-/** Fly speed over the village, m/s; Shift multiplies any fly speed by FAST_FLY. */
-const VILLAGE_FLY_SPEED = 40;
+/** Shift multiplies any fly speed by FAST_FLY (over a village or world the speed is the `flySpeed` option, up to FLY_SPEED_MAX). */
 const FAST_FLY = 5;
 const VR_SPEED = 1.5;
 /** Gamepad look rates at full right-stick deflection, radians per second. */
@@ -193,6 +192,9 @@ function useSettings(s: Settings): void {
     const look = GROUND_LOOKS[o.groundLook] ?? 'game';
     if (worldPkg && look !== worldPkg.look) showGround(look, false);
   }
+  if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
+  if (village) flySpeed = o.flySpeed / 3.6;
+  if (driving) driving.vehicle.topSpeedScale = o.carTopSpeed / CAR_TOP_SPEED;
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -360,6 +362,7 @@ async function load(): Promise<void> {
     const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: new PackageSource(VILLAGE_URL), quality: () => graphics.quality, cutMaterial: discardInside });
     if (typeof egid === 'number') w.hideEgids([egid]);
     village = worldPkg = w;
+    w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
     w.roads.visible = showRoads;
     buildingStyle = w.setBuildingStyle(buildingStyle);
     w.setLook(startGroundLook(groundParam, settings.options.groundLook));
@@ -371,7 +374,7 @@ async function load(): Promise<void> {
     graphics.setVillage(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
     camera.far = 60000;
     camera.updateProjectionMatrix();
-    flySpeed = VILLAGE_FLY_SPEED;
+    flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
     attributionEl.textContent = w.attribution;
     attributionEl.hidden = false;
     // the tiles under the house (or the site centre) first: the house stands on them
@@ -411,7 +414,7 @@ async function load(): Promise<void> {
     graphics.setVillage(m.size, v.extent);
     camera.far = m.size * 3;
     camera.updateProjectionMatrix();
-    flySpeed = VILLAGE_FLY_SPEED;
+    flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
     attributionEl.textContent = v.attribution;
     attributionEl.hidden = false;
     info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${v.buildings} buildings${v.hidden.length ? ` (${v.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
@@ -661,6 +664,13 @@ function onAction(a: Action): void {
     case 'address':
       toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run world:build -- --layers address)');
       break;
+    case 'tree-collisions':
+      toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'Tree collisions' : 'Tree collisions (trees are drawn in the game look only, Y)');
+      break;
+    case 'fly-faster':
+    case 'fly-slower':
+      stepFlying(a === 'fly-faster' ? 1 : -1);
+      break;
     case 'quality':
       if (renderer.xr.isPresenting) break;
       graphics.setQuality(nextQuality(graphics.quality));
@@ -735,8 +745,9 @@ async function makeDriving(): Promise<Driving | string> {
     {
       roads: dr.roads,
       terrainHeightAt: village.terrainHeightAt,
-      // buildings and the house stop the car; the terrain is its ground, not a wall
-      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
+      // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
+      obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees'),
+      cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/')),
       bounds: dr.bounds,
       // a village: runs start at the site centre; a world: where one gets into the car (its road tiles are loaded there)
       runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },
@@ -764,6 +775,7 @@ async function toggleDriving(): Promise<void> {
     return;
   }
   driving = d;
+  d.vehicle.topSpeedScale = effectiveOptions(settings, urlSettings).carTopSpeed / CAR_TOP_SPEED;
   const msg = d.enter(walker, desktop.yaw);
   if (msg) {
     hud.setNote(msg);
@@ -877,7 +889,7 @@ function updateDesktop(dt: number): void {
     fwd /= len;
     side /= len;
     const shift = desktop.held('run') || pad.fast;
-    const speed = w.fly ? flySpeed * (shift ? FAST_FLY : 1) : shift ? RUN_SPEED : WALK_SPEED;
+    const speed = w.fly ? Math.min(flySpeed * (shift ? FAST_FLY : 1), Math.max(flySpeed, FLY_SPEED_MAX / 3.6)) : shift ? RUN_SPEED : WALK_SPEED;
     const s = Math.sin(desktop.yaw);
     const c = Math.cos(desktop.yaw);
     // forward = (-sin, -cos), right = (cos, -sin)
@@ -956,8 +968,18 @@ function pollGamepad(): void {
   }
 }
 
+/** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
+function stepFlying(dir: 1 | -1): void {
+  if (!village || !walker?.fly || driving?.active) return;
+  const kmh = stepFlySpeed(settings.options.flySpeed, dir);
+  const next = { ...settings, options: { ...settings.options, flySpeed: kmh } };
+  useSettings(next);
+  saveSettings(settingsStorage, next);
+  hud.setNote(`Flying speed ${kmh} km/h (with the run key up to ${Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX))} km/h)`);
+}
+
 /** Switches a display option on or off and remembers it in the settings. */
-function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress', label: string): void {
+function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
   const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
   useSettings(next);
   saveSettings(settingsStorage, next);
@@ -1192,6 +1214,10 @@ Object.assign(window, {
       if (!driving) return undefined;
       const p = driving.vehicle.position;
       return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
+    },
+    /** The tree trunks that collide now within `reach` of (x, z), in the game look of a world package (tests). */
+    trunksNear(x: number, z: number, reach: number) {
+      return worldPkg?.trunksNear(x, z, reach) ?? [];
     },
     /** The stored settings (bindings and options) and whether the settings page is open (tests). */
     get settings() {

@@ -26,6 +26,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Frame-rate box can be hidden (backquote key, settings page), remembered with the settings
 - [x] Coordinates on screen: WGS84 latitude and longitude, LV95 east and north, height above sea level (settings page)
 - [x] Location line: address with house number, street, motorway number and exit, or locality, from the official address register and swissTLM3D (settings page; also in the map's side panel)
+- [x] Speed settings: flying speed with faster / slower keys (up to 2000 km/h) and the car's top speed (up to 400 km/h)
 
 ## In progress
 
@@ -37,7 +38,8 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
 - [ ] Driving: ghost car of the best run
-- [ ] Obstacles besides buildings: walls, trees, bridge railings (the game look's trees are drawn but have no collision yet)
+- [x] Obstacles besides buildings, trees: the game look's tree trunks stop the walker and the car (spatial hash, switch on the settings page)
+- [ ] Obstacles besides buildings: walls, fences, bridge railings
 - [ ] Real junctions and measured road widths
 - [x] Vegetation by distance, three steps: far away only the ground colour, at middle distance tree pictures on camera-facing cards (impostors) so forests keep their shape from the air, close up the full 3D trees; budgets per quality level
 - [ ] Close-up ground detail in the game look: grass tufts and bushes within a few tens of metres
@@ -58,6 +60,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 
 - [ ] Forest area: the player clicks points on the terrain (slopes included) to outline an area, and the inside is filled with forest
 - [ ] Forest mix: choose the tree species for an area, or a mixed forest with a percentage per species
+- [ ] Tree edits in the designer: delete single generated trees and place trees by hand (the viewer already takes them as `TreeEdits`; an editor and storage are missing)
 - [ ] Tree catalogue: start with the best-known trees of the canton of Ticino (for example chestnut, beech, birch, larch, spruce, palm)
 - [ ] Single trees: place one tree and set its species, height and crown width
 - [ ] Lights: place street lamps and other lights
