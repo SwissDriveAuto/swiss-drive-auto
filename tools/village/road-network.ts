@@ -53,6 +53,8 @@ const BANK_SMOOTHING = 2;
  * keep their own grade through the junction and need no bend.
  */
 export const TRANSITION_RADIUS = 60;
+/** A second through road at a junction shapes its plane when it is at most this much narrower than the main one (and paved like it), m. */
+const EQUAL_WIDTH = 2;
 /** Steepest change of the cross-fall where an arm turns from the junction's plane to its own, per metre. */
 const TRANSITION_BANK_RATE = 0.01;
 /** A turn sharper than this between two lines (or inside one) makes a junction patch instead of a mitre. */
@@ -674,7 +676,10 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number,
     let at = 0;
     for (let k = 1; k <= pad; k++) {
       const d = k * step;
-      while (i + 1 < chain.length && at + len(sub(chain[i + 1]!, chain[i]!)) < d) at += len(sub(chain[i + 1]!, chain[++i]!));
+      while (i + 1 < chain.length && at + len(sub(chain[i + 1]!, chain[i]!)) < d) {
+        at += len(sub(chain[i + 1]!, chain[i]!));
+        i++;
+      }
       if (i + 1 >= chain.length) break;
       const seg = sub(chain[i + 1]!, chain[i]!);
       const t = unit(seg);
@@ -803,6 +808,8 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
     // a bend may use the line between the two held stretches
     const room = Math.max(1e-6, line.length - ends.reduce((r, e) => r + (e.pin?.hold ?? 0), 0));
     const base = Math.max(15, 3 * smoothingSigma(line));
+    /** Per end, the length of the bend back to the line's own profile (from the heights, used for the bank too). */
+    const bends = new Map<boolean, number>();
     for (const arr of ['h', 'b'] as const) {
       const orig = d[arr].slice();
       for (const { atStart, pin } of ends) {
@@ -816,25 +823,33 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
           for (let k = 0; k <= n; k++) d[arr][k] = d[arr][k]! + c * fade((atStart ? k * d.step : line.length - k * d.step) / ramp);
           continue;
         }
-        // grade (or bank) change at the end of the held stretch, along the line
+        // beyond the held stretch the target goes on straight (heights at the plane's grade where the arm leaves it, the bank held),
+        // so a bend in the line past the trim does not kink it; the grade change there sets the length of the bend back
+        const sOf = (dist: number) => (atStart ? dist : line.length - dist);
+        const along = (f: (s: number) => number, dist: number) => f(sOf(Math.max(0, Math.min(line.length, dist))));
         const ds = Math.min(d.step, 1);
-        const sIn = Math.max(0, Math.min(line.length, sHold + (atStart ? -ds : ds)));
-        const sOut = Math.max(0, Math.min(line.length, sHold + (atStart ? ds : -ds)));
-        const slope = (f: (s: number) => number) => (f(sOut) - f(sIn)) / Math.max(1e-6, Math.abs(sOut - sIn));
-        const dg = Math.abs(slope(target) - slope((s) => sampleAt(orig, d.step, s)));
-        const lh = Math.max(base, BEND_PEAK * dg * TRANSITION_RADIUS, Math.sqrt(6 * Math.abs(c) * TRANSITION_RADIUS));
-        const L = Math.min(room, arr === 'h' ? lh : Math.max(lh, (1.5 * Math.abs(c)) / TRANSITION_BANK_RATE));
+        const back = pin.hold > 0.01 ? Math.min(ds, pin.hold) : -ds;
+        const t0 = along(target, pin.hold);
+        const tSlope = arr === 'h' ? (t0 - along(target, pin.hold - back)) / back : 0;
+        if (arr === 'h') {
+          const oSlope = (along((s) => sampleAt(orig, d.step, s), pin.hold + ds) - along((s) => sampleAt(orig, d.step, s), pin.hold - ds)) / (2 * ds);
+          // the bend's curvature (BEND_PEAK · grade change / L) and the fading offset's (at most 6 · offset / L²) stay within 1 / TRANSITION_RADIUS
+          const k = BEND_PEAK * Math.abs(tSlope - oSlope) * TRANSITION_RADIUS;
+          bends.set(atStart, Math.min(room, Math.max(base, (k + Math.sqrt(k * k + 24 * Math.abs(c) * TRANSITION_RADIUS)) / 2)));
+        }
+        const L = arr === 'h' ? bends.get(atStart)! : Math.min(room, Math.max(bends.get(atStart) ?? base, (1.5 * Math.abs(c)) / TRANSITION_BANK_RATE));
         for (let k = 0; k <= n; k++) {
           const s = k * d.step;
           const dist = atStart ? s : line.length - s;
-          const diff = target(s) - orig[k]!;
-          if (dist <= pin.hold) d[arr][k] = d[arr][k]! + diff;
-          else {
-            const x = (dist - pin.hold) / L;
-            if (x >= 1) continue;
-            // heights: the offset fades out and the grade difference bends out like a vertical curve; bank: one smooth fade
-            d[arr][k] = d[arr][k]! + (arr === 'h' ? c * fade(x) + (diff - c) * bend(x) : diff * fade(x));
+          if (dist <= pin.hold) {
+            d[arr][k] = d[arr][k]! + target(s) - orig[k]!;
+            continue;
           }
+          const x = (dist - pin.hold) / L;
+          if (x >= 1) continue;
+          const diff = t0 + tSlope * (dist - pin.hold) - orig[k]!;
+          // heights: the offset fades out and the grade difference bends out like a vertical curve; bank: one smooth fade
+          d[arr][k] = d[arr][k]! + (arr === 'h' ? c * fade(x) + (diff - c) * bend(x) : diff * fade(x));
         }
       }
     }
@@ -846,14 +861,14 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
  * height, with each through road's grade along it (least squares over both
  * its arms near the node, which were smoothed as one road) and the main one's
  * bank across it. A second through road counts where it is the main one's
- * equal (paved like it, width within 1 m): a crossing of equal roads keeps
+ * near equal (paved like it, at most 2 m narrower: neighbouring classes of street): a crossing of equal roads keeps
  * both grades. At most 30 %.
  */
 function throughPlane(net: RoadNetwork, dense: Dense[], node: NetNode, pairs: [LineEnd, LineEnd][]): { h0: number; g: P2 } {
   const main = pairs[0]!;
   const lineOf = (e: LineEnd) => net.lines[e.line]!;
   const top = Math.min(...main.map((e) => roadRank(lineOf(e))));
-  const used = pairs.filter((p, i) => i === 0 || p.every((e) => roadRank(lineOf(e)) >= top - 1));
+  const used = pairs.filter((p, i) => i === 0 || p.every((e) => roadRank(lineOf(e)) >= top - EQUAL_WIDTH));
   let a11 = 0;
   let a12 = 0;
   let a22 = 0;
