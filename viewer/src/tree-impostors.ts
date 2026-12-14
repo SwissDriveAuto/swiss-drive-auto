@@ -38,7 +38,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { hash } from './procedural.ts';
-import { BAND, CellSet, DENSITY_GLSL, STRIDE, cellSphere, countBelow, instanceAttributes, treeDensity, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms } from './trees.ts';
+import { BAND, CellSet, DENSITY_GLSL, STRIDE, cellSphere, countBelow, instanceAttributes, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
 
 /** Side of one picture of the atlas, px. */
 export const IMPOSTOR_CELL = 128;
@@ -308,6 +308,7 @@ function atlasTexture(levels: Uint8Array[], size: number): DataTexture {
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTree;
 attribute vec2 vtTree2;
+attribute vec2 vtCell;
 varying vec2 vtUv;
 varying float vtSpecies;
 varying float vtTop;
@@ -340,7 +341,8 @@ const VERTEX_BODY = /* glsl */ `
     vtUv = vec2(fract(vtR * 17.0) < 0.5 ? position.x : -position.x, position.y) + 0.5;
     vtTurnA = vtTree2.x;
     vtTint = vtTreeTint(vtR);
-    vtFade = 1.0 - vtTreeSolid(vtD);
+    // faded in where the 3D trees dither out, and with the cell (its new ranks only; out while it is replaced)
+    vtFade = (1.0 - vtTreeSolid(vtD)) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
   }`;
 
 const FRAGMENT_HEAD = /* glsl */ `
@@ -433,7 +435,7 @@ export class ImpostorLayer {
   }
 
   /** Plants, thins and drops the cells of the card step (after the 3D trees' update, which sets the shared uniforms); returns the time spent planting. */
-  update(eye: Vector3, b: TreeBudget, src: TreeSource, budgetMs = 2): number {
+  update(view: TreeView, b: TreeBudget, src: TreeSource, budgetMs = 2): number {
     this.budget = b;
     this.root.visible = b.impostors > 0;
     if (!b.impostors) {
@@ -446,7 +448,7 @@ export class ImpostorLayer {
       this.atlas.vtAtlasN.value = atlasTexture(atlas.normal, atlas.size);
     }
     const inner = b.radius * BAND;
-    return this.cells.update(eye, b.impostors, (near, far) => (far < inner || near >= b.impostors ? 0 : treeDensity(Math.max(near, inner), b)), src, budgetMs);
+    return this.cells.update(view, b.impostors, (near, far) => (far < inner || near >= b.impostors ? 0 : treeDensity(Math.max(near, inner), b)), src, budgetMs);
   }
 
   private buildCell(cell: TreeCell): Mesh[] {
@@ -487,6 +489,11 @@ export class ImpostorLayer {
       geo.instanceCount = near >= b.impostors ? 0 : countBelow(mesh.userData.list as Float32Array, treeDensity(Math.max(near, b.radius * BAND), b));
       mesh.visible = geo.instanceCount > 0;
     }
+  }
+
+  /** Plants the cells over `box` (all without) again (the tree edits changed). */
+  replant(box?: Box2): void {
+    this.cells.replant(box);
   }
 
   clear(): void {

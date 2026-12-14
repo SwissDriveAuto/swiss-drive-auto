@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GROUND_SIZE, type GroundTile } from '../../tools/village/world/ground-format.ts';
 import { impostorAtlas } from './tree-impostors.ts';
-import { BAND, TREE_BUDGETS, coniferShare, countBelow, plantTrees, representative, treeDensity, visibleCount, type Planted } from './trees.ts';
+import { clearanceField, type ClearLine } from '../../tools/village/world/ground.ts';
+import { Vector3 } from 'three';
+import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, visibleCount, type Planted, type Species, type TreeSource, type TreeView } from './trees.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
 function tile(): GroundTile {
@@ -131,4 +133,152 @@ test('the card pictures cover their trees, at every mip level', () => {
       assert.ok(share > 0.08 && share < 0.95, `cell ${cx},${cy} at ${s} px: ${share}`);
     }
   }
+});
+
+/** All forest, 200 m, with the clearance of a 5 m road (shoulders to 2.95 m) along z = 100 (the tile's north-south middle), a 1.2 m path along x = 150 and a 10 m building at x 20–30, z 20–30. */
+function clearedTile(): GroundTile {
+  const n = GROUND_SIZE;
+  const a = new Uint8Array(n * n * 4);
+  for (let k = 0; k < a.length; k += 4) a[k] = 255;
+  // the frame of the build: E east (x), N north (−z); the tile's north-west corner at E 0, N 200
+  const rect = { minE: 0, minN: 0, maxE: 200, maxN: 200 };
+  const road: ClearLine = { points: [-50, 100, 0, 250, 100, 0], hw: 2.5, ext: 2.95, narrow: false };
+  const path: ClearLine = { points: [150, -50, 0, 150, 250, 0], hw: 0.6, ext: 0.85, narrow: true };
+  const building = { c: [20, 170, 30, 170, 30, 180, 20, 180] };
+  return { size: n, a, b: new Uint8Array(n * n * 4), trees: new Uint16Array([16384, 32768]), clearance: clearanceField(rect, n, [road, path], [building]) };
+}
+
+/** Every planted tree with its species. */
+const each = (p: Planted): { s: Species; x: number; z: number; scale: number; turn: number }[] =>
+  (['broadleaf', 'conifer'] as const).flatMap((s) => Array.from({ length: p[s].length / STRIDE }, (_, i) => ({ s, x: p[s][i * STRIDE]!, z: p[s][i * STRIDE + 2]!, scale: p[s][i * STRIDE + 3]!, turn: p[s][i * STRIDE + 4]! })));
+
+test('generated trees keep their crown off roads and buildings and their trunk off paths; mapped trees stay', () => {
+  const p = plantTrees({ box, ground: clearedTile(), heightAt: () => 900 })!;
+  const trees = each(p);
+  assert.ok(trees.length > 400, `${trees.length} trees`);
+  let nearRoad = 0;
+  let overPath = 0;
+  for (const t of trees) {
+    const single = Math.abs(t.x - 50) < 0.01 && Math.abs(t.z - 100) < 0.01;
+    if (single) continue;
+    const crown = CROWN_RADIUS[t.s] * t.scale * treeSpread(t.turn);
+    // the road's edge is 2.95 m off its line (z = 100); the building's plan x 20–30, z 20–30
+    const road = Math.abs(t.z - 100) - 2.95;
+    assert.ok(road >= crown + CLEARANCE_MARGIN - 0.1, `crown ${crown.toFixed(2)} at ${road.toFixed(2)} m from the road`);
+    const dx = Math.max(20 - t.x, 0, t.x - 30);
+    const dz = Math.max(20 - t.z, 0, t.z - 30);
+    assert.ok(Math.hypot(dx, dz) >= crown + CLEARANCE_MARGIN - 0.1, 'clear of the building');
+    const path = Math.abs(t.x - 150) - 0.85;
+    assert.ok(path >= TRUNK_RADIUS[t.s] * t.scale + CLEARANCE_MARGIN - 0.1, 'trunk off the path');
+    if (road < crown + 3) nearRoad++;
+    if (path < crown) overPath++;
+  }
+  assert.ok(nearRoad > 5, 'the forest reaches up to the clearance');
+  assert.ok(overPath > 5, 'crowns may close over a narrow path');
+  // the mapped single tree in the road (x 50, z 100) is kept: the build moves mapped trees, the viewer does not
+  assert.ok(trees.some((t) => Math.abs(t.x - 50) < 0.01 && Math.abs(t.z - 100) < 0.01));
+});
+
+test('the clearance plants the same trees whatever the rank or the cell split (3D and card steps agree)', () => {
+  const g = clearedTile();
+  const full = plantTrees({ box, ground: g, heightAt: () => 900 })!;
+  const sparse = plantTrees({ box, ground: g, heightAt: () => 900, maxRank: 0.05 })!;
+  assert.deepEqual(keys(sparse), keys(full).filter((k) => Number(k.split(',')[2]) < 0.05));
+  const west = plantTrees({ box: { ...box, maxX: 97 }, ground: [{ box, ground: g }], heightAt: () => 900 })!;
+  const east = plantTrees({ box: { ...box, minX: 97 }, ground: [{ box, ground: g }], heightAt: () => 900 })!;
+  assert.deepEqual([...keys(west), ...keys(east)].sort(), keys(full));
+});
+
+test('edits: removed spots take any tree out, placed trees stand even on the road', () => {
+  const g = clearedTile();
+  const before = each(plantTrees({ box, ground: g, heightAt: () => 900 })!);
+  const victim = before.find((t) => t.x > 60 && t.x < 140 && t.z > 120)!;
+  const edits = {
+    removed: [
+      { x: victim.x + 0.4, z: victim.z },
+      { x: 50, z: 100 }, // the mapped tree
+    ],
+    placed: [
+      { x: 80, z: 100, species: 'conifer' as const, scale: 1.2 },
+      { x: 500, z: 500, species: 'broadleaf' as const }, // outside the box: ignored
+    ],
+  };
+  const after = each(plantTrees({ box, ground: g, heightAt: () => 900, edits })!);
+  assert.ok(!after.some((t) => Math.abs(t.x - victim.x) < 0.01 && Math.abs(t.z - victim.z) < 0.01), 'removed');
+  assert.ok(!after.some((t) => Math.abs(t.x - 50) < 0.01 && Math.abs(t.z - 100) < 0.01), 'the mapped tree removed too');
+  const placed = after.filter((t) => t.x === 80 && t.z === 100);
+  assert.equal(placed.length, 1);
+  assert.equal(placed[0]!.s, 'conifer');
+  assert.ok(Math.abs(placed[0]!.scale - 1.2) < 1e-6);
+  assert.equal(after.length, before.length - 2 + 1);
+  // deterministic: the same edits give the same trees
+  assert.deepEqual(each(plantTrees({ box, ground: g, heightAt: () => 900, edits })!), after);
+});
+
+test('trunks push a vertical capsule out sideways, only the trunk, only when switched on', () => {
+  let on = true;
+  const trunks = new TrunkCollision({ trunksNear: (_x, _z, _r, visit) => visit(10, 20, 100, 105, 0.3) }, () => on);
+  const at = (x: number, z: number, y0: number, y1: number, r: number) => trunks.pushOut(new Vector3(x, y0, z), new Vector3(x, y1, z), r);
+  const push = at(10.5, 20, 100.5, 101.5, 0.4)!;
+  assert.ok(Math.abs(push.x - 0.2) < 1e-9 && push.z === 0, JSON.stringify(push));
+  assert.equal(at(11, 20, 100.5, 101.5, 0.4), undefined, 'clear of it');
+  assert.equal(at(10.5, 20, 106, 107, 0.4), undefined, 'above the trunk: the crown does not collide');
+  on = false;
+  assert.equal(at(10.5, 20, 100.5, 101.5, 0.4), undefined, 'switched off');
+  assert.equal(trunks.groundAt(), undefined);
+});
+
+/** A source of one 200 m cell (the test tile) whose land cover level can be changed. */
+function oneCell(level: { ground: number }): TreeSource {
+  let version = 0;
+  return {
+    cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: tile() }], groundLevel: level.ground }],
+    heights: () => ({ at: () => 500, level: 5 }),
+    levelOver: () => 5,
+    version: () => version++,
+  };
+}
+const view = (x: number, z: number, now: number): TreeView => ({ eye: new Vector3(x, 0, z), ahead: { x, z }, now });
+
+test('the 3D trees: a new cell fades in, more ranks fade in alone, finer inputs crossfade, trunks collide as drawn', () => {
+  const layer = new TreeLayer();
+  const b = TREE_BUDGETS.high;
+  const level = { ground: 4 };
+  const src = oneCell(level);
+  // far away (1100 m): only the low ranks are planted
+  layer.update(view(-1100, 100, 0), b, src);
+  const cells = (layer as unknown as { cells: { cells: Map<string, { rank: number; fade: Float32Array; meshes: unknown[] }>; leaving: Map<string, { cell: { fade: Float32Array } }> } }).cells;
+  const c0 = cells.cells.get('c')!;
+  assert.ok(c0.rank < 1);
+  assert.equal(c0.fade[0], 0, 'fades in from nothing');
+  layer.update(view(-1100, 100, FADE_MS / 2), b, src);
+  assert.ok(Math.abs(c0.fade[0]! - 0.5) < 1e-6);
+  layer.update(view(-1100, 100, FADE_MS), b, src);
+  assert.equal(c0.fade[0], 1);
+  // close: planted again with all ranks; the old ones stay shown, the new ones fade in
+  layer.update(view(50, 100, 2000), b, src);
+  const c1 = cells.cells.get('c')!;
+  assert.notEqual(c1, c0);
+  assert.equal(c1.rank, 1);
+  assert.deepEqual([...c1.fade], [0, c0.rank]);
+  assert.equal(cells.leaving.size, 0);
+  layer.update(view(50, 100, 2000 + FADE_MS), b, src);
+  assert.deepEqual([...c1.fade], [1, 0]);
+  // finer land cover: planted again, the old planting fades out as the new one fades in
+  level.ground = 5;
+  layer.update(view(50, 100, 5000), b, src);
+  const c2 = cells.cells.get('c')!;
+  assert.notEqual(c2, c1);
+  assert.equal(c2.fade[0], 0);
+  assert.equal(cells.leaving.get('c')!.cell, c1);
+  layer.update(view(50, 100, 5000 + FADE_MS * 0.25), b, src);
+  assert.ok(Math.abs(c1.fade[0]! + 0.75) < 1e-6, 'leaving: negative fade');
+  layer.update(view(50, 100, 5000 + FADE_MS), b, src);
+  assert.equal(cells.leaving.size, 0);
+  assert.equal(c1.meshes.length, 0, 'disposed');
+  // trunks: the drawn trees near a point
+  let n = 0;
+  layer.trunksNear(50, 100, 10, () => n++);
+  assert.ok(n > 0 && n < 50, `${n} trunks`);
+  layer.dispose();
 });

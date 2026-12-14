@@ -21,8 +21,10 @@ export interface DriveWorld {
   roads: RoadNetwork;
   /** Terrain height at (x, z), undefined outside the village. */
   terrainHeightAt(x: number, z: number): number | undefined;
-  /** Buildings and the house. */
+  /** Buildings and the house (and tree trunks). */
   obstacles: Pick<CollisionWorld, 'pushOut'>;
+  /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
+  cameraObstacles?: Pick<CollisionWorld, 'pushOut'>;
   /** The village square's extent in x and z. */
   bounds: Bounds;
   /** Where the checkpoint runs start (the road nearest this point). */
@@ -258,7 +260,7 @@ export class Driving {
     for (let i = 1; i <= CAMERA_PROBES; i++) {
       probe.set(tx, ty, tz).lerp(this.cam, i / CAMERA_PROBES);
       below.copy(probe).setY(probe.y - 0.01);
-      if (this.world.obstacles.pushOut(below, probe, 0.35)) {
+      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(below, probe, 0.35)) {
         eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, (i - 1) / CAMERA_PROBES));
         break;
       }

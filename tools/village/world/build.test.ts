@@ -13,7 +13,7 @@ import { readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, type WorldBuildOptions } from './build.ts';
-import { decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
+import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
 
@@ -152,6 +152,13 @@ describe('world build', () => {
     const road = await leafAt(c.e - 200, c.n - 5);
     assert.ok(road.share('asphalt') > 0.5, 'the paved road');
     assert.equal(road.share('forest'), 0);
+    // the leaves (5 m pixels) carry the clearance: on the road it is negative, 20 m off it about 20 m less the road's half-width
+    {
+      const t = tileAt(manifest.grid, 3, c.e - 200, c.n - 5)!;
+      const r = tileRect(manifest.grid, t);
+      const on = clearanceAt(road.tile, (c.e - 200 - r.minE) / 250, (r.maxN - (c.n - 5)) / 250, 0)!;
+      assert.ok(on < 0, `on the road: ${on}`);
+    }
     assert.ok((await leafAt(c.e + 16, c.n + 15)).share('gravel') > 0.5, 'the ground around building A');
     const { tile } = await leafAt(c.e - 50, c.n + 60);
     const t = tileAt(manifest.grid, 3, c.e - 50, c.n + 60)!;
@@ -160,7 +167,9 @@ describe('world build', () => {
     assert.equal(trees.length, 1, 'one single tree in this leaf');
     assert.ok(Math.abs(r.minE + (trees[0]![0] / 65536) * 250 - (c.e - 50)) < 0.01 && Math.abs(r.maxN - (trees[0]![1] / 65536) * 250 - (c.n + 60)) < 0.01);
     const root = manifest.terrain.tiles.find((x) => x[0] === 0)!;
-    assert.equal(decodeGround(gunzipSync(await readFile(path.join(out, tileFile(manifest.ground!.files, { level: 0, x: root[1], y: root[2] }))))).trees.length, 0, 'trees only in the leaves');
+    const rootTile = decodeGround(gunzipSync(await readFile(path.join(out, tileFile(manifest.ground!.files, { level: 0, x: root[1], y: root[2] })))));
+    assert.equal(rootTile.trees.length, 0, 'trees only in the leaves');
+    assert.equal(rootTile.clearance, undefined, 'no clearance in coarse tiles');
   });
 
   it('adds the ground layer to a package built without it, leaving its tiles alone', async () => {

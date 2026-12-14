@@ -13,7 +13,8 @@
 import type { Polygon, Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { classifyRoad, type RoadAttributes } from '../roads.ts';
-import { GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
+import { ROAD_SHOULDERS } from '../types.ts';
+import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
 export const LAND_COVER: Readonly<Record<string, GroundClass>> = {
@@ -221,12 +222,151 @@ export interface GroundStats {
   lines: number;
   buildings: number;
   trees: number;
+  /** Single trees moved off a road or path, and dropped (in the middle of one). */
+  nudged: number;
+  dropped: number;
+}
+
+/** Roads narrower than this are paths: trees keep only their trunk off them (the canopy may close over a footpath), m. */
+export const NARROW_PATH = 2;
+
+/** A drawn road or path for the clearance: its line (flat E, N, H, already moved to the carriageway) and half-widths. */
+export interface ClearLine {
+  points: readonly number[];
+  /** Half the carriageway, m. */
+  hw: number;
+  /** Half the drawn width with the shoulders, m. */
+  ext: number;
+  narrow: boolean;
+}
+
+/** Distance from (e, n) to segment a–b. */
+function segmentDistance(e: number, n: number, ae: number, an: number, be: number, bn: number): { d: number; t: number } {
+  const de = be - ae;
+  const dn = bn - an;
+  const l2 = de * de + dn * dn;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((e - ae) * de + (n - an) * dn) / l2)) : 0;
+  return { d: Math.hypot(e - ae - t * de, n - an - t * dn), t };
+}
+
+/**
+ * The clearance plane of a tile (ground-format.ts): per pixel centre the
+ * distance to the edge of the nearest wide road (with its shoulders) or
+ * building plan rectangle, and to the edge of the nearest narrow path;
+ * negative inside. Each line segment and rectangle updates only the pixels
+ * within the stored range of it.
+ */
+export function clearanceField(rect: Rect, size: number, lines: readonly ClearLine[], buildings: readonly PlanRect[]): Uint8Array {
+  const step = (rect.maxE - rect.minE) / size;
+  const field = [new Float32Array(size * size).fill(CLEARANCE_MAX), new Float32Array(size * size).fill(CLEARANCE_MAX)];
+  /** Pixels whose centres lie in [e0, e1] × [n0, n1]. */
+  const each = (e0: number, n0: number, e1: number, n1: number, f: (k: number, e: number, n: number) => void) => {
+    const c0 = Math.max(0, Math.ceil((e0 - rect.minE) / step - 0.5));
+    const c1 = Math.min(size - 1, Math.floor((e1 - rect.minE) / step - 0.5));
+    const r0 = Math.max(0, Math.ceil((rect.maxN - n1) / step - 0.5));
+    const r1 = Math.min(size - 1, Math.floor((rect.maxN - n0) / step - 0.5));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) f(r * size + c, rect.minE + (c + 0.5) * step, rect.maxN - (r + 0.5) * step);
+  };
+  for (const l of lines) {
+    const out = field[l.narrow ? 1 : 0]!;
+    const reach = l.ext + CLEARANCE_MAX;
+    const p = l.points;
+    for (let i = 0; i + 5 < p.length; i += 3) {
+      const ae = p[i]!;
+      const an = p[i + 1]!;
+      const be = p[i + 3]!;
+      const bn = p[i + 4]!;
+      each(Math.min(ae, be) - reach, Math.min(an, bn) - reach, Math.max(ae, be) + reach, Math.max(an, bn) + reach, (k, e, n) => {
+        const d = segmentDistance(e, n, ae, an, be, bn).d - l.ext;
+        if (d < out[k]!) out[k] = d;
+      });
+    }
+  }
+  const roads = field[0]!;
+  for (const b of buildings) {
+    const c = b.c;
+    const es = [c[0]!, c[2]!, c[4]!, c[6]!];
+    const ns = [c[1]!, c[3]!, c[5]!, c[7]!];
+    each(Math.min(...es) - CLEARANCE_MAX, Math.min(...ns) - CLEARANCE_MAX, Math.max(...es) + CLEARANCE_MAX, Math.max(...ns) + CLEARANCE_MAX, (k, e, n) => {
+      let d = Infinity;
+      let pos = 0;
+      let neg = 0;
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        d = Math.min(d, segmentDistance(e, n, es[i]!, ns[i]!, es[j]!, ns[j]!).d);
+        const cross = (es[j]! - es[i]!) * (n - ns[i]!) - (ns[j]! - ns[i]!) * (e - es[i]!);
+        if (cross > 0) pos++;
+        else if (cross < 0) neg++;
+      }
+      // inside the convex rectangle (either winding): negative
+      if (pos === 0 || neg === 0) d = -d;
+      if (d < roads[k]!) roads[k] = d;
+    });
+  }
+  const outBytes = new Uint8Array(size * size * 2);
+  for (let k = 0; k < size * size; k++) {
+    outBytes[k * 2] = encodeClearance(field[0]![k]!);
+    outBytes[k * 2 + 1] = encodeClearance(field[1]![k]!);
+  }
+  return outBytes;
+}
+
+/** A mapped tree's trunk is in a carriageway when its centre is closer than this to the edge, m. */
+const TRUNK = 0.4;
+/** A tree in a carriageway is moved this far beyond its edge… */
+const NUDGE_CLEAR = 0.6;
+/** …unless that takes more than this (it stands in the middle of the road: dropped), m. */
+const NUDGE_MAX = 2;
+
+/**
+ * Keeps a mapped single tree out of the carriageways (they are real trees,
+ * so only one whose trunk stands on a road or path moves): the position, moved
+ * to just beyond the nearest edge, or undefined when that is too far or lands
+ * on another road.
+ */
+export function nudgeTree(e: number, n: number, lines: readonly ClearLine[]): [number, number] | undefined {
+  const nearest = (pe: number, pn: number) => {
+    let best = { gap: Infinity, ae: 0, an: 0, be: 0, bn: 0, t: 0, hw: 0 };
+    for (const l of lines) {
+      const p = l.points;
+      for (let i = 0; i + 5 < p.length; i += 3) {
+        const s = segmentDistance(pe, pn, p[i]!, p[i + 1]!, p[i + 3]!, p[i + 4]!);
+        if (s.d - l.hw < best.gap) best = { gap: s.d - l.hw, ae: p[i]!, an: p[i + 1]!, be: p[i + 3]!, bn: p[i + 4]!, t: s.t, hw: l.hw };
+      }
+    }
+    return best;
+  };
+  const b = nearest(e, n);
+  if (b.gap >= TRUNK) return [e, n];
+  const ce = b.ae + (b.be - b.ae) * b.t;
+  const cn = b.an + (b.bn - b.an) * b.t;
+  let ue = e - ce;
+  let un = n - cn;
+  let l = Math.hypot(ue, un);
+  if (l < 1e-6) {
+    // on the centreline: to the segment's right
+    const se = b.be - b.ae;
+    const sn = b.bn - b.an;
+    const sl = Math.hypot(se, sn) || 1;
+    ue = sn / sl;
+    un = -se / sl;
+    l = 1;
+  } else {
+    ue /= l;
+    un /= l;
+  }
+  const want = b.hw + NUDGE_CLEAR;
+  if (want - l > NUDGE_MAX) return undefined;
+  const out: [number, number] = [ce + ue * want, cn + un * want];
+  return nearest(out[0], out[1]).gap >= TRUNK ? out : undefined;
 }
 
 /** The ground image of one tile (and its single trees), from swissTLM3D and the buildings. */
 export function groundTile(rect: Rect, size: number, src: GroundSources): { tile: GroundTile; stats: GroundStats } {
   const raster = new ClassRaster(rect, size * SUPERSAMPLE);
-  const stats: GroundStats = { polygons: 0, lines: 0, buildings: 0, trees: 0 };
+  const stats: GroundStats = { polygons: 0, lines: 0, buildings: 0, trees: 0, nudged: 0, dropped: 0 };
+  const withClearance = (rect.maxE - rect.minE) / size <= CLEARANCE_MAX_PIXEL;
+  const clearLines: ClearLine[] = [];
   // a little margin: strips and polygons reaching in from outside
   const q: Rect = { minE: rect.minE - 20, minN: rect.minN - 20, maxE: rect.maxE + 20, maxN: rect.maxN + 20 };
   for (const b of src.buildings) {
@@ -272,10 +412,17 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       }
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
-      for (const row of rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt'], q)) {
+      // the clearance reaches further than the painting: the lines within its range
+      const qc = withClearance ? { minE: rect.minE - 40, minN: rect.minN - 40, maxE: rect.maxE + 40, maxN: rect.maxN + 40 } : q;
+      for (const row of rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt'], qc)) {
+        // as the road layer draws them: tunnels left out, bridges drawn, motorway lines moved to their carriageway
         const c = classifyRoad(row as unknown as RoadAttributes);
         if (typeof c === 'string' || !(row.geom instanceof Uint8Array)) continue;
-        for (const l of parseGpkg(row.geom).lines) roads.push({ width: c.width, cls: c.surface === 'paved' ? 'asphalt' : 'gravel', points: offsetLine(l, c.axisOffset) });
+        for (const l of parseGpkg(row.geom).lines) {
+          const points = offsetLine(l, c.axisOffset);
+          roads.push({ width: c.width, cls: c.surface === 'paved' ? 'asphalt' : 'gravel', points });
+          clearLines.push({ points, hw: c.width / 2, ext: c.width / 2 + ROAD_SHOULDERS[c.surface], narrow: c.width < NARROW_PATH });
+        }
       }
       // tracks and paths first, so paved roads win where they meet
       for (const r of roads.sort((a, b) => (a.cls === b.cls ? 0 : a.cls === 'gravel' ? -1 : 1))) {
@@ -286,7 +433,15 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     if (src.trees)
       for (const row of rows('tlm_bb_einzelbaum', [], rect)) {
         if (!(row.geom instanceof Uint8Array)) continue;
-        for (const [e, n] of parseGpkg(row.geom).points) {
+        for (let [e, n] of parseGpkg(row.geom).points) {
+          if (e < rect.minE || e >= rect.maxE || n <= rect.minN || n > rect.maxN) continue;
+          const at = nudgeTree(e, n, clearLines);
+          if (!at) {
+            stats.dropped++;
+            continue;
+          }
+          if (at[0] !== e || at[1] !== n) stats.nudged++;
+          [e, n] = at;
           if (e < rect.minE || e >= rect.maxE || n <= rect.minN || n > rect.maxN) continue;
           const side = rect.maxE - rect.minE;
           trees.push(Math.min(65535, Math.round(((e - rect.minE) / side) * 65536)), Math.min(65535, Math.round(((rect.maxN - n) / side) * 65536)));
@@ -295,7 +450,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   }
   stats.trees = trees.length / 2;
   const { a, b } = raster.shares(SUPERSAMPLE);
-  return { tile: { size, a, b, trees: Uint16Array.from(trees) }, stats };
+  const tile: GroundTile = { size, a, b, trees: Uint16Array.from(trees) };
+  if (withClearance) tile.clearance = clearanceField(rect, size, clearLines, src.buildings);
+  return { tile, stats };
 }
 
 /** A polyline (flat E, N, H) moved `d` m to its right (a motorway carriageway drawn beside its line); unchanged when `d` is 0. */

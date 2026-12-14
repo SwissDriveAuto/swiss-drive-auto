@@ -39,9 +39,11 @@ export interface Options {
   showCoords: boolean;
   /** The location line (address, street, motorway and exit, locality) of world packages with the address layer. */
   showAddress: boolean;
+  /** The trunks of the game look's trees stop the walker and the car (flying never collides). */
+  treeCollisions: boolean;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0, showStats: true, showCoords: false, showAddress: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, gameGround: false, buildingLook: 0, showStats: true, showCoords: false, showAddress: true, treeCollisions: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -59,6 +61,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   showStats: 'boolean',
   showCoords: 'boolean',
   showAddress: 'boolean',
+  treeCollisions: 'boolean',
 };
 
 export interface Settings {

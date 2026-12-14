@@ -63,7 +63,7 @@ import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } fr
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { TREE_BUDGETS, TreeLayer, type Box2, type CellRequest, type GroundPiece, type TreeSource } from './trees.ts';
+import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
 import { packageUrl } from './manifest.ts';
@@ -341,6 +341,12 @@ export class WorldStreamer implements Scenery {
   private readonly treeSource: TreeSource;
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
+  /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
+  treeCollisions = true;
+  private treeEdits: TreeEdits | undefined;
+  /** The camera's smoothed velocity in plan (m/s) and the last position and time it was measured at (the trees plant ahead of the motion). */
+  private readonly velocity = { x: 0, z: 0, px: NaN, pz: NaN, t: 0 };
+  private readonly treeView: TreeView = { eye: new Vector3(), ahead: { x: 0, z: 0 }, now: 0 };
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
     this.opts = opts;
@@ -375,7 +381,11 @@ export class WorldStreamer implements Scenery {
       levelOver: (box) => this.heightsOver(box)?.level ?? -1,
       version: () => this.loadVersion,
       blocked: (x, z) => !!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2,
+      edits: () => this.treeEdits,
     };
+    // the trunks of the trees drawn near the player: a collision part over the whole area
+    const trunks = new TrunkCollision(this.trees, () => this.treeCollisions && this.look === 'game');
+    opts.world.add({ name: 'trees', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => trunks });
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
     opts.world.add({
@@ -525,6 +535,23 @@ export class WorldStreamer implements Scenery {
     return this.look;
   }
 
+  /** The tree trunks that collide now within `reach` of (x, z) (tests). */
+  trunksNear(x: number, z: number, reach: number): { x: number; z: number; y0: number; y1: number; r: number }[] {
+    const out: { x: number; z: number; y0: number; y1: number; r: number }[] = [];
+    if (this.look === 'game') this.trees.trunksNear(x, z, reach, (tx, tz, y0, y1, r) => { if (Math.hypot(tx - x, tz - z) <= reach) out.push({ x: tx, z: tz, y0, y1, r }); });
+    return out;
+  }
+
+  /**
+   * A designer tool's tree edits (removed spots, placed trees): the cells over
+   * `changed` (or all) are planted again. The edits are kept by the tool.
+   */
+  setTreeEdits(edits: TreeEdits | undefined, changed?: Box2): void {
+    this.treeEdits = edits;
+    this.trees.replant(changed);
+    this.cards.replant(changed);
+  }
+
   private hasGroundFile(id: string): boolean {
     return !!this.manifest.ground && ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_GROUND) !== 0;
   }
@@ -601,11 +628,36 @@ export class WorldStreamer implements Scenery {
 
   // ---------------------------------------------------------------- per frame
 
+  /** The camera's velocity, smoothed over about 0.3 s; a jump of more than 300 m in a frame (a teleport) starts again from rest. */
+  private track(now: number): void {
+    const v = this.velocity;
+    const dt = (now - v.t) / 1000;
+    const dx = this.camPos.x - v.px;
+    const dz = this.camPos.z - v.pz;
+    if (!(dt > 0) || !Number.isFinite(dx) || Math.hypot(dx, dz) > 300 || dt > 0.5) {
+      v.x = v.z = 0;
+    } else {
+      const k = 1 - Math.exp(-dt / 0.3);
+      v.x += (dx / dt - v.x) * k;
+      v.z += (dz / dt - v.z) * k;
+    }
+    v.px = this.camPos.x;
+    v.pz = this.camPos.z;
+    v.t = now;
+    const speed = Math.hypot(v.x, v.z);
+    const lead = speed > 2 ? Math.min(LOOKAHEAD_MAX, speed * LOOKAHEAD_S) / speed : 0;
+    this.treeView.eye.copy(this.camPos);
+    this.treeView.ahead.x = this.camPos.x + v.x * lead;
+    this.treeView.ahead.z = this.camPos.z + v.z * lead;
+    this.treeView.now = now;
+  }
+
   update(camera: Camera, focus: Vector3, now: number): void {
     this.frame++;
     this.facadeMats.setLow(this.opts.quality() === 'low');
     const cam = camera as PerspectiveCamera;
     cam.getWorldPosition(this.camPos);
+    this.track(now);
     this.lastFocus.copy(focus);
     const b = this.budget;
     const r = this.opts.renderer;
@@ -664,11 +716,19 @@ export class WorldStreamer implements Scenery {
         if (this.look === 'imagery' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
       }
       if (this.look === 'game') {
+        // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
         const tb = TREE_BUDGETS[this.opts.quality()];
-        for (const c of this.treeCellsNear(this.camPos.x, this.camPos.z, tb.radius, 'leaf')) {
-          const n = this.tree.byId.get(c.id)!;
-          want(n, boxDistance(n.box, p.x, n.box.minY, p.z) + 200);
-        }
+        const ahead = this.treeView.ahead;
+        for (const [at, r] of [
+          [p, tb.radius + PLANT_MARGIN],
+          [ahead, tb.radius],
+        ] as const)
+          for (const c of this.treeCellsNear(at.x, at.z, r, 'leaf')) {
+            const n = this.tree.byId.get(c.id)!;
+            const key = groundKey(c.id);
+            const priority = Math.min(boxDistance(n.box, p.x, n.box.minY, p.z), boxDistance(n.box, ahead.x, n.box.minY, ahead.z)) + 200;
+            if (!wanted.has(key) || (wanted.get(key)!.priority > priority)) want(n, priority);
+          }
       }
     }
 
@@ -704,8 +764,8 @@ export class WorldStreamer implements Scenery {
     if (this.look === 'game') {
       const tb = TREE_BUDGETS[this.opts.quality()];
       // planting shares about 2 ms per frame, the 3D trees first
-      const spent = this.trees.update(this.camPos, tb, this.treeSource, 2);
-      this.cards.update(this.camPos, tb, this.treeSource, Math.max(0.5, 2 - spent));
+      const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
+      this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
     }
     this.unload(wanted, b);
     for (const w of this.settleWaiters) if (now > w.until || this.isSettled(wanted)) w.resolve();

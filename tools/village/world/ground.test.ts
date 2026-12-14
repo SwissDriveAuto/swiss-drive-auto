@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ClassRaster, offsetLine, widenRect } from './ground.ts';
-import { decodeGround, encodeGround, GROUND_CHANNELS, groundShare } from './ground-format.ts';
+import { ClassRaster, clearanceField, nudgeTree, offsetLine, widenRect, type ClearLine } from './ground.ts';
+import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare } from './ground-format.ts';
 
 const E = 2600000;
 const N = 1200000;
@@ -49,4 +49,60 @@ describe('ground raster', () => {
     // heading north: the right is east
     assert.deepEqual(offsetLine([0, 0, 1, 0, 10, 1], 3), [3, 0, 1, 3, 10, 1]);
   });
+
+  it('round-trips a ground file with its clearance plane, and reads files without one', () => {
+    const size = 2;
+    const tile = { size, a: new Uint8Array(16), b: new Uint8Array(16), trees: Uint16Array.from([5, 6]), clearance: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]) };
+    assert.deepEqual(decodeGround(encodeGround(tile)), tile);
+    assert.equal(decodeGround(encodeGround({ ...tile, clearance: undefined })).clearance, undefined);
+  });
 });
+
+describe('clearance for trees', () => {
+  // a 100 m tile of 50 pixels (2 m), a 5 m road (shoulders to 2.95 m) along N + 50, a 1.2 m path along E + 80, a 10 × 10 m building
+  const road: ClearLine = { points: [E - 50, N + 50, 0, E + 150, N + 50, 0], hw: 2.5, ext: 2.95, narrow: false };
+  const path: ClearLine = { points: [E + 80, N - 50, 0, E + 80, N + 150, 0], hw: 0.6, ext: 0.85, narrow: true };
+  const house = { c: [E + 10, N + 10, E + 20, N + 10, E + 20, N + 20, E + 10, N + 20] };
+  const tile = { size: 50, a: new Uint8Array(50 * 50 * 4), b: new Uint8Array(50 * 50 * 4), trees: new Uint16Array(), clearance: clearanceField(rect, 50, [road, path], [house]) };
+  /** The clearance at (E + e, N + n). */
+  const at = (e: number, n: number, ch: 0 | 1) => clearanceAt(tile, e / 100, (100 - n) / 100, ch)!;
+
+  it('is the distance to the edge of the drawn road (shoulders included), negative on it', () => {
+    // on the centreline the interpolation between pixel centres 1 m off it reads less deep: still well inside
+    assert.ok(at(30, 50, 0) < -1.5);
+    for (const [n, want] of [
+      [51, -1.95],
+      [55, 2.05],
+      [58.3, 5.35],
+      [40, 7.05],
+      [65, 12.05],
+    ] as const)
+      assert.ok(Math.abs(at(30, n, 0) - want) < 0.1, `N + ${n}: ${at(30, n, 0)} vs ${want}`);
+  });
+
+  it('is the distance to a building plan, negative inside, and saturates far away', () => {
+    assert.ok(Math.abs(at(15, 25, 0) - 5) < 0.1);
+    assert.ok(at(15, 15, 0) < 0);
+    assert.equal(at(50, 85, 0), CLEARANCE_MAX);
+  });
+
+  it('keeps narrow paths in their own channel', () => {
+    assert.ok(Math.abs(at(83, 30, 1) - (3 - 0.85)) < 0.1);
+    assert.ok(at(83, 30, 0) > 15, 'the path is not a road for the crowns');
+  });
+
+  it('extrapolates linearly to the tile edge', () => {
+    // the pixel centres nearest the south edge lie 1 m inside it; the distance to the building keeps growing beyond them
+    assert.ok(Math.abs(at(15, 0.2, 0) - 9.8) < 0.05, String(at(15, 0.2, 0)));
+  });
+
+  it('nudges a mapped tree out of the carriageway, drops one in the middle, leaves the rest', () => {
+    assert.deepEqual(nudgeTree(E + 30, N + 60, [road]), [E + 30, N + 60]);
+    const moved = nudgeTree(E + 30, N + 52, [road])!;
+    assert.ok(Math.abs(moved[0] - (E + 30)) < 1e-9 && Math.abs(moved[1] - (N + 53.1)) < 1e-9, String(moved));
+    assert.equal(nudgeTree(E + 30, N + 50.2, [road]), undefined);
+    // a nudge onto the path is a drop
+    assert.equal(nudgeTree(E + 80, N + 51.5, [road, path]), undefined);
+  });
+});
+
