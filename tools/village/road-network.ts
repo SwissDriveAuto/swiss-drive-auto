@@ -835,6 +835,8 @@ function endGrade(line: NetLine, atStart: boolean): number {
 export interface FitOptions {
   /** How far below the road surface the terrain is put, m (default 4 cm plus 1 cm per metre of post spacing, as coarse posts cut corners of a curved road). */
   sink?: number;
+  /** Posts this far beyond the drawn width are set to the road (default half a post spacing; the national base's coarse posts use a whole one, so a 16 m grid holds the road's edge too). */
+  insideReach?: number;
 }
 
 /**
@@ -854,6 +856,7 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
   const sy = (r.maxN - r.minN) / posts.ny;
   const spacing = Math.max(sx, sy);
   const sink = opts.sink ?? 0.04 + 0.01 * spacing;
+  const insideReach = opts.insideReach ?? spacing / 2;
   const count = (posts.nx + 1) * (posts.ny + 1);
   const inside = new Float64Array(count).fill(Infinity);
   const band = new Float64Array(count).fill(Infinity);
@@ -895,7 +898,7 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
           if (beyond > 0 && !fitsPast[end]) continue;
           const target = k0.h + k0.b * (cross(ab, ap) / l) - sink - (beyond > 0 && dropsPast[end] ? beyond * endGrade(line, end === 0) : 0);
           const idx = j * (posts.nx + 1) + k;
-          if (d <= line.ext + spacing / 2) inside[idx] = Math.min(inside[idx]!, target);
+          if (d <= line.ext + insideReach) inside[idx] = Math.min(inside[idx]!, target);
           else band[idx] = Math.min(band[idx]!, target);
         }
     }

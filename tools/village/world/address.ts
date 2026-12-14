@@ -292,7 +292,11 @@ const NUMBERED_ROUTES = ['HLS Bund', 'HLS Kanton', 'Europastrasse', 'Hauptstrass
  * through its link table). Link tables a GeoPackage lacks are skipped.
  */
 export function readAddressRoads(gpkg: string, rect: Rect): AddressRoad[] {
-  const rows = featuresInRect(gpkg, ROADS, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'strassenname'], rect, 'geom', OPTIONAL);
+  return addressRoadsOf(gpkg, featuresInRect(gpkg, ROADS, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'strassenname'], rect, 'geom', OPTIONAL));
+}
+
+/** `readAddressRoads` for road rows read already (with `uuid`, the graph's attributes, `strassenname` and `geom`). */
+export function addressRoadsOf(gpkg: string, rows: readonly Record<string, unknown>[]): AddressRoad[] {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   let streets: ReturnType<typeof streetsOfLines>;
   const routesOf = new Map<unknown, RouteRow[]>();

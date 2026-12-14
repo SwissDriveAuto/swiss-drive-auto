@@ -18,6 +18,12 @@
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
  * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
  * - `address`: the address tiles of the whole area (address.ts).
+ * - National base (spec v0.22, national.ts): `dhm25` converts the national
+ *   height model once; `fill` then also writes the correction field that
+ *   bends it onto the detailed heights; `roads-national` is the network of
+ *   motorways and main roads of the country (national-roads.ts), cut into
+ *   shards for the road tiles outside the region; `address-national` the
+ *   location line's tiles along them.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -35,7 +41,7 @@ import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
-import { clipPolyline, readRoads, ROAD_WIDTHS } from '../roads.ts';
+import { clipPolyline, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
@@ -46,9 +52,12 @@ import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
 import { Mosaic } from './mosaic.ts';
 import { PLACE_KINDS } from './nav-format.ts';
-import { buildAddressTiles, readAddresses, readAddressRoads, readExits, readLocalities } from './address.ts';
+import { addressRoadsOf, buildAddressTiles, readAddresses, readAddressRoads, readExits, readLocalities } from './address.ts';
 import { ADDRESS_FIELDS, EXIT_FIELDS, ROAD_FIELDS } from './address-format.ts';
-import { buildGraph, buildMapTiles, buildPlaces, componentSizes, readGraphLines, readMapFeatures, readPlaces } from './navmap.ts';
+import { buildGraph, buildMapTiles, buildPlaces, componentSizes, graphLinesOf, NATIONAL_MAP_CLASSES, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL, readGraphLines, readMapFeatures, readPlaces, readSettlements } from './navmap.ts';
+import { convertDhm25, CORRECTION_RES, correctionWeight, distanceField, dhmSample, loadDhm25, readDhm25, CORRECTION_FADE } from './national.ts';
+import { rowBox, selectNationalRoads } from './national-roads.ts';
+import { existsSync, readFileSync } from 'node:fs';
 import { tileImage } from './texture.ts';
 import { encodeTerrain } from './terrain-format.ts';
 import { regionTest } from './region.ts';
@@ -69,20 +78,25 @@ export interface JobContext {
   roadsFile?: SourceFile;
   /** The official directory of building addresses (zipped CSV), when downloaded. */
   addressFile?: SourceFile;
+  /** The national base (v0.22): the zipped DHM25 and what the package covers with it. */
+  national?: { zip: string; extent: Rect };
 }
 
 export type JobDef =
-  | { kind: 'fill'; rect: Rect; res: number }
+  | { kind: 'fill'; rect: Rect; res: number; national?: boolean }
+  | { kind: 'dhm25' }
+  | { kind: 'roads-national'; cells: { id: string; rect: Rect }[] }
+  | { kind: 'address-national'; grid: { originE: number; originN: number; size: number }; cells: string[] }
   | { kind: 'roads'; cells: { id: string; rect: Rect }[] }
   | { kind: 'heights'; cells: { e: number; n: number }[] }
   | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
-  | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[] }
+  | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[]; national?: boolean; nationalShards?: string[] }
   | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
   | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number }
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
-  | { kind: 'nav' }
-  | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number } }
+  | { kind: 'nav'; national?: boolean }
+  | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
 
@@ -125,14 +139,18 @@ async function put(file: string, data: Uint8Array | string): Promise<void> {
 }
 
 const fillFile = (ctx: JobContext) => path.join(ctx.cache, 'fill.bin');
+export const dhm25File = (ctx: Pick<JobContext, 'cache'>) => path.join(ctx.cache, 'dhm25.bin');
+const correctionFile = (ctx: JobContext) => path.join(ctx.cache, 'correction.bin');
 export const shardFile = (ctx: Pick<JobContext, 'cache'>, id: string) => path.join(ctx.cache, 'roads', `${id}.v8`);
+/** The shards of the national roads (their own network, line ids apart from the region's). */
+export const nationalShardFile = (ctx: Pick<JobContext, 'cache'>, id: string) => path.join(ctx.cache, 'roads-national', `${id}.v8`);
 export const sheetPartFile = (ctx: Pick<JobContext, 'cache'>, sheet: string, cell: string) => path.join(ctx.cache, 'buildings', sheet, `${cell}.v8`);
 export const heightsFile = (ctx: Pick<JobContext, 'cache'>, e: number, n: number) => path.join(ctx.cache, 'heights', `${e / 1000}_${n / 1000}.v8`);
 export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.join(ctx.cache, 'boxes', `${cell}.v8`);
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined> } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined> } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -152,7 +170,13 @@ export async function releaseWorker(): Promise<void> {
 export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
   switch (def.kind) {
     case 'fill':
-      return fillJob(def, ctx);
+      return def.national ? nationalFillJob(def, ctx) : fillJob(def, ctx);
+    case 'dhm25':
+      return dhm25Job(ctx);
+    case 'roads-national':
+      return nationalRoadsJob(def, ctx);
+    case 'address-national':
+      return nationalAddressJob(def, ctx);
     case 'roads':
       return roadsJob(def, ctx);
     case 'heights':
@@ -172,7 +196,7 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
     case 'ground':
       return groundJob(def, ctx);
     case 'nav':
-      return navJob(ctx);
+      return navJob(def, ctx);
     case 'address':
       return addressJob(def, ctx);
     case 'map':
@@ -220,6 +244,128 @@ async function fillOf(ctx: JobContext): Promise<FillField | undefined> {
   const w = worker(ctx);
   w.fill ??= readFill(fillFile(ctx)).catch(() => undefined);
   return w.fill;
+}
+
+async function correctionOf(ctx: JobContext): Promise<FillField | undefined> {
+  const w = worker(ctx);
+  w.correction ??= readFill(correctionFile(ctx)).catch(() => undefined);
+  return w.correction;
+}
+
+// ------------------------------------------------------------------ national base: DHM25, fill and correction
+
+async function dhm25Job(ctx: JobContext): Promise<JobResult> {
+  if (!ctx.national) throw new Error('dhm25: no national base in this build');
+  const r = await convertDhm25(ctx.national.zip, dhm25File(ctx));
+  return { files: [], bytes: 0, width: r.width, height: r.height, valid: r.valid };
+}
+
+/**
+ * The fill field and the correction field of a build with a national base.
+ * Fill: `def.res` m over the whole grid, from swissALTI3D where downloaded,
+ * else DHM25, holes (beyond DHM25) filled smoothly. Correction: CORRECTION_RES
+ * m around the swissALTI3D data, the difference swissALTI3D − DHM25 spread
+ * outwards and faded to nothing over CORRECTION_FADE m, which terrain tiles
+ * add to DHM25 so it meets the detailed heights without a step.
+ */
+async function nationalFillJob(def: Extract<JobDef, { kind: 'fill' }>, ctx: JobContext): Promise<JobResult> {
+  const { heights } = worker(ctx);
+  const dhm = await loadDhm25(dhm25File(ctx));
+  // the detailed heights at CORRECTION_RES over their bounding box plus the fade
+  const cells = ctx.terrainTiles.map((t) => t.rect);
+  const box = cells.reduce((b, c) => ({ minE: Math.min(b.minE, c.minE), minN: Math.min(b.minN, c.minN), maxE: Math.max(b.maxE, c.maxE), maxN: Math.max(b.maxN, c.maxN) }), { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity });
+  const cr = CORRECTION_RES;
+  const margin = Math.ceil((CORRECTION_FADE + 4 * cr) / cr) * cr;
+  const corrRect = cells.length ? { minE: Math.floor(box.minE / cr) * cr - margin, maxE: Math.ceil(box.maxE / cr) * cr + margin, minN: Math.floor(box.minN / cr) * cr - margin, maxN: Math.ceil(box.maxN / cr) * cr + margin } : undefined;
+  const cw = corrRect ? Math.round((corrRect.maxE - corrRect.minE) / cr) : 0;
+  const ch = corrRect ? Math.round((corrRect.maxN - corrRect.minN) / cr) : 0;
+  const alti = new Float32Array(cw * ch).fill(Number.NaN);
+  const width = Math.round((def.rect.maxE - def.rect.minE) / def.res);
+  const height = Math.round((def.rect.maxN - def.rect.minN) / def.res);
+  const sum = new Float64Array(width * height);
+  const count = new Uint32Array(width * height);
+  const seenCells = new Set<string>();
+  for (const cell of cells) {
+    const k = `${cell.minE},${cell.minN}`;
+    if (seenCells.has(k) || !corrRect) continue;
+    seenCells.add(k);
+    const { grid } = await heights.read(cell, cr);
+    for (let row = 0; row < grid.height; row++)
+      for (let col = 0; col < grid.width; col++) {
+        const v = grid.data[row * grid.width + col]!;
+        if (Number.isNaN(v)) continue;
+        const pe = grid.minE + (col + 0.5) * grid.res;
+        const pn = grid.maxN - (row + 0.5) * grid.res;
+        if (pe < cell.minE || pe >= cell.maxE || pn < cell.minN || pn >= cell.maxN) continue;
+        const cx = Math.floor((pe - corrRect.minE) / cr);
+        const cy = Math.floor((corrRect.maxN - pn) / cr);
+        if (cx >= 0 && cy >= 0 && cx < cw && cy < ch) alti[cy * cw + cx] = v;
+        const x = Math.floor((pe - def.rect.minE) / def.res);
+        const y = Math.floor((def.rect.maxN - pn) / def.res);
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        sum[y * width + x]! += v;
+        count[y * width + x]!++;
+      }
+  }
+  await heights.closeAll();
+  // the fill: swissALTI3D where there is some, else DHM25 at the cell centre, then the holes beyond both
+  const data = new Float32Array(width * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      data[i] = count[i] ? sum[i]! / count[i]! : dhmSample(dhm, def.rect.minE + (x + 0.5) * def.res, def.rect.maxN - (y + 0.5) * def.res);
+    }
+  const holes = fillHoles(data, width, height);
+  await mkdir(ctx.cache, { recursive: true });
+  await writeFill(fillFile(ctx), { minE: def.rect.minE, maxN: def.rect.maxN, res: def.res, width, height, bands: 1, data });
+  // the correction
+  let maxCorrection = 0;
+  if (corrRect) {
+    const has = new Uint8Array(cw * ch);
+    const delta = new Float32Array(cw * ch).fill(Number.NaN);
+    for (let i = 0; i < alti.length; i++) {
+      if (Number.isNaN(alti[i]!)) continue;
+      has[i] = 1;
+      const x = i % cw;
+      const y = (i - x) / cw;
+      const d = dhmSample(dhm, corrRect.minE + (x + 0.5) * cr, corrRect.maxN - (y + 0.5) * cr);
+      if (!Number.isNaN(d)) delta[i] = alti[i]! - d;
+    }
+    fillHoles(delta, cw, ch);
+    const dist = distanceField(has, cw, ch, cr);
+    for (let i = 0; i < delta.length; i++) {
+      delta[i] = has[i] ? delta[i]! : delta[i]! * correctionWeight(dist[i]!);
+      if (!has[i]) maxCorrection = Math.max(maxCorrection, Math.abs(delta[i]!));
+    }
+    await writeFill(correctionFile(ctx), { minE: corrRect.minE, maxN: corrRect.maxN, res: cr, width: cw, height: ch, bands: 1, data: delta });
+  }
+  return { files: [], bytes: 0, holes, cells: width * height, correctionCells: cw * ch, maxCorrection: Math.round(maxCorrection * 10) / 10 };
+}
+
+/**
+ * Heights of the national base for the cells of `grid` that have no
+ * detailed heights (NaN): DHM25 (averaged down to about the grid's
+ * resolution) plus the correction near the detailed data. Returns how many
+ * cells got a height.
+ */
+async function applyNational(grid: Grid, ctx: JobContext): Promise<number> {
+  const d = grid.data as Float32Array;
+  const dhm = await readDhm25(dhm25File(ctx), { minE: grid.minE, maxN: grid.maxN, maxE: grid.minE + grid.width * grid.res, minN: grid.maxN - grid.height * grid.res }, grid.res);
+  const corr = await correctionOf(ctx);
+  const inCorr = (e: number, n: number) => !!corr && e > corr.minE && e < corr.minE + corr.width * corr.res && n < corr.maxN && n > corr.maxN - corr.height * corr.res;
+  let n = 0;
+  for (let row = 0; row < grid.height; row++)
+    for (let col = 0; col < grid.width; col++) {
+      const i = row * grid.width + col;
+      if (!Number.isNaN(d[i]!)) continue;
+      const e = grid.minE + (col + 0.5) * grid.res;
+      const nn = grid.maxN - (row + 0.5) * grid.res;
+      const v = sample(dhm, e, nn);
+      if (Number.isNaN(v)) continue;
+      d[i] = v + (inCorr(e, nn) ? sample(corr!, e, nn) : 0);
+      n++;
+    }
+  return n;
 }
 
 // ------------------------------------------------------------------ roads: the whole network, then shards
@@ -277,6 +423,121 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   for (const node of net.nodes) node.bridge = node.ends.some((e) => net.lines[e.line]!.carried);
   const tNet = performance.now();
 
+  const shards = await writeShards(ctx, net, def.cells);
+  // per class: line features and their length inside the area
+  const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
+  for (const l of read.lines) {
+    let length = 0;
+    for (const piece of clipPolyline(l.points, ctx.area))
+      for (let i = 3; i < piece.points.length; i += 3) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
+    if (length === 0) continue;
+    const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
+    c.segments++;
+    c.length += length;
+    classes.set(l.kind, c);
+  }
+  return {
+    files: [],
+    bytes: 0,
+    features: read.features,
+    skipped: read.skipped,
+    lines: net.lines.length,
+    junctions: net.nodes.filter((n) => n.patch).length,
+    shards,
+    classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
+    seconds: { heights: (tHeights - t0) / 1000, network: (tNet - tHeights) / 1000, shards: (performance.now() - tNet) / 1000 },
+  };
+}
+
+/** Lines of the national network are kept this far into the region of detail, m, so their profiles near its edge read the same detailed heights as the region's roads. */
+const NATIONAL_OVERLAP = 2000;
+
+/** Whether the 1 km cell (e, n in km of its south-west corner) is in the region of detail (the region's cells, else the cells of the area). */
+function detailCells(ctx: JobContext): (e: number, n: number) => boolean {
+  if (ctx.region) {
+    const set = new Set(ctx.region);
+    return (e, n) => set.has(`${e},${n}`);
+  }
+  const a = ctx.area;
+  return (e, n) => e * 1000 < a.maxE && (e + 1) * 1000 > a.minE && n * 1000 < a.maxN && (n + 1) * 1000 > a.minN;
+}
+
+/** Whether a rectangle meets a 1 km cell outside the region of detail. */
+function reachesOutside(r: Rect, detail: (e: number, n: number) => boolean): boolean {
+  for (let e = Math.floor(r.minE / 1000); e < Math.ceil(r.maxE / 1000); e++) for (let n = Math.floor(r.minN / 1000); n < Math.ceil(r.maxN / 1000); n++) if (!detail(e, n)) return true;
+  return false;
+}
+
+/**
+ * The national road network (national-roads.ts) outside the region of
+ * detail, and up to NATIONAL_OVERLAP m into it, cut into the shards of the
+ * national road tiles. Profiles on the detailed 2 m heights where the region
+ * has them (the heights jobs' cache), else on DHM25 with the correction.
+ */
+async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>, ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile || !ctx.national) return { files: [], bytes: 0, lines: 0 };
+  const t0 = performance.now();
+  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const sel = selectNationalRoads(gpkg);
+  const detail = detailCells(ctx);
+  const kept = sel.rows.filter((r) => {
+    const b = rowBox(r);
+    return !!b && reachesOutside(pad(b, NATIONAL_OVERLAP), detail);
+  });
+  const read = roadsOf(kept);
+  const dhm = await loadDhm25(dhm25File(ctx));
+  const corr = await readFill(correctionFile(ctx)).catch(() => undefined);
+  const fine = new Map<string, Grid | null>();
+  const heightAt = (e: number, n: number): number => {
+    const ce = Math.floor(e / 1000);
+    const cn = Math.floor(n / 1000);
+    const k = `${ce},${cn}`;
+    let g = fine.get(k);
+    if (g === undefined) {
+      const f = heightsFile(ctx, ce * 1000, cn * 1000);
+      g = detail(ce, cn) && existsSync(f) ? (deserialize(readFileSync(f)) as Grid) : null;
+      fine.set(k, g);
+    }
+    if (g) {
+      const v = sample(g, e, n);
+      if (!Number.isNaN(v)) return v;
+    }
+    const v = dhmSample(dhm, e, n);
+    const inCorr = !!corr && e > corr.minE && e < corr.minE + corr.width * corr.res && n < corr.maxN && n > corr.maxN - corr.height * corr.res;
+    return Number.isNaN(v) || !inCorr ? v : v + sample(corr!, e, n);
+  };
+  const tRead = performance.now();
+  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, portals: read.portals });
+  fine.clear();
+  for (const node of net.nodes) node.bridge = node.ends.some((e) => net.lines[e.line]!.carried);
+  const tNet = performance.now();
+  const shards = await writeShards(ctx, net, def.cells, (id) => nationalShardFile(ctx, id));
+  const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
+  for (const l of read.lines) {
+    let length = 0;
+    for (let i = 3; i < l.points.length; i += 3) length += Math.hypot(l.points[i]! - l.points[i - 3]!, l.points[i + 1]! - l.points[i - 2]!);
+    const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
+    c.segments++;
+    c.length += length;
+    classes.set(l.kind, c);
+  }
+  return {
+    files: [],
+    bytes: 0,
+    selected: sel.rows.length,
+    main: sel.main,
+    kept: kept.length,
+    skipped: read.skipped,
+    lines: net.lines.length,
+    junctions: net.nodes.filter((n) => n.patch).length,
+    shards,
+    classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
+    seconds: { read: (tRead - t0) / 1000, network: (tNet - tRead) / 1000, shards: (performance.now() - tNet) / 1000 },
+  };
+}
+
+/** Cuts a network into one shard per road tile: the lines within SHARD_MARGIN of the tile and their nodes. Returns how many were written. */
+async function writeShards(ctx: JobContext, net: RoadNetwork, cells: readonly { id: string; rect: Rect }[], fileOf: (id: string) => string = (id) => shardFile(ctx, id)): Promise<number> {
   // which lines are near which road tile: bucket the lines' boxes on a 1 km grid
   const boxes = net.lines.map((l) => {
     const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
@@ -299,7 +560,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
       }
   });
   let shards = 0;
-  for (const c of def.cells) {
+  for (const c of cells) {
     const near = new Set<number>();
     for (let e = Math.floor(c.rect.minE / 1000); e < Math.ceil(c.rect.maxE / 1000); e++)
       for (let n = Math.floor(c.rect.minN / 1000); n < Math.ceil(c.rect.maxN / 1000); n++)
@@ -332,32 +593,10 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
       const src = net.nodes[nodeIds[k]!]!;
       for (let extra = src.ends.length - node.ends.length; extra > 0; extra--) node.ends.push({ line: -1, atStart: true });
     }
-    await put(shardFile(ctx, c.id), serialize({ ids, lines, nodeIds, nodes } satisfies Shard));
+    await put(fileOf(c.id), serialize({ ids, lines, nodeIds, nodes } satisfies Shard));
     shards++;
   }
-  // per class: line features and their length inside the area
-  const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
-  for (const l of read.lines) {
-    let length = 0;
-    for (const piece of clipPolyline(l.points, ctx.area))
-      for (let i = 3; i < piece.points.length; i += 3) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
-    if (length === 0) continue;
-    const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
-    c.segments++;
-    c.length += length;
-    classes.set(l.kind, c);
-  }
-  return {
-    files: [],
-    bytes: 0,
-    features: read.features,
-    skipped: read.skipped,
-    lines: net.lines.length,
-    junctions: net.nodes.filter((n) => n.patch).length,
-    shards,
-    classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
-    seconds: { heights: (tHeights - t0) / 1000, network: (tNet - tHeights) / 1000, shards: (performance.now() - tNet) / 1000 },
-  };
+  return shards;
 }
 
 /** The 2 m height grids of some 1 km cells for the road network (cache files; the roads job reads them). */
@@ -752,6 +991,8 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
     const w = def.posts + 5;
     grid = { minE: def.rect.minE - 2 * spacing, maxN: def.rect.maxN + 2 * spacing, res: spacing, width: w, height: w, bands: 1, data: new Float32Array(w * w).fill(Number.NaN) };
   }
+  // the national base: DHM25 where there are no detailed heights
+  if (def.national) await applyNational(grid, ctx);
   // posts without data (for the manifest's flags), before the holes are filled
   const n = def.posts;
   for (let j = 0; j <= n; j++)
@@ -769,6 +1010,8 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
   const posts = new TerrainPosts(def.rect, spacing, grid);
   let fitted = 0;
   if (def.level.roadsFitted && def.shards.length) fitted = fitTerrainToRoads(posts, await loadShards(def.shards));
+  // the national roads (their own network, so their shards are merged apart): on coarse posts the whole spacing counts as under the road
+  if (def.nationalShards?.length) fitted += fitTerrainToRoads(posts, await loadShards(def.nationalShards), spacing > 8 ? { insideReach: spacing } : {});
   const skirt = Math.max(20, 3 * spacing);
   const data = gzipSync(encodeTerrain({ n: posts.nx, skirt, heights: posts.heights }), { level: 6 });
   const file = `terrain/${def.id}.bin`;
@@ -789,6 +1032,7 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
     maxY: Math.ceil(maxY * 100) / 100,
     emptyPosts: emptyPosts / totalPosts,
     fitted,
+    ...(def.nationalShards?.length ? { nationalFit: true } : {}),
     ms: { heights: performance.now() - t0 },
   };
 }
@@ -852,16 +1096,22 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
 const NAV_MARGIN = 500;
 
 /** The road graph and the place index of the whole area. */
-async function navJob(ctx: JobContext): Promise<JobResult> {
+async function navJob(def: Extract<JobDef, { kind: 'nav' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, nodes: 0, edges: 0 };
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   const near = regionTest(ctx.region);
-  const graph = buildGraph(
-    readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN)).filter((l) => near(pad(pointsBox(l.points), NAV_MARGIN))),
-    ctx.origin,
-  );
+  const lines = readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN)).filter((l) => near(pad(pointsBox(l.points), NAV_MARGIN)));
   const read = readPlaces(gpkg, ctx.area);
-  const places = buildPlaces(read.places, ctx.origin, ctx.area);
+  let placeArea = ctx.area;
+  if (def.national && ctx.national) {
+    // the national roads (those not read already) and the country's settlements and localities
+    const seen = new Set(lines.map((l) => l.id));
+    for (const l of graphLinesOf(selectNationalRoads(gpkg).rows)) if (!l.id || !seen.has(l.id)) lines.push(l);
+    read.places.push(...readSettlements(gpkg, ctx.national.extent));
+    placeArea = ctx.national.extent;
+  }
+  const graph = buildGraph(lines, ctx.origin);
+  const places = buildPlaces(read.places, ctx.origin, placeArea);
   const files = ['nav/graph.json', 'nav/places.json'];
   const texts = [JSON.stringify(graph), JSON.stringify(places)];
   for (let i = 0; i < files.length; i++) await put(path.join(ctx.out, files[i]!), texts[i]!);
@@ -886,16 +1136,17 @@ async function navJob(ctx: JobContext): Promise<JobResult> {
 async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, tiles: [] };
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
-  // only what lies in the area (and a little beyond, so lines run to its edge)
-  const a = pad(ctx.area, 50);
+  // only what lies in the area (the country for the national overview; a little beyond, so lines run to its edge)
+  const a = pad(def.national && ctx.national ? ctx.national.extent : ctx.area, 50);
   const rect = { minE: Math.max(def.rect.minE, a.minE), minN: Math.max(def.rect.minN, a.minN), maxE: Math.min(def.rect.maxE, a.maxE), maxN: Math.min(def.rect.maxN, a.maxN) };
   if (rect.minE >= rect.maxE || rect.minN >= rect.maxN) return { files: [], bytes: 0, tiles: [] };
-  const tiles = buildMapTiles(readMapFeatures(gpkg, rect), def.rect, def.grid, ctx.origin);
+  const features = readMapFeatures(gpkg, rect);
+  const tiles = def.national ? buildMapTiles(features.filter((f) => f.minLevel === 0 && NATIONAL_MAP_CLASSES.has(f.cls)), def.rect, def.grid, ctx.origin, [NATIONAL_MAP_LEVEL]) : buildMapTiles(features, def.rect, def.grid, ctx.origin);
   const files: string[] = [];
   let bytes = 0;
   const list: [number, number, number][] = [];
   for (const t of tiles.values()) {
-    const file = `map/${t.level}/${t.x}_${t.y}.json`;
+    const file = def.national ? NATIONAL_MAP_FILES.replace('{x}', String(t.x)).replace('{y}', String(t.y)) : `map/${t.level}/${t.x}_${t.y}.json`;
     const json = JSON.stringify(t.tile);
     await put(path.join(ctx.out, file), json);
     files.push(file);
@@ -947,4 +1198,45 @@ async function addressJob(def: Extract<JobDef, { kind: 'address' }>, ctx: JobCon
     counts.localities += t.tile.localities.length;
   }
   return { files, bytes, tiles: list, counts, withNumbers: !!ctx.addressFile };
+}
+
+/**
+ * The location line's tiles along the national roads outside the region of
+ * detail (`cells`, ids on the 1 km grid): the roads with their names and
+ * numbers, the motorway exits and the settlement areas; no house addresses.
+ */
+async function nationalAddressJob(def: Extract<JobDef, { kind: 'address-national' }>, ctx: JobContext): Promise<JobResult> {
+  if (!ctx.roadsFile || !ctx.national) return { files: [], bytes: 0, tiles: [] };
+  const gpkg = await extractFirstEntry(ctx.roadsFile.file);
+  const g = def.grid;
+  const cells = new Set(def.cells);
+  const inCells = (r: Rect) => {
+    for (let y = Math.floor((g.originN - r.maxN) / g.size); y <= Math.floor((g.originN - r.minN) / g.size); y++)
+      for (let x = Math.floor((r.minE - g.originE) / g.size); x <= Math.floor((r.maxE - g.originE) / g.size); x++) if (cells.has(`${x}_${y}`)) return true;
+    return false;
+  };
+  const ext = ctx.national.extent;
+  const rows = selectNationalRoads(gpkg).rows.filter((r) => {
+    const b = rowBox(r);
+    return !!b && inCells(b);
+  });
+  const input = { addresses: [], roads: addressRoadsOf(gpkg, rows), exits: readExits(gpkg, ext), localities: readLocalities(gpkg, ext) };
+  const tiles = buildAddressTiles(input, g, ext, ctx.origin);
+  const files: string[] = [];
+  let bytes = 0;
+  const list: [number, number][] = [];
+  const counts = { addresses: 0, roads: 0, exits: 0, localities: 0 };
+  for (const [k, t] of tiles) {
+    if (!cells.has(k)) continue;
+    const file = `nav/address/${t.x}_${t.y}.json`;
+    const json = JSON.stringify(t.tile);
+    await put(path.join(ctx.out, file), json);
+    files.push(file);
+    bytes += json.length;
+    list.push([t.x, t.y]);
+    counts.roads += t.tile.roads.length / ROAD_FIELDS;
+    counts.exits += t.tile.exits.length / EXIT_FIELDS;
+    counts.localities += t.tile.localities.length;
+  }
+  return { files, bytes, tiles: list, counts };
 }

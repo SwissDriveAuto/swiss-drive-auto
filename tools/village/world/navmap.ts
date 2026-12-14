@@ -260,6 +260,8 @@ export interface GraphLine {
   cls: NavClass;
   flags: number;
   name?: string;
+  /** The swissTLM3D uuid (to merge lines read twice). */
+  id?: string;
   points: Polyline3;
 }
 
@@ -449,6 +451,17 @@ export const LINE_MIN_LEVEL: Readonly<Record<MapLineClass, number>> = {
 export const AREA_MIN_LEVEL: Readonly<Record<MapAreaClass, number>> = { water: 0, forest: 0, rock: 0, scrub: 1, building: 2 };
 
 /**
+ * The country overview of the national base (v0.22): 32 km tiles over the
+ * whole country, for the map zoomed out further than the overview level;
+ * where the package has no finer tiles (outside the region of detail) the
+ * map draws it at every zoom. Only the classes in NATIONAL_MAP_CLASSES.
+ */
+export const NATIONAL_MAP_LEVEL: MapLevelSpec = { size: 32000, quantum: 8, tolerance: 20, minArea: 400000, minMetresPerPixel: 40 };
+export const NATIONAL_MAP_CLASSES: ReadonlySet<string> = new Set<MapLineClass | MapAreaClass>(['motorway', 'expressway', 'ramp', 'major', 'main', 'rail', 'water', 'forest', 'rock']);
+/** Where the country overview's tiles are, relative to the package. */
+export const NATIONAL_MAP_FILES = 'map/n/{x}_{y}.json';
+
+/**
  * The map tiles of one block (a square of whole tiles of every level):
  * every feature simplified per level, clipped to each tile it meets (with a
  * small margin, so tiles drawn side by side leave no seam), quantised to the
@@ -541,13 +554,20 @@ export const hasTables = (db: DatabaseSync, ...names: string[]) => names.every((
 
 /** The road lines of the graph in `rect` with their street names. */
 export function readGraphLines(gpkg: string, rect: Rect): GraphLine[] {
-  const rows = featuresInRect(gpkg, ROADS, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'strassenname'], rect, 'geom', OPTIONAL);
+  return graphLinesOf(featuresInRect(gpkg, ROADS, GRAPH_COLUMNS, rect, 'geom', OPTIONAL));
+}
+
+/** The columns `graphLinesOf` reads. */
+export const GRAPH_COLUMNS = ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'strassenname'] as const;
+
+/** The graph lines of road rows (with `GRAPH_COLUMNS` and `geom`); `id` is the line's uuid, so lines read twice can be merged. */
+export function graphLinesOf(rows: readonly Record<string, unknown>[]): GraphLine[] {
   const out: GraphLine[] = [];
   for (const row of rows) {
     const c = classifyNavRoad(row as unknown as NavRoadAttributes);
     if (!c || !(row.geom instanceof Uint8Array)) continue;
     const name = typeof row.strassenname === 'string' && row.strassenname.trim() ? row.strassenname.trim() : undefined;
-    for (const points of parseGpkg(row.geom).lines) out.push({ ...c, ...(name ? { name } : {}), points });
+    for (const points of parseGpkg(row.geom).lines) out.push({ ...c, ...(name ? { name } : {}), ...(typeof row.uuid === 'string' ? { id: row.uuid } : {}), points });
   }
   return out;
 }
@@ -556,7 +576,8 @@ const SETTLEMENT_RANK: Readonly<Record<string, number>> = { '< 20': 0, '20 bis 4
 const STOP_KIND: Readonly<Record<string, PlaceKind>> = { 'Haltestelle Bahn': 'station', 'Haltestelle Bus': 'stop', 'Haltestelle Schiff': 'pier', 'Uebrige Bahnen': 'lift' };
 
 /** Settlements, stops and streets in `rect` as raw places. */
-export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; counts: Partial<Record<PlaceKind, number>> } {
+/** The settlements and localities in `rect` (`tlm_namen_siedlungsname_zentrum`), ranked by their population class. */
+export function readSettlements(gpkg: string, rect: Rect): RawPlace[] {
   const places: RawPlace[] = [];
   for (const row of featuresInRect(gpkg, 'tlm_namen_siedlungsname_zentrum', ['objektart', 'name', 'einwohnerkategorie'], rect, 'geom', OPTIONAL)) {
     if (typeof row.name !== 'string' || !(row.geom instanceof Uint8Array)) continue;
@@ -565,6 +586,11 @@ export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; coun
     const kind: PlaceKind = row.objektart === 'Ort' || row.objektart === 'Ortsteil' ? 'town' : 'locality';
     places.push({ name: row.name, kind, e: p[0], n: p[1], rank: SETTLEMENT_RANK[String(row.einwohnerkategorie)] ?? 0 });
   }
+  return places;
+}
+
+export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; counts: Partial<Record<PlaceKind, number>> } {
+  const places: RawPlace[] = readSettlements(gpkg, rect);
   for (const row of featuresInRect(gpkg, 'tlm_oev_haltestelle', ['objektart', 'name'], rect, 'geom', OPTIONAL)) {
     if (typeof row.name !== 'string' || !(row.geom instanceof Uint8Array)) continue;
     const p = parseGpkg(row.geom).points[0];

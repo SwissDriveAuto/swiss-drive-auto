@@ -5,14 +5,14 @@
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
-import { ADDRESSES_COLLECTION } from '../swisstopo-download/profiles.ts';
+import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
 
 export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
 export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
 export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
 export const BOUNDARIES_COLLECTION = 'ch.swisstopo.swissboundaries3d';
-export { ADDRESSES_COLLECTION };
+export { ADDRESSES_COLLECTION, DHM25_COLLECTION };
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
 export interface RasterTile {
@@ -51,6 +51,8 @@ export interface SwisstopoFiles {
   addresses: SourceFile[];
   /** swissBOUNDARIES3D (zipped GeoPackage), newest release first; empty when not downloaded. */
   boundaries: SourceFile[];
+  /** The national heights (DHM25, zipped ASCII grid) for the national base; empty when not downloaded. */
+  heightsNational: SourceFile[];
 }
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
@@ -78,6 +80,10 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
     boundaries: entries
       .filter((e) => e.collection === BOUNDARIES_COLLECTION && e.path.endsWith('.gpkg.zip'))
+      .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
+      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+    heightsNational: entries
+      .filter((e) => e.collection === DHM25_COLLECTION && e.path.endsWith('.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
       .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
   };
