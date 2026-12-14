@@ -30,6 +30,13 @@ export interface WorldGrid {
   rows: number;
   /** Number of levels; the leaves are level `levels - 1`. */
   levels: number;
+  /**
+   * First root column and row (0 or negative; default 0): a national base
+   * (spec v0.22) adds roots west and north of the origin without renumbering
+   * the tiles already built, so roots run from x0 to cols − 1 and y0 to rows − 1.
+   */
+  x0?: number;
+  y0?: number;
 }
 
 /** A tile address: level, column from the west and row from the north within that level's grid. */
@@ -77,6 +84,10 @@ export const TILE_FLAG_EMPTY = 64;
 export const TILE_FLAG_GROUND = 128;
 export const TILE_FLAG_IMAGERY_LOW = 256;
 export const TILE_FLAG_IMAGERY_HIGH = 512;
+/** The tile's terrain is fitted under the national roads although its level is coarser than the `roadsFitted` levels (national base, v0.22). */
+export const TILE_FLAG_ROADS_FITTED = 1024;
+/** No aerial imagery lies under the tile: the imagery looks show the game look's ground there (v0.22). */
+export const TILE_FLAG_NO_IMAGERY = 2048;
 
 /** The two quality sets of the imagery layer. */
 export type ImagerySet = 'low' | 'high';

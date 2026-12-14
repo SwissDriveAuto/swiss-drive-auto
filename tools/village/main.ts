@@ -53,6 +53,10 @@ Options (world):
   --only <e0,n0,e1,n1>  Build only the tiles overlapping this LV95 rectangle.
   --levels <a,b,..>   Build only these terrain levels (0 = roots).
   --layers <list>     Any of ${LAYERS.join(',')} (default all).
+  --dry-run           Only show what a run would build and skip, per kind of job.
+  --base <kind>       national: the rest of the country around the area at the coarse levels, with
+                      its ground cover and its motorways and main roads (needs the national heights
+                      and swissBOUNDARIES3D); none: only the area. Default national when both are downloaded.
 
 The origin (the house and the start view) is the site centre of site.json; without a site file
 (a fresh clone) it is the centre of the area.`;
@@ -75,6 +79,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
       only: { type: 'string' },
       levels: { type: 'string' },
       layers: { type: 'string' },
+      base: { type: 'string' },
+      'dry-run': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -172,12 +178,19 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
     only = { minE: Math.min(v[0]!, v[2]!), minN: Math.min(v[1]!, v[3]!), maxE: Math.max(v[0]!, v[2]!), maxN: Math.max(v[1]!, v[3]!) };
   }
   const files = await readSwisstopoFiles(swisstopoDir, { minE: area.minE - 20000, minN: area.minN - 20000, maxE: area.maxE + 20000, maxN: area.maxN + 20000 });
+  const base = str('base') ?? (files.heightsNational[0] && files.boundaries[0] ? 'national' : 'none');
+  if (base !== 'national' && base !== 'none') throw new Error('--base is national or none');
+  if (base === 'national' && (!files.heightsNational[0] || !files.boundaries[0]))
+    throw new Error('--base national needs the national heights and swissBOUNDARIES3D: npm run swisstopo:download -- --profile canton --datasets heights-national,boundaries --yes');
+  const national = base === 'national' ? { heights: files.heightsNational[0]!, boundaries: files.boundaries[0]! } : undefined;
   const t0 = performance.now();
   const res = await buildWorld({
     files,
     origin,
     area,
     ...(region ? { region } : {}),
+    ...(national ? { national } : {}),
+    ...(values['dry-run'] ? { dryRun: true } : {}),
     out,
     jobs: num('jobs') ?? defaultJobs(),
     ...(num('max-minutes') !== undefined ? { maxMinutes: num('max-minutes')! } : {}),
@@ -186,6 +199,12 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
     ...(str('layers') ? { layers: parseLayers(str('layers')!) } : {}),
     log,
   });
+  if (res.preview) {
+    const rows = Object.entries(res.preview).sort((a, b) => a[0].localeCompare(b[0]));
+    log(table(['jobs', 'build', 'skip'], [...rows.map(([k, v]) => [k, String(v.build), String(v.skip)]), ['total', String(rows.reduce((s, [, v]) => s + v.build, 0)), String(rows.reduce((s, [, v]) => s + v.skip, 0))]]));
+    log('dry run: nothing built');
+    return 0;
+  }
   const m = res.manifest;
   log('');
   log(table(['level', 'tile', 'posts', 'image', 'built', 'planned'], m.levels.map((l) => [String(l.level), `${l.size} m`, `${l.spacing} m`, `${l.texture} px (${l.metresPerPixel.toFixed(2)} m)`, String(m.progress[l.level]!.built), String(m.progress[l.level]!.planned)])));

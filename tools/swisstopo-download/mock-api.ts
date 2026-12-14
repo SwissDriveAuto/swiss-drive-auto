@@ -3,6 +3,8 @@
  * Everything here is fictional: a 3 × 2 km square "canton" XX and tiles around it.
  */
 import { createHash } from 'node:crypto';
+import { crc32, deflateRawSync } from 'node:zlib';
+import { NATIONAL_HEIGHTS } from './profiles.ts';
 import { lv95ToWgs84 } from '../lib/lv95.ts';
 import type { FetchFn } from '../lib/http.ts';
 import type { StacAsset, StacItem } from './stac.ts';
@@ -104,6 +106,39 @@ export const COLLECTIONS: Record<string, StacItem[]> = {
   'ch.swisstopo.swissboundaries3d': [nationalItem('ch.swisstopo.swissboundaries3d', 'swissboundaries3d', '2026-01', ['.gpkg.zip'])],
 };
 
+/** A small but real zip archive with one deflated entry (a fictional 2 × 2 grid). */
+export function testZip(name = 'grid.asc', text = 'ncols 2\nnrows 2\nxllcorner 600000\nyllcorner 200000\ncellsize 25\nNODATA_value -9999\n1 2\n3 4\n'): Buffer {
+  const data = Buffer.from(text);
+  const packed = deflateRawSync(data);
+  const nameBuf = Buffer.from(name);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(8, 8);
+  local.writeUInt32LE(crc32(data), 14);
+  local.writeUInt32LE(packed.length, 18);
+  local.writeUInt32LE(data.length, 22);
+  local.writeUInt16LE(nameBuf.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(8, 10);
+  central.writeUInt32LE(crc32(data), 16);
+  central.writeUInt32LE(packed.length, 20);
+  central.writeUInt32LE(data.length, 24);
+  central.writeUInt16LE(nameBuf.length, 28);
+  central.writeUInt32LE(0, 42);
+  const dirOffset = local.length + nameBuf.length + packed.length;
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + nameBuf.length, 12);
+  end.writeUInt32LE(dirOffset, 16);
+  return Buffer.concat([local, nameBuf, packed, central, nameBuf, end]);
+}
+
 export interface MockApi {
   fetch: FetchFn;
   requests: { url: string; method: string; range?: string }[];
@@ -143,8 +178,10 @@ export function mockApi(pageSize = 4): MockApi {
       return Response.json({ features: hits.slice(offset, offset + pageSize), links });
     }
 
-    if (url.startsWith(FILES)) {
-      const buf = body(url);
+    if (url.startsWith(FILES) || url === NATIONAL_HEIGHTS.direct!.url) {
+      const direct = url === NATIONAL_HEIGHTS.direct!.url;
+      const buf = direct ? testZip() : body(url);
+      if (direct && method === 'HEAD') return new Response(null, { headers: { 'content-length': String(buf.length), 'last-modified': 'Fri, 05 Feb 2021 15:44:41 GMT' } });
       if (method === 'HEAD') return new Response(null, { headers: { 'content-length': String(buf.length) } });
       const status = api.failOnce.get(url);
       if (status) {

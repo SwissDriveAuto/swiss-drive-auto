@@ -35,7 +35,7 @@ describe('setup', () => {
     const code = await run({ argv: ['--canton', 'XX', '--imagery', 'high', '--data-dir', dataDir, '--yes'], log: (l) => lines.push(l), nodeVersion: 'v24.2.0', download: async (a) => (calls.push(a), 0), build });
     assert.equal(code, 0);
     assert.ok(calls[0]!.includes('--yes') && calls[0]!.includes('high'));
-    assert.deepEqual(calls[1], ['world', '--canton', 'XX', '--out', path.join(dataDir, 'world-xx'), '--data-dir', dataDir]);
+    assert.deepEqual(calls[1], ['world', '--canton', 'XX', '--out', path.join(dataDir, 'world-xx'), '--base', 'national', '--data-dir', dataDir]);
     assert.match(lines.join('\n'), /terrain\s+2\.05 KB/);
   });
 

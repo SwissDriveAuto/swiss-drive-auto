@@ -15,6 +15,8 @@ export interface PlannedFile {
   size: number;
   sha256?: string;
   relPath: string;
+  /** No published checksum: verify the zip archive's own CRC-32s instead. */
+  verify?: 'zip';
 }
 
 export interface DatasetPlan {
@@ -67,6 +69,8 @@ function fileName(href: string): string {
 interface HeadInfo {
   size: number;
   sha256?: string;
+  /** Last-Modified as an ISO date. */
+  modified?: string;
 }
 
 async function head(fetchFn: FetchFn, url: string, retry?: RetryOptions): Promise<HeadInfo> {
@@ -75,7 +79,8 @@ async function head(fetchFn: FetchFn, url: string, retry?: RetryOptions): Promis
     const len = Number(res.headers.get('content-length'));
     if (!Number.isFinite(len) || len <= 0) throw new FatalError(`no content-length for ${url}`);
     const sha = res.headers.get('x-amz-meta-sha256')?.toLowerCase();
-    return { size: len, sha256: sha && /^[0-9a-f]{64}$/.test(sha) ? sha : undefined };
+    const lm = Date.parse(res.headers.get('last-modified') ?? '');
+    return { size: len, sha256: sha && /^[0-9a-f]{64}$/.test(sha) ? sha : undefined, ...(Number.isFinite(lm) ? { modified: new Date(lm).toISOString() } : {}) };
   }, retry);
 }
 
@@ -87,6 +92,13 @@ async function collectionMissing(fetchFn: FetchFn, root: string, collection: str
 /** Resolves one dataset to the newest matching asset of every tile in the area, with sizes. */
 export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps): Promise<DatasetPlan> {
   const notes: string[] = [];
+  if (spec.direct) {
+    const d = spec.direct;
+    const info = await head(deps.fetch, d.url, deps.retry);
+    const name = fileName(d.url);
+    const file: PlannedFile = { dataset: spec.name, collection: d.collection, item: d.item, itemDate: info.modified ?? '', asset: name, href: d.url, size: info.size, relPath: `${d.collection}/${name}`, verify: d.verify };
+    return { dataset: spec.name, collection: d.collection, files: [file], notes };
+  }
   const root = deps.stacRoot ?? STAC_ROOT;
   const bbox = rectToWgs84Bbox(area.rect);
   for (const source of spec.sources) {

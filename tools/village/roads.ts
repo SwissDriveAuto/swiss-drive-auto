@@ -140,9 +140,16 @@ export interface RoadsRead {
   skipped: Record<RoadSkip, number>;
 }
 
+/** The columns `roadsOf` reads. */
+export const ROAD_COLUMNS = ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'] as const;
+
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are not read. */
 export function readRoads(gpkg: string, rect: Rect): RoadsRead {
-  const rows = featuresInRect(gpkg, ROADS_TABLE, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'], rect);
+  return roadsOf(featuresInRect(gpkg, ROADS_TABLE, ROAD_COLUMNS, rect));
+}
+
+/** The drawn lines of road rows (with at least `ROAD_COLUMNS` and `geom`), the tunnel mouths and what was left out. */
+export function roadsOf(rows: readonly Record<string, unknown>[]): RoadsRead {
   const out: RoadsRead = { lines: [], portals: [], features: rows.length, skipped: { tunnel: 0, other: 0 } };
   for (const row of rows) {
     const c = classifyRoad(row as unknown as RoadAttributes);

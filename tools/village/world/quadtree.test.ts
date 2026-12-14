@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planWorld } from './plan.ts';
 import { regionCells, regionTest } from './region.ts';
-import { ancestorAt, childIndex, childrenOf, gridFor, parentOf, parseTileId, tileAt, tileFile, tileId, tileRect, tilesIn, tileXz } from './quadtree.ts';
+import { ancestorAt, childIndex, childrenOf, extendGrid, gridFor, gridRect, parentOf, parseTileId, tileAt, tileFile, tileId, tileRect, tilesIn, tileXz } from './quadtree.ts';
 
 const E = 2600000;
 const N = 1200000;
@@ -111,3 +111,37 @@ describe('world plan', () => {
     assert.equal(regional.cells.length, 3, 'building and road tiles only in the region');
   });
 });
+
+describe('national base', () => {
+  const area = { minE: E, minN: N, maxE: E + 4000, maxN: N + 4000 };
+  const origin = { e0: E + 1000, n0: N + 1000 };
+  const coverage = (r: { minE: number; minN: number; maxE: number; maxN: number }) => (r.minE >= E && r.maxE <= E + 4000 && r.minN >= N && r.maxN <= N + 4000 ? 'all' : r.minE < E + 4000 && r.maxE > E && r.minN < N + 4000 && r.maxN > N ? 'part' : 'none');
+  const shape = { leafSize: 500, levels: 4, posts: 50, texture: 256, rootTexture: 256, emptyTexture: 16, roadsFitSpacing: 20, layerSize: 1000, farSize: 2000, ground: 64 };
+  // a fictional country around the area: 4 km to the west, 8 km to the south and east, nothing to the north
+  const extent = { minE: E - 4000, minN: N - 8000, maxE: E + 12000, maxN: N + 4000 };
+  const country = regionCells([[[[extent.minE, extent.minN], [extent.maxE, extent.minN], [extent.maxE, extent.maxN], [extent.minE, extent.maxN], [extent.minE, extent.minN]]]]);
+  const own = planWorld(area, origin, coverage as never, shape);
+  const plan = planWorld(area, origin, coverage as never, shape, () => true, { extent, inside: regionTest(country), levels: 2 });
+
+  it('grows the grid by whole roots without renumbering a tile', () => {
+    const g = extendGrid(own.grid, extent);
+    assert.deepEqual([g.x0, g.y0, g.cols, g.rows], [-1, 0, 3, 3]);
+    assert.deepEqual(gridRect(g), { minE: E - 4000, maxE: E + 12000, maxN: N + 4000, minN: N - 8000 });
+    for (const t of own.terrain.values()) assert.deepEqual(plan.terrain.get(t.id)?.rect, t.rect, t.id);
+    assert.deepEqual(parseTileId('1/-2_3'), { level: 1, x: -2, y: 3 });
+    assert.deepEqual(tileAt(plan.grid, 0, E - 100, N + 100), { level: 0, x: -1, y: 0 });
+    assert.equal(tilesIn(plan.grid, 0, extent).length, 12);
+  });
+
+  it('adds the roots over the country and refines them to the national levels only', () => {
+    const at = (level: number) => [...plan.terrain.values()].filter((t) => t.t.level === level);
+    assert.equal(at(0).length, 12);
+    // the area's root keeps its four children; each of the eleven national roots gets four 2 km tiles, none finer
+    assert.equal(at(1).length, 4 + 11 * 4);
+    assert.equal(at(2).length, 16, 'level 2 only in the area');
+    assert.equal(at(3).length, 64);
+    assert.deepEqual(plan.extent, extent);
+    assert.equal(plan.cells.length, own.cells.length, 'building and road tiles only in the area');
+  });
+});
+

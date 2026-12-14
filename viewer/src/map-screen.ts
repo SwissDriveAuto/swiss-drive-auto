@@ -56,7 +56,9 @@ export interface MapOverlay {
 }
 
 const MIN_MPP = 0.15;
+/** Farthest zoom out, m per CSS pixel: the area's overview; a package with the country overview (national base) shows the whole country. */
 const MAX_MPP = 80;
+const MAX_MPP_COUNTRY = 700;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...children);
@@ -413,7 +415,8 @@ export class MapScreen {
   /** Zooms by `factor` (> 1 zooms out) keeping the world point under (px, py) (CSS pixels from the canvas' top left) in place. */
   zoom(factor: number, px = this.view.width / 2, py = this.view.height / 2): void {
     const v = this.view;
-    const mpp = Math.min(MAX_MPP, Math.max(MIN_MPP, v.mpp * factor));
+    const max = this.host.data.manifest.levels[0]!.size > 8000 ? MAX_MPP_COUNTRY : MAX_MPP;
+    const mpp = Math.min(max, Math.max(MIN_MPP, v.mpp * factor));
     const wx = v.cx + (px - v.width / 2) * v.mpp;
     const wz = v.cz + (py - v.height / 2) * v.mpp;
     v.cx = wx - (px - v.width / 2) * mpp;

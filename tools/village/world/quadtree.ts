@@ -23,9 +23,12 @@ export interface XzRect {
 
 export const tileSize = (g: WorldGrid, level: number): number => g.rootSize / 2 ** level;
 
-/** Tiles per side of the level's grid. */
+/** Tiles per side of the level's grid east of and south of the origin (the exclusive upper bound of x and y). */
 export const levelCols = (g: WorldGrid, level: number): number => g.cols * 2 ** level;
 export const levelRows = (g: WorldGrid, level: number): number => g.rows * 2 ** level;
+/** The first column and row of the level's grid (negative when the grid reaches west or north of its origin). */
+export const levelX0 = (g: WorldGrid, level: number): number => (g.x0 ?? 0) * 2 ** level;
+export const levelY0 = (g: WorldGrid, level: number): number => (g.y0 ?? 0) * 2 ** level;
 
 export function tileRect(g: WorldGrid, t: TileAddress): LvRect {
   const s = tileSize(g, t.level);
@@ -43,7 +46,7 @@ export function tileXz(g: WorldGrid, t: TileAddress, origin: { e0: number; n0: n
 export const tileId = (t: TileAddress): string => `${t.level}/${t.x}_${t.y}`;
 
 export function parseTileId(id: string): TileAddress | undefined {
-  const m = /^(\d+)\/(\d+)_(\d+)$/.exec(id);
+  const m = /^(\d+)\/(-?\d+)_(-?\d+)$/.exec(id);
   return m ? { level: Number(m[1]), x: Number(m[2]), y: Number(m[3]) } : undefined;
 }
 
@@ -71,7 +74,7 @@ export function tileAt(g: WorldGrid, level: number, e: number, n: number): TileA
   const s = tileSize(g, level);
   const x = Math.floor((e - g.originE) / s);
   const y = Math.floor((g.originN - n) / s);
-  if (x < 0 || y < 0 || x >= levelCols(g, level) || y >= levelRows(g, level)) return undefined;
+  if (x < levelX0(g, level) || y < levelY0(g, level) || x >= levelCols(g, level) || y >= levelRows(g, level)) return undefined;
   return { level, x, y };
 }
 
@@ -99,15 +102,38 @@ export function gridFor(area: LvRect, leafSize: number, levels: number): WorldGr
   };
 }
 
+/**
+ * The grid extended by whole roots so it also covers `extent` (a national
+ * base): roots are added west and north with negative indices, east and
+ * south by more columns and rows, so no tile already numbered changes its id.
+ */
+export function extendGrid(g: WorldGrid, extent: LvRect): WorldGrid {
+  const r = g.rootSize;
+  return {
+    ...g,
+    x0: Math.min(g.x0 ?? 0, -Math.ceil((g.originE - extent.minE) / r - 1e-9)),
+    y0: Math.min(g.y0 ?? 0, -Math.ceil((extent.maxN - g.originN) / r - 1e-9)),
+    cols: Math.max(g.cols, Math.ceil((extent.maxE - g.originE) / r - 1e-9)),
+    rows: Math.max(g.rows, Math.ceil((g.originN - extent.minN) / r - 1e-9)),
+  };
+}
+
+/** The LV95 rectangle covered by the grid's roots. */
+export function gridRect(g: WorldGrid): LvRect {
+  const x0 = g.x0 ?? 0;
+  const y0 = g.y0 ?? 0;
+  return { minE: g.originE + x0 * g.rootSize, maxE: g.originE + g.cols * g.rootSize, maxN: g.originN - y0 * g.rootSize, minN: g.originN - g.rows * g.rootSize };
+}
+
 /** True when the rectangles share interior area. */
 export const lvOverlap = (a: LvRect, b: LvRect): boolean => a.minE < b.maxE && b.minE < a.maxE && a.minN < b.maxN && b.minN < a.maxN;
 
 /** The tiles of `level` that overlap `rect`. */
 export function tilesIn(g: WorldGrid, level: number, rect: LvRect): TileAddress[] {
   const s = tileSize(g, level);
-  const x0 = Math.max(0, Math.floor((rect.minE - g.originE) / s));
+  const x0 = Math.max(levelX0(g, level), Math.floor((rect.minE - g.originE) / s));
   const x1 = Math.min(levelCols(g, level) - 1, Math.ceil((rect.maxE - g.originE) / s) - 1);
-  const y0 = Math.max(0, Math.floor((g.originN - rect.maxN) / s));
+  const y0 = Math.max(levelY0(g, level), Math.floor((g.originN - rect.maxN) / s));
   const y1 = Math.min(levelRows(g, level) - 1, Math.ceil((g.originN - rect.minN) / s) - 1);
   const out: TileAddress[] = [];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push({ level, x, y });

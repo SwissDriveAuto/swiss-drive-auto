@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import type { JobDef, JobResult } from './jobs.ts';
-import { readState, runJobs, writeState, type BuildState, type Job } from './schedule.ts';
+import { previewJobs, readState, runJobs, writeState, type BuildState, type Job } from './schedule.ts';
 
 describe('world build jobs', () => {
   let dir: string;
@@ -92,5 +92,13 @@ describe('world build jobs', () => {
     }, { concurrency: 2 });
     assert.deepEqual(summary.failed.map((f) => f.id).sort(), ['a', 'b', 'c']);
     assert.equal(summary.built, 0);
+  });
+
+  it('previews a run without running it: a changed key rebuilds the job and those that depend on it', async () => {
+    const state: BuildState = { version: 1, jobs: {} };
+    await run(jobs({ a: 'a1', b: 'b1', c: 'c1' }), state);
+    assert.deepEqual(previewJobs(jobs({ a: 'a1', b: 'b1', c: 'c1' }), state, dir), { k1: { build: 0, skip: 1 }, k2: { build: 0, skip: 2 } });
+    assert.deepEqual(previewJobs(jobs({ a: 'a1', b: 'b2', c: 'c1' }), state, dir), { k1: { build: 0, skip: 1 }, k2: { build: 1, skip: 1 } });
+    assert.deepEqual(previewJobs(jobs({ a: 'a2', b: 'b1', c: 'c1' }), state, dir), { k1: { build: 1, skip: 0 }, k2: { build: 2, skip: 0 } });
   });
 });

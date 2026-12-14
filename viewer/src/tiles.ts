@@ -22,7 +22,7 @@
  *   a distance of the camera, with the same hysteresis.
  */
 import type { WorldLayer, WorldManifest } from '../../tools/village/world/types.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/village/world/types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/village/world/types.ts';
 import type { GroundLookId } from './scenery.ts';
 import { tileFile, tileId, tileXz } from '../../tools/village/world/quadtree.ts';
 
@@ -78,6 +78,8 @@ export const terrainPositionBytes = (posts: number, normals: boolean): number =>
  * high look the nearest with a high or a low image), or undefined.
  */
 export function imageryOwner(t: TileNode, look: 'low' | 'high'): { node: TileNode; set: 'low' | 'high' } | undefined {
+  // no imagery under it (the national base): the game ground stands in, not an ancestor's empty image
+  if (t.flags & TILE_FLAG_NO_IMAGERY) return undefined;
   for (let n: TileNode | undefined = t; n; n = n.parent) {
     if (look === 'high' && n.flags & TILE_FLAG_IMAGERY_HIGH) return { node: n, set: 'high' };
     if (n.flags & TILE_FLAG_IMAGERY_LOW) return { node: n, set: 'low' };
@@ -189,6 +191,8 @@ export interface SelectOptions {
   minRefine?: { level: number; distance: number };
   /** Budget for the wanted tiles, bytes. */
   budgetBytes: number;
+  /** Roots farther than this (horizontal, m) are left out: beyond the fog (a national base has hundreds of roots). */
+  horizon?: number;
 }
 
 /** Distance from point (x, y, z) to a box, m (0 inside). */
@@ -268,6 +272,7 @@ function selectOnce(tree: TileTree, view: View, opts: SelectOptions, ready: (id:
     return ready(t.id) ? [t] : undefined;
   };
   for (const r of tree.roots) {
+    if (opts.horizon !== undefined && boxDistanceXz(r.box, view.x, view.z) > opts.horizon) continue;
     const cover = visit(r);
     if (cover) display.push(...cover);
   }

@@ -5,7 +5,7 @@
  * centre, so a partly built package is already usable around the centre).
  */
 import type { Rect } from '../../lib/geometry.ts';
-import { ancestorAt, childrenOf, gridFor, lvOverlap, tileId, tileRect, tilesIn, tileSize } from './quadtree.ts';
+import { ancestorAt, childrenOf, extendGrid, gridFor, lvOverlap, tileId, tileRect, tilesIn, tileSize } from './quadtree.ts';
 import { GROUND_SIZE } from './ground-format.ts';
 import type { TileAddress, WorldGrid, WorldLevel } from './types.ts';
 
@@ -48,13 +48,29 @@ export interface PlannedTile {
   priority: number;
 }
 
+/**
+ * The national base (spec v0.22): the coarse levels over a whole country
+ * around the region of detail. The grid grows by whole roots to cover
+ * `extent`; every root over it exists (as fill where there is no data), and
+ * tiles that meet the country (`inside`) are refined down to level
+ * `levels − 1`.
+ */
+export interface NationalPlan {
+  extent: Rect;
+  inside: (r: Rect) => boolean;
+  levels: number;
+}
+
 export interface WorldPlan {
   shape: WorldShape;
   grid: WorldGrid;
   levels: WorldLevel[];
   area: Rect;
+  /** What the package covers: the area, and the national base's extent when there is one. */
+  extent: Rect;
   origin: { e0: number; n0: number };
   terrain: Map<string, PlannedTile>;
+  national?: NationalPlan;
   /** Level of the building and road tiles, and of the far-building tiles. */
   layerLevel: number;
   farLevel: number;
@@ -90,8 +106,11 @@ export function worldLevels(grid: WorldGrid, shape: WorldShape): WorldLevel[] {
  * refined tile always gets all four children (those beyond the region stay
  * coarse), so the tree covers the area's square without holes.
  */
-export function planWorld(area: Rect, origin: { e0: number; n0: number }, coverage: (r: Rect) => 'none' | 'part' | 'all', shape: WorldShape = DEFAULT_SHAPE, region: (r: Rect) => boolean = () => true): WorldPlan {
-  const grid = gridFor(area, shape.leafSize, shape.levels);
+export function planWorld(area: Rect, origin: { e0: number; n0: number }, coverage: (r: Rect) => 'none' | 'part' | 'all', shape: WorldShape = DEFAULT_SHAPE, region: (r: Rect) => boolean = () => true, national?: NationalPlan): WorldPlan {
+  // the area's own grid, so tile ids do not depend on the national base
+  const own = gridFor(area, shape.leafSize, shape.levels);
+  const grid = national ? extendGrid(own, national.extent) : own;
+  const extent = national ? { minE: Math.min(area.minE, national.extent.minE), minN: Math.min(area.minN, national.extent.minN), maxE: Math.max(area.maxE, national.extent.maxE), maxN: Math.max(area.maxN, national.extent.maxN) } : area;
   const levels = worldLevels(grid, shape);
   const layerLevel = levelOfSize(grid, shape.layerSize);
   const farLevel = levelOfSize(grid, shape.farSize);
@@ -103,29 +122,32 @@ export function planWorld(area: Rect, origin: { e0: number; n0: number }, covera
     const a = ancestorAt(t, layerLevel);
     return layerLevel * 1e7 + 1e6 + dist(tileRect(grid, a)) * 10 + (t.level - layerLevel);
   };
-  /** `parentRefines`: the parent has data and meets the region, so this tile exists even without data of its own. */
+  /** `parentRefines`: the parent has data and meets the region (or the country), so this tile exists even without data of its own. */
   const visit = (t: TileAddress, parentRefines: boolean): void => {
     const rect = tileRect(grid, t);
-    if (!lvOverlap(rect, area)) return;
+    const inArea = lvOverlap(rect, area);
+    if (!inArea && !(national && lvOverlap(rect, national.extent))) return;
     const cov = coverage(rect);
     const data = cov !== 'none';
     const inRegion = region(rect);
-    if (!parentRefines && !(data && inRegion)) return;
+    const detail = inArea && data && inRegion;
+    const nationalRefines = !!national && t.level + 1 < national.levels && national.inside(rect);
+    if (!parentRefines && !detail && !(national && t.level === 0)) return;
     const id = tileId(t);
     const tile: PlannedTile = { t, id, rect, data, full: cov === 'all', children: [], priority: priority(t, rect) };
     terrain.set(id, tile);
-    if (t.level + 1 >= grid.levels || !data || !inRegion) return;
+    if (t.level + 1 >= grid.levels || !(detail || nationalRefines)) return;
     for (const c of childrenOf(t)) {
       visit(c, true);
       if (terrain.has(tileId(c))) tile.children.push(tileId(c));
     }
   };
-  for (let y = 0; y < grid.rows; y++) for (let x = 0; x < grid.cols; x++) visit({ level: 0, x, y }, false);
+  for (let y = grid.y0 ?? 0; y < grid.rows; y++) for (let x = grid.x0 ?? 0; x < grid.cols; x++) visit({ level: 0, x, y }, false);
 
   const layerTiles = (level: number): PlannedTile[] =>
     tilesIn(grid, level, area).flatMap((t) => {
       const rect = tileRect(grid, t);
       return region(rect) ? [{ t, id: `${t.x}_${t.y}`, rect, data: true, full: true, children: [], priority: priority(t, rect) }] : [];
     });
-  return { shape, grid, levels, area, origin, terrain, layerLevel, farLevel, cells: layerTiles(layerLevel), far: layerTiles(farLevel) };
+  return { shape, grid, levels, area, extent, origin, terrain, ...(national ? { national } : {}), layerLevel, farLevel, cells: layerTiles(layerLevel), far: layerTiles(farLevel) };
 }

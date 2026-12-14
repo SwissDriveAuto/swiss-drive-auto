@@ -51,6 +51,8 @@ That package is format version 1. Measured since: geometry, not the imagery, was
 
 Without the high set (what a fresh setup with the low imagery gets) the package is about 4.1 GB, from a download of 10.7 GB (swissTLM3D alone is 4.8 GB). The build took 75 minutes with 10 parallel jobs on a 16-core machine (about 11 CPU hours, half of it parsing the building sheets), plus a 4.7 GB intermediate cache that can be deleted after the build.
 
+**National base (spec v0.22).** Adding the rest of Switzerland around the canton (coarse terrain and ground cover at levels 0–2, motorways and main roads, the route graph, places and map for the country) grew the same package by 0.54 GB and its build cache by 0.48 GB, in 8.2 minutes with 12 parallel jobs, nothing inside the canton rebuilt but the terrain tiles whose heights changed near the border: terrain +237 MB (3,895 new tiles), roads +152 MB (6,647 new 1 km tiles), ground cover +118 MB, route graph and places +17 MB, map +13 MB. The national heights (DHM25, 25 m) are a 0.27 GB download.
+
 ## Clone and set up (the chosen direction)
 
 The aim: someone clones the repository, runs one setup command, and can play in the game look with a small download; when they switch the imagery on, it streams while they move.

@@ -95,16 +95,47 @@ export class MapData {
     return levels.length - 1;
   }
 
-  /** The tiles of `level` over a world rectangle: decoded, `null` (none there) or `undefined` (loading, now requested). */
-  tilesIn(level: number, minX: number, minZ: number, maxX: number, maxZ: number): (Tile | null | undefined)[] {
-    const l = this.manifest.levels[level]!;
-    const out: (Tile | null | undefined)[] = [];
+  /**
+   * What covers a world rectangle at `level`: per level, the tiles drawn and
+   * the squares they are clipped to. Where `level` has no tile (outside the
+   * region of detail of a package with a national base) the nearest coarser
+   * level that has one stands in. `undefined` while a tile is loading.
+   */
+  coverIn(level: number, minX: number, minZ: number, maxX: number, maxZ: number): Map<number, { tiles: Tile[]; clips: [number, number, number, number][] }> | undefined {
+    const levels = this.manifest.levels;
+    const l = levels[level]!;
+    const out = new Map<number, { tiles: Tile[]; clips: [number, number, number, number][]; keys: Set<string> }>();
+    let pending = false;
     const x0 = Math.floor((minX - this.manifest.originX) / l.size);
     const x1 = Math.floor((maxX - this.manifest.originX) / l.size);
     const z0 = Math.floor((minZ - this.manifest.originZ) / l.size);
     const z1 = Math.floor((maxZ - this.manifest.originZ) / l.size);
-    for (let y = z0; y <= z1; y++) for (let x = x0; x <= x1; x++) out.push(this.tile(level, x, y));
-    return out;
+    for (let y = z0; y <= z1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const sx = this.manifest.originX + x * l.size;
+        const sz = this.manifest.originZ + y * l.size;
+        const cx = sx + l.size / 2;
+        const cz = sz + l.size / 2;
+        for (let k = level; k >= 0; k--) {
+          const lk = levels[k]!;
+          const tx = Math.floor((cx - this.manifest.originX) / lk.size);
+          const ty = Math.floor((cz - this.manifest.originZ) / lk.size);
+          if (!this.exists[k]!.has(`${tx}_${ty}`)) continue;
+          const t = this.tile(k, tx, ty);
+          if (t === undefined) pending = true;
+          else if (t) {
+            let g = out.get(k);
+            if (!g) out.set(k, (g = { tiles: [], clips: [], keys: new Set() }));
+            if (!g.keys.has(`${tx}_${ty}`)) {
+              g.keys.add(`${tx}_${ty}`);
+              g.tiles.push(t);
+            }
+            g.clips.push([sx, sz, sx + l.size, sz + l.size]);
+          }
+          break;
+        }
+      }
+    return pending ? undefined : out;
   }
 
   private tile(level: number, x: number, y: number): Tile | null | undefined {
@@ -177,7 +208,7 @@ export class MapPainter {
 
   /** Bitmap step for a view: cells are painted at 2^step metres per device pixel, a little finer than shown. */
   static step(view: MapView): number {
-    return Math.max(-5, Math.min(8, Math.floor(Math.log2(view.mpp / view.dpr) + 1e-9)));
+    return Math.max(-5, Math.min(10, Math.floor(Math.log2(view.mpp / view.dpr) + 1e-9)));
   }
 
   /**
@@ -237,89 +268,28 @@ export class MapPainter {
     const x0 = ix * cellM;
     const z0 = iz * cellM;
     const mpp = p * dpr;
-    const level = this.data.levelFor(mpp);
-    const tiles = this.data.tilesIn(level, x0, z0, x0 + cellM, z0 + cellM);
-    if (tiles.some((t) => t === undefined)) return undefined;
+    const cover = this.data.coverIn(this.data.levelFor(mpp), x0, z0, x0 + cellM, z0 + cellM);
+    if (!cover) return undefined;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = CELL_PX;
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = MAP_COLOURS.land;
     ctx.fillRect(0, 0, CELL_PX, CELL_PX);
     ctx.setTransform(1 / p, 0, 0, 1 / p, -x0 / p, -z0 / p);
-    const present = tiles.filter((t): t is Tile => !!t);
     const inCell = (sh: Shape) => sh.maxX >= x0 && sh.minX <= x0 + cellM && sh.maxZ >= z0 && sh.minZ <= z0 + cellM;
-    // one path per class: areas filled, lines stroked
-    for (const c of MAP_AREA_CLASSES) {
-      ctx.beginPath();
-      let any = false;
-      for (const t of present)
-        for (const sh of t.areas.get(c) ?? []) {
-          if (!inCell(sh)) continue;
-          any = true;
-          for (const ring of sh.parts) {
-            ctx.moveTo(ring[0]!, ring[1]!);
-            for (let i = 2; i < ring.length; i += 2) ctx.lineTo(ring[i]!, ring[i + 1]!);
-            ctx.closePath();
-          }
-        }
-      if (!any) continue;
-      ctx.fillStyle = AREA_STYLE[c];
-      ctx.fill('evenodd');
-      // an edge in the same colour closes the hairline seams where tiles cut an area
-      ctx.strokeStyle = c === 'building' && mpp < 1 ? '#5d6975' : AREA_STYLE[c];
-      ctx.lineWidth = (c === 'building' ? 0.6 : 0.8) * p;
-      ctx.stroke();
-    }
-    const pathOf = (c: MapLineClass): Path2D | undefined => {
-      const path = new Path2D();
-      let any = false;
-      for (const t of present)
-        for (const sh of t.lines.get(c) ?? []) {
-          if (!inCell(sh)) continue;
-          any = true;
-          const l = sh.parts[0]!;
-          path.moveTo(l[0]!, l[1]!);
-          for (let i = 2; i < l.length; i += 2) path.lineTo(l[i]!, l[i + 1]!);
-        }
-      return any ? path : undefined;
-    };
-    const paths = new Map<MapLineClass, Path2D>();
-    for (const c of MAP_LINE_CLASSES) {
-      const path = pathOf(c);
-      if (path) paths.set(c, path);
-    }
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    // the cell is shown at 1 to 2 times its own scale: widths for the middle of that range (in the cell's pixels, CSS)
-    const widthPx = (st: LineStyle) => Math.max(st.minPx, st.metres / (mpp * Math.SQRT2)) * Math.SQRT2;
-    // casings of all roads first, then the roads, so junctions join
-    if (mpp < 8) {
-      ctx.strokeStyle = MAP_COLOURS.casing;
-      for (const c of ROAD_CLASSES) {
-        const path = paths.get(c);
-        if (!path) continue;
-        ctx.lineWidth = (widthPx(LINE_STYLE[c]) + 1.6) * p * dpr;
-        ctx.stroke(path);
+    // coarser stand-ins first, each clipped to the squares it covers
+    for (const level of [...cover.keys()].sort((a, b) => a - b)) {
+      const g = cover.get(level)!;
+      const whole = g.clips.length === 1 && g.clips[0]![0] <= x0 && g.clips[0]![1] <= z0 && g.clips[0]![2] >= x0 + cellM && g.clips[0]![3] >= z0 + cellM;
+      ctx.save();
+      if (cover.size > 1 || !whole) {
+        ctx.beginPath();
+        for (const [a, b, c, d] of g.clips) ctx.rect(a, b, c - a, d - b);
+        ctx.clip();
       }
+      drawTiles(ctx, g.tiles, inCell, mpp, p, dpr);
+      ctx.restore();
     }
-    for (const c of MAP_LINE_CLASSES) {
-      const path = paths.get(c);
-      if (!path) continue;
-      const st = LINE_STYLE[c];
-      ctx.strokeStyle = st.colour;
-      ctx.lineWidth = widthPx(st) * p * dpr;
-      ctx.setLineDash(st.dash ? st.dash.map((d) => d * widthPx(st) * p * dpr) : []);
-      ctx.lineCap = st.dash ? 'butt' : 'round';
-      ctx.stroke(path);
-      if (c === 'rail' && mpp < 6) {
-        // a railway: dark ties over the light line
-        ctx.strokeStyle = '#3a3f44';
-        ctx.lineWidth = widthPx(st) * 0.5 * p * dpr;
-        ctx.setLineDash([4 * p * dpr, 4 * p * dpr]);
-        ctx.stroke(path);
-      }
-    }
-    ctx.setLineDash([]);
     const cell = { canvas, used: this.frame };
     this.cells.set(`${s}:${ix}:${iz}`, cell);
     return cell;
@@ -333,4 +303,80 @@ export class MapPainter {
       this.cells.delete(k);
     }
   }
+}
+
+/** Draws the areas and lines of `present` (the context set to world units). */
+function drawTiles(ctx: CanvasRenderingContext2D, present: readonly Tile[], inCell: (sh: Shape) => boolean, mpp: number, p: number, dpr: number): void {
+  // one path per class: areas filled, lines stroked
+  for (const c of MAP_AREA_CLASSES) {
+    ctx.beginPath();
+    let any = false;
+    for (const t of present)
+      for (const sh of t.areas.get(c) ?? []) {
+        if (!inCell(sh)) continue;
+        any = true;
+        for (const ring of sh.parts) {
+          ctx.moveTo(ring[0]!, ring[1]!);
+          for (let i = 2; i < ring.length; i += 2) ctx.lineTo(ring[i]!, ring[i + 1]!);
+          ctx.closePath();
+        }
+      }
+    if (!any) continue;
+    ctx.fillStyle = AREA_STYLE[c];
+    ctx.fill('evenodd');
+    // an edge in the same colour closes the hairline seams where tiles cut an area
+    ctx.strokeStyle = c === 'building' && mpp < 1 ? '#5d6975' : AREA_STYLE[c];
+    ctx.lineWidth = (c === 'building' ? 0.6 : 0.8) * p;
+    ctx.stroke();
+  }
+  const pathOf = (c: MapLineClass): Path2D | undefined => {
+    const path = new Path2D();
+    let any = false;
+    for (const t of present)
+      for (const sh of t.lines.get(c) ?? []) {
+        if (!inCell(sh)) continue;
+        any = true;
+        const l = sh.parts[0]!;
+        path.moveTo(l[0]!, l[1]!);
+        for (let i = 2; i < l.length; i += 2) path.lineTo(l[i]!, l[i + 1]!);
+      }
+    return any ? path : undefined;
+  };
+  const paths = new Map<MapLineClass, Path2D>();
+  for (const c of MAP_LINE_CLASSES) {
+    const path = pathOf(c);
+    if (path) paths.set(c, path);
+  }
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // the cell is shown at 1 to 2 times its own scale: widths for the middle of that range (in the cell's pixels, CSS)
+  const widthPx = (st: LineStyle) => Math.max(st.minPx, st.metres / (mpp * Math.SQRT2)) * Math.SQRT2;
+  // casings of all roads first, then the roads, so junctions join
+  if (mpp < 8) {
+    ctx.strokeStyle = MAP_COLOURS.casing;
+    for (const c of ROAD_CLASSES) {
+      const path = paths.get(c);
+      if (!path) continue;
+      ctx.lineWidth = (widthPx(LINE_STYLE[c]) + 1.6) * p * dpr;
+      ctx.stroke(path);
+    }
+  }
+  for (const c of MAP_LINE_CLASSES) {
+    const path = paths.get(c);
+    if (!path) continue;
+    const st = LINE_STYLE[c];
+    ctx.strokeStyle = st.colour;
+    ctx.lineWidth = widthPx(st) * p * dpr;
+    ctx.setLineDash(st.dash ? st.dash.map((d) => d * widthPx(st) * p * dpr) : []);
+    ctx.lineCap = st.dash ? 'butt' : 'round';
+    ctx.stroke(path);
+    if (c === 'rail' && mpp < 6) {
+      // a railway: dark ties over the light line
+      ctx.strokeStyle = '#3a3f44';
+      ctx.lineWidth = widthPx(st) * 0.5 * p * dpr;
+      ctx.setLineDash([4 * p * dpr, 4 * p * dpr]);
+      ctx.stroke(path);
+    }
+  }
+  ctx.setLineDash([]);
 }

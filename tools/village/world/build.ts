@@ -4,7 +4,7 @@
  * (skipping what is unchanged) and writes `manifest.json` from everything
  * built so far. See tools/village/README.md, "World package".
  */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -12,21 +12,24 @@ import type { Rect } from '../../lib/geometry.ts';
 import { rectsOverlap } from '../../lib/geometry.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
-import { ADDRESSES_COLLECTION, datasetYear, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
+import { ADDRESSES_COLLECTION, datasetYear, DHM25_COLLECTION, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
-import { boxesFile, GENERATOR, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
-import { DEFAULT_SHAPE, planWorld, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
-import { MAP_LEVELS } from './navmap.ts';
-import { childIndex, levelCols, levelRows, tileSize } from './quadtree.ts';
-import { hashOf, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
+import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
+import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
+import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
+import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
+import { roadCells, selectNationalRoads } from './national-roads.ts';
+import { extractFirstEntry } from '../zip.ts';
+import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile } from './types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 2, 'address-national': 1 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
@@ -63,12 +66,56 @@ export interface WorldBuildOptions {
   now?: Date;
   /** Runs the jobs in this process instead of worker threads (tests). */
   inProcess?: boolean;
+  /**
+   * The national base (spec v0.22): the coarse levels over the whole
+   * country from the national heights (DHM25), with the ground cover and the
+   * motorways and main roads of swissTLM3D. Needs swissBOUNDARIES3D.
+   */
+  national?: { heights: SourceFile; boundaries: SourceFile };
+  /** Only report what a run would build and skip (per kind); nothing is run or written but the caches of the plan. */
+  dryRun?: boolean;
 }
+
+/** The 1 km cells (keys "e,n" in km, as region.ts) a rectangle meets. */
+function* cellKeys(r: Rect): Generator<string> {
+  for (let e = Math.floor(r.minE / 1000); e < Math.ceil(r.maxE / 1000); e++) for (let n = Math.floor(r.minN / 1000); n < Math.ceil(r.maxN / 1000); n++) yield `${e},${n}`;
+}
+
+const exists = (f: string): Promise<boolean> => access(f).then(() => true, () => false);
+
+/** A national road tile: a 1 km cell of the layer grid outside the region of detail with national roads near it. */
+interface NationalCell {
+  t: { level: number; x: number; y: number };
+  id: string;
+  rect: Rect;
+  priority: number;
+}
+
+/** The national roads' 1 km cells (keys "e,n" in km), cached in `cache` per swissTLM3D release (the selection takes some seconds). */
+async function nationalRoadCells(tlm: SourceFile, cache: string, log: (line: string) => void): Promise<string[]> {
+  const file = path.join(cache, 'national-road-cells.json');
+  const key = fingerprint(tlm);
+  try {
+    const c = JSON.parse(await readFile(file, 'utf8')) as { key: string; cells: string[] };
+    if (c.key === key) return c.cells;
+  } catch {
+    // not yet
+  }
+  const gpkg = await extractFirstEntry(tlm.file, log);
+  const cells = roadCells(selectNationalRoads(gpkg).rows, SHARD_MARGIN_M);
+  await writeFile(`${file}.tmp`, JSON.stringify({ key, cells }));
+  await rename(`${file}.tmp`, file);
+  return cells;
+}
+/** As the road shards' margin (jobs.ts): a cell gets a road tile when a line passes within this distance. */
+const SHARD_MARGIN_M = 40;
 
 export interface WorldBuildResult {
   manifest: WorldManifest;
   run: RunSummary;
   plan: WorldPlan;
+  /** A dry run's preview: per job kind, the jobs a run would build and skip. */
+  preview?: Record<string, { build: number; skip: number }>;
 }
 
 /** Memory a busy worker may need, bytes (leaf tiles: imagery grid, texture, mesh). */
@@ -108,33 +155,87 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     return n === 0 ? 'none' : n === cells.length ? 'all' : 'part';
   };
   const inRegion = regionTest(opts.region);
-  const plan = planWorld(area, origin, coverage, shape, inRegion);
   const out = path.resolve(opts.out);
   const cache = path.join(out, '.cache');
   await mkdir(cache, { recursive: true });
+  const tlm = files.roads[0];
+  // the national base: the country's 1 km cells from swissBOUNDARIES3D
+  let nationalPlan: NationalPlan | undefined;
+  let nationKey = '';
+  if (opts.national) {
+    if (shape.layerSize !== 1000) throw new Error('the national base needs 1 km building and road tiles (the country is listed by 1 km cells)');
+    const nc = await nationCells(await extractFirstEntry(opts.national.boundaries.file, log, cache), cache);
+    nationalPlan = { extent: nc.rect, inside: regionTest(nc.cells), levels: NATIONAL_LEVELS };
+    nationKey = `:national=${hashOf(...nc.cells)}:${fingerprint(opts.national.heights)}`;
+  }
+  const plan = planWorld(area, origin, coverage, shape, inRegion, nationalPlan);
+  // with the national base, imagery only for the region's tiles where some lies (the others show the game ground in every look)
+  const imageryCells = new Set(files.imagery.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
+  const imageryHere = (r: Rect): boolean => !nationalPlan || (inRegion(r) && rectsOverlap(r, area) && [...cellKeys(r)].some((k) => imageryCells.has(k)));
   const state = await readState(out);
 
   const g = plan.grid;
-  const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(g, plan.layerLevel), rows: levelRows(g, plan.layerLevel) };
-  const tlm = files.roads[0];
+  // the area's own grid: the keys of the region's jobs do not change with the national base
+  const own = gridFor(area, shape.leafSize, shape.levels);
+  const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(own, plan.layerLevel), rows: levelRows(own, plan.layerLevel) };
   const addressCsv = files.addresses[0];
-  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}) };
+  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}) };
+  // the national road tiles: the cells of the national roads outside the region's road tiles
+  const nationalCells: NationalCell[] = [];
+  if (nationalPlan && tlm) {
+    const regionCellIds = new Set(plan.cells.map((c) => c.id));
+    const size = tileSize(g, plan.layerLevel);
+    for (const k of await nationalRoadCells(tlm, cache, log)) {
+      const [e, n] = k.split(',').map(Number) as [number, number];
+      const rect = { minE: e * 1000, maxE: e * 1000 + size, minN: n * 1000, maxN: n * 1000 + size };
+      const t = { level: plan.layerLevel, x: Math.round((rect.minE - g.originE) / size), y: Math.round((g.originN - rect.maxN) / size) };
+      const id = `${t.x}_${t.y}`;
+      if (regionCellIds.has(id) || !nationalPlan.inside(rect)) continue;
+      nationalCells.push({ t, id, rect, priority: Math.hypot((rect.minE + rect.maxE) / 2 - origin.e0, (rect.minN + rect.maxN) / 2 - origin.n0) });
+    }
+    nationalCells.sort((a, b) => a.t.y - b.t.y || a.t.x - b.t.x);
+  }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
   const selected = (r: Rect) => !opts.only || rectsOverlap(r, opts.only);
 
   // ---- global jobs (part of every run that needs them; skipped when unchanged)
   const jobs: Job[] = [];
-  const gridRect: Rect = { minE: g.originE, maxN: g.originN, maxE: g.originE + g.cols * g.rootSize, minN: g.originN - g.rows * g.rootSize };
+  const gridRect: Rect = rootsRect(g);
   const FILL_RES = 32;
+  const NATIONAL_FILL_RES = 64;
   const regionKey = opts.region ? `:region=${hashOf(...opts.region)}` : '';
-  if (layers.has('terrain')) jobs.push({
-    id: 'fill',
-    kind: 'fill',
-    key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${rasterKey(files.terrain, gridRect)}`,
-    deps: [],
-    priority: -3,
-    def: () => ({ kind: 'fill', rect: gridRect, res: FILL_RES }),
-  });
+  if (opts.national && (layers.has('terrain') || layers.has('roads')))
+    jobs.push({
+      id: 'dhm25',
+      kind: 'dhm25',
+      key: `dhm25:${JOB_VERSIONS.dhm25}:${fingerprint(opts.national.heights)}`,
+      deps: [],
+      priority: -4,
+      def: () => ({ kind: 'dhm25' }),
+    });
+  // the cache file must be there too (a cache-only job's output is not checked by the runner)
+  if (opts.national && state.jobs.dhm25 && !(await exists(dhm25File(ctx)))) delete state.jobs.dhm25;
+  if (layers.has('terrain') || (opts.national && layers.has('roads')))
+    jobs.push(
+      opts.national
+        ? {
+            id: 'fill',
+            kind: 'fill',
+            // the whole grid at 64 m (the national fill), and the correction around the region's heights
+            key: `fill:${JOB_VERSIONS.fill}:national:${JSON.stringify(gridRect)}:${NATIONAL_FILL_RES}:${hashOf(rasterKey(files.terrain, gridRect))}`,
+            deps: ['dhm25'],
+            priority: -3,
+            def: () => ({ kind: 'fill', rect: gridRect, res: NATIONAL_FILL_RES, national: true }),
+          }
+        : {
+            id: 'fill',
+            kind: 'fill',
+            key: `fill:${JOB_VERSIONS.fill}:${JSON.stringify(gridRect)}:${FILL_RES}:${rasterKey(files.terrain, gridRect)}`,
+            deps: [],
+            priority: -3,
+            def: () => ({ kind: 'fill', rect: gridRect, res: FILL_RES }),
+          },
+    );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
   if (tlm && (layers.has('terrain') || layers.has('roads'))) {
     // the 2 m heights for the road profiles, read in parallel in groups of 1 km cells (order only: the roads job's hash does not depend on them)
@@ -163,6 +264,17 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
     });
+    if (nationalCells.length)
+      jobs.push({
+        id: 'roads-national',
+        // its profiles read the region's 2 m heights where it has them
+        after: heightIds,
+        kind: 'roads-national',
+        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        deps: ['fill'],
+        priority: -2,
+        def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),
+      });
   } else if (!tlm) log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads, map or routes');
   const sheets: (SourceFile & { name: string; env?: Rect })[] = [];
   if (layers.has('buildings') || layers.has('far')) {
@@ -184,6 +296,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       });
   }
   const shardsOver = (r: Rect): string[] => plan.cells.filter((c) => rectsOverlap(c.rect, r)).map((c) => shardFile(ctx, c.id));
+  const nationalShardsOver = (r: Rect): string[] => nationalCells.filter((c) => rectsOverlap(c.rect, r)).map((c) => nationalShardFile(ctx, c.id));
 
   // ---- terrain tiles
   if (layers.has('terrain'))
@@ -192,18 +305,20 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       if (!selected(t.rect)) continue;
       const level = plan.levels[t.t.level]!;
       const fitted = level.roadsFitted && !!tlm;
+      // the national roads: fitted at the levels fine enough to hold them (16 m posts or finer)
+      const nationalShards = level.spacing <= NATIONAL_FIT_SPACING ? nationalShardsOver(t.rect) : [];
       // the heights are read with a margin: the tile needs no fill only when data covers that too
       const full = t.full && coverage(pad(t.rect, level.spacing * 3)) === 'all';
-      const deps = [...(fitted ? ['roads'] : []), 'fill'];
+      const deps = [...(fitted ? ['roads'] : []), ...(nationalShards.length ? ['roads-national'] : []), 'fill'];
       jobs.push({
         id: `terrain:${t.id}`,
         kind: `terrain:${t.t.level}`,
         // a tile fully covered by data does not change with the fill field (its hash ignores it, but it still waits for it)
-        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}${full ? ':full' : ':fill2'}`,
+        key: `terrain:${JOB_VERSIONS.terrain}:${t.id}:${JSON.stringify(level)}:${shape.posts}:${t.data}:${rasterKey(files.terrain, pad(t.rect, level.spacing * 3))}${full ? ':full' : ':fill2'}${!full && opts.national ? ':national' : ''}${nationalShards.length ? ':nfit' : ''}`,
         deps: full ? deps.filter((d) => d !== 'fill') : deps,
         after: full ? ['fill'] : [],
         priority: t.priority,
-        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [] }),
+        def: () => ({ kind: 'terrain', id: t.id, rect: t.rect, level, posts: shape.posts, data: t.data, full, fill: !full, shards: fitted ? shardsOver(t.rect) : [], ...(opts.national && !full ? { national: true } : {}), ...(nationalShards.length ? { nationalShards } : {}) }),
       });
     }
 
@@ -217,7 +332,9 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       const level = plan.levels[t.t.level]!;
       const set: ImagerySet = sets.low.includes(level.level) ? 'low' : 'high';
       const sources = set === 'low' ? files.imagery : fineImagery;
+      // no imagery job where no imagery lies (the national base): the tile shows the game ground in every look
       if (set === 'high' && !sources.some((s) => rectsOverlap(s.rect, t.rect))) continue;
+      if (!imageryHere(t.rect)) continue;
       const size = level.texture;
       const read = set === 'low' ? Math.max(level.metresPerPixel, LOW_IMAGERY_GSD) : level.metresPerPixel;
       jobs.push({
@@ -260,6 +377,19 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id) }),
       });
   }
+  // ---- the national road tiles (the same job as the region's, on the national network's shards)
+  if (layers.has('roads') && tlm)
+    for (const c of nationalCells) {
+      if (!selected(c.rect)) continue;
+      jobs.push({
+        id: `roads:${c.id}`,
+        kind: 'roads-tile',
+        key: `roads-tile:${JOB_VERSIONS['roads-tile']}:${c.id}:${origin.e0},${origin.n0}:national`,
+        deps: ['roads-national'],
+        priority: c.priority + 0.6,
+        def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: nationalShardFile(ctx, c.id) }),
+      });
+    }
   // ---- ground (land cover) per terrain tile: from swissTLM3D and the buildings' plan rectangles (the far boxes' cache)
   if (layers.has('ground') && tlm)
     for (const t of plan.terrain.values()) {
@@ -303,11 +433,24 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     jobs.push({
       id: 'nav',
       kind: 'nav',
-      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}`,
+      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}${nationKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}`,
       deps: [],
       priority: -1,
-      def: () => ({ kind: 'nav' }),
+      def: () => ({ kind: 'nav', ...(opts.national ? { national: true } : {}) }),
     });
+    // the country overview (the national base): 32 km tiles over the whole country
+    if (nationalPlan)
+      for (const b of mapBlocks(g, plan.extent, NATIONAL_MAP_LEVEL.size)) {
+        if (!selected(b.rect) || !nationalPlan.inside(b.rect)) continue;
+        jobs.push({
+          id: `map:n:${b.id}`,
+          kind: 'map',
+          key: `map:${JOB_VERSIONS.map}:n:${b.id}${nationKey}:${origin.e0},${origin.n0}:${JSON.stringify(NATIONAL_MAP_LEVEL)}:${fingerprint(tlm)}`,
+          deps: [],
+          priority: -0.6,
+          def: () => ({ kind: 'map', id: b.id, rect: b.rect, grid: { originE: g.originE, originN: g.originN }, national: true }),
+        });
+      }
     for (const b of mapBlocks(g, area)) {
       if (!selected(b.rect) || !inRegion(b.rect)) continue;
       jobs.push({
@@ -332,12 +475,28 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       priority: -0.5,
       def: () => ({ kind: 'address', grid }),
     });
+    // the location line along the national roads outside the region (road names and numbers, exits, localities; no house addresses)
+    if (nationalCells.length)
+      jobs.push({
+        id: 'address-national',
+        kind: 'address-national',
+        key: `address-national:${JOB_VERSIONS['address-national']}${nationKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        deps: [],
+        priority: -0.5,
+        def: () => ({ kind: 'address-national', grid, cells: nationalCells.map((c) => c.id) }),
+      });
   }
 
+  if (opts.dryRun) {
+    const preview = previewJobs(jobs, state, out);
+    const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest;
+    return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
+  }
   // ---- run
   const concurrency = opts.jobs ?? defaultJobs();
   const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;
-  log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols} × ${g.rows} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${jobs.length} jobs in this run, ${concurrency} at once -> ${out}`);
+  if (nationalPlan) log(`national base: ${((plan.extent.maxE - plan.extent.minE) / 1000).toFixed(0)} × ${((plan.extent.maxN - plan.extent.minN) / 1000).toFixed(0)} km, levels 0-${NATIONAL_LEVELS - 1}, ${nationalCells.length} national road tiles`);
+  log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols - (g.x0 ?? 0)} × ${g.rows - (g.y0 ?? 0)} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${jobs.length} jobs in this run, ${concurrency} at once -> ${out}`);
   // in this process the jobs share one set of open files: one at a time
   const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
   let run: RunSummary;
@@ -349,14 +508,14 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       // the manifest too, so a package being built can be viewed (it lists what is built so far)
       save: async () => {
         await writeState(out, state);
-        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date());
+        await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
       },
     });
   } finally {
     await exec.close();
   }
   for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
-  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date());
+  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
   return { manifest, run, plan };
 }
 
@@ -439,7 +598,8 @@ function workerExecutor(ctx: JobContext, size: number): ExecutorHandle {
 }
 
 /** Writes manifest.json from the build state: every tile built so far. */
-export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date): Promise<WorldManifest> {
+export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out: string, files: SwisstopoFiles, now: Date, national: { nationalCells: readonly NationalCell[]; imageryHere: (r: Rect) => boolean } = { nationalCells: [], imageryHere: () => true }): Promise<WorldManifest> {
+  const { nationalCells } = national;
   const g = plan.grid;
   const built = (id: string): JobResult | undefined => state.jobs[id]?.result;
   const tiles: WorldTerrainTile[] = [];
@@ -471,8 +631,10 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     }
     if (all && t.children.length) flags |= TILE_FLAG_REFINABLE;
     const emptyPosts = (r.emptyPosts as number) ?? 0;
-    const low = legacy ? undefined : built(`imagery:low:${t.id}`);
-    const high = legacy ? undefined : built(`imagery:high:${t.id}`);
+    // no imagery under the tile (the national base): its images, if an earlier build made some, are not used
+    const noImagery = !legacy && !national.imageryHere(t.rect);
+    const low = legacy || noImagery ? undefined : built(`imagery:low:${t.id}`);
+    const high = legacy || noImagery ? undefined : built(`imagery:high:${t.id}`);
     // version 1: the image's emptiness is the terrain job's; version 2: the low image's, where the tile has one
     const emptyImage = legacy ? ((r.emptyImage as number) ?? 0) : low?.files.length ? ((low.empty as number) ?? 0) : emptyPosts >= 1 ? 1 : 0;
     if (emptyPosts > 0 || emptyImage > 0.001) flags |= TILE_FLAG_PARTLY_EMPTY;
@@ -487,6 +649,8 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
       imagery[set].bytes += res.bytes;
       textureBytes += res.bytes;
     }
+    if (r.nationalFit) flags |= TILE_FLAG_ROADS_FITTED;
+    if (noImagery) flags |= TILE_FLAG_NO_IMAGERY;
     if (built(`ground:${t.id}`)?.files.length) {
       flags |= TILE_FLAG_GROUND;
       groundTiles++;
@@ -496,7 +660,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     if (legacy) textureBytes += r.textureBytes as number;
   }
   for (const s of Object.values(state.jobs)) bytes += s.result.bytes;
-  const layer = (level: number, files: string, cells: readonly PlannedTile[], prefix: string, count: string, keep: (r: JobResult) => boolean): WorldLayer | undefined => {
+  const layer = (level: number, files: string, cells: readonly Pick<PlannedTile, 't' | 'id'>[], prefix: string, count: string, keep: (r: JobResult) => boolean): WorldLayer | undefined => {
     const list: WorldLayer['tiles'] = [];
     for (const c of cells) {
       const r = built(`${prefix}:${c.id}`);
@@ -507,8 +671,9 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   };
   const buildings = layer(plan.layerLevel, 'buildings/{x}_{y}.glb', plan.cells, 'buildings', 'buildings', (r) => (r.buildings as number) > 0);
   const buildingsFar = layer(plan.farLevel, 'buildings-far/{x}_{y}.glb', plan.far, 'far', 'buildings', (r) => (r.buildings as number) > 0);
-  const roads = layer(plan.layerLevel, 'roads/{x}_{y}.glb', plan.cells, 'roads', 'lines', (r) => (r.triangles as number) > 0);
-  const roadLines = layer(plan.layerLevel, 'roads/lines/{x}_{y}.json', plan.cells, 'roads', 'lines', (r) => (r.lines as number) > 0);
+  const roadCellsAll = [...plan.cells, ...nationalCells];
+  const roads = layer(plan.layerLevel, 'roads/{x}_{y}.glb', roadCellsAll, 'roads', 'lines', (r) => (r.triangles as number) > 0);
+  const roadLines = layer(plan.layerLevel, 'roads/lines/{x}_{y}.json', roadCellsAll, 'roads', 'lines', (r) => (r.lines as number) > 0);
   const sum = (l: WorldLayer | undefined, k: 4 | 5) => (l?.tiles ?? []).reduce((s, t) => s + t[k], 0);
   const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
   const manifest: WorldManifest = {
@@ -518,7 +683,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     created: now.toISOString(),
     origin: plan.origin,
     crs: { horizontal: 'EPSG:2056', vertical: 'LN02', frame: 'x = E - E0 (east), y = H (up), z = -(N - N0) (south); metres' },
-    area: { minX: plan.area.minE - plan.origin.e0, maxX: plan.area.maxE - plan.origin.e0, minZ: plan.origin.n0 - plan.area.maxN, maxZ: plan.origin.n0 - plan.area.minN },
+    area: { minX: plan.extent.minE - plan.origin.e0, maxX: plan.extent.maxE - plan.origin.e0, minZ: plan.origin.n0 - plan.extent.maxN, maxZ: plan.origin.n0 - plan.extent.minN },
     grid: g,
     levels: plan.levels,
     posts: plan.shape.posts,
@@ -537,6 +702,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
       ...(buildings ? [sourceOf('swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`)))] : []),
       ...(files.roads[0] && (roads || groundTiles) ? [sourceOf('swissTLM3D', ROADS_COLLECTION, [files.roads[0]])] : []),
       ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? [sourceOf('Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]])] : []),
+      ...(plan.national && state.jobs.dhm25 && files.heightsNational[0] ? [sourceOf('DHM25', DHM25_COLLECTION, [files.heightsNational[0]])] : []),
     ],
     attribution: ATTRIBUTION,
   };
@@ -548,8 +714,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
 }
 
 /** The blocks of the map build: squares of the overview tile size on the grid's corner, over the area (each holds whole tiles of every map level). */
-export function mapBlocks(g: { originE: number; originN: number }, area: Rect): { id: string; rect: Rect }[] {
-  const size = MAP_LEVELS[0]!.size;
+export function mapBlocks(g: { originE: number; originN: number }, area: Rect, size = MAP_LEVELS[0]!.size): { id: string; rect: Rect }[] {
   const out: { id: string; rect: Rect }[] = [];
   for (let y = Math.floor((g.originN - area.maxN) / size); y * size < g.originN - area.minN; y++)
     for (let x = Math.floor((area.minE - g.originE) / size); g.originE + x * size < area.maxE; x++)
@@ -563,15 +728,21 @@ export function mapManifest(plan: WorldPlan, state: BuildState): MapManifest | u
   if (!nav?.files.length) return undefined;
   const g = plan.grid;
   const tiles: [number, number][][] = MAP_LEVELS.map(() => []);
+  const country: [number, number][] = [];
   for (const [id, s] of Object.entries(state.jobs)) {
     if (!id.startsWith('map:')) continue;
-    for (const [level, x, y] of (s.result.tiles as [number, number, number][] | undefined) ?? []) tiles[level]?.push([x, y]);
+    const national = id.startsWith('map:n:');
+    // the national overview's tiles only while the package has the national base
+    if (national && !plan.national) continue;
+    for (const [level, x, y] of (s.result.tiles as [number, number, number][] | undefined) ?? []) (national ? country : tiles[level])?.push([x, y]);
   }
-  for (const list of tiles) list.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  for (const list of [...tiles, country]) list.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const spec = (l: typeof NATIONAL_MAP_LEVEL, files: string, list: [number, number][]) => ({ size: l.size, quantum: l.quantum, minMetresPerPixel: l.minMetresPerPixel, files, tiles: list });
   return {
     originX: g.originE - plan.origin.e0,
     originZ: plan.origin.n0 - g.originN,
-    levels: MAP_LEVELS.map((l, i) => ({ size: l.size, quantum: l.quantum, minMetresPerPixel: l.minMetresPerPixel, files: `map/${i}/{x}_{y}.json`, tiles: tiles[i]! })),
+    // coarsest first: the viewer draws the first level whose scale fits, and a coarser one where a finer has no tile
+    levels: [...(country.length ? [spec(NATIONAL_MAP_LEVEL, NATIONAL_MAP_FILES, country)] : []), ...MAP_LEVELS.map((l, i) => spec(l, `map/${i}/{x}_{y}.json`, tiles[i]!))],
     graph: 'nav/graph.json',
     places: 'nav/places.json',
     counts: { nodes: nav.nodes as number, edges: nav.edges as number, places: (nav.places as MapManifest['counts']['places']) ?? {} },
@@ -583,7 +754,8 @@ export function addressManifest(plan: WorldPlan, state: BuildState): AddressMani
   const r = state.jobs.address?.result;
   if (!r?.files.length) return undefined;
   const g = plan.grid;
-  const tiles = ((r.tiles as [number, number][] | undefined) ?? []).slice().sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const nat = plan.national ? state.jobs['address-national']?.result : undefined;
+  const tiles = [...((r.tiles as [number, number][] | undefined) ?? []), ...((nat?.tiles as [number, number][] | undefined) ?? [])].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
   return {
     files: 'nav/address/{x}_{y}.json',
     size: tileSize(g, plan.layerLevel),

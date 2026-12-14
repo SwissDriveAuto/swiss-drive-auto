@@ -26,6 +26,8 @@ Options:
   --area <file>      Instead of a canton: the aoi square of this file.
   --imagery <q>      low (SWISSIMAGE 2 m, default), high (10 cm, large) or none.
   --heights <q>      2m (default) or 0.5m (large).
+  --base <kind>      national (default): the rest of Switzerland around it, coarse, with its
+                     motorways and main roads; none: only the canton or area.
   --data-dir <path>  Data folder (default VT_DATA_DIR, else ./data of the repository).
   --jobs <n>         Build jobs at once (default: CPU cores - 2).
   --yes              Download and build; without it, a dry run.
@@ -68,6 +70,7 @@ export async function run(opts: SetupOptions): Promise<number> {
       area: { type: 'string' },
       imagery: { type: 'string', default: 'low' },
       heights: { type: 'string', default: '2m' },
+      base: { type: 'string', default: 'national' },
       'data-dir': { type: 'string' },
       jobs: { type: 'string' },
       yes: { type: 'boolean', default: false },
@@ -81,6 +84,10 @@ export async function run(opts: SetupOptions): Promise<number> {
   const nodeVersion = opts.nodeVersion ?? process.version;
   if (!nodeOk(nodeVersion)) {
     log(`Node ${MIN_NODE.join('.')} or newer is needed (it runs the TypeScript tools directly); this is ${nodeVersion}.`);
+    return 2;
+  }
+  if (values.base !== 'national' && values.base !== 'none') {
+    log('--base is national or none');
     return 2;
   }
   if (!values.canton === !values.area) {
@@ -106,7 +113,7 @@ export async function run(opts: SetupOptions): Promise<number> {
 
   log(`Step 2 of 2: world package ${out}`);
   const build = opts.build ?? ((argv) => village(argv));
-  const built = await build(['world', ...where, '--out', out, ...common, ...(values.jobs ? ['--jobs', values.jobs] : [])]);
+  const built = await build(['world', ...where, '--out', out, '--base', values.base, ...common, ...(values.jobs ? ['--jobs', values.jobs] : [])]);
   if (built !== 0) return built;
 
   const layers = (await readdir(out, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.'));
