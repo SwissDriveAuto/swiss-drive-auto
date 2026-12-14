@@ -33,7 +33,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [ ] Map blocks (spec v0.34): Switzerland in 16 km blocks on a fixed grid, each built once and loaded together
   - [x] Block grid, selection by canton, block or radius, `blocks download` and `blocks build` (tools)
   - [x] Overview map of Switzerland for the block picker: cantons, lakes, motorways, main roads
-  - [ ] Viewer: load every block in `MAP_DIR`, cross between blocks without a visible step, `MAP_START`
+  - [x] Viewer: load every block in `MAP_DIR`, cross between blocks without a visible step, `MAP_START`
   - [ ] Shared national base package (`data/ch/base`)
   - [ ] Map, search and routes across blocks; races and the house in a world of blocks
   - [ ] Block picker page: select blocks on the map, see what is downloaded and built, get or remove extras with one click
