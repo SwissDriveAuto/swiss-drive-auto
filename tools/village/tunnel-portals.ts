@@ -13,7 +13,7 @@
 import type { Rect } from '../lib/geometry.ts';
 import { pointAt, profileAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { toWorld, type Origin } from './terrain.ts';
-import { MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, CLOSED_DEPTH, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
+import { MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, CLOSED_DEPTH, HEAD_WALL_TOP, HEAD_WALL_WING, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
 
 export interface PortalOptions {
   /** Terrain height at (E, N), NaN where unknown. */
@@ -50,6 +50,54 @@ function along(line: NetLine, atStart: boolean, s: number): { p: P2; d: P2; h: n
   return { p, d, h: h0 + (s < 0 ? g * s : 0) };
 }
 
+/** Bounding boxes of the network's open lines, for `wallTopAt`. */
+function openBoxes(net: RoadNetwork): { line: NetLine; minE: number; maxE: number; minN: number; maxN: number }[] {
+  return net.lines
+    .filter((l) => !l.tunnel)
+    .map((line) => {
+      let minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity;
+      for (const [e, n] of line.pts) {
+        minE = Math.min(minE, e);
+        maxE = Math.max(maxE, e);
+        minN = Math.min(minN, n);
+        maxN = Math.max(maxN, n);
+      }
+      return { line, minE, maxE, minN, maxN };
+    });
+}
+
+/**
+ * How high the head wall may rise above the tube's crown at a portal: the
+ * full HEAD_WALL_TOP, or less where another road passes over the mouth (an
+ * underpass under an embankment, v0.34), so the wall stays 1 m under that
+ * road's surface instead of standing up through it. 0 at least.
+ */
+function wallTopAt(boxes: ReturnType<typeof openBoxes>, start: { p: P2; d: P2; h: number }, grade: number, sec: { halfWidth: number; height: number }, self: NetLine): number {
+  const reachA = TUBE_COLLAR + HEAD_WALL_DEPTH_REACH;
+  const reachU = sec.halfWidth + HEAD_WALL_WING + 1;
+  const r = Math.hypot(reachA, reachU);
+  let top = HEAD_WALL_TOP;
+  for (const b of boxes) {
+    if (b.line === self || b.maxE < start.p[0] - r || b.minE > start.p[0] + r || b.maxN < start.p[1] - r || b.minN > start.p[1] + r) continue;
+    for (let s = 0; s <= b.line.length; s += 1) {
+      const q = pointAt(b.line, s);
+      const qe = q[0] - start.p[0];
+      const qn = q[1] - start.p[1];
+      const a = qe * start.d[0] + qn * start.d[1];
+      const u = -qe * start.d[1] + qn * start.d[0];
+      if (a < -reachA || a > 1 || Math.abs(u) > reachU) continue;
+      const h = profileAt(b.line.profile, s).h;
+      const crown = start.h + grade * a + sec.height;
+      // a road at the mouth's own level is the one leading in, not one passing over
+      if (h < start.h + grade * a + 2) continue;
+      top = Math.min(top, h - 1 - crown);
+    }
+  }
+  return Math.max(0, top);
+}
+/** The head wall is this thick plus the car's reach: roads that far in front of the mouth count, m. */
+const HEAD_WALL_DEPTH_REACH = 3;
+
 /**
  * The portals of the network's tunnel lines, with the terrain to open at
  * each. A tunnel end is a portal where a line outside the tunnel meets it,
@@ -58,6 +106,7 @@ function along(line: NetLine, atStart: boolean, s: number): { p: P2; d: P2; h: n
  */
 export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFile {
   const margin = opts.margin ?? 2;
+  const boxes = openBoxes(net);
   const portals: TunnelPortal[] = [];
   let lines = 0;
   let length = 0;
@@ -100,6 +149,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
         }
         open = Math.min(line.length, MAX_OPEN, Math.max(MIN_OPEN, open + 4));
       }
+      const wallTop = closed ? HEAD_WALL_TOP : r2(wallTopAt(boxes, start, grade, sec, line));
       const [x, y, z] = toWorld(opts.origin, start.p[0], start.p[1], start.h);
       const openings: OpeningBox[] = [];
       if (!closed) {
@@ -141,6 +191,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
         shoulder: r2(line.ext - line.hw),
         ...(line.name ? { name: line.name } : {}),
         ...(closed ? { closed: true } : {}),
+        ...(wallTop < HEAD_WALL_TOP ? { wallTop } : {}),
         open: r2(open),
         openings,
       });

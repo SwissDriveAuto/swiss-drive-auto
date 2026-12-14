@@ -128,7 +128,7 @@ export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry
     sweep(b, sec, [at(-TUBE_COLLAR), at(0.3)], TUBE_KIND.collar);
     // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
     const w = at(-TUBE_COLLAR);
-    const top = sec.height + HEAD_WALL_TOP;
+    const top = sec.height + (p.wallTop ?? HEAD_WALL_TOP);
     const v = (u: number, h: number) => b.vertex(w.x + nx * u, w.y + h, w.z + nz * u, u, h, 0, TUBE_KIND.headWall);
     const hw = sec.halfWidth;
     const rect = (u0: number, u1: number, h0: number, h1: number) => b.quad(v(u0, h0), v(u1, h0), v(u1, h1), v(u0, h1));

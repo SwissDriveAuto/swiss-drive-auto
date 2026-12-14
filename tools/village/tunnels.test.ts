@@ -128,6 +128,20 @@ describe('road tunnels', () => {
     assert.ok(east.portals[0]!.x > 0);
   });
 
+  it('lowers the head wall under a road that passes over the mouth (v0.34)', () => {
+    // the west portal at E-100: a road crossing north-south 2 m in front of it, 5.5 m above the deck (the tube is about 4.6 m high)
+    const over = road([[-102, -60, 505.5], [-102, 60, 505.5]]);
+    // the road on an embankment 5.5 m high and 8 m wide across the plain
+    const bank = (e: number, n: number) => (Math.abs(e - (E - 102)) < 4 ? 505.5 : hill(e, n));
+    const net = buildRoadNetwork([...tunnelLines(), over], area, { heightAt: bank });
+    const portals = tunnelPortals(net, { heightAt: bank, origin }).portals;
+    const west = portals.find((p) => p.x < 0)!;
+    const east = portals.find((p) => p.x > 0)!;
+    const sec = tubeSection(west.width, west.shoulder);
+    assert.ok(west.wallTop !== undefined && Math.abs(west.y + sec.height + west.wallTop - (505.5 - 1)) < 0.3, `wall top ${west.wallTop} under the road`);
+    assert.equal(east.wallTop, undefined, 'no road over the east mouth: the full head wall');
+  });
+
   it('closes a tunnel that ends deep in the hill, and caps the opening at its maximum', () => {
     const deadEnd = [road([[-250, 0], [-100, 0]]), road([[-100, 0, 500], [0, 0, 500]], { tunnel: true })];
     const net = buildRoadNetwork(deadEnd, area, { heightAt: hill });

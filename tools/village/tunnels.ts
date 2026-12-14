@@ -97,6 +97,8 @@ export interface TunnelPortal {
   name?: string;
   /** The line ends deep under ground: no mouth (the viewer closes the tube there). */
   closed?: boolean;
+  /** How far the head wall rises above the tube's crown, m, where less than HEAD_WALL_TOP (a road passes over the mouth, v0.34). */
+  wallTop?: number;
   /** How far into the tunnel the terrain is opened, m. */
   open: number;
   openings: OpeningBox[];
@@ -159,7 +161,7 @@ export function portalPush(p: TunnelPortal, x: number, z: number, lo: number, hi
   if (p.closed) return undefined;
   const sec = tubeSection(p.width, p.shoulder);
   const { a, u, deck } = portalLocal(p, x, z);
-  if (hi + radius < deck || lo - radius > deck + sec.height + HEAD_WALL_TOP) return undefined;
+  if (hi + radius < deck || lo - radius > deck + sec.height + (p.wallTop ?? HEAD_WALL_TOP)) return undefined;
   const room = halfWidthAt(sec, Math.max(0, Math.min(sec.height, hi - deck))) - radius;
   const au = Math.abs(u);
   const side = u >= 0 ? 1 : -1;
