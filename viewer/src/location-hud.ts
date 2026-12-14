@@ -18,6 +18,9 @@ export class LocationHud {
   private tracker: LocationTracker | undefined;
   private last = -Infinity;
   private shown = '';
+  /** The road tunnel the player is in, by name (world packages with tunnels). */
+  tunnelAt: ((x: number, y: number, z: number) => string | undefined) | undefined;
+  private tunnel: string | undefined;
 
   constructor(hud: Hud) {
     this.hud = hud;
@@ -34,9 +37,10 @@ export class LocationHud {
     return !!this.tracker;
   }
 
-  /** The location line as last shown ('' when off or unknown). */
+  /** The location line as last shown ('' when off or unknown); in a road tunnel its name first. */
   get line(): string {
-    return this.tracker?.text ?? '';
+    const text = this.tracker?.text ?? '';
+    return this.tunnel ? (text ? `${this.tunnel} · ${text}` : this.tunnel) : text;
   }
 
   update(now: number, show: { coords: boolean; address: boolean }, p: PanelPlayer | undefined): void {
@@ -47,6 +51,7 @@ export class LocationHud {
     if (now - this.last < LOCATION_INTERVAL_MS && which === this.shown) return;
     this.shown = which;
     this.last = now;
+    this.tunnel = this.tunnelAt?.(p.x, p.y + 1, p.z);
     const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z) : '';
     this.hud.setLocation(show.address ? this.line : '', coords);
   }

@@ -1,0 +1,295 @@
+/**
+ * The road tunnels of a world package (spec v0.24) in the viewer:
+ *
+ * - **Portals:** the package's `village-twin-tunnels` files (manifest key
+ *   `tunnels`), loaded once at start. Near the camera each open portal gets
+ *   its collar and head wall (tunnel-mesh.ts), built per 1 km cell.
+ * - **Tubes:** built from the tunnel lines of each road centreline tile as it
+ *   is loaded (they stream with the road network around the player).
+ * - **Terrain opening:** the terrain is a height field, so the hill covers
+ *   every mouth. The terrain materials discard what lies in the opening boxes
+ *   of the portals nearest the camera (at most MAX_BOXES, within
+ *   OPEN_RADIUS, and only where the tube is loaded, so a hole never shows the
+ *   sky): one set of shared uniforms, updated each frame. The terrain's
+ *   collision ignores the same boxes, and no trees grow in them or in front
+ *   of a head wall.
+ * - **Collision** (a part named `tunnels`): the deck in the tubes and the
+ *   collars is the ground; the walls, the arch and the head walls stop the
+ *   walker, the car and the chase camera.
+ */
+import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
+import { collarDeck, HEAD_WALL_WING, insideOpening, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/village/tunnels.ts';
+import type { RoadLinesFile } from '../../tools/village/types.ts';
+import type { CollisionWorld } from './collider.ts';
+import type { RoadNetwork } from './roadnet.ts';
+import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
+
+/** Opening boxes the terrain shader tests at once. */
+export const MAX_BOXES = 32;
+/** Portals farther than this from the camera keep their hill closed, m. */
+export const OPEN_RADIUS = 2000;
+/** Collars and head walls are built within this distance of the camera (and dropped beyond 1.5 times it), m. */
+const MOUTH_RADIUS = 2500;
+const CELL = 1000;
+
+/** Checks a parsed tunnels file. */
+export function checkTunnels(json: unknown): TunnelsFile {
+  const f = json as Partial<TunnelsFile> | null;
+  if (!f || f.format !== TUNNELS_FORMAT || f.version !== 1 || !Array.isArray(f.portals)) throw new Error('tunnels: not a tunnels file');
+  return f as TunnelsFile;
+}
+
+export interface TunnelUniforms {
+  vtTunA: { value: Vector4[] };
+  vtTunB: { value: Vector4[] };
+  vtTunC: { value: Vector4[] };
+  vtTunN: { value: number };
+  vtTunBounds: { value: Vector4 };
+}
+
+const FRAGMENT_HEAD = /* glsl */ `
+varying vec3 vtTunP;
+uniform vec4 vtTunA[${MAX_BOXES}];
+uniform vec4 vtTunB[${MAX_BOXES}];
+uniform vec4 vtTunC[${MAX_BOXES}];
+uniform int vtTunN;
+uniform vec4 vtTunBounds;
+bool vtInOpening(vec3 p) {
+  if (p.x < vtTunBounds.x || p.z < vtTunBounds.y || p.x > vtTunBounds.z || p.z > vtTunBounds.w) return false;
+  for (int i = 0; i < ${MAX_BOXES}; i++) {
+    if (i >= vtTunN) break;
+    vec4 a = vtTunA[i];
+    vec4 b = vtTunB[i];
+    vec2 q = p.xz - a.xy;
+    float al = dot(q, a.zw);
+    if (abs(al) > b.x) continue;
+    if (abs(q.y * a.z - q.x * a.w) > b.y) continue;
+    float dy = p.y - (b.z + b.w * al);
+    if (dy > -vtTunC[i].x && dy < vtTunC[i].y) return true;
+  }
+  return false;
+}`;
+
+interface Mouths {
+  mesh: Mesh;
+}
+
+export class Tunnels {
+  readonly root = new Group();
+  private readonly network: RoadNetwork;
+  private readonly material = tunnelMaterial();
+  private portals: TunnelPortal[] = [];
+  /** Portal indices per CELL m cell of their position. */
+  private readonly grid = new Map<string, number[]>();
+  private readonly tubes = new Map<string, Mesh>();
+  private readonly mouths = new Map<string, Mouths>();
+  /** The opening boxes in use (the shader's and the collision's). */
+  private active: OpeningBox[] = [];
+  readonly uniforms: TunnelUniforms = {
+    vtTunA: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
+    vtTunB: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
+    vtTunC: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
+    vtTunN: { value: 0 },
+    vtTunBounds: { value: new Vector4(1, 1, -1, -1) },
+  };
+
+  constructor(network: RoadNetwork) {
+    this.network = network;
+    this.root.name = 'tunnels';
+  }
+
+  /** The portals of the given files (merged); files that fail are skipped. */
+  setPortals(files: readonly TunnelsFile[]): void {
+    this.portals = files.flatMap((f) => f.portals);
+    this.grid.clear();
+    this.portals.forEach((p, i) => {
+      const k = this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+      const list = this.grid.get(k);
+      if (list) list.push(i);
+      else this.grid.set(k, [i]);
+    });
+  }
+
+  get portalCount(): number {
+    return this.portals.length;
+  }
+
+  private key(cx: number, cz: number): string {
+    return `${cx},${cz}`;
+  }
+
+  /** Portals whose cell lies within r of (x, z). */
+  private near(x: number, z: number, r: number, fn: (p: TunnelPortal) => void): void {
+    for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++)
+      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (const i of this.grid.get(this.key(cx, cz)) ?? []) fn(this.portals[i]!);
+  }
+
+  // ---------------------------------------------------------------- tubes
+
+  /** The tubes of a loaded road centreline tile. */
+  addTile(id: string, file: RoadLinesFile): void {
+    this.removeTile(id);
+    const g = tubeGeometry(file.lines);
+    if (!g) return;
+    const m = tunnelMesh(g, this.material, `tunnels/${id}`);
+    this.tubes.set(id, m);
+    this.root.add(m);
+  }
+
+  removeTile(id: string): void {
+    const m = this.tubes.get(id);
+    if (!m) return;
+    m.removeFromParent();
+    m.geometry.dispose();
+    this.tubes.delete(id);
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  /** Chooses the openings and builds or drops the mouths near the camera at (x, z). */
+  update(x: number, z: number): void {
+    // the open portals near the camera whose tube is loaded, nearest first
+    const open: { p: TunnelPortal; d: number }[] = [];
+    this.near(x, z, OPEN_RADIUS, (p) => {
+      if (p.closed || !p.openings.length) return;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d > OPEN_RADIUS) return;
+      // the tube a little way in (a hole without it would show the sky)
+      if (!this.network.tubeAt(p.x + p.dx * 2, p.z + p.dz * 2, p.y + p.grade * 2 + 1)) return;
+      open.push({ p, d });
+    });
+    open.sort((a, b) => a.d - b.d);
+    const boxes: OpeningBox[] = [];
+    for (const { p } of open) {
+      if (boxes.length + p.openings.length > MAX_BOXES) break;
+      boxes.push(...p.openings);
+    }
+    this.active = boxes;
+    const u = this.uniforms;
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    boxes.forEach((b, i) => {
+      u.vtTunA.value[i]!.set(b[0], b[1], b[2], b[3]);
+      u.vtTunB.value[i]!.set(b[4], b[5], b[6], b[7]);
+      u.vtTunC.value[i]!.set(b[8], b[9], 0, 0);
+      const r = Math.hypot(b[4], b[5]);
+      x0 = Math.min(x0, b[0] - r);
+      z0 = Math.min(z0, b[1] - r);
+      x1 = Math.max(x1, b[0] + r);
+      z1 = Math.max(z1, b[1] + r);
+    });
+    u.vtTunN.value = boxes.length;
+    u.vtTunBounds.value.set(x0, z0, x1, z1);
+    this.updateMouths(x, z);
+  }
+
+  private updateMouths(x: number, z: number): void {
+    const want = new Set<string>();
+    for (let cx = Math.floor((x - MOUTH_RADIUS) / CELL); cx <= Math.floor((x + MOUTH_RADIUS) / CELL); cx++)
+      for (let cz = Math.floor((z - MOUTH_RADIUS) / CELL); cz <= Math.floor((z + MOUTH_RADIUS) / CELL); cz++) {
+        const k = this.key(cx, cz);
+        if (!this.grid.has(k)) continue;
+        want.add(k);
+        if (this.mouths.has(k)) continue;
+        const g = portalGeometry(this.grid.get(k)!.map((i) => this.portals[i]!));
+        if (!g) continue;
+        const mesh = tunnelMesh(g, this.material, `tunnels/portals/${k}`);
+        this.root.add(mesh);
+        this.mouths.set(k, { mesh });
+      }
+    for (const [k, m] of this.mouths) {
+      const [cx, cz] = k.split(',').map(Number) as [number, number];
+      const far = Math.max(Math.abs((cx + 0.5) * CELL - x), Math.abs((cz + 0.5) * CELL - z)) > MOUTH_RADIUS * 1.5;
+      if (want.has(k) || !far) continue;
+      m.mesh.removeFromParent();
+      m.mesh.geometry.dispose();
+      this.mouths.delete(k);
+    }
+  }
+
+  // ---------------------------------------------------------------- terrain
+
+  /** Makes a terrain material discard what lies in the open portals' boxes (call before the material is copied for the lighting). */
+  patch(material: Material): void {
+    const previous = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey;
+    const uniforms = this.uniforms;
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vtTunP;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvtTunP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('void main() {', 'void main() {\n  if (vtInOpening(vtTunP)) discard;');
+    };
+    material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-tunnel-open`;
+    material.needsUpdate = true;
+  }
+
+  /** Whether the terrain at (x, h, z) is not drawn (it lies in an open portal's box): it does not collide either. */
+  hidesTerrain(x: number, h: number, z: number): boolean {
+    for (const b of this.active) if (insideOpening(b, x, h, z)) return true;
+    return false;
+  }
+
+  /** Whether no tree may grow at (x, z): in a portal's opening or in front of its head wall. */
+  blocked(x: number, z: number): boolean {
+    let hit = false;
+    this.near(x, z, 150, (p) => {
+      if (hit || p.closed) return;
+      const { a, u } = portalLocal(p, x, z);
+      const hw = tubeSection(p.width, p.shoulder).halfWidth;
+      if (a >= -TUBE_COLLAR - 6 && a <= p.open + 2 && Math.abs(u) <= hw + HEAD_WALL_WING + 2) hit = true;
+    });
+    return hit;
+  }
+
+  // ---------------------------------------------------------------- collision and names
+
+  /** The collision part: decks in the tubes and collars, walls, arches and head walls. */
+  collision(): CollisionWorld {
+    return {
+      groundAt: (x, z, fromY, depth) => {
+        let best: number | undefined;
+        const take = (g: number | undefined) => {
+          if (g !== undefined && g <= fromY && g >= fromY - depth && (best === undefined || g > best)) best = g;
+        };
+        take(this.network.tubeAt(x, z, fromY, depth)?.deck);
+        this.near(x, z, 100, (p) => take(collarDeck(p, x, z)));
+        return best;
+      },
+      pushOut: (bottom: Vector3, top: Vector3, radius: number) => {
+        const x = (bottom.x + top.x) / 2;
+        const z = (bottom.z + top.z) / 2;
+        const lo = Math.min(bottom.y, top.y);
+        const hi = Math.max(bottom.y, top.y);
+        let push = this.network.tunnelPush(x, z, lo, hi, radius);
+        this.near(x, z, 100, (p) => {
+          const q = portalPush(p, x, z, lo, hi, radius);
+          if (q && (!push || Math.hypot(q.x, q.z) > Math.hypot(push.x, push.z))) push = q;
+        });
+        return push;
+      },
+    };
+  }
+
+  /** The name of the tunnel at (x, y, z) ('Tunnel' when it has none), or undefined outside one. */
+  nameAt(x: number, y: number, z: number): string | undefined {
+    const t = this.network.tubeAt(x, z, y);
+    return t ? (t.segment.tunnel?.name ?? 'Tunnel') : undefined;
+  }
+
+  stats(): string {
+    return `tunnels: ${this.portals.length} portals, ${this.active.length} boxes open, ${this.tubes.size} tube tiles, ${this.mouths.size} mouth cells`;
+  }
+
+  dispose(): void {
+    for (const id of [...this.tubes.keys()]) this.removeTile(id);
+    for (const m of this.mouths.values()) m.mesh.geometry.dispose();
+    this.mouths.clear();
+    this.material.dispose();
+  }
+}
+

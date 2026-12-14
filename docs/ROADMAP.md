@@ -43,7 +43,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Obstacles besides buildings, trees: the game look's tree trunks stop the walker and the car (spatial hash, switch on the settings page)
 - [ ] Obstacles besides buildings: walls, fences, bridge railings
 - [ ] Real junctions and measured road widths
-- [ ] Road tunnels: today the build leaves tunnel segments out, so the road ends at the tunnel mouth and the car drives over the hill. Build the road inside along its real line, a tube with walls, ceiling and lights, portals cut into the terrain, the car and the chase camera following the tunnel instead of the terrain above, and routes that go through
+- [x] Road tunnels (v0.27): tunnel lines at their own smoothed heights in the world packages and on the national roads, a tube with walls, arch and lamps, collars and head walls, the terrain opened at the portals, the car, the walker, the chase camera and flying following the tunnel, routes through. Left: galleries (open on one side) as their own structure, caverns where roads meet inside a tunnel, the tube's rock showing above shallow tunnels
 - [x] Vegetation by distance, three steps: far away only the ground colour, at middle distance tree pictures on camera-facing cards (impostors) so forests keep their shape from the air, close up the full 3D trees; budgets per quality level
 - [ ] Close-up ground detail in the game look: grass tufts and bushes within a few tens of metres
 - [ ] Optional mixed ground look: aerial imagery far away, game textures and trees near the player, with a soft blend between them

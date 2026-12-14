@@ -18,9 +18,11 @@
  *   line ends by a straight-line fit of its own last 2σ, smoothed with a Gaussian (σ from 4 m on
  *   narrow roads to 8 m on wide ones); the cross-fall (bank) is the terrain's
  *   own slope across the road, smoothed and limited to 5 %. Bridges use the
- *   line's own heights, lightly smoothed, without bank. At every node the
- *   lines meeting there are pinned to one height: a bridge's own where one
- *   ends there, else the mean weighted by width² (short stubs less), with a
+ *   line's own heights, lightly smoothed, without bank; tunnels (world
+ *   packages) their own heights smoothed like a road's, without bank. At
+ *   every node the lines meeting there are pinned to one height: a bridge's
+ *   or a tunnel's own where one ends there (a tunnel portal: the road outside
+ *   fades to the tunnel's height), else the mean weighted by width² (short stubs less), with a
  *   smoothstep correction that fades out over 15–24 m. A junction is one
  *   plane, sloped like its main roads: the arms follow it up to their trim
  *   (so the patch is flat and a steep side path does not warp it) and fade
@@ -74,7 +76,7 @@ export interface NetNode {
   /** Junctions: the best surface of the lines meeting there. */
   surface?: RoadSurface;
   /**
-   * Whether a bridge line ends here. Set on the nodes of a network shard
+   * Whether a bridge or a tunnel line ends here. Set on the nodes of a network shard
    * (world package), whose `ends` may name only the lines in the shard;
    * otherwise it is read from the lines at the node.
    */
@@ -93,6 +95,10 @@ export interface NetLine {
   surface: RoadSurface;
   width: number;
   carried: boolean;
+  /** In a tunnel: the profile follows the line's own heights, the terrain is not fitted to it. */
+  tunnel?: boolean;
+  /** The tunnel's name, where the data has one. */
+  name?: string;
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -141,6 +147,8 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     surface: src.surface,
     width: src.width,
     carried: src.carried,
+    ...(src.tunnel ? { tunnel: true } : {}),
+    ...(src.name ? { name: src.name } : {}),
     markings: src.markings,
     hw,
     ext: hw + ROAD_SHOULDERS[src.surface],
@@ -371,7 +379,10 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   const split = splitLines(raw);
   const net: RoadNetwork = { lines: [], nodes: [] };
   for (const r of split) {
-    const carried = r.src.carried && r.zs.every(Number.isFinite);
+    const own = r.zs.every(Number.isFinite);
+    const carried = r.src.carried && own;
+    // a tunnel without heights of its own cannot be placed under the terrain: it is left out
+    if (r.src.tunnel && !own) continue;
     const line = makeLine({ ...r.src, carried }, r.pts, r.zs);
     if (line.length < 0.05) continue;
     (line as NetLine & { cut?: [boolean, boolean] }).cut = r.cut;
@@ -460,6 +471,9 @@ interface Dense {
 /** Gaussian width of the profile smoothing, m. */
 export const smoothingSigma = (line: Pick<NetLine, 'width' | 'carried'>): number => (line.carried ? 2 : Math.max(4, Math.min(8, line.width)));
 
+/** Whether a line keeps its own heights (a bridge or a tunnel): it holds the height at its ends, and the terrain is not fitted to it. */
+export const ownHeights = (line: Pick<NetLine, 'carried' | 'tunnel'>): boolean => line.carried || !!line.tunnel;
+
 function gaussian(values: number[], sigmaSamples: number, pad: number): number[] {
   const r = Math.ceil(3 * sigmaSamples);
   const w = Array.from({ length: 2 * r + 1 }, (_, k) => Math.exp(-(((k - r) / sigmaSamples) ** 2) / 2));
@@ -492,9 +506,10 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
   const w = Math.max(line.hw, 1.5);
   const hs: number[] = [];
   const bs: number[] = [];
+  const own = ownHeights(line);
   for (let k = 0; k <= n; k++) {
     const s = k * step;
-    if (line.carried) {
+    if (own) {
       hs.push(zAt(s));
       bs.push(0);
       continue;
@@ -545,10 +560,11 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number)
   const b0 = hold(true);
   const b1 = hold(false);
   for (let k = 1; k <= pad; k++) {
+    // a tunnel continues its grade (so smoothing keeps the height at its portals), a bridge holds its end height
     hs.unshift(line.carried ? hs[0]! : before(-k));
     hs.push(line.carried ? hs[hs.length - 1]! : after(n + k));
-    bs.unshift(line.carried ? 0 : b0);
-    bs.push(line.carried ? 0 : b1);
+    bs.unshift(own ? 0 : b0);
+    bs.push(own ? 0 : b1);
   }
   const h = gaussian(hs, sigma / step, pad);
   const b = gaussian(bs, sigma / step, pad).map((v) => Math.max(-MAX_BANK, Math.min(MAX_BANK, v)));
@@ -580,8 +596,8 @@ function pinProfiles(net: RoadNetwork, dense: Dense[]): void {
   const id = (line: number, atStart: boolean) => `${line}:${atStart ? 0 : 1}`;
   for (const node of net.nodes) {
     if (node.ends.length < 2) continue;
-    // a bridge's own heights hold its ends; otherwise wide and long roads weigh more than tracks and stubs
-    const carried = node.ends.filter((e) => net.lines[e.line]!.carried);
+    // a bridge's or tunnel's own heights hold its ends; otherwise wide and long roads weigh more than tracks and stubs
+    const carried = node.ends.filter((e) => ownHeights(net.lines[e.line]!));
     const votes = carried.length > 0 ? carried : node.ends;
     let sum = 0;
     let weights = 0;
@@ -863,14 +879,14 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
   const inside = new Float64Array(count).fill(Infinity);
   const band = new Float64Array(count).fill(Infinity);
   for (const line of net.lines) {
-    if (line.carried) continue;
+    if (ownHeights(line)) continue;
     const reach = line.ext + 1.5 * spacing;
     // past an end the terrain is fitted only where the road stops (a dead end, a tunnel mouth) or meets
-    // other roads on the ground (the junction patch, the next ribbon); under a bridge it is left alone
+    // other roads on the ground (the junction patch, the next ribbon); under a bridge and inside a tunnel's portal it is left alone
     const endKind = (n: number): NodeKind => net.nodes[n]?.kind ?? 'join'; // a line cut at the area's edge goes on
     const onBridge = (n: number) => {
       const node = net.nodes[n];
-      return node?.bridge ?? node?.ends.some((e) => net.lines[e.line]?.carried) ?? false;
+      return node?.bridge ?? node?.ends.some((e) => { const l = net.lines[e.line]; return !!l && ownHeights(l); }) ?? false;
     };
     const fitsPast = [line.nodes[0], line.nodes[1]].map((n) => !onBridge(n));
     const dropsPast = [line.nodes[0], line.nodes[1]].map((n) => endKind(n) === 'end' || endKind(n) === 'portal');

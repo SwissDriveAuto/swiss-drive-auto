@@ -1,0 +1,154 @@
+/**
+ * The portals of a road network's tunnel lines and the terrain to open at
+ * each (spec v0.24; the format and the tube in tunnels.ts).
+ *
+ * A portal is where a tunnel line meets a road outside it (or ends on its
+ * own). Each says where the tunnel starts, which way it goes, its deck height
+ * and grade, and the boxes of terrain the viewer must not draw (the terrain is
+ * a height field, so the hill covers the mouth): from the head wall along the
+ * tunnel as far as the terrain stays lower than the tube's roof plus a
+ * margin, at most `MAX_OPEN` m. A tunnel line that ends deep under ground (a
+ * dead end far below the terrain) has a closed portal: no mouth, no opening.
+ */
+import type { Rect } from '../lib/geometry.ts';
+import { pointAt, profileAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { toWorld, type Origin } from './terrain.ts';
+import { MAX_OPEN, MIN_OPEN, OPENING_ABOVE, OPENING_BELOW, OPENING_PIECE, OPENING_SIDE, CLOSED_DEPTH, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from './tunnels.ts';
+
+export interface PortalOptions {
+  /** Terrain height at (E, N), NaN where unknown. */
+  heightAt: (e: number, n: number) => number;
+  origin: Origin;
+  /** Only portals at points for which this is true (the network's own road tiles). */
+  include?: (p: P2) => boolean;
+  /** The terrain counts as covering the tube only this far above its roof, m (more on coarse terrain). */
+  margin?: number;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
+
+/** Point and direction of a line at distance s from one end, measured into the line (s < 0: straight on beyond that end). */
+function along(line: NetLine, atStart: boolean, s: number): { p: P2; d: P2; h: number } {
+  const L = line.length;
+  const at = atStart ? s : L - s;
+  const clamped = Math.max(0, Math.min(L, at));
+  const p0 = pointAt(line, clamped);
+  // direction into the line from that end, over a short base
+  const a = Math.max(0, Math.min(L, clamped - 1));
+  const b = Math.max(0, Math.min(L, clamped + 1));
+  const pa = pointAt(line, a);
+  const pb = pointAt(line, b);
+  let d: P2 = [pb[0] - pa[0], pb[1] - pa[1]];
+  const l = Math.hypot(d[0], d[1]) || 1;
+  d = atStart ? [d[0] / l, d[1] / l] : [-d[0] / l, -d[1] / l];
+  const beyond = s < 0 ? s : 0;
+  const p: P2 = [p0[0] + d[0] * beyond, p0[1] + d[1] * beyond];
+  // beyond the end the deck continues with its grade
+  const h0 = profileAt(line.profile, clamped).h;
+  const g = (profileAt(line.profile, atStart ? Math.min(L, 2) : Math.max(0, L - 2)).h - profileAt(line.profile, atStart ? 0 : L).h) / Math.min(2, L || 1);
+  return { p, d, h: h0 + (s < 0 ? g * s : 0) };
+}
+
+/**
+ * The portals of the network's tunnel lines, with the terrain to open at
+ * each. A tunnel end is a portal where a line outside the tunnel meets it,
+ * or where it ends on its own; where only tunnel lines meet (a bend or a
+ * junction inside the tunnel) it is not.
+ */
+export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFile {
+  const margin = opts.margin ?? 2;
+  const portals: TunnelPortal[] = [];
+  let lines = 0;
+  let length = 0;
+  for (const [li, line] of net.lines.entries()) {
+    if (!line.tunnel) continue;
+    lines++;
+    length += line.length;
+    for (const atStart of [true, false]) {
+      const node = net.nodes[line.nodes[atStart ? 0 : 1]];
+      if (!node) continue; // cut by the network's area: the tunnel goes on
+      const others = node.ends.filter((e) => e.line >= 0 && !(e.line === li && e.atStart === atStart)).map((e) => net.lines[e.line]!);
+      const outside = others.some((o) => !o.tunnel);
+      const deadEnd = others.length === 0 && node.ends.length === 1;
+      if (!outside && !deadEnd) continue;
+      if (opts.include && !opts.include(node.p)) continue;
+      const sec = tubeSection(line.width, line.ext - line.hw);
+      const start = along(line, atStart, 0);
+      const ahead = along(line, atStart, Math.min(2, line.length));
+      const grade = (ahead.h - start.h) / Math.max(1e-6, Math.min(2, line.length));
+      // how far the terrain stays below the roof (plus the margin) from the mouth on
+      const covered = (s: number): boolean => {
+        const a = along(line, atStart, s);
+        const t = opts.heightAt(a.p[0], a.p[1]);
+        return Number.isFinite(t) && t > a.h + sec.height + margin;
+      };
+      const t0 = opts.heightAt(start.p[0], start.p[1]);
+      const closed = deadEnd && Number.isFinite(t0) && t0 > start.h + sec.height + CLOSED_DEPTH;
+      let open = 0;
+      if (!closed) {
+        let run = 0;
+        const reach = Math.min(MAX_OPEN, line.length);
+        for (let s = 0; s <= reach; s += 2) {
+          if (covered(s)) {
+            run += 2;
+            if (run >= 10) break;
+          } else {
+            run = 0;
+            open = s;
+          }
+        }
+        open = Math.min(line.length, MAX_OPEN, Math.max(MIN_OPEN, open + 4));
+      }
+      const [x, y, z] = toWorld(opts.origin, start.p[0], start.p[1], start.h);
+      const openings: OpeningBox[] = [];
+      if (!closed) {
+        // pieces from the head wall (the collar's outer end) to the end of the opening, each a box along its chord
+        const from = -TUBE_COLLAR;
+        const pieces = Math.max(1, Math.ceil((open - from) / OPENING_PIECE));
+        for (let k = 0; k < pieces; k++) {
+          const s0 = from + ((open - from) * k) / pieces;
+          const s1 = from + ((open - from) * (k + 1)) / pieces;
+          const a = along(line, atStart, s0);
+          const b = along(line, atStart, s1);
+          const cd: P2 = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
+          const cl = Math.hypot(cd[0], cd[1]) || 1;
+          const u: P2 = [cd[0] / cl, cd[1] / cl];
+          // the line's largest distance from the chord widens the box
+          let sag = 0;
+          for (let j = 1; j < 8; j++) {
+            const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8).p;
+            sag = Math.max(sag, Math.abs((m[0] - a.p[0]) * u[1] - (m[1] - a.p[1]) * u[0]));
+          }
+          const c = toWorld(opts.origin, (a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.h + b.h) / 2);
+          // the deck between the ends may bow from the straight line between them
+          let bow = 0;
+          for (let j = 1; j < 8; j++) {
+            const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8);
+            bow = Math.max(bow, Math.abs(m.h - (a.h + ((b.h - a.h) * j) / 8)));
+          }
+          openings.push([r2(c[0]), r2(c[2]), r4(u[0]), r4(-u[1]), r2(cl / 2), r2(sec.halfWidth + OPENING_SIDE + sag), r2(c[1]), r4((b.h - a.h) / cl), r2(OPENING_BELOW + bow), r2(sec.height + OPENING_ABOVE + bow)]);
+        }
+      }
+      portals.push({
+        x: r2(x),
+        y: r2(y),
+        z: r2(z),
+        dx: r4(start.d[0]),
+        dz: r4(-start.d[1]),
+        grade: r4(grade),
+        width: line.width,
+        shoulder: r2(line.ext - line.hw),
+        ...(line.name ? { name: line.name } : {}),
+        ...(closed ? { closed: true } : {}),
+        open: r2(open),
+        openings,
+      });
+    }
+  }
+  return { format: TUNNELS_FORMAT, version: 1, portals, lines, length: Math.round(length) };
+}
+
+/** Whether a point lies in one of the rectangles. */
+export const inRects = (rects: readonly Rect[]) => (p: P2): boolean => rects.some((r) => p[0] >= r.minE && p[0] < r.maxE && p[1] > r.minN && p[1] <= r.maxN);
+

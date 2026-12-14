@@ -156,11 +156,21 @@ export interface WorldManifest {
   map?: MapManifest;
   /** Building addresses, named and numbered roads, motorway exits and settlement areas per 1 km tile, for the viewer's location line (layer `address`, address-format.ts). */
   address?: AddressManifest;
+  /** Road tunnels (spec v0.24): the portal files of the road networks (tunnels.ts); the tunnel lines themselves are in the road tiles. Absent in packages built before. */
+  tunnels?: WorldTunnels;
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
   /** How much of the plan is built: tiles per level planned and built. */
   progress: { level: number; planned: number; built: number }[];
   sources: SourceDataset[];
   attribution: string;
+}
+
+/** The manifest's `tunnels` key: `village-twin-tunnels` files (the region's and the national base's) and how many portals, tunnel lines and metres of tunnel they hold. */
+export interface WorldTunnels {
+  files: string[];
+  portals: number;
+  lines: number;
+  length: number;
 }
 
 /** `extras` of the root node of a detailed building tile. */

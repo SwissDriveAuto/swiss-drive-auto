@@ -19,7 +19,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { parseGpkgLines } from '../geopackage.ts';
-import { ROAD_COLUMNS, ROADS_TABLE } from '../roads.ts';
+import { ROADS_TABLE, TUNNEL_COLUMNS } from '../roads.ts';
 import { GRAPH_COLUMNS } from './navmap.ts';
 
 /** Traffic importance of the main network. */
@@ -32,7 +32,7 @@ export const CONNECTOR_CLASSES = ['10m Strasse', '8m Strasse', '6m Strasse', '4m
 export const CONNECTOR_MAX = 2000;
 
 /** The columns of a selected row: what the road, graph and address readers need. */
-const COLUMNS = [...new Set<string>(['uuid', ...ROAD_COLUMNS, ...GRAPH_COLUMNS])];
+const COLUMNS = [...new Set<string>(['uuid', ...TUNNEL_COLUMNS, ...GRAPH_COLUMNS])];
 
 export interface NationalRoads {
   /** The selected rows of `tlm_strassen_strasse` (COLUMNS and `geom`), main network first. */

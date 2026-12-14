@@ -161,9 +161,9 @@ export class Driving {
   /** Puts the car at rest at (x, z) facing `yaw`, on the road (a bridge deck if one is there) or the ground. */
   placeAt(x: number, z: number, yaw: number): void {
     const t = this.world.terrainHeightAt(x, z);
-    // on a bridge the deck (as when getting in), elsewhere the road on the ground
+    // on a bridge or in a tunnel the deck (as when getting in), elsewhere the road on the ground
     const hit = this.world.roads.nearest(x, z, 10, yaw);
-    const near = hit && hit.segment.carried && hit.distance <= hit.segment.half ? this.world.roads.heightOn(hit.segment, hit.t) : (t ?? 0);
+    const near = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? this.world.roads.heightOn(hit.segment, hit.t) : (t ?? 0);
     const y = this.groundAt(x, z, near) ?? near;
     this.vehicle.place(x, z, yaw, y + 0.3);
     this.camReady = false;
@@ -245,15 +245,16 @@ export class Driving {
   }
 
   private placeOnRoad(x: number, z: number, yaw: number, nearY: number): boolean {
-    const hit = this.world.roads.nearest(x, z, ROAD_REACH, yaw);
+    // a tunnel only from inside it (not from the hill above)
+    const hit = this.world.roads.nearest(x, z, ROAD_REACH, yaw, nearY);
     if (!hit) return false;
     // keep right on a two-lane road
     const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
     const px = hit.x + Math.cos(hit.yaw) * lane;
     const pz = hit.z - Math.sin(hit.yaw) * lane;
     const s = hit.segment;
-    // on a bridge the deck, elsewhere the road on the ground (not a bridge passing over the road)
-    const near = s.carried ? this.world.roads.heightOn(s, hit.t) : (this.world.terrainHeightAt(px, pz) ?? nearY);
+    // on a bridge or in a tunnel the deck, elsewhere the road on the ground (not a bridge passing over the road)
+    const near = s.carried || s.tunnel ? this.world.roads.heightOn(s, hit.t) : (this.world.terrainHeightAt(px, pz) ?? nearY);
     const y = this.groundAt(px, pz, near) ?? near;
     this.vehicle.place(px, pz, hit.yaw, y + 0.3);
     this.camReady = false;
@@ -357,9 +358,16 @@ export class Driving {
       const d = this.cam.distanceTo(new Vector3(tx, ty, tz));
       if (d > CHASE.distance * 1.6) this.cam.lerp(want, 1 - (CHASE.distance * 1.6) / d);
     }
-    // never below the terrain (or a bridge deck) under the camera
-    const g = this.groundAt(this.cam.x, this.cam.z, this.cam.y);
-    if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
+    // never below the terrain (or a bridge deck) under the camera;
+    // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
+    const tube = this.world.roads.tubeAt(p.x, p.z, p.y + 0.5);
+    if (tube) {
+      const roof = this.world.roads.tunnelCeilingAt(this.cam.x, this.cam.z, Math.min(this.cam.y, tube.roof - 0.5));
+      this.cam.y = Math.max(tube.deck + 0.8, Math.min(this.cam.y, (roof ?? tube.roof) - 0.6));
+    } else {
+      const g = this.groundAt(this.cam.x, this.cam.z, this.cam.y);
+      if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
+    }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
     const eye = this.cam.clone();
     const probe = new Vector3();

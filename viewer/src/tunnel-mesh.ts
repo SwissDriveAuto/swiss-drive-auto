@@ -1,0 +1,211 @@
+/**
+ * The look of the road tunnels (spec v0.24): the tube along each tunnel line
+ * of a road tile, and at each portal the collar that reaches out of the hill
+ * and the head wall around the mouth (tools/village/tunnels.ts has the
+ * cross-section and the portals).
+ *
+ * The tube is the cross-section swept along the line: vertical walls and an
+ * arch, closed by a floor just under the road, with a sloping skirt beyond
+ * the walls' feet (seen from above through the terrain's opening at a
+ * portal, never the sky). One unlit material draws it all, from a vertex
+ * attribute `vtTube` (lateral offset u, height above the deck h, distance
+ * along s, kind): concrete walls with a darker dirty base, a lamp every
+ * LAMP_SPACING m along the crown and pools of their light on the walls, rock
+ * on the outside; the head walls and collars in light concrete. No light
+ * sources: the lamps are colour only.
+ */
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
+import { HEAD_WALL_TOP, HEAD_WALL_WING, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/village/tunnels.ts';
+import type { RoadCentreline } from '../../tools/village/types.ts';
+
+/** Lamps along the crown every this many metres. */
+export const LAMP_SPACING = 12;
+/** Segments of the arch. */
+const ARCH = 10;
+/** The floor lies this far under the deck (the road is drawn on it), m. */
+const FLOOR = 0.05;
+/** The skirt beyond each wall: how far out and down, m. */
+const SKIRT_OUT = 1.6;
+const SKIRT_DOWN = 0.6;
+
+/** `vtTube.w`: what a vertex belongs to. */
+export const TUBE_KIND = { tube: 0, collar: 1, headWall: 2 } as const;
+
+/** The closed ring of the cross-section as (u, h): the skirt and the floor's right end, up the right wall, over the arch, down the left wall, the left skirt; the floor closes it. u is left positive. */
+export function tubeRing(sec: TubeSection): [number, number][] {
+  const hw = sec.halfWidth;
+  return [[-hw - SKIRT_OUT, -SKIRT_DOWN], [-hw, -FLOOR], ...sectionOutline(sec, ARCH), [hw, -FLOOR], [hw + SKIRT_OUT, -SKIRT_DOWN]];
+}
+
+/** Ring edges that are not drawn: the skirts' outer ends do not join across the floor (the last point to the first). */
+const ringEdges = (n: number): [number, number][] => Array.from({ length: n - 1 }, (_, k) => [k, k + 1] as [number, number]).concat([[n - 2, 1]]);
+
+class Builder {
+  readonly pos: number[] = [];
+  readonly tube: number[] = [];
+  readonly index: number[] = [];
+  vertex(x: number, y: number, z: number, u: number, h: number, s: number, kind: number): number {
+    this.pos.push(x, y, z);
+    this.tube.push(u, h, s, kind);
+    return this.pos.length / 3 - 1;
+  }
+  /** Quad a-b-c-d (b and c one station on), facing the side the ring winds around (the inside). */
+  quad(a: number, b: number, c: number, d: number): void {
+    this.index.push(a, c, b, a, d, c);
+  }
+  geometry(): BufferGeometry | undefined {
+    if (!this.index.length) return undefined;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('vtTube', new BufferAttribute(new Float32Array(this.tube), 4));
+    g.setIndex(this.pos.length / 3 > 65535 ? new BufferAttribute(new Uint32Array(this.index), 1) : new BufferAttribute(new Uint16Array(this.index), 1));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    return g;
+  }
+}
+
+/** Left unit normal of the direction (dx, dz) in the world frame (x east, z south). */
+const leftOf = (dx: number, dz: number): [number, number] => {
+  const l = Math.hypot(dx, dz) || 1;
+  return [dz / l, -dx / l];
+};
+
+/** Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them. */
+function sweep(b: Builder, sec: TubeSection, stations: { x: number; y: number; z: number; nx: number; nz: number; s: number }[], kind: number): void {
+  const ring = tubeRing(sec);
+  const edges = ringEdges(ring.length);
+  let prev: number[] | undefined;
+  for (const st of stations) {
+    const ids = ring.map(([u, h]) => b.vertex(st.x + st.nx * u, st.y + h, st.z + st.nz * u, u, h, st.s, kind));
+    if (prev) for (const [i, j] of edges) b.quad(prev[i]!, ids[i]!, ids[j]!, prev[j]!);
+    prev = ids;
+  }
+}
+
+/** The stations of a centreline: its points (y is the deck with a profile), left offsets mitred at bends (at most twice), the files' end offsets where given. */
+function stationsOf(line: RoadCentreline): { x: number; y: number; z: number; nx: number; nz: number; s: number }[] {
+  const p = line.points;
+  const n = p.length / 3;
+  if (n < 2) return [];
+  const normals = Array.from({ length: n - 1 }, (_, i) => leftOf(p[i * 3 + 3]! - p[i * 3]!, p[i * 3 + 5]! - p[i * 3 + 2]!));
+  let s = 0;
+  return Array.from({ length: n }, (_, i) => {
+    if (i > 0) s += Math.hypot(p[i * 3]! - p[i * 3 - 3]!, p[i * 3 + 2]! - p[i * 3 - 1]!);
+    let o: [number, number];
+    const given = i === 0 ? line.endOffsets?.[0] : i === n - 1 ? line.endOffsets?.[1] : undefined;
+    if (given) o = [given[0], given[1]];
+    else if (i === 0) o = normals[0]!;
+    else if (i === n - 1) o = normals[n - 2]!;
+    else {
+      const a = normals[i - 1]!;
+      const c = normals[i]!;
+      const mx = a[0] + c[0];
+      const mz = a[1] + c[1];
+      const l = Math.hypot(mx, mz);
+      const k = l < 1e-9 ? 1 : 1 / Math.max((mx * c[0] + mz * c[1]) / l, 0.5);
+      o = l < 1e-9 ? c : [(mx / l) * k, (mz / l) * k];
+    }
+    return { x: p[i * 3]!, y: p[i * 3 + 1]!, z: p[i * 3 + 2]!, nx: o[0], nz: o[1], s };
+  });
+}
+
+/** The tubes of a road tile's tunnel lines as one geometry, or undefined without any. */
+export function tubeGeometry(lines: readonly RoadCentreline[]): BufferGeometry | undefined {
+  const b = new Builder();
+  for (const l of lines) if (l.tunnel) sweep(b, tubeSection(l.width, l.shoulder ?? 0), stationsOf(l), TUBE_KIND.tube);
+  return b.geometry();
+}
+
+/** A portal's collar (the tube from the head wall to the portal) and its head wall around the mouth. */
+export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry | undefined {
+  const b = new Builder();
+  for (const p of portals) {
+    if (p.closed) continue;
+    const sec = tubeSection(p.width, p.shoulder);
+    const [nx, nz] = leftOf(p.dx, p.dz);
+    const at = (a: number) => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
+    sweep(b, sec, [at(-TUBE_COLLAR), at(0.3)], TUBE_KIND.collar);
+    // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
+    const w = at(-TUBE_COLLAR);
+    const top = sec.height + HEAD_WALL_TOP;
+    const v = (u: number, h: number) => b.vertex(w.x + nx * u, w.y + h, w.z + nz * u, u, h, 0, TUBE_KIND.headWall);
+    const hw = sec.halfWidth;
+    const rect = (u0: number, u1: number, h0: number, h1: number) => b.quad(v(u0, h0), v(u1, h0), v(u1, h1), v(u0, h1));
+    rect(-hw - HEAD_WALL_WING, -hw, -1.5, top);
+    rect(hw, hw + HEAD_WALL_WING, -1.5, top);
+    const arch = sectionOutline(sec, ARCH).slice(1, -1);
+    for (let k = 0; k + 1 < arch.length; k++) {
+      const [u0, h0] = arch[k]!;
+      const [u1, h1] = arch[k + 1]!;
+      b.quad(v(u0, h0), v(u1, h1), v(u1, top), v(u0, top));
+    }
+    // its coping: a slab on top, 0.6 m deep into the hill
+    const back = at(-TUBE_COLLAR + 0.6);
+    const c = (u: number, q: typeof w) => b.vertex(q.x + nx * u, q.y + top, q.z + nz * u, u, top, 0, TUBE_KIND.headWall);
+    b.quad(c(-hw - HEAD_WALL_WING, w), c(hw + HEAD_WALL_WING, w), c(hw + HEAD_WALL_WING, back), c(-hw - HEAD_WALL_WING, back));
+  }
+  return b.geometry();
+}
+
+const VERTEX_HEAD = /* glsl */ `
+attribute vec4 vtTube;
+varying vec4 vtT;`;
+
+const FRAGMENT_HEAD = /* glsl */ `
+varying vec4 vtT;`;
+
+const FRAGMENT_BODY = /* glsl */ `
+  {
+    float u = vtT.x;
+    float h = vtT.y;
+    float s = vtT.z;
+    float kind = floor(vtT.w + 0.5);
+    // distance to the nearest lamp along the tube, and its light on the walls
+    float lampD = abs(mod(s, ${LAMP_SPACING.toFixed(1)}) - ${(LAMP_SPACING / 2).toFixed(1)});
+    float pool = 1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD);
+    vec3 col;
+    if (kind > 1.5) {
+      // the head wall: light concrete with courses
+      col = vec3(0.62, 0.60, 0.56) * (0.92 + 0.08 * step(0.5, fract(h / 0.9)));
+    } else if (!gl_FrontFacing) {
+      // the outside: rock, or concrete for the collar out of the hill
+      col = kind > 0.5 ? vec3(0.55, 0.53, 0.50) : vec3(0.33, 0.31, 0.28) * (0.85 + 0.15 * fract(sin(dot(floor(vec2(s, h) * 0.7), vec2(12.9898, 78.233))) * 43758.5453));
+    } else if (h < 0.0) {
+      col = vec3(0.13, 0.13, 0.13) * (0.7 + 0.5 * pool);
+    } else {
+      // concrete walls and vault, dirtier near the road, lit in pools under the lamps
+      col = vec3(0.40, 0.39, 0.37);
+      col *= mix(0.55, 1.0, smoothstep(0.6, 1.3, h));
+      col *= 0.4 + 0.5 * pool;
+      // panel joints every 6 m
+      col *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.06, abs(mod(s, 6.0) - 3.0) - 2.94));
+      // the lamp: a bright strip on the crown
+      float lamp = (1.0 - smoothstep(0.3, 0.45, abs(u))) * (1.0 - smoothstep(0.9, 1.1, lampD)) * step(2.0, h);
+      col = mix(col, vec3(1.0, 0.88, 0.62) * 1.6, lamp);
+    }
+    diffuseColor.rgb = col;
+  }`;
+
+/** The one material of the tubes, collars and head walls (unlit, both sides, in the fog). */
+export function tunnelMaterial(): MeshBasicMaterial {
+  const m = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
+  m.name = 'tunnel';
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', '#include <begin_vertex>\n  vtT = vtTube;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT_BODY}`);
+  };
+  m.customProgramCacheKey = () => 'vt-tunnel';
+  return m;
+}
+
+/** A mesh of tunnel geometry: casts the sun's shadow (the road and the car inside are in the dark), never culled by a stale box. */
+export function tunnelMesh(geometry: BufferGeometry, material: MeshBasicMaterial, name: string): Mesh {
+  const m = new Mesh(geometry, material);
+  m.name = name;
+  m.castShadow = true;
+  m.receiveShadow = false;
+  m.matrixAutoUpdate = false;
+  m.updateMatrix();
+  return m;
+}

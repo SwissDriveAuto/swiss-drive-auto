@@ -17,6 +17,8 @@
  *   nor shimmer in the distance. Junction patches and caps have none.
  * - a soft, ragged edge: the road fades out over its shoulder (paved roads
  *   through a gravelly verge), so it blends into the aerial imagery.
+ * - in a tunnel (style code plus ROAD_TUNNEL_CODE): darker, in pools of
+ *   light under the tube's lamps (tunnel-mesh.ts).
  *
  * The material is transparent without depth writes; the package orders each
  * chunk's triangles (narrow to wide, then junctions, then bridges), so
@@ -24,7 +26,8 @@
  * v0.12 (no road coordinates) keep the plain unlit vertex colours.
  */
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
-import { ROAD_SHOULDERS, ROAD_STYLE_CODES } from '../../tools/village/types.ts';
+import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/village/types.ts';
+import { LAMP_SPACING } from './tunnel-mesh.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture } from './procedural.ts';
 
 /** Side of the road texture, px; RGBA8 with mipmaps is about 1.4 MB of GPU memory. */
@@ -116,6 +119,8 @@ const FRAGMENT_BODY = /* glsl */ `
   {
     float hw = vtStyle.x;
     float code = floor(vtStyle.y + 0.5);
+    float tunnel = step(${(ROAD_TUNNEL_CODE - 0.5).toFixed(1)}, code);
+    code -= ${ROAD_TUNNEL_CODE.toFixed(1)} * tunnel;
     float style = floor(code / 4.0 + 0.01);
     float surface = code - style * 4.0;
     float u = vtUv.x;
@@ -164,6 +169,9 @@ const FRAGMENT_BODY = /* glsl */ `
       col = vec3(0.30, 0.235, 0.15) * (0.7 + 0.6 * mix(fine.b, fine2.b, 0.3));
     }
     col *= 0.9 + 0.2 * macro;
+    // in a tunnel: dark, brighter under each lamp
+    float lampD = abs(mod(vtUv.y, ${LAMP_SPACING.toFixed(1)}) - ${(LAMP_SPACING / 2).toFixed(1)});
+    col *= mix(1.0, 0.4 + 0.45 * (1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD)), tunnel);
     float alpha = 1.0;
     if (shoulder > 0.0) {
       // soft, ragged edge over the shoulder

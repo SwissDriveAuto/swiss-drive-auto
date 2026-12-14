@@ -183,6 +183,8 @@ export interface RoadFeature {
   richtungsgetrennt?: string;
   kreisel?: string;
   verkehrsbedeutung?: string;
+  /** The `name` column (default: a fictional street name). */
+  name?: string;
   points: [number, number, number][];
 }
 
@@ -194,7 +196,7 @@ export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): 
   const insert = db.prepare('INSERT INTO tlm_strassen_strasse (geom, objektart, belagsart, kunstbaute, richtungsgetrennt, kreisel, verkehrsbedeutung, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const index = db.prepare('INSERT INTO rtree_tlm_strassen_strasse_geom VALUES (?, ?, ?, ?, ?)');
   for (const f of features) {
-    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', 'Fictional Street');
+    const r = insert.run(gpkgLine(f.points), f.objektart, f.belagsart ?? 'Hart', f.kunstbaute ?? 'Keine', f.richtungsgetrennt ?? 'Falsch', f.kreisel ?? 'Falsch', f.verkehrsbedeutung ?? 'k_W', f.name ?? 'Fictional Street');
     const es = f.points.map((p) => p[0]);
     const ns = f.points.map((p) => p[1]);
     index.run(r.lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));

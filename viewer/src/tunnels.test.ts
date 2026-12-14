@@ -1,0 +1,164 @@
+/** Road tunnels in the viewer: the deck as the car's ground, the walls, the chase camera, the tube's mesh and the terrain opening, on made-up geometry at fictional coordinates. */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { Vector3 } from 'three';
+import { roadCentrelines } from '../../tools/village/road-mesh.ts';
+import { buildRoadNetwork } from '../../tools/village/road-network.ts';
+import { tunnelHill as hill, tunnelLines } from '../../tools/village/tunnel-fixture.ts';
+import { tubeSection } from '../../tools/village/tunnels.ts';
+import { tunnelPortals } from '../../tools/village/tunnel-portals.ts';
+import { Driving } from './drive.ts';
+import { RoadNetwork } from './roadnet.ts';
+import { tubeGeometry } from './tunnel-mesh.ts';
+import { checkTunnels, MAX_BOXES, Tunnels } from './tunnels.ts';
+import type { VehicleInput } from './vehicle.ts';
+
+const E = 2600000;
+const N = 1200000;
+const origin = { e0: E, n0: N };
+const area = { minE: E - 300, minN: N - 300, maxE: E + 300, maxN: N + 300 };
+const square = { minE: E - 250, minN: N - 250, maxE: E + 250, maxN: N + 250 };
+const terrain = (x: number, z: number) => hill(x + E, N - z);
+
+function setup() {
+  const net = buildRoadNetwork(tunnelLines(), area, { heightAt: hill });
+  const file = roadCentrelines(net, square, origin).file;
+  const roads = RoadNetwork.fromFile(file);
+  const portals = tunnelPortals(net, { heightAt: hill, origin });
+  const tunnels = new Tunnels(roads);
+  tunnels.setPortals([portals]);
+  tunnels.addTile('t', file);
+  return { roads, tunnels, file, portals };
+}
+
+/** The fixture tunnel's tube (its shoulder as the build gives it). */
+const sec = tubeSection(5, setup().file.lines.find((l) => l.tunnel)!.shoulder ?? 0);
+
+describe('road tunnels in the viewer', () => {
+  it('drives on the deck inside, on the ridge above it', () => {
+    const { roads } = setup();
+    const deck = roads.groundAt(0, 0, 502.3, terrain(0, 0));
+    assert.ok(deck !== undefined && Math.abs(deck - 502) < 0.6, `the deck under the ridge (${deck})`);
+    assert.equal(roads.groundAt(0, 0, 550.2, terrain(0, 0)), 550, 'on the ridge the terrain');
+    // beside the road in the tube, still the deck; in the rock beside it the terrain
+    const side = roads.groundAt(0, -(sec.halfWidth - 0.3), 502.3, terrain(0, 0));
+    assert.ok(side !== undefined && side < 504);
+    assert.equal(roads.groundAt(0, -(sec.halfWidth + 3), 502.3, terrain(0, 0)), 550);
+    const t = roads.tubeAt(0, 0, 503)!;
+    assert.equal(t.segment.tunnel?.name, 'Fictional Tunnel');
+    assert.ok(Math.abs(t.roof - t.deck - sec.height) < 1e-6);
+    assert.equal(roads.tubeAt(0, 0, 540), undefined, 'not in the tube above its roof');
+  });
+
+  it('keeps a capsule within the walls, and leaves the open road and the rock alone', () => {
+    const { roads } = setup();
+    assert.equal(roads.tunnelPush(0, 0, 502.5, 503.5, 0.9), undefined, 'in the middle');
+    const push = roads.tunnelPush(0, -(sec.halfWidth - 0.3), 502.5, 503.5, 0.9)!;
+    assert.ok(push && push.z > 0.5 && Math.abs(push.x) < 1e-6, 'from the right wall back in');
+    assert.equal(roads.tunnelPush(0, -(sec.halfWidth + 5), 502.5, 503.5, 0.9), undefined, 'in the rock: none of its business');
+    assert.equal(roads.tunnelPush(-150, -2, 500.5, 501.5, 0.9), undefined, 'the road outside');
+    assert.equal(roads.tunnelPush(0, -(sec.halfWidth - 0.3), 548, 549, 0.9), undefined, 'on the ridge');
+  });
+
+  it('drives a car through the tunnel and out the other side, under the roof all the way', () => {
+    const { roads, tunnels } = setup();
+    const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: tunnels.collision(), cameraObstacles: tunnels.collision(), bounds: { min: -250, max: 250 }, runStart: { x: -150, z: 0 } });
+    // facing east (yaw −π/2)
+    d.placeAt(-160, -1.5, -Math.PI / 2);
+    d.active = true;
+    const input: VehicleInput = { throttle: 0.7, steer: 0, handbrake: false };
+    let highest = -Infinity;
+    let camHighest = -Infinity;
+    let seenInside = false;
+    for (let i = 0; i < 60 * 40 && d.vehicle.position.x < 140; i++) {
+      d.update(1 / 60, input, i / 60);
+      const p = d.vehicle.position;
+      if (Math.abs(p.x) < 90) {
+        highest = Math.max(highest, p.y);
+        const cam = d.camera(1 / 60);
+        camHighest = Math.max(camHighest, cam.y);
+        const roof = roads.tunnelCeilingAt(cam.x, cam.z, cam.y);
+        assert.ok(roof !== undefined && cam.y < roof, `the chase camera in the tube at x ${cam.x.toFixed(1)} (y ${cam.y.toFixed(2)})`);
+        seenInside = true;
+      }
+    }
+    assert.ok(seenInside);
+    assert.ok(d.vehicle.position.x >= 140, `out the other side (x ${d.vehicle.position.x.toFixed(1)})`);
+    assert.ok(highest < 504, `never up on the ridge (${highest.toFixed(2)})`);
+    assert.ok(camHighest < 502 + sec.height, 'nor the camera');
+  });
+
+  it('puts the car back into the tunnel only from inside it', () => {
+    const { roads } = setup();
+    const inside = roads.nearest(0, -1, 500, undefined, 502.5)!;
+    assert.ok(inside.segment.tunnel, 'in the tunnel: its road');
+    const above = roads.nearest(0, -1, 500, undefined, 550)!;
+    assert.ok(above && !above.segment.tunnel, 'on the ridge: a road outside');
+    assert.ok(roads.samples(20, { min: -250, max: 250 }, 10).every((s) => Math.abs(s.x) > 99), 'no checkpoints in tunnels');
+  });
+
+  it('builds the tube with its inside facing in', () => {
+    const { file } = setup();
+    const g = tubeGeometry(file.lines)!;
+    assert.ok(g, 'a tube');
+    const pos = g.getAttribute('position');
+    const idx = g.getIndex()!;
+    const tube = g.getAttribute('vtTube');
+    let walls = 0;
+    for (let t = 0; t < idx.count; t += 3) {
+      const [a, b, c] = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
+      const h = (tube.getY(a) + tube.getY(b) + tube.getY(c)) / 3;
+      const u = (tube.getX(a) + tube.getX(b) + tube.getX(c)) / 3;
+      // a triangle of a wall: its front face (counter-clockwise) towards the axis
+      if (h < 0.5 || h > sec.wallHeight - 0.2 || Math.abs(Math.abs(u) - sec.halfWidth) > 0.01) continue;
+      const va = new Vector3().fromBufferAttribute(pos, a);
+      const n = new Vector3().fromBufferAttribute(pos, b).sub(va).cross(new Vector3().fromBufferAttribute(pos, c).sub(va));
+      // the wall at u (left positive) lies at world z = −u on this east-going line: inward is +u, i.e. −z for the left wall
+      assert.ok(Math.sign(n.z) === Math.sign(u), `the wall at u ${u.toFixed(2)} faces in`);
+      walls++;
+    }
+    assert.ok(walls > 4);
+    assert.equal(tubeGeometry(file.lines.filter((l) => !l.tunnel)), undefined, 'no tube without tunnels');
+  });
+
+  it('opens the terrain at the portals whose tube is loaded, near the camera only', () => {
+    const { tunnels, portals } = setup();
+    const p = portals.portals[0]!;
+    tunnels.update(p.x - 50, p.z);
+    assert.ok(tunnels.uniforms.vtTunN.value > 0 && tunnels.uniforms.vtTunN.value <= MAX_BOXES);
+    assert.ok(tunnels.hidesTerrain(p.x + p.dx * 4, p.y + 2, p.z + p.dz * 4), 'the hill in the mouth');
+    assert.ok(!tunnels.hidesTerrain(p.x + p.dx * 4, p.y + 20, p.z + p.dz * 4), 'not above it');
+    assert.ok(tunnels.blocked(p.x + p.dx * 4, p.z + p.dz * 4), 'no trees in the mouth');
+    assert.ok(!tunnels.blocked(p.x - 60, p.z + 40), 'trees elsewhere');
+    tunnels.update(p.x + 5000, p.z);
+    assert.equal(tunnels.uniforms.vtTunN.value, 0, 'far away the hill is closed');
+    // without the tube loaded no hole
+    tunnels.removeTile('t');
+    const empty = new Tunnels(new RoadNetwork());
+    empty.setPortals([portals]);
+    empty.update(p.x - 50, p.z);
+    assert.equal(empty.uniforms.vtTunN.value, 0);
+  });
+
+  it('is the ground for the walker in the tube and the collar, and names the tunnel', () => {
+    const { tunnels, portals } = setup();
+    const col = tunnels.collision();
+    const g = col.groundAt(0, 0, 503, 2);
+    assert.ok(g !== undefined && Math.abs(g - 502) < 0.6);
+    assert.equal(col.groundAt(0, 0, 551, 2), undefined, 'not on the ridge');
+    const p = portals.portals[0]!;
+    const c = col.groundAt(p.x - p.dx * 2, p.z - p.dz * 2, p.y + 0.4, 1.5);
+    assert.ok(c !== undefined && Math.abs(c - p.y) < 0.3, 'the collar');
+    assert.ok(col.pushOut(new Vector3(0, 502.5, -(sec.halfWidth - 0.1)), new Vector3(0, 503.5, -(sec.halfWidth - 0.1)), 0.3), 'the wall');
+    assert.equal(tunnels.nameAt(0, 503, 0), 'Fictional Tunnel');
+    assert.equal(tunnels.nameAt(0, 551, 0), undefined);
+  });
+
+  it('reads tunnel files and refuses others; a network without tunnels has none', () => {
+    assert.throws(() => checkTunnels({ format: 'something-else' }));
+    assert.equal(checkTunnels({ format: 'village-twin-tunnels', version: 1, portals: [], lines: 0, length: 0 }).portals.length, 0);
+    const plain = RoadNetwork.fromFile({ ...setup().file, lines: setup().file.lines.map(({ tunnel: _t, ...l }) => l) });
+    assert.equal(plain.tubeAt(0, 0, 503), undefined, 'an older package: no tube');
+    assert.equal(plain.tunnelPush(0, -3.6, 502.5, 503.5, 0.9), undefined);
+  });
+});

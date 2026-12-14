@@ -24,12 +24,12 @@ import { extractFirstEntry } from '../zip.ts';
 import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile } from './types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile, type WorldTunnels } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 1, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 1, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 2, 'address-national': 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 2, sheet: 1, terrain: 2, imagery: 1, buildings: 2, 'roads-tile': 2, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 3, 'address-national': 1 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
@@ -708,6 +708,8 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   };
   const map = mapManifest(plan, state);
   if (map) manifest.map = map;
+  const tunnels = tunnelsManifest(plan, state);
+  if (tunnels) manifest.tunnels = tunnels;
   const address = addressManifest(plan, state);
   if (address) manifest.address = address;
   return writeMergedManifest(out, manifest);
@@ -747,6 +749,25 @@ export function mapManifest(plan: WorldPlan, state: BuildState): MapManifest | u
     places: 'nav/places.json',
     counts: { nodes: nav.nodes as number, edges: nav.edges as number, places: (nav.places as MapManifest['counts']['places']) ?? {} },
   };
+}
+
+/** The manifest's `tunnels` entry from the build state: the portal files of the road networks built (tunnels since spec v0.24), or undefined without any. */
+export function tunnelsManifest(plan: WorldPlan, state: BuildState): WorldTunnels | undefined {
+  const files: string[] = [];
+  let portals = 0;
+  let lines = 0;
+  let length = 0;
+  for (const id of ['roads', ...(plan.national ? ['roads-national'] : [])]) {
+    const r = state.jobs[id]?.result;
+    const t = r?.tunnels as { lines: number; length: number; portals: number } | undefined;
+    const file = r?.files.find((f) => f.startsWith('roads/tunnels'));
+    if (!t || !file) continue;
+    files.push(file);
+    portals += t.portals;
+    lines += t.lines;
+    length += t.length;
+  }
+  return files.length ? { files, portals, lines, length } : undefined;
 }
 
 /** The manifest's `address` entry from the build state, or undefined before the address job ran. */
