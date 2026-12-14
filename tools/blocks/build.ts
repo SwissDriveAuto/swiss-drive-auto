@@ -1,0 +1,103 @@
+/**
+ * Building map blocks: each block is a world package of exactly one root
+ * tile (16 km), in its own folder `<map dir>/<block id>`, with the origin at
+ * the block's centre (small coordinates inside the block; the viewer places
+ * blocks by their origins). The block's region of detail is the 1 km cells
+ * selected so far: `block.json` keeps them, and a later build only adds
+ * cells. The aerial imagery tiles are an extra: without `aerial` the
+ * `imagery` layer is left out, while the buildings still take their roof
+ * colours from whatever imagery is downloaded.
+ */
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { blockRect, BLOCK_SIZE, type Block } from '../lib/blocks.ts';
+import type { Rect } from '../lib/geometry.ts';
+import { readSwisstopoFiles, type SwisstopoFiles } from '../village/sources.ts';
+import { buildWorld, LAYERS, type Layer, type WorldBuildOptions } from '../village/world/build.ts';
+import { mergeCells, type SelectedBlock } from './select.ts';
+
+export const BLOCK_FORMAT = 'your-map-block';
+export const BLOCK_FILE = 'block.json';
+
+/** What a block folder holds besides the world package: its id, its cells and its extras. */
+export interface BlockState {
+  format: typeof BLOCK_FORMAT;
+  version: 1;
+  id: string;
+  /** The 1 km cells built ("e,n" in km). */
+  cells: string[];
+  /** Whether the aerial imagery tiles are built (the Y key). */
+  aerial: boolean;
+  /** When the last build of the block finished, ISO time. */
+  built?: string;
+}
+
+/** The world origin of a block: its centre, LV95 m. */
+export function blockOrigin(b: Block): { e0: number; n0: number } {
+  return { e0: b.e + BLOCK_SIZE / 2, n0: b.n + BLOCK_SIZE / 2 };
+}
+
+/** The layers of a block build: all of them, without the aerial imagery tiles unless asked for. */
+export function blockLayers(aerial: boolean): Layer[] {
+  return LAYERS.filter((l) => aerial || l !== 'imagery');
+}
+
+/** The swisstopo files a block build reads: its square plus a margin for the roads and the terrain edges. */
+export const BLOCK_FILES_MARGIN = 2000;
+
+export function filesRect(b: Block): Rect {
+  const r = blockRect(b);
+  return { minE: r.minE - BLOCK_FILES_MARGIN, minN: r.minN - BLOCK_FILES_MARGIN, maxE: r.maxE + BLOCK_FILES_MARGIN, maxN: r.maxN + BLOCK_FILES_MARGIN };
+}
+
+/** The world build options of one block. */
+export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
+  return {
+    files: o.files,
+    origin: blockOrigin(o.block),
+    area: blockRect(o.block),
+    region: o.cells,
+    out: path.join(o.mapDir, o.block.id),
+    layers: blockLayers(o.aerial),
+    ...(o.jobs !== undefined ? { jobs: o.jobs } : {}),
+    ...(o.dryRun ? { dryRun: true } : {}),
+    ...(o.log ? { log: o.log } : {}),
+  };
+}
+
+export async function readBlockState(dir: string): Promise<BlockState | undefined> {
+  try {
+    const s = JSON.parse(await readFile(path.join(dir, BLOCK_FILE), 'utf8')) as BlockState;
+    return s.format === BLOCK_FORMAT ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Builds the selected blocks one after the other; returns the ids that failed. */
+export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
+  const failed: string[] = [];
+  for (const [i, s] of selected.entries()) {
+    const dir = path.join(o.mapDir, s.block.id);
+    const before = await readBlockState(dir);
+    const cells = mergeCells(before?.cells, s.cells);
+    const aerial = o.aerial ?? before?.aerial ?? false;
+    o.log(`block ${s.block.id} (${i + 1}/${selected.length}): ${cells.length} cells${before ? ` (${before.cells.length} built before)` : ''}, aerial imagery ${aerial ? 'on' : 'off'}`);
+    const files = await readSwisstopoFiles(o.swisstopoDir, filesRect(s.block));
+    if (files.terrain.length === 0) {
+      o.log(`block ${s.block.id}: no terrain downloaded, skipped (npm run blocks -- download first)`);
+      failed.push(s.block.id);
+      continue;
+    }
+    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
+    if (o.dryRun) continue;
+    if (res.run.failed.length || res.run.left > 0) {
+      failed.push(s.block.id);
+      continue;
+    }
+    await mkdir(dir, { recursive: true });
+    const state: BlockState = { format: BLOCK_FORMAT, version: 1, id: s.block.id, cells, aerial, built: new Date().toISOString() };
+    await writeFile(path.join(dir, BLOCK_FILE), JSON.stringify(state, null, 1) + '\n');
+  }
+  return failed;
+}
