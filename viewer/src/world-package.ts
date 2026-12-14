@@ -62,7 +62,8 @@ import { TILE_FLAG_GROUND, WORLD_FORMAT } from '../../tools/village/world/types.
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
-import { TREE_BUDGETS, TreeLayer } from './trees.ts';
+import { ImpostorLayer } from './tree-impostors.ts';
+import { TREE_BUDGETS, TreeLayer, type Box2, type CellRequest, type GroundPiece, type TreeSource } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
 import { packageUrl } from './manifest.ts';
@@ -336,6 +337,10 @@ export class WorldStreamer implements Scenery {
   readonly hasGround: boolean;
   private groundLook: GroundLook | undefined;
   private readonly trees: TreeLayer;
+  private readonly cards: ImpostorLayer;
+  private readonly treeSource: TreeSource;
+  /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
+  private loadVersion = 0;
 
   constructor(manifest: WorldManifest, opts: WorldOptions) {
     this.opts = opts;
@@ -362,6 +367,15 @@ export class WorldStreamer implements Scenery {
     this.hasGround = !!m.ground && m.terrain.tiles.some((t) => t[5] & TILE_FLAG_GROUND);
     this.trees = new TreeLayer((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.trees.root);
+    this.cards = new ImpostorLayer(this.trees.uniforms, (mat) => opts.graphics.fadeAtEdge(mat));
+    this.root.add(this.cards.root);
+    this.treeSource = {
+      cellsNear: (x, z, r, kind) => this.treeCellsNear(x, z, r, kind),
+      heights: (box) => this.heightsOver(box),
+      levelOver: (box) => this.heightsOver(box)?.level ?? -1,
+      version: () => this.loadVersion,
+      blocked: (x, z) => !!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2,
+    };
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
     opts.world.add({
@@ -502,8 +516,12 @@ export class WorldStreamer implements Scenery {
   setLook(look: GroundLookId): GroundLookId {
     this.look = look === 'game' && this.hasGround ? 'game' : 'imagery';
     if (this.look === 'game') this.groundLook ??= new GroundLook(this.opts.renderer.capabilities.getMaxAnisotropy());
-    else this.trees.clear();
+    else {
+      this.trees.clear();
+      this.cards.clear();
+    }
     this.trees.root.visible = this.look === 'game';
+    this.cards.root.visible = this.look === 'game';
     return this.look;
   }
 
@@ -511,22 +529,74 @@ export class WorldStreamer implements Scenery {
     return !!this.manifest.ground && ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_GROUND) !== 0;
   }
 
-  /** The finest ground tiles within `radius` of (x, z), for the trees. */
-  private groundCellsNear(x: number, z: number, radius: number): { id: string; box: Box3Like; ground: GroundTile | undefined }[] {
+  /** The ground item of tile `id` once decoded. */
+  private readyGround(id: string): GroundTile | undefined {
+    const it = this.items.get(groundKey(id));
+    return it?.state === 'ready' ? it.ground : undefined;
+  }
+
+  /**
+   * The trees' cells within `radius` of (x, z): the finest tiles (500 m) for
+   * the 3D trees, with their own land cover; the tiles one level up (1 km)
+   * for the cards, with the finest land cover loaded over them (their
+   * children's where all four are loaded, else the tile's own or an
+   * ancestor's).
+   */
+  private treeCellsNear(x: number, z: number, radius: number, kind: 'leaf' | 'card'): CellRequest[] {
     const leaf = this.manifest.levels.length - 1;
-    const out: { id: string; box: Box3Like; ground: GroundTile | undefined }[] = [];
+    const level = kind === 'leaf' ? leaf : leaf - 1;
+    const out: CellRequest[] = [];
     const visit = (list: TileNode[]) => {
       for (const t of list) {
         if (boxDistance(t.box, x, t.box.minY, z) > radius) continue;
-        if (t.level === leaf) {
+        if (t.level < level) {
+          visit(t.children);
+          continue;
+        }
+        if (kind === 'leaf') {
           if (!this.hasGroundFile(t.id)) continue;
-          const it = this.items.get(groundKey(t.id));
-          out.push({ id: t.id, box: t.box, ground: it?.state === 'ready' ? it.ground : undefined });
-        } else visit(t.children);
+          const g = this.readyGround(t.id);
+          out.push({ id: t.id, box: t.box, ground: g && [{ box: t.box, ground: g }], groundLevel: t.level });
+          continue;
+        }
+        const pieces: GroundPiece[] = [];
+        for (const c of t.children) {
+          const g = this.readyGround(c.id);
+          if (g) pieces.push({ box: c.box, ground: g });
+        }
+        let groundLevel = leaf;
+        if (pieces.length < 4) {
+          let a: TileNode | undefined = t;
+          while (a && !this.readyGround(a.id)) a = a.parent;
+          if (a) pieces.push({ box: a.box, ground: this.readyGround(a.id)! });
+          groundLevel = a?.level ?? -1;
+        }
+        out.push({ id: t.id, box: t.box, ground: groundLevel >= 0 ? pieces : undefined, groundLevel });
       }
     };
     visit(this.tree.roots);
     return out;
+  }
+
+  /** The finest loaded terrain tile covering all of `box`: its heights and level (for planting trees). */
+  private heightsOver(box: Box2): { at: (x: number, z: number) => number | undefined; level: number } | undefined {
+    const cx = (box.minX + box.maxX) / 2;
+    const cz = (box.minZ + box.maxZ) / 2;
+    let best: Item | undefined;
+    let level = -1;
+    let list = this.tree.roots;
+    for (;;) {
+      const n = list.find((t) => t.box.minX <= box.minX + 1e-6 && t.box.maxX >= box.maxX - 1e-6 && t.box.minZ <= box.minZ + 1e-6 && t.box.maxZ >= box.maxZ - 1e-6 && cx >= t.box.minX && cx <= t.box.maxX && cz >= t.box.minZ && cz <= t.box.maxZ);
+      if (!n) break;
+      const it = this.items.get(`terrain:${n.id}`);
+      if (it?.state === 'ready' && it.heights) {
+        best = it;
+        level = n.level;
+      }
+      list = n.children;
+    }
+    const h = best?.heights;
+    return h && { at: (x, z) => h.at(x, z), level };
   }
 
   // ---------------------------------------------------------------- per frame
@@ -595,7 +665,10 @@ export class WorldStreamer implements Scenery {
       }
       if (this.look === 'game') {
         const tb = TREE_BUDGETS[this.opts.quality()];
-        for (const c of this.groundCellsNear(this.camPos.x, this.camPos.z, tb.radius)) want(this.tree.byId.get(c.id)!, boxDistance(c.box, p.x, c.box.minY, p.z) + 200);
+        for (const c of this.treeCellsNear(this.camPos.x, this.camPos.z, tb.radius, 'leaf')) {
+          const n = this.tree.byId.get(c.id)!;
+          want(n, boxDistance(n.box, p.x, n.box.minY, p.z) + 200);
+        }
       }
     }
 
@@ -628,13 +701,12 @@ export class WorldStreamer implements Scenery {
     }
 
     this.applyVisibility(wanted, p);
-    if (this.look === 'game')
-      this.trees.update(this.camPos, TREE_BUDGETS[this.opts.quality()], {
-        cellsNear: (x, z, r) => this.groundCellsNear(x, z, r),
-        heightAt: (x, z) => this.terrainHeightAt(x, z),
-        levelAt: (x, z) => this.readyTileAt(x, z)?.id.split('/').map(Number)[0],
-        blocked: (x, z) => !!this.cut && !!this.cutBox && x >= this.cutBox.minX - 2 && x <= this.cutBox.maxX + 2 && z >= this.cutBox.minZ - 2 && z <= this.cutBox.maxZ + 2,
-      });
+    if (this.look === 'game') {
+      const tb = TREE_BUDGETS[this.opts.quality()];
+      // planting shares about 2 ms per frame, the 3D trees first
+      const spent = this.trees.update(this.camPos, tb, this.treeSource, 2);
+      this.cards.update(this.camPos, tb, this.treeSource, Math.max(0.5, 2 - spent));
+    }
     this.unload(wanted, b);
     for (const w of this.settleWaiters) if (now > w.until || this.isSettled(wanted)) w.resolve();
     this.settleWaiters = this.settleWaiters.filter((w) => !(now > w.until || this.isSettled(wanted)));
@@ -809,6 +881,7 @@ export class WorldStreamer implements Scenery {
       return;
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
+    if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'ground') {
       it.state = 'ready';
       this.loadedBytes += it.bytes;
@@ -943,6 +1016,7 @@ export class WorldStreamer implements Scenery {
     const it = this.items.get(key);
     if (!it) return;
     this.items.delete(key);
+    if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
     if (it.kind === 'lines') {
       this.network.removeTile(it.id);
     } else if (it.kind === 'ground') {
@@ -1004,7 +1078,7 @@ export class WorldStreamer implements Scenery {
   }
 
   /** Counts for the overlay and tests. */
-  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; ground: number; trees: number; look: GroundLookId; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
+  info(): { terrain: number[]; shown: number; buildings: number; far: number; roads: number; lines: number; ground: number; trees: number; cards: number; look: GroundLookId; loading: number; parsed: number; gpuMB: number; wantMB: number; tau: number; loaded: number; unloaded: number; failed: number } {
     const terrain = this.manifest.levels.map(() => 0);
     let buildings = 0;
     let far = 0;
@@ -1022,12 +1096,12 @@ export class WorldStreamer implements Scenery {
       else if (it.kind === 'roads') roads++;
       else lines++;
     }
-    return { terrain, shown: this.display.size, buildings, far, roads, lines, ground, trees: this.trees.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round(this.loadedBytes / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
+    return { terrain, shown: this.display.size, buildings, far, roads, lines, ground, trees: this.trees.count, cards: this.cards.count, look: this.look, loading: this.loading, parsed, gpuMB: Math.round((this.loadedBytes + this.trees.bytes + this.cards.bytes) / 1e6), wantMB: Math.round(this.lastSelection.bytes / 1e6), tau: this.lastSelection.tau, ...this.counters };
   }
 
   stats(): string[] {
     const i = this.info();
-    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}${i.look === 'game' ? `  ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k` : ''}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
+    return [`tiles ${i.terrain.join('/')} (${i.shown} shown)  bld ${i.buildings}+${i.far} far  roads ${i.roads}/${i.lines}${i.look === 'game' ? `  ground ${i.ground}  trees ${(i.trees / 1000).toFixed(1)}k + ${(i.cards / 1000).toFixed(1)}k far` : ''}`, `loading ${i.loading}${i.parsed ? ` +${i.parsed} to upload` : ''}  gpu ~${i.gpuMB} MB${i.tau > this.budget.tau * 1.01 ? `  (detail cut: budget)` : ''}`];
   }
 }
 
