@@ -65,7 +65,7 @@ import { encodeTerrain } from './terrain-format.ts';
 import { regionTest } from './region.ts';
 import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 
-export const GENERATOR = 'village-twin world build';
+export const GENERATOR = 'your-map-your-rules world build';
 
 /** What every worker knows (sent once). */
 export interface JobContext {

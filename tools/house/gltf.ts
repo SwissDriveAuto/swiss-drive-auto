@@ -39,7 +39,7 @@ export function hexToLinear(hex: string): [number, number, number, number] {
 }
 
 /** Serialises the nodes to a GLB file. Nodes without triangles are kept only as groups. */
-export function writeGlb(roots: SceneNode[], generator = 'village-twin house build'): Uint8Array {
+export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules house build'): Uint8Array {
   const json: {
     asset: { version: string; generator: string };
     scene: number;

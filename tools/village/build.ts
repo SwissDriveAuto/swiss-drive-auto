@@ -19,7 +19,7 @@ import { DEFAULT_LODS, planChunks, TerrainPosts, terrainMesh, type Lod, type Ori
 import { ATTRIBUTION, VILLAGE_FORMAT, type RoadSummary, type SourceDataset, type VillageChunk, type VillageManifest, type WorldBounds } from './types.ts';
 import { extractFirstEntry } from './zip.ts';
 
-export const GENERATOR = 'village-twin village build';
+export const GENERATOR = 'your-map-your-rules village build';
 /** Pixel size of the imagery the roof colours are sampled from, m. */
 const ROOF_SAMPLE_M = 0.25;
 /** The road centrelines, relative to the package folder. */
