@@ -17,6 +17,7 @@ export class LocationHud {
   private origin: { e0: number; n0: number } | undefined;
   private tracker: LocationTracker | undefined;
   private last = -Infinity;
+  private shown = '';
 
   constructor(hud: Hud) {
     this.hud = hud;
@@ -41,7 +42,10 @@ export class LocationHud {
   update(now: number, show: { coords: boolean; address: boolean }, p: PanelPlayer | undefined): void {
     if (!p) return this.hud.setLocation('', '');
     if (show.address) this.tracker?.update(now, p);
-    if (now - this.last < LOCATION_INTERVAL_MS) return;
+    // a switch takes effect at once, the rest a few times a second
+    const which = `${show.coords}${show.address}`;
+    if (now - this.last < LOCATION_INTERVAL_MS && which === this.shown) return;
+    this.shown = which;
     this.last = now;
     const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z) : '';
     this.hud.setLocation(show.address ? this.line : '', coords);
