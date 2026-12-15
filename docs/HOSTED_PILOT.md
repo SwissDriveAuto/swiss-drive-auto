@@ -2,7 +2,7 @@
 
 **Proposal for review · 2026-12-15 · based on [spec v0.35](PROJECT_SPEC.md)**
 
-The first playable test is two invited players opening the same town square on different computers. Each signs in by email, downloads the map once and drives. One publishes a sprint and sends its link. The other finishes and both see the faster time. The next test adds a neighbouring block without downloading the original block again.
+The first playable test is two invited players opening the same town square on different computers. Each signs in by email, selects **Play Now** and drives while nearby tiles stream. One publishes a sprint and sends its link. The other finishes and both see the faster time. The next test adds a neighbouring block without downloading the original block again.
 
 Keep local play, private houses and the JSON file server working as today. This proposal leaves the spec and [roadmap](ROADMAP.md) unchanged pending review. [Hosting notes](HOSTING.md) cover the existing setup and historical size measurements.
 
@@ -12,9 +12,20 @@ Keep local play, private houses and the JSON file server working as today. This 
 |---|---|---|
 | How much map? | One complete 16 × 16 km grid block containing the town. Preview its coverage privately. Add the minimum adjacent blocks if a boundary cuts through the intended play area. | Fastest reuse of the block tools. A grid block can cover substantially more than a centred town square. Confirm the footprint before uploading. |
 | Who gets in? | Owner, family and friends on a private deployment with invited email addresses. Registration on the first verified magic link. | No passwords or guest mode. Open registration waits for the public launch requirements in spec §§1–3 and P5. |
-| What gets downloaded? | A versioned map installed in browser storage before driving, with game-style ground and default roof colours. | Longer first visit, predictable repeat play. Internet still required for sign-in, sharing and scores. No offline app promise. |
-| How do maps grow? | Publish selected combinations, initially the starter and starter plus one neighbour. Share unchanged files between them. | Players choose an available expansion. Arbitrary combinations would need more work on stitching. |
+| What gets downloaded? | Play Now streams visible and nearby tiles. Download Map optionally saves a complete block for later. | Both reuse cached files. Internet remains necessary for uncached areas, sign-in, sharing and scores. |
+| How do maps grow? | Publish blocks independently and stitch them in the browser (Option B). | Adding a neighbour requires a catalog update. Existing blocks stay unchanged. |
 | How competitive? | Friends' time trials, separate car and bike boards, client-reported times labelled unverified. | No live multiplayer, prizes, shared ghosts or cheat-proof ranking in this release. |
+
+## How Play Now works (Option B)
+
+A 16 × 16 km block is a build and publishing unit. Its folder already contains individually downloadable files. Terrain ranges from a 16 km overview to 500 m detail tiles. Detailed buildings and roads use 1 km tiles. For example, the browser can fetch one `terrain/{level}/{x}_{y}.bin` and one `buildings/{x}_{y}.glb` directly from S3-compatible storage. No new grid, archive or geodata rebuild is needed for streaming.
+
+1. Sign in, read the catalog and load the starter block's manifest and file index.
+2. Fetch the overview and the files needed to render and drive safely at spawn. Start play as soon as those are ready. Leave distant detailed buildings and roads on storage.
+3. As the player moves, select tiles by distance and screen size, prefetch ahead and reuse cached files. Near a boundary, fetch the neighbour's metadata and align its tiles in the current world frame.
+4. **Download Map** fills in missing files for selected blocks using the same cache. **Manage Maps** shows coverage, saved bytes, updates and removal. Browser storage may be evicted.
+
+This moves work currently done by the local server into the browser. The publisher keeps playable tile bytes unchanged. The browser must handle coordinate shifts and navigation merging before seamless travel works. Measure startup traffic and frame times before setting performance targets.
 
 ## Deployment
 
@@ -36,7 +47,9 @@ Each numbered task is a suggested pull request. Work in sequence. Use synthetic 
 
 **Pass when** the hosted shell shows a sign-in screen with zero package probes, local preview still loads a fictional fixture, and an unauthenticated request cannot retrieve game data.
 
-### 2. Produce a clean map with no imagery
+### 2. Validate existing blocks or build without imagery
+
+- [ ] Prefer existing compatible blocks. Check actual cell coverage, format, provenance and the exclusions below. If a block passes, skip the build commands. Use the following fallback for missing or unsuitable blocks.
 
 - [ ] Use `tools/blocks/main.ts` locally. Read the centre from the ignored site file. Preview with `npm run blocks -- list --around site --radius 1`, then inspect the selected block and coverage. The radius selects whole intersecting blocks. Supply the reviewed IDs privately as `BLOCK_IDS`. Use fresh, unused directories for both sources and output so earlier aerial builds cannot carry over.
 
@@ -50,37 +63,39 @@ npm run blocks -- build --blocks "$BLOCK_IDS" --data-dir "$FRESH_DATA" --map-dir
 - [ ] Use a neutral road spawn. Exclude site metadata, paths, house anchors, private models, personal edits, raw downloads and build caches. Inspect generated metadata as well as filenames. Keep all real artifacts and coverage reports outside tracked paths.
 - [ ] Inventory source datasets, check their individual redistribution conditions and include required credits in the download and viewer. [swisstopo's terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices) require attribution and list exceptions. Resolve any unclear source before release.
 
-**Pass when** a clean build drives correctly in local preview with game ground only. Record bytes, file count and build time privately. Use those measurements to decide whether a full install is practical on the target devices.
+**Pass when** the selected block drives correctly in local preview with game ground only. Record bytes, file count and optional build time privately.
 
-### 3. Export a static playable release
+### 3. Publish individual block revisions
 
-- [ ] Add a local publisher under `tools/blocks/` with separate plan, export and upload operations. Require explicit block IDs and a fixed start block. Fail on missing, skipped or incompatible blocks. Reuse `StitchedWorld` in `viewer/stitch.ts` and the response logic in `viewer/package-server.ts`. Enumerate allowed logical files from the manifest and tile indexes, resolve each via `route` and `read`, and export the transformed bytes. Preserve sparse tiles. Never recursively upload a directory.
-- [ ] Generate a versioned index containing release ID, format, fixed LV95 origin, bounds, block revisions, credits, world manifest, file paths, MIME types, sizes and SHA-256 hashes. Group files by block into deterministic bounded packs (start at 16 MiB, split only between files). Store offsets and lengths. Put merged graph, places and release-specific metadata in separate packs. Avoid timestamps in pack content. Address packs by hash and hash the index itself.
-- [ ] Upload missing objects only. Verify stored sizes and checksums, then register the index hash, size, pack membership and release status in Neon in one transaction. Activate only complete releases. Keep previous versions for rollback. No object writes from player endpoints.
+- [ ] Add a local publisher under `tools/blocks/` with a dry run and explicit upload. Select block IDs explicitly. Enumerate allowed files from each manifest and tile indexes. Preserve sparse coverage, omit excluded layers and sanitize the published manifest. Reject traversal, escaping symlinks and broken references. Never recursively upload a directory.
+- [ ] Give each block an immutable revision and index of relative paths, MIME types, sizes and SHA-256 hashes. Include grid, LV95 origin, coverage, format and credits. Upload each playable file as a separate object under a versioned prefix. Skip verified existing objects. Leave coordinates in the block's own frame.
+- [ ] Verify uploads before atomically activating the revision in Neon's catalog. Keep earlier revisions for races and rollback. A release ID identifies a fixed start block and a list of block revisions for a race or saved selection. Store references only. Never precompute all combinations or upload a merged world.
 
-**Pass when** a synthetic export matches local server responses for terrain, roads, meshes, tunnels and map data. Reject traversal, symlinks escaping the build, unexpected files and broken references. Interrupted uploads leave the prior release active.
+**Pass when** the published synthetic tiles match the source bytes, an interrupted upload leaves the previous catalog active and publishing a neighbour writes no files for the original block.
 
 ### 4. Register players and authorize downloads
 
 - [ ] Add migrations for auth tables, invitations and profiles keyed by auth user ID. Generate a pseudonymous display handle. Keep email out of game responses. Configure a verified sender, stable HTTPS origin, secure session cookies and exact trusted origins. Keep database URLs, auth secret, mail key and storage credentials server-side. Document variable names in a blank example file.
 - [ ] Mount Better Auth under `/api/auth/*`. Enforce invitations server-side at link request and account creation, including direct plugin calls. Recheck active membership on every protected request. Use a generic email response, shared rate limits by email and IP, hashed single-use tokens with a short expiry and same-origin return paths. Preserve a pending race link. Handle expired links, resend, logout and revocation. Redact tokens, email and signed URLs from logs.
-- [ ] Implement `GET /api/maps` for the active catalog, sizes and index hashes. Implement `POST /api/maps/:release/downloads` for bounded batches of index or pack IDs. Check membership in the requested release before signing. Never accept arbitrary keys. Return private, non-cacheable responses. Restrict bucket CORS to approved origins and required methods. Disable listing and public reads.
+- [ ] Implement `GET /api/maps` for the active catalog, sizes and index hashes. Implement `POST /api/maps/:block/:revision/downloads` for bounded batches of manifest, index or tile IDs. Check access and file membership in the requested block revision before signing. Never accept arbitrary keys. Return private, non-cacheable responses. Restrict bucket CORS to approved origins and required methods. Disable listing and public reads.
 
 **Pass when** an invited player registers once and signs back in, a stranger cannot register, a replayed link fails and a revoked session cannot request fresh URLs. Test callbacks with the actual mail provider on staging.
 
-### 5. Install and play the starter map
+### 5. Stream the starter block and support optional downloads
 
-- [ ] Show total and missing bytes, free space estimate and a Download button. Check storage quota, request persistence where supported, and limit concurrent transfers. Verify index hash and each pack before caching under stable hash keys. Refresh expired URLs, resume at pack boundaries and allow cancellation. Never store signed URLs as cache keys.
-- [ ] Commit the active installation pointer only after verification. On startup check for eviction and offer repair. Keep the last playable release on failure. Support removing an installation and freeing only unreferenced browser packs. Explain shared-device retention and offer to clear downloads at logout.
-- [ ] Provide a hosted `TileSource` in `viewer/src/world-package.ts` reading indexed slices with cancellation and bounded memory. Pass the installed manifest to `checkWorld`. Audit all direct fetches including `main.ts`, `map-tiles.ts`, navigation and HUD loaders. Inject the same file reader everywhere. Keep `PackageSource` locally. Disable hosted race and removal controls until their APIs exist.
+- [ ] Implement a hosted `TileSource` in `viewer/src/world-package.ts`. Feed the manifest to `checkWorld` and reuse `WorldStreamer` and `tiles.ts` for selection. Route direct fetches in `main.ts`, `map-tiles.ts`, navigation and HUD loaders through the same reader. Keep local `PackageSource`. Disable hosted race and removal controls until their APIs exist.
+- [ ] Verify the index against the catalog hash. Look up raw files by content hash before requesting signed URLs. Batch cache misses, verify bytes, deduplicate pending reads and renew expired URLs. Never cache by signed URL. Bound concurrency and memory, cancel stale requests and prioritise visible terrain and road collisions over background downloads. Pause safely with retry if essential geometry is missing.
+- [ ] For Download Map, show remaining bytes and quota, request persistence where supported and support pause and resume per file. Mark a revision complete only after verification. Detect eviction and repair gaps. Keep the prior revision usable during updates. Remove only unreferenced browser files and offer to clear saved maps at logout.
 
-**First playable milestone** — sign in, install, drive, fly, search and reload with no map re-download. Test quota exhaustion, corrupt bytes, interrupted transfer and eviction. Measure cold and repeat startup on a real browser. If full install is too costly, use the same index to fetch spawn packs first and cache others on demand.
+**First playable milestone** — on a cold cache, drive before the whole block transfers. Verify in browser network traces that distant detail stays unfetched, moving requests new tiles and revisiting cached areas transfers no duplicate tile bytes. Measure startup bytes, request count and time to drive. Test interrupted downloads, corrupt files, quota exhaustion, eviction and a complete block with tile requests disabled.
 
 ### 6. Publish and share races
 
 - [ ] Keep `HttpUserStore` for local use. In `main.ts` and `races.ts`, separate private editing, shared discovery and score submission. Reuse `race-model.ts` and `user-store.ts` validators. Disable hosted global removals and unsupported edits. Never publish drafts, ghosts or local user folders automatically.
 - [ ] Create `drafts(owner_id, slug, doc, version)` unique per owner and slug, `races(id, owner_id, visibility)` and immutable `race_versions(id, race_id, revision, release_id, doc, published_at)` unique per race and revision. Use server-issued IDs, foreign keys and server timestamps. Enforce optimistic draft updates and owner-only edits. Validate body size, schema, playable gates, laps, ramps, bounds and package stamp against the selected release.
 - [ ] Add private draft CRUD under `/api/drafts`, explicit `POST /api/races`, owner revision publishing, unpublish, paginated `GET /api/races?release=…` and `GET /api/race-versions/:id`. List published races to members. Add Copy link using `/?race=<version-id>`. Escape user text. Resolve the link after login, prompt for the matching map and jump to the existing start panel. Show a clear message for unavailable versions.
+
+- [ ] Before a timed start, preload the course corridor and required collision tiles for the pinned revisions. Include a margin for detours. Show progress and retry before starting the clock.
 
 **Pass when** two players can use the same draft slug independently. A second player can open and race a shared version but cannot read its draft, edit it or publish as its creator. Edits create new versions without changing historical times.
 
@@ -92,14 +107,17 @@ npm run blocks -- build --blocks "$BLOCK_IDS" --data-dir "$FRESH_DATA" --map-dir
 
 **Pilot complete when** two accounts finish the same race, a slower retry preserves the best, ties display correctly and concurrent retries count once. Test separate vehicles, new revisions, forged ownership, invalid splits and stale attempts.
 
-### 8. Expand the map
+### 8. Stitch neighbouring blocks in the browser
 
-- [ ] Publish a second release with the same start block and one adjacent block. Keep block-local packs stable. Regenerate the stitched manifest, graph and places. Compare hashes and explain any changed original packs. Show the expansion footprint and incremental bytes in a hosted picker, separate from the local build controls.
-- [ ] Install only missing packs and switch releases on reload. Keep the original selectable. Pin races to their exact release for now. Offer switching back from a race link. Later allow reviewed republishing on a larger map with a fresh board.
-- [ ] Test crossing in both directions, routing and searching across the seam, tunnel and collision alignment, unchanged start coordinates, cancellation and rollback. Confirm from network traces that unchanged packs transferred zero bytes. Before offering arbitrary subsets, move the stitching transforms and index merge into a browser worker or design another measured solution.
+- [ ] Split `viewer/stitch.ts` into shared grid, routing and transform logic plus a Node filesystem adapter for `viewer/package-server.ts`. Replace Node-specific paths and buffers in shared code with logical file IDs and typed arrays. Use an asynchronous browser adapter and a Web Worker for expensive transforms and merges.
+- [ ] Keep the start block's origin fixed. Reuse the existing placement rules for terrain and ground. Shift building and road meshes, road lines, map tiles and tunnels into that frame on demand. Merge graph nodes and place indexes for loaded blocks. Keep raw cached tiles independent of the origin. Key any transformed copies by revision and frame.
+- [ ] Discover neighbours from catalog coverage and prefetch before reaching an edge. Add compatible blocks to the active world without reloading or resetting the player. Offer explicit selection in Manage Maps. Handle missing cells, incompatible grids and unavailable neighbours with a visible boundary. Pin the required revisions for a race even if newer blocks are available.
+- [ ] Compare a synthetic two-block browser world against local server output. Test both crossing directions, negative grid offsets, routes, search, tunnel seams and collisions. Check frame times and memory during transitions.
+
+**Pass when** an independently published neighbour becomes driveable in the same session. Network traces show no repeat downloads of unchanged cached tiles and no full neighbour download on crossing.
 
 ## Before inviting players
 
 - [ ] Test a clean deployment with isolated staging data. Document migrations, publishing, invitation and revocation commands, backup restore, release rollback and app rollback. Keep schema changes backward compatible through rollback.
 - [ ] Agree on retention and account deletion, explain who sees races and handles, and give players a way to report a race or request removal. Avoid recording movement traces. Check access controls on every API and deployment alias. Keep public launch blocked until the spec's privacy and legal gates are met.
-- [ ] Estimate monthly download volume from measured starter bytes × fresh installs plus expansion bytes × upgrades and retries. Check current storage, requests, egress, functions, database and email costs. Set alerts and a switch to pause new downloads. Track aggregate errors and download sizes without player locations.
+- [ ] Estimate monthly download volume from measured streaming bytes per session, optional downloads, updates and retries. Check current storage, requests, egress, functions, database and email costs. Set alerts and a switch to pause new downloads. Track aggregate errors and download sizes without player locations.
