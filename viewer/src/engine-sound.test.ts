@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BIKE_VOICE, BIKE_VOICES, CAR_VOICE, CAR_VOICES, engineChoices, engineLoop, loopWeights, SoundModel } from './engine-sound.ts';
+import { BIKE_VOICE, BIKE_VOICES, CAR_VOICE, CAR_VOICES, engineAt, engineChoices, engineLoop, loopWeights, SoundModel } from './engine-sound.ts';
 import { SURFACES, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 
 /** A vehicle heading north (yaw 0: forward is −z) at `speed` m/s, sliding sideways at `side` m/s. */
@@ -87,9 +87,15 @@ describe('engine voices', () => {
     assert.ok(Math.abs(w[1]! - Math.SQRT1_2) < 1e-9 && Math.abs(w[2]! - Math.SQRT1_2) < 1e-9, 'half way: equal power');
   });
 
-  it('offers the built-in engines first, then the recorded ones of that vehicle', () => {
+  it('offers the recorded engines of that vehicle first, then the built-in ones', () => {
     const packs = [{ name: 'Test V8', vehicle: 'car' as const, loops: [{ file: 'a.ogg', rpm: 3000 }] }];
-    assert.deepEqual(engineChoices('car', packs), [...CAR_VOICES.map((v) => v.name), 'Test V8 (recorded)']);
+    assert.deepEqual(engineChoices('car', packs), ['Test V8 (recorded)', ...CAR_VOICES.map((v) => v.name)]);
     assert.deepEqual(engineChoices('bike', packs), BIKE_VOICES.map((v) => v.name));
+    assert.equal(engineAt('car', packs, 0).pack?.name, 'Test V8', 'the first recorded pack is the default');
+    assert.equal(engineAt('car', packs, 0).voice, CAR_VOICE, 'on the first engine\'s gearbox');
+    assert.equal(engineAt('car', packs, 2).voice, CAR_VOICES[1]);
+    assert.equal(engineAt('car', packs, 99).voice, CAR_VOICES.at(-1), 'past the end: the last');
+    assert.equal(engineAt('car', [], 0).voice, CAR_VOICE, 'no packs: the built-in default');
+    assert.equal(engineAt('bike', packs, 0).pack, undefined);
   });
 });

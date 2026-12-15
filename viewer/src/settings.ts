@@ -55,7 +55,7 @@ export interface Options {
   sound: boolean;
   /** Their volume, 0–1. */
   soundVolume: number;
-  /** The car's and the motorbike's engine: an index into the built-in voices, then the recorded packs (engine-sound.ts `engineChoices`). */
+  /** The car's and the motorbike's engine: an index into the recorded packs of that vehicle, then the built-in voices (engine-sound.ts `engineChoices`). */
   carSound: number;
   bikeSound: number;
   /** Flying speed over a village or world, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */

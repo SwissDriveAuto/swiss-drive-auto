@@ -6,12 +6,22 @@
     "idle": 1000,
     "redline": 6500,
     "loops": [
-      { "file": "oga-car/loop_0.wav", "rpm": 1700 },
-      { "file": "oga-car/loop_1.wav", "rpm": 2370 },
-      { "file": "oga-car/loop_2.wav", "rpm": 2570 },
-      { "file": "oga-car/loop_3.wav", "rpm": 2730 },
-      { "file": "oga-car/loop_4.wav", "rpm": 2900 },
-      { "file": "oga-car/loop_5.wav", "rpm": 3000 }
+      {"file": "oga-car/loop_0.wav", "rpm": 1700},
+      {"file": "oga-car/loop_1.wav", "rpm": 2370},
+      {"file": "oga-car/loop_2.wav", "rpm": 2570},
+      {"file": "oga-car/loop_3.wav", "rpm": 2730},
+      {"file": "oga-car/loop_4.wav", "rpm": 2900},
+      {"file": "oga-car/loop_5.wav", "rpm": 3000}
+    ]
+  },
+  {
+    "name": "Car engine (recorded loop)",
+    "vehicle": "car",
+    "credit": "\"Car Engine Loop 96kHz, 4s\" by qubodup, https://opengameart.org/content/car-engine-loop-96khz-4s, CC-BY 3.0 (the normalized version, mixed down to mono)",
+    "idle": 1000,
+    "redline": 6500,
+    "loops": [
+      {"file": "oga-car-2/engine-loop-1.wav", "rpm": 2600}
     ]
   }
 ]

@@ -132,9 +132,18 @@ export interface SoundPack {
   redline?: number;
 }
 
-/** The engine choices of one vehicle: the built-in engines, then the recorded packs. */
+/** The engine choices of one vehicle: the recorded packs first (the first is the default), then the built-in engines. */
 export function engineChoices(kind: 'car' | 'bike', packs: readonly SoundPack[]): string[] {
-  return [...(kind === 'car' ? CAR_VOICES : BIKE_VOICES).map((v) => v.name), ...packs.filter((p) => p.vehicle === kind).map((p) => `${p.name} (recorded)`)];
+  return [...packs.filter((p) => p.vehicle === kind).map((p) => `${p.name} (recorded)`), ...(kind === 'car' ? CAR_VOICES : BIKE_VOICES).map((v) => v.name)];
+}
+
+/** The engine at `choice` in `engineChoices`: a recorded pack (on the gearbox of the first built-in engine) or a built-in engine. */
+export function engineAt(kind: 'car' | 'bike', packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
+  const own = packs.filter((p) => p.vehicle === kind);
+  const voices = kind === 'car' ? CAR_VOICES : BIKE_VOICES;
+  const pack = own[choice];
+  if (pack) return { pack, voice: voices[0]! };
+  return { voice: voices[Math.max(0, Math.min(choice - own.length, voices.length - 1))]! };
 }
 
 /** What is heard in one frame. */
@@ -386,9 +395,7 @@ export class EngineSound {
     if (e && e.kind === kind && e.choice === choice) return e;
     this.engine = this.drop(e);
     const ctx = this.ctx!;
-    const voices = kind === 'car' ? CAR_VOICES : BIKE_VOICES;
-    const pack = choice >= voices.length ? this.packs.filter((p) => p.vehicle === kind)[choice - voices.length] : undefined;
-    const voice = voices[Math.min(choice, voices.length - 1)]!;
+    const { pack, voice } = engineAt(kind, this.packs, choice);
     const buffers = pack?.loops.map((l) => this.loop(l.file));
     const recorded = !!pack && !!buffers?.every(Boolean);
     // a recorded pack keeps a built-in engine's gearbox, with the pack's own speed range
