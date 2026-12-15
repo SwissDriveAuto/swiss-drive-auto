@@ -18,7 +18,7 @@
 import type { Rect } from '../lib/geometry.ts';
 import { srgbToLinear } from '../house/gltf.ts';
 import { Mesh } from '../house/mesh.ts';
-import { BRIDGE_DECK, pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
@@ -36,6 +36,9 @@ export interface RoadMeshResult {
   length: Map<string, number>;
 }
 
+
+/** Two bridge decks within this height of each other where they overlap are side by side on one structure, m. */
+const SIDE_BY_SIDE = 1.5;
 
 const hexColour = (hex: string): [number, number, number] => {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -142,6 +145,20 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     else layer.push(a, c, b);
   };
 
+  // bridge decks, for the side faces that would stand inside a deck alongside (two carriageways or ramps on one structure)
+  const decks = net.lines.filter((l) => l.carried).map((l) => {
+    const es = l.pts.map((q) => q[0]);
+    const ns = l.pts.map((q) => q[1]);
+    return { line: l, minE: Math.min(...es) - l.ext, maxE: Math.max(...es) + l.ext, minN: Math.min(...ns) - l.ext, maxN: Math.max(...ns) + l.ext };
+  });
+  /** Whether p at height h lies on another bridge deck at about that height (within its drawn width; past an end only the distance to the end counts). */
+  const onOtherDeck = (self: NetLine, p: P2, h: number): boolean =>
+    decks.some(({ line: o, minE, maxE, minN, maxN }) => {
+      if (o === self || p[0] < minE || p[0] > maxE || p[1] < minN || p[1] > maxN) return false;
+      const at = projectOnLine(o, p);
+      return at.d < o.ext - 0.05 && Math.abs(profileAt(o.profile, at.s).h - h) < SIDE_BY_SIDE;
+    });
+
   for (const line of net.lines) {
     const colour = hexColour(SURFACE_COLOURS[line.surface]);
     // inside a tunnel the viewer lights the road like the tube
@@ -179,6 +196,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
             [pl, phl, l, hl, line.ext],
             [pr, phr, r, hr, -line.ext],
           ] as const) {
+            if (onOtherDeck(line, p0, h0) && onOtherDeck(line, p1, h1)) continue;
             const t0 = vertex(p0, h0, u, ps, line.hw, sideCode, sideColour);
             const t1 = vertex(p1, h1, u, s, line.hw, sideCode, sideColour);
             const b0 = vertex(p0, h0 - BRIDGE_DECK, u, ps, line.hw, sideCode, sideColour);

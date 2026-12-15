@@ -242,6 +242,15 @@ describe('road network', () => {
     assert.equal(net([road([[20, 50, Number.NaN], [120, 50, Number.NaN]], { carried: true })]).lines[0]!.carried, false);
   });
 
+  it('leaves out the deck sides that would stand inside a deck alongside', () => {
+    // two 6 m ramps on one structure, 4 m apart and 0.3 m apart in height: only their outer sides are drawn
+    const n = net([road([[20, 50, 530], [120, 50, 530]], { carried: true, width: 6 }), road([[20, 54, 530.3], [120, 54, 530.3]], { carried: true, width: 6 })]);
+    const { mesh } = roadMesh(n, area, origin, { lift: 0 });
+    // a side face's bottom edge is BRIDGE_DECK (0.8 m) below its deck: list the north offsets of those vertices
+    const bottoms = new Set(vertices(mesh).filter((v) => Math.abs(v.y - 529.2) < 1e-6 || Math.abs(v.y - 529.5) < 1e-6).map((v) => Math.round(v.n - N)));
+    assert.deepEqual([...bottoms].sort((a, b) => a - b), [47, 57], 'the outer sides only');
+  });
+
   it('lays a junction in the plane of its main road, so a steep side path does not warp it', () => {
     // a 6 % main road east, a footpath climbing north from it at 25 %
     const hill = (e: number, n: number) => 500 + 0.06 * (e - E) + (n > N + 50 ? 0.25 * (n - N - 50) : 0);
