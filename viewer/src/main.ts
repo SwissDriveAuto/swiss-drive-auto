@@ -212,10 +212,14 @@ const xrInput = new XrInput(onAction);
 /** Gamepad on the desktop; `?invertY=1` makes pushing the right stick up look down (and other options, see settings.ts). */
 const gamepad = new GamepadInput((a) => onAction(a, 'pad'), padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
 
-/** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
 /** The ground look of the settings last applied (see useSettings). */
 let storedGround = -1;
 
+/** The driving sounds; `soundInput` holds the controls of a frame that drove (else the sound fades out). */
+const engineSound = new EngineSound();
+let soundInput: VehicleInput | undefined;
+
+/** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
 function useSettings(s: Settings): void {
   settings = s;
   const o = effectiveOptions(s, urlSettings);
@@ -277,9 +281,6 @@ void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyM
   })
   .catch(() => undefined);
 let carWasHit = false;
-/** The driving sounds; `soundInput` holds the controls of a frame that drove (else the sound fades out). */
-const engineSound = new EngineSound();
-let soundInput: VehicleInput | undefined;
 let carSpeed = 0;
 /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
 let keyLean = 0;
