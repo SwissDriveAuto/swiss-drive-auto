@@ -526,7 +526,8 @@ export class RoadNetwork {
     });
     // without terrain (too steep to stand on) only the road itself carries the car
     const ground = terrain === undefined ? (best?.w === 1 ? best.y : undefined) : best ? terrain + best.w * (best.y - terrain) : terrain;
-    return deck !== undefined && (ground === undefined || deck > ground) ? deck : ground;
+    // a deck at the wheels wins even under higher ground (a bridge leaving a tunnel mouth in the hillside)
+    return deck !== undefined && (ground === undefined || deck > ground || deck >= nearY - reach) ? deck : ground;
   }
 
   /**

@@ -42,6 +42,16 @@ function wall(face: number, along?: { x0: number; x1: number }): Pick<CollisionW
 }
 
 describe('vehicle', () => {
+  it('drives up a sudden step without being launched off it', () => {
+    // a 5 m step 60 m ahead (a seam where the ground jumps): put on it, not thrown into the air
+    const v = new Vehicle(env({ height: (_x, z) => (z < -60 ? BASE + 5 : BASE) }));
+    v.place(0, 0, 0);
+    let top = 0;
+    drive(v, 8, full, 1 / 60, () => (top = Math.max(top, v.position.y)));
+    assert.ok(v.position.z < -100, 'past the step');
+    assert.ok(top < BASE + 5.5, `stays on the ground above the step (peak ${(top - BASE).toFixed(1)} m)`);
+  });
+
   it('accelerates to about 120 km/h on a road and holds it', () => {
     const v = new Vehicle(env());
     v.place(0, 0, 0);

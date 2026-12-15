@@ -127,6 +127,13 @@ describe('road driving surface', () => {
     assert.ok(Math.abs(roads.groundAt(61, 0, 1e4, 480)! - 494) < 1e-6);
   });
 
+  it('keeps the car on a bridge deck that leaves a tunnel mouth under higher ground', () => {
+    // a deck at 500 m running out of a hillside whose terrain is 5 m above it at the mouth
+    const roads = new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: true, points: [0, 500, 0, 40, 500, 0], profile: [0, 500, 0, 40, 500, 0], shoulder: 0.45 }]);
+    assert.equal(roads.groundAt(2, 0, 500, 505), 500, 'the deck at the wheels, not the hillside above');
+    assert.equal(roads.groundAt(2, 0, 505, 505), 505, 'a car up on the hillside stays on it');
+  });
+
   it('rides smoothly over a 0.3 m step and short bumps that shake the car on the raw terrain', () => {
     const run = (roads: RoadNetwork) => {
       const d = new Driving({ roads, terrainHeightAt: terrainWorld, obstacles: { pushOut: () => undefined }, bounds: { min: -250, max: 250 }, runStart: { x: 0, z: 0 } });

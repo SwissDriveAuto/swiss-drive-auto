@@ -32,7 +32,7 @@
  * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
  */
 import { Euler, Vector3 } from 'three';
-import { CAR, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { CAR, groundFollow, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -421,8 +421,8 @@ export class Bike implements DriveVehicle {
         this.vy -= BIKE.airGravity * dt;
         p.y += this.vy * dt;
       } else {
+        this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
-        this.vy = Math.max(-30, Math.min(30, follow));
         this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 20);
         this.pitch = this.groundPitch + this.wheelie;
         return;

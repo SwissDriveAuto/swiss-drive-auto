@@ -81,6 +81,22 @@ export interface VehicleInput {
 
 /** The vehicles of the driving mode. */
 export type VehicleKind = 'car' | 'bike';
+
+/** Steepest ground rise (rise over run) a grounded vehicle follows as a slope. */
+export const STEP_GRADE = 1;
+
+/**
+ * Vertical speed a grounded vehicle takes from the ground rising or falling
+ * by `rise` m in one step of `dt` s at ground speed `speed` m/s. A rise
+ * steeper than STEP_GRADE is a step (a kerb, a deck edge, a seam between
+ * surfaces), not a slope: the body is put on it but keeps its own vertical
+ * speed instead of being launched by it.
+ */
+export function groundFollow(rise: number, dt: number, speed: number, vy: number): number {
+  if (rise > Math.abs(speed) * dt * STEP_GRADE + 0.05) return Math.min(vy, 0);
+  return Math.max(-30, Math.min(30, rise / dt));
+}
+
 export const VEHICLE_KINDS: readonly VehicleKind[] = ['car', 'bike'];
 
 /** Where a vehicle's model stands: its root's position and rotation (also what a race's ghost records). */
@@ -370,8 +386,8 @@ export class Vehicle implements DriveVehicle {
         this.vy -= CAR.gravity * dt;
         p.y += this.vy * dt;
       } else {
+        this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
-        this.vy = Math.max(-30, Math.min(30, follow));
         this.settle(dt, g, 15);
         return;
       }
