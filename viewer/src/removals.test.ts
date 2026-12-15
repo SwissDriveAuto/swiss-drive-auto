@@ -53,14 +53,13 @@ describe('removal records', () => {
     assert.doesNotThrow(() => checkRemovals({ ...emptyDoc('building'), records: [r2] }));
   });
 
-  it('apply to the map always and to their race only while it is in play', () => {
+  it('apply to the map always and in the races to every race in play', () => {
     const tree = newRemoval(TREE, new Date());
-    assert.ok(appliesTo(tree, 'invented-race-aaaaa'));
-    assert.ok(!appliesTo(tree, 'another-race-bbbbb'));
-    assert.ok(!appliesTo(tree, undefined));
+    assert.ok(appliesTo(tree, true), 'in any race, not only the one it was removed in');
+    assert.ok(!appliesTo(tree, false), 'not on walks');
     const b = newRemoval(BUILDING, new Date());
-    assert.ok(appliesTo(b, undefined));
-    assert.ok(!appliesTo(restoreRemoval(b, new Date()), undefined), 'restored: no effect');
+    assert.ok(appliesTo(b, false));
+    assert.ok(!appliesTo(restoreRemoval(b, new Date()), false), 'restored: no effect');
   });
 
   it('find the same object by id, then by position within the tolerance', () => {
@@ -70,6 +69,9 @@ describe('removal records', () => {
     assert.equal(findSame(records, { kind: 'building', scope: 'map', e: 2_100_105, n: 1_100_100 }), undefined, 'too far');
     assert.equal(findSame(records, { kind: 'building', scope: 'map', e: 2_100_050.5, n: 1_100_020, ref: 'invented-building-2' }), undefined, 'another id at the same spot is another building');
     assert.equal(findSame(records, { kind: 'tree', scope: 'map', e: 2_100_050, n: 1_100_020 }), undefined, 'another kind');
+    const tree = newRemoval(TREE, new Date());
+    assert.equal(findSame([tree], { kind: 'tree', scope: 'race', e: TREE.e, n: TREE.n }), tree, 'the races share one scope');
+    assert.equal(findSame([tree], { kind: 'tree', scope: 'map', e: TREE.e, n: TREE.n }), undefined, 'another scope');
   });
 });
 
@@ -143,13 +145,10 @@ describe('the removal book', () => {
     assert.equal(book.get(r2.record.id)!.history.length, 1);
   });
 
-  it('copies race-only removals to a duplicated race and fills in ids found by position', async () => {
+  it('removes a tree in the races once, whichever race it is removed in, and fills in ids found by position', async () => {
     const book = new RemovalBook(new MemoryUserStore(), clock());
     await book.remove(TREE);
-    assert.equal(await book.copyRace('invented-race-aaaaa', 'invented-copy-ccccc'), 1);
-    const copies = book.records().filter((r) => r.race === 'invented-copy-ccccc');
-    assert.equal(copies.length, 1);
-    assert.equal(copies[0]!.history.length, 1);
+    assert.equal(await book.remove({ ...TREE, race: 'another-race-bbbbb' }), undefined, 'removed already');
     const b = (await book.remove({ ...BUILDING, ref: undefined }))!;
     await book.resolve(b.record.id, 'found-by-position');
     assert.equal(book.get(b.record.id)!.ref, 'found-by-position');

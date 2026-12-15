@@ -6,8 +6,9 @@
  * - A record names the object (its kind, the id the tile data gives it if
  *   any, and always its position in LV95 east / north, plus the plan of a
  *   building or the species and planting rank of a tree), its scope (`map`:
- *   gone everywhere; `race`: a tree gone only while that race is edited,
- *   test-driven or raced) and a label for people (an address for buildings).
+ *   gone everywhere; `race`: a tree gone in the races only, that is while any
+ *   race is edited, test-driven or raced, never on walks; `race` keeps the
+ *   race it was removed in, for people) and a label (an address for buildings).
  * - Undelete does not erase a record: it sets `restoredAt`. "Remove again"
  *   (redo) clears it. `deletedAt` is the first deletion and never changes;
  *   `history` lists every delete, restore and redo with its time.
@@ -31,7 +32,7 @@ export const KIND_LABELS: Readonly<Record<string, string>> = { building: 'Buildi
 /** Kinds this viewer can remove and hide. */
 export const KNOWN_KINDS = ['building', 'tree'] as const;
 
-/** `map`: removed everywhere, always; `race`: only while race `race` is edited, test-driven or raced. */
+/** `map`: removed everywhere, always; `race`: only in the races (while any race is edited, test-driven or raced). */
 export type RemovalScope = 'map' | 'race';
 export type RemovalAction = 'delete' | 'restore' | 'redo';
 
@@ -59,7 +60,7 @@ export interface RemovalRecord {
   id: string;
   kind: RemovalKind;
   scope: RemovalScope;
-  /** The race of a `race` scope. */
+  /** The race a `race` scope removal was made in (for people: it applies to every race). */
   race?: string;
   /** The object's centre (a tree: its trunk), LV95, m. */
   e: number;
@@ -103,8 +104,8 @@ export const docId = (kind: RemovalKind): string => `${kind}s`;
 
 export const isActive = (r: RemovalRecord): boolean => r.restoredAt === undefined;
 
-/** Whether the record removes its object now: active, and from the map or the race in play (`race`: the race edited, test-driven or raced). */
-export const appliesTo = (r: RemovalRecord, race: string | undefined): boolean => isActive(r) && (r.scope === 'map' || (race !== undefined && r.race === race));
+/** Whether the record removes its object now: active, and from the map, or from the races while one is in play (`racing`: a race is edited, test-driven or raced). */
+export const appliesTo = (r: RemovalRecord, racing: boolean): boolean => isActive(r) && (r.scope === 'map' || racing);
 
 // ---------------------------------------------------------------- validation
 
@@ -207,9 +208,9 @@ export function redoRemoval(r: RemovalRecord, now: Date): RemovalRecord {
 /** Planar distance between a record and an LV95 point, m. */
 export const distanceTo = (r: Pick<RemovalRecord, 'e' | 'n'>, e: number, n: number): number => Math.hypot(r.e - e, r.n - n);
 
-/** The record of the same object in the same scope (the same id in the tile data, else within the kind's tolerance), if any. */
-export function findSame(records: readonly RemovalRecord[], probe: Pick<RemovalRecord, 'kind' | 'scope' | 'e' | 'n'> & { race?: string; ref?: string }): RemovalRecord | undefined {
-  const same = records.filter((r) => r.kind === probe.kind && r.scope === probe.scope && (probe.scope === 'map' || r.race === probe.race));
+/** The record of the same object in the same scope (the same id in the tile data, else within the kind's tolerance), if any; every race shares the `race` scope. */
+export function findSame(records: readonly RemovalRecord[], probe: Pick<RemovalRecord, 'kind' | 'scope' | 'e' | 'n'> & { ref?: string }): RemovalRecord | undefined {
+  const same = records.filter((r) => r.kind === probe.kind && r.scope === probe.scope);
   if (probe.ref !== undefined) {
     const byRef = same.find((r) => r.ref === probe.ref);
     if (byRef) return byRef;
@@ -428,25 +429,5 @@ export class RemovalBook {
     const r = this.get(id);
     if (!r || r.ref !== undefined) return;
     await this.put(r.kind, id, { ...r, ref });
-  }
-
-  /** A duplicated race gets the race-only removals of the race it was copied from (as new records). */
-  async copyRace(from: string, to: string): Promise<number> {
-    let n = 0;
-    for (const kind of [...this.docs.keys()]) {
-      const copies = this.of(kind)
-        .filter((r) => r.scope === 'race' && r.race === from && isActive(r))
-        .map((r) => {
-          const { id: _, deletedAt: _d, history: _h, restoredAt: _r, ...rest } = r;
-          return newRemoval({ ...rest, race: to }, this.now());
-        });
-      if (!copies.length) continue;
-      const doc = this.docs.get(kind)!;
-      this.docs.set(kind, { ...doc, records: [...doc.records, ...copies] });
-      n += copies.length;
-      await this.save(kind);
-    }
-    if (n) this.emit();
-    return n;
   }
 }

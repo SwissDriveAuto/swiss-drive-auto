@@ -12,7 +12,9 @@ import {
   MeshLambertMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   Scene,
+  Vector2,
   Vector3,
   Box3,
   WebGLRenderer,
@@ -209,6 +211,19 @@ const keys = (id: ActionId) => noteKeys(settings.bindings, id, keyLayout);
 const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
 
 const desktop = new DesktopInput(renderer.domElement, onAction);
+// a click (a press without dragging the view) in the race designer selects what is under the mouse (locked: the middle of the view)
+{
+  let down: { x: number; y: number; t: number } | undefined;
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    down = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : undefined;
+  });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    const d = down;
+    down = undefined;
+    if (!d || !designer?.on || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || performance.now() - d.t > 500) return;
+    designer.click(document.pointerLockElement === renderer.domElement ? undefined : { x: e.clientX, y: e.clientY });
+  });
+}
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
 });
@@ -714,16 +729,17 @@ async function startRace(id: string): Promise<void> {
 
 /** Races over the scenery: the store on the viewer's server, the 2D and 3D designers. */
 function setupRaces(v: Scenery): void {
+  const groundAt = (x: number, z: number): number | undefined => {
+    const t = v.terrainHeightAt(x, z);
+    return t === undefined ? undefined : (driving?.groundAt(x, z, t) ?? t);
+  };
   const r = new Races({
     store: new HttpUserStore(),
     stamp: packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]),
     scene,
     world,
     adopt: (root) => graphics.adopt(root),
-    groundAt(x, z) {
-      const t = v.terrainHeightAt(x, z);
-      return t === undefined ? undefined : (driving?.groundAt(x, z, t) ?? t);
-    },
+    groundAt,
     async enterCar() {
       if (!driving?.active) await toggleDriving();
       return driving?.active ? driving : 'Get into the car first: no road near';
@@ -784,8 +800,15 @@ function setupRaces(v: Scenery): void {
     keys: (id) => keys(id),
     testDrive,
     openMap: () => nav?.toggleMap(),
-    remove: (map) => removals?.action(map),
-    removalPanel: () => removals?.designerPanel('3d'),
+    ray(at) {
+      if (!at) return { origin: camera.getWorldPosition(new Vector3()), dir: camera.getWorldDirection(new Vector3()) };
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ray = new Raycaster();
+      ray.setFromCamera(new Vector2(((at.x - rect.left) / rect.width) * 2 - 1, -((at.y - rect.top) / rect.height) * 2 + 1), camera);
+      return { origin: ray.ray.origin, dir: ray.ray.direction };
+    },
+    groundAt,
+    ...(removals ? { objects: removals } : {}),
   });
   raceMap = new RaceMap({
     races: r,
@@ -801,6 +824,8 @@ function setupRaces(v: Scenery): void {
     testDrive,
     removeAt: (x, z, mpp) => removals?.mapClick(x, z, mpp),
     removalPanel: (toolOn) => removals?.designerPanel('map', toolOn),
+    closeMap: () => nav?.mapOpen && nav.toggleMap(),
+    keys: (id) => keys(id),
   });
   void r.load();
 }
@@ -814,10 +839,6 @@ function setupRemovals(w: WorldStreamer, r: Races): void {
     world: w,
     races: r,
     scene,
-    aim() {
-      const origin = camera.getWorldPosition(new Vector3());
-      return { origin, dir: camera.getWorldDirection(new Vector3()) };
-    },
     note: (text) => hud.setNote(text),
     keys: (id) => keys(id),
     async label(kind, x, z) {
@@ -845,7 +866,6 @@ function setupRemovals(w: WorldStreamer, r: Races): void {
     },
   });
   removals = tool;
-  r.onDuplicate = (from, to) => void book.copyRace(from, to).catch((err: unknown) => console.warn('[removals] copy', err));
   removedTab.replaceChildren(tool.list);
   void book.load().catch((err: unknown) => {
     console.error('[removals] could not load', err);

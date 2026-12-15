@@ -3,11 +3,12 @@
  * (the records and their store are in removals.ts, the hiding in
  * world-package.ts):
  *
- * - **3D designer**: the remove action (F4) picks the building or tree in
- *   the middle of the view (a crosshair shows it), outlines it and asks;
- *   the same key again removes it (a building from the map, a tree only in
- *   the edited race), the "from the map" action (F8) removes a tree
- *   everywhere. The designer's panel shows the question with buttons too.
+ * - **3D designer** (race-design.ts decides what a click or Delete is
+ *   about): a click on a building or tree selects it (outlined); Delete asks
+ *   (outlined in red), Delete again removes it (a building from the map, a
+ *   tree in the races: every race, never on walks), the "everywhere" action
+ *   (F8, pad: hold Delete) removes a tree from the map. The designer's panel
+ *   shows the question with buttons too.
  * - **Map designer**: the "Remove object" tool: a click on a building
  *   outlines it (the 3D building where its tile is loaded, else the mapped
  *   outline) and asks; a click on a tree near the player (only there are the
@@ -21,13 +22,16 @@
  *   state, with Restore, Remove again and Show on map.
  *
  * What applies now: buildings removed from the map, trees removed from the
- * map, and the trees removed only in the race edited, test-driven or raced.
+ * map, and, while any race is edited, test-driven or raced, the trees
+ * removed in the races.
  */
 import { BoxGeometry, CylinderGeometry, EdgesGeometry, LineBasicMaterial, LineSegments, Vector3, type BufferGeometry, type Object3D } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { ActionId } from './bindings.ts';
 import { convexHull } from './footprint.ts';
+import type { XYZ } from './design-pick.ts';
 import type { MapOverlay } from './map-screen.ts';
+import type { WorldObjects } from './race-design.ts';
 import { button, el } from './race-map.ts';
 import type { Races } from './races.ts';
 import { appliesTo, isActive, KIND_LABELS, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
@@ -39,8 +43,6 @@ export interface RemovalHost {
   world: WorldStreamer;
   races: Races;
   scene: Object3D;
-  /** The eye and the unit direction through the middle of the view. */
-  aim(): { origin: Vector3; dir: Vector3 };
   note(text: string): void;
   keys(id: ActionId): string;
   /** A label for an object at (x, z): its address, or where it is. */
@@ -71,9 +73,12 @@ type Target =
   | { kind: 'building'; x: number; z: number; ref?: string; ring: Vec2[]; w: number; d: number; min?: Vector3; max?: Vector3 }
   | { kind: 'tree'; x: number; y: number; z: number; tree: PickedTree };
 
+/** The object picked: in 3D selected first (`asking` false), then asked about; on the map asked about at once. */
 interface Ask {
   target: Target;
   where: '3d' | 'map';
+  asking: boolean;
+  /** When it was asked (the question times out). */
   at: number;
   label: string;
   labelled: Promise<string>;
@@ -105,7 +110,10 @@ function insideRing(ring: readonly Vec2[], x: number, z: number): boolean {
   return inside;
 }
 
-export class RemovalTool implements MapOverlay {
+const SELECTED_COLOUR = 0x4fe3ff;
+const ASKING_COLOUR = 0xff3b30;
+
+export class RemovalTool implements MapOverlay, WorldObjects {
   /** The map's panel: the markers switch and the chosen marker. */
   readonly panel: HTMLElement;
   redraw?: () => void;
@@ -114,8 +122,8 @@ export class RemovalTool implements MapOverlay {
   private readonly host: RemovalHost;
   private ask: Ask | undefined;
   private lastUndo: { undo: RemovalUndo; label: string; until: number } | undefined;
-  private readonly highlight: LineSegments;
-  private raceInPlay: string | undefined | null = null;
+  private readonly highlight: LineSegments<BufferGeometry, LineBasicMaterial>;
+  private racingInSync: boolean | null = null;
   private treesApplied: TreeRemoval[] = [];
   /** Markers on the map: undefined follows the editing (on while a race is edited). */
   private markers: boolean | undefined;
@@ -127,7 +135,7 @@ export class RemovalTool implements MapOverlay {
     this.host = host;
     this.panel = el('div', { className: 'map-panel map-removals' });
     this.list = el('div', { className: 'removals-list' });
-    this.highlight = new LineSegments(undefined, new LineBasicMaterial({ color: 0xff3b30, depthTest: false, transparent: true }));
+    this.highlight = new LineSegments(undefined, new LineBasicMaterial({ color: ASKING_COLOUR, depthTest: false, transparent: true }));
     this.highlight.renderOrder = 20;
     this.highlight.frustumCulled = false;
     this.highlight.visible = false;
@@ -150,7 +158,7 @@ export class RemovalTool implements MapOverlay {
     return { x: r.e - this.origin.e0, z: this.origin.n0 - r.n };
   }
 
-  /** The race whose race-only removals apply: the one raced or test-driven, else the one edited. */
+  /** The race in play (raced or test-driven, else edited): the race removals apply while there is one; a new one records it. */
   private race(): string | undefined {
     const races = this.host.races;
     return races.run?.race.id ?? races.editor?.race.id;
@@ -164,9 +172,9 @@ export class RemovalTool implements MapOverlay {
 
   /** Hands the world the buildings and trees removed now. */
   private sync(): void {
-    const race = this.race();
-    this.raceInPlay = race;
-    const records = this.host.book.records().filter((r) => appliesTo(r, race));
+    const racing = this.race() !== undefined;
+    this.racingInSync = racing;
+    const records = this.host.book.records().filter((r) => appliesTo(r, racing));
     this.host.world.setBuildingRemovals(
       records
         .filter((r) => r.kind === 'building')
@@ -181,14 +189,22 @@ export class RemovalTool implements MapOverlay {
     if (changed.length) this.host.world.setTreeEdits(trees.length ? { removed: trees, placed: [] } : undefined, changed.map((t): Box2 => ({ minX: t.x - 2, maxX: t.x + 2, minZ: t.z - 2, maxZ: t.z + 2 })));
   }
 
-  /** Per frame: the race in play (race-only trees), the question's time-out. */
+  /** Per frame: whether a race is in play (the trees removed in the races), the question's time-out (in 3D the object stays selected). */
   update(): void {
-    if (this.race() !== this.raceInPlay) {
+    if ((this.race() !== undefined) !== this.racingInSync) {
       this.sync();
       this.renderPanel();
     }
     const now = this.now();
-    if (this.ask && now - this.ask.at > ASK_S) this.cancel();
+    const a = this.ask;
+    if (a?.asking && now - a.at > ASK_S) {
+      if (a.where === 'map') this.cancel();
+      else {
+        a.asking = false;
+        this.showHighlight(a.target);
+        this.renderAll();
+      }
+    }
     if (this.lastUndo && now > this.lastUndo.until) {
       this.lastUndo = undefined;
       this.renderPanel();
@@ -197,9 +213,9 @@ export class RemovalTool implements MapOverlay {
 
   // ---------------------------------------------------------------- asking and removing
 
-  private setAsk(target: Target, where: Ask['where']): void {
+  private setAsk(target: Target, where: Ask['where'], asking = true): void {
     const fallback = target.kind === 'tree' ? speciesName(target.tree) : `Building ${Math.round(target.w)} × ${Math.round(target.d)} m`;
-    const ask: Ask = { target, where, at: this.now(), label: fallback, labelled: Promise.resolve(fallback) };
+    const ask: Ask = { target, where, asking, at: this.now(), label: fallback, labelled: Promise.resolve(fallback) };
     ask.labelled = this.host
       .label(target.kind, target.x, target.z)
       .then((l) => {
@@ -241,32 +257,60 @@ export class RemovalTool implements MapOverlay {
     this.highlight.geometry = geo;
     this.highlight.position.copy(at);
     this.highlight.updateMatrixWorld();
+    this.highlight.material.color.setHex(this.ask?.asking ? ASKING_COLOUR : SELECTED_COLOUR);
     this.highlight.visible = this.ask?.where === '3d';
   }
 
-  /** The designer's remove actions: ask about the object in the middle of the view, or answer the question (`map`: a tree from the map). */
-  action(map: boolean): void {
-    const a = this.ask;
-    if (a && a.where === '3d') {
-      void this.commit(a.target.kind === 'building' || map ? 'map' : 'race');
-      return;
-    }
-    const { origin, dir } = this.host.aim();
+  // ---------------------------------------------------------------- the 3D designer (WorldObjects)
+
+  /** The tree or building the ray (`dir` a unit vector) hits first, within the pick ranges: its distance, and selecting it. */
+  peek(origin: XYZ, dir: XYZ): { distance: number; select(): void } | undefined {
+    const o = new Vector3(origin.x, origin.y, origin.z);
+    const d = new Vector3(dir.x, dir.y, dir.z);
     const w = this.host.world;
-    const b = w.pickBuilding(origin, dir, PICK_BUILDING);
-    const t = w.pickTree(origin, dir, Math.min(PICK_TREE, b?.distance ?? Infinity));
-    if (t) this.setAsk({ kind: 'tree', x: t.x, y: t.y, z: t.z, tree: t }, '3d');
-    else if (b) this.setAsk(buildingTarget(b), '3d');
-    else return this.host.note(`Nothing to remove: aim the middle of the view at a building (within ${PICK_BUILDING} m) or a tree (within ${PICK_TREE} m; trees only in the game look)`);
+    const b = w.pickBuilding(o, d, PICK_BUILDING);
+    const t = w.pickTree(o, d, Math.min(PICK_TREE, b?.distance ?? Infinity));
+    if (t) return { distance: o.distanceTo(new Vector3(t.x, t.y, t.z)), select: () => this.setAsk({ kind: 'tree', x: t.x, y: t.y, z: t.z, tree: t }, '3d', false) };
+    if (b) return { distance: b.distance, select: () => this.setAsk(buildingTarget(b), '3d', false) };
+    return undefined;
+  }
+
+  /** The object selected in 3D, if any. */
+  get selected3d(): { kind: 'building' | 'tree'; label: string } | undefined {
+    const a = this.ask;
+    return a?.where === '3d' ? { kind: a.target.kind, label: a.label } : undefined;
+  }
+
+  /** Delete: asks about the object selected in 3D, or, when asked, removes it (a tree in the races, a building from the map). */
+  removeSelected(): void {
+    const a = this.ask;
+    if (a?.where !== '3d') return;
+    if (a.asking) return void this.commit(a.target.kind === 'building' ? 'map' : 'race');
+    a.asking = true;
+    a.at = this.now();
+    this.showHighlight(a.target);
+    this.renderAll();
     const k = (id: ActionId) => this.host.keys(id);
-    if (t) this.host.note(`Remove this tree? ${k('design-remove')} again: only in this race · ${k('design-remove-map')}: from the map (everywhere)`);
-    else this.host.note(`Remove this building from the map (for every race and walk)? Press ${k('design-remove')} again`);
+    if (a.target.kind === 'tree') this.host.note(`Remove this tree? ${k('design-delete')} again: in the races (all races) · ${k('design-remove-map')}: everywhere (also on walks)`);
+    else this.host.note(`Remove this building from the map (for every race and walk)? Press ${k('design-delete')} again`);
+  }
+
+  /** Removes the tree asked about in 3D from the map; false when no tree is asked about. */
+  removeEverywhere(): boolean {
+    const a = this.ask;
+    if (a?.where !== '3d' || !a.asking) return false;
+    void this.commit('map');
+    return true;
+  }
+
+  designPanel(): HTMLElement | undefined {
+    return this.designerPanel('3d');
   }
 
   /** The map designer's tool: a click at (x, z) asks about the building or tree there; a second click on it removes it. */
   mapClick(x: number, z: number, mpp: number): void {
     const a = this.ask;
-    if (a?.where === 'map' && this.targetHit(a.target, x, z, mpp)) {
+    if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp)) {
       void this.commit(a.target.kind === 'building' ? 'map' : 'race');
       return;
     }
@@ -286,7 +330,7 @@ export class RemovalTool implements MapOverlay {
     return insideRing(t.ring, x, z);
   }
 
-  /** Removes the asked-about object in `scope` (a tree only in the race when one is edited). */
+  /** Removes the asked-about object in `scope` (`race`: in the races, recording the race in play; none in play: from the map). */
   async commit(scope: RemovalScope): Promise<void> {
     const a = this.ask;
     if (!a) return;
@@ -313,7 +357,7 @@ export class RemovalTool implements MapOverlay {
       if (!res) this.host.note(`${label}: removed already`);
       else {
         this.lastUndo = { undo: res.undo, label, until: this.now() + UNDO_S };
-        this.host.note(`Removed ${label}${t.kind === 'tree' ? (scope === 'race' ? ' (only in this race)' : ' (from the map)') : ''}. Undo: the button in the panel`);
+        this.host.note(`Removed ${label}${t.kind === 'tree' ? (scope === 'race' ? ' in the races' : ' everywhere') : ''}. Undo: the button in the panel`);
       }
     } catch (err) {
       this.host.note(`Could not save the removal: ${err instanceof Error ? err.message : String(err)}`);
@@ -348,17 +392,21 @@ export class RemovalTool implements MapOverlay {
   designerPanel(where: '3d' | 'map', toolOn = true): HTMLElement | undefined {
     const parts: (Node | string)[] = [];
     const a = this.ask;
-    if (a && a.where === where) {
+    if (a && a.where === where && !a.asking) {
+      parts.push(el('div', { className: 'race-title', textContent: `Selected: ${a.label}` }));
+      parts.push(el('small', { textContent: `${this.host.keys('design-delete')} or Delete removes it (it asks first).` }));
+    } else if (a && a.where === where) {
       const tree = a.target.kind === 'tree';
+      const again = where === '3d' ? this.host.keys('design-delete') : 'click it again';
       parts.push(el('div', { className: 'race-title', textContent: `Remove ${a.label}?` }));
-      parts.push(el('small', { textContent: tree ? 'A tree can go only in this race (it stays on the map for walks and other races) or from the map.' : 'A building goes from the map: for every race and walk. It can be restored on the settings page or the map.' }));
+      parts.push(el('small', { textContent: tree ? 'In the races: gone in every race (edited, test-driven or raced), still there on walks. Everywhere: gone from the map.' : 'A building goes from the map: for every race and walk. It can be restored on the settings page or the map.' }));
       parts.push(
         el(
           'div',
           { className: 'map-buttons' },
           ...(tree
-            ? [button('Only in this race', `Remove it while this race is edited or driven (${where === '3d' ? this.host.keys('design-remove') : 'click it again'})`, () => void this.commit('race')), button('From the map', `Remove it everywhere${where === '3d' ? ` (${this.host.keys('design-remove-map')})` : ''}`, () => void this.commit('map'))]
-            : [button('Remove', `Remove it from the map (${where === '3d' ? this.host.keys('design-remove') : 'click it again'})`, () => void this.commit('map'))]),
+            ? [button('In the races', `Remove it in every race (${again})`, () => void this.commit('race')), button('Everywhere', `Remove it from the map, also for walks${where === '3d' ? ` (${this.host.keys('design-remove-map')})` : ''}`, () => void this.commit('map'))]
+            : [button('Remove', `Remove it from the map (${again})`, () => void this.commit('map'))]),
           button('Cancel', 'Keep it', () => this.cancel()),
         ),
       );
@@ -387,9 +435,9 @@ export class RemovalTool implements MapOverlay {
   }
 
   private scopeText(r: RemovalRecord): string {
-    if (r.scope === 'map') return 'from the map';
+    if (r.scope === 'map') return 'everywhere';
     const name = this.host.races.list().find((x) => x.id === r.race)?.name;
-    return name ? `only in the race ${name}` : 'only in a race that was deleted';
+    return `in the races${name ? ` (removed while editing ${name})` : ''}`;
   }
 
   private renderPanel(): void {
@@ -565,7 +613,7 @@ export class RemovalTool implements MapOverlay {
     );
     const list = el('ul', { className: 'removal-list' }, ...rows.slice(0, f.shown).map((r) => el('li', {}, this.details(r, true))));
     const parts: Node[] = [
-      el('p', { className: 'small' }, 'Buildings and trees removed in the race designers (key F4 in 3D, the Remove object tool on the map). Restore brings one back; the record stays with its first removal date, so Remove again is one click. Saved as JSON in the user folder (removals/buildings.json, removals/trees.json).'),
+      el('p', { className: 'small' }, 'Buildings and trees removed in the race designers (in 3D: click it, then Delete; on the map: the Remove object tool). Restore brings one back; the record stays with its first removal date, so Remove again is one click. Saved as JSON in the user folder (removals/buildings.json, removals/trees.json).'),
       head,
       list,
     ];

@@ -7,10 +7,20 @@
  * narrower or wider with keys, the pad or the number fields of a small panel;
  * a test drive starts from any checkpoint. Its keys and pad buttons win
  * while it is on (bindings.ts, group `design`); Ctrl+Z / Ctrl+Y undo and redo.
+ *
+ * Selecting and deleting: a click selects the gate, ramp, tree or building
+ * under the mouse (with the mouse locked: in the middle of the view). Delete
+ * (the key, the pad's L3 or the button) acts on what was selected last: a
+ * clicked tree or building, else a gate or ramp clicked or chosen with the
+ * select keys; with nothing chosen it picks what is in the middle of the view
+ * (the pad's way), else the race's selection. It always asks first: Delete
+ * again confirms (a tree goes in the races, every race), the "everywhere"
+ * action (F8, pad: hold L3) takes a tree from the map.
  */
 import type { ActionId } from './bindings.ts';
+import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
 import { button, el, heading, numberField, orderField, yawOfHeading } from './race-map.ts';
-import { selectionLabel, type Selection } from './race-editor.ts';
+import { sameSelection, selectionLabel, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type BoostMode } from './ramp.ts';
@@ -26,22 +36,47 @@ export interface Designer3dHost {
   testDrive(from?: number): void;
   /** The map, to choose a race. */
   openMap(): void;
-  /** Removing the building or tree in the middle of the view (removal-tool.ts); `map`: a tree from the map. */
-  remove?(map: boolean): void;
-  /** The removal part of the panel, if any. */
-  removalPanel?(): HTMLElement | undefined;
+  /** The eye and the unit direction through a point of the screen (CSS pixels of the window), else through the middle of the view. */
+  ray(at?: { x: number; y: number }): { origin: XYZ; dir: XYZ };
+  /** The ground height at (x, z), if loaded. */
+  groundAt(x: number, z: number): number | undefined;
+  /** The world's buildings and trees, to remove (removal-tool.ts; world packages only). */
+  objects?: WorldObjects;
+}
+
+/** Selecting and removing the world's buildings and trees in 3D (removal-tool.ts). */
+export interface WorldObjects {
+  /** The building or tree the ray hits first, within range: its distance, and selecting it. */
+  peek(origin: XYZ, dir: XYZ): { distance: number; select(): void } | undefined;
+  /** The object selected in 3D, if any. */
+  readonly selected3d: { kind: 'building' | 'tree'; label: string } | undefined;
+  /** Delete: asks about the selected object, or, when asked, removes it (a tree in the races, a building from the map). */
+  removeSelected(): void;
+  /** Removes the tree asked about from the map; false when no tree is asked about. */
+  removeEverywhere(): boolean;
+  /** Forgets the selected object. */
+  cancel(): void;
+  /** Its part of the designer's panel, if any. */
+  designPanel(): HTMLElement | undefined;
 }
 
 const STEP = 0.5;
 const TURN = (5 * Math.PI) / 180;
 /** A ramp added "here" stands this far ahead, m (not under the car). */
 const RAMP_AHEAD = 4;
-const DELETE_CONFIRM_S = 3;
+/** A delete question waits this long for Delete again, s. */
+const DELETE_CONFIRM_S = 8;
+/** Gates and ramps are picked within this distance, m. */
+const PICK_ITEM = 400;
 
 export class Designer3d {
   readonly panel: HTMLElement;
   private readonly host: Designer3dHost;
-  private deleteArmed = 0;
+  /** The gate or ramp asked about ("Delete … ? Delete again"), and when. */
+  private confirming: { sel: Selection; at: number } | undefined;
+  private confirmTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The race's selection was chosen (a click, the select keys, a new item): Delete acts on it, not on the middle of the view. */
+  private raceChosen = false;
 
   constructor(host: Designer3dHost) {
     this.host = host;
@@ -79,6 +114,7 @@ export class Designer3d {
       await races.edit(near.id);
     }
     races.design3d = on && !!races.editor;
+    if (!races.design3d) this.forget();
     this.render();
     if (races.design3d) this.host.note(`Race designer: ${this.host.keys('design-add')} adds a checkpoint here, ${this.host.keys('design-prev')} ${this.host.keys('design-next')} select, ${this.host.keys('design-narrower')} ${this.host.keys('design-wider')} width, ${this.host.keys('design-save')} saves, ${this.host.keys('design')} ends`);
   }
@@ -94,6 +130,11 @@ export class Designer3d {
     const p = this.host.pose();
     const here = (): Pose => (p.driving ? { x: p.x, z: p.z, yaw: p.yaw } : (this.host.snap(p.x, p.z, p.yaw) ?? { x: p.x, z: p.z, yaw: p.yaw }));
     const sel = e.selection;
+    if (a !== 'design-delete' && a !== 'design-remove-map') this.disarm();
+    if (['design-add', 'design-add-ramp', 'design-prev', 'design-next', 'design-nearest'].includes(a)) {
+      this.host.objects?.cancel();
+      this.raceChosen = true;
+    }
     switch (a) {
       case 'design-add': {
         e.addCheckpointHere(here());
@@ -138,33 +179,106 @@ export class Designer3d {
       case 'design-turn-right':
         e.nudge(0, 0, a === 'design-turn-left' ? TURN : -TURN);
         break;
-      case 'design-delete': {
-        if (!sel) break;
-        const now = performance.now() / 1000;
-        if (now - this.deleteArmed > DELETE_CONFIRM_S) {
-          this.deleteArmed = now;
-          this.host.note(`Delete ${selectionLabel(sel)}? Press ${this.host.keys('design-delete')} again`);
-          break;
-        }
-        this.deleteArmed = 0;
-        e.remove();
-        this.host.note(`${selectionLabel(sel)} deleted`);
+      case 'design-delete':
+        this.delete();
         break;
-      }
       case 'design-save':
         void this.host.races.save();
         break;
       case 'design-test':
         this.host.testDrive(sel?.kind === 'checkpoint' ? sel.index : sel?.kind === 'finish' ? e.race.checkpoints.length : undefined);
         break;
-      case 'design-remove':
       case 'design-remove-map':
-        this.host.remove?.(a === 'design-remove-map');
+        if (!this.host.objects?.removeEverywhere()) this.host.note(`${this.host.keys('design-remove-map')} removes a tree everywhere once it is asked about: select the tree (click it, or aim at it), press ${this.host.keys('design-delete')}, then ${this.host.keys('design-remove-map')}`);
         break;
       default:
         return false;
     }
     return true;
+  }
+
+  /**
+   * A click in the world: selects the gate, ramp, tree or building under the
+   * mouse (at `at`, CSS pixels), or in the middle of the view; false when the
+   * designer is off.
+   */
+  click(at?: { x: number; y: number }): boolean {
+    if (!this.on) return false;
+    this.disarm();
+    const hit = this.pointAt(at);
+    if (hit) this.host.note(`${hit} selected: ${this.host.keys('design-delete')} or the Delete button deletes it`);
+    else this.host.note('Nothing to select there: click a gate, a ramp, a tree or a building');
+    this.render();
+    return true;
+  }
+
+  /** Selects what the ray through `at` (else the middle of the view) hits first; its label, undefined when nothing. */
+  private pointAt(at?: { x: number; y: number }): string | undefined {
+    const e = this.host.races.editor;
+    if (!e) return undefined;
+    const { origin, dir } = this.host.ray(at);
+    const items = e.items().flatMap((sel) => {
+      const p = e.pose(sel);
+      if (!p) return [];
+      const ground = this.host.groundAt(p.x, p.z) ?? origin.y - 1.7;
+      const ramp = sel.kind === 'ramp' ? rampBox(e.race.ramps[sel.index]!, ground) : undefined;
+      const width = e.widthOf(sel) ?? e.race.gateWidth;
+      return [{ item: sel, hit: (o: XYZ, d: XYZ) => (ramp ? rayBox(o, d, ramp) : rayGate(o, d, p, width, ground)) }];
+    });
+    const item = pickNearest(origin, dir, items, PICK_ITEM);
+    const obj = this.host.objects?.peek(origin, dir);
+    if (obj && (!item || obj.distance < item.distance)) {
+      obj.select();
+      this.raceChosen = false;
+      return this.host.objects?.selected3d?.label ?? 'Object';
+    }
+    this.host.objects?.cancel();
+    if (!item) return undefined;
+    e.select(item.item);
+    this.raceChosen = true;
+    return selectionLabel(item.item);
+  }
+
+  /** Delete: asks about the selected object or gate, or (asked) deletes it. */
+  private delete(): void {
+    const e = this.host.races.editor;
+    if (!e) return;
+    const objects = this.host.objects;
+    const k = this.host.keys('design-delete');
+    const c = this.confirming;
+    if (c && performance.now() / 1000 - c.at <= DELETE_CONFIRM_S && sameSelection(c.sel, e.selection)) {
+      this.disarm();
+      e.remove(c.sel);
+      this.raceChosen = false;
+      this.host.note(`${selectionLabel(c.sel)} deleted (Ctrl+Z brings it back)`);
+      return;
+    }
+    this.disarm();
+    if (!objects?.selected3d && !this.raceChosen) this.pointAt();
+    if (objects?.selected3d) return objects.removeSelected();
+    const sel = e.selection;
+    if (!sel) return this.host.note('Nothing selected: click a gate, a ramp, a tree or a building (or aim at it), then Delete');
+    this.confirming = { sel, at: performance.now() / 1000 };
+    this.confirmTimer = setTimeout(() => {
+      this.confirming = undefined;
+      this.render();
+    }, DELETE_CONFIRM_S * 1000);
+    this.host.note(`Delete ${selectionLabel(sel)}? Press ${k} again (or Delete in the panel)`);
+    this.render();
+  }
+
+  private disarm(): void {
+    clearTimeout(this.confirmTimer);
+    if (!this.confirming) return;
+    this.confirming = undefined;
+    this.render();
+  }
+
+  /** Forgets the selection's focus, a pending question and the selected object (the designer closes). */
+  private forget(): void {
+    this.disarm();
+    this.raceChosen = false;
+    this.host.objects?.cancel();
   }
 
   /** The gate or ramp nearest (x, z). */
@@ -215,6 +329,10 @@ export class Designer3d {
         if (ramp.boost.mode !== 'off') parts.push(numberField('Boost', ramp.boost.value, { ...RAMP_LIMITS.boost[ramp.boost.mode], step: 5, unit: ramp.boost.mode === 'percent' ? '%' : 'km/h' }, (v) => e.setRamp(s.index, { boost: { mode: ramp.boost.mode, value: v } })));
       }
     }
+    const obj = this.host.objects?.selected3d;
+    const c = this.confirming;
+    const deleteText = obj ? `Delete ${obj.kind}` : s ? `Delete ${selectionLabel(s).toLowerCase()}` : 'Delete';
+    const deleteTip = obj ? `Remove ${obj.label} (${k('design-delete')}; it asks first)` : `Delete ${selectionLabel(s).toLowerCase()} from the race (${k('design-delete')}; it asks first)`;
     parts.push(
       el(
         'div',
@@ -222,7 +340,7 @@ export class Designer3d {
         button('Add here', `A checkpoint where you stand (${k('design-add')})`, () => this.action('design-add')),
         button('Add ramp', `A ramp ahead (${k('design-add-ramp')})`, () => this.action('design-add-ramp')),
         button('Move here', `The selection to where you stand (${k('design-move-here')})`, () => this.action('design-move-here'), !s),
-        button('Delete', `Delete the selection (${k('design-delete')}, twice)`, () => this.action('design-delete'), !s),
+        button(deleteText, deleteTip, () => this.action('design-delete'), !s && !obj),
         button('Undo', 'Ctrl+Z', () => e.undo(), !e.canUndo),
         button('Redo', 'Ctrl+Y', () => e.redo(), !e.canRedo),
         button(e.dirty ? 'Save *' : 'Saved', `Save (${k('design-save')})`, () => void this.host.races.save(), !e.dirty),
@@ -231,9 +349,19 @@ export class Designer3d {
         button('Close', `Designer off (${k('design')})`, () => void this.toggle(false)),
       ),
     );
-    const removal = this.host.removalPanel?.();
+    if (c && !obj)
+      parts.push(
+        el(
+          'div',
+          { className: 'race-selection removal-ask' },
+          el('div', { className: 'race-title', textContent: `Delete ${selectionLabel(c.sel).toLowerCase()} from the race?` }),
+          el('small', { textContent: `${k('design-delete')} again or Delete confirms; Ctrl+Z brings it back.` }),
+          el('div', { className: 'map-buttons' }, button('Delete', `Delete ${selectionLabel(c.sel).toLowerCase()}`, () => this.action('design-delete')), button('Cancel', 'Keep it', () => this.disarm())),
+        ),
+      );
+    const removal = this.host.objects?.designPanel();
     if (removal) parts.push(removal);
-    parts.push(el('small', { className: 'race-keys', textContent: `${k('design-remove')} remove building or tree (${k('design-remove-map')} tree from the map) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-delete')} delete · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, L3 delete (twice), View save.` }));
+    parts.push(el('small', { className: 'race-keys', textContent: `Click a gate, ramp, tree or building to select it · ${k('design-delete')} delete the selection (asks; a tree: ${k('design-remove-map')} everywhere) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, L3 delete what you aim at (asks; L3 again confirms, hold L3: a tree everywhere), View save.` }));
     this.panel.replaceChildren(...parts);
   }
 }

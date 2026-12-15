@@ -133,9 +133,8 @@ export const ACTIONS = [
   { id: 'design-nudge-right', label: 'Nudge the selection 0.5 m right', short: 'nudge right', group: 'design', kind: 'button', keys: ['Numpad6'] },
   { id: 'design-turn-left', label: 'Turn the selection 5° left', short: 'turn left', group: 'design', kind: 'button', keys: ['Numpad7'] },
   { id: 'design-turn-right', label: 'Turn the selection 5° right', short: 'turn right', group: 'design', kind: 'button', keys: ['Numpad9'] },
-  { id: 'design-delete', label: 'Delete the selection (press twice)', short: 'delete (twice)', group: 'design', kind: 'button', keys: ['Delete'], pad: ['b10'] },
-  { id: 'design-remove', label: 'Remove the building or tree in the middle of the view (press twice; a tree: only in this race)', short: 'remove object (twice)', group: 'design', kind: 'button', keys: ['F4', 'Numpad0'] },
-  { id: 'design-remove-map', label: 'Remove the tree in the middle of the view from the map (everywhere, always)', short: 'remove tree from the map', group: 'design', kind: 'button', keys: ['F8', 'NumpadDecimal'] },
+  { id: 'design-delete', label: 'Delete the selection: a gate, ramp, tree or building clicked, else the one in the middle of the view (asks; press again to confirm; a tree goes in the races)', short: 'delete (asks)', group: 'design', kind: 'button', keys: ['Delete', 'F4'], pad: ['b10'] },
+  { id: 'design-remove-map', label: 'Asked about a tree: remove it everywhere (from the map, also on walks) instead of in the races (pad: hold)', short: 'tree: everywhere', group: 'design', kind: 'button', keys: ['F8', 'NumpadDecimal'], pad: ['b10'], longPress: true },
   { id: 'design-save', label: 'Save the race', short: 'save', group: 'design', kind: 'button', keys: ['End'], pad: ['b8'] },
   { id: 'design-test', label: 'Test-drive from the selected checkpoint', short: 'test-drive from here', group: 'design', kind: 'button', keys: ['F9'] },
   // the map

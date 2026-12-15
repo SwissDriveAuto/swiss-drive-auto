@@ -13,6 +13,7 @@
  * from gate to gate follows the roads (the router), as a guide and for the
  * length; the racer may take any way through the gates.
  */
+import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
 import { selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, gateWidth, LIMITS, type Pose, type RaceDoc } from './race-model.ts';
@@ -37,6 +38,9 @@ export interface RaceMapHost {
   /** The "Remove object" tool's click (removal-tool.ts), and its part of the panel. */
   removeAt?(x: number, z: number, mpp: number): void;
   removalPanel?(toolOn: boolean): HTMLElement | undefined;
+  closeMap(): void;
+  /** The keys (and pad button) of an action, for the panel's hints. */
+  keys(id: ActionId): string;
 }
 
 export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp' | 'remove';
@@ -106,6 +110,8 @@ export class RaceMap implements MapOverlay {
   private drag: Drag | undefined;
   private readonly routes = new Map<string, Route | null>();
   private confirmDelete: string | undefined;
+  /** "End race" was pressed once: the confirmation shows. */
+  private confirmEnd = false;
   private renaming: string | undefined;
   /** The race whose start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
@@ -186,11 +192,43 @@ export class RaceMap implements MapOverlay {
       return li;
     });
     const parts: Node[] = [head];
+    if (races.racing) parts.push(this.runBox());
+    else this.confirmEnd = false;
     if (picked) parts.push(this.pickedBox(picked));
     parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)), el('ul', { className: 'race-list' }, ...rows));
     if (!list.length) parts.push(el('p', { className: 'small', textContent: 'No races yet: name one and press New, then click on the map to add its start and checkpoints.' }));
     if (e) parts.push(this.editPanel(e));
     this.panel.replaceChildren(...parts);
+  }
+
+  /** While a race is on: its name and "End race", which asks first. */
+  private runBox(): HTMLElement {
+    const run = this.host.races.run!;
+    const what = run.counts ? 'Racing' : 'Test-driving';
+    const setConfirm = (on: boolean) => {
+      this.confirmEnd = on;
+      this.render();
+    };
+    return el(
+      'div',
+      { className: 'race-picked race-running' },
+      el('div', { className: 'race-title', textContent: `${what}: ${run.race.name}` }),
+      ...(this.confirmEnd
+        ? [
+            el('small', { textContent: 'End this race now? The time is not counted.' }),
+            el(
+              'div',
+              { className: 'map-buttons' },
+              button('Yes, end the race', 'End the race and keep driving freely', () => {
+                this.confirmEnd = false;
+                this.host.races.abort('Race ended');
+                this.host.closeMap();
+              }),
+              button('Keep racing', 'Back to the race', () => setConfirm(false)),
+            ),
+          ]
+        : [el('small', { textContent: `Also without the map: ${this.host.keys('race-abort')}.` }), el('div', { className: 'map-buttons' }, button('End race', 'End the race (asks first)', () => setConfirm(true)))]),
+    );
   }
 
   private startButton(id: string, name: string): HTMLButtonElement {
