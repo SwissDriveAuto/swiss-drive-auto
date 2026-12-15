@@ -34,6 +34,7 @@ import {
   FogExp2,
   HemisphereLight,
   Material,
+  MathUtils,
   Mesh,
   MeshLambertMaterial,
   NeutralToneMapping,
@@ -84,6 +85,8 @@ const ATMOS = {
   /** Haze: fog density per metre over the village, and over the house's own ground plane. */
   fogDensity: 3.6e-4,
   fogDensityHouse: 5e-3,
+  /** Near the ground in game mode, separate wooded ridges with at least 14% haze at 3 km. */
+  gameFogDensity: 1.3e-4,
   /** New shadows on the photo: the tint at full shadow (linear), and the photo brightness (linear luma) below which they fade out. */
   shadowTint: [0.42, 0.47, 0.58],
   photoDark: [0.015, 0.09],
@@ -237,6 +240,7 @@ export interface FrameState {
   heightAboveGround: number;
   /** Whether the camera is inside the house. */
   indoor: boolean;
+  gameGround: boolean;
 }
 
 export class Graphics {
@@ -261,6 +265,7 @@ export class Graphics {
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
   private oldFog: Fog | undefined;
   private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
+  private baseDensity = this.atmosFog.density;
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
   private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material; other?: Material }>();
   private readonly photoOf = new Map<Material, Material>();
@@ -311,7 +316,8 @@ export class Graphics {
     this.edgeWidth = atmosphere.edgeWidth ?? ATMOS.edgeWidth;
     // the old look: fog from 0.8 to 2.5 times the square size (at most 30 km away on a large world)
     this.oldFog = new Fog(OLD.sky, Math.min(size * 0.8, 12000), Math.min(size * 2.5, 30000));
-    this.atmosFog = new FogExp2(ATMOS.horizon, atmosphere.fogDensity ?? ATMOS.fogDensity);
+    this.baseDensity = atmosphere.fogDensity ?? ATMOS.fogDensity;
+    this.atmosFog.density = this.baseDensity;
     this.apply();
   }
 
@@ -442,6 +448,9 @@ export class Graphics {
   update(camera: Camera & { far: number }, state: FrameState, dt: number): void {
     const s = this.settings;
     if (this.sky.visible) {
+      // Keep the package's visibility for aerial imagery and high flight.
+      const ground = state.gameGround ? 1 - MathUtils.smoothstep(state.heightAboveGround, 30, 500) : 0;
+      this.atmosFog.density = this.baseDensity + ground * Math.max(0, ATMOS.gameFogDensity - this.baseDensity);
       camera.getWorldPosition(this.sky.position);
       this.sky.scale.setScalar(camera.far * 0.5);
       this.sky.updateMatrixWorld();
