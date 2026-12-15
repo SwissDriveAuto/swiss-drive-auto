@@ -148,9 +148,11 @@ export class Driving {
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
   }
 
-  /** Hides and stops the random checkpoint run while a user race is on (and shows it again after). */
+  /** Hides and stops the random checkpoint run while a user race is on, and shows it again after, from its start (its old clock is not resumed). */
   set quiet(on: boolean) {
+    const resume = this.quietRun && !on;
     this.quietRun = on;
+    if (resume && this.run) this.newRun(this.seed);
     this.markers.visible = this.active && !on;
   }
 
