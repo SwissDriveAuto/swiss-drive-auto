@@ -113,10 +113,10 @@ interface WorldUniforms {
 
 /**
  * Patches a three.js material (any built-in one) to fade into the fog
- * colour near the village edge and, when `photo`, to show its colour unlit
+ * colour near the village edge and, in photo mode, to show its colour unlit
  * times the sun's shadow term. Earlier `onBeforeCompile` patches are kept.
  */
-function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: boolean): void {
+function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: 'lit' | 'ground' | 'photo'): void {
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
@@ -137,11 +137,20 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: 
   }
 #endif`,
       );
-    if (photo) {
-      // unlit meshes may have no normals, and they cast no shadow themselves (no acne): no normal offset for the shadow lookup, so shadows touch the walls that cast them
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-        .replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0\n  vSunShadowWorldNormal = vec3(0.0);\n#endif');
+    if (mode !== 'lit') {
+      // Terrain and roads only receive shadows. Offsetting the lookup along
+      // the normal would leave a strip of light at the foot of each caster.
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <shadowmap_vertex>',
+        `#include <shadowmap_vertex>
+#if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
+  vSunShadowWorldNormal = vec3(0.0);
+#endif`,
+      );
+    }
+    if (mode === 'photo') {
+      // Unlit meshes may have no normals.
+      shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);');
       fragment = fragment
         .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>\nuniform vec3 vtShadowTint;\nuniform vec2 vtPhotoDark;')
         .replace(
@@ -160,7 +169,7 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: 
     }
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-world-${photo ? 'photo' : 'lit'}`;
+  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-world-${mode}`;
   material.needsUpdate = true;
 }
 
@@ -175,7 +184,7 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   m.fog = source.fog;
   m.onBeforeCompile = source.onBeforeCompile;
   m.customProgramCacheKey = source.customProgramCacheKey;
-  patchWorldMaterial(m, uniforms, true);
+  patchWorldMaterial(m, uniforms, 'photo');
   return m;
 }
 
@@ -351,7 +360,7 @@ export class Graphics {
         const swap = { mesh, unlit: mat, photo };
         this.swaps.add(swap);
         mesh.material = this.settings.atmosphere ? photo : mat;
-      } else this.patch(mat);
+      } else this.patch(mat, 'ground');
     });
   }
 
@@ -364,7 +373,7 @@ export class Graphics {
     for (const sw of this.swaps) {
       if (sw.mesh !== mesh) continue;
       if (material) {
-        this.patch(material);
+        this.patch(material, 'ground');
         sw.other = material;
       } else delete sw.other;
       mesh.material = material ?? (this.settings.atmosphere ? sw.photo : sw.unlit);
@@ -438,10 +447,10 @@ export class Graphics {
     this.patch(mat);
   }
 
-  private patch(mat: Material): void {
+  private patch(mat: Material, mode: 'lit' | 'ground' = 'lit'): void {
     if (this.patched.has(mat)) return;
     this.patched.add(mat);
-    patchWorldMaterial(mat, this.uniforms, false);
+    patchWorldMaterial(mat, this.uniforms, mode);
   }
 
   /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. */
