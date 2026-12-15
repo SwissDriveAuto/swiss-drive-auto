@@ -25,3 +25,7 @@ A recorded engine is a few seamless loops of the engine held at a steady speed (
 `vehicle` is `car` or `bike`. `idle` and `redline` (rpm) are optional; by default they are the lowest and the highest loop.
 
 Only add recordings whose licence allows it (CC0 or a licence you follow, with the credit in `credit`), and commit them only when the licence allows redistribution.
+
+## Shipped packs
+
+- `oga-car/`: "racing car engine sound loops" by domasx2, https://opengameart.org/content/racing-car-engine-sound-loops, CC0, cut from a public-domain pdsounds.org recording. The six files are the original WAVs, renamed `loop_0` … `loop_5`; they differ in pitch only. Their rpm in `packs.json` comes from the measured firing pitch (about 43 Hz for `loop_0`, 60–76 Hz for the others), scaled so the lowest loop is 1700 rpm.

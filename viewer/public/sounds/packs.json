@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "name": "Racing car (recorded loops)",
+    "vehicle": "car",
+    "credit": "\"racing car engine sound loops\" by domasx2, https://opengameart.org/content/racing-car-engine-sound-loops, CC0 (cut from a public-domain pdsounds.org recording)",
+    "idle": 1000,
+    "redline": 6500,
+    "loops": [
+      { "file": "oga-car/loop_0.wav", "rpm": 1700 },
+      { "file": "oga-car/loop_1.wav", "rpm": 2370 },
+      { "file": "oga-car/loop_2.wav", "rpm": 2570 },
+      { "file": "oga-car/loop_3.wav", "rpm": 2730 },
+      { "file": "oga-car/loop_4.wav", "rpm": 2900 },
+      { "file": "oga-car/loop_5.wav", "rpm": 3000 }
+    ]
+  }
+]
