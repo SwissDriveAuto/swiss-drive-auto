@@ -230,6 +230,35 @@ describe('motorbike', () => {
     assert.ok(car > 5 && bike > car * 1.1, `bike ${bike.toFixed(1)} m, car ${car.toFixed(1)} m`);
   });
 
+  it('flies off a small hump and off the top of a steep bank, but is not launched by a vertical step', () => {
+    /** Seconds in the air from z = 20 going north at `speed` over the ground `h`, coasting. */
+    const airtime = (h: (x: number, z: number) => number, speed: number): { air: number; up: number } => {
+      const v = new Bike(env(h));
+      launch(v, 20, speed);
+      let air = 0;
+      let up = 0;
+      ride(v, 5, input(0), () => {
+        if (!v.grounded) {
+          air += 1 / 60;
+          up = Math.max(up, v.position.y - h(v.position.x, v.position.z));
+        }
+      });
+      return { air, up };
+    };
+    // a hump 1 m high and 10 m long, as the terrain beside a road has them: the suspension's kick throws the bike off its top
+    const hump = (_x: number, z: number) => (z < 0 && z > -10 ? BASE + 0.5 * (1 - Math.cos((2 * Math.PI * -z) / 10)) : BASE);
+    const fast = airtime(hump, 25);
+    assert.ok(fast.air > 1 && fast.up > 2, `off the hump at 90 km/h: ${fast.air.toFixed(2)} s, ${fast.up.toFixed(2)} m up`);
+    assert.ok(airtime(hump, 12).air < fast.air * 0.8, 'less air when slower');
+    // a bank of 55° (steeper than the car's step limit) up 2 m onto a plateau 3 m long, then down again: a kicker
+    const tan = Math.tan((55 * Math.PI) / 180);
+    const bank = (_x: number, z: number) => (z > 0 ? BASE : -z < 2 / tan ? BASE - z * tan : -z < 2 / tan + 3 ? BASE + 2 : BASE);
+    assert.ok(airtime(bank, 20).up > 3, 'launched off the top of the bank');
+    // a 1 m step (a kerb, a deck's edge): put onto it, never launched
+    const step = (_x: number, z: number) => (z < 0 && z > -6 ? BASE + 1 : BASE);
+    assert.ok(airtime(step, 20).up < 1.3, `not thrown up by a step (${airtime(step, 20).up.toFixed(2)} m)`);
+  });
+
   it('does not pass through a thin wall at 2000 km/h (shorter steps at speed)', () => {
     // a wall 1 m thick: only a body that ends a step inside it is pushed back
     const thin: Pick<CollisionWorld, 'pushOut'> = {

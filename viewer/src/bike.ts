@@ -32,7 +32,7 @@
  * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
  */
 import { Euler, Vector3 } from 'three';
-import { CAR, groundFollow, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { CAR, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -41,6 +41,9 @@ export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
   path: { topSpeed: 22, grip: 0.88, rolling: 0.55 },
   off: { topSpeed: 20, grip: 0.82, rolling: 0.7 },
 };
+
+/** The run over which the bike measures how steeply the ground rises at a wheel, m. */
+const STEEP_BASE = 0.25;
 
 export const BIKE = {
   wheelbase: 1.48,
@@ -62,6 +65,14 @@ export const BIKE = {
   suspension: 4,
   /** The springs' rebound: the upward speed off a lip is multiplied by this. */
   pop: 1.1,
+  /**
+   * The arcade kick: the suspension keeps the fastest upward speed the ground gave it, losing this much a
+   * second (m/s²), and a take-off at a crest leaves with what is left of it, so a bike ridden fast up a
+   * bank or over a hump flies off the top instead of tipping over it.
+   */
+  kickDecay: 20,
+  /** Steepest rise the bike rides up as a slope (rise over run, about 72°): banks beside roads launch it, walls and kerbs do not. */
+  stepGrade: 3,
   /** The most the bike leans in a corner, rad (about 49°), and how fast it gets there, 1/s. */
   maxLean: 0.85,
   leanRate: 7,
@@ -148,6 +159,8 @@ export class Bike implements DriveVehicle {
   steer = 0;
   wheelSpin = 0;
   grounded = true;
+  /** The upward speed the suspension holds for a take-off (see BIKE.kickDecay), m/s. */
+  private kick = 0;
   braking = false;
   surface: Surface = 'paved';
   hit = false;
@@ -187,7 +200,7 @@ export class Bike implements DriveVehicle {
   place(x: number, z: number, yaw: number, nearY = Infinity): void {
     this.position.set(x, 0, z);
     this.yaw = yaw;
-    this.vx = this.vz = this.vy = 0;
+    this.vx = this.vz = this.vy = this.kick = 0;
     this.steer = 0;
     this.acc = 0;
     this.boost = undefined;
@@ -395,8 +408,11 @@ export class Bike implements DriveVehicle {
     this.wheelieRun = { time: 0, distance: 0 };
   }
 
-  /** Ground height and pitch under the two wheels. */
-  private wheelGround(nearY: number): { height: number; pitch: number } | undefined {
+  /**
+   * Ground height and pitch under the two wheels, and how steeply the ground rises at either wheel in the
+   * way the bike moves (rise over run over the last STEEP_BASE m): a step stands near-vertical there, a bank does not.
+   */
+  private wheelGround(nearY: number): { height: number; pitch: number; steep: number } | undefined {
     const p = this.position;
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
@@ -404,24 +420,34 @@ export class Bike implements DriveVehicle {
     const front = this.env.groundAt(p.x + fx * h, p.z + fz * h, nearY);
     const rear = this.env.groundAt(p.x - fx * h, p.z - fz * h, nearY);
     if (front === undefined || rear === undefined) return undefined;
-    return { height: (front + rear) / 2, pitch: Math.atan2(front - rear, BIKE.wheelbase) };
+    const back = this.speed < 0 ? -STEEP_BASE : STEEP_BASE;
+    const rise = (at: number, ground: number) => {
+      const before = this.env.groundAt(p.x + fx * (at - back), p.z + fz * (at - back), nearY);
+      return before === undefined ? 0 : (ground - before) / STEEP_BASE;
+    };
+    const steep = Math.max(rise(h, front), rise(-h, rear));
+    return { height: (front + rear) / 2, pitch: Math.atan2(front - rear, BIKE.wheelbase), steep };
   }
 
-  private vertical(dt: number, g: { height: number; pitch: number }): void {
+  private vertical(dt: number, g: { height: number; pitch: number; steep: number }): void {
     const p = this.position;
     if (this.grounded) {
       const follow = (g.height - p.y) / dt;
       if (follow < this.vy - (CAR.gravity + BIKE.suspension) * dt && g.height < p.y - 0.02) {
         // off a crest or a lip: the body keeps its pitch and turn rate into the air
         this.grounded = false;
+        this.vy = Math.max(this.vy, this.kick);
         if (this.vy > 0) this.vy *= BIKE.pop;
+        this.kick = 0;
         this.pitchRate = this.wheelieRate;
         this.wheelie = this.wheelieRate = 0;
         this.endWheelie();
         this.vy -= BIKE.airGravity * dt;
         p.y += this.vy * dt;
       } else {
-        this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
+        // up a step (steeper than a slope at a wheel) the bike is put onto it and keeps its own vertical speed; up a slope or a bank it takes the ground's
+        this.vy = g.steep > BIKE.stepGrade ? Math.min(this.vy, 0) : Math.max(-30, Math.min(30, (g.height - p.y) / dt));
+        this.kick = Math.max(this.vy, this.kick - BIKE.kickDecay * dt, 0);
         p.y = g.height;
         this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 20);
         this.pitch = this.groundPitch + this.wheelie;
