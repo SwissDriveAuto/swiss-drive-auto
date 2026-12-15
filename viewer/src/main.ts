@@ -712,18 +712,6 @@ async function startRace(id: string): Promise<void> {
   await r.start(race);
 }
 
-/** The Teleport button of the Races list or a start flag: in the vehicle (getting in when on foot) on the start line, the race not started. */
-async function teleportToRace(id: string): Promise<void> {
-  const r = races;
-  const st = r?.current(id)?.start;
-  if (!r || !teleporter || !st) return;
-  if (nav?.mapOpen) nav.toggleMap();
-  if (r.racing) r.abort('');
-  const p = driving?.active ? driving.vehicle.position : walker!.position;
-  if (Math.hypot(p.x - st.x, p.z - st.z) > 200 && !(await teleporter.go(st.x, st.z, { yaw: st.yaw, roads: true, force: true, label: `the start of ${r.current(id)!.name}` }))) return;
-  await r.toStart(id);
-}
-
 /** Races over the scenery: the store on the viewer's server, the 2D and 3D designers. */
 function setupRaces(v: Scenery): void {
   const r = new Races({
@@ -805,7 +793,7 @@ function setupRaces(v: Scenery): void {
     player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
     setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
     startRace: (id) => void startRace(id),
-    teleportToRace: (id) => void teleportToRace(id),
+    teleport: (x, z, label) => teleportTo(x, z, label),
     design3d() {
       if (nav?.mapOpen) nav.toggleMap();
       void designer?.toggle(true);
