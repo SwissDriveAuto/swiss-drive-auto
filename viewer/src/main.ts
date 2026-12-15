@@ -63,6 +63,8 @@ import { HttpUserStore } from './user-store.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays } from './map-screen.ts';
+import { Minimap, type MinimapLayers } from './minimap.ts';
+import { Compass } from './compass.ts';
 import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText } from './location.ts';
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
@@ -105,7 +107,9 @@ const driveKeysEl = document.getElementById('drive-keys')!;
 const attributionEl = document.getElementById('attribution')!;
 const hud = new Hud(document.getElementById('stats')!, document.getElementById('stats-box')!, document.getElementById('message')!, document.getElementById('location')!);
 const locationHud = new LocationHud(hud);
-const driveHud = new DriveHud(document.getElementById('drive')!);
+const minimap = new Minimap(document.getElementById('minimap') as HTMLCanvasElement);
+const compass = new Compass(document.getElementById('compass') as HTMLCanvasElement);
+const driveHud = new DriveHud(document.getElementById('drive')!, minimap);
 const wheelieMeter = new WheelieMeter(document.getElementById('drive-dash')!);
 
 // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `?depth=standard` turns it off
@@ -244,6 +248,7 @@ function useSettings(s: Settings): void {
   if (driving) useVehicleOptions(driving, o);
   engineSound.volume = o.sound ? o.soundVolume : 0;
   engineSound.choice = { car: o.carSound, bike: o.bikeSound };
+  driveHud.showMap = o.minimap;
   // the building look when it was changed on the settings page (not at the start: `?buildings=` holds for the visit)
   if (o.buildingLook !== storedBuilding) {
     const first = storedBuilding < 0;
@@ -707,6 +712,18 @@ async function startRace(id: string): Promise<void> {
   await r.start(race);
 }
 
+/** The Teleport button of the Races list or a start flag: in the vehicle (getting in when on foot) on the start line, the race not started. */
+async function teleportToRace(id: string): Promise<void> {
+  const r = races;
+  const st = r?.current(id)?.start;
+  if (!r || !teleporter || !st) return;
+  if (nav?.mapOpen) nav.toggleMap();
+  if (r.racing) r.abort('');
+  const p = driving?.active ? driving.vehicle.position : walker!.position;
+  if (Math.hypot(p.x - st.x, p.z - st.z) > 200 && !(await teleporter.go(st.x, st.z, { yaw: st.yaw, roads: true, force: true, label: `the start of ${r.current(id)!.name}` }))) return;
+  await r.toStart(id);
+}
+
 /** Races over the scenery: the store on the viewer's server, the 2D and 3D designers. */
 function setupRaces(v: Scenery): void {
   const r = new Races({
@@ -788,7 +805,7 @@ function setupRaces(v: Scenery): void {
     player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
     setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
     startRace: (id) => void startRace(id),
-    teleport: (x, z, label) => teleportTo(x, z, label),
+    teleportToRace: (id) => void teleportToRace(id),
     design3d() {
       if (nav?.mapOpen) nav.toggleMap();
       void designer?.toggle(true);
@@ -1450,6 +1467,34 @@ const camPos = new Vector3();
 
 /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
 /** Where the player is: the car while driving, else the walker. */
+/** Metres from the player to the edge of the minimap while flying (zoomed out: the road lines are loaded 1.5 km around). */
+const FLY_MAP_RANGE = 1200;
+/** The roads for the minimap while flying (the driving roads, loaded once asked for). */
+let flyRoads: MinimapLayers['roads'] | 'loading' | undefined;
+let lastFlyMap = 0;
+
+/** The compass and the zoomed-out minimap while flying (the minimap while driving is the driving HUD's). */
+function updateFlyingHud(o: Options, time: number, paused: boolean): void {
+  const flying = !!walker?.fly && !driving?.active && !renderer.xr.isPresenting && !paused;
+  compass.visible = flying && o.compass;
+  if (flying && o.compass) compass.draw(desktop.yaw);
+  if (driving?.active) return;
+  const map = flying && o.minimap && !!village;
+  minimap.visible = map;
+  if (!map || time - lastFlyMap < 100) return;
+  lastFlyMap = time;
+  if (flyRoads === undefined && village) {
+    flyRoads = 'loading';
+    void village.driveRoads().then((dr) => (flyRoads = typeof dr === 'string' ? undefined : dr.roads), () => (flyRoads = undefined));
+  }
+  const p = walker!.position;
+  minimap.draw(
+    { x: p.x, z: p.z, yaw: desktop.yaw, range: FLY_MAP_RANGE },
+    { ...(typeof flyRoads === 'object' ? { roads: flyRoads } : {}), ...(nav?.minimapRoute ? { route: nav.minimapRoute } : {}), starts: races?.hud().starts ?? [] },
+    time / 1000,
+  );
+}
+
 function playerPosition(): { x: number; y: number; z: number; yaw: number } | undefined {
   const car = driving?.active ? driving.vehicle : undefined;
   const p = car?.position ?? walker?.position;
@@ -1574,6 +1619,7 @@ renderer.setAnimationLoop((time) => {
     const car = driving?.active ? driving.vehicle : undefined;
     const p = car?.position ?? walker.position;
     locationHud.update(performance.now(), { coords: o.showCoords, address: o.showAddress }, { x: p.x, y: p.y, z: p.z, driving: !!car, aboveGround: heightAboveGround() });
+    updateFlyingHud(o, time, paused);
   }
   if (time - lastHud > 500) {
     lastHud = time;

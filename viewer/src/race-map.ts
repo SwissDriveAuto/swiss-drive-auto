@@ -28,8 +28,8 @@ export interface RaceMapHost {
   setDestination(x: number, z: number, label: string): void;
   /** Closes the map, teleports to the race's start in the current vehicle (getting in when on foot) and starts it (races.ts `prepare`, then `start`). */
   startRace(id: string): void;
-  /** Teleports to a point and closes the map. */
-  teleport?(x: number, z: number, label: string): void;
+  /** Closes the map and puts the player in the vehicle on the race's start line (getting in when on foot), without starting it. */
+  teleportToRace?(id: string): void;
   /** Closes the map and turns the 3D designer on for the edited race. */
   design3d(): void;
   /** Closes the map and test-drives the edited race (from a little before checkpoint `from`, the finish when it is the number of checkpoints; else from the start). */
@@ -165,6 +165,7 @@ export class RaceMap implements MapOverlay {
           'div',
           { className: 'map-buttons' },
           ...(r.startable ? [this.startButton(r.id, r.name)] : []),
+          ...(r.start ? this.teleportButton(r.id, r.name) : []),
           button(editing ? 'Editing' : 'Edit', 'Edit this race on the map', () => void races.edit(r.id), editing),
           button('Route', 'Route to its start', () => r.start && this.host.setDestination(r.start.x, r.start.z, `Start of ${r.name}`), !r.start),
           button('Rename', 'Rename the race', () => {
@@ -199,6 +200,11 @@ export class RaceMap implements MapOverlay {
     return b;
   }
 
+  private teleportButton(id: string, name: string): HTMLButtonElement[] {
+    const go = this.host.teleportToRace;
+    return go ? [button('Teleport', `Close the map and put you in your vehicle on the start line of ${name}, ready: the race starts when you start it`, () => go(id))] : [];
+  }
+
   /** The race whose start flag was clicked: name, best times, Start, Route there, Teleport there, Edit. */
   private pickedBox(r: ReturnType<Races['list']>[number]): HTMLElement {
     const races = this.host.races;
@@ -215,7 +221,7 @@ export class RaceMap implements MapOverlay {
         { className: 'map-buttons' },
         ...(r.startable ? [this.startButton(r.id, r.name)] : []),
         button('Route there', 'Route to its start', () => this.host.setDestination(start.x, start.z, `Start of ${r.name}`)),
-        ...(this.host.teleport ? [button('Teleport there', 'Close the map and teleport to its start', () => this.host.teleport!(start.x, start.z, `the start of ${r.name}`))] : []),
+        ...(this.teleportButton(r.id, r.name)),
         button('Edit', 'Edit this race on the map', () => {
           this.picked = undefined;
           void races.edit(r.id);

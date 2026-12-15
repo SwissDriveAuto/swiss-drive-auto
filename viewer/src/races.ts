@@ -608,6 +608,24 @@ export class Races {
     return true;
   }
 
+  /** In the vehicle on the start line of race `id`, facing its way, without starting it (the start key or the start panel then starts it). */
+  async toStart(id: string): Promise<boolean> {
+    const race = this.current(id);
+    const st = race?.start;
+    if (!race || !st) return false;
+    const d = await this.host.enterCar();
+    if (typeof d === 'string') {
+      this.host.note(d);
+      return false;
+    }
+    this.attach(d);
+    if (this.active) this.abort('');
+    d.placeClear(st.x, st.z, st.yaw);
+    const how = this.host.hint('race-start');
+    this.host.note(`At the start of ${race.name}${how ? `: ${how} starts the race` : ''}`);
+    return true;
+  }
+
   /** The ghost of the best run with `vehicle` (each vehicle races its own). */
   private async loadGhost(id: string, vehicle: VehicleKind): Promise<void> {
     try {

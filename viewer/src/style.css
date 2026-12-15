@@ -218,13 +218,26 @@ kbd {
   padding: 4px 10px;
   line-height: 1.7;
 }
-#drive-map {
+#minimap {
   position: fixed;
   right: 12px;
   bottom: 40px;
   width: 200px;
   height: 200px;
   pointer-events: none;
+}
+#compass {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 320px;
+  height: 40px;
+  pointer-events: none;
+}
+#minimap[hidden],
+#compass[hidden] {
+  display: none;
 }
 /* the guide to the next gate: a chevron over it when on screen, else an arrow at the screen edge */
 #drive-guide {

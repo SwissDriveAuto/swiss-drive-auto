@@ -80,6 +80,8 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   helpLevel: { label: 'Key help on screen', note: 'H steps through it: while driving full, driving keys only, none', choices: ['None', 'Driving keys only', 'Full help'] },
   showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
   showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
+  minimap: { label: 'Minimap (bottom right): roads, route and race gates', note: 'while driving close up, while flying zoomed out' },
+  compass: { label: 'Compass (top) while flying' },
   treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides' },
   ghostCar: { label: 'Ghost car: replay the best run of a race', note: 'a translucent car, no collision' },
   carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: '120 is the built-in car; high speeds outrun the loading of the world' },
@@ -93,7 +95,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
 };
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed', 'ghostCar'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
-const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'showStats', 'showCoords', 'showAddress'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];

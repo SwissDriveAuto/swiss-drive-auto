@@ -41,6 +41,10 @@ export interface Options {
   showCoords: boolean;
   /** The location line (address, street, motorway and exit, locality) of world packages with the address layer. */
   showAddress: boolean;
+  /** The minimap at the bottom right while driving (close up) and flying (zoomed out). */
+  minimap: boolean;
+  /** The compass tape at the top while flying. */
+  compass: boolean;
   /** The trunks of the game look's trees stop the walker and the car (flying never collides). */
   treeCollisions: boolean;
   /** Races: a translucent ghost car replays the best run. */
@@ -89,7 +93,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showCoords: false, showAddress: true, treeCollisions: true, ghostCar: true, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144 };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -108,6 +112,8 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   helpLevel: { min: 0, max: 2, step: 1 },
   showCoords: 'boolean',
   showAddress: 'boolean',
+  minimap: 'boolean',
+  compass: 'boolean',
   treeCollisions: 'boolean',
   ghostCar: 'boolean',
   carTopSpeed: { min: 50, max: 400, step: 10 },

@@ -25,6 +25,8 @@
     <div id="message" class="panel" hidden></div>
     <div id="attribution" class="panel" hidden></div>
     <button id="settings-button" type="button" title="Settings: keys, gamepad, look speed (comma key)" aria-label="Settings">⚙</button>
+    <canvas id="minimap" width="200" height="200" hidden></canvas>
+    <canvas id="compass" width="320" height="40" hidden></canvas>
     <div id="drive" hidden>
       <div id="drive-guide" hidden>
         <div class="guide-body">
@@ -34,7 +36,6 @@
         </div>
       </div>
       <div id="drive-dash" class="panel"><span id="drive-kmh">0</span> <small>km/h</small><pre id="drive-run"></pre></div>
-      <canvas id="drive-map" width="200" height="200"></canvas>
       <div id="drive-keys" class="panel small"></div>
     </div>
     <div id="help" class="panel">
