@@ -48,6 +48,8 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { Splash } from './splash.ts';
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
+import { EngineSound } from './engine-sound.ts';
+import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
@@ -234,6 +236,7 @@ function useSettings(s: Settings): void {
   if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
   if (village) flySpeed = o.flySpeed / 3.6;
   if (driving) useVehicleOptions(driving, o);
+  engineSound.volume = o.soundVolume;
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -274,6 +277,9 @@ void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyM
   })
   .catch(() => undefined);
 let carWasHit = false;
+/** The driving sounds; `soundInput` holds the controls of a frame that drove (else the sound fades out). */
+const engineSound = new EngineSound();
+let soundInput: VehicleInput | undefined;
 let carSpeed = 0;
 /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
 let keyLean = 0;
@@ -1199,7 +1205,8 @@ function updateDriving(dt: number, now: number): void {
   const bike = d.kind === 'bike';
   keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
   const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
-  const event = d.update(dt, { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean }, now, walker);
+  soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
+  const event = d.update(dt, soundInput, now, walker);
   if (event === 'start') hud.setNote('Go! The clock is running');
   else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
   else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
@@ -1540,6 +1547,8 @@ renderer.setAnimationLoop((time) => {
     races.update(time / 1000, camPos.x, camPos.z, camPos.y);
   }
   removals?.update();
+  engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
+  soundInput = undefined;
   aimEl.hidden = !designer?.on || paused;
   graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
   if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);

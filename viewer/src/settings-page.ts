@@ -83,9 +83,10 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: '120 is the built-in car; high speeds outrun the loading of the world' },
   bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: '100 is the built-in motocross bike; it is quicker off the road than the car' },
   vehicle: { label: 'Vehicle to drive', note: 'the switch-vehicle key changes it, also while driving', choices: ['Car', 'Motocross motorbike'] },
+  soundVolume: { label: 'Driving sound: engine, tyres and wind', percent: true, note: '0 is off; the browser starts it after a key press or a click on the page' },
   flySpeed: { label: 'Flying speed over the village or world, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
 };
-const SPEED_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed', 'flySpeed'];
+const SPEED_OPTIONS: (keyof Options)[] = ['vehicle', 'soundVolume', 'carTopSpeed', 'bikeTopSpeed', 'flySpeed'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
 const DISPLAY_OPTIONS: (keyof Options)[] = ['groundLook', 'showStats', 'helpLevel', 'showCoords', 'showAddress', 'treeCollisions', 'ghostCar'];
