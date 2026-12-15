@@ -1,6 +1,7 @@
 # Hosting, storage and distribution: considerations
 
 Notes from the planning discussion of December 2026. Nothing here is built yet unless it says so. The specification (`PROJECT_SPEC.md`) stays the source of truth for decisions; this file records the reasoning and the open checks.
+See the [hosted racing pilot](HOSTED_PILOT.md) for a proposed private deployment and implementation sequence awaiting review.
 
 ## Decisions so far
 
