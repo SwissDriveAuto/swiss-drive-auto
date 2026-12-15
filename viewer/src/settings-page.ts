@@ -48,9 +48,11 @@ export interface SettingsHost {
   onClose(): void;
   /** The "Removed objects" tab's content (removal-tool.ts), when there is a world package. */
   removed?: HTMLElement;
+  /** Choices known only at run time (the recorded engine sounds), by option. */
+  choices?(key: keyof Options): readonly string[] | undefined;
 }
 
-type Tab = 'keys' | 'pad' | 'general' | 'removed';
+type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed';
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
@@ -73,8 +75,8 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
     note: 'Y cycles it; the imagery is a reference layer: low is about 2 m per pixel everywhere, high the finest downloaded (low where there is none)',
     choices: ['Game look: textures and trees', 'Aerial imagery, low', 'Aerial imagery, high'],
   },
-  buildingLook: { label: 'Buildings: facades, coloured or plain' },
-  showStats: { label: 'Frame-rate box (top left)', note: 'also its × and the key under Esc' },
+  buildingLook: { label: 'Buildings of world packages', note: 'B cycles it', choices: ['Facades: windows, walls and roof tiles', 'Coloured: roofs from the imagery, plaster walls', 'Plain: one wall and one roof colour'] },
+  showStats: { label: 'Frame-rate box (top left)', note: 'also its ×' },
   helpLevel: { label: 'Key help on screen', note: 'H steps through it: while driving full, driving keys only, none', choices: ['None', 'Driving keys only', 'Full help'] },
   showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
   showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
@@ -83,13 +85,20 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: '120 is the built-in car; high speeds outrun the loading of the world' },
   bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: '100 is the built-in motocross bike; it is quicker off the road than the car' },
   vehicle: { label: 'Vehicle to drive', note: 'the switch-vehicle key changes it, also while driving', choices: ['Car', 'Motocross motorbike'] },
-  soundVolume: { label: 'Driving sound: engine, tyres and wind', percent: true, note: '0 is off; the browser starts it after a key press or a click on the page' },
+  sound: { label: 'Driving sound: engine, tyres and wind', note: 'the browser starts it after a key press or a click on the page' },
+  soundVolume: { label: 'Volume', percent: true },
+  carSound: { label: 'Car engine', choices: [] },
+  bikeSound: { label: 'Motorbike engine', choices: [], note: 'recorded engines are added as files: see viewer/public/sounds/README.md' },
   flySpeed: { label: 'Flying speed over the village or world, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
 };
-const SPEED_OPTIONS: (keyof Options)[] = ['vehicle', 'soundVolume', 'carTopSpeed', 'bikeTopSpeed', 'flySpeed'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed', 'ghostCar'];
+const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'showStats', 'showCoords', 'showAddress'];
+const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
-const DISPLAY_OPTIONS: (keyof Options)[] = ['groundLook', 'showStats', 'helpLevel', 'showCoords', 'showAddress', 'treeCollisions', 'ghostCar'];
+/** Key groups shown open on the keyboard and gamepad pages (the others fold away). */
+const OPEN_GROUPS: readonly GroupId[] = ['foot', 'drive'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> & { className?: string } = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -129,7 +138,9 @@ export class SettingsPage {
   private readonly body: HTMLElement;
   private readonly status: HTMLElement;
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
-  private tab: Tab = 'keys';
+  private tab: Tab = 'driving';
+  /** The key groups unfolded on the keyboard and gamepad pages. */
+  private readonly unfolded = new Set<string>(OPEN_GROUPS.flatMap((g) => [`keys:${g}`, `pad:${g}`]));
   private capture: Capture | undefined;
   private dialog: { root: HTMLElement; cancel: () => void } | undefined;
   private padView: { name: HTMLElement; buttons: HTMLElement; axes: HTMLElement; preview: HTMLElement } | undefined;
@@ -143,9 +154,10 @@ export class SettingsPage {
     const tabBar = el('div', { className: 'settings-tabs' });
     tabBar.setAttribute('role', 'tablist');
     for (const [t, label] of [
-      ['keys', 'Keyboard'],
+      ['driving', 'Driving and sound'],
+      ['world', 'World and display'],
+      ['keys', 'Keyboard and mouse'],
       ['pad', 'Gamepad'],
-      ['general', 'General'],
       ...(host.removed ? ([['removed', 'Removed objects']] as const) : []),
     ] as const) {
       const b = button(label, () => this.show(t));
@@ -159,9 +171,18 @@ export class SettingsPage {
       'div',
       { className: 'settings-panel' },
       el('div', { className: 'settings-head' }, el('h2', {}, 'Settings'), tabBar, close),
-      el('p', { className: 'small settings-hint' }, 'Gamepad: d-pad or left stick to move, A to choose, B to go back, LB / RB for the tabs. Every change applies at once and is saved in this browser.'),
       this.body,
-      this.status,
+      el(
+        'div',
+        { className: 'settings-bottom' },
+        this.status,
+        el(
+          'div',
+          { className: 'settings-foot small' },
+        el('span', {}, 'Every change applies at once and is saved in this browser. Gamepad: d-pad to move, A to choose, B back, LB / RB for the pages.'),
+          el('span', { className: 'settings-actions' }, button('Export', () => this.exportFile(), '', 'Save the settings to a file'), button('Import', () => this.importFile(), '', 'Load settings from a file'), button('Reset all', () => this.confirmReset('all'), '', 'Everything back to the defaults')),
+        ),
+      ),
     );
     this.root = el('div', { id: 'settings', hidden: true }, this.panel);
     this.root.setAttribute('role', 'dialog');
@@ -171,6 +192,11 @@ export class SettingsPage {
     this.root.addEventListener('pointerdown', (e) => e.target === this.root && !this.dialog && !this.capture && this.close());
     window.addEventListener('keydown', (e) => this.onKey(e), true);
     if (!host.storage) this.setStatus('This browser does not let the page store settings (private mode?): changes last until the page is reloaded.', true);
+  }
+
+  /** Draws the page again (choices known later, such as the recorded engines). */
+  refresh(): void {
+    if (this.isOpen && !this.capture && !this.dialog) this.render();
   }
 
   get isOpen(): boolean {
@@ -237,10 +263,11 @@ export class SettingsPage {
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
     this.padView = undefined;
     const s = this.host.settings();
-    if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s.bindings));
-    else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s.bindings));
+    if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
+    else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, 'Removed buildings and trees'), this.host.removed);
-    else this.body.replaceChildren(...this.generalTab(s));
+    else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
+    else this.body.replaceChildren(...this.drivingTab(s));
     // keep the focus on the same control after a re-render
     if (focusKey) (this.body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`) as HTMLElement | null)?.focus();
   }
@@ -258,8 +285,18 @@ export class SettingsPage {
 
   // ---------------------------------------------------------------- keyboard tab
 
-  private keyboardTab(b: Bindings): Node[] {
-    const out: Node[] = [];
+  /** A key group that folds away: its heading opens and closes it (remembered while the page lives). */
+  private fold(id: string, title: string, ...content: Node[]): HTMLDetailsElement {
+    const summary = el('summary', {}, title);
+    summary.dataset.key = `fold:${id}`;
+    const d = el('details', { className: 'settings-fold', open: this.unfolded.has(id) }, summary, ...content);
+    d.addEventListener('toggle', () => (d.open ? this.unfolded.add(id) : this.unfolded.delete(id)));
+    return d;
+  }
+
+  private keyboardTab(s: Settings): Node[] {
+    const b = s.bindings;
+    const out: Node[] = [el('h3', {}, 'Mouse'), this.optionsTable(s, MOUSE_OPTIONS), el('h3', {}, 'Keys')];
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
       for (const a of SPECS) {
@@ -270,10 +307,10 @@ export class SettingsPage {
           this.keyRow(table, a, `${a.label}: ${a.neg}`, { id, field: 'neg', index: 0 }, b);
         } else this.keyRow(table, a, a.label, { id, field: 'keys', index: 0 }, b);
       }
-      out.push(el('h3', {}, GROUPS[group].label), table);
+      out.push(this.fold(`keys:${group}`, GROUPS[group].label, table));
     }
     out.push(
-      el('p', { className: 'small' }, 'Up to two keys per action. The same key may do one thing on foot and another in the car. Esc, Tab, F5, F11, F12, Ctrl, Alt and the system key stay the browser’s.'),
+      el('p', { className: 'small' }, 'Up to two keys per action; actions without a key can get one here. The same key may do one thing on foot and another in the car. Esc, Tab, F5, F11, F12, Ctrl, Alt and the system key stay the browser’s.'),
       el('div', { className: 'settings-actions' }, button('Reset keyboard to defaults', () => this.confirmReset('keys'))),
     );
     return out;
@@ -307,18 +344,20 @@ export class SettingsPage {
 
   // ---------------------------------------------------------------- gamepad tab
 
-  private padTab(b: Bindings): Node[] {
+  private padTab(s: Settings): Node[] {
+    const b = s.bindings;
     const name = el('p', { className: 'pad-name' });
     const buttons = el('div', { className: 'pad-buttons' });
     const axes = el('div', { className: 'pad-axes' });
     const preview = el('p', { className: 'small pad-preview' });
     this.padView = { name, buttons, axes, preview };
     const out: Node[] = [
-      el('h3', {}, 'Connected gamepad'),
-      name,
-      el('p', { className: 'small' }, 'What the browser reports, live: lit buttons are pressed, bars show the axes. Pads without the standard mapping use other numbers; bind them here by pressing them.'),
-      buttons,
-      axes,
+      el('h3', {}, 'Sticks'),
+      this.optionsTable(s, PAD_OPTIONS),
+      el('p', { className: 'small' }, 'Try it: move the sticks now; the line below shows what reaches the viewer with these values (100 % is the built-in behaviour).'),
+      preview,
+      this.fold('pad:live', 'Connected gamepad (live view)', name, el('p', { className: 'small' }, 'What the browser reports: lit buttons are pressed, bars show the axes. Pads without the standard mapping use other numbers; bind them here by pressing them.'), buttons, axes),
+      el('h3', {}, 'Buttons'),
     ];
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
@@ -326,7 +365,7 @@ export class SettingsPage {
         if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad))) continue;
         this.padRow(table, a, b);
       }
-      out.push(el('h3', {}, GROUPS[group].label), table);
+      out.push(this.fold(`pad:${group}`, GROUPS[group].label, table));
     }
     out.push(
       el('p', { className: 'small' }, 'Axes (moving, looking, throttle, steering) take up to four sources: a stick axis or a trigger, each with ⇅ to invert it; they add up. Buttons take one button, or a stick pushed one way. The same button may do one thing on foot and another in the car. VR controllers (Quest) keep their own layout and are not re-mapped here.'),
@@ -409,28 +448,16 @@ export class SettingsPage {
 
   // ---------------------------------------------------------------- general tab
 
-  private generalTab(s: Settings): Node[] {
-    const preview = el('p', { className: 'small pad-preview' });
-    this.padView = { name: el('span'), buttons: el('div'), axes: el('div'), preview };
+  private drivingTab(s: Settings): Node[] {
+    return [el('h3', {}, 'Vehicles'), this.optionsTable(s, VEHICLE_OPTIONS), el('h3', {}, 'Sound'), this.optionsTable(s, SOUND_OPTIONS)];
+  }
+
+  private worldTab(s: Settings): Node[] {
     return [
-      el('h3', {}, 'Display'),
-      this.optionsTable(s, DISPLAY_OPTIONS),
-      el('h3', {}, 'Vehicles and speed'),
-      this.optionsTable(s, SPEED_OPTIONS),
-      el('h3', {}, 'Mouse'),
-      this.optionsTable(s, MOUSE_OPTIONS),
-      el('h3', {}, 'Gamepad'),
-      this.optionsTable(s, PAD_OPTIONS),
-      el('p', { className: 'small' }, 'Try it: move the sticks now; the line below shows what reaches the viewer with these values (100 % is the built-in behaviour).'),
-      preview,
-      el('h3', {}, 'Settings file'),
-      el(
-        'div',
-        { className: 'settings-actions' },
-        button('Export to a file', () => this.exportFile()),
-        button('Import from a file', () => this.importFile()),
-        button('Reset everything to defaults', () => this.confirmReset('all')),
-      ),
+      el('h3', {}, 'What is shown'),
+      this.optionsTable(s, VIEW_OPTIONS),
+      el('h3', {}, 'Walking and flying'),
+      this.optionsTable(s, MOVING_OPTIONS),
       el('p', { className: 'small' }, `Saved in this browser only (localStorage, key “vt.settings.v1”), as the differences from the defaults. Address options (${Object.values(URL_OPTIONS)
         .map((p) => `?${p}=`)
         .join(', ')}) override the saved values for one visit.`),
@@ -441,7 +468,10 @@ export class SettingsPage {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
       const meta = OPTION_LABELS[key];
+      const choices = this.host.choices?.(key) ?? meta.choices;
       const range = OPTION_RANGES[key];
+      // the sound's own settings rest while the sound is off
+      const off = key !== 'sound' && SOUND_OPTIONS.includes(key) && !({ ...s.options, ...this.host.url }).sound;
       const fromUrl = key in this.host.url;
       const value = fromUrl ? this.host.url[key]! : s.options[key];
       const tr = table.insertRow();
@@ -457,21 +487,25 @@ export class SettingsPage {
         this.host.apply(next);
         this.setStatus(`${meta.label}: ${format(v)}. Saved.`);
       };
-      const format = (v: number | boolean) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : meta.choices ? (meta.choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
-      if (meta.choices) {
-        const select = el('select', { id, disabled: fromUrl });
+      const format = (v: number | boolean) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : choices ? (choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
+      if (choices) {
+        const select = el('select', { id, disabled: fromUrl || off });
         select.dataset.key = id;
-        meta.choices.forEach((text, i) => select.append(el('option', { value: String(i), selected: i === value }, text)));
+        choices.forEach((text, i) => select.append(el('option', { value: String(i), selected: i === value }, text)));
         select.addEventListener('change', () => commit(Number(select.value)));
         cell.append(select);
       } else if (range === 'boolean') {
         const box = el('input', { type: 'checkbox', id, checked: value as boolean, disabled: fromUrl });
         box.dataset.key = id;
-        box.addEventListener('change', () => commit(box.checked));
+        box.addEventListener('change', () => {
+          commit(box.checked);
+          // options that depend on this one (the sound's) follow
+          this.render();
+        });
         cell.append(box);
       } else {
         const out = el('output', { className: 'option-value' }, format(value as number));
-        const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl });
+        const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl || off });
         slider.dataset.key = id;
         slider.addEventListener('input', () => {
           out.textContent = format(Number(slider.value));
@@ -482,7 +516,7 @@ export class SettingsPage {
           this.render();
         }, 'clear', `Back to ${format(DEFAULT_OPTIONS[key])}`);
         reset.dataset.key = `${id}:d`;
-        reset.disabled = fromUrl;
+        reset.disabled = fromUrl || off;
         cell.append(slider, out, reset);
       }
     }
@@ -704,7 +738,7 @@ export class SettingsPage {
 
   private focusable(): HTMLElement[] {
     const scope = this.dialog?.root ?? this.panel;
-    return [...scope.querySelectorAll<HTMLElement>('button, input')].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !(this.dialog === undefined && x.closest('.settings-dialog')));
+    return [...scope.querySelectorAll<HTMLElement>('button, input, select, summary')].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !(this.dialog === undefined && x.closest('.settings-dialog')));
   }
 
   private moveFocus(step: number): void {

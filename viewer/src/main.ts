@@ -48,7 +48,7 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { Splash } from './splash.ts';
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
-import { EngineSound } from './engine-sound.ts';
+import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
@@ -214,6 +214,8 @@ const gamepad = new GamepadInput((a) => onAction(a, 'pad'), padOptions(effective
 
 /** The ground look of the settings last applied (see useSettings). */
 let storedGround = -1;
+/** The building look of the settings last applied. */
+let storedBuilding = -1;
 
 /** The driving sounds; `soundInput` holds the controls of a frame that drove (else the sound fades out). */
 const engineSound = new EngineSound();
@@ -240,7 +242,15 @@ function useSettings(s: Settings): void {
   if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
   if (village) flySpeed = o.flySpeed / 3.6;
   if (driving) useVehicleOptions(driving, o);
-  engineSound.volume = o.soundVolume;
+  engineSound.volume = o.sound ? o.soundVolume : 0;
+  engineSound.choice = { car: o.carSound, bike: o.bikeSound };
+  // the building look when it was changed on the settings page (not at the start: `?buildings=` holds for the visit)
+  if (o.buildingLook !== storedBuilding) {
+    const first = storedBuilding < 0;
+    storedBuilding = o.buildingLook;
+    const look = BUILDING_LOOKS[o.buildingLook];
+    if (!first && village?.hasBuildingColours && look && look !== buildingStyle) buildingStyle = village.setBuildingStyle(look);
+  }
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
@@ -267,7 +277,10 @@ const settingsPage = new SettingsPage({
     document.body.classList.remove('settings-open');
   },
   removed: removedTab,
+  choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
 });
+engineSound.onPacks = () => settingsPage.refresh();
+void engineSound.loadPacks();
 document.body.appendChild(settingsPage.root);
 const gear = document.getElementById('settings-button')!;
 gear.addEventListener('click', () => settingsPage.toggle());

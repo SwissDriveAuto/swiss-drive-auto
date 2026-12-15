@@ -145,11 +145,11 @@ describe('settings storage', () => {
 });
 
 describe('a new default against saved bindings', () => {
-  it('gives M to the map, and the colours J, without saved bindings', () => {
+  it('gives M to the map, and the colours no key, without saved bindings', () => {
     const { settings, warnings } = fromStored({ version: 1, bindings: { fly: { keys: ['Digit0'] } } });
     assert.deepEqual(warnings, []);
     assert.deepEqual(settings.bindings.map.keys, ['KeyM']);
-    assert.deepEqual(settings.bindings.colours.keys, ['KeyJ']);
+    assert.deepEqual(settings.bindings.colours.keys, []);
   });
 
   it('keeps a saved M on another action and takes it from the map instead, with a warning', () => {

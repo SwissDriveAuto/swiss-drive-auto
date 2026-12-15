@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BIKE_VOICE, CAR_VOICE, SoundModel } from './engine-sound.ts';
+import { BIKE_VOICE, BIKE_VOICES, CAR_VOICE, CAR_VOICES, engineChoices, engineLoop, loopWeights, SoundModel } from './engine-sound.ts';
 import { SURFACES, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 
 /** A vehicle heading north (yaw 0: forward is −z) at `speed` m/s, sliding sideways at `side` m/s. */
@@ -59,5 +59,37 @@ describe('engine sound', () => {
     assert.equal(g.skid, 0);
     assert.ok(g.crunch > 0.5, 'gravel');
     assert.ok(m.step(1 / 60, vehicle(35), gas).wind > m.step(1 / 60, vehicle(10), gas).wind, 'more wind faster');
+  });
+});
+
+describe('engine voices', () => {
+  it('makes a loop of firing pulses for every built-in engine, loud and without gaps or overflow', () => {
+    for (const v of [...CAR_VOICES, ...BIKE_VOICES]) {
+      const loop = engineLoop(v, 8000);
+      assert.ok(loop.length > 1000, v.name);
+      let peak = 0;
+      let energy = 0;
+      for (const x of loop) {
+        assert.ok(Number.isFinite(x));
+        peak = Math.max(peak, Math.abs(x));
+        energy += x * x;
+      }
+      assert.ok(Math.abs(peak - 1) < 1e-6, `${v.name}: normalised`);
+      assert.ok(Math.sqrt(energy / loop.length) > 0.05, `${v.name}: not silent`);
+    }
+  });
+
+  it('crossfades the two recorded loops nearest to the engine speed', () => {
+    assert.deepEqual(loopWeights([1000, 4000, 7000], 500), [1, 0, 0]);
+    assert.deepEqual(loopWeights([7000, 1000, 4000], 9000), [1, 0, 0]);
+    const w = loopWeights([1000, 4000, 7000], 5500);
+    assert.equal(w[0], 0);
+    assert.ok(Math.abs(w[1]! - Math.SQRT1_2) < 1e-9 && Math.abs(w[2]! - Math.SQRT1_2) < 1e-9, 'half way: equal power');
+  });
+
+  it('offers the built-in engines first, then the recorded ones of that vehicle', () => {
+    const packs = [{ name: 'Test V8', vehicle: 'car' as const, loops: [{ file: 'a.ogg', rpm: 3000 }] }];
+    assert.deepEqual(engineChoices('car', packs), [...CAR_VOICES.map((v) => v.name), 'Test V8 (recorded)']);
+    assert.deepEqual(engineChoices('bike', packs), BIKE_VOICES.map((v) => v.name));
   });
 });

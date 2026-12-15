@@ -44,18 +44,15 @@ describe('default gamepad bindings (characterisation)', () => {
   });
 });
 
-/** The key handling before the bindings model, copied from input.ts and main.ts; since the map (spec v0.15) M opens the map and the colours moved to J. */
+/** The key handling before the bindings model, copied from input.ts and main.ts; since the map (spec v0.15) M opens the map; since v0.34 the plan colours (J), the frame-rate measurement (P) and the village roads (T) have no default key. */
 const LEGACY_KEY_ACTIONS: Record<string, string> = {
   KeyF: 'fly',
   KeyR: 'roof',
   KeyC: 'crouch',
   KeyM: 'map',
-  KeyJ: 'colours',
-  KeyP: 'measure',
   KeyO: 'quality',
   KeyH: 'help',
   KeyG: 'stairs',
-  KeyT: 'roads',
   KeyB: 'buildings',
   // added after the bindings model: the ground look (game textures / aerial imagery)
   KeyY: 'ground',
@@ -114,7 +111,8 @@ describe('default keyboard bindings (characterisation)', () => {
     for (const mode of MODES) {
       for (const code of codes) {
         // Enter starts a race (in the car; on foot it says to get in)
-        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : legacyAction(code);
+        // T lost the village roads (v0.34): outside the map it now teleports to the map's destination, as the map's own key
+        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : code === 'KeyT' ? 'map-teleport' : legacyAction(code);
         assert.deepEqual(keyActions(b, code, mode), legacy ? [legacy] : [], `${code} in ${mode}`);
       }
     }

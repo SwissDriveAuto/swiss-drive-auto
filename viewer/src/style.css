@@ -463,15 +463,48 @@ body.settings-open #VRButton {
   gap: 8px;
   margin: 8px 0;
 }
-.settings-status {
+.settings-bottom {
   position: sticky;
   bottom: -12px;
   margin: 8px -18px -12px;
-  padding: 6px 18px;
-  min-height: 1.4em;
+  padding: 4px 18px 6px;
   background: rgba(20, 24, 32, 0.98);
   border-top: 1px solid #3a4250;
+}
+.settings-status {
+  margin: 0;
+  min-height: 1.4em;
   color: #b9f6ca;
+}
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #a9b3c4;
+}
+.settings-foot .settings-actions {
+  margin: 0;
+  flex-wrap: nowrap;
+}
+.settings-foot button {
+  white-space: nowrap;
+}
+.settings-fold {
+  margin: 6px 0;
+  border: 1px solid #2a313d;
+  border-radius: 6px;
+  padding: 2px 10px;
+}
+.settings-fold > summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-weight: 600;
+  color: #ffe680;
+}
+.settings-fold[open] > summary {
+  border-bottom: 1px solid #2a313d;
+  margin-bottom: 4px;
 }
 .settings-panel .warn {
   color: #ffb4a8;
