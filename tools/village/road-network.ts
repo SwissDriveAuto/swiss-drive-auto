@@ -79,6 +79,8 @@ const PORTAL_GRADE = 0.08;
 const CUT_SLOPE = 1;
 const CUT_REACH = 12;
 /** Depth of a bridge deck (its drawn side faces), m: the terrain is kept at least this far under a deck. */
+/** Open links at most this long with tunnel lines at both ends belong to the tunnel, m. */
+const TUNNEL_LINK = 5;
 export const BRIDGE_DECK = 0.8;
 /** Height (and bank × half width) error of the thinned profile, m. */
 const PROFILE_TOLERANCE = 0.01;
@@ -452,6 +454,18 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     } else node.kind = 'junction';
   }
   for (const node of net.nodes) if (node.kind === 'join') setJoinOffsets(net, node);
+  // a short open link between tunnel lines is part of the tunnel: swissTLM3D joins a tunnel's carriageways
+  // inside the mountain with pieces of a metre or two that are not marked as tunnel, which made portals there
+  const tunnelAt = (n: number, self: number): NetLine | undefined => (n >= 0 ? net.nodes[n]!.ends.map((e) => net.lines[e.line]!).find((o, k) => o.tunnel && net.nodes[n]!.ends[k]!.line !== self) : undefined);
+  net.lines.forEach((l, i) => {
+    if (l.tunnel || l.carried || l.length > TUNNEL_LINK || !l.zs.every(Number.isFinite)) return;
+    const a = tunnelAt(l.nodes[0], i);
+    const b = tunnelAt(l.nodes[1], i);
+    if (!a || !b) return;
+    l.tunnel = true;
+    const name = a.name ?? b.name;
+    if (name !== undefined) l.name = name;
+  });
 
   // ---- junction plan views (the trims), then the profiles
   const junctions = new Map<NetNode, JunctionGeometry>();

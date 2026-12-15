@@ -6,6 +6,7 @@ import { roadCentrelines } from '../../tools/village/road-mesh.ts';
 import { buildRoadNetwork } from '../../tools/village/road-network.ts';
 import { tunnelHill as hill, tunnelLines } from '../../tools/village/tunnel-fixture.ts';
 import { tubeSection } from '../../tools/village/tunnels.ts';
+import type { RoadCentreline } from '../../tools/village/types.ts';
 import { tunnelPortals } from '../../tools/village/tunnel-portals.ts';
 import { Driving } from './drive.ts';
 import { RoadNetwork } from './roadnet.ts';
@@ -119,6 +120,28 @@ describe('road tunnels in the viewer', () => {
     }
     assert.ok(walls > 4);
     assert.equal(tubeGeometry(file.lines.filter((l) => !l.tunnel)), undefined, 'no tube without tunnels');
+  });
+
+  it('draws two tunnel lines in one bore as one tube, without the walls between them', () => {
+    // two eastbound carriageways 3 m apart at 500 m, each 7 m wide (the walls 4.5 m and more from each centreline)
+    const line = (z: number): RoadCentreline => ({ kind: 'Autobahn', surface: 'paved', width: 7, carried: false, tunnel: {}, points: [0, 500, z, 100, 500, z], profile: [0, 500, 0, 100, 500, 0], shoulder: 0 });
+    const both = tubeGeometry([line(0), line(-3)])!;
+    const hw = tubeSection(7, 0).halfWidth;
+    const pos = both.getAttribute('position');
+    const idx = both.getIndex()!;
+    let between = 0;
+    let outer = 0;
+    for (let t = 0; t < idx.count; t += 3) {
+      const ps = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, idx.getX(t + k)));
+      const z = (ps[0]!.z + ps[1]!.z + ps[2]!.z) / 3;
+      const y = (ps[0]!.y + ps[1]!.y + ps[2]!.y) / 3;
+      if (y < 500.5 || y > 502.5) continue;
+      // wall triangles: the inner walls stand at z −hw and −3 + hw, the outer ones at z hw and −3 − hw
+      if (Math.abs(z + hw) < 0.01 || Math.abs(z - (-3 + hw)) < 0.01) between++;
+      if (Math.abs(z - hw) < 0.01 || Math.abs(z - (-3 - hw)) < 0.01) outer++;
+    }
+    assert.equal(between, 0, 'no wall inside the other tube');
+    assert.ok(outer >= 4, 'the outer walls are drawn');
   });
 
   it('opens the terrain at the portals whose tube is loaded, near the camera only', () => {

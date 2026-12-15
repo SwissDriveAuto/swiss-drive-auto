@@ -352,6 +352,20 @@ describe('road network', () => {
     assert.ok(worst < 0.5, `slope from the road up to the ground (worst ${worst.toFixed(2)} m over 1:1)`);
   });
 
+  it('takes a short open link between tunnel lines into the tunnel', () => {
+    // two tunnel carriageways joined inside the mountain by a 1 m piece not marked as tunnel; a longer open road stays open
+    const n = net([
+      road([[0, 50, 500], [100, 50, 500]], { tunnel: true }),
+      road([[100, 50, 500], [101, 50, 500]]),
+      road([[101, 50, 500], [180, 50, 500]], { tunnel: true, name: 'Test tunnel' }),
+      road([[180, 50, 500], [190, 50, 500]]),
+    ], () => 530);
+    const link = n.lines.find((l) => Math.abs(l.length - 1) < 0.01)!;
+    assert.equal(link.tunnel, true);
+    assert.equal(link.name, 'Test tunnel');
+    assert.ok(!n.lines.find((l) => Math.abs(l.length - 10) < 0.01)!.tunnel, 'the road out of the mouth stays open');
+  });
+
   it('ends a terrain tile\'s skirt above a tunnel the tile edge crosses', () => {
     // a level tunnel at 500 m under ground at 515 m, east-west through the tile's west and east edges at N+50
     const n = net([road([[-50, 50, 500], [250, 50, 500]], { tunnel: true })], () => 515);

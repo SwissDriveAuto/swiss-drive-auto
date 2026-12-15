@@ -15,7 +15,7 @@
  * sources: the lamps are colour only.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
-import { HEAD_WALL_TOP, HEAD_WALL_WING, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/village/tunnels.ts';
+import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/village/tunnels.ts';
 import type { RoadCentreline } from '../../tools/village/types.ts';
 
 /** Lamps along the crown every this many metres. */
@@ -71,20 +71,49 @@ const leftOf = (dx: number, dz: number): [number, number] => {
   return [dz / l, -dx / l];
 };
 
-/** Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them. */
-function sweep(b: Builder, sec: TubeSection, stations: { x: number; y: number; z: number; nx: number; nz: number; s: number }[], kind: number): void {
+type Station = { x: number; y: number; z: number; nx: number; nz: number; s: number };
+
+/**
+ * Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them.
+ * `hidden`: a wall or vault point that is not drawn (inside another tube); a quad with all four corners hidden is left out.
+ */
+function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
   const ring = tubeRing(sec);
   const edges = ringEdges(ring.length);
-  let prev: number[] | undefined;
+  let prev: { ids: number[]; hide: boolean[] } | undefined;
   for (const st of stations) {
-    const ids = ring.map(([u, h]) => b.vertex(st.x + st.nx * u, st.y + h, st.z + st.nz * u, u, h, st.s, kind));
-    if (prev) for (const [i, j] of edges) b.quad(prev[i]!, ids[i]!, ids[j]!, prev[j]!);
-    prev = ids;
+    const at = ring.map(([u, h]) => [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as const);
+    const ids = ring.map(([u, h], k) => b.vertex(at[k]![0], at[k]![1], at[k]![2], u, h, st.s, kind));
+    // the floor and the skirts stay (under the road, level with the other tube's)
+    const hide = ring.map(([, h], k) => h >= 0 && !!hidden?.(at[k]![0], at[k]![1], at[k]![2]));
+    if (prev) for (const [i, j] of edges) if (!(prev.hide[i] && hide[i] && hide[j] && prev.hide[j])) b.quad(prev.ids[i]!, ids[i]!, ids[j]!, prev.ids[j]!);
+    prev = { ids, hide };
   }
 }
 
+/** Whether (x, y, z) lies inside the tube of `sec` along `stations` (by a margin), between its ends. */
+function insideTube(sec: TubeSection, stations: readonly Station[], x: number, y: number, z: number): boolean {
+  const m = 0.05;
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const a = stations[i]!;
+    const c = stations[i + 1]!;
+    const dx = c.x - a.x;
+    const dz = c.z - a.z;
+    const l2 = dx * dx + dz * dz;
+    if (l2 === 0) continue;
+    const t = ((x - a.x) * dx + (z - a.z) * dz) / l2;
+    if (t < 0 || t > 1) continue;
+    const l = Math.sqrt(l2);
+    const u = ((x - a.x) * dz - (z - a.z) * dx) / l;
+    if (Math.abs(u) > sec.halfWidth - m) continue;
+    const h = y - (a.y + (c.y - a.y) * t);
+    if (h > -m && h < roofAt(sec, u) - m) return true;
+  }
+  return false;
+}
+
 /** The stations of a centreline: its points (y is the deck with a profile), left offsets mitred at bends (at most twice), the files' end offsets where given. */
-function stationsOf(line: RoadCentreline): { x: number; y: number; z: number; nx: number; nz: number; s: number }[] {
+function stationsOf(line: RoadCentreline): Station[] {
   const p = line.points;
   const n = p.length / 3;
   if (n < 2) return [];
@@ -113,7 +142,9 @@ function stationsOf(line: RoadCentreline): { x: number; y: number; z: number; nx
 /** The tubes of a road tile's tunnel lines as one geometry, or undefined without any. */
 export function tubeGeometry(lines: readonly RoadCentreline[]): BufferGeometry | undefined {
   const b = new Builder();
-  for (const l of lines) if (l.tunnel) sweep(b, tubeSection(l.width, l.shoulder ?? 0), stationsOf(l), TUBE_KIND.tube);
+  const tubes = lines.filter((l) => l.tunnel).map((l) => ({ sec: tubeSection(l.width, l.shoulder ?? 0), stations: stationsOf(l) }));
+  // two tunnel lines in one bore (a carriageway each): the walls of one inside the other are not drawn, so the two read as one wide tunnel
+  for (const t of tubes) sweep(b, t.sec, t.stations, TUBE_KIND.tube, (x, y, z) => tubes.some((o) => o !== t && insideTube(o.sec, o.stations, x, y, z)));
   return b.geometry();
 }
 
