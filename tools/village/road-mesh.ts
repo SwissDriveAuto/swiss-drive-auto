@@ -18,7 +18,7 @@
 import type { Rect } from '../lib/geometry.ts';
 import { srgbToLinear } from '../house/gltf.ts';
 import { Mesh } from '../house/mesh.ts';
-import { pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
@@ -36,8 +36,6 @@ export interface RoadMeshResult {
   length: Map<string, number>;
 }
 
-/** Depth of the side faces of a bridge deck, m. */
-const BRIDGE_DECK = 0.8;
 
 const hexColour = (hex: string): [number, number, number] => {
   const n = Number.parseInt(hex.slice(1), 16);

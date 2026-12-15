@@ -293,7 +293,9 @@ describe('road network', () => {
     // the terrain under the bridge is left alone (no road end lowers the valley side past the abutment)
     const size = 120;
     const grid: Grid = { minE: E - 20, maxN: N + 220, res: 2, width: size, height: size, bands: 1, data: new Float32Array(size * size) };
-    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) grid.data[r * size + c] = valley(E - 20 + (c + 0.5) * 2);
+    // a real valley 9 m under the deck (the profile above saw the plain 500 m of `valley`)
+    const ground = (de: number) => (de < 100 ? 510 - 0.1 * de : de > 140 ? 500 : 491);
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) grid.data[r * size + c] = ground(-20 + (c + 0.5) * 2);
     const posts = new TerrainPosts(rect, 2, grid);
     const before = Float64Array.from(posts.heights);
     fitTerrainToRoads(posts, n);
@@ -312,6 +314,26 @@ describe('road network', () => {
     let low = Infinity;
     for (let s = 0; s <= open.length; s += 1) low = Math.min(low, profileAt(open.profile, s).h);
     assert.ok(low > 499.7, `no sag before the mouth (lowest ${low.toFixed(2)} m)`);
+  });
+
+  it('lowers a hillside that covers a bridge deck, and leaves the valley under a bridge alone', () => {
+    // a level bridge at 500 m from E+60 to E+140; the terrain is a 510 m hillside west of E+100 and a 480 m valley east of it
+    const hill = (e: number) => (e < E + 100 ? 510 : 480);
+    const n = net([road([[0, 50, 500], [60, 50, 500]]), road([[60, 50, 500], [140, 50, 500]], { carried: true })], hill);
+    const size = 120;
+    const grid: Grid = { minE: E - 20, maxN: N + 220, res: 2, width: size, height: size, bands: 1, data: new Float32Array(size * size) };
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) grid.data[r * size + c] = hill(E - 20 + (c + 0.5) * 2);
+    const posts = new TerrainPosts(rect, 2, grid);
+    const before = Float64Array.from(posts.heights);
+    fitTerrainToRoads(posts, n);
+    for (let j = 0; j <= posts.ny; j++)
+      for (let k = 0; k <= posts.nx; k++) {
+        const [pe, pn] = posts.post(k, j);
+        const i = j * (posts.nx + 1) + k;
+        if (pe < E + 64 || pe > E + 136 || Math.abs(pn - (N + 50)) > 4) continue;
+        if (before[i]! > 500) assert.ok(posts.heights[i]! < 499.3, `hillside under the deck lowered at E+${(pe - E).toFixed(0)} (${posts.heights[i]!.toFixed(2)})`);
+        else assert.equal(posts.heights[i], before[i], 'the valley under the bridge');
+      }
   });
 
   it('fits the terrain posts just below the roads, so the terrain never shows through', () => {

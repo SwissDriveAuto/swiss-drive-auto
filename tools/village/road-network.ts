@@ -74,6 +74,8 @@ const PROFILE_STEP = 2;
 const PORTAL_REACH = 30;
 /** Most grade the fade from a road's own heights back to the terrain may add (it is made longer where they differ more). */
 const PORTAL_GRADE = 0.08;
+/** Depth of a bridge deck (its drawn side faces), m: the terrain is kept at least this far under a deck. */
+export const BRIDGE_DECK = 0.8;
 /** Height (and bank × half width) error of the thinned profile, m. */
 const PROFILE_TOLERANCE = 0.01;
 
@@ -1157,10 +1159,13 @@ export interface FitOptions {
 /**
  * Fits the terrain posts to the roads, so the terrain never pokes through a
  * road and a road never floats far above it: posts within the drawn width
- * plus half a post spacing of a road (bridges excepted) are set just below
+ * plus half a post spacing of a ground road are set just below
  * its surface (lowered or raised), posts up to one and a half spacings
  * further out are only lowered (to the road's plane, its cross-fall carried
- * on), so no terrain triangle under the drawn road rises above it. Where
+ * on), so no terrain triangle under the drawn road rises above it. Under a
+ * bridge deck (to the same reach, not past its ends) the posts are only
+ * lowered, to BRIDGE_DECK under the deck, so a hillside never covers it (a
+ * bridge out of a tunnel mouth) and a valley below stays as it is. Where
  * roads overlap, the lowest wins.
  * Returns the number of posts changed. The result depends only on the post
  * positions, so neighbouring chunks agree on their shared edge.
@@ -1176,7 +1181,7 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
   const inside = new Float64Array(count).fill(Infinity);
   const band = new Float64Array(count).fill(Infinity);
   for (const line of net.lines) {
-    if (ownHeights(line)) continue;
+    if (line.tunnel) continue;
     const reach = line.ext + 1.5 * spacing;
     // past an end the terrain is fitted only where the road stops (a dead end, a tunnel mouth) or meets
     // other roads on the ground (the junction patch, the next ribbon); under a bridge and inside a tunnel's portal it is left alone
@@ -1210,10 +1215,15 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
           const beyond = i === 0 && along < 0 ? -along : i === line.pts.length - 2 && along > l ? along - l : 0;
           const end = i === 0 && along < 0 ? 0 : 1;
           if (beyond > 0 && !fitsPast[end]) continue;
+          const idx = j * (posts.nx + 1) + k;
+          if (line.carried) {
+            // under a bridge the terrain is only lowered, to below the deck: a hillside (a tunnel mouth, an abutment's slope) must not cover it
+            if (beyond === 0) band[idx] = Math.min(band[idx]!, k0.h - Math.abs(k0.b) * line.ext - BRIDGE_DECK - sink);
+            continue;
+          }
           // past a dead end the posts go down with the end's grade; past a node with other roads (a junction's plane) the grade carries on
           const past = beyond > 0 ? beyond * (dropsPast[end] ? -Math.abs(outwardGrade(line, end === 0)) : outwardGrade(line, end === 0)) : 0;
           const target = k0.h + k0.b * (cross(ab, ap) / l) - sink + past;
-          const idx = j * (posts.nx + 1) + k;
           if (d <= line.ext + insideReach) inside[idx] = Math.min(inside[idx]!, target);
           else band[idx] = Math.min(band[idx]!, target);
         }
