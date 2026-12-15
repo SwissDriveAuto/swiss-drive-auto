@@ -62,6 +62,7 @@ import { rowBox, selectNationalRoads } from './national-roads.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { tileImage } from './texture.ts';
 import { encodeTerrain, skirtBorder } from './terrain-format.ts';
+import { cutTubes, tubeBoxes } from '../tunnel-cut.ts';
 import { regionTest } from './region.ts';
 import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 
@@ -94,7 +95,7 @@ export type JobDef =
   | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
   | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[]; national?: boolean; nationalShards?: string[] }
   | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
-  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number }
+  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number; shards?: string[] }
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav'; national?: boolean }
@@ -805,6 +806,9 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   }
   if (!list.length) return { files: [], bytes: 0, buildings: 0, triangles: 0 };
   const origin = ctx.origin;
+  // the road tunnels: what of a building stands inside a tube is cut out (a portal under a building)
+  const tubes = def.shards?.length ? tubeBoxes(await loadShards(def.shards), origin) : [];
+  let tunnelCuts = 0;
   const built: { node: SceneNode; group: number; b: CityBuilding }[] = [];
   const size = (def.rect.maxE - def.rect.minE) / GROUPS;
   for (const b of list) {
@@ -812,6 +816,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     const gx = Math.min(GROUPS - 1, Math.max(0, Math.floor(((r.minE + r.maxE) / 2 - def.rect.minE) / size)));
     const gy = Math.min(GROUPS - 1, Math.max(0, Math.floor((def.rect.maxN - (r.minN + r.maxN) / 2) / size)));
     const n = buildingNode(b, origin);
+    if (n && tubes.length) for (const c of n.node.children ?? []) if (c.mesh) tunnelCuts += cutTubes(c.mesh, tubes);
     if (n) built.push({ node: n.node, group: gy * GROUPS + gx, b });
   }
   // roof colours from the imagery at about 25 cm
@@ -895,6 +900,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     buildings: built.length,
     coloured,
     withEgid: built.filter((x) => x.b.egids.length).length,
+    ...(tunnelCuts ? { tunnelCuts } : {}),
     triangles: walls.triangleCount + roofs.triangleCount,
     minY: Math.min(...b.map((x) => x.min[1])),
     maxY: Math.max(...b.map((x) => x.max[1])),

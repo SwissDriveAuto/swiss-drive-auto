@@ -29,7 +29,7 @@ import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 7, sheet: 1, terrain: 5, imagery: 1, buildings: 2, 'roads-tile': 4, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 8, 'address-national': 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 7, sheet: 1, terrain: 5, imagery: 1, buildings: 3, 'roads-tile': 4, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 8, 'address-national': 1 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
@@ -352,11 +352,13 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     if (!selected(c.rect)) continue;
     if (layers.has('buildings')) {
       const deps = sheets.filter((s) => !s.env || rectsOverlap(s.env, c.rect)).map((s) => `sheet:${s.name}`);
+      // the road tunnels are cut out of the buildings over them (the cell's road shard)
+      const tunnels = layers.has('roads') && !!tlm;
       jobs.push({
         id: `buildings:${c.id}`,
         kind: 'buildings',
-        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}`,
-        deps,
+        key: `buildings:${JOB_VERSIONS.buildings}:${c.id}:${origin.e0},${origin.n0}:${rasterKey(files.imagery, c.rect)}${tunnels ? `:roads${JOB_VERSIONS.roads}` : ''}`,
+        deps: tunnels ? [...deps, 'roads'] : deps,
         priority: c.priority + 0.5,
         def: (result) => ({
           kind: 'buildings',
@@ -364,6 +366,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
           rect: c.rect,
           group: 4,
           parts: deps.filter((d) => ((result(d)?.cells as string[] | undefined) ?? []).includes(c.id)).map((d) => sheetPartFile(ctx, d.slice('sheet:'.length), c.id)),
+          ...(tunnels ? { shards: [shardFile(ctx, c.id)] } : {}),
         }),
       });
     }
