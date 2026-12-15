@@ -34,6 +34,7 @@ import {
   FogExp2,
   HemisphereLight,
   Material,
+  MathUtils,
   Mesh,
   MeshLambertMaterial,
   NeutralToneMapping,
@@ -84,6 +85,8 @@ const ATMOS = {
   /** Haze: fog density per metre over the village, and over the house's own ground plane. */
   fogDensity: 3.6e-4,
   fogDensityHouse: 5e-3,
+  /** Near the ground in game mode, separate wooded ridges with at least 14% haze at 3 km. */
+  gameFogDensity: 1.3e-4,
   /** New shadows on the photo: the tint at full shadow (linear), and the photo brightness (linear luma) below which they fade out. */
   shadowTint: [0.42, 0.47, 0.58],
   photoDark: [0.015, 0.09],
@@ -110,10 +113,10 @@ interface WorldUniforms {
 
 /**
  * Patches a three.js material (any built-in one) to fade into the fog
- * colour near the village edge and, when `photo`, to show its colour unlit
+ * colour near the village edge and, in photo mode, to show its colour unlit
  * times the sun's shadow term. Earlier `onBeforeCompile` patches are kept.
  */
-function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: boolean): void {
+function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: 'lit' | 'ground' | 'photo'): void {
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
@@ -134,11 +137,20 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: 
   }
 #endif`,
       );
-    if (photo) {
-      // unlit meshes may have no normals, and they cast no shadow themselves (no acne): no normal offset for the shadow lookup, so shadows touch the walls that cast them
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-        .replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0\n  vSunShadowWorldNormal = vec3(0.0);\n#endif');
+    if (mode !== 'lit') {
+      // Terrain and roads only receive shadows. Offsetting the lookup along
+      // the normal would leave a strip of light at the foot of each caster.
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <shadowmap_vertex>',
+        `#include <shadowmap_vertex>
+#if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
+  vSunShadowWorldNormal = vec3(0.0);
+#endif`,
+      );
+    }
+    if (mode === 'photo') {
+      // Unlit meshes may have no normals.
+      shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);');
       fragment = fragment
         .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>\nuniform vec3 vtShadowTint;\nuniform vec2 vtPhotoDark;')
         .replace(
@@ -157,7 +169,7 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, photo: 
     }
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-world-${photo ? 'photo' : 'lit'}`;
+  material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-world-${mode}`;
   material.needsUpdate = true;
 }
 
@@ -172,7 +184,7 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   m.fog = source.fog;
   m.onBeforeCompile = source.onBeforeCompile;
   m.customProgramCacheKey = source.customProgramCacheKey;
-  patchWorldMaterial(m, uniforms, true);
+  patchWorldMaterial(m, uniforms, 'photo');
   return m;
 }
 
@@ -237,6 +249,7 @@ export interface FrameState {
   heightAboveGround: number;
   /** Whether the camera is inside the house. */
   indoor: boolean;
+  gameGround: boolean;
 }
 
 export class Graphics {
@@ -261,6 +274,7 @@ export class Graphics {
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
   private oldFog: Fog | undefined;
   private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
+  private baseDensity = this.atmosFog.density;
   /** Meshes whose unlit material is swapped for its photo copy at medium and high. */
   private readonly swaps = new Set<{ mesh: Mesh; unlit: Material; photo: Material; other?: Material }>();
   private readonly photoOf = new Map<Material, Material>();
@@ -311,7 +325,8 @@ export class Graphics {
     this.edgeWidth = atmosphere.edgeWidth ?? ATMOS.edgeWidth;
     // the old look: fog from 0.8 to 2.5 times the square size (at most 30 km away on a large world)
     this.oldFog = new Fog(OLD.sky, Math.min(size * 0.8, 12000), Math.min(size * 2.5, 30000));
-    this.atmosFog = new FogExp2(ATMOS.horizon, atmosphere.fogDensity ?? ATMOS.fogDensity);
+    this.baseDensity = atmosphere.fogDensity ?? ATMOS.fogDensity;
+    this.atmosFog.density = this.baseDensity;
     this.apply();
   }
 
@@ -345,7 +360,7 @@ export class Graphics {
         const swap = { mesh, unlit: mat, photo };
         this.swaps.add(swap);
         mesh.material = this.settings.atmosphere ? photo : mat;
-      } else this.patch(mat);
+      } else this.patch(mat, 'ground');
     });
   }
 
@@ -358,7 +373,7 @@ export class Graphics {
     for (const sw of this.swaps) {
       if (sw.mesh !== mesh) continue;
       if (material) {
-        this.patch(material);
+        this.patch(material, 'ground');
         sw.other = material;
       } else delete sw.other;
       mesh.material = material ?? (this.settings.atmosphere ? sw.photo : sw.unlit);
@@ -432,16 +447,19 @@ export class Graphics {
     this.patch(mat);
   }
 
-  private patch(mat: Material): void {
+  private patch(mat: Material, mode: 'lit' | 'ground' = 'lit'): void {
     if (this.patched.has(mat)) return;
     this.patched.add(mat);
-    patchWorldMaterial(mat, this.uniforms, false);
+    patchWorldMaterial(mat, this.uniforms, mode);
   }
 
   /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. */
   update(camera: Camera & { far: number }, state: FrameState, dt: number): void {
     const s = this.settings;
     if (this.sky.visible) {
+      // Keep the package's visibility for aerial imagery and high flight.
+      const ground = state.gameGround ? 1 - MathUtils.smoothstep(state.heightAboveGround, 30, 500) : 0;
+      this.atmosFog.density = this.baseDensity + ground * Math.max(0, ATMOS.gameFogDensity - this.baseDensity);
       camera.getWorldPosition(this.sky.position);
       this.sky.scale.setScalar(camera.far * 0.5);
       this.sky.updateMatrixWorld();

@@ -1617,7 +1617,7 @@ renderer.setAnimationLoop((time) => {
   engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
   soundInput = undefined;
   aimEl.hidden = !designer?.on || paused;
-  graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse() }, dt);
+  graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: worldPkg?.look === 'game' }, dt);
   if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
   cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };

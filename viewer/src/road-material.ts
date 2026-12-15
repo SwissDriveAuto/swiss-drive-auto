@@ -156,8 +156,13 @@ const FRAGMENT_BODY = /* glsl */ `
         paint *= mix(0.55, 0.95, wear) * smoothstep(0.3, 0.42, fine.r);
         col = mix(col, vec3(0.72, 0.72, 0.70), paint);
       }
-      // the verge: grey-brown grit on the shoulder
-      col = mix(col, vec3(0.24, 0.22, 0.18) * (0.75 + 0.5 * fine2.g), smoothstep(-0.1, 0.25, au - hw) * 0.8);
+      // On unmarked roads, let loose grit reach onto the asphalt before
+      // the shoulder fades into grass. Vary the worn edge with the gravel.
+      float verge = au - hw;
+      if (style == ${f(S.none)} && tunnel == 0.0) {
+        verge += 0.17 + 0.24 * (mid - 0.5) + 0.16 * (fine2.g - 0.5);
+      }
+      col = mix(col, vec3(0.24, 0.22, 0.18) * (0.75 + 0.5 * fine2.g), smoothstep(-0.1, 0.25, verge) * 0.8);
     } else if (surface < 1.5) {
       shoulder = ${f(ROAD_SHOULDERS.track)};
       col = vec3(0.42, 0.36, 0.25) * (0.62 + 0.7 * mix(fine.g, fine2.g, 0.3));
