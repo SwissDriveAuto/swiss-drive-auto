@@ -15,6 +15,12 @@
  * file small after gzip. A step is (highest − lowest) / 65535, at least 1 mm:
  * under 1 cm on almost every 500 m tile, about 3 cm on a 16 km root spanning
  * 2,000 m.
+ *
+ * Version 2 of the file (the header's version field) adds one byte per border
+ * post after the heights, in `skirtBorder` order: the skirt's depth under
+ * that post as a share of the header's depth (0 to 255). The build writes it
+ * only where a tile's skirt is shortened (over a road tunnel, which the skirt
+ * would otherwise hang through); version 1 has the full depth everywhere.
  */
 
 export const TERRAIN_MAGIC = 0x48545456; // "VTTH", little-endian
@@ -28,13 +34,22 @@ export interface TerrainTile {
   skirt: number;
   /** (n + 1)² heights, row by row from the north, m (LN02). */
   heights: Float32Array;
+  /** Version 2: the skirt's depth under each border post (`skirtBorder` order), m; absent, `skirt` everywhere. */
+  skirts?: Float32Array;
 }
 
-/** Encodes a terrain tile (before gzip). */
-/** `minStep`: the coarsest height step allowed, m (default 1 mm; coarser steps pack smaller). */
-export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<number>; minStep?: number }): Uint8Array {
+/**
+ * Encodes a terrain tile (before gzip). `minStep`: the coarsest height step allowed, m (default 1 mm;
+ * coarser steps pack smaller). `skirts`: the skirt's depth under each border post (`skirtBorder` order),
+ * rounded down to a 255th of `skirt`; written (version 2) only when one is shorter than `skirt`.
+ */
+export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<number>; minStep?: number; skirts?: ArrayLike<number> }): Uint8Array {
   const count = (t.n + 1) ** 2;
   if (t.heights.length !== count) throw new Error(`terrain: ${t.heights.length} heights for ${t.n + 1}² posts`);
+  const borders = 4 * t.n;
+  if (t.skirts && t.skirts.length !== borders) throw new Error(`terrain: ${t.skirts.length} skirt depths for ${borders} border posts`);
+  const shares = t.skirts && Array.from(t.skirts, (d) => Math.max(0, Math.min(255, Math.floor((255 * d) / t.skirt + 1e-9))));
+  const shortened = shares?.some((q) => q < 255) ? shares : undefined;
   let lo = Infinity;
   let hi = -Infinity;
   for (let k = 0; k < count; k++) {
@@ -42,10 +57,10 @@ export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<
     hi = Math.max(hi, t.heights[k]!);
   }
   const step = Math.max((hi - lo) / 65535, t.minStep ?? 0.001);
-  const out = new Uint8Array(TERRAIN_HEADER_BYTES + count * 2);
+  const out = new Uint8Array(TERRAIN_HEADER_BYTES + count * 2 + (shortened ? borders : 0));
   const dv = new DataView(out.buffer);
   dv.setUint32(0, TERRAIN_MAGIC, true);
-  dv.setUint16(4, 1, true);
+  dv.setUint16(4, shortened ? 2 : 1, true);
   dv.setUint16(6, t.n, true);
   dv.setFloat64(8, lo, true);
   dv.setFloat32(16, step, true);
@@ -59,6 +74,7 @@ export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<
       const prev = i > 0 ? q[k - 1]! : j > 0 ? q[k - s]! : 0;
       dv.setUint16(TERRAIN_HEADER_BYTES + k * 2, (q[k]! - prev) & 0xffff, true);
     }
+  if (shortened) out.set(shortened, TERRAIN_HEADER_BYTES + count * 2);
   return out;
 }
 
@@ -66,13 +82,15 @@ export function encodeTerrain(t: { n: number; skirt: number; heights: ArrayLike<
 export function decodeTerrain(bytes: Uint8Array): TerrainTile {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < TERRAIN_HEADER_BYTES || dv.getUint32(0, true) !== TERRAIN_MAGIC) throw new Error('not a terrain tile');
-  if (dv.getUint16(4, true) !== 1) throw new Error(`terrain tile of unknown version ${dv.getUint16(4, true)}`);
+  const version = dv.getUint16(4, true);
+  if (version !== 1 && version !== 2) throw new Error(`terrain tile of unknown version ${version}`);
   const n = dv.getUint16(6, true);
   const lo = dv.getFloat64(8, true);
   const step = dv.getFloat32(16, true);
   const skirt = dv.getFloat32(20, true);
   const s = n + 1;
-  if (bytes.byteLength < TERRAIN_HEADER_BYTES + s * s * 2) throw new Error('terrain tile: too short');
+  const borders = version === 2 ? 4 * n : 0;
+  if (bytes.byteLength < TERRAIN_HEADER_BYTES + s * s * 2 + borders) throw new Error('terrain tile: too short');
   const heights = new Float32Array(s * s);
   const q = new Uint16Array(s * s);
   for (let j = 0; j < s; j++)
@@ -82,7 +100,9 @@ export function decodeTerrain(bytes: Uint8Array): TerrainTile {
       q[k] = (prev + dv.getUint16(TERRAIN_HEADER_BYTES + k * 2, true)) & 0xffff;
       heights[k] = lo + q[k]! * step;
     }
-  return { n, skirt, heights };
+  if (!borders) return { n, skirt, heights };
+  const shares = bytes.subarray(TERRAIN_HEADER_BYTES + s * s * 2, TERRAIN_HEADER_BYTES + s * s * 2 + borders);
+  return { n, skirt, heights, skirts: Float32Array.from(shares, (q) => (q / 255) * skirt) };
 }
 
 /** The border posts (i, j) walked clockwise seen from above, as the skirt hangs from them: north edge west to east, then east, south, west. */
@@ -151,7 +171,7 @@ export function terrainUvs(n: number): Float32Array {
 
 /** World-frame positions of the vertices of a tile whose square is `box` (x east, z south). */
 export function terrainPositions(t: TerrainTile, box: { minX: number; maxX: number; minZ: number; maxZ: number }): Float32Array {
-  const { n, heights, skirt } = t;
+  const { n, heights, skirt, skirts } = t;
   const s = n + 1;
   const border = skirtBorder(n);
   const out = new Float32Array((s * s + border.length) * 3);
@@ -167,7 +187,7 @@ export function terrainPositions(t: TerrainTile, box: { minX: number; maxX: numb
   border.forEach(([i, j], k) => {
     const o = (s * s + k) * 3;
     out[o] = box.minX + i * dx;
-    out[o + 1] = heights[j * s + i]! - skirt;
+    out[o + 1] = heights[j * s + i]! - (skirts?.[k] ?? skirt);
     out[o + 2] = box.minZ + j * dz;
   });
   return out;

@@ -41,7 +41,7 @@ import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, ownHeights, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { clipPolyline, coverBuried, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -61,7 +61,7 @@ import { convertDhm25, CORRECTION_RES, correctionWeight, distanceField, dhmSampl
 import { rowBox, selectNationalRoads } from './national-roads.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { tileImage } from './texture.ts';
-import { encodeTerrain } from './terrain-format.ts';
+import { encodeTerrain, skirtBorder } from './terrain-format.ts';
 import { regionTest } from './region.ts';
 import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 
@@ -1035,12 +1035,23 @@ async function terrainJob(def: Extract<JobDef, { kind: 'terrain' }>, ctx: JobCon
   applyFill(grid, fill);
   const posts = new TerrainPosts(def.rect, spacing, grid);
   let fitted = 0;
-  if (def.level.roadsFitted && def.shards.length) fitted = fitTerrainToRoads(posts, await loadShards(def.shards));
+  const nets: RoadNetwork[] = [];
+  if (def.level.roadsFitted && def.shards.length) {
+    const own = await loadShards(def.shards);
+    nets.push(own);
+    fitted = fitTerrainToRoads(posts, own);
+  }
   // the national roads (their own network, so their shards are merged apart): on coarse posts the whole spacing counts as under the road
-  if (def.nationalShards?.length) fitted += fitTerrainToRoads(posts, await loadShards(def.nationalShards), spacing > 8 ? { insideReach: spacing } : {});
+  if (def.nationalShards?.length) {
+    const national = await loadShards(def.nationalShards);
+    nets.push(national);
+    fitted += fitTerrainToRoads(posts, national, spacing > 8 ? { insideReach: spacing } : {});
+  }
   const skirt = Math.max(20, 3 * spacing);
+  // the skirt stops above the road tunnels, which it would hang through
+  const skirts = nets.length ? skirtDepths(posts, nets, skirt, skirtBorder(posts.nx)) : undefined;
   // the national base's tiles (DHM25, metres of accuracy) in 10 cm steps, which pack about a fifth smaller
-  const data = gzipSync(encodeTerrain({ n: posts.nx, skirt, heights: posts.heights, ...(def.national && !def.data ? { minStep: NATIONAL_HEIGHT_STEP } : {}) }), { level: 6 });
+  const data = gzipSync(encodeTerrain({ n: posts.nx, skirt, heights: posts.heights, ...(skirts ? { skirts } : {}), ...(def.national && !def.data ? { minStep: NATIONAL_HEIGHT_STEP } : {}) }), { level: 6 });
   const file = `terrain/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);
   let minY = Infinity;

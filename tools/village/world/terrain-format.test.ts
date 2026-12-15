@@ -14,6 +14,20 @@ describe('terrain format', () => {
     heights.forEach((h, k) => assert.ok(Math.abs(t.heights[k]! - h) <= step / 2 + 1e-4, `${t.heights[k]} vs ${h}`));
   });
 
+  it('keeps a shortened skirt per border post (version 2), rounded down to a 255th', () => {
+    const n = 4;
+    const skirts = Array.from({ length: 4 * n }, (_, k) => (k === 3 ? 0 : k === 5 ? 7.3 : 20));
+    const t = decodeTerrain(encodeTerrain({ n, skirt: 20, heights: new Array(25).fill(500), skirts }));
+    assert.ok(t.skirts);
+    assert.equal(t.skirts[3], 0);
+    assert.ok(t.skirts[5]! <= 7.3 && t.skirts[5]! > 7.3 - 20 / 255);
+    assert.equal(t.skirts[0], 20);
+    const pos = terrainPositions(t, { minX: 0, maxX: 4, minZ: 0, maxZ: 4 });
+    assert.equal(pos[(25 + 3) * 3 + 1], 500);
+    // full skirts everywhere: version 1, no depths
+    assert.equal(decodeTerrain(encodeTerrain({ n, skirt: 20, heights: new Array(25).fill(500), skirts: new Array(16).fill(20) })).skirts, undefined);
+  });
+
   it('keeps a flat tile flat', () => {
     const t = decodeTerrain(encodeTerrain({ n: 2, skirt: 20, heights: new Array(9).fill(512.25) }));
     assert.ok(t.heights.every((h) => Math.abs(h - 512.25) < 1e-3));

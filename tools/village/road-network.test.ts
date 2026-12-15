@@ -4,9 +4,11 @@ import type { Mesh } from '../house/mesh.ts';
 import type { Rect } from '../lib/geometry.ts';
 import type { Grid } from './raster.ts';
 import { roadCentrelines, roadMesh } from './road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, pointAt, profileAt, projectOnLine, surfaceAt, type RoadNetwork } from './road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, pointAt, profileAt, projectOnLine, skirtDepths, surfaceAt, type RoadNetwork } from './road-network.ts';
 import type { RoadLine } from './roads.ts';
 import { TerrainPosts } from './terrain.ts';
+import { tubeSection } from './tunnels.ts';
+import { skirtBorder } from './world/terrain-format.ts';
 import { ROAD_STYLE_CODES } from './types.ts';
 
 // fictional coordinates
@@ -348,6 +350,24 @@ describe('road network', () => {
         if (d > 20) assert.equal(h, 503, 'ground well away from the road untouched');
       }
     assert.ok(worst < 0.5, `slope from the road up to the ground (worst ${worst.toFixed(2)} m over 1:1)`);
+  });
+
+  it('ends a terrain tile\'s skirt above a tunnel the tile edge crosses', () => {
+    // a level tunnel at 500 m under ground at 515 m, east-west through the tile's west and east edges at N+50
+    const n = net([road([[-50, 50, 500], [250, 50, 500]], { tunnel: true })], () => 515);
+    const size = 120;
+    const grid: Grid = { minE: E - 20, maxN: N + 220, res: 2, width: size, height: size, bands: 1, data: new Float32Array(size * size).fill(515) };
+    const posts = new TerrainPosts(rect, 2, grid);
+    const border = skirtBorder(posts.nx);
+    const depths = skirtDepths(posts, [n], 20, border);
+    const sec = tubeSection(7, n.lines[0]!.ext - n.lines[0]!.hw);
+    const over = 515 - (500 + sec.height + 0.5);
+    border.forEach(([i, j], k) => {
+      const [, pn] = posts.post(i, j);
+      const d = Math.abs(pn - (N + 50));
+      if (d <= sec.halfWidth + 2) assert.ok(Math.abs(depths[k]! - over) < 1e-6, `over the tube at N+${(pn - N).toFixed(0)}: ${depths[k]}`);
+      else if (d > sec.halfWidth + 2 + 2) assert.equal(depths[k], 20, `full skirt away from the tunnel at (${i}, ${j})`);
+    });
   });
 
   it('lowers a hillside that covers a bridge deck, and leaves the valley under a bridge alone', () => {

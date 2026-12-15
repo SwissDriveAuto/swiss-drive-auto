@@ -44,6 +44,7 @@ import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
+import { tubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
 
 export type P2 = [number, number];
@@ -1248,4 +1249,44 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
     }
   }
   return changed;
+}
+
+/** What the tunnel tube takes beyond its inside: the lining over the crown, and the skirt beside the walls (viewer/src/tunnel-mesh.ts), m. */
+const TUBE_LINING = 0.5;
+const TUBE_OUTSIDE = 2;
+
+/**
+ * How deep a terrain tile's skirt may hang under each of its border posts
+ * (`border`, as terrain-format's skirtBorder lists them) without showing
+ * inside a road tunnel: the skirt hides the cracks between tiles of
+ * different detail, but where a tile edge crosses a tunnel near a portal it
+ * would hang through the tube as a curtain of grass. Over a tunnel (within
+ * the tube's width and one post spacing, as the skirt runs straight from
+ * post to post) it ends above the tube's crown, or at the post where the
+ * ground is lower than that (the portal's mouth); elsewhere it is `skirt`.
+ */
+export function skirtDepths(posts: TerrainPosts, nets: RoadNetwork[], skirt: number, border: [number, number][]): Float64Array {
+  const spacing = Math.max((posts.rect.maxE - posts.rect.minE) / posts.nx, (posts.rect.maxN - posts.rect.minN) / posts.ny);
+  const out = new Float64Array(border.length).fill(skirt);
+  for (const net of nets)
+    for (const line of net.lines) {
+      if (!line.tunnel) continue;
+      const sec = tubeSection(line.width, line.ext - line.hw);
+      const reach = sec.halfWidth + TUBE_OUTSIDE + spacing;
+      border.forEach(([i, j], k) => {
+        const p = posts.post(i, j);
+        for (let s = 0; s + 1 < line.pts.length; s++) {
+          const a = line.pts[s]!;
+          const ab = sub(line.pts[s + 1]!, a);
+          const l = len(ab);
+          if (l === 0) continue;
+          const ap = sub(p, a);
+          const t = Math.max(0, Math.min(1, dot(ap, ab) / (l * l)));
+          if (len(sub(ap, mul(ab, t))) > reach) continue;
+          const crown = profileAt(line.profile, line.cum[s]! + t * l).h + sec.height + TUBE_LINING;
+          out[k] = Math.min(out[k]!, Math.max(0, posts.height(i, j) - crown));
+        }
+      });
+    }
+  return out;
 }
