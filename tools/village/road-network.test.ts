@@ -316,6 +316,31 @@ describe('road network', () => {
     assert.ok(low > 499.7, `no sag before the mouth (lowest ${low.toFixed(2)} m)`);
   });
 
+  it('cuts higher ground down to a road at a 1:1 slope instead of a stepped wall', () => {
+    // a diagonal road on 500 m through ground 3 m higher (the road's own level is its cutting)
+    const n = net([road([[10, 10], [190, 190]])], () => 503);
+    const flatRoad = net([road([[10, 10], [190, 190]])]);
+    // the profile follows the ground: put the road at 500 m as in a cutting
+    n.lines[0]!.profile = flatRoad.lines[0]!.profile;
+    const size = 120;
+    const grid: Grid = { minE: E - 20, maxN: N + 220, res: 2, width: size, height: size, bands: 1, data: new Float32Array(size * size).fill(503) };
+    const posts = new TerrainPosts(rect, 2, grid);
+    fitTerrainToRoads(posts, n);
+    let worst = 0;
+    for (let j = 0; j <= posts.ny; j++)
+      for (let k = 0; k <= posts.nx; k++) {
+        const [pe, pn] = posts.post(k, j);
+        const along = (pe - E + (pn - N)) / 2;
+        if (along < 30 || along > 170) continue;
+        const d = Math.abs(pe - E - (pn - N)) / Math.SQRT2;
+        const h = posts.heights[j * (posts.nx + 1) + k]!;
+        // no wall: never more than 1 m higher per metre further from the road's drawn edge (plus a post spacing of slack)
+        worst = Math.max(worst, h - (500 + Math.max(0, d - n.lines[0]!.ext - 2)));
+        if (d > 20) assert.equal(h, 503, 'ground well away from the road untouched');
+      }
+    assert.ok(worst < 0.5, `slope from the road up to the ground (worst ${worst.toFixed(2)} m over 1:1)`);
+  });
+
   it('lowers a hillside that covers a bridge deck, and leaves the valley under a bridge alone', () => {
     // a level bridge at 500 m from E+60 to E+140; the terrain is a 510 m hillside west of E+100 and a 480 m valley east of it
     const hill = (e: number) => (e < E + 100 ? 510 : 480);
