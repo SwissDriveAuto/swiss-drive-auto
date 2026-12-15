@@ -304,6 +304,16 @@ describe('road network', () => {
       }
   });
 
+  it('meets a tunnel mouth on the road\'s own heights, not the trench of the cutting in front of it', () => {
+    // a level road at 500 m into a tunnel at E+100; the terrain dips 3 m in a cutting over the last 30 m before the mouth
+    const cutting = (e: number) => (e > E + 70 && e < E + 100 ? 497 : 500);
+    const n = net([road([[0, 50], [100, 50]]), road([[100, 50, 500], [180, 50, 500]], { tunnel: true })], (e) => cutting(e));
+    const open = n.lines.find((l) => !l.tunnel)!;
+    let low = Infinity;
+    for (let s = 0; s <= open.length; s += 1) low = Math.min(low, profileAt(open.profile, s).h);
+    assert.ok(low > 499.7, `no sag before the mouth (lowest ${low.toFixed(2)} m)`);
+  });
+
   it('fits the terrain posts just below the roads, so the terrain never shows through', () => {
     // grades up to about 20 %, with bumps shorter than the smoothing
     const bumpy = (e: number, n: number) => 500 + 1.0 * Math.sin((e - E) / 12) + 0.8 * Math.cos((n - N) / 9) + 0.15 * Math.sin((e - E) / 2.3);

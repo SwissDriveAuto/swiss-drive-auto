@@ -70,6 +70,8 @@ const SHARP_TURN = Math.PI / 3;
 const NODE_GRID = 0.02;
 /** Spacing of the profile samples, m (at most). */
 const PROFILE_STEP = 2;
+/** A ground road follows its own heights this far from a tunnel mouth, m, then fades to the terrain over as much again. */
+const PORTAL_REACH = 30;
 /** Height (and bank × half width) error of the thinned profile, m. */
 const PROFILE_TOLERANCE = 0.01;
 
@@ -449,9 +451,11 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
   for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
   const next = continuations(through);
+  const atPortal = (n: number): boolean => n >= 0 && (net.nodes[n]!.kind === 'portal' || net.nodes[n]!.ends.some((e) => net.lines[e.line]!.tunnel));
   const dense = net.lines.map((l, i) => {
     const pad = profilePad(l);
-    return denseProfile(l, opts.heightAt, [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)]);
+    const beyond: [P2[], P2[]] = [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)];
+    return denseProfile(l, opts.heightAt, beyond, [atPortal(l.nodes[0]), atPortal(l.nodes[1])]);
   });
   pinProfiles(net, dense, through);
   net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext, opts.profileTolerance ?? PROFILE_TOLERANCE)));
@@ -641,8 +645,11 @@ function lineFit(values: number[], from: number, to: number): (k: number) => num
  * go on along the road it continues on (a join, the through road of a
  * junction), so a road is smoothed as one across its nodes, and where it
  * stops they continue its own trend. Bridges and tunnels: their own heights.
+ * Near a tunnel mouth (`portal` per end, PORTAL_REACH) a ground road follows
+ * its own heights, which meet the tunnel's: the terrain there is the hillside
+ * over the mouth or the cutting in front of it, not the road.
  */
-function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number, beyond: [P2[], P2[]]): Dense {
+function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number, beyond: [P2[], P2[]], portal: [boolean, boolean] = [false, false]): Dense {
   const n = Math.max(1, Math.ceil(line.length / PROFILE_STEP));
   const step = line.length / n;
   const sigma = smoothingSigma(line);
@@ -673,6 +680,9 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number,
     }
     let [h, b] = terrain(pointAt(line, s), leftOf(directionAt(line, s)));
     if (!Number.isFinite(h)) h = Number.isFinite(line.zs[0]!) ? zAt(s) : Number.NaN;
+    const toPortal = Math.min(portal[0] ? s : Infinity, portal[1] ? line.length - s : Infinity);
+    const z = toPortal < 2 * PORTAL_REACH ? zAt(s) : Number.NaN;
+    if (Number.isFinite(z)) h = Number.isFinite(h) ? z + (h - z) * (1 - fade(toPortal / PORTAL_REACH - 1)) : z;
     hs.push(h);
     bs.push(b);
   }
