@@ -23,7 +23,7 @@ import { approachPose, type ApproachDeps } from './race-approach.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, raceLength, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, formatRaceTime, gateWidth, newRace, playable, RaceRun, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
 import type { UserStore } from './user-store.ts';
@@ -177,8 +177,9 @@ export class Races {
       await Promise.all(
         [...entries!].map(async (id) => {
           try {
+            // made in another frame (another origin): moved into this one
             const r = await store.get<RaceDoc>('races', id);
-            if (r) docs.set(r.id, r);
+            if (r) docs.set(r.id, inFrame(r, this.host.stamp));
             const res = withResults!.has(id) ? await store.get<ResultDoc>('results', id) : undefined;
             if (res) results.set(id, res);
           } catch (err) {
@@ -192,7 +193,7 @@ export class Races {
         [...this.draftIds].filter((id) => docs.has(id)).map(async (id) => {
           try {
             const d = await store.get<RaceDoc>('drafts', id);
-            if (d && Date.parse(d.updated) > Date.parse(docs.get(id)!.updated)) newer.set(id, d);
+            if (d && Date.parse(d.updated) > Date.parse(docs.get(id)!.updated)) newer.set(id, inFrame(d, this.host.stamp));
           } catch {
             // no draft
           }
@@ -316,7 +317,8 @@ export class Races {
     if (this.editor) this.closeEditor();
     let doc = saved;
     try {
-      const draft = this.drafts.get(id) ?? (this.draftIds.has(id) ? await this.host.store.get<RaceDoc>('drafts', id) : undefined);
+      const stored = this.drafts.has(id) || !this.draftIds.has(id) ? undefined : await this.host.store.get<RaceDoc>('drafts', id);
+      const draft = this.drafts.get(id) ?? (stored && inFrame(stored, this.host.stamp));
       if (draft && Date.parse(draft.updated) > Date.parse(saved.updated)) {
         doc = draft;
         this.host.note(`${saved.name}: unsaved changes of ${new Date(draft.updated).toLocaleString()} taken up (save to keep them)`);
@@ -613,7 +615,9 @@ export class Races {
       const g = this.ghostIds.has(key) ? await this.host.store.get<GhostDoc>('ghosts', key) : undefined;
       if (!g || this.active?.race.id !== id || this.active.vehicle !== vehicle) return;
       checkGhost(g);
-      this.active.ghost = new GhostPlayer(decodeGhost(g.data, g.count), g.rate);
+      const shift = frameShift(g.package, this.host.stamp);
+      const poses = decodeGhost(g.data, g.count);
+      this.active.ghost = new GhostPlayer(shift ? poses.map((p) => ({ ...p, x: p.x + shift.dx, z: p.z + shift.dz })) : poses, g.rate);
       this.active.ghostVehicle = ghostVehicle(g);
     } catch (err) {
       console.warn('[races] ghost not loaded', err);

@@ -174,6 +174,39 @@ export function newRace(name: string, stamp: PackageStamp, now = new Date(), ran
   return { format: RACE_FORMAT, version: RACE_VERSION, id: slugFor(name, rand), name, created: t, updated: t, package: stamp, kind: 'sprint', laps: 1, gateWidth: DEFAULT_GATE_WIDTH, checkpoints: [], ramps: [], showRamps: false };
 }
 
+/**
+ * The shift (dx, dz) that moves world coordinates made in the frame of `made`
+ * into the frame of `now` (x = E − e0, z = −(N − n0), so both are LV95 less an
+ * origin), or undefined when the origins are the same or one is unknown.
+ */
+export function frameShift(made: PackageStamp, now: PackageStamp): { dx: number; dz: number } | undefined {
+  if (!made.origin || !now.origin) return undefined;
+  const dx = made.origin.e0 - now.origin.e0;
+  const dz = now.origin.n0 - made.origin.n0;
+  return Math.abs(dx) > 0.005 || Math.abs(dz) > 0.005 ? { dx, dz } : undefined;
+}
+
+/**
+ * The race in the frame of `now`: made on a package with another origin
+ * (the single Ticino package, a map of blocks started from another block),
+ * its start, gates and ramps move by the difference of the origins and its
+ * stamp takes the new origin. Its data stamp stays, so a race made on other
+ * data is still told to check its gates. The same race when nothing moves.
+ */
+export function inFrame(race: RaceDoc, now: PackageStamp): RaceDoc {
+  const d = frameShift(race.package, now);
+  if (!d) return race;
+  const move = <T extends Pose>(p: T): T => ({ ...p, x: Math.round((p.x + d.dx) * 100) / 100, z: Math.round((p.z + d.dz) * 100) / 100 });
+  return {
+    ...race,
+    package: { ...race.package, origin: { ...now.origin! } },
+    ...(race.start ? { start: move(race.start) } : {}),
+    ...(race.finish ? { finish: move(race.finish) } : {}),
+    checkpoints: race.checkpoints.map(move),
+    ramps: race.ramps.map(move),
+  };
+}
+
 /** Whether `doc` was made on a package with the same origin and data as `stamp` ('' when it was; else what differs). */
 export function stampDiffers(made: PackageStamp, now: PackageStamp): string {
   if (made.origin && now.origin && (Math.abs(made.origin.e0 - now.origin.e0) > 0.5 || Math.abs(made.origin.n0 - now.origin.n0) > 0.5)) return 'made on a package with another origin: positions will not fit';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, checkRace, checkResult, crossGate, formatRaceTime, isSlug, newRace, playable, RaceRun, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
+import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
 
 const STAMP: PackageStamp = { format: 'village-twin-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
 const NORTH = 0; // forward is −z
@@ -167,6 +167,27 @@ describe('race files', () => {
     assert.throws(() => checkRace({ ...r, ramps: [{ x: 0, z: 0, yaw: 0, length: 10, width: 5, angle: 80, boost: { mode: 'off', value: 0 } }] }), /ramps\[0\]\.angle/);
     assert.throws(() => checkRace({ ...r, format: 'other' }), /format/);
     assert.throws(() => checkRace([]), /not an object/);
+  });
+
+  it('move into the frame of a map with another origin, by the same LV95 positions', () => {
+    const r = sprint();
+    r.ramps = [{ x: 0, z: -150, yaw: NORTH, length: 10, width: 5, angle: 10, boost: { mode: 'off', value: 0 } }];
+    // a map whose origin lies 3 km east and 2 km north of the race's
+    const now: PackageStamp = { ...STAMP, origin: { e0: 103000, n0: 202000 }, data: 'other 2027' };
+    const moved = inFrame(r, now);
+    // the start at E 100000, N 200000 is x −3000, z 2000 in the new frame
+    assert.deepEqual(moved.start, { x: -3000, z: 2000, yaw: NORTH });
+    assert.deepEqual(moved.finish, { x: -3000, z: 1600, yaw: NORTH });
+    assert.deepEqual(moved.checkpoints.map((c) => c.z), [1900, 1800, 1700]);
+    assert.equal(moved.ramps[0]!.z, 1850);
+    assert.equal(moved.ramps[0]!.length, 10);
+    assert.deepEqual(moved.package.origin, now.origin);
+    assert.equal(moved.package.data, 'invented 2026', 'the data stamp stays: the gates may need a check');
+    assert.match(stampDiffers(moved.package, now), /other data/);
+    // back again, and nothing to do in the same frame
+    assert.deepEqual(inFrame(moved, STAMP).start, r.start);
+    assert.equal(inFrame(r, STAMP), r);
+    assert.equal(frameShift(STAMP, { ...STAMP, origin: undefined }), undefined);
   });
 
   it('say when a race can be driven', () => {
