@@ -70,8 +70,10 @@ const SHARP_TURN = Math.PI / 3;
 const NODE_GRID = 0.02;
 /** Spacing of the profile samples, m (at most). */
 const PROFILE_STEP = 2;
-/** A ground road follows its own heights this far from a tunnel mouth, m, then fades to the terrain over as much again. */
+/** A ground road follows its own heights this far from a tunnel mouth, m, then fades to the terrain over at least as much again. */
 const PORTAL_REACH = 30;
+/** Most grade the fade from a road's own heights back to the terrain may add (it is made longer where they differ more). */
+const PORTAL_GRADE = 0.08;
 /** Height (and bank × half width) error of the thinned profile, m. */
 const PROFILE_TOLERANCE = 0.01;
 
@@ -669,6 +671,12 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number,
     const r = heightAt(p[0] - left[0] * w, p[1] - left[1] * w);
     return [heightAt(p[0], p[1]), Number.isFinite(l) && Number.isFinite(r) ? (l - r) / (2 * w) : Number.NaN];
   };
+  // the fade back to the terrain is long enough to keep the grade it adds under PORTAL_GRADE (smoothstep's steepest slope is 1.5 × rise / length)
+  const fadeLength = [0, 1].map((end) => {
+    const s = end === 0 ? Math.min(PORTAL_REACH, line.length) : Math.max(0, line.length - PORTAL_REACH);
+    const gap = Math.abs(heightAt(...pointAt(line, s)) - zAt(s));
+    return Math.max(PORTAL_REACH, Number.isFinite(gap) ? (1.5 * gap) / PORTAL_GRADE : 0);
+  });
   const hs: number[] = [];
   const bs: number[] = [];
   for (let k = 0; k <= n; k++) {
@@ -680,9 +688,10 @@ function denseProfile(line: NetLine, heightAt: (e: number, n: number) => number,
     }
     let [h, b] = terrain(pointAt(line, s), leftOf(directionAt(line, s)));
     if (!Number.isFinite(h)) h = Number.isFinite(line.zs[0]!) ? zAt(s) : Number.NaN;
-    const toPortal = Math.min(portal[0] ? s : Infinity, portal[1] ? line.length - s : Infinity);
-    const z = toPortal < 2 * PORTAL_REACH ? zAt(s) : Number.NaN;
-    if (Number.isFinite(z)) h = Number.isFinite(h) ? z + (h - z) * (1 - fade(toPortal / PORTAL_REACH - 1)) : z;
+    const end = portal[0] && (!portal[1] || s < line.length / 2) ? 0 : portal[1] ? 1 : -1;
+    const toPortal = end === 0 ? s : line.length - s;
+    const z = end >= 0 && toPortal < PORTAL_REACH + fadeLength[end]! ? zAt(s) : Number.NaN;
+    if (Number.isFinite(z)) h = Number.isFinite(h) ? z + (h - z) * (1 - fade((toPortal - PORTAL_REACH) / fadeLength[end]!)) : z;
     hs.push(h);
     bs.push(b);
   }
