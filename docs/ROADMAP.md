@@ -44,7 +44,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Whole canton around the site square (horizon, no hard edge): `world:build --canton <code>`, full detail inside the canton's outline with 2 m heights and imagery where nothing finer is downloaded (v0.21)
 - [x] National base: the rest of Switzerland around the canton, coarse (DHM25 heights, 16 m posts at the finest), with its ground cover and driveable motorways and main roads into the neighbouring cantons, the map zoomed out to the country and routes beyond the canton (`--base national`, v0.22)
 - [x] Loading by distance and level of detail (also the base for 3D Tiles)
-- [ ] Driving: engine and tyre sounds
+- [x] Driving: engine and tyre sounds
 - [ ] Driving: checkpoints chosen along the road network, route line on the minimap
 - [x] Driving: ghost car of the best run (user-made races, v0.23)
 - [x] Driving: a motocross motorbike as a second vehicle, with wheelies, jumps with air control, crashes, best times and ghosts per vehicle (v0.26)
