@@ -199,6 +199,11 @@ export class RaceMap implements MapOverlay {
     return filterRaces(this.host.races.list(), this.search.value);
   }
 
+  /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone. */
+  private get listShown(): boolean {
+    return this.listOpen && !this.editor;
+  }
+
   /** Shows or hides the race list and the start flags. */
   toggleList(open = !this.listOpen): void {
     this.listOpen = open;
@@ -231,7 +236,7 @@ export class RaceMap implements MapOverlay {
       'div',
       { className: 'race-head' },
       el('strong', { textContent: 'Races' }),
-      button(this.listOpen ? 'Hide races' : `Show races${list.length ? ` (${list.length})` : ''}`, this.listOpen ? 'Hide the race list and the start flags' : 'Show the race list and the start flags on the map', () => this.toggleList()),
+      ...(e ? [] : [button(this.listOpen ? 'Hide races' : `Show races${list.length ? ` (${list.length})` : ''}`, this.listOpen ? 'Hide the race list and the start flags' : 'Show the race list and the start flags on the map', () => this.toggleList())]),
     );
     const name = el('input', { type: 'text', placeholder: 'New race name', className: 'race-name', maxLength: LIMITS.name });
     const create = () => void races.create(name.value || `Race ${list.length + 1}`);
@@ -297,7 +302,7 @@ export class RaceMap implements MapOverlay {
     const parts: Node[] = [head];
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
-    if (this.listOpen) {
+    if (this.listShown) {
       parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)));
       if (list.length) parts.push(this.search);
       parts.push(el('ul', { className: 'race-list' }, ...rows));
@@ -384,7 +389,7 @@ export class RaceMap implements MapOverlay {
   private flagAt(x: number, z: number, mpp: number): string | undefined {
     let best: string | undefined;
     let bestD = 16 * mpp;
-    if (!this.listOpen) return undefined;
+    if (!this.listShown) return undefined;
     for (const r of this.shown()) {
       if (!r.start || r.id === this.editor?.race.id) continue;
       // the flag stands above its foot: the foot and the cloth count
@@ -704,7 +709,7 @@ export class RaceMap implements MapOverlay {
     c.save();
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    for (const r of this.listOpen ? this.shown() : []) {
+    for (const r of this.listShown ? this.shown() : []) {
       if (!r.start || r.id === e?.race.id) continue;
       const x = sx(r.start.x);
       const y = sy(r.start.z);
