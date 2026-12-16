@@ -346,7 +346,7 @@ function switchVehicle(): void {
   useSettings(next);
   saveSettings(settingsStorage, next);
   const kind = chosenVehicle(next.options);
-  hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]} (${keys('drive')} gets on)`);
+  hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]}${settings.options.showHints ? ` (${keys('drive')} gets on)` : ''}`);
 }
 const snap = new SnapTurn(30);
 let xrRecentre = false;
@@ -591,7 +591,7 @@ async function load(): Promise<void> {
       teleport(c.x, ground + 180, c.z + back, 0);
       desktop.pitch = -Math.atan2(180, back);
     }
-    hud.setNote(`Flying: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
+    showHint(`Flying: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
   } else {
     const start = spawns[0]!;
     walker.respawnTo.set(start.x, start.y, start.z);
@@ -1229,7 +1229,7 @@ async function toggleDriving(): Promise<void> {
     return k && k !== '(not bound)' ? `${k} ${what}` : '';
   };
   const bike = d.kind === 'bike';
-  hud.setNote(
+  showHint(
     `${bike ? 'Motorbike' : 'Driving'}: ${[hint('throttle', 'throttle and brake'), hint('steer', 'steers'), bike ? (gamepad.active ? 'Right stick ↓ ↑ leans back / forward (wheelie)' : hint('lean', 'lean back / forward (wheelie)')) : '', hint('handbrake', bike ? 'rear brake' : 'handbrake'), hint('drive-view', 'camera'), hint('vehicle', bike ? 'car' : 'motorbike'), hint('drive-reset', 'back on the road'), hint('drive', 'get out')]
       .filter(Boolean)
       .join(', ')}`,
@@ -1245,7 +1245,7 @@ function leaveCar(): void {
   rig.position.copy(walker.position);
   rig.rotation.y = yaw;
   camera.rotation.set(0, 0, 0);
-  hud.setNote(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
+  showHint(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
 }
 
 function updateDriving(dt: number, now: number): void {
@@ -1410,11 +1410,18 @@ function pollGamepad(): void {
   if (change.activated) {
     document.body.classList.add('gamepad');
     const help = padText(settings.bindings, 'help', true);
-    hud.setNote(`Gamepad active (${gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad'}): left stick moves, right stick looks${help ? `; ${help} shows the layout` : ''}; hold ${padText(settings.bindings, 'settings', true)} for the settings`);
+    const name = gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad';
+    if (!settings.options.showHints) hud.setNote(`Gamepad active (${name})`);
+    else hud.setNote(`Gamepad active (${name}): left stick moves, right stick looks${help ? `; ${help} shows the layout` : ''}; hold ${padText(settings.bindings, 'settings', true)} for the settings`);
   } else if (change.lost) {
     document.body.classList.remove('gamepad');
     hud.setNote('Gamepad disconnected: keyboard and mouse as before');
   }
+}
+
+/** A key hint that shows up on its own (not an answer to a key press): only with the hints setting on. */
+function showHint(text: string): void {
+  if (settings.options.showHints) hud.setNote(text);
 }
 
 /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */

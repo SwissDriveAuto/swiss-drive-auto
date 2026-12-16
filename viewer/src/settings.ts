@@ -37,6 +37,8 @@ export interface Options {
   showStats: boolean;
   /** How much key help is on screen (H steps through it): 2 the full help, 1 only the driving keys line, 0 none . */
   helpLevel: number;
+  /** Key hints that show up on their own (the start, getting in and out of the car, a gamepad connected); notes answering a key press always show. */
+  showHints: boolean;
   /** The coordinates line (WGS84, LV95 and height). */
   showCoords: boolean;
   /** The location line (address, street, motorway and exit, locality) of world packages with the address layer. */
@@ -103,7 +105,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showHints: true, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144 };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -120,6 +122,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   buildingLook: { min: 0, max: 2, step: 1 },
   showStats: 'boolean',
   helpLevel: { min: 0, max: 2, step: 1 },
+  showHints: 'boolean',
   showCoords: 'boolean',
   showAddress: 'boolean',
   minimap: 'boolean',
