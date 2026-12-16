@@ -19,7 +19,7 @@
  */
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
-import { button, el, heading, numberField, orderField, yawOfHeading } from './race-map.ts';
+import { button, el, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
 import { sameSelection, selectionLabel, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose } from './race-model.ts';
 import type { Races } from './races.ts';
@@ -314,7 +314,7 @@ export class Designer3d {
         if (s.kind !== 'start') parts.push(button('Use race default', `Back to the race default (${r.gateWidth} m) (${k('design-default-width')})`, () => e.useDefaultWidth()));
       }
       parts.push(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '°' }, (v) => e.rotate(yawOfHeading(v))));
-      if (s.kind === 'checkpoint') parts.push(orderField(e, s.index));
+      if (s.kind === 'checkpoint') parts.push(orderField(e, s.index), toneField(e, s.index));
       if (s.kind === 'ramp') {
         const ramp = r.ramps[s.index]!;
         parts.push(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));

@@ -23,7 +23,7 @@ import { approachPose, type ApproachDeps } from './race-approach.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, raceLength, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, runGateLook, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
 import type { UserStore } from './user-store.ts';
@@ -416,7 +416,7 @@ export class Races {
   private styleGates(): void {
     const run = this.active;
     if (run) {
-      const gates: SceneGate[] = run.run.gates.map((g) => ({ x: g.x, z: g.z, yaw: g.yaw, width: g.width, look: g.ref === -1 ? 'start' : g.ref === -2 || (g.lapEnd && run.run.gates.indexOf(g) === run.run.gates.length - 1) ? 'finish' : 'checkpoint' }));
+      const gates: SceneGate[] = run.run.gates.map((g, i) => ({ x: g.x, z: g.z, yaw: g.yaw, width: g.width, look: runGateLook(run.run.gates, i) }));
       if (this.scene.gateCount !== gates.length || this.sceneDirty) this.scene.setGates(gates);
       this.sceneDirty = false;
       const n = run.run.next;
@@ -790,7 +790,7 @@ export class Races {
     const clock = t === undefined ? 'Drive off to start the clock' : formatRaceTime(t);
     const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${a.vehicle === 'bike' ? '(motorbike) ' : ''}${formatRaceTime(best.time)}` : a.counts ? `no best time yet${a.vehicle === 'bike' ? ' on the motorbike' : ''}` : 'test drive');
     const next = r.gates[r.next];
-    const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : 'checkpoint' } : undefined;
+    const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : (next.tone ?? 'checkpoint') } : undefined;
     return { text: `${head}\n${clock}\n${msg}`, ...(target ? { target } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
   }
 
@@ -816,7 +816,7 @@ export function designGates(r: RaceDoc): { gates: SceneGate[]; items: Selection[
     items.push({ kind: 'start' });
   }
   r.checkpoints.forEach((g, index) => {
-    gates.push({ x: g.x, z: g.z, yaw: g.yaw, width: gateWidth(r, g), look: 'checkpoint' });
+    gates.push({ x: g.x, z: g.z, yaw: g.yaw, width: gateWidth(r, g), look: g.tone ?? 'checkpoint' });
     items.push({ kind: 'checkpoint', index });
   });
   if (r.finish && r.kind === 'sprint') {

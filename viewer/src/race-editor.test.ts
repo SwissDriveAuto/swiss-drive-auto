@@ -136,4 +136,18 @@ describe('race editor', () => {
     assert.equal(e.race.ramps[1]!.width, 7);
     checkRace(e.race);
   });
+
+  it('colours a checkpoint as a warning or a danger and back, as an undo step; new ones are yellow', () => {
+    const e = editor();
+    e.addCheckpoint({ x: 0, z: -100, yaw: 0 });
+    e.setTone(0, 'danger');
+    assert.equal(e.race.checkpoints[0]!.tone, 'danger');
+    e.addCheckpoint({ x: 0, z: -200, yaw: 0 });
+    assert.equal(e.race.checkpoints[1]!.tone, undefined);
+    e.setTone(0, undefined);
+    assert.ok(!('tone' in e.race.checkpoints[0]!));
+    e.undo();
+    assert.equal(e.race.checkpoints[0]!.tone, 'danger');
+    checkRace(e.race);
+  });
 });

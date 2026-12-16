@@ -27,9 +27,21 @@ export type { Pose };
 export const RACE_FORMAT = 'village-twin-race';
 export const RACE_VERSION = 1;
 
-/** A checkpoint gate; `width` set means a custom width, else the race's default. */
+/** A checkpoint's colour, a warning to the driver: orange before a hard bend, red before a hairpin or a U-turn; none is the usual yellow. */
+export type GateTone = 'warning' | 'danger';
+export const GATE_TONES: readonly GateTone[] = ['warning', 'danger'];
+/** The colours of the toned gates (the arch, the guide, the map). */
+export const TONE_COLOURS: Readonly<Record<GateTone, number>> = { warning: 0xff8a1a, danger: 0xff2a2a };
+/** A tone's colour as CSS ("#ff8a1a"). */
+export const toneCss = (t: GateTone): string => `#${TONE_COLOURS[t].toString(16).padStart(6, '0')}`;
+
+/** How a gate looks: a checkpoint (yellow, or toned), the start (green), the finish (chequered). */
+export type GateLook = 'checkpoint' | GateTone | 'start' | 'finish';
+
+/** A checkpoint gate; `width` set means a custom width, else the race's default; `tone` colours it. */
 export interface Gate extends Pose {
   width?: number;
+  tone?: GateTone;
 }
 
 export type RaceKind = 'sprint' | 'circuit';
@@ -108,6 +120,8 @@ function checkGate(v: unknown, path: string, p: Problems): void {
   if (!checkPose(v, path, p)) return;
   const w = (v as unknown as Gate).width;
   if (w !== undefined && !isNum(w, LIMITS.gateWidth.min, LIMITS.gateWidth.max)) p.add(`${path}.width`, `not ${LIMITS.gateWidth.min}–${LIMITS.gateWidth.max} m`);
+  const t = (v as unknown as Gate).tone;
+  if (t !== undefined && !GATE_TONES.includes(t)) p.add(`${path}.tone`, 'not warning or danger');
 }
 
 export function checkStamp(v: unknown, path: string, p: Problems): void {
@@ -227,6 +241,7 @@ export interface RunGate extends Pose {
   lap: number;
   /** The last gate of a lap. */
   lapEnd: boolean;
+  tone?: GateTone;
 }
 
 /** Whether a race can be driven: a start and at least one gate to pass. */
@@ -242,12 +257,20 @@ export function runGates(race: RaceDoc): RunGate[] {
   const out: RunGate[] = [];
   const laps = race.kind === 'circuit' ? race.laps : 1;
   for (let lap = 0; lap < laps; lap++) {
-    race.checkpoints.forEach((g, i) => out.push({ x: g.x, z: g.z, yaw: g.yaw, width: gateWidth(race, g), ref: i, lap, lapEnd: false }));
+    race.checkpoints.forEach((g, i) => out.push({ x: g.x, z: g.z, yaw: g.yaw, width: gateWidth(race, g), ref: i, lap, lapEnd: false, ...(g.tone ? { tone: g.tone } : {}) }));
     if (race.kind === 'circuit' && race.start) out.push({ ...race.start, width: race.gateWidth, ref: -1, lap, lapEnd: true });
     else if (race.kind === 'sprint' && race.finish) out.push({ x: race.finish.x, z: race.finish.z, yaw: race.finish.yaw, width: gateWidth(race, race.finish), ref: -2, lap, lapEnd: true });
   }
   if (out.length) out[out.length - 1]!.lapEnd = true;
   return out;
+}
+
+/** How the gate at `index` of a run looks: the start line, the finish (the last gate), else a checkpoint in its tone. */
+export function runGateLook(gates: readonly RunGate[], index: number): GateLook {
+  const g = gates[index]!;
+  if (g.ref === -1) return 'start';
+  if (g.ref === -2 || index === gates.length - 1) return 'finish';
+  return g.tone ?? 'checkpoint';
 }
 
 /**

@@ -10,18 +10,19 @@ import type { Driving } from './drive.ts';
 import { newPlace, placeGuide, type GuideFrame } from './guide.ts';
 import { formatTime } from './race.ts';
 import type { Minimap } from './minimap.ts';
+import { toneCss, type GateLook } from './race-model.ts';
 
 /** The next gate the guide points at: where it is, its width (m) and how it looks. */
 export interface GuideTarget {
   x: number;
   z: number;
   width?: number;
-  look?: 'checkpoint' | 'start' | 'finish';
+  look?: GateLook;
 }
 
 /** Metres from the car to the edge of the minimap. */
 export const DRIVE_MAP_RANGE = 260;
-const GUIDE_COLOURS = { checkpoint: '#ffd23f', start: '#7cff9a', finish: '#ffffff' } as const;
+const GUIDE_COLOURS: Readonly<Record<GateLook, string>> = { checkpoint: '#ffd23f', start: '#7cff9a', finish: '#ffffff', warning: toneCss('warning'), danger: toneCss('danger') };
 /** The guide floats this far above the top of the gate's arch, m (above the checkpoint run's beacons: their width is unknown). */
 const GUIDE_LIFT = 2.5;
 const BEACON_LIFT = 7;
@@ -119,7 +120,10 @@ export class DriveHud {
     this.guide.style.transform = `translate(${(p.x * w).toFixed(1)}px, ${(p.y * h).toFixed(1)}px)`;
     if (!p.on) this.guideArrow.style.transform = `rotate(${p.angle.toFixed(3)}rad)`;
     const cls = `${p.on ? '' : 'edge '}look-${look}`;
-    if (cls !== this.guideClass) this.guide.className = this.guideClass = cls;
+    if (cls !== this.guideClass) {
+      this.guide.className = this.guideClass = cls;
+      this.guide.style.setProperty('--guide', GUIDE_COLOURS[look]);
+    }
     const dist = Math.hypot(t.x - v.position.x, t.z - v.position.z);
     const text = dist < 1000 ? `${Math.round(dist)} m` : `${(dist / 1000).toFixed(1)} km`;
     if (text !== this.guideText) this.guideDist.textContent = this.guideText = text;

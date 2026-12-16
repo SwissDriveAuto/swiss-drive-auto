@@ -16,7 +16,7 @@
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
 import { selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
-import { formatRaceTime, gateWidth, LIMITS, type Pose, type RaceDoc } from './race-model.ts';
+import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, boostLabel, RAMP_LIMITS, type BoostMode } from './ramp.ts';
 import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
@@ -88,6 +88,15 @@ export function numberField(label: string, value: number, opts: { min: number; m
 }
 
 /** A checkpoint's number in the order: type another number to move it there (the ones between shift by one). */
+/** The colour of checkpoint `index`: the usual yellow, a warning (orange) or a danger (red). */
+export function toneField(e: RaceEditor, index: number): HTMLElement {
+  const tone = e.race.checkpoints[index]?.tone;
+  const names: Record<GateTone | 'normal', string> = { normal: 'Colour: normal (yellow)', warning: 'Colour: warning (orange), a hard bend', danger: 'Colour: danger (red), a hairpin or U-turn' };
+  const select = el('select', { className: 'race-select', title: 'Warns the driver of what comes after this checkpoint' }, ...(['normal', ...GATE_TONES] as const).map((t) => el('option', { value: t, textContent: names[t], selected: (tone ?? 'normal') === t })));
+  select.addEventListener('change', () => e.setTone(index, select.value === 'normal' ? undefined : (select.value as GateTone)));
+  return select;
+}
+
 export function orderField(e: RaceEditor, index: number): HTMLElement {
   const n = e.race.checkpoints.length;
   return numberField('Number', index + 1, { min: 1, max: n, step: 1, unit: `of ${n} · type a number to move it there` }, (v) => e.reorder(index, Math.min(n, Math.max(1, Math.round(v))) - 1));
@@ -335,7 +344,7 @@ export class RaceMap implements MapOverlay {
         if (s.kind !== 'start') sel.append(button('Use race default', `Back to the race default width (${r.gateWidth} m); later new checkpoints follow it again`, () => e.useDefaultWidth()));
       }
       sel.append(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '° from north' }, (v) => e.rotate(yawOfHeading(v))));
-      if (s.kind === 'checkpoint') sel.append(orderField(e, s.index));
+      if (s.kind === 'checkpoint') sel.append(orderField(e, s.index), toneField(e, s.index));
       if (s.kind === 'ramp') {
         const ramp = r.ramps[s.index]!;
         sel.append(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
@@ -719,7 +728,8 @@ export class RaceMap implements MapOverlay {
       const p = poseOf(s);
       const w = s.kind === 'start' ? r.gateWidth : s.kind === 'finish' ? gateWidth(r, r.finish!) : gateWidth(r, r.checkpoints[s.index]!);
       const selected = sameSelection(s, e.selection);
-      const colour = selected ? '#4fe3ff' : s.kind === 'start' ? '#5dff86' : s.kind === 'finish' ? '#ffffff' : '#ffd21a';
+      const tone = s.kind === 'checkpoint' ? r.checkpoints[s.index]!.tone : undefined;
+      const colour = selected ? '#4fe3ff' : s.kind === 'start' ? '#5dff86' : s.kind === 'finish' ? '#ffffff' : tone ? toneCss(tone) : '#ffd21a';
       const rx = Math.cos(p.yaw);
       const rz = -Math.sin(p.yaw);
       const half = Math.max(w / 2, 6 * mpp);

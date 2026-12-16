@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
+import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
 
 const STAMP: PackageStamp = { format: 'village-twin-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
 const NORTH = 0; // forward is −z
@@ -167,6 +167,19 @@ describe('race files', () => {
     assert.throws(() => checkRace({ ...r, ramps: [{ x: 0, z: 0, yaw: 0, length: 10, width: 5, angle: 80, boost: { mode: 'off', value: 0 } }] }), /ramps\[0\]\.angle/);
     assert.throws(() => checkRace({ ...r, format: 'other' }), /format/);
     assert.throws(() => checkRace([]), /not an object/);
+  });
+
+  it('keep the colour of a checkpoint (warning, danger) and refuse others', () => {
+    const r = sprint();
+    r.checkpoints[0]!.tone = 'warning';
+    r.checkpoints[1]!.tone = 'danger';
+    assert.equal(checkRace(JSON.parse(JSON.stringify(r))).checkpoints[1]!.tone, 'danger');
+    assert.throws(() => checkRace({ ...r, checkpoints: [{ x: 0, z: 0, yaw: 0, tone: 'pink' }] }), /checkpoints\[0\]\.tone/);
+    const gates = runGates(r);
+    assert.deepEqual(
+      gates.map((_, i) => runGateLook(gates, i)),
+      ['warning', 'danger', 'checkpoint', 'finish'],
+    );
   });
 
   it('move into the frame of a map with another origin, by the same LV95 positions', () => {

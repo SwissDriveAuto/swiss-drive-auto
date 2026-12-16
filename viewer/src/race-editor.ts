@@ -8,7 +8,7 @@
  * Setting that one back to the race default ("use race default") ends the
  * custom width for the ones created after it.
  */
-import { LIMITS, type Gate, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { GATE_TONES, LIMITS, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
 
 export type Selection = { kind: 'start' } | { kind: 'finish' } | { kind: 'checkpoint'; index: number } | { kind: 'ramp'; index: number };
@@ -310,6 +310,16 @@ export class RaceEditor {
     this.edit((r) => {
       const g = s.kind === 'finish' ? r.finish : r.checkpoints[s.index];
       if (g) delete g.width;
+    });
+  }
+
+  /** Colours checkpoint `index` as a warning or a danger; undefined back to the usual yellow. */
+  setTone(index: number, tone: GateTone | undefined): void {
+    if (!this.race.checkpoints[index] || (tone !== undefined && !GATE_TONES.includes(tone))) return;
+    this.edit((r) => {
+      const g = r.checkpoints[index]!;
+      if (tone) g.tone = tone;
+      else delete g.tone;
     });
   }
 
