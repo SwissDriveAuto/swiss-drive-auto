@@ -62,6 +62,8 @@ export interface MapOverlay {
   click?(x: number, z: number, e: PointerEvent, mpp: number): boolean;
   /** A key while the map is open (not in a text field): true when used. */
   key?(e: KeyboardEvent): boolean;
+  /** Whether `key` should also get this key while a field of the panel has the focus (normally fields keep their keys). */
+  keyInField?(e: KeyboardEvent): boolean;
   /** The wheel at (x, z): true when used (instead of zooming). */
   wheel?(x: number, z: number, e: WheelEvent): boolean;
   /** The pad's A at the cross: true when used (instead of setting the destination). */
@@ -99,6 +101,7 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
     },
     click: (x, z, e, mpp) => list.some((o) => o.click?.(x, z, e, mpp)),
     key: (e) => list.some((o) => o.key?.(e)),
+    keyInField: (e) => list.some((o) => o.keyInField?.(e)),
     wheel: (x, z, e) => list.some((o) => o.wheel?.(x, z, e)),
     pick: (x, z, mpp) => list.some((o) => o.pick?.(x, z, mpp)),
   };
@@ -692,7 +695,7 @@ export class MapScreen {
     window.addEventListener('keydown', (e) => {
       if (!this.open || e.target === this.search || e.timeStamp < this.openedAt) return;
       // typing in a field of the overlay's panel
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) && !this.host.overlay?.keyInField?.(e)) return;
       if (this.host.overlay?.key?.(e)) {
         e.preventDefault();
         this.dirty = true;
