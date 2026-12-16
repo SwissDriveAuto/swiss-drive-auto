@@ -591,7 +591,7 @@ async function load(): Promise<void> {
       teleport(c.x, ground + 180, c.z + back, 0);
       desktop.pitch = -Math.atan2(180, back);
     }
-    hud.setNote(`Flying over the village: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
+    hud.setNote(`Flying: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
   } else {
     const start = spawns[0]!;
     walker.respawnTo.set(start.x, start.y, start.z);
