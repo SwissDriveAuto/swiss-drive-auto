@@ -126,17 +126,17 @@ export function decalGeometry(pose: Pose, radius = DECAL_RADIUS): BufferGeometry
 }
 
 /**
- * Lays the grid on the ground: each point at `groundAt` plus the lift (a
+ * Lays the grid on the ground: each point at `groundAt` plus `lift` (a
  * point where the ground is not loaded takes the height at the start).
  * Returns false when the ground at the start is not loaded yet.
  */
-export function drape(g: BufferGeometry, pose: Pose, groundAt: (x: number, z: number) => number | undefined): boolean {
+export function drape(g: BufferGeometry, pose: Pose, groundAt: (x: number, z: number) => number | undefined, lift = LIFT): boolean {
   const centre = groundAt(pose.x, pose.z);
   if (centre === undefined) return false;
   const pos = g.getAttribute('position') as BufferAttribute;
   for (let k = 0; k < pos.count; k++) {
     const y = groundAt(pos.getX(k), pos.getZ(k)) ?? centre;
-    pos.setY(k, y + LIFT);
+    pos.setY(k, y + lift);
   }
   pos.needsUpdate = true;
   g.computeBoundingSphere();

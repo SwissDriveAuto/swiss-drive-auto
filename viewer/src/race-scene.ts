@@ -39,13 +39,13 @@ import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
 import type { GhostPose } from './ghost.ts';
-import type { Pose } from './race-model.ts';
+import { TONE_COLOURS, type GateLook, type Pose } from './race-model.ts';
 import { isPad, rampGround, rampRise, type Ramp, type RampBase } from './ramp.ts';
 import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
 
-export type GateLook = 'checkpoint' | 'start' | 'finish';
+export type { GateLook };
 /** How a gate is shown: racing (next, after, hidden) or designing (all, one selected). */
 export type GateState = 'next' | 'after' | 'hidden' | 'design' | 'selected';
 
@@ -66,7 +66,7 @@ export interface RaceSceneHost {
 const ARCH_TUBE = 0.28;
 const ARCH_SINK = 0.4;
 const GLOW_DEPTH = 3;
-const COLOURS = { checkpoint: 0xffd21a, start: 0x5dff86, finish: 0xffffff, selected: 0x4fe3ff, marker: 0xff4fd8 } as const;
+const COLOURS = { checkpoint: 0xffd21a, ...TONE_COLOURS, start: 0x5dff86, finish: 0xffffff, selected: 0x4fe3ff, marker: 0xff4fd8 } as const;
 const OPACITY: Record<GateState, number> = { next: 1, after: 0.3, hidden: 0, design: 0.85, selected: 1 };
 
 /** A half ring standing in the local x–y plane (x right, y up), from the right foot over the top to the left foot; the finish's is chequered by vertex colours. */
@@ -135,8 +135,8 @@ interface GateObject {
   gate: SceneGate;
 }
 
-/** Chevrons pointing up the ramp, yellow on dark grey, as a small repeating texture made in code. */
-function chevronTexture(): DataTexture {
+/** Chevrons pointing up the ramp, as a small repeating texture made in code: yellow on dark grey (wedges, pads without a boost), or for a boost pad bright yellow on a translucent amber glow. */
+function chevronTexture(glow = false): DataTexture {
   const n = 64;
   const data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++)
@@ -145,8 +145,8 @@ function chevronTexture(): DataTexture {
       const u = x / n;
       const v = y / n;
       const stripe = (v - Math.abs(u - 0.5) * 0.9 + 4) % 0.5 < 0.22;
-      const c = stripe ? [255, 196, 32] : [46, 46, 50];
-      data.set([...c, 255], (y * n + x) * 4);
+      const c = glow ? (stripe ? [255, 226, 60, 255] : [255, 150, 0, 96]) : stripe ? [255, 196, 32, 255] : [46, 46, 50, 255];
+      data.set(c, (y * n + x) * 4);
     }
   const t = new DataTexture(data, n, n);
   t.wrapS = t.wrapT = RepeatWrapping;
@@ -158,8 +158,47 @@ function chevronTexture(): DataTexture {
   return t;
 }
 
-/** How far a flat boost pad (0°) is drawn over the road, m (the car's ground stays the road). */
-export const PAD_LIFT = 0.04;
+/** How far a flat pad (0°) is laid over the road or the ground, m (draped on it; the car's ground stays the road). */
+export const PAD_LIFT = 0.06;
+/** A flat pad's grid has a point about every this many metres, so it follows the road's camber and bends. */
+const PAD_STEP = 1;
+/** The chevrons of a boost pad run up it at this many texture repeats a second. */
+const PAD_FLOW = 0.9;
+
+/** The texture repeats across and up a ramp's top (one chevron row about every 3 m, one column every 4 m). */
+const topRepeats = (r: Ramp, rise: number) => ({ ru: r.width / 4, rv: Math.hypot(r.length, rise) / 3 });
+
+/**
+ * A flat pad's top as a grid in world coordinates (uv as a wedge's top: across,
+ * up), flat at y 0 until it is draped on the ground (start-marker.ts `drape`).
+ */
+export function padGeometry(r: Ramp): BufferGeometry {
+  const fx = -Math.sin(r.yaw);
+  const fz = -Math.cos(r.yaw);
+  const rx = Math.cos(r.yaw);
+  const rz = -Math.sin(r.yaw);
+  const nu = Math.max(1, Math.ceil(r.length / PAD_STEP));
+  const nv = Math.max(1, Math.ceil(r.width / PAD_STEP));
+  const { ru, rv } = topRepeats(r, 0);
+  const pos = new Float32Array((nu + 1) * (nv + 1) * 3);
+  const uv = new Float32Array((nu + 1) * (nv + 1) * 2);
+  const index: number[] = [];
+  for (let i = 0; i <= nu; i++)
+    for (let j = 0; j <= nv; j++) {
+      const u = (r.length * i) / nu;
+      const v = r.width * (j / nv - 0.5);
+      const k = i * (nv + 1) + j;
+      pos.set([r.x + fx * u + rx * v, 0, r.z + fz * u + rz * v], k * 3);
+      uv.set([(ru * j) / nv, (rv * i) / nu], k * 2);
+      // as a wedge's top: (foot left, foot right, top left), (top left, foot right, top right)
+      if (i < nu && j < nv) index.push(k, k + 1, k + nv + 1, k + nv + 1, k + 1, k + nv + 2);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('uv', new BufferAttribute(uv, 2));
+  g.setIndex(index);
+  return g;
+}
 
 /** A wedge in world coordinates on its base: top with chevrons (uv: across, up), sides and back. */
 export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; sides: BufferGeometry } {
@@ -168,11 +207,10 @@ export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; si
   const rx = Math.cos(r.yaw);
   const rz = -Math.sin(r.yaw);
   const hw = r.width / 2;
-  // a flat pad lies a few centimetres over the road so it never flickers into it; a wedge starts a little below the ground at its foot, so it never shows an edge there
-  const pad = isPad(r) ? PAD_LIFT : 0;
-  const rise = rampRise(r) + pad;
+  const rise = rampRise(r);
   const at = (u: number, v: number, y: number) => [r.x + fx * u + rx * v, y, r.z + fz * u + rz * v];
-  const foot = pad ? base.foot + pad : base.foot - 0.05;
+  // it starts a little below the ground at its foot, so it never shows an edge there
+  const foot = base.foot - 0.05;
   const fl = at(0, -hw, foot);
   const fr = at(0, hw, foot);
   const tl = at(r.length, -hw, base.top + rise);
@@ -181,8 +219,7 @@ export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; si
   const br = at(r.length, hw, base.top - 0.3);
   const top = new BufferGeometry();
   top.setAttribute('position', new BufferAttribute(new Float32Array([...fl, ...fr, ...tl, ...tr]), 3));
-  const ru = r.width / 4;
-  const rv = Math.hypot(r.length, rise) / 3;
+  const { ru, rv } = topRepeats(r, rise);
   top.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, ru, 0, 0, rv, ru, rv]), 2));
   top.setIndex([0, 1, 2, 2, 1, 3]);
   top.computeVertexNormals();
@@ -194,10 +231,19 @@ export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; si
   return { top, sides };
 }
 
+/** A flat pad's mesh, draped on the ground again as it loads. */
+interface PadObject {
+  mesh: Mesh;
+  ramp: Ramp;
+  /** Draped on loaded ground. */
+  known: boolean;
+}
+
 interface RampSet {
   root: Group;
   ramps: Ramp[];
   bases: RampBase[];
+  pads: PadObject[];
 }
 
 /** A translucent copy of the car (or the motorbike) that replays the best run. */
@@ -252,6 +298,8 @@ export class RaceScene {
   private readonly rampSets = new Map<string, RampSet>();
   private chevrons: DataTexture | undefined;
   private rampMaterials: [MeshLambertMaterial, MeshLambertMaterial] | undefined;
+  private padMats: { plain: MeshLambertMaterial; boost: MeshBasicMaterial; glow: DataTexture } | undefined;
+  private lastPadDrape = 0;
   private markers: MarkerObject[] = [];
   private lastHeights = 0;
   private lastDrape = 0;
@@ -275,6 +323,8 @@ export class RaceScene {
   // ---------------------------------------------------------------- gates
 
   private arch(width: number, look: GateLook): BufferGeometry {
+    // only the finish's arch differs in shape (chequered); the colour is the material's
+    if (look !== 'finish') look = 'checkpoint';
     const key = `${look}:${width.toFixed(1)}`;
     let g = this.archCache.get(key);
     if (!g) this.archCache.set(key, (g = archGeometry(width, look)));
@@ -344,6 +394,7 @@ export class RaceScene {
       this.column.material.opacity = beaconOpacity('next', d, now) * 0.8;
     }
     this.animateMarkers(now, camX, camZ, camY);
+    this.animatePads(now, camX, camZ);
     if (now - this.lastHeights > 1) {
       this.lastHeights = now;
       for (const g of this.gates) {
@@ -379,6 +430,35 @@ export class RaceScene {
     return this.rampMaterials;
   }
 
+  /** Flat pads: one without a boost lies on the road like a wedge's top, lit; a boost pad glows yellow like the gates, unlit, its chevrons running up it. */
+  private padMaterials(): { plain: MeshLambertMaterial; boost: MeshBasicMaterial; glow: DataTexture } {
+    if (!this.padMats) {
+      const [top] = this.materials();
+      // pulled towards the camera in depth, so the pad never flickers into the road under it
+      const offset = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 } as const;
+      const glow = chevronTexture(true);
+      this.padMats = { plain: new MeshLambertMaterial({ map: top.map, ...offset }), boost: new MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, fog: false, ...offset }), glow };
+    }
+    return this.padMats;
+  }
+
+  /** The boost pads' glow pulses and their chevrons run; every two seconds the pads near the camera are draped on the ground again (it gets finer as tiles load). */
+  private animatePads(now: number, camX: number, camZ: number): void {
+    if (!this.padMats) return;
+    this.padMats.glow.offset.y = -((now * PAD_FLOW) % 1);
+    this.padMats.boost.color.setScalar(0.85 + 0.15 * Math.sin((2 * Math.PI * now) / 1.2));
+    if (now - this.lastPadDrape < 2) return;
+    this.lastPadDrape = now;
+    for (const set of this.rampSets.values())
+      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < 400) this.drapePad(p);
+  }
+
+  private drapePad(p: PadObject): void {
+    p.known = drape(p.mesh.geometry, p.ramp, this.host.groundAt, PAD_LIFT);
+    if (p.known) p.mesh.geometry.computeVertexNormals();
+    p.mesh.visible = p.known;
+  }
+
   /**
    * Shows the ramps of `key` (a race id): meshes that cast shadows and a
    * collision part for the walker and the car; undefined or empty removes them.
@@ -397,21 +477,40 @@ export class RaceScene {
     const root = new Group();
     root.name = `ramps/${key}`;
     const bases: RampBase[] = [];
+    const pads: PadObject[] = [];
+    const wedges = new Group();
     for (const r of ramps) {
       const foot = this.host.groundAt(r.x, r.z) ?? 0;
       const tx = r.x - Math.sin(r.yaw) * r.length;
       const tz = r.z - Math.cos(r.yaw) * r.length;
       const base = { foot, top: this.host.groundAt(tx, tz) ?? foot };
       bases.push(base);
+      if (isPad(r)) {
+        const m = this.padMaterials();
+        const boost = r.boost.mode !== 'off';
+        const mesh = new Mesh(padGeometry(r), boost ? m.boost : m.plain);
+        mesh.renderOrder = 2;
+        mesh.userData.pad = true;
+        const pad = { mesh, ramp: r, known: false };
+        this.drapePad(pad);
+        pads.push(pad);
+        root.add(mesh);
+        continue;
+      }
       const g = rampGeometry(r, base);
-      root.add(new Mesh(g.top, topMat), new Mesh(g.sides, sideMat));
+      wedges.add(new Mesh(g.top, topMat), new Mesh(g.sides, sideMat));
     }
+    root.add(wedges);
     this.host.adopt(root);
+    // a pad is too thin to cast a shadow
+    for (const p of pads) p.mesh.castShadow = false;
     this.root.add(root);
-    this.rampSets.set(key, { root, ramps: [...ramps], bases });
+    this.rampSets.set(key, { root, ramps: [...ramps], bases, pads });
+    // the wedges are walls and ground for the walker and the car; the pads are not (the road under them is)
+    if (!wedges.children.length) return;
     root.updateMatrixWorld(true);
-    const box = new Box3().setFromObject(root).expandByScalar(0.5);
-    this.host.world.add({ name: `ramps/${key}`, box, make: () => Collider.fromObjects([root]) });
+    const box = new Box3().setFromObject(wedges).expandByScalar(0.5);
+    this.host.world.add({ name: `ramps/${key}`, box, make: () => Collider.fromObjects([wedges]) });
   }
 
   /** Every shown ramp with its base (for the car's ground and the boosts). */
@@ -540,6 +639,11 @@ export class RaceScene {
     for (const g of [...this.archCache.values(), ...this.glowCache.values()]) g.dispose();
     this.chevrons?.dispose();
     for (const m of this.rampMaterials ?? []) (m as Material).dispose();
+    if (this.padMats) {
+      this.padMats.plain.dispose();
+      this.padMats.boost.dispose();
+      this.padMats.glow.dispose();
+    }
     this.setStartMarkers([]);
     this.decalMap?.dispose();
     this.decalMats?.live.dispose();

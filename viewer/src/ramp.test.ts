@@ -62,7 +62,7 @@ describe('ramps', () => {
     assert.ok(isPad(pad) && !isPad(ramp));
     assert.equal(rampRise(pad), 0);
     assert.equal(rampSurface(pad, flat, 0, -9.9), 100, 'no lip at the end: nothing to jump from');
-    assert.equal(rampGround(pad, flat, 0, -9.9, 100), 100);
+    assert.equal(rampGround(pad, flat, 0, -9.9, 100), undefined, 'the road under it stays the ground');
     const t = new BoostTracker();
     assert.ok(t.update([pad], 0, -1, 0, -10, 10, () => true), 'driven over in its direction');
     t.reset();

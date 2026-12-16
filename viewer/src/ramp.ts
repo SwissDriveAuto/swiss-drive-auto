@@ -99,8 +99,9 @@ export function rampSurface(r: Ramp, base: RampBase, x: number, z: number): numb
   return base.foot + (base.top - base.foot) * k + rampRise(r) * k;
 }
 
-/** The ramp's surface as ground for wheels near height `nearY`: only where it is not far above them (the sides are walls, not steps). */
+/** The ramp's surface as ground for wheels near height `nearY`: only where it is not far above them (the sides are walls, not steps); a flat pad is never ground (it lies on the road, which stays the car's ground). */
 export function rampGround(r: Ramp, base: RampBase, x: number, z: number, nearY: number): number | undefined {
+  if (isPad(r)) return undefined;
   const h = rampSurface(r, base, x, z);
   return h !== undefined && h <= nearY + RAMP_REACH ? h : undefined;
 }
