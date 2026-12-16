@@ -39,6 +39,25 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
   - [ ] Block picker page: select blocks on the map, see what is downloaded and built, get or remove extras with one click
   - [ ] `npm run setup` by blocks
 
+## Open engine
+
+The game becomes an engine that other apps start, without forking it (spec §4.4, v0.42). The local game stays as it is.
+
+- [ ] Rename the old "village" / "village-twin" names in code, files, scripts, URLs and storage keys; new format ids written, old ids still read (built packages, saved settings and races keep loading); the legacy single-village package format removed
+- [ ] One reader for all world files, so every tile and index load goes through the same source
+- [ ] Engine split: the game starts from one function with options; `viewer/src/main.ts` becomes a small local bootstrap
+- [ ] Plugins, UI slots, events and feature switches; package exports, an API document and an example app proving a second app works
+
+## Published maps
+
+Built blocks published to static or S3-compatible storage and streamed by the viewer (spec §4.4, [hosting notes](HOSTING.md)).
+
+- [ ] Object storage adapter for any S3-compatible store
+- [ ] Publisher: content-addressed upload of the playable files of chosen blocks, a versioned index per block revision, only new files uploaded, private inputs excluded; play without imagery and addresses
+- [ ] Streaming published blocks in the viewer through a tile source: by distance, verified, cached in the browser
+- [ ] Neighbouring blocks joined in the browser, published independently
+- [ ] Download a map for offline play and manage saved maps in the browser
+
 ## Next: village and game
 
 - [x] Whole canton around the site square (horizon, no hard edge): `world:build --canton <code>`, full detail inside the canton's outline with 2 m heights and imagery where nothing finer is downloaded (v0.21)
@@ -150,4 +169,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 
 - [ ] Sharing house packages privately with family and friends
 - [ ] Historic and fictional themes
+- [ ] Community contributions to the map: edits as records, review, history, and a licence for contributed data (ODbL or CC BY 4.0, open, spec §13)
+- [ ] OpenStreetMap as a further data source
+- [ ] 3D Tiles export of the world for other engines (for example Cesium for Unreal or Unity)
 - [ ] Public release, after the privacy and legal review
