@@ -12,6 +12,7 @@ import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
 import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIELDS, type AddressManifest, type AddressTileFile } from '../../tools/map/world/address-format.ts';
 import { deltaDecode, foldName, NAV_CLASSES, type NavClass } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import { readJson, type TileSource } from './world-package.ts';
 
 // ------------------------------------------------------------------ coordinates
 
@@ -318,21 +319,17 @@ function nearestExit(tiles: readonly AddressTile[], x: number, z: number): strin
 
 // ------------------------------------------------------------------ loading and debouncing
 
-type FetchJson = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
-
 /** The address tiles of a package, loaded on demand and kept while used (at most `MAX_TILES`). */
 export class AddressTiles {
   private readonly exists: Set<string>;
   private readonly tiles = new Map<string, AddressTile | null | Promise<void>>();
   private static readonly MAX_TILES = 36;
   private readonly manifest: AddressManifest;
-  private readonly baseUrl: string;
-  private readonly fetchFn: FetchJson;
+  private readonly source: TileSource;
 
-  constructor(manifest: AddressManifest, baseUrl: string, fetchFn: FetchJson = (u) => fetch(u)) {
+  constructor(manifest: AddressManifest, source: TileSource) {
     this.manifest = manifest;
-    this.baseUrl = baseUrl;
-    this.fetchFn = fetchFn;
+    this.source = source;
     this.exists = new Set(manifest.tiles.map(([x, y]) => `${x}_${y}`));
   }
 
@@ -370,9 +367,8 @@ export class AddressTiles {
     if (!this.exists.has(key)) return undefined;
     const t = this.tiles.get(key);
     if (t === undefined) {
-      const url = this.baseUrl + this.manifest.files.replace('{x}', String(x)).replace('{y}', String(y));
-      const p = this.fetchFn(url)
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))))
+      const file = this.manifest.files.replace('{x}', String(x)).replace('{y}', String(y));
+      const p = readJson(this.source, file)
         .then((json) => {
           this.tiles.set(key, decodeAddressTile(json as AddressTileFile));
         })

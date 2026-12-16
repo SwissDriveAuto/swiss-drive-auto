@@ -8,6 +8,7 @@
  */
 import { deltaDecode, MAP_AREA_CLASSES, MAP_LINE_CLASSES, MAP_TILE_FORMAT, type MapAreaClass, type MapLineClass, type MapManifest, type MapTileFile } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import { readJson, type TileSource } from './world-package.ts';
 
 /** A decoded polyline or polygon ring set, world frame, with its box. */
 interface Shape {
@@ -77,15 +78,15 @@ export interface MapView {
 /** The map tiles of a package, loaded on demand. */
 export class MapData {
   readonly manifest: MapManifest;
-  private readonly base: string;
+  private readonly source: TileSource;
   private readonly exists: Set<string>[];
   private readonly tiles = new Map<string, Tile | null | Promise<void>>();
   /** Called when a tile has arrived (the map is drawn again). */
   onLoad: () => void = () => {};
 
-  constructor(manifest: MapManifest, baseUrl: string) {
+  constructor(manifest: MapManifest, source: TileSource) {
     this.manifest = manifest;
-    this.base = baseUrl;
+    this.source = source;
     this.exists = manifest.levels.map((l) => new Set(l.tiles.map(([x, y]) => `${x}_${y}`)));
   }
 
@@ -166,11 +167,10 @@ export class MapData {
     const key = `${level}/${x}_${y}`;
     const t = this.tiles.get(key);
     if (t === undefined) {
-      const url = this.base + this.manifest.levels[level]!.files.replace('{x}', String(x)).replace('{y}', String(y));
+      const file = this.manifest.levels[level]!.files.replace('{x}', String(x)).replace('{y}', String(y));
       this.tiles.set(
         key,
-        fetch(url)
-          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url}: HTTP ${r.status}`))))
+        readJson(this.source, file)
           .then((json: unknown) => {
             this.tiles.set(key, decodeTile(json as MapTileFile));
           })

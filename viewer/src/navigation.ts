@@ -11,6 +11,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
 import type { MapManifest } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
+import { readJson, type TileSource } from './world-package.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
@@ -19,7 +20,8 @@ import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointA
 export interface NavigationHost {
   /** The package's map (undefined: a package without one). */
   map: MapManifest | undefined;
-  baseUrl: string;
+  /** Where the package files come from. */
+  source: TileSource;
   attribution: string;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
@@ -123,7 +125,7 @@ export class Navigation {
     }
     if (!this.screen) {
       this.screen = new MapScreen({
-        data: new MapData(map, this.host.baseUrl),
+        data: new MapData(map, this.host.source),
         places: () => this.places,
         player: () => this.host.player(),
         house: () => this.host.house(),
@@ -155,12 +157,7 @@ export class Navigation {
     const map = this.host.map;
     if (!map) return Promise.resolve();
     this.loading ??= (async () => {
-      const get = async (path: string) => {
-        const r = await fetch(this.host.baseUrl + path);
-        if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
-        return r.json() as Promise<unknown>;
-      };
-      const [g, p] = await Promise.all([get(map.graph), get(map.places)]);
+      const [g, p] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places)]);
       this.graph = new NavGraph(checkGraph(g));
       this.places = new PlaceIndex(checkPlaces(p));
       if (this.dest && !this.route) this.plan();
