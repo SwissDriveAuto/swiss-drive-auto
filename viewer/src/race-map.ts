@@ -1,7 +1,8 @@
 /**
- * Races on the full-screen map: a "Races" panel (list, start, new, rename,
- * duplicate, delete, route to a start, edit), the start flags of all races
- * (a click on one shows the race with Start, Route there, Teleport there and
+ * Races on the full-screen map: a "Races" panel whose list (search by name,
+ * pages, start, new, rename, duplicate, delete, route to a start, edit) shows
+ * on "Show races", the start flags of the listed races while it shows (a
+ * click on one shows the race with Start, Route there, Teleport there and
  * Edit) and the 2D race designer drawn
  * over the map. Editing: a click on the map adds the current tool's item
  * (checkpoint, start, finish, ramp) on the nearest road, facing along it
@@ -40,6 +41,10 @@ export interface RaceMapHost {
   removeAt?(x: number, z: number, mpp: number): void;
   removalPanel?(toolOn: boolean): HTMLElement | undefined;
   closeMap(): void;
+  /** Centres the map on a point. */
+  centre?(x: number, z: number): void;
+  /** Asks a yes / no question in a dialog; `onYes` runs on yes. */
+  confirm(question: string, onYes: () => void): void;
   /** The keys (and pad button) of an action, for the panel's hints. */
   keys(id: ActionId): string;
 }
@@ -56,6 +61,26 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
 
 export const KEYS =
   'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
+
+/** Races per page of the list. */
+export const PAGE_SIZE = 20;
+
+/** The races whose name holds every word of the query (any case, any order); all of them for an empty query. */
+export function filterRaces<T extends { name: string }>(list: readonly T[], query: string): T[] {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...list];
+  return list.filter((r) => {
+    const name = r.name.toLocaleLowerCase();
+    return words.every((w) => name.includes(w));
+  });
+}
+
+/** Page `page` (from 0, kept within the pages there are) of `total` items: the page, the pages and the first and end index. */
+export function pageOf(total: number, page: number, size = PAGE_SIZE): { page: number; pages: number; from: number; to: number } {
+  const pages = Math.max(1, Math.ceil(total / size));
+  const p = Math.min(pages - 1, Math.max(0, Math.floor(page)));
+  return { page: p, pages, from: p * size, to: Math.min(total, (p + 1) * size) };
+}
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = Object.assign(document.createElement(tag), props);
@@ -129,8 +154,11 @@ export class RaceMap implements MapOverlay {
   private drag: Drag | undefined;
   private readonly routes = new Map<string, Route | null>();
   private confirmDelete: string | undefined;
-  /** "End race" was pressed once: the confirmation shows. */
-  private confirmEnd = false;
+  /** The race list (and the start flags) shows. */
+  private listOpen = false;
+  /** The list's search field (kept, so it keeps the focus while the list is drawn again). */
+  private readonly search: HTMLInputElement;
+  private page = 0;
   private renaming: string | undefined;
   /** The race whose start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
@@ -139,6 +167,22 @@ export class RaceMap implements MapOverlay {
   constructor(host: RaceMapHost) {
     this.host = host;
     this.panel = el('div', { className: 'map-panel map-races' });
+    this.search = el('input', { type: 'search', placeholder: 'Search races by name', className: 'race-search', maxLength: LIMITS.name });
+    this.search.addEventListener('input', () => {
+      this.page = 0;
+      this.picked = undefined;
+      this.render();
+      this.redraw?.();
+    });
+    this.search.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') {
+        if (this.search.value) {
+          this.search.value = '';
+          this.search.dispatchEvent(new Event('input'));
+        } else this.search.blur();
+      }
+    });
     host.races.subscribe(() => {
       this.render();
       this.redraw?.();
@@ -150,21 +194,53 @@ export class RaceMap implements MapOverlay {
     return this.host.races.editor;
   }
 
+  /** The races the search lets through (all of them with an empty search). */
+  private shown(): ReturnType<Races['list']> {
+    return filterRaces(this.host.races.list(), this.search.value);
+  }
+
+  /** Shows or hides the race list and the start flags. */
+  toggleList(open = !this.listOpen): void {
+    this.listOpen = open;
+    if (!open) this.picked = undefined;
+    this.render();
+    this.redraw?.();
+    if (open) queueMicrotask(() => this.search.focus());
+  }
+
+  /** Centres the map on a race's start and shows it on top of the panel. */
+  private showRace(id: string): void {
+    const r = this.host.races.list().find((x) => x.id === id);
+    if (!r?.start) return;
+    this.picked = id;
+    this.host.centre?.(r.start.x, r.start.z);
+    this.render();
+    this.redraw?.();
+  }
+
   // ---------------------------------------------------------------- the panel
 
   render(): void {
     const races = this.host.races;
     const e = this.editor;
     const list = races.list();
-    const head = el('div', { className: 'race-head' }, el('strong', { textContent: 'Races' }));
+    const shown = this.shown();
+    const span = pageOf(shown.length, this.page);
+    this.page = span.page;
+    const head = el(
+      'div',
+      { className: 'race-head' },
+      el('strong', { textContent: 'Races' }),
+      button(this.listOpen ? 'Hide races' : `Show races${list.length ? ` (${list.length})` : ''}`, this.listOpen ? 'Hide the race list and the start flags' : 'Show the race list and the start flags on the map', () => this.toggleList()),
+    );
     const name = el('input', { type: 'text', placeholder: 'New race name', className: 'race-name', maxLength: LIMITS.name });
     const create = () => void races.create(name.value || `Race ${list.length + 1}`);
     name.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
       if (ev.key === 'Enter') create();
     });
-    const picked = !e && this.picked ? list.find((r) => r.id === this.picked) : undefined;
-    const rows = list.map((r) => {
+    const picked = !e && this.listOpen && this.picked ? list.find((r) => r.id === this.picked) : undefined;
+    const rows = shown.slice(span.from, span.to).map((r) => {
       const editing = e?.race.id === r.id;
       const est = races.estimate(r.id);
       const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'}${est ? ` · ${estimateHead(est)}` : ''} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}`;
@@ -183,7 +259,14 @@ export class RaceMap implements MapOverlay {
         });
         li.append(input);
         queueMicrotask(() => input.focus());
-      } else li.append(el('div', { className: 'race-title', textContent: r.name }));
+      } else {
+        const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? 'Show its start on the map' : '' });
+        if (r.start) {
+          title.classList.add('race-link');
+          title.addEventListener('click', () => this.showRace(r.id));
+        }
+        li.append(title);
+      }
       li.append(el('small', { textContent: info + (r.problem ? ` · not drivable: ${r.problem}` : '') + (r.unsaved ? ' · unsaved changes in a draft' : '') + (r.mismatch ? ` · ${r.mismatch}` : '') }));
       const confirming = this.confirmDelete === r.id;
       li.append(
@@ -213,41 +296,54 @@ export class RaceMap implements MapOverlay {
     });
     const parts: Node[] = [head];
     if (races.racing) parts.push(this.runBox());
-    else this.confirmEnd = false;
     if (picked) parts.push(this.pickedBox(picked));
-    parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)), el('ul', { className: 'race-list' }, ...rows));
-    if (!list.length) parts.push(el('p', { className: 'small', textContent: 'No races yet: name one and press New, then click on the map to add its start and checkpoints.' }));
+    if (this.listOpen) {
+      parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)));
+      if (list.length) parts.push(this.search);
+      parts.push(el('ul', { className: 'race-list' }, ...rows));
+      if (!list.length) parts.push(el('p', { className: 'small', textContent: 'No races yet: name one and press New, then click on the map to add its start and checkpoints.' }));
+      else if (!shown.length) parts.push(el('p', { className: 'small', textContent: `No race name holds “${this.search.value.trim()}”.` }));
+      if (span.pages > 1) parts.push(this.pager(span, shown.length));
+    }
     if (e) parts.push(this.editPanel(e));
+    this.panel.classList.toggle('collapsed', !this.listOpen && !e && !races.racing);
+    const focused = document.activeElement === this.search;
     this.panel.replaceChildren(...parts);
+    if (focused && this.search.isConnected) this.search.focus();
   }
 
-  /** While a race is on: its name and "End race", which asks first. */
+  /** Previous / next page and where in the list this page is. */
+  private pager(span: ReturnType<typeof pageOf>, total: number): HTMLElement {
+    const go = (p: number) => {
+      this.page = p;
+      this.render();
+      this.panel.querySelector('.race-list')?.scrollIntoView({ block: 'start' });
+    };
+    return el(
+      'div',
+      { className: 'race-pager' },
+      button('‹ Previous', 'The previous page', () => go(span.page - 1), span.page === 0),
+      el('small', { textContent: `${span.from + 1}–${span.to} of ${total} · page ${span.page + 1} of ${span.pages}` }),
+      button('Next ›', 'The next page', () => go(span.page + 1), span.page >= span.pages - 1),
+    );
+  }
+
+  /** While a race is on: its name and "End race", which asks first in a dialog. */
   private runBox(): HTMLElement {
     const run = this.host.races.run!;
     const what = run.counts ? 'Racing' : 'Test-driving';
-    const setConfirm = (on: boolean) => {
-      this.confirmEnd = on;
-      this.render();
-    };
+    const end = () =>
+      this.host.confirm(`End ${run.counts ? 'the race' : 'the test drive'} “${run.race.name}”? Are you sure? The time is not counted.`, () => {
+        if (!this.host.races.racing) return;
+        this.host.races.abort('Race ended');
+        this.host.closeMap();
+      });
     return el(
       'div',
       { className: 'race-picked race-running' },
       el('div', { className: 'race-title', textContent: `${what}: ${run.race.name}` }),
-      ...(this.confirmEnd
-        ? [
-            el('small', { textContent: 'End this race now? The time is not counted.' }),
-            el(
-              'div',
-              { className: 'map-buttons' },
-              button('Yes, end the race', 'End the race and keep driving freely', () => {
-                this.confirmEnd = false;
-                this.host.races.abort('Race ended');
-                this.host.closeMap();
-              }),
-              button('Keep racing', 'Back to the race', () => setConfirm(false)),
-            ),
-          ]
-        : [el('small', { textContent: `Also without the map: ${this.host.keys('race-abort')}.` }), el('div', { className: 'map-buttons' }, button('End race', 'End the race (asks first)', () => setConfirm(true)))]),
+      el('small', { textContent: `Also without the map: ${this.host.keys('race-abort')}.` }),
+      el('div', { className: 'map-buttons' }, button('End race', 'End the race (asks first)', end)),
     );
   }
 
@@ -290,7 +386,8 @@ export class RaceMap implements MapOverlay {
   private flagAt(x: number, z: number, mpp: number): string | undefined {
     let best: string | undefined;
     let bestD = 16 * mpp;
-    for (const r of this.host.races.list()) {
+    if (!this.listOpen) return undefined;
+    for (const r of this.shown()) {
       if (!r.start || r.id === this.editor?.race.id) continue;
       // the flag stands above its foot: the foot and the cloth count
       const d = Math.min(Math.hypot(r.start.x - x, r.start.z - z), Math.hypot(r.start.x + 7 * mpp - x, r.start.z - 17 * mpp - z));
@@ -605,11 +702,11 @@ export class RaceMap implements MapOverlay {
     this.lastMpp = mpp;
     const races = this.host.races;
     const e = this.editor;
-    // starts of the other races: a magenta flag, the name when close enough
+    // starts of the other races while the list shows (those the search lets through): a magenta flag, the name when close enough
     c.save();
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    for (const r of races.list()) {
+    for (const r of this.listOpen ? this.shown() : []) {
       if (!r.start || r.id === e?.race.id) continue;
       const x = sx(r.start.x);
       const y = sy(r.start.z);

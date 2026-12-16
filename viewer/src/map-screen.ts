@@ -270,6 +270,9 @@ export class MapScreen {
   }
 
   /** Per frame while open: the pad, then a redraw when something changed (the player moves, tiles arrive). */
+  /** A dialog over the map (confirm-dialog.ts) has the pad: the map leaves it alone. */
+  padPaused = false;
+
   update(now: number): void {
     if (!this.open) return;
     const dt = Math.min(0.1, Math.max(0, (now - (this.lastFrame || now)) / 1000));
@@ -740,6 +743,11 @@ export class MapScreen {
   private pollPad(dt: number, now: number): void {
     const p = this.pad();
     if (!p) return;
+    if (this.padPaused) {
+      // a dialog over the map has the pad: what is held now must be let go before it acts on the map
+      p.buttons.forEach((b, i) => b.pressed && this.padHeld.add(i));
+      return;
+    }
     const dead = (v: number | undefined) => (v === undefined || Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
     const lx = dead(p.axes[0]);
     const ly = dead(p.axes[1]);

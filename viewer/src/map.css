@@ -310,3 +310,30 @@ body.driving #nav {
 #map-screen .race-picked small {
   color: #d8b6cf;
 }
+#map-screen .map-races.collapsed {
+  width: auto;
+}
+#map-screen .map-races .race-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#map-screen .map-races .race-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 6px;
+}
+#map-screen .race-link {
+  cursor: pointer;
+}
+#map-screen .race-link:hover {
+  text-decoration: underline;
+}
+#map-screen .race-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0 2px;
+}

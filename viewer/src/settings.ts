@@ -49,6 +49,10 @@ export interface Options {
   treeCollisions: boolean;
   /** Races: a translucent ghost car replays the best run. */
   ghostCar: boolean;
+  /** Where race starts show in the world and on the minimap: 0 only near them (within `raceStartsRange`), 1 everywhere (RACE_STARTS_CHOICES). */
+  raceStarts: number;
+  /** How near a race start must be to show, m (with `raceStarts` 0). */
+  raceStartsRange: number;
   /** The car's top speed on paved roads, km/h (other surfaces scale with it). */
   carTopSpeed: number;
   /** The motorbike's top speed on paved roads, km/h (other surfaces scale with it). */
@@ -76,6 +80,12 @@ export function nextHelpLevel(shown: number, driving: boolean): number {
   return shown <= 0 ? 2 : shown - 1;
 }
 
+/** The `raceStarts` choices. */
+export const RACE_STARTS_CHOICES = ['nearby', 'everywhere'] as const;
+
+/** How far race starts show, m: the range with "only nearby", undefined (no limit) with "everywhere". */
+export const raceStartsReach = (o: Pick<Options, 'raceStarts' | 'raceStartsRange'>): number | undefined => (RACE_STARTS_CHOICES[o.raceStarts] === 'everywhere' ? undefined : o.raceStartsRange);
+
 /** The speed the built-in car reaches on paved roads, km/h. */
 export const CAR_TOP_SPEED = 120;
 /** The vehicles in the order of the `vehicle` option. */
@@ -93,7 +103,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144 };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144 };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -116,6 +126,8 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   compass: 'boolean',
   treeCollisions: 'boolean',
   ghostCar: 'boolean',
+  raceStarts: { min: 0, max: 1, step: 1 },
+  raceStartsRange: { min: 10, max: 2000, step: 10 },
   carTopSpeed: { min: 50, max: 400, step: 10 },
   bikeTopSpeed: { min: 50, max: 300, step: 10 },
   vehicle: { min: 0, max: 1, step: 1 },

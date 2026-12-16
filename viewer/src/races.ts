@@ -60,6 +60,8 @@ export interface RacesHost {
   rumble(strong: number, weak: number, ms: number): void;
   /** The ghost car setting. */
   ghostOn(): boolean;
+  /** How near a race start must be to show in the world and on the minimap, m; undefined: everywhere. */
+  startsReach?(): number | undefined;
   /** The car's top speed setting, km/h (for the estimated race times). */
   carTopSpeed(): number;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
@@ -822,6 +824,8 @@ export class Races {
       this.styleGates();
     }
     this.scene.markersVisible = this.host.canDrive() && !this.active;
+    const reach = this.host.startsReach?.();
+    this.scene.markersNear = reach === undefined ? undefined : { x: p.x, z: p.z, reach };
     this.scene.animate(now, camX, camZ, camY);
     // the run: recording and the ghost
     const a = this.active;
@@ -836,7 +840,10 @@ export class Races {
 
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
   hud(): { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } {
-    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable).map((r) => r.start!);
+    const reach = this.host.startsReach?.();
+    const p = reach === undefined ? undefined : this.host.player();
+    const near = (s: { x: number; z: number }) => !p || Math.hypot(s.x - p.x, s.z - p.z) <= reach!;
+    const starts = this.active ? [] : this.list().filter((r) => r.start && r.startable && near(r.start)).map((r) => r.start!);
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
     const r = a.run;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
 
 class MemoryStorage implements SettingsStorage {
   readonly data = new Map<string, string>();
@@ -170,5 +170,16 @@ describe('nextHelpLevel', () => {
   });
   it('on foot only hides or shows the full help', () => {
     assert.deepEqual([2, 1, 0].map((l) => nextHelpLevel(l, false)), [1, 2, 2]);
+  });
+});
+
+describe('raceStartsReach', () => {
+  it('only near them by default: within 50 m', () => {
+    assert.equal(raceStartsReach(DEFAULT_OPTIONS), 50);
+    assert.equal(raceStartsReach({ raceStarts: 0, raceStartsRange: 200 }), 200);
+  });
+
+  it('everywhere: no limit', () => {
+    assert.equal(raceStartsReach({ raceStarts: 1, raceStartsRange: 200 }), undefined);
   });
 });

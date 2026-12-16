@@ -946,3 +946,52 @@ body.settings-open #VRButton {
     animation: none;
   }
 }
+
+/* The yes / no question (confirm-dialog.ts), over the map too. */
+.confirm-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  font: 15px/1.4 system-ui, sans-serif;
+  color: #e9eef1;
+}
+.confirm-dialog[hidden] {
+  display: none;
+}
+.confirm-box {
+  min-width: 280px;
+  max-width: min(440px, calc(100vw - 40px));
+  padding: 18px 20px 16px;
+  background: rgba(14, 20, 26, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+.confirm-box p {
+  margin: 0 0 14px;
+}
+.confirm-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.confirm-buttons button {
+  min-width: 90px;
+  font: inherit;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 6px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.confirm-buttons button:hover,
+.confirm-buttons button:focus {
+  background: #344753;
+  outline: 2px solid #4fe3ff;
+  outline-offset: 1px;
+}

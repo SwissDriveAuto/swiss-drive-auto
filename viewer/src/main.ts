@@ -39,8 +39,9 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
-import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, saveSettings, stepFlySpeed, urlOptions, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, urlOptions, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
+import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
@@ -276,6 +277,15 @@ function useSettings(s: Settings): void {
   renderHelp(document.getElementById('help-keys') as HTMLTableElement, document.getElementById('help-drive')!, document.getElementById('help-lock')!, s.bindings, keyLayout);
   renderPadLayout(document.getElementById('help-pad-keys') as HTMLTableElement, s.bindings);
   renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
+}
+
+// before the settings page: its keys come first while it is open
+const confirmDialog = new ConfirmDialog();
+document.body.appendChild(confirmDialog.root);
+/** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
+function askConfirm(question: string, onYes: () => void): void {
+  if (document.pointerLockElement) document.exitPointerLock();
+  confirmDialog.ask(question, onYes);
 }
 
 const settingsPage = new SettingsPage({
@@ -771,6 +781,7 @@ function setupRaces(v: Scenery): void {
     },
     rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
     ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
+    startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
     carTopSpeed: () => effectiveOptions(settings, urlSettings).carTopSpeed,
     route(a, b) {
       const g = nav?.roads;
@@ -826,6 +837,8 @@ function setupRaces(v: Scenery): void {
     removeAt: (x, z, mpp) => removals?.mapClick(x, z, mpp),
     removalPanel: (toolOn) => removals?.designerPanel('map', toolOn),
     closeMap: () => nav?.mapOpen && nav.toggleMap(),
+    centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
+    confirm: askConfirm,
     keys: (id) => keys(id),
   });
   void r.load();
@@ -1001,7 +1014,8 @@ function onAction(a: Action, source?: 'pad'): void {
       break;
     }
     case 'race-abort':
-      races?.abort();
+      if (races?.racing) askConfirm(`End ${races.run?.counts ? 'the race' : 'the test drive'}? Are you sure? The time is not counted.`, () => races?.racing && races.abort());
+      else races?.abort();
       break;
     case 'design':
       void designer?.toggle();
@@ -1392,7 +1406,7 @@ function pollGamepad(): void {
   const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
   desktop.mode = mode;
   desktop.design = !!designer?.on;
-  const change = gamepad.poll(mode, settingsPage.isOpen || !!nav?.mapOpen, desktop.design);
+  const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || !!nav?.mapOpen, desktop.design);
   if (change.activated) {
     document.body.classList.add('gamepad');
     const help = padText(settings.bindings, 'help', true);
@@ -1580,6 +1594,8 @@ renderer.setAnimationLoop((time) => {
   const t0 = performance.now();
   if (walker && !renderer.xr.isPresenting) pollGamepad();
   settingsPage.update(performance.now());
+  confirmDialog.update();
+  if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen;
   nav?.update(performance.now());
   // the map pauses the game: nothing moves and the 3D view is not drawn behind it
   const paused = !!nav?.mapOpen;

@@ -584,6 +584,11 @@ export class RaceScene {
     }
   }
 
+  /** Only the starts within `reach` m of (x, z) show; undefined: all of them. */
+  markersNear: { x: number; z: number; reach: number } | undefined;
+  /** The race whose column and arch are hidden (hideMarker). */
+  private hiddenMarker: string | undefined;
+
   set markersVisible(on: boolean) {
     this.markerRoot.visible = on;
   }
@@ -594,6 +599,7 @@ export class RaceScene {
 
   /** Hides the column and arch of one race (the one edited shows its own gates; its icon and name stay). */
   hideMarker(id: string | undefined): void {
+    this.hiddenMarker = id;
     for (const m of this.markers) m.root.visible = m.id !== id;
   }
 
@@ -608,7 +614,16 @@ export class RaceScene {
     if (this.decalMats) this.decalMats.live.color.setScalar(0.82 + 0.18 * Math.sin((2 * Math.PI * now) / 2.4));
     const redrape = now - this.lastDrape > 2;
     if (redrape) this.lastDrape = now;
+    const near = this.markersNear;
     for (const m of this.markers) {
+      const shown = !near || Math.hypot(m.pose.x - near.x, m.pose.z - near.z) <= near.reach;
+      m.root.visible = shown && m.id !== this.hiddenMarker;
+      if (!shown) {
+        m.decal.visible = false;
+        if (m.label) m.label.visible = false;
+        continue;
+      }
+      m.decal.visible = m.known;
       const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
       if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
       if ((redrape && d < 400) || (!m.known && redrape)) {

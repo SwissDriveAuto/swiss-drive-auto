@@ -84,6 +84,8 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   compass: { label: 'Compass (top) while flying' },
   treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides' },
   ghostCar: { label: 'Ghost car: replay the best run of a race', note: 'a translucent car, no collision' },
+  raceStarts: { label: 'Race starts in the world and on the minimap', note: 'the full map shows them with its race list', choices: ['Only near them', 'Everywhere'] },
+  raceStartsRange: { label: 'Race starts: shown within, m', note: 'with “Only near them”: how near a start must be to show' },
   carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: '120 is the built-in car; high speeds outrun the loading of the world' },
   bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: '100 is the built-in motocross bike; it is quicker off the road than the car' },
   vehicle: { label: 'Vehicle to drive', note: 'the switch-vehicle key changes it, also while driving', choices: ['Car', 'Motocross motorbike'] },
@@ -93,7 +95,8 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   bikeSound: { label: 'Motorbike engine', choices: [], note: 'recorded engines are added as files: see viewer/public/sounds/README.md' },
   flySpeed: { label: 'Flying speed over the village or world, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
 };
-const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed', 'ghostCar'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
+const RACE_OPTIONS: (keyof Options)[] = ['ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions'];
@@ -451,7 +454,7 @@ export class SettingsPage {
   // ---------------------------------------------------------------- general tab
 
   private drivingTab(s: Settings): Node[] {
-    return [el('h3', {}, 'Vehicles'), this.optionsTable(s, VEHICLE_OPTIONS), el('h3', {}, 'Sound'), this.optionsTable(s, SOUND_OPTIONS)];
+    return [el('h3', {}, 'Vehicles'), this.optionsTable(s, VEHICLE_OPTIONS), el('h3', {}, 'Races'), this.optionsTable(s, RACE_OPTIONS), el('h3', {}, 'Sound'), this.optionsTable(s, SOUND_OPTIONS)];
   }
 
   private worldTab(s: Settings): Node[] {
