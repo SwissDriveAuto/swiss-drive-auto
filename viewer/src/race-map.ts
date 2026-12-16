@@ -334,9 +334,7 @@ export class RaceMap implements MapOverlay {
     const what = run.counts ? 'Racing' : 'Test-driving';
     const end = () =>
       this.host.confirm(`End ${run.counts ? 'the race' : 'the test drive'} “${run.race.name}”? Are you sure? The time is not counted.`, () => {
-        if (!this.host.races.racing) return;
-        this.host.races.abort('Race ended');
-        this.host.closeMap();
+        if (this.host.races.racing) this.host.races.abort('Race ended');
       });
     return el(
       'div',
