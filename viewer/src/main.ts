@@ -494,8 +494,8 @@ async function load(): Promise<void> {
     // the tiles under the house (or the site centre) first: the house stands on them
     const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
     rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
-    statusEl.textContent = 'Loading the tiles around the house…';
-    await w.settled(30000, (done, total) => splash.step(`Loading the tiles around the house… ${done}/${total}`, 0.05, 0.6, total ? done / total : 0));
+    statusEl.textContent = 'Loading the environment tiles…';
+    await w.settled(30000, (done, total) => splash.step(`Loading the environment tiles… ${done}/${total}`, 0.05, 0.6, total ? done / total : 0));
     info.push(`world ${((e.maxX - e.minX) / 1000).toFixed(0)} × ${((e.maxZ - e.minZ) / 1000).toFixed(0)} km, ${m.terrain.tiles.length} terrain tiles in ${m.levels.length} levels, first tiles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     if (houseManifest) {
       placement = placeHouse(houseManifest, m.origin, (x, z) => w.terrainHeightAt(x, z), footprint);
