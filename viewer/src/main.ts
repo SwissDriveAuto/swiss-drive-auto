@@ -771,12 +771,13 @@ function setupRaces(v: Scenery): void {
     },
     rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
     ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
+    carTopSpeed: () => effectiveOptions(settings, urlSettings).carTopSpeed,
     route(a, b) {
       const g = nav?.roads;
       const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
       const to = g?.nearest(b.x, b.z, 'car', 300);
       const route = g && from && to ? findRoute(g, from, to, 'car', b) : undefined;
-      return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number] };
+      return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number], pts: route.pts };
     },
   });
   races = r;

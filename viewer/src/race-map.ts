@@ -19,7 +19,8 @@ import { selectionLabel, sameSelection, type RaceEditor, type Selection } from '
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, boostLabel, RAMP_LIMITS, type BoostMode } from './ramp.ts';
-import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
+import { estimateHead, estimateText } from './race-time.ts';
+import { findRoute, type NavGraph, type Route } from './route.ts';
 
 export interface RaceMapHost {
   races: Races;
@@ -61,6 +62,15 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
   e.append(...children);
   return e;
 };
+
+/** The race's length and estimated time, well visible in both designers; undefined without a start or a gate. */
+export function estimateBox(races: Races, r: RaceDoc): HTMLElement | undefined {
+  const e = races.estimate(r.id);
+  if (!e) return undefined;
+  const t = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.carTopSpeed);
+  return el('div', { className: 'race-estimate', title: 'A draft: full throttle on the straights, braking for every bend; ramps, boosts and slopes are left out' }, el('strong', { textContent: t.head }), el('small', { textContent: t.detail }));
+}
+
 export const button = (text: string, title: string, onClick: () => void, disabled = false) => {
   const b = el('button', { type: 'button', textContent: text, title, disabled });
   b.addEventListener('click', onClick);
@@ -156,7 +166,8 @@ export class RaceMap implements MapOverlay {
     const picked = !e && this.picked ? list.find((r) => r.id === this.picked) : undefined;
     const rows = list.map((r) => {
       const editing = e?.race.id === r.id;
-      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}`;
+      const est = races.estimate(r.id);
+      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'}${est ? ` · ${estimateHead(est)}` : ''} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}`;
       const li = el('li', { className: editing ? 'editing' : '' });
       if (this.renaming === r.id) {
         const input = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name });
@@ -306,6 +317,8 @@ export class RaceMap implements MapOverlay {
     const r = e.race;
     const box = el('div', { className: 'race-edit' });
     box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `Editing: ${r.name}${e.dirty ? ' *' : ''}` })));
+    const est = estimateBox(this.host.races, r);
+    if (est) box.append(est);
     // race settings
     const kind = el('select', { className: 'race-select' }, el('option', { value: 'sprint', textContent: 'Point to point', selected: r.kind === 'sprint' }), el('option', { value: 'circuit', textContent: 'Circuit (laps)', selected: r.kind === 'circuit' }));
     kind.addEventListener('change', () => e.setKind(kind.value === 'circuit' ? 'circuit' : 'sprint'));
@@ -381,7 +394,6 @@ export class RaceMap implements MapOverlay {
       if (this.tool === 'checkpoint') sel.append(el('small', { className: 'race-insert', textContent: `A click on the empty map adds ${e.insertText}.` }));
     } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : this.tool === 'remove' ? 'Click an item to select it.' : `Click on the empty map to add a ${this.tool === 'checkpoint' ? e.insertText : this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
     box.append(sel);
-    box.append(el('small', { className: 'race-length', textContent: this.lengthText(r) }));
     box.append(
       el(
         'div',
@@ -396,33 +408,6 @@ export class RaceMap implements MapOverlay {
     );
     box.append(el('small', { className: 'race-keys', textContent: KEYS }));
     return box;
-  }
-
-  private lengthText(r: RaceDoc): string {
-    const pts = this.sequence(r);
-    if (pts.length < 2) return '';
-    let total = 0;
-    let routed = true;
-    for (let i = 1; i < pts.length; i++) {
-      const route = this.route(pts[i - 1]!, pts[i]!);
-      if (route) total += route.length;
-      else {
-        routed = false;
-        total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
-      }
-    }
-    const laps = r.kind === 'circuit' ? r.laps : 1;
-    return `Length ${routed ? 'along the roads' : 'about (partly straight lines)'}: ${formatDistance(total)}${laps > 1 ? ` a lap, ${formatDistance(total * laps)} in all` : ''}`;
-  }
-
-  /** The points the race passes in order: start, checkpoints, the finish (a circuit: back to the start). */
-  private sequence(r: RaceDoc): Pose[] {
-    const out: Pose[] = [];
-    if (r.start) out.push(r.start);
-    out.push(...r.checkpoints);
-    if (r.kind === 'sprint' && r.finish) out.push(r.finish);
-    if (r.kind === 'circuit' && r.start && r.checkpoints.length) out.push(r.start);
-    return out;
   }
 
   /** The road route from one gate to the next (cached), or undefined without the graph or a route. */

@@ -19,7 +19,7 @@
  */
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
-import { button, el, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
+import { button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
 import { sameSelection, selectionLabel, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose } from './race-model.ts';
 import type { Races } from './races.ts';
@@ -307,6 +307,8 @@ export class Designer3d {
     const p = e.pose(s);
     const k = (id: ActionId) => this.host.keys(id);
     const parts: (Node | string)[] = [el('div', { className: 'race-head' }, el('strong', { textContent: `Race designer: ${r.name}${e.dirty ? ' *' : ''}` })), el('div', { className: 'race-title', textContent: `${selectionLabel(s)} · ${r.checkpoints.length} checkpoints · ${r.ramps.length} ramps` }), el('small', { textContent: `${k('design-add')} adds ${e.insertText}` })];
+    const est = estimateBox(this.host.races, r);
+    if (est) parts.splice(1, 0, est);
     if (s && p) {
       const w = e.widthOf(s);
       if (w !== undefined && s.kind !== 'ramp') {

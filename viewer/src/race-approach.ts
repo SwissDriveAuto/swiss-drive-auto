@@ -25,8 +25,8 @@ const SNAP_REACH = 15;
 const FACE_LIMIT = Math.PI / 3;
 
 export interface ApproachDeps {
-  /** The road route from `a` to `b`: its length (m) and the point at a distance along it; undefined without a route. */
-  route?(a: Pose, b: Pose): { length: number; at(s: number): [number, number] } | undefined;
+  /** The road route from `a` to `b`: its length (m), the point at a distance along it and its line (x, z, y per point); undefined without a route. */
+  route?(a: Pose, b: Pose): { length: number; at(s: number): [number, number]; pts?: ArrayLike<number> } | undefined;
   /** The road nearest (x, z) within `reach` m, facing along it the way closest to `yaw`; undefined off the roads. */
   snap?(x: number, z: number, yaw: number, reach: number): Pose | undefined;
 }

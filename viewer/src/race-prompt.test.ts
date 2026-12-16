@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { newRace, type PackageStamp } from './race-model.ts';
-import { raceLength, startPrompt, type PromptInput } from './race-prompt.ts';
+import { startPrompt, type PromptInput } from './race-prompt.ts';
 
 const base: PromptInput = { name: 'Lake loop', kind: 'sprint', laps: 1, problem: '', moving: 'drive', canDrive: true, vehicle: 'car' };
 
@@ -64,20 +63,5 @@ describe('the start prompt', () => {
     const p = startPrompt({ ...base, canDrive: false });
     assert.equal(p.state, 'no-roads');
     assert.equal(p.action, undefined);
-  });
-});
-
-describe('race length', () => {
-  const stamp: PackageStamp = { format: 'village-twin-world', version: 2, data: 'invented' };
-  it('along the gates in order, all laps', () => {
-    const r = newRace('L', stamp, new Date(0), () => 0.5);
-    r.start = { x: 0, z: 0, yaw: 0 };
-    r.checkpoints = [{ x: 0, z: -100, yaw: 0 }, { x: 100, z: -100, yaw: 0 }];
-    r.finish = { x: 100, z: 0, yaw: 0 };
-    assert.equal(raceLength(r), 300);
-    r.kind = 'circuit';
-    r.laps = 2;
-    assert.equal(raceLength(r), 2 * (100 + 100 + Math.hypot(100, 100)));
-    assert.equal(raceLength({ ...r, start: undefined }), 0);
   });
 });

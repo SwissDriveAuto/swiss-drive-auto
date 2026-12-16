@@ -20,10 +20,11 @@ import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
 import { approachPose, type ApproachDeps } from './race-approach.ts';
-import { PROMPT_HEIGHT, PROMPT_REACH, raceLength, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
+import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
+import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, runGateLook, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, runGateLook, stampDiffers, vehicleResults, type PackageStamp, type Pose, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
 import type { UserStore } from './user-store.ts';
@@ -59,6 +60,8 @@ export interface RacesHost {
   rumble(strong: number, weak: number, ms: number): void;
   /** The ghost car setting. */
   ghostOn(): boolean;
+  /** The car's top speed setting, km/h (for the estimated race times). */
+  carTopSpeed(): number;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
 }
@@ -121,8 +124,12 @@ export class Races {
   /** The race whose start the player is at (for the start panel and the start action), and what the panel offers. */
   private atStartId: string | undefined;
   private atPrompt: Prompt | undefined;
-  /** Race lengths, by race and version (`routed`: along the roads; else straight lines, tried again later). */
-  private lengths = new Map<string, { length: number; routed: boolean; at: number }>();
+  /** Race estimates, by race, version and top speed (`final`: every leg was routed or found a detour, else tried again later; `routed`: no leg is a straight line). */
+  private estimates = new Map<string, { estimate: RaceEstimate | undefined; final: boolean; routed: boolean; at: number }>();
+  /** Road routes from gate to gate (`found` false: no route yet, tried again later; a detour has no line). */
+  private legs = new Map<string, { line: LegLine; found: boolean; at: number }>();
+  /** When the estimates not yet final were last tried again. */
+  private estimatesRetried = 0;
   private active: ActiveRun | undefined;
   private readonly boosts = new BoostTracker();
   private attached: Driving | undefined;
@@ -490,19 +497,67 @@ export class Races {
 
   /** The length of a race (all laps), along the roads once the road graph is loaded. */
   private lengthOf(r: RaceDoc): number {
-    const key = `${r.id}|${r.updated}`;
-    const had = this.lengths.get(key);
-    if (had && (had.routed || this.now - had.at < 5)) return had.length;
+    return this.estimateOf(r)?.length ?? 0;
+  }
+
+  /** Race `id` as it is now (the edited version included): its length and estimated time with the car (race-time.ts); undefined without a start or a gate. */
+  estimate(id: string): (RaceEstimate & { routed: boolean }) | undefined {
+    const r = this.current(id);
+    const e = r && this.estimateOf(r);
+    return e && { ...e, routed: this.estimates.get(this.estimateKey(r))?.routed ?? false };
+  }
+
+  /** The car's top speed the estimates are made for, km/h. */
+  get carTopSpeed(): number {
+    return this.host.carTopSpeed();
+  }
+
+  private estimateKey(r: RaceDoc): string {
+    return `${r.id}|${r.updated}|${this.carTopSpeed}`;
+  }
+
+  private estimateOf(r: RaceDoc): RaceEstimate | undefined {
+    const key = this.estimateKey(r);
+    const had = this.estimates.get(key);
+    if (had && (had.final || this.now - had.at < 5)) return had.estimate;
+    let final = true;
     let routed = true;
-    const length = raceLength(r, (a, b) => {
-      const route = this.host.route?.(a, b);
-      if (route) return route.length;
-      routed = false;
-      return Math.hypot(b.x - a.x, b.z - a.z);
+    const estimate = estimateRace(r, this.carTopSpeed, (a, b) => {
+      const leg = this.leg(a, b);
+      final &&= leg.found;
+      routed &&= !!leg.line;
+      return leg.line;
     });
-    if (this.lengths.size > 200) this.lengths.clear();
-    this.lengths.set(key, { length, routed, at: this.now });
-    return length;
+    if (this.estimates.size > 200) this.estimates.clear();
+    this.estimates.set(key, { estimate, final, routed, at: this.now });
+    return estimate;
+  }
+
+  /** Every 5 s, the estimates still waiting for road routes (the road graph loads later): the panels redraw when one changes. */
+  private retryEstimates(): void {
+    if (this.now - this.estimatesRetried < 5) return;
+    this.estimatesRetried = this.now;
+    let changed = false;
+    for (const id of this.docs.keys()) {
+      const r = this.current(id)!;
+      const had = this.estimates.get(this.estimateKey(r));
+      if (!had || had.final) continue;
+      const now = this.estimateOf(r);
+      changed ||= now?.length !== had.estimate?.length;
+    }
+    if (changed) this.emit();
+  }
+
+  /** The road route's line from one gate to the next (cached; a missing one is tried again after a while); no line for a detour the driver would not take. */
+  private leg(a: Pose, b: Pose): { line: LegLine; found: boolean } {
+    const key = `${a.x},${a.z},${a.yaw}|${b.x},${b.z}`;
+    const had = this.legs.get(key);
+    if (had && (had.found || this.now - had.at < 5)) return had;
+    const route = this.host.route?.(a, b);
+    const leg = { line: route && !isDetour(route.length, Math.hypot(b.x - a.x, b.z - a.z)) ? route.pts : undefined, found: !!route, at: this.now };
+    if (this.legs.size > 1000) this.legs.clear();
+    this.legs.set(key, leg);
+    return leg;
   }
 
   /**
@@ -759,6 +814,7 @@ export class Races {
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
     this.panel.show(this.atPrompt, { key: keys.key, pad: padActs ? keys.pad : '' });
     // drafts
+    this.retryEstimates();
     const e = this.editor;
     if (e && e.dirty && !this.draftSaved && now - this.lastEdit > DRAFT_DELAY) void this.saveDraft();
     if (this.sceneDirty) {

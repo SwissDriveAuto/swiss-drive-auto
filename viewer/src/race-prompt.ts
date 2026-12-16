@@ -8,7 +8,7 @@
  * draft, edit it), with the reason in words. `startPrompt` decides (pure,
  * tested); `RacePromptPanel` draws it.
  */
-import { formatRaceTime, runGates, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { formatRaceTime, type RaceKind } from './race-model.ts';
 import { formatDistance } from './route.ts';
 import type { VehicleKind } from './vehicle.ts';
 
@@ -73,18 +73,6 @@ export function startPrompt(i: PromptInput): Prompt {
   const remark = i.draft ? 'Unsaved changes in a draft are not driven: the saved race is' : '';
   if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: 'Start' } };
   return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: `Get in and start (${VEHICLE_WORD[i.vehicle]})` } };
-}
-
-/** The length of a race along its gates in the order they are passed (all laps), with `leg` the length of one leg (the road route, or else straight). */
-export function raceLength(r: RaceDoc, leg: (a: Pose, b: Pose) => number = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)): number {
-  if (!r.start) return 0;
-  let total = 0;
-  let prev: Pose = r.start;
-  for (const g of runGates(r)) {
-    total += leg(prev, g);
-    prev = g;
-  }
-  return total;
 }
 
 // ---------------------------------------------------------------- the panel

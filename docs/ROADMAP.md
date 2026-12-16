@@ -119,6 +119,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Selectable cars, handling and camera
 - [ ] Turbo, ramps, jumps and stunt records (ramps with boosts and jumps are done, v0.23; turbo and stunt records open)
 - [x] User-made races: a designer on the map and in the world, sprints and circuits, start markers, HUD, best times (v0.23)
+- [x] Race length and estimated time in the races list and both designers (v0.38)
 - [ ] Record a race by driving it (checkpoints dropped along the driven line)
 - [ ] Share races: export and import a race file, and a list of races made on another package
 - [x] Starting a race is obvious: start icon and name on the road, a start panel with the key and pad glyph (also on foot), the reason when it cannot start, Start in the races list and on the map's flags (v0.28)
