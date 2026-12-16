@@ -484,15 +484,27 @@ export class RaceMap implements MapOverlay {
         );
       } else if (s.kind === 'finish') buttons.push(button('Test from here', 'Close the map and drive from a little before the finish (not counted)', () => this.host.testDrive(r.checkpoints.length)));
       buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
+      sel.append(el('div', { className: 'map-buttons' }, ...buttons));
       if (s.kind === 'checkpoint') {
-        buttons.push(
-          button('← Earlier', 'Move it one place earlier in the order (it takes the number before)', () => e.reorder(s.index, s.index - 1), s.index === 0),
-          button('Later →', 'Move it one place later in the order (it takes the number after)', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
+        sel.append(
+          el(
+            'div',
+            { className: 'map-buttons' },
+            button('← Earlier', 'Move it one place earlier in the order (it takes the number before)', () => e.reorder(s.index, s.index - 1), s.index === 0),
+            button('Later →', 'Move it one place later in the order (it takes the number after)', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
+          ),
         );
       }
-      sel.append(el('div', { className: 'map-buttons' }, ...buttons));
       if (this.tool === 'checkpoint') sel.append(el('small', { className: 'race-insert', textContent: `A click on the empty map adds ${e.insertText}.` }));
     } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : this.tool === 'remove' ? 'Click an item to select it.' : `Click on the empty map to add a ${this.tool === 'checkpoint' ? e.insertText : this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
+    sel.append(
+      el(
+        'div',
+        { className: 'map-buttons' },
+        button('← Previous', 'Select the previous item in the race order and centre the map on it ([)', () => this.stepTo(-1), !e.items().length),
+        button('Next →', 'Select the next item in the race order and centre the map on it (])', () => this.stepTo(1), !e.items().length),
+      ),
+    );
     box.append(sel);
     box.append(
       el(
@@ -508,6 +520,14 @@ export class RaceMap implements MapOverlay {
     );
     box.append(el('small', { className: 'race-keys', textContent: KEYS }));
     return box;
+  }
+
+  /** Selects the previous (−1) or next (+1) item in the race order and centres the map on it. */
+  private stepTo(dir: 1 | -1): void {
+    const e = this.editor!;
+    e.step(dir);
+    const p = e.pose();
+    if (p) this.host.centre?.(p.x, p.z);
   }
 
   /** The road route from one gate to the next (cached), or undefined without the graph or a route. */
@@ -693,7 +713,7 @@ export class RaceMap implements MapOverlay {
       return true;
     }
     if (k === 'Delete' || k === 'Backspace') return e.selection ? (e.remove(), true) : false;
-    if (k === 'BracketLeft' || k === 'BracketRight') return e.step(k === 'BracketLeft' ? -1 : 1), true;
+    if (k === 'BracketLeft' || k === 'BracketRight') return this.stepTo(k === 'BracketLeft' ? -1 : 1), true;
     if (k === 'Semicolon' || k === 'Quote') return e.widen(k === 'Quote' ? 0.5 : -0.5), true;
     if (k === 'Backslash') return e.useDefaultWidth(), true;
     return false;
@@ -833,6 +853,22 @@ export class RaceMap implements MapOverlay {
       const custom = s.kind === 'checkpoint' ? r.checkpoints[s.index]!.width !== undefined : s.kind === 'finish' ? r.finish?.width !== undefined : false;
       const text = s.kind === 'start' ? 'S' : s.kind === 'finish' ? 'F' : String(s.index + 1);
       this.label(c, sx(p.x + rx * (half + 8 * mpp)), sy(p.z + rz * (half + 8 * mpp)), selected ? `${text} · ${w} m${custom ? '*' : ''}` : text, k, colour, '#0b1014');
+    }
+    // a translucent toxic-green ring round the selection, so it stands out among the gates
+    if (e.selection) {
+      const s = e.selection;
+      const p = poseOf(s);
+      const size = s.kind === 'ramp' ? Math.max(r.ramps[s.index]!.length, r.ramps[s.index]!.width) : s.kind === 'start' ? r.gateWidth : s.kind === 'finish' ? gateWidth(r, r.finish!) : gateWidth(r, r.checkpoints[s.index]!);
+      const radius = Math.max(size / 2 / mpp + 10, 26) * k;
+      const cx = s.kind === 'ramp' ? sx(p.x - Math.sin(p.yaw) * r.ramps[s.index]!.length / 2) : sx(p.x);
+      const cy = s.kind === 'ramp' ? sy(p.z - Math.cos(p.yaw) * r.ramps[s.index]!.length / 2) : sy(p.z);
+      c.beginPath();
+      c.arc(cx, cy, radius, 0, Math.PI * 2);
+      c.fillStyle = 'rgba(57, 255, 20, 0.18)';
+      c.fill();
+      c.strokeStyle = 'rgba(57, 255, 20, 0.85)';
+      c.lineWidth = 4 * k;
+      c.stroke();
     }
     // the turning handle of the selection
     const h = this.handle(mpp);
