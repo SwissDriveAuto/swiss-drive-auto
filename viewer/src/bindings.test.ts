@@ -137,6 +137,26 @@ describe('race designer and races on the pad', () => {
     assert.deepEqual(press(3, 'drive', true), ['drive'], 'Y still gets in and out (and starts a race at a start marker)');
   });
 
+  it('keeps the left-stick click for fast flight in the designer; holding it deletes', () => {
+    const m = mapper();
+    m.update(pad({ pressed: [9] }), 'fly', 0, false, true);
+    m.update(pad(), 'fly', 0, false, true);
+    let f = m.update(pad({ pressed: [10] }), 'fly', 1000, false, true);
+    assert.deepEqual(f.actions, [], 'nothing on the press');
+    assert.equal(f.intent.fast, false);
+    f = m.update(pad(), 'fly', 1100, false, true);
+    assert.equal(f.intent.fast, true, 'a short click switches fast flight on at the release');
+    m.update(pad({ pressed: [10] }), 'fly', 2000, false, true);
+    assert.deepEqual(m.update(pad({ pressed: [10] }), 'fly', 2900, false, true).actions, ['design-delete'], 'holding L3 deletes');
+    f = m.update(pad(), 'fly', 3000, false, true);
+    assert.equal(f.intent.fast, true, 'the hold leaves fast flight as it was');
+    m.update(pad({ pressed: [11] }), 'fly', 4000, false, true);
+    assert.deepEqual(m.update(pad({ pressed: [11] }), 'fly', 4900, false, true).actions, ['design-remove-map'], 'holding R3: a tree everywhere');
+    m.update(pad(), 'fly', 5000, false, true);
+    m.update(pad({ pressed: [10] }), 'fly', 6000, false, true);
+    assert.equal(m.update(pad(), 'fly', 6100, false, true).intent.fast, false, 'another click switches it off');
+  });
+
   it('aborts a race on a long View press while driving', () => {
     const m = mapper();
     assert.deepEqual(m.update(pad({ pressed: [8] }), 'drive', 0).actions, ['drive-run']);

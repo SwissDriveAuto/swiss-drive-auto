@@ -137,6 +137,8 @@ export class PadMapper {
   /** Inputs that do nothing until released: down when the pad activated, or while the mapper was silent, or done with their long press. */
   private readonly spent = new Set<string>();
   private sprint = false;
+  /** Inputs whose short press sprints once they are released (see `fire`). */
+  private readonly sprintOnRelease = new Set<string>();
 
   constructor(options: Partial<PadOptions> = {}, bindings: Bindings = defaultBindings()) {
     this.options = { ...DEFAULT_PAD, ...options };
@@ -157,6 +159,7 @@ export class PadMapper {
       this.active = false;
       this.held.clear();
       this.spent.clear();
+      this.sprintOnRelease.clear();
       this.sprint = false;
       return { intent: NO_PAD_INTENT, actions: [], activated: false, lost };
     }
@@ -170,12 +173,19 @@ export class PadMapper {
 
     const b = this.bindings;
     const actions: Action[] = [];
-    const fire = (input: string, longPress: boolean) => {
+    /** What `input` does here: the designer's buttons win over the mode's. */
+    const targets = (input: string, longPress: boolean) => {
       const bound = BUTTON_ACTIONS.filter((a) => !!('longPress' in a && a.longPress) === longPress && b[a.id].pad.includes(input));
       const designing = design ? bound.filter((a) => padModesOf(a).includes('design')) : [];
-      for (const a of designing.length ? designing : bound.filter((a) => padModesOf(a).includes(mode))) {
-        if (a.id === 'sprint') this.sprint = mode === 'fly' ? !this.sprint : true;
-        else actions.push(a.id);
+      return designing.length ? designing : bound.filter((a) => padModesOf(a).includes(mode));
+    };
+    const sprint = () => (this.sprint = mode === 'fly' ? !this.sprint : true);
+    const fire = (input: string, longPress: boolean) => {
+      for (const a of targets(input, longPress)) {
+        if (a.id !== 'sprint') actions.push(a.id);
+        // a hold of the same button does something else (the designer's delete): sprint on a short press, at the release
+        else if (targets(input, true).length) this.sprintOnRelease.add(input);
+        else sprint();
       }
     };
     const down = padInputsDown(pad);
@@ -188,6 +198,7 @@ export class PadMapper {
     }
     for (const [input, since] of this.held) {
       if (!down.includes(input)) {
+        if (this.sprintOnRelease.delete(input) && !this.spent.has(input) && !silent) sprint();
         this.held.delete(input);
         this.spent.delete(input);
       } else if (!silent && !this.spent.has(input) && now - since >= LONG_PRESS_MS) {

@@ -334,16 +334,16 @@ Under the race's name the panel shows its length and estimated time (race-time.t
 | . | | Move the selection here |
 | Numpad 8 2 4 6 | | Nudge it 0.5 m forward, back, left, right (as you look) |
 | Numpad 7 9 | | Turn it 5° left / right |
-| Delete, F4 | L3 | Delete the selection: what was clicked (a gate, ramp, tree or building), else what is in the middle of the view, else the selected item. It asks; press again to confirm (a tree goes in the races) |
+| Delete, F4 | Hold L3 | Delete the selection: what was clicked (a gate, ramp, tree or building), else what is in the middle of the view, else the selected item. It asks; press again to confirm (a tree goes in the races) |
 | End | View | Save |
 | F9 | | Test drive from the selected checkpoint or finish, else from the start (not counted) |
-| F8, Numpad . | Hold L3 | Asked about a tree: remove it everywhere (from the map, also on walks) instead of in the races |
+| F8, Numpad . | Hold R3 | Asked about a tree: remove it everywhere (from the map, also on walks) instead of in the races |
 | Click | | Select the gate, ramp, tree or building under the mouse (with the mouse locked: at the crosshair) |
 | Ctrl+Z, Ctrl+Y | | Undo, redo |
 
 All of these can be re-mapped on the settings page (group "Race designer").
 
-**Removing buildings and trees.** While a race is edited, a building or a tree that is in the way can be taken out. In the world, click it (or, with the pad, aim the crosshair at it) and press Delete or the Delete button: it gets a red outline and the panel asks; Delete again removes it (a building from the map, a tree in the races), F8 (pad: hold L3) or "Everywhere" removes a tree from the map, Cancel or another click forgets it. A tree removed in the races is gone in every race (edited, test-driven or raced), whichever race it was removed in, and stays on walks. On the map, tool 5 (Remove object) asks about the building under a click, or a tree near the player (trees are only planted around the player; farther away remove them in 3D); click again or press a button to remove it. "Undo removal" in the panel takes the last removal back for 60 s. A building is gone everywhere: walls, roof, far box, collision and shadow; a tree removed in the races only while a race is edited or run.
+**Removing buildings and trees.** While a race is edited, a building or a tree that is in the way can be taken out. In the world, click it (or, with the pad, aim the crosshair at it) and press Delete or the Delete button: it gets a red outline and the panel asks; Delete again removes it (a building from the map, a tree in the races), F8 (pad: hold R3) or "Everywhere" removes a tree from the map, Cancel or another click forgets it. A tree removed in the races is gone in every race (edited, test-driven or raced), whichever race it was removed in, and stays on walks. On the map, tool 5 (Remove object) asks about the building under a click, or a tree near the player (trees are only planted around the player; farther away remove them in 3D); click again or press a button to remove it. "Undo removal" in the panel takes the last removal back for 60 s. A building is gone everywhere: walls, roof, far box, collision and shadow; a tree removed in the races only while a race is edited or run.
 
 Removed objects are drawn on the map while a race is edited (box "Removed objects" bottom right, "Also the restored ones" for the grey dashed restored markers): a building's outline with a cross, a tree as a circle with a cross, red from the map and orange in the races. Click a marker for its details, Restore and Remove again. Settings → Removed objects lists them all, filtered by kind (all, buildings, trees) and state (removed, restored), with Restore, Remove again and Show on map.
 

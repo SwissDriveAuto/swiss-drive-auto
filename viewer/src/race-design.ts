@@ -10,12 +10,13 @@
  *
  * Selecting and deleting: a click selects the gate, ramp, tree or building
  * under the mouse (with the mouse locked: in the middle of the view). Delete
- * (the key, the pad's L3 or the button) acts on what was selected last: a
+ * (the key, holding the pad's L3, or the button) acts on what was selected last: a
  * clicked tree or building, else a gate or ramp clicked or chosen with the
  * select keys; with nothing chosen it picks what is in the middle of the view
  * (the pad's way), else the race's selection. It always asks first: Delete
  * again confirms (a tree goes in the races, every race), the "everywhere"
- * action (F8, pad: hold L3) takes a tree from the map.
+ * action (F8, pad: hold R3) takes a tree from the map. The
+ * pad's short L3 click keeps running and fast flight.
  */
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
@@ -363,7 +364,7 @@ export class Designer3d {
       );
     const removal = this.host.objects?.designPanel();
     if (removal) parts.push(removal);
-    parts.push(el('small', { className: 'race-keys', textContent: `Click a gate, ramp, tree or building to select it · ${k('design-delete')} delete the selection (asks; a tree: ${k('design-remove-map')} everywhere) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, L3 delete what you aim at (asks; L3 again confirms, hold L3: a tree everywhere), View save.` }));
+    parts.push(el('small', { className: 'race-keys', textContent: `Click a gate, ramp, tree or building to select it · ${k('design-delete')} delete the selection (asks; a tree: ${k('design-remove-map')} everywhere) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, hold L3 delete what you aim at (asks; hold L3 again confirms, hold R3: a tree everywhere), L3 click fast flight, View save.` }));
     this.panel.replaceChildren(...parts);
   }
 }
