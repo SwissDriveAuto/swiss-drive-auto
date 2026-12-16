@@ -16,7 +16,7 @@
  */
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
-import { selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
+import { editorUndoInField, selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, boostLabel, RAMP_LIMITS, type BoostMode } from './ramp.ts';
@@ -60,7 +60,7 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
 ];
 
 export const KEYS =
-  'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
+  'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z undo · Ctrl+Y or Ctrl+Shift+Z redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
 
 /** Races per page of the list. */
 export const PAGE_SIZE = 20;
@@ -511,7 +511,7 @@ export class RaceMap implements MapOverlay {
         'div',
         { className: 'map-buttons' },
         button('Undo', 'Undo (Ctrl+Z)', () => e.undo(), !e.canUndo),
-        button('Redo', 'Redo (Ctrl+Y)', () => e.redo(), !e.canRedo),
+        button('Redo', 'Redo (Ctrl+Y or Ctrl+Shift+Z)', () => e.redo(), !e.canRedo),
         button(e.dirty ? 'Save *' : 'Saved', 'Save the race (Ctrl+S); drafts are kept automatically', () => void this.host.races.save(), !e.dirty),
         button('Edit in 3D', 'Close the map and edit this race in the world', () => this.host.design3d()),
         button('Test drive', 'Close the map and drive it from the start (not counted)', () => this.host.testDrive()),
@@ -693,6 +693,10 @@ export class RaceMap implements MapOverlay {
     if (!e?.selection || !ev.shiftKey) return false;
     e.widen((ev.deltaY || ev.deltaX) < 0 ? 0.5 : -0.5);
     return true;
+  }
+
+  keyInField(ev: KeyboardEvent): boolean {
+    return !!this.editor && editorUndoInField(ev);
   }
 
   key(ev: KeyboardEvent): boolean {

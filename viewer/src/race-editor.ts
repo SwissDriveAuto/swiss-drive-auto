@@ -383,6 +383,17 @@ export class RaceEditor {
   }
 }
 
+/**
+ * True when Ctrl/Cmd+Z, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z is pressed in a number
+ * field or a list: these keep no useful undo of their own, so the race
+ * editor's undo / redo takes them (text fields such as names keep theirs).
+ */
+export function editorUndoInField(e: KeyboardEvent): boolean {
+  if (!(e.ctrlKey || e.metaKey) || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return false;
+  const t = e.target;
+  return (t instanceof HTMLInputElement && t.type === 'number') || t instanceof HTMLSelectElement;
+}
+
 export const sameSelection = (a: Selection | undefined, b: Selection | undefined): boolean =>
   !!a && !!b && a.kind === b.kind && ('index' in a ? a.index : -1) === ('index' in b ? b.index : -1);
 
