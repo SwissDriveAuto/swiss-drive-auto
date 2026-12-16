@@ -137,14 +137,14 @@ const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'trac
 /** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
-/** Checks a parsed `roads/lines.json`. */
+/** Checks a parsed road lines file. */
 export function checkRoadLines(json: unknown): RoadLinesFile {
   const f = json as Partial<RoadLinesFile> | null;
   if (!f || !isFormat(f.format, ROAD_LINES_FORMAT) || f.version !== 1 || !Array.isArray(f.lines)) throw new Error('roads: not a road lines file');
   return f as RoadLinesFile;
 }
 
-/** What one loaded road file (a whole package's `roads/lines.json`, or one tile of a world package) put into the network. */
+/** What one loaded road file (one tile of a world package) put into the network. */
 interface TileParts {
   segments: number[];
   lines: number[];
@@ -175,7 +175,7 @@ export class RoadNetwork {
   readonly min = { x: Infinity, z: Infinity };
   readonly max = { x: -Infinity, z: -Infinity };
 
-  /** The network of a parsed `roads/lines.json`. */
+  /** The network of a parsed road lines file. */
   static fromFile(file: RoadLinesFile): RoadNetwork {
     return new RoadNetwork(file.lines, 32, file.junctions);
   }

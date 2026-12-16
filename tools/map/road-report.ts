@@ -229,11 +229,9 @@ export function roadReport(lines: readonly RoadCentreline[], junctions: readonly
   return report;
 }
 
-/** Reads the road lines of a village package (`roads/lines.json`) or a world package (`roads/lines/*.json`), keeping lines within `radius` of the origin. */
+/** Reads the road lines of a world package (`roads/lines/*.json`), keeping lines within `radius` of the origin. */
 export function readPackageRoads(dir: string, radius = Infinity): { lines: RoadCentreline[]; junctions: RoadJunction[] } {
   const files: string[] = [];
-  const single = path.join(dir, 'roads', 'lines.json');
-  if (existsSync(single)) files.push(single);
   const tiles = path.join(dir, 'roads', 'lines');
   if (existsSync(tiles)) {
     const manifest = JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as { origin: { e0: number; n0: number }; grid: { originE: number; originN: number } };

@@ -1,5 +1,5 @@
 /**
- * Chunks of the village square and the terrain mesh of a chunk: a regular
+ * Chunks of a square area and the terrain mesh of a chunk: a regular
  * grid of height posts in the world frame, with texture coordinates for the
  * chunk's aerial image and a skirt around the edge that hides the cracks
  * between neighbours of different resolution.

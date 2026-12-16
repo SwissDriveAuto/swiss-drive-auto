@@ -1,10 +1,9 @@
 /**
  * The world package (spec §12, "loading by distance and level of detail"):
- * the village package grown to a large area as a quadtree of terrain and
- * imagery tiles plus tiled buildings and roads, for a viewer that loads by
- * distance. Browser-safe (no Node imports): the viewer reads these types.
+ * a large area as a quadtree of terrain and imagery tiles plus tiled
+ * buildings and roads, for a viewer that loads by distance. Browser-safe (no Node imports): the viewer reads these types.
  *
- * Frame as in the village package (spec §4.1): x = E − E0, y = H (LN02),
+ * Frame (spec §4.1): x = E − E0, y = H (LN02),
  * z = −(N − N0), metres, vertices already in the world frame.
  */
 import type { SourceDataset } from '../types.ts';
@@ -143,7 +142,7 @@ export interface WorldManifest {
   buildings?: WorldLayer;
   /** Far buildings: one box per building, merged, for a coarser level (see `farBuildingsCells`). */
   buildingsFar?: WorldLayer;
-  /** Road and path surfaces (one mesh per tile, as in the village package). */
+  /** Road and path surfaces (one mesh per tile). */
   roads?: WorldLayer;
   /** Road centrelines with driving profiles, one `yourmap-road-lines` file per road tile. */
   roadLines?: WorldLayer;

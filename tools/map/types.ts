@@ -92,7 +92,7 @@ export interface RoadJunction {
   points: number[];
 }
 
-/** `roads/lines.json`: every drawn road and path line, clipped to the square. */
+/** A road tile file (`roads/lines/<x>_<y>.json`): the road and path lines of the tile, clipped to it. */
 export interface RoadLinesFile {
   format: typeof ROAD_LINES_FORMAT;
   version: 1;
