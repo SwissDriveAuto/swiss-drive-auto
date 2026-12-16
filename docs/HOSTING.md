@@ -1,14 +1,15 @@
-# Hosting, storage and distribution: considerations
+# Hosting, storage and distribution
 
-Notes from the planning discussion of December 2026. Nothing here is built yet unless it says so. The specification (`PROJECT_SPEC.md`) stays the source of truth for decisions; this file records the reasoning and the open checks.
-See the [hosted racing pilot](HOSTED_PILOT.md) for a proposed private deployment and implementation sequence awaiting review.
+Notes on where the game's data lives and how maps reach players. The specification (`PROJECT_SPEC.md`, §4.4) stays the source of truth for decisions; this file records the reasoning, the measurements and the open checks. Nothing here is built yet unless it says so.
 
-## Decisions so far
+## Direction (spec v0.42)
 
-- **User-generated data is saved as JSON files for now.** Races, ghost recordings, manually placed decorations and other map improvements go into plain files in a private folder next to the world package, written through the viewer's server. This keeps the setup simple and the data easy to back up and share.
-- **A database comes only when the files become messy or are not enough** (many players, concurrent edits, queries). The likely choice then is Postgres with Prisma, unless a better alternative turns up. It would hold user-generated data only, never the world tiles.
+- **Clone and play stays the default.** Someone clones the repository, runs the setup command, builds the blocks they want and plays locally, exactly as today. Nothing in the plan below takes that away.
+- **This repository is the engine, the tools and the formats**, open source (MIT). The game runs as an engine started by one function with options and plugins, plus a small default app that starts it for local play (spec §4.4). Other apps, including a hosted service run by anyone, start the same engine with their own options; they never copy or patch engine files. When an app needs different behaviour, the engine gains a hook or an option for it first.
+- **Published maps can be served from any static or S3-compatible storage.** A publisher (planned) copies the playable files of built blocks to storage, content-addressed, with a versioned index per block revision; the viewer streams them by distance through a pluggable tile source, as it already loads tiles from the local server. Not built yet: see the roadmap, "Published maps".
+- **User data stays behind the `UserStore` interface.** Locally it is JSON files in the user folder, written through the viewer's server. Any other backend (a database behind a web service, for example) works through the same API shape (`/api/user/<collection>/<id>`), so the game code does not change.
 - **Personal settings stay in the browser** (`localStorage`): key and gamepad mapping, graphics and display choices.
-- **Distribution is by cloning the repository** and running a setup command that installs the dependencies and fetches the base swisstopo data, rather than by a hosted public site. See "Clone and set up" below.
+- **A hosted service may run the engine.** Accounts, sign-in, sharing between players, leaderboards and their operations belong to such a service, not to this repository; the engine offers the hooks it needs (plugins, UI slots, feature switches, a tile source and a user store).
 
 ## Where data lives today
 
@@ -72,20 +73,18 @@ Open checks before building it:
 - Checked in v0.21. The geo.admin.ch WMTS (`wmts.geo.admin.ch`, SWISSIMAGE down to 10 cm at zoom 28) is free of charge and answers with `Access-Control-Allow-Origin: *`, so a page could load it directly. But the [general terms of use of the FSDI](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) make use subject to fair use, ask to avoid automated querying at high intensity, and say that data outside the context of the web services should be obtained through the download service; the limits per time unit are in a table that could not be read (an older figure for the WMTS was 600 requests per minute, and [the limits were doubled from 2025](https://www.geo.admin.ch/en/change-limits-fair-use)); for high volumes swisstopo asks to be contacted first. A relay that fetches and caches 10 cm tiles for a 3D viewer is not clearly covered, so it was not built. Attribution would be "© swisstopo" ([WMTS docs](https://docs.geo.admin.ch/visualize-data/wmts.html)). Next step: ask swisstopo (info@geo.admin.ch) before building it.
 - Only imagery could be streamed this way: terrain, buildings and roads must be downloaded and built.
 
-## A hosted public version (not planned now)
+## Published maps and streaming (planned)
 
-If the game were hosted for everyone, two separate storage problems appear.
+World files are too large for an application host and do not belong in a database. The plan:
 
-**World files.** They are too large for a free application host and do not belong in a database. They would go to object storage behind a delivery network; the viewer already loads tiles on demand, so pointing it at such a store is a small change. Hosting only the built tiles without imagery, and streaming the imagery from swisstopo when a player switches it on, keeps the hosted size small. Terrain, buildings and roads cannot be streamed from swisstopo: they are published as raw datasets that the build has to process first. The application host (for example a static-site host) would serve only the viewer itself.
+- **Publishing.** Blocks are built on the operator's machine with the tools of this repository, as today. A publisher reads each block's manifest and tile indexes, hashes every playable file and uploads only files whose content is not in storage yet (objects named by their SHA-256). Each block revision gets an index of logical paths, sizes and hashes, plus its grid, origin, coverage, format and credits. Old revisions stay readable; a new revision costs only the files that changed. Private inputs (site metadata, house anchors, personal edits, raw downloads, build caches) are never published.
+- **Streaming.** The viewer reads a published block through a tile source that resolves logical paths through the index, fetches only what is near the player, verifies the bytes and caches them in the browser. Where the storage is private, the tile source asks the hosting app for short-lived signed URLs; where it is public, it fetches directly.
+- **Without imagery and addresses.** A published map can leave out the aerial imagery and the address layer; the game look needs neither. Imagery could later stream from swisstopo when a player switches it on, after the terms check below.
+- **Neighbouring blocks.** Blocks are published independently and joined in the browser, the start block's origin fixed, so adding a neighbour does not touch the published files of a block.
+- **Other clients.** The formats are documented and public, so another web app or a native engine can use published maps too; a 3D Tiles export for engines such as Cesium for Unreal or Unity is on the roadmap.
+- **Terms.** Check the redistribution conditions of every source dataset before publishing, and show the required credits ("© swisstopo") in the viewer and next to every download.
 
-**Player data.** It is small. A hosted Postgres (a free tier would do at first) fits, behind a small server part, because the browser must not talk to the database directly. The clean design is one storage interface with two backends: JSON files when run locally, Postgres when hosted.
-
-A public version also needs:
-
-- accounts, and a rule for whose edits count (a private layer per player, or shared edits with moderation);
-- a check of the swisstopo terms for redistributing built tiles;
-- a look at the current limits of the free tiers before choosing providers;
-- private houses kept out: a public world contains only public data.
+Player data is small. A hosted service keeps it in its own database behind its own API; a public world contains only public data, never private houses.
 
 ## Trees and manual edits
 
