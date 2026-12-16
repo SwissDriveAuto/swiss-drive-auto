@@ -125,7 +125,11 @@ renderer.xr.setReferenceSpaceType('local-floor');
 renderer.xr.setFramebufferScaleFactor(numberParam('fb', 1));
 renderer.xr.setFoveation(numberParam('foveation', 1));
 app.appendChild(renderer.domElement);
-document.body.appendChild(VRButton.createButton(renderer));
+// the Enter VR button only where a headset can be used: no "VR not supported" otherwise
+void navigator.xr
+  ?.isSessionSupported('immersive-vr')
+  .then((ok) => ok && document.body.appendChild(VRButton.createButton(renderer)))
+  .catch(() => undefined);
 
 const scene = new Scene();
 // Lights, sky, fog and shadows by graphics quality (O cycles, `?quality=low|medium|high`); WebXR always gets low (see lighting.ts).
