@@ -97,8 +97,29 @@ import { isFormat } from '../../tools/lib/format-id.ts';
 
 /** Where tile files come from. */
 export interface TileSource {
-  /** The bytes of a package file (relative path), or undefined when the source does not have it. */
-  fetch(file: string, signal?: AbortSignal): Promise<ArrayBuffer | undefined>;
+  /**
+   * The bytes of a package file (package-relative path, never a URL), or undefined when the source does not have it.
+   * `fresh` asks for the current copy, not a cached one (the manifest).
+   */
+  fetch(file: string, signal?: AbortSignal, opts?: FetchOptions): Promise<ArrayBuffer | undefined>;
+}
+
+export interface FetchOptions {
+  /** Do not use a cached copy. */
+  fresh?: boolean;
+}
+
+/** The JSON of a package file; throws when the source does not have it. */
+export async function readJson(source: TileSource, file: string, opts?: FetchOptions): Promise<unknown> {
+  const json = await readOptionalJson(source, file, opts);
+  if (json === undefined) throw new Error(`${file}: missing`);
+  return json;
+}
+
+/** The JSON of a package file, or undefined when the source does not have it. */
+export async function readOptionalJson(source: TileSource, file: string, opts?: FetchOptions): Promise<unknown> {
+  const buf = await source.fetch(file, undefined, opts);
+  return buf ? (JSON.parse(new TextDecoder().decode(buf)) as unknown) : undefined;
 }
 
 /**
@@ -116,8 +137,11 @@ export class PackageSource implements TileSource {
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
   }
-  async fetch(file: string, signal?: AbortSignal): Promise<ArrayBuffer | undefined> {
-    const res = await fetch(packageUrl(this.baseUrl, file), signal ? { signal } : {});
+  async fetch(file: string, signal?: AbortSignal, opts?: FetchOptions): Promise<ArrayBuffer | undefined> {
+    const init: RequestInit = {};
+    if (signal) init.signal = signal;
+    if (opts?.fresh) init.cache = 'no-store';
+    const res = await fetch(packageUrl(this.baseUrl, file), init);
     if (res.status === 404) return undefined;
     if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
     return res.arrayBuffer();
@@ -127,7 +151,7 @@ export class PackageSource implements TileSource {
 /** Asks `primary` first, then `fallback`. */
 export function chainSources(primary: TileSource, fallback?: TileSource): TileSource {
   if (!fallback) return primary;
-  return { fetch: async (file, signal) => (await primary.fetch(file, signal)) ?? fallback.fetch(file, signal) };
+  return { fetch: async (file, signal, opts) => (await primary.fetch(file, signal, opts)) ?? fallback.fetch(file, signal, opts) };
 }
 
 // ------------------------------------------------------------------ budgets

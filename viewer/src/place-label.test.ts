@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { buildAddressTiles, type AddressInput } from '../../tools/map/world/address.ts';
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { AddressTiles, decodeAddressTile, type AddressTile } from './location.ts';
+import { jsonBytes } from './test-source.ts';
 import { localityAt, namedLabel, pointLabel, POINT_LABEL, resolvePlaceLabel } from './place-label.ts';
 
 const E = 2600000;
@@ -69,10 +70,12 @@ describe('named places', () => {
   it('wait for a tile that is not loaded yet', async () => {
     const manifest: AddressManifest = { files: 'nav/address/{x}_{y}.json', size: 1000, originX: E - origin.e0, originZ: origin.n0 - (N + 1000), tiles: [[0, 0]], counts: { addresses: 0, roads: 0, exits: 0, localities: 0 } };
     let fetches = 0;
-    const loader = new AddressTiles(manifest, './', async () => {
-      fetches++;
-      await new Promise((r) => setTimeout(r, 5));
-      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(built.get('0_0')!.tile)) as unknown };
+    const loader = new AddressTiles(manifest, {
+      fetch: async () => {
+        fetches++;
+        await new Promise((r) => setTimeout(r, 5));
+        return jsonBytes(built.get('0_0')!.tile);
+      },
     });
     const p = w(E + 262, N + 518);
     assert.equal(loader.near(p.x, p.z, 100).length, 0, 'not loaded yet');

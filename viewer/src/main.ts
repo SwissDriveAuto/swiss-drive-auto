@@ -29,7 +29,7 @@ import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from 
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside } from './terrain-cut.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
-import { checkWorld, isWorldManifest, PackageSource, WorldStreamer } from './world-package.ts';
+import { checkWorld, isWorldManifest, PackageSource, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
@@ -76,6 +76,8 @@ import { teleportWorld } from './teleport-world.ts';
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
 const MAP_URL = './map/';
+/** Where every world-package file comes from: the one place the viewer reads the map from. */
+const worldSource: TileSource = new PackageSource(MAP_URL);
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
 const TURN_SPEED = 1.8;
@@ -463,7 +465,7 @@ async function load(): Promise<void> {
   const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; map?: boolean; interior?: boolean } | undefined;
   const [houseJson, mapJson] = await Promise.all([
     served?.house === false ? undefined : fetchOptionalJson(`${HOUSE_URL}manifest.json`),
-    served?.map === false ? undefined : fetchOptionalJson(`${MAP_URL}manifest.json`),
+    served?.map === false ? undefined : readOptionalJson(worldSource, 'manifest.json', { fresh: true }),
   ]);
   if (!houseJson && !mapJson) throw new Error('the server has neither a house nor a map package');
   const houseFiles = houseJson ? packageFiles(houseJson, HOUSE_URL) : undefined;
@@ -479,7 +481,7 @@ async function load(): Promise<void> {
     const egid = houseManifest?.building?.egid;
     const t0 = performance.now();
     const m = checkWorld(mapJson);
-    const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: new PackageSource(MAP_URL), quality: () => graphics.quality, cutMaterial: discardInside });
+    const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, cutMaterial: discardInside });
     if (typeof egid === 'number') w.hideEgids([egid]);
     scenery = worldPkg = w;
     w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
@@ -525,11 +527,11 @@ async function load(): Promise<void> {
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
-  locationHud.setPackage((worldPkg?.manifest ?? (scenery as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, MAP_URL);
+  locationHud.setPackage((worldPkg?.manifest ?? (scenery as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, worldSource);
   const tunnels = worldPkg?.tunnels;
   locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
   walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
-  if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, MAP_URL);
+  if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, worldSource);
   if (scenery) teleporter = makeTeleporter(scenery);
   if (scenery) setupRaces(scenery);
   if (scenery) nav = makeNavigation(scenery);
@@ -580,7 +582,7 @@ async function load(): Promise<void> {
 function makeNavigation(v: Scenery): Navigation {
   return new Navigation({
     map: worldPkg?.manifest.map,
-    baseUrl: MAP_URL,
+    source: worldSource,
     attribution: attributionEl.textContent ?? '',
     extent: v.extent,
     scene,
@@ -817,7 +819,7 @@ function setupRaces(v: Scenery): void {
 /** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
 function setupRemovals(w: WorldStreamer, r: Races): void {
   const book = new RemovalBook(new HttpUserStore());
-  const address = w.manifest.address ? new AddressTiles(w.manifest.address, MAP_URL) : undefined;
+  const address = w.manifest.address ? new AddressTiles(w.manifest.address, worldSource) : undefined;
   const tool = new RemovalTool({
     book,
     world: w,

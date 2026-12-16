@@ -5,6 +5,7 @@
  */
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import type { Hud } from './hud.ts';
+import type { TileSource } from './world-package.ts';
 import { AddressTiles, formatCoordinates, LOCATION_INTERVAL_MS, LocationTracker, type Where } from './location.ts';
 
 /** Where the player is for the panel: the world-frame position (y: the feet or the car, LN02) and how high the eyes are above the ground. */
@@ -27,9 +28,9 @@ export class LocationHud {
   }
 
   /** The package: its origin (for the coordinates) and its address layer, if it has one. */
-  setPackage(origin: { e0: number; n0: number } | undefined, address: AddressManifest | undefined, baseUrl: string): void {
+  setPackage(origin: { e0: number; n0: number } | undefined, address: AddressManifest | undefined, source: TileSource): void {
     this.origin = origin;
-    this.tracker = address ? new LocationTracker(new AddressTiles(address, baseUrl)) : undefined;
+    this.tracker = address ? new LocationTracker(new AddressTiles(address, source)) : undefined;
   }
 
   /** Whether the package has an address layer (the line can show anything). */
