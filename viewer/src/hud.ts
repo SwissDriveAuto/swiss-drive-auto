@@ -80,8 +80,12 @@ export class Hud {
     this.location.hidden = !address && !coords;
   }
 
+  /** No notes at all (the notes setting); clearing one still works. */
+  notesOff = false;
+
   /** A longer message (e.g. a measurement result); shown in the DOM panel and on the VR panel. */
   setNote(text: string): void {
+    if (this.notesOff && text) return;
     this.note = text;
     this.message.textContent = text;
     this.message.hidden = text === '';

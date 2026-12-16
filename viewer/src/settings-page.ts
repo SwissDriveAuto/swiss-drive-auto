@@ -78,7 +78,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   buildingLook: { label: 'Buildings of world packages', note: 'B cycles it', choices: ['Facades: windows, walls and roof tiles', 'Coloured: roofs from the imagery, plaster walls', 'Plain: one wall and one roof colour'] },
   showStats: { label: 'Frame-rate box (top left)', note: 'also its ×' },
   helpLevel: { label: 'Key help on screen', note: 'H steps through it: while driving full, driving keys only, none', choices: ['None', 'Driving keys only', 'Full help'] },
-  showHints: { label: 'Key hints in the notes (at the start, getting in and out of the car, a gamepad connected)', note: 'notes answering a key always show' },
+  notes: { label: 'Notes at the top (what happened, key hints)', note: 'key hints: at the start, getting in and out of the car, a gamepad connected', choices: ['All notes', 'No key hints', 'None'] },
   showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
   showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
   minimap: { label: 'Minimap (bottom right): roads, route and race gates', note: 'while driving close up, while flying zoomed out' },
@@ -99,7 +99,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
-const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'showHints', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];

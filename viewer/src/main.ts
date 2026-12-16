@@ -249,6 +249,8 @@ function useSettings(s: Settings): void {
   desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
   desktop.invertY = o.invertMouseY;
   hud.statsVisible = o.showStats;
+  hud.notesOff = o.notes === 2;
+  if (hud.notesOff) hud.setNote('');
   // the full help also hides while the mouse is locked and in VR; the setting only says what H last chose
   if (o.helpLevel < 2) helpEl.hidden = true;
   else if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) helpEl.hidden = false;
@@ -346,7 +348,7 @@ function switchVehicle(): void {
   useSettings(next);
   saveSettings(settingsStorage, next);
   const kind = chosenVehicle(next.options);
-  hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]}${settings.options.showHints ? ` (${keys('drive')} gets on)` : ''}`);
+  hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]}${settings.options.notes === 0 ? ` (${keys('drive')} gets on)` : ''}`);
 }
 const snap = new SnapTurn(30);
 let xrRecentre = false;
@@ -1411,7 +1413,7 @@ function pollGamepad(): void {
     document.body.classList.add('gamepad');
     const help = padText(settings.bindings, 'help', true);
     const name = gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad';
-    if (!settings.options.showHints) hud.setNote(`Gamepad active (${name})`);
+    if (settings.options.notes > 0) hud.setNote(`Gamepad active (${name})`);
     else hud.setNote(`Gamepad active (${name}): left stick moves, right stick looks${help ? `; ${help} shows the layout` : ''}; hold ${padText(settings.bindings, 'settings', true)} for the settings`);
   } else if (change.lost) {
     document.body.classList.remove('gamepad');
@@ -1419,9 +1421,9 @@ function pollGamepad(): void {
   }
 }
 
-/** A key hint that shows up on its own (not an answer to a key press): only with the hints setting on. */
+/** A key hint that shows up on its own (not an answer to a key press): only with all notes on. */
 function showHint(text: string): void {
-  if (settings.options.showHints) hud.setNote(text);
+  if (settings.options.notes === 0) hud.setNote(text);
 }
 
 /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
