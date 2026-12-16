@@ -12,8 +12,8 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { blockRect, BLOCK_SIZE, type Block } from '../lib/blocks.ts';
 import type { Rect } from '../lib/geometry.ts';
-import { readSwisstopoFiles, type SwisstopoFiles } from '../village/sources.ts';
-import { buildWorld, LAYERS, type Layer, type WorldBuildOptions } from '../village/world/build.ts';
+import { readSwisstopoFiles, type SwisstopoFiles } from '../map/sources.ts';
+import { buildWorld, LAYERS, type Layer, type WorldBuildOptions } from '../map/world/build.ts';
 import { mergeCells, type SelectedBlock } from './select.ts';
 
 export const BLOCK_FORMAT = 'your-map-block';

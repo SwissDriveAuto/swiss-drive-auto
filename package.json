@@ -17,9 +17,8 @@
     "house:import-sh3d": "node tools/house/main.ts import-sh3d",
     "house:validate": "node tools/house/main.ts validate",
     "house:build": "node tools/house/main.ts build",
-    "village": "node tools/village/main.ts",
-    "village:build": "node tools/village/main.ts build",
-    "world:build": "node tools/village/main.ts world",
+    "map": "node tools/map/main.ts",
+    "map:world": "node tools/map/main.ts world",
     "viewer:dev": "vite --config viewer/vite.config.ts",
     "viewer:build": "vite build --config viewer/vite.config.ts",
     "viewer:preview": "vite preview --config viewer/vite.config.ts"

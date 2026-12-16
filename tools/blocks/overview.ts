@@ -13,10 +13,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Ring } from '../lib/geometry.ts';
 import { GRID_ANCHOR } from '../lib/blocks.ts';
-import { parseGpkg } from '../village/geopackage.ts';
-import { ROADS_TABLE } from '../village/roads.ts';
-import { CANTONS } from '../village/world/region.ts';
-import { ringArea, simplify, simplifyRing } from '../village/world/navmap.ts';
+import { parseGpkg } from '../map/geopackage.ts';
+import { ROADS_TABLE } from '../map/roads.ts';
+import { CANTONS } from '../map/world/region.ts';
+import { ringArea, simplify, simplifyRing } from '../map/world/navmap.ts';
 import { encodeLine, OVERVIEW_FORMAT, UNIT, type Overview, type OverviewCanton } from './overview-format.ts';
 
 export { decodeLine, encodeLine } from './overview-format.ts';

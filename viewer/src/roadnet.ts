@@ -1,15 +1,16 @@
 /**
- * The road centrelines of the village package (`roads/lines.json`) with a
+ * The road centrelines of a world package (`roads/lines/*.json`) with a
  * uniform grid over their segments, for the driving mode: which surface is
  * under a point, the ground the car drives on (the roads' driving profile,
  * blended into the terrain beside them; bridge decks; tunnel decks and the
  * tunnels' walls and roofs), the nearest road and its direction, and the
  * checkpoints of a run.
  */
-import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/village/types.ts';
-import { ROAD_LINES_FORMAT } from '../../tools/village/types.ts';
-import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/village/tunnels.ts';
+import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
+import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
+import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import type { Surface } from './vehicle.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 /** A rectangle of the world frame (x east, z south), m. */
 export interface Extent {
@@ -19,7 +20,7 @@ export interface Extent {
   maxZ: number;
 }
 
-/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a village package). */
+/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a single square). */
 export type Bounds = Extent | { min: number; max: number };
 
 export const extentOf = (b: Bounds): Extent => ('min' in b ? { minX: b.min, maxX: b.max, minZ: b.min, maxZ: b.max } : b);
@@ -74,7 +75,7 @@ const leftOf = (dx: number, dz: number): [number, number] => {
   const l = Math.hypot(dx, dz);
   return l > 0 ? [dz / l, -dx / l] : [0, 0];
 };
-/** Mitred offset between two unit normals (as tools/village/road-network.ts: at most twice the width). */
+/** Mitred offset between two unit normals (as tools/map/road-network.ts: at most twice the width). */
 function mitre(n0: [number, number], n1: [number, number]): [number, number] {
   const mx = n0[0] + n1[0];
   const mz = n0[1] + n1[1];
@@ -136,14 +137,14 @@ const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'trac
 /** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
-/** Checks a parsed `roads/lines.json`. */
+/** Checks a parsed road lines file. */
 export function checkRoadLines(json: unknown): RoadLinesFile {
   const f = json as Partial<RoadLinesFile> | null;
-  if (!f || f.format !== ROAD_LINES_FORMAT || f.version !== 1 || !Array.isArray(f.lines)) throw new Error('roads: not a road lines file');
+  if (!f || !isFormat(f.format, ROAD_LINES_FORMAT) || f.version !== 1 || !Array.isArray(f.lines)) throw new Error('roads: not a road lines file');
   return f as RoadLinesFile;
 }
 
-/** What one loaded road file (a whole package's `roads/lines.json`, or one tile of a world package) put into the network. */
+/** What one loaded road file (one tile of a world package) put into the network. */
 interface TileParts {
   segments: number[];
   lines: number[];
@@ -174,7 +175,7 @@ export class RoadNetwork {
   readonly min = { x: Infinity, z: Infinity };
   readonly max = { x: -Infinity, z: -Infinity };
 
-  /** The network of a parsed `roads/lines.json`. */
+  /** The network of a parsed road lines file. */
   static fromFile(file: RoadLinesFile): RoadNetwork {
     return new RoadNetwork(file.lines, 32, file.junctions);
   }

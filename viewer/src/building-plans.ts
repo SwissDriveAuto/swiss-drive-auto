@@ -1,6 +1,6 @@
 /**
  * Single buildings inside the merged building tiles of a world package
- * (tools/village/world/jobs.ts): each building is a range of triangles in
+ * (tools/map/world/jobs.ts): each building is a range of triangles in
  * the tile's `walls` and `roofs` meshes (`BuildingTileExtras`), so one can
  * be measured, picked with a ray and hidden without rebuilding the tile.
  * Far tiles are boxes of 20 vertices each, in no particular order: a box is
@@ -8,7 +8,7 @@
  */
 import { Ray, Vector3, type BufferGeometry } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
-import { FAR_BOX_TRIANGLES, type BuildingTileExtras } from '../../tools/village/world/types.ts';
+import { FAR_BOX_TRIANGLES, type BuildingTileExtras } from '../../tools/map/world/types.ts';
 import { convexHull } from './footprint.ts';
 
 export type TileBuilding = BuildingTileExtras['buildings'][number];

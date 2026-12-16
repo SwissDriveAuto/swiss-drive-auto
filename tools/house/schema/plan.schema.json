@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://village-twin.local/schema/house/plan.schema.json",
+  "$id": "https://yourmap.local/schema/house/plan.schema.json",
   "title": "Your Map, Your Rules house plan",
   "description": "Canonical parametric source of a private house. Metres, house-local right-handed frame, Y up, X = plan x, Z = plan y. Points are [x, z]. See docs/house-schema.md.",
   "type": "object",

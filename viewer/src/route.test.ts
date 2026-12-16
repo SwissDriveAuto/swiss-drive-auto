@@ -9,8 +9,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { NAV_FLAG, type NavClass } from '../../tools/village/world/nav-format.ts';
-import { buildGraph, type GraphLine } from '../../tools/village/world/navmap.ts';
+import { NAV_FLAG, type NavClass } from '../../tools/map/world/nav-format.ts';
+import { buildGraph, type GraphLine } from '../../tools/map/world/navmap.ts';
 import { findRoute, formatDistance, NavGraph, pointAlong, RouteTracker, turnKind, turnText, type TravelMode } from './route.ts';
 
 const ROAD = NAV_FLAG.car | NAV_FLAG.foot;

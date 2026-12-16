@@ -6,9 +6,9 @@
  * throws: unknown actions and malformed entries are left out (with a
  * warning), and data of an unknown version gives the defaults.
  */
+import { LEGACY_SETTINGS_KEY, readMigrated, SETTINGS_KEY } from './storage-keys.ts';
 import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, findConflicts, keyName, MAX_KEYS, MAX_PAD_SOURCES, padName, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
 
-export const STORAGE_KEY = 'vt.settings.v1';
 export const SETTINGS_VERSION = 1;
 
 export interface Options {
@@ -68,7 +68,7 @@ export interface Options {
   /** The car's and the motorbike's engine: an index into the recorded packs of that vehicle, then the built-in voices (engine-sound.ts `engineChoices`). */
   carSound: number;
   bikeSound: number;
-  /** Flying speed over a village or world, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
+  /** Flying speed over the map, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
   flySpeed: number;
 }
 
@@ -301,7 +301,7 @@ export function loadSettings(storage: SettingsStorage | undefined): { settings: 
   if (!storage) return { settings: defaultSettings(), warnings: [] };
   let text: string | null = null;
   try {
-    text = storage.getItem(STORAGE_KEY);
+    text = readMigrated(storage, SETTINGS_KEY, LEGACY_SETTINGS_KEY);
   } catch {
     return { settings: defaultSettings(), warnings: ['the browser did not let the page read its settings'] };
   }
@@ -320,8 +320,8 @@ export function saveSettings(storage: SettingsStorage | undefined, s: Settings):
   if (!storage) return false;
   const stored = toStored(s);
   try {
-    if (!stored.bindings && !stored.options) storage.removeItem(STORAGE_KEY);
-    else storage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    if (!stored.bindings && !stored.options) storage.removeItem(SETTINGS_KEY);
+    else storage.setItem(SETTINGS_KEY, JSON.stringify(stored));
     return true;
   } catch {
     return false;

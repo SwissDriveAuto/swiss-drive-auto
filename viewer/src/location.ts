@@ -9,8 +9,9 @@
  * candidates; the road one is on is kept while it is nearly as near as another.
  */
 import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
-import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIELDS, type AddressManifest, type AddressTileFile } from '../../tools/village/world/address-format.ts';
-import { deltaDecode, foldName, NAV_CLASSES, type NavClass } from '../../tools/village/world/nav-format.ts';
+import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIELDS, type AddressManifest, type AddressTileFile } from '../../tools/map/world/address-format.ts';
+import { deltaDecode, foldName, NAV_CLASSES, type NavClass } from '../../tools/map/world/nav-format.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 // ------------------------------------------------------------------ coordinates
 
@@ -84,7 +85,7 @@ export interface AddressTile {
 }
 
 export function decodeAddressTile(f: AddressTileFile): AddressTile {
-  if (f.format !== ADDRESS_TILE_FORMAT || f.version !== 1) throw new Error('not an address tile');
+  if (!isFormat(f.format, ADDRESS_TILE_FORMAT) || f.version !== 1) throw new Error('not an address tile');
   const na = f.addresses.length / ADDRESS_FIELDS;
   const addr = new Float64Array(na * 2);
   const addrInfo = new Int32Array(na * 3);

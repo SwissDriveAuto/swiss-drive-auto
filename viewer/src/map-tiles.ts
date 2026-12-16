@@ -1,12 +1,13 @@
 /**
  * The full-screen map's drawing: the map tiles of a world package
- * (`map/<level>/<x>_<y>.json`, see tools/village/world/nav-format.ts) loaded
+ * (`map/<level>/<x>_<y>.json`, see tools/map/world/nav-format.ts) loaded
  * on demand and painted with the 2D canvas into cached square bitmaps
  * ("cells") per zoom step, so panning only copies bitmaps and zooming
  * between two steps scales them. The level of detail follows the zoom:
  * the overview tiles far out, the close tiles (buildings, every path) near.
  */
-import { deltaDecode, MAP_AREA_CLASSES, MAP_LINE_CLASSES, MAP_TILE_FORMAT, type MapAreaClass, type MapLineClass, type MapManifest, type MapTileFile } from '../../tools/village/world/nav-format.ts';
+import { deltaDecode, MAP_AREA_CLASSES, MAP_LINE_CLASSES, MAP_TILE_FORMAT, type MapAreaClass, type MapLineClass, type MapManifest, type MapTileFile } from '../../tools/map/world/nav-format.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 /** A decoded polyline or polygon ring set, world frame, with its box. */
 interface Shape {
@@ -198,7 +199,7 @@ function shapeOf(parts: Float32Array[]): Shape {
 }
 
 export function decodeTile(t: MapTileFile): Tile {
-  if (t.format !== MAP_TILE_FORMAT) throw new Error(`not a ${MAP_TILE_FORMAT} file`);
+  if (!isFormat(t.format, MAP_TILE_FORMAT)) throw new Error(`not a ${MAP_TILE_FORMAT} file`);
   const offset = [t.x0, t.z0];
   const decode = (d: number[]) => deltaDecode(d, 2, t.q, offset, new Float32Array(d.length)) as Float32Array;
   const tile: Tile = { lines: new Map(), areas: new Map() };

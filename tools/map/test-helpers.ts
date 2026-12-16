@@ -231,7 +231,7 @@ export interface Fixture {
  * `fixtureRoads`.
  */
 export async function writeFixture(): Promise<Fixture> {
-  const dataDir = await mkdtemp(path.join(tmpdir(), 'vt-village-'));
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'yourmap-test-'));
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   const entries: ManifestEntry[] = [];
   const add = async (collection: string, dataset: string, asset: string, bytes: Uint8Array, year = '2020') => {

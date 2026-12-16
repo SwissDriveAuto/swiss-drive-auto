@@ -1,7 +1,7 @@
 /** Place search on an invented index. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PLACE_KINDS, PLACES_FORMAT, type Place } from '../../tools/village/world/nav-format.ts';
+import { PLACE_KINDS, PLACES_FORMAT, type Place } from '../../tools/map/world/nav-format.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
 
 const k = (kind: (typeof PLACE_KINDS)[number]) => PLACE_KINDS.indexOf(kind);

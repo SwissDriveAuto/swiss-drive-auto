@@ -8,7 +8,7 @@
  */
 import { blockCells, blockOfCell, blockRect, blocksAround, parseBlockId, type Block } from '../lib/blocks.ts';
 import { polygonIntersectsRect, type MultiPolygon } from '../lib/geometry.ts';
-import { regionCells } from '../village/world/region.ts';
+import { regionCells } from '../map/world/region.ts';
 
 /** What the user asked for. */
 export interface Selection {

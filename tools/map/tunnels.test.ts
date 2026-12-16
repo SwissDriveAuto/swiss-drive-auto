@@ -42,7 +42,7 @@ describe('road tunnels', () => {
 
   it('keeps tunnel lines only where asked, with their name', () => {
     const a = { objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Tunnel', name: ' Fictional Tunnel ' };
-    assert.equal(classifyRoad(a), 'tunnel', 'the village build leaves them out');
+    assert.equal(classifyRoad(a), 'tunnel', 'a tunnel is not a surface road');
     const line = classifyRoad(a, { tunnels: true });
     assert.ok(typeof line === 'object' && line.tunnel === true && line.name === 'Fictional Tunnel');
     const gallery = classifyRoad({ ...a, kunstbaute: 'Galerie' }, { tunnels: true });

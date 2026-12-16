@@ -145,7 +145,7 @@ export const ACTIONS = [
   { id: 'map', label: 'Map: places, destination and route (M or Esc closes it)', short: 'map', group: 'general', kind: 'button', keys: ['KeyM'], pad: ['b8'], padModes: ['walk', 'fly'] },
   { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
   { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button' },
-  { id: 'roads', label: 'Village: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button' },
+  { id: 'roads', label: 'Map: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button' },
   { id: 'buildings', label: 'Buildings: facades / coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'ground', label: 'Ground: game textures / aerial imagery low / high', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },
   { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },

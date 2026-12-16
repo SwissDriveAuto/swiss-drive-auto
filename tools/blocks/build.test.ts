@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseBlockId } from '../lib/blocks.ts';
-import type { SwisstopoFiles } from '../village/sources.ts';
-import { gridFor } from '../village/world/quadtree.ts';
+import type { SwisstopoFiles } from '../map/sources.ts';
+import { gridFor } from '../map/world/quadtree.ts';
 import { blockBuildOptions, blockLayers, blockOrigin, filesRect } from './build.ts';
 
 const NO_FILES: SwisstopoFiles = { terrain: [], imagery: [], buildings: [], roads: [], addresses: [], boundaries: [], heightsNational: [] };

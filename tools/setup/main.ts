@@ -9,7 +9,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { formatBytes } from '../lib/format.ts';
 import { run as download } from '../swisstopo-download/main.ts';
-import { run as village } from '../village/main.ts';
+import { run as map } from '../map/main.ts';
 
 export const MIN_NODE = [24, 2] as const;
 const REPO_DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
@@ -112,7 +112,7 @@ export async function run(opts: SetupOptions): Promise<number> {
   }
 
   log(`Step 2 of 2: world package ${out}`);
-  const build = opts.build ?? ((argv) => village(argv));
+  const build = opts.build ?? ((argv) => map(argv));
   const built = await build(['world', ...where, '--out', out, '--base', values.base, ...common, ...(values.jobs ? ['--jobs', values.jobs] : [])]);
   if (built !== 0) return built;
 

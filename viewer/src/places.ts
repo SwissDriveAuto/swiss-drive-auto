@@ -4,7 +4,8 @@
  * streets) searched by name, accent- and case-insensitive, by prefix of the
  * name or of a word in it, else anywhere in the name.
  */
-import { foldName, PLACE_KINDS, PLACES_FORMAT, type PlaceKind, type PlacesFile } from '../../tools/village/world/nav-format.ts';
+import { foldName, PLACE_KINDS, PLACES_FORMAT, type PlaceKind, type PlacesFile } from '../../tools/map/world/nav-format.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 export interface PlaceHit {
   name: string;
@@ -21,7 +22,7 @@ export const KIND_LABELS: Readonly<Record<PlaceKind, string>> = { town: 'place',
 
 export function checkPlaces(json: unknown): PlacesFile {
   const p = json as Partial<PlacesFile> | undefined;
-  if (!p || p.format !== PLACES_FORMAT || p.version !== 1 || !Array.isArray(p.places)) throw new Error(`not a ${PLACES_FORMAT} file`);
+  if (!p || !isFormat(p.format, PLACES_FORMAT) || p.version !== 1 || !Array.isArray(p.places)) throw new Error(`not a ${PLACES_FORMAT} file`);
   return p as PlacesFile;
 }
 

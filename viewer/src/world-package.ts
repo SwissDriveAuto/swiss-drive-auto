@@ -1,5 +1,5 @@
 /**
- * Streams a world package (tools/village/world): terrain tiles of a quadtree,
+ * Streams a world package (tools/map/world): terrain tiles of a quadtree,
  * chosen by screen-space error (tiles.ts), building, far-building and road
  * tiles by distance. Each frame `update`:
  *
@@ -69,12 +69,12 @@ import {
 } from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
-import type { RoadLinesFile } from '../../tools/village/types.ts';
-import { tileFile } from '../../tools/village/world/quadtree.ts';
-import { decodeGround, type GroundTile } from '../../tools/village/world/ground-format.ts';
-import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/village/world/types.ts';
-import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/village/world/types.ts';
-import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/village/world/terrain-format.ts';
+import type { RoadLinesFile } from '../../tools/map/types.ts';
+import { tileFile } from '../../tools/map/world/quadtree.ts';
+import { decodeGround, type GroundTile } from '../../tools/map/world/ground-format.ts';
+import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
+import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
@@ -91,6 +91,7 @@ import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 // ------------------------------------------------------------------ sources
 
@@ -165,10 +166,10 @@ const ROADS_FITTED_LEVEL_DEFAULT = 3;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export const isWorldManifest = (v: unknown): boolean => isObject(v) && v.format === WORLD_FORMAT;
+export const isWorldManifest = (v: unknown): boolean => isObject(v) && isFormat(v.format, WORLD_FORMAT);
 
 export function checkWorld(manifest: unknown): WorldManifest {
-  if (!isObject(manifest) || manifest.format !== WORLD_FORMAT) throw new Error('world: not a world manifest');
+  if (!isObject(manifest) || !isFormat(manifest.format, WORLD_FORMAT)) throw new Error('world: not a world manifest');
   if (manifest.version !== 1 && manifest.version !== 2) throw new Error(`world: unsupported version ${String(manifest.version)}`);
   const m = manifest as unknown as WorldManifest;
   if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');
@@ -369,7 +370,7 @@ export interface WorldOptions {
   quality: () => 'low' | 'medium' | 'high';
   /** Overrides the quality's budget (tests, measurements). */
   budget?: Partial<StreamBudget>;
-  /** Draws the cut-out of the house into a terrain material (village.ts). */
+  /** Draws the cut-out of the house into a terrain material (terrain-cut.ts). */
   cutMaterial: (material: Material, outline: readonly Vec2[]) => void;
 }
 
@@ -1516,7 +1517,7 @@ export class WorldStreamer implements Scenery {
   // ---------------------------------------------------------------- driving
 
   async driveRoads(): Promise<DriveRoads | string> {
-    if (!this.lineTiles.length) return 'This world package has no road centrelines: build them with npm run world:build to drive';
+    if (!this.lineTiles.length) return 'This world package has no road centrelines: build them with npm run map:world to drive';
     return {
       roads: this.network,
       bounds: this.extent,
@@ -1644,7 +1645,7 @@ function rangeGeometry(g: BufferGeometry, [first, count]: [number, number]): Buf
   return out;
 }
 
-/** Vertices and indices per far box (tools/village/world/jobs.ts `addBox`: four walls of 4 vertices, then the top's 4). */
+/** Vertices and indices per far box (tools/map/world/jobs.ts `addBox`: four walls of 4 vertices, then the top's 4). */
 const BOX_VERTICES = 20;
 const BOX_INDICES = 30;
 

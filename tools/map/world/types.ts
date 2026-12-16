@@ -1,17 +1,17 @@
 /**
  * The world package (spec §12, "loading by distance and level of detail"):
- * the village package grown to a large area as a quadtree of terrain and
- * imagery tiles plus tiled buildings and roads, for a viewer that loads by
- * distance. Browser-safe (no Node imports): the viewer reads these types.
+ * a large area as a quadtree of terrain and imagery tiles plus tiled
+ * buildings and roads, for a viewer that loads by distance. Browser-safe (no Node imports): the viewer reads these types.
  *
- * Frame as in the village package (spec §4.1): x = E − E0, y = H (LN02),
+ * Frame (spec §4.1): x = E − E0, y = H (LN02),
  * z = −(N − N0), metres, vertices already in the world frame.
  */
 import type { SourceDataset } from '../types.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
+import { formatId } from '../../lib/format-id.ts';
 
-export const WORLD_FORMAT = 'village-twin-world';
+export const WORLD_FORMAT = formatId('world');
 /**
  * Version 1: terrain tiles are GLBs with their aerial image embedded.
  * Version 2 (spec v0.21): terrain tiles hold heights only (terrain-format.ts)
@@ -142,9 +142,9 @@ export interface WorldManifest {
   buildings?: WorldLayer;
   /** Far buildings: one box per building, merged, for a coarser level (see `farBuildingsCells`). */
   buildingsFar?: WorldLayer;
-  /** Road and path surfaces (one mesh per tile, as in the village package). */
+  /** Road and path surfaces (one mesh per tile). */
   roads?: WorldLayer;
-  /** Road centrelines with driving profiles, one `village-twin-road-lines` file per road tile. */
+  /** Road centrelines with driving profiles, one `yourmap-road-lines` file per road tile. */
   roadLines?: WorldLayer;
   /**
    * Land cover per terrain tile for the viewer's game look (format in
@@ -165,7 +165,7 @@ export interface WorldManifest {
   attribution: string;
 }
 
-/** The manifest's `tunnels` key: `village-twin-tunnels` files (the region's and the national base's) and how many portals, tunnel lines and metres of tunnel they hold. */
+/** The manifest's `tunnels` key: `yourmap-tunnels` files (the region's and the national base's) and how many portals, tunnel lines and metres of tunnel they hold. */
 export interface WorldTunnels {
   files: string[];
   portals: number;

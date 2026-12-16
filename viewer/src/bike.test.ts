@@ -334,7 +334,7 @@ describe('driving mode with the motorbike', () => {
   const make = (store = new Map<string, string>()) =>
     new Driving(
       { roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [0, BASE, 400, 0, BASE, -400] }]), terrainHeightAt: () => BASE, obstacles: ground, bounds: { min: -500, max: 500 }, runStart: { x: 0, z: 0 } },
-      { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
+      { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) },
     );
 
   it('swaps the vehicle in place, keeping the speed, and steps races with either', () => {

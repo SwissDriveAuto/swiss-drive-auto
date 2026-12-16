@@ -45,7 +45,7 @@ export interface RacesHost {
   leaveCar(): void;
   /** The driving mode if it has been made. */
   driving(): Driving | undefined;
-  /** Whether driving is possible here at all (a village or world with roads). */
+  /** Whether driving is possible here at all (a world with roads). */
   canDrive(): boolean;
   player(): { x: number; y: number; z: number; yaw: number; driving: boolean; flying?: boolean };
   /** The vehicle in use, or the one chosen to get into. */

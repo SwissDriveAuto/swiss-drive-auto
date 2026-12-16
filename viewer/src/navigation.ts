@@ -9,7 +9,7 @@
  * tile has loaded: the map panel, the banner and the arrival say the same.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
-import type { MapManifest } from '../../tools/village/world/nav-format.ts';
+import type { MapManifest } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
@@ -114,7 +114,7 @@ export class Navigation {
   toggleMap(): void {
     const map = this.host.map;
     if (!map) {
-      this.host.note('No map data in this package (build a world package with the map layer: npm run world:build)');
+      this.host.note('No map data in this package (build a world package with the map layer: npm run map:world)');
       return;
     }
     if (this.screen?.isOpen) {

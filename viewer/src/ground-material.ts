@@ -1,6 +1,6 @@
 /**
  * The game look of the ground: terrain shaded from the land cover of the
- * world package (tools/village/world/ground-format.ts) instead of the aerial
+ * world package (tools/map/world/ground-format.ts) instead of the aerial
  * imagery. Per terrain tile one lit Lambert material (it takes the sun,
  * the sky light and the shadows of the scene like everything else) whose
  * shader
@@ -25,7 +25,7 @@
  * the land cover as it maps the aerial image.
  */
 import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RGBAFormat, UnsignedByteType, type BufferGeometry, type Texture } from 'three';
-import type { GroundTile } from '../../tools/village/world/ground-format.ts';
+import type { GroundTile } from '../../tools/map/world/ground-format.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
 
 /** Side of the procedural detail textures, px (two RGBA8 with mipmaps: about 0.7 MB of GPU memory). */

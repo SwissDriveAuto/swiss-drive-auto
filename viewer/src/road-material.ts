@@ -1,5 +1,5 @@
 /**
- * The look of the village roads: one lit, standard material for every road
+ * The look of the roads: one lit, standard material for every road
  * chunk (MeshStandardMaterial, so it takes the scene's lights and shadows),
  * extended in its shader with
  *
@@ -26,7 +26,7 @@
  * v0.12 (no road coordinates) keep the plain unlit vertex colours.
  */
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
-import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/village/types.ts';
+import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { LAMP_SPACING } from './tunnel-mesh.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture } from './procedural.ts';
 

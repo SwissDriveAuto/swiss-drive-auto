@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, STORAGE_KEY, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
   readonly data = new Map<string, string>();
@@ -57,12 +58,26 @@ describe('settings storage', () => {
     s.bindings = assign(s.bindings, { id: 'throttle', field: 'pad', index: 0 }, 'b5');
     s.options.invertY = true;
     assert.equal(saveSettings(store, s), true);
-    assert.ok(store.data.has(STORAGE_KEY));
+    assert.ok(store.data.has(SETTINGS_KEY));
     const back = loadSettings(store);
     assert.deepEqual(back.warnings, []);
     assert.deepEqual(back.settings, s);
     assert.equal(saveSettings(store, defaultSettings()), true);
-    assert.equal(store.data.has(STORAGE_KEY), false);
+    assert.equal(store.data.has(SETTINGS_KEY), false);
+  });
+
+  it('moves settings saved under the old key to the new key on the first load', () => {
+    const store = new MemoryStorage();
+    const s = defaultSettings();
+    s.options.invertY = true;
+    assert.equal(saveSettings(store, s), true);
+    store.data.set(LEGACY_SETTINGS_KEY, store.data.get(SETTINGS_KEY)!);
+    store.data.delete(SETTINGS_KEY);
+    const back = loadSettings(store);
+    assert.deepEqual(back.warnings, []);
+    assert.deepEqual(back.settings, s);
+    assert.equal(store.data.has(LEGACY_SETTINGS_KEY), false);
+    assert.ok(store.data.has(SETTINGS_KEY));
   });
 
   it('ignores unknown actions and malformed entries, never throws', () => {
@@ -105,7 +120,7 @@ describe('settings storage', () => {
       assert.match(r.warnings[0] ?? '', /version/);
     }
     const store = new MemoryStorage();
-    store.setItem(STORAGE_KEY, '{"version":1,');
+    store.setItem(SETTINGS_KEY, '{"version":1,');
     const r = loadSettings(store);
     assert.deepEqual(r.settings, defaultSettings());
     assert.match(r.warnings[0] ?? '', /JSON/);

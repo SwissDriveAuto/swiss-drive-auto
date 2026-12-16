@@ -21,10 +21,10 @@
  * - **Layers** (buildings, far buildings, roads, road lines) are loaded within
  *   a distance of the camera, with the same hysteresis.
  */
-import type { WorldLayer, WorldManifest } from '../../tools/village/world/types.ts';
-import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/village/world/types.ts';
+import type { WorldLayer, WorldManifest } from '../../tools/map/world/types.ts';
+import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/map/world/types.ts';
 import type { GroundLookId } from './scenery.ts';
-import { tileFile, tileId, tileXz } from '../../tools/village/world/quadtree.ts';
+import { tileFile, tileId, tileXz } from '../../tools/map/world/quadtree.ts';
 
 export interface Box3Like {
   minX: number;

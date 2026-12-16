@@ -398,7 +398,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     const near = regionTest(ctx.region);
     read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN)));
   }
-  // terrain heights at 2 m for the profiles, per 1 km cell (as the village build's 2 m height grid)
+  // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
   const { heights } = worker(ctx);
   const cells = new Map<string, Grid>();
   const hp = pad(area, 30);

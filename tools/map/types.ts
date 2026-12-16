@@ -1,65 +1,12 @@
 /**
- * The village package (spec §5.1, P2 slice): terrain chunks with draped
- * aerial imagery and building chunks as GLB files in the flat world frame
- * (spec §4.1: x = E − E0, y = H (LN02), z = −(N − N0)), listed by
- * `manifest.json`. See tools/village/README.md.
+ * Types shared by the map build tools: road centrelines and their file, the
+ * source datasets and the building node extras, in the flat world frame
+ * (spec §4.1: x = E − E0, y = H (LN02), z = −(N − N0)).
  */
+import { formatId } from '../lib/format-id.ts';
 
 /** How a road is drawn: hard surfaces are paved; natural ones are tracks, or paths when narrow. */
 export type RoadSurface = 'paved' | 'track' | 'path';
-
-/** Axis-aligned box in the world frame, metres. */
-export interface WorldBounds {
-  min: [number, number, number];
-  max: [number, number, number];
-}
-
-export interface TerrainChunk {
-  /** Relative to the package folder. */
-  file: string;
-  /** Distance between height posts, m. */
-  spacing: number;
-  triangles: number;
-  texture: { width: number; height: number; metresPerPixel: number; bytes: number };
-}
-
-export interface BuildingChunk {
-  file: string;
-  buildings: number;
-  triangles: number;
-}
-
-export interface RoadChunk {
-  file: string;
-  triangles: number;
-  /** Length of road and path lines drawn in the chunk, m. */
-  length: number;
-}
-
-export interface VillageChunk {
-  /** `<column>_<row>`, column from west, row from north. */
-  id: string;
-  /** Square of ground the chunk covers, world frame (x east, z south). */
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-  bounds: WorldBounds;
-  terrain: TerrainChunk;
-  buildings?: BuildingChunk;
-  roads?: RoadChunk;
-}
-
-/** Roads and paths of swissTLM3D in the square. */
-export interface RoadSummary {
-  /** Per swissTLM3D road class (`objektart`): line features drawn and their length inside the square, m. */
-  classes: { kind: string; width: number; segments: number; length: number }[];
-  /** Line features left out: tunnels (and lines inside buildings), and classes without a road width (ferries, car trains, via ferratas). */
-  skipped: { tunnel: number; other: number };
-  triangles: number;
-  /** The centrelines of the drawn lines (for the viewer's driving mode); absent in packages built before it. */
-  lines?: { file: string; count: number; length: number };
-}
 
 /**
  * Road chunk GLBs (since v0.12) carry two texture coordinate sets besides the
@@ -106,7 +53,7 @@ export interface RoadCentreline {
    * In a tunnel (world packages since spec v0.24; absent elsewhere): the
    * profile is the tunnel's own deck under the terrain; `name` is the
    * tunnel's name where the data has one. The tube's size follows from the
-   * width and shoulder (tools/village/tunnels.ts).
+   * width and shoulder (tools/map/tunnels.ts).
    */
   tunnel?: { name?: string };
   /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
@@ -145,16 +92,16 @@ export interface RoadJunction {
   points: number[];
 }
 
-/** `roads/lines.json`: every drawn road and path line, clipped to the square. */
+/** A road tile file (`roads/lines/<x>_<y>.json`): the road and path lines of the tile, clipped to it. */
 export interface RoadLinesFile {
-  format: 'village-twin-road-lines';
+  format: typeof ROAD_LINES_FORMAT;
   version: 1;
   lines: RoadCentreline[];
   /** The junction patches with their node in the square (since v0.12): there the car drives on the patch. */
   junctions?: RoadJunction[];
 }
 
-export const ROAD_LINES_FORMAT = 'village-twin-road-lines';
+export const ROAD_LINES_FORMAT = formatId('road-lines');
 
 export interface SourceDataset {
   dataset: string;
@@ -164,34 +111,6 @@ export interface SourceDataset {
   tiles: number;
 }
 
-export interface VillageManifest {
-  format: 'village-twin-village';
-  version: 1;
-  generator: string;
-  created: string;
-  /** Site origin (E0, N0) in LV95 metres; heights are LN02. */
-  origin: { e0: number; n0: number };
-  crs: { horizontal: 'EPSG:2056'; vertical: 'LN02'; frame: string };
-  /** Side of the square, m; the square is centred on the origin. */
-  size: number;
-  chunkSize: number;
-  chunks: VillageChunk[];
-  totals: {
-    terrainTriangles: number;
-    buildingTriangles: number;
-    buildings: number;
-    buildingsWithEgid: number;
-    /** Buildings whose roof colour was sampled from the aerial imagery (absent in packages without building colours). */
-    buildingsWithRoofColour?: number;
-    textureBytes: number;
-  };
-  sources: SourceDataset[];
-  /** Absent when the package was built without swissTLM3D. */
-  roads?: RoadSummary;
-  attribution: string;
-}
-
-export const VILLAGE_FORMAT = 'village-twin-village';
 export const ATTRIBUTION = '© swisstopo';
 
 /** Node `extras` of a building in a building chunk GLB. */

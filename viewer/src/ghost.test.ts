@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { checkGhost, decodeGhost, encodeGhost, ghostId, ghostVehicle, GhostPlayer, GhostRecorder, GHOST_RATE, makeGhost, type GhostPose } from './ghost.ts';
 import { isSlug } from './race-model.ts';
 
-const STAMP = { format: 'village-twin-world', version: 2, data: 'invented' };
+const STAMP = { format: 'yourmap-world', version: 2, data: 'invented' };
 
 /** An invented drive: a circle of 200 m radius at 25 m/s. */
 const poseAt = (t: number): GhostPose => {

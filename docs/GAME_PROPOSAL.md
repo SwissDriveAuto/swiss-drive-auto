@@ -2,7 +2,7 @@
 
 **P8 proposal for discussion.** The [roadmap](ROADMAP.md) tracks tasks. The [project specification](PROJECT_SPEC.md) remains the source of truth. The engine choices, tuning values and development order below are suggestions.
 
-Start with the existing Three.js viewer. Make one short route look convincing from the driver's seat and feel fun to drive. Then apply the improvements across the village. Keep the map independent so a second client can use the same terrain, roads and buildings.
+Start with the existing Three.js viewer. Make one short route look convincing from the driver's seat and feel fun to drive. Then apply the improvements across the map. Keep the map independent so a second client can use the same terrain, roads and buildings.
 
 ## 1. Engine options
 
@@ -19,12 +19,12 @@ The browser viewer already combines Three.js, TypeScript and WebXR. The biggest 
 
 ## 2. One map, multiple engines
 
-The [village builder](../tools/village/README.md) already generates GLB assets and JSON metadata independently of the [viewer](../viewer/README.md). Build on that separation.
+The [map builder](../tools/map/README.md) already generates GLB assets and JSON metadata independently of the [viewer](../viewer/README.md). Build on that separation.
 
 ```text
 swisstopo data
       |
-Village builder
+Map builder
       |
 Shared local map package
       |------------------|------------------|

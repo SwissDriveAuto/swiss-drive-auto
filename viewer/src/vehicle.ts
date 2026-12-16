@@ -27,7 +27,7 @@
  * left (counter-clockwise from above).
  */
 import { Vector3 } from 'three';
-import type { RoadSurface } from '../../tools/village/types.ts';
+import type { RoadSurface } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 
 /** What the car drives on: a road or path surface, or open ground. */
@@ -50,7 +50,7 @@ export const SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
 };
 
 export interface VehicleEnv {
-  /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the village). */
+  /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
   groundAt(x: number, z: number, nearY: number): number | undefined;
   surfaceAt(x: number, z: number): Surface;
   /** Buildings and other obstacles, as for the walker. */

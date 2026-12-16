@@ -1,8 +1,8 @@
 /** The location line and the coordinates, with invented streets and places at fictional coordinates. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildAddressTiles, type AddressInput } from '../../tools/village/world/address.ts';
-import type { AddressManifest } from '../../tools/village/world/address-format.ts';
+import { buildAddressTiles, type AddressInput } from '../../tools/map/world/address.ts';
+import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, LocationTracker, type AddressTile, type Where } from './location.ts';
 
 describe('coordinates', () => {
@@ -93,14 +93,14 @@ describe('loading and debouncing', () => {
   it('loads the tiles around the player on demand and changes the line only when it holds', async () => {
     const manifest: AddressManifest = { files: 'nav/address/{x}_{y}.json', size: 1000, originX: E - origin.e0, originZ: origin.n0 - (N + 1000), tiles: [[0, 0]], counts: { addresses: 0, roads: 0, exits: 0, localities: 0 } };
     const urls: string[] = [];
-    const loader = new AddressTiles(manifest, './village/', async (url) => {
+    const loader = new AddressTiles(manifest, './map/', async (url) => {
       urls.push(url);
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(built.get('0_0')!.tile)) as unknown };
     });
     const p = where(E + 210, N + 502);
     assert.deepEqual(loader.near(p.x, p.z, 600), []);
     await new Promise((r) => setTimeout(r, 0));
-    assert.deepEqual(urls, ['./village/nav/address/0_0.json']);
+    assert.deepEqual(urls, ['./map/nav/address/0_0.json']);
     assert.equal(loader.near(p.x, p.z, 600).length, 1);
     const tracker = new LocationTracker(loader);
     assert.equal(tracker.update(0, p), false, 'a new line is a candidate first');

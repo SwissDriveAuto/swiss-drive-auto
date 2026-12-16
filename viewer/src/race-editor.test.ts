@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { RaceEditor } from './race-editor.ts';
 import { checkRace, gateWidth, newRace } from './race-model.ts';
 
-const STAMP = { format: 'village-twin-world', version: 2, data: 'invented' };
+const STAMP = { format: 'yourmap-world', version: 2, data: 'invented' };
 const editor = () => new RaceEditor(newRace('Invented', STAMP, new Date('2026-01-01T00:00:00Z'), () => 0.1));
 const widths = (e: RaceEditor) => e.race.checkpoints.map((g) => gateWidth(e.race, g));
 const custom = (e: RaceEditor) => e.race.checkpoints.map((g) => g.width !== undefined);

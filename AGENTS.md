@@ -4,7 +4,7 @@ These rules apply to any coding agent (and any human) working in this repository
 
 ## 1. Keep the repository generic: no personal information (hard rule)
 
-This is an open-source project that anyone can clone to build their own house and village. Nothing that identifies a real person or a real private home may be committed.
+This is an open-source project that anyone can clone to build their own house and map. Nothing that identifies a real person or a real private home may be committed.
 
 Never commit:
 
@@ -31,13 +31,13 @@ If personal information is found in the history, stop and tell the owner; do not
 |---|---|---|
 | `docs/` | yes | Specification and design documents. `docs/PROJECT_SPEC.md` is the source of truth. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
-| `tools/village/` | yes | Village build: terrain, aerial imagery and buildings for the site square from the swisstopo data. See `tools/village/README.md`. |
-| `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and village packages. See `viewer/README.md`. |
+| `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
+| `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and map packages. See `viewer/README.md`. |
 | `examples/sample-house/` | yes | Fictional sample house; the only house tests and docs may use. |
 | `data/personal/` | no | The owner's private inputs: house files, measurements, photos, `site.json`. |
 | `data/swisstopo/` | no | Downloaded swisstopo geodata. |
 | `data/world/` | no | Built world package (large area, tiles loaded by distance). |
-| `data/village/` | no | The village package built by `npm run village:build` (it shows the site, so it stays private). |
+| `data/village/` | no | Older checkouts only: the single-square package of earlier versions, which is no longer read. Leave it (§4). |
 | `.worktrees/` | no | Git worktrees for parallel work. |
 
 ## 3. Working rules
@@ -58,7 +58,7 @@ Everything under `data/` is the owner's private input or a long download. It is 
 
 ## 5. Commits
 
-- Use Conventional Commits with an all-lowercase subject: `type(scope): short subject`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`. The scope is optional (`house`, `village`, `viewer`, `tools`).
+- Use Conventional Commits with an all-lowercase subject: `type(scope): short subject`. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`. The scope is optional (`house`, `map`, `viewer`, `tools`).
 - For a non-trivial commit, add a blank line and a body. Use a `-` bullet list when there are several points.
 - If a coding agent wrote the change, end the message with that agent's `Co-Authored-By:` line.
 - Commit often and keep each commit to one topic. Stage only the files you changed. Never push unless the owner asks.

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GROUND_SIZE, type GroundTile } from '../../tools/village/world/ground-format.ts';
+import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import { impostorAtlas } from './tree-impostors.ts';
-import { clearanceField, type ClearLine } from '../../tools/village/world/ground.ts';
+import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3 } from 'three';
 import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 

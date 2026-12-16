@@ -1,10 +1,9 @@
 /** Choosing, loading and unloading world tiles, on a synthetic package at fictional coordinates. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { childrenOf, tileId } from '../../tools/village/world/quadtree.ts';
-import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldManifest, type WorldTerrainTile } from '../../tools/village/world/types.ts';
+import { childrenOf, tileId } from '../../tools/map/world/quadtree.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type SelectOptions } from './tiles.ts';
-import { checkVillage } from './village.ts';
 import { checkWorld, HeightField, isWorldManifest } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -173,20 +172,13 @@ describe('world tiles: budgets', () => {
 });
 
 describe('world package', () => {
-  it('tells world and village manifests apart; old village packages still load', () => {
+  it('tells world manifests apart from other manifests', () => {
     const world = manifest();
     assert.ok(isWorldManifest(world));
     assert.equal(checkWorld(world).grid.rootSize, 2000);
-    const village = {
-      format: 'village-twin-village',
-      version: 1,
-      origin: { e0: E, n0: N },
-      size: 100,
-      chunks: [{ id: '0_0', minX: -50, maxX: 0, minZ: -50, maxZ: 0, bounds: { min: [0, 0, 0], max: [1, 1, 1] }, terrain: { file: 'terrain/0_0.glb' } }],
-    };
-    assert.ok(!isWorldManifest(village));
-    assert.equal(checkVillage(village).chunks.length, 1);
-    assert.throws(() => checkWorld(village), /not a world manifest/);
+    const other = { format: 'village-twin-village', version: 1, origin: { e0: E, n0: N }, size: 100, chunks: [] };
+    assert.ok(!isWorldManifest(other), 'the single-square package of old versions is no longer read');
+    assert.throws(() => checkWorld(other), /not a world manifest/);
     assert.throws(() => checkWorld({ ...world, terrain: { ...world.terrain, tiles: world.terrain.tiles.filter((t) => t[0] > 0) } }), /no root/);
   });
 

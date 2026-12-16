@@ -1,7 +1,7 @@
 /**
  * The look of the road tunnels (spec v0.24): the tube along each tunnel line
  * of a road tile, and at each portal the collar that reaches out of the hill
- * and the head wall around the mouth (tools/village/tunnels.ts has the
+ * and the head wall around the mouth (tools/map/tunnels.ts has the
  * cross-section and the portals).
  *
  * The tube is the cross-section swept along the line: vertical walls and an
@@ -15,8 +15,8 @@
  * sources: the lamps are colour only.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
-import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/village/tunnels.ts';
-import type { RoadCentreline } from '../../tools/village/types.ts';
+import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import type { RoadCentreline } from '../../tools/map/types.ts';
 
 /** Lamps along the crown every this many metres. */
 export const LAMP_SPACING = 12;

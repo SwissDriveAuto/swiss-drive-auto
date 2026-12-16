@@ -16,11 +16,11 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { AddressManifest } from '../tools/village/world/address-format.ts';
-import { EDGE_FIELDS, type MapManifest, type NavGraphFile, type PlacesFile } from '../tools/village/world/nav-format.ts';
-import type { WorldLayer, WorldLayerTile, WorldManifest, WorldTerrainTile } from '../tools/village/world/types.ts';
-import type { RoadLinesFile } from '../tools/village/types.ts';
-import type { TunnelsFile } from '../tools/village/tunnels.ts';
+import type { AddressManifest } from '../tools/map/world/address-format.ts';
+import { EDGE_FIELDS, NAV_FORMAT, PLACES_FORMAT, type MapManifest, type NavGraphFile, type PlacesFile } from '../tools/map/world/nav-format.ts';
+import { WORLD_FORMAT, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../tools/map/world/types.ts';
+import type { RoadLinesFile } from '../tools/map/types.ts';
+import type { TunnelsFile } from '../tools/map/tunnels.ts';
 
 /** A built block as the stitch sees it. */
 export interface StitchBlock {
@@ -126,6 +126,7 @@ export class StitchedWorld {
     const sum = (f: (m: WorldManifest) => number) => P.reduce((a, p) => a + f(p.manifest), 0);
     const m: WorldManifest = {
       ...s,
+      format: WORLD_FORMAT,
       created: P.map((p) => p.manifest.created).sort().at(-1)!,
       area: {
         minX: Math.min(...P.map((p) => p.manifest.area.minX + p.dx)),
@@ -343,7 +344,7 @@ export class StitchedWorld {
         places.push(moved);
       }
     }
-    return { format: 'village-twin-places', version: 1, places };
+    return { format: PLACES_FORMAT, version: 1, places };
   }
 }
 
@@ -491,7 +492,7 @@ export function shiftTunnels(f: TunnelsFile, dx: number, dz: number): void {
  * the same swisstopo node in both blocks), an edge both blocks hold kept once.
  */
 export function mergeGraphs(parts: readonly { graph: NavGraphFile; dx: number; dz: number }[]): NavGraphFile {
-  const out: NavGraphFile = { format: 'village-twin-nav', version: 1, nodes: [], edges: [], counts: [], geom: [], names: [] };
+  const out: NavGraphFile = { format: NAV_FORMAT, version: 1, nodes: [], edges: [], counts: [], geom: [], names: [] };
   const nodeAt = new Map<string, number>();
   const nameAt = new Map<string, number>();
   const edgeKeys = new Set<string>();

@@ -3,7 +3,7 @@
  * with the address layer and the coordinates, each switched on and off in
  * the settings. Updated a few times a second, not every frame.
  */
-import type { AddressManifest } from '../../tools/village/world/address-format.ts';
+import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import type { Hud } from './hud.ts';
 import { AddressTiles, formatCoordinates, LOCATION_INTERVAL_MS, LocationTracker, type Where } from './location.ts';
 

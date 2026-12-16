@@ -1,7 +1,7 @@
 /**
  * The road tunnels of a world package (spec v0.24) in the viewer:
  *
- * - **Portals:** the package's `village-twin-tunnels` files (manifest key
+ * - **Portals:** the package's `yourmap-tunnels` files (manifest key
  *   `tunnels`), loaded once at start. Near the camera each open portal gets
  *   its collar and head wall (tunnel-mesh.ts), built per 1 km cell.
  * - **Tubes:** built from the tunnel lines of each road centreline tile as it
@@ -18,11 +18,12 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
-import { collarDeck, HEAD_WALL_WING, insideOpening, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/village/tunnels.ts';
-import type { RoadLinesFile } from '../../tools/village/types.ts';
+import { collarDeck, HEAD_WALL_WING, insideOpening, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork } from './roadnet.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 /** Opening boxes the terrain shader tests at once. */
 export const MAX_BOXES = 32;
@@ -35,7 +36,7 @@ const CELL = 1000;
 /** Checks a parsed tunnels file. */
 export function checkTunnels(json: unknown): TunnelsFile {
   const f = json as Partial<TunnelsFile> | null;
-  if (!f || f.format !== TUNNELS_FORMAT || f.version !== 1 || !Array.isArray(f.portals)) throw new Error('tunnels: not a tunnels file');
+  if (!f || !isFormat(f.format, TUNNELS_FORMAT) || f.version !== 1 || !Array.isArray(f.portals)) throw new Error('tunnels: not a tunnels file');
   return f as TunnelsFile;
 }
 

@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Vector3 } from 'three';
-import { roadCentrelines } from '../../tools/village/road-mesh.ts';
-import { buildRoadNetwork } from '../../tools/village/road-network.ts';
-import { tunnelHill as hill, tunnelLines } from '../../tools/village/tunnel-fixture.ts';
-import { tubeSection } from '../../tools/village/tunnels.ts';
-import type { RoadCentreline } from '../../tools/village/types.ts';
-import { tunnelPortals } from '../../tools/village/tunnel-portals.ts';
+import { roadCentrelines } from '../../tools/map/road-mesh.ts';
+import { buildRoadNetwork } from '../../tools/map/road-network.ts';
+import { tunnelHill as hill, tunnelLines } from '../../tools/map/tunnel-fixture.ts';
+import { tubeSection } from '../../tools/map/tunnels.ts';
+import type { RoadCentreline } from '../../tools/map/types.ts';
+import { tunnelPortals } from '../../tools/map/tunnel-portals.ts';
 import { Driving } from './drive.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { tubeGeometry } from './tunnel-mesh.ts';
@@ -179,7 +179,7 @@ describe('road tunnels in the viewer', () => {
 
   it('reads tunnel files and refuses others; a network without tunnels has none', () => {
     assert.throws(() => checkTunnels({ format: 'something-else' }));
-    assert.equal(checkTunnels({ format: 'village-twin-tunnels', version: 1, portals: [], lines: 0, length: 0 }).portals.length, 0);
+    assert.equal(checkTunnels({ format: 'yourmap-tunnels', version: 1, portals: [], lines: 0, length: 0 }).portals.length, 0);
     const plain = RoadNetwork.fromFile({ ...setup().file, lines: setup().file.lines.map(({ tunnel: _t, ...l }) => l) });
     assert.equal(plain.tubeAt(0, 0, 503), undefined, 'an older package: no tube');
     assert.equal(plain.tunnelPush(0, -3.6, 502.5, 503.5, 0.9), undefined);

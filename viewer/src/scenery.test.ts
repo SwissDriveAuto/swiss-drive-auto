@@ -9,7 +9,7 @@ describe('building looks', () => {
     assert.equal(nextBuildingStyle('plain', true), 'facades');
     assert.equal(nextBuildingStyle('plain', false), 'coloured');
     assert.equal(nextBuildingStyle('coloured', false), 'plain');
-    assert.equal(nextBuildingStyle('facades', false), 'coloured', 'a village shows facades as coloured');
+    assert.equal(nextBuildingStyle('facades', false), 'coloured', 'a package without facades shows them as coloured');
   });
 
   it('starts with the URL look, else the stored one, else facades', () => {

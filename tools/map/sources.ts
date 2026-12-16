@@ -1,6 +1,6 @@
 /**
  * Finds the downloaded swisstopo files (tools/swisstopo-download) that the
- * village build needs, from `<data-dir>/swisstopo/manifest.json`.
+ * map build needs, from `<data-dir>/swisstopo/manifest.json`.
  */
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';

@@ -69,7 +69,7 @@ describe('roads', () => {
     assert.equal(style('6m Strasse', { richtungsgetrennt: 'Wahr' }), 'lanes-edges', 'one carriageway: a lane line, no centre line');
     assert.equal(style('6m Strasse', { kreisel: 'Wahr' }), 'none', 'roundabouts have no centre line');
     assert.equal(style('4m Strasse', { verkehrsbedeutung: 'Verbindungsstrasse' }), 'centre-dashed');
-    assert.equal(style('4m Strasse'), 'none', 'a village street without traffic importance');
+    assert.equal(style('4m Strasse'), 'none', 'a residential street without traffic importance');
     assert.equal(style('Einfahrt'), 'edges');
     for (const narrow of ['3m Strasse', '2m Weg', '1m Weg', 'Zufahrt']) assert.equal(style(narrow, { verkehrsbedeutung: 'Durchgangsstrasse' }), 'none', narrow);
     assert.equal(style('6m Strasse', { belagsart: 'Natur' }), 'none', 'no paint on a gravel road');
