@@ -1427,9 +1427,6 @@ function stepFlying(dir: 1 | -1): void {
   hud.setNote(`Flying speed ${kmh} km/h (with the run key up to ${Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX))} km/h)`);
 }
 
-/** Switches a display option on or off and remembers it in the settings. */
-const HELP_NOTES = ['Key help hidden (H brings it back)', 'Key help: the driving keys only', 'Key help: full'];
-
 /** The help key: the next help level, kept in the settings (see nextHelpLevel). */
 function stepHelp(): void {
   const level = settings.options.helpLevel;
@@ -1439,14 +1436,14 @@ function stepHelp(): void {
   useSettings(s);
   helpEl.hidden = next < 2;
   saveSettings(settingsStorage, s);
-  // on foot the driving keys line is not on screen: level 1 looks hidden there
-  hud.setNote(!driving?.active && next === 1 ? 'Key help hidden (H shows it)' : HELP_NOTES[next]!);
+  // no note: the level is visible on screen and in Settings → World and display
 }
 
 document.getElementById('stats-close')!.addEventListener('click', () => {
   if (settings.options.showStats) toggleOption('showStats', 'Frame-rate box');
 });
 
+/** Switches a display option on or off and remembers it in the settings. */
 function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
   const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
   useSettings(next);
