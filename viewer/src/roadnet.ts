@@ -10,6 +10,7 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/village/types.ts';
 import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/village/tunnels.ts';
 import type { Surface } from './vehicle.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 /** A rectangle of the world frame (x east, z south), m. */
 export interface Extent {
@@ -139,7 +140,7 @@ export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 /** Checks a parsed `roads/lines.json`. */
 export function checkRoadLines(json: unknown): RoadLinesFile {
   const f = json as Partial<RoadLinesFile> | null;
-  if (!f || f.format !== ROAD_LINES_FORMAT || f.version !== 1 || !Array.isArray(f.lines)) throw new Error('roads: not a road lines file');
+  if (!f || !isFormat(f.format, ROAD_LINES_FORMAT) || f.version !== 1 || !Array.isArray(f.lines)) throw new Error('roads: not a road lines file');
   return f as RoadLinesFile;
 }
 

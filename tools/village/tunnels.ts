@@ -8,9 +8,11 @@
  *   walkway beside the road, and an elliptic arch. The viewer builds the tube
  *   along the tunnel lines of the road tiles (their deck is the line's own
  *   smoothed heights) and the collar and head wall at each portal.
- * - **File:** one `village-twin-tunnels` file per road network (the region's
+ * - **File:** one `yourmap-tunnels` file per road network (the region's
  *   and the national base's), listed in the manifest's `tunnels` key.
  */
+
+import { formatId } from '../lib/format-id.ts';
 
 export const TUBE_WALKWAY = 0.9;
 /** The collar: the tube reaches this far out of the hill beyond the portal, m. */
@@ -105,7 +107,7 @@ export interface TunnelPortal {
 }
 
 export interface TunnelsFile {
-  format: 'village-twin-tunnels';
+  format: typeof TUNNELS_FORMAT;
   version: 1;
   portals: TunnelPortal[];
   /** Tunnel lines of the network and their length, m (counting each bore). */
@@ -113,7 +115,7 @@ export interface TunnelsFile {
   length: number;
 }
 
-export const TUNNELS_FORMAT = 'village-twin-tunnels';
+export const TUNNELS_FORMAT = formatId('tunnels');
 
 // ------------------------------------------------------------------ queries (the viewer's terrain opening and portal collision)
 

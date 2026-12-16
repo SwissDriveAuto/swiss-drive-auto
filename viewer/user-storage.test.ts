@@ -9,7 +9,7 @@ import { emptyDoc, newRemoval, restoreRemoval, type RemovalsDoc } from './src/re
 import { MemoryUserStore } from './src/user-store.ts';
 import { FileStore, parseApiPath, userDir, userStorage } from './user-storage.ts';
 
-const STAMP = { format: 'village-twin-world', version: 2, data: 'invented' };
+const STAMP = { format: 'yourmap-world', version: 2, data: 'invented' };
 const race = (name = 'Invented loop') => newRace(name, STAMP, new Date('2026-01-01T00:00:00Z'), () => 0.25);
 
 describe('user storage', () => {

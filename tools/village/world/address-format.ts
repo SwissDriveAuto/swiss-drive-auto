@@ -12,7 +12,9 @@
  * in these private package files.
  */
 
-export const ADDRESS_TILE_FORMAT = 'village-twin-address-tile';
+import { formatId } from '../../lib/format-id.ts';
+
+export const ADDRESS_TILE_FORMAT = formatId('address-tile');
 
 /** Per address: x, z (dm from the tile corner), street, house number, postcode and locality (`names` indices). */
 export const ADDRESS_FIELDS = 5;

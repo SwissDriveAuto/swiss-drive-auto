@@ -11,9 +11,11 @@
  * differences). Names live only in these private package files.
  */
 
-export const NAV_FORMAT = 'village-twin-nav';
-export const PLACES_FORMAT = 'village-twin-places';
-export const MAP_TILE_FORMAT = 'village-twin-map-tile';
+import { formatId } from '../../lib/format-id.ts';
+
+export const NAV_FORMAT = formatId('nav');
+export const PLACES_FORMAT = formatId('places');
+export const MAP_TILE_FORMAT = formatId('map-tile');
 
 /**
  * Road classes of the graph, by code (the index). From swissTLM3D `objektart`:

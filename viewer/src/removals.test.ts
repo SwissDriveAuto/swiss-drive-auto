@@ -16,7 +16,7 @@ function clock(start = Date.parse('2026-03-01T10:00:00Z')) {
 describe('removal records', () => {
   it('validate', () => {
     const doc: RemovalsDoc = { ...emptyDoc('building'), records: [newRemoval(BUILDING, new Date('2026-03-01T10:00:00Z'), () => 0.5)] };
-    assert.equal(checkRemovals(doc), doc);
+    assert.deepEqual(checkRemovals(doc), doc);
     assert.equal(checkRemovals({ ...emptyDoc('tree'), records: [newRemoval(TREE, new Date(), () => 0.5)] }).kind, 'tree');
     const r = doc.records[0]!;
     for (const [bad, what] of [

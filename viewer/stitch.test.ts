@@ -12,7 +12,7 @@ import { match, mergeGraphs, readBlocks, shiftGlb, StitchedWorld } from './stitc
 // two fictional blocks on the neutral 16 km grid point 2592-1200, the second south of the first
 function blockManifest(e: number, n: number): WorldManifest {
   return {
-    format: 'village-twin-world',
+    format: 'yourmap-world',
     version: 2,
     generator: 'test',
     created: '2026-01-01T00:00:00Z',
@@ -48,7 +48,7 @@ async function fixture(): Promise<string> {
     const mb = new Mesh();
     mb.triangle([1, 2, 3], [7, 5, 6], [4, 8, 9], [0, 1, 0]);
     await writeFile(path.join(d, 'buildings', '1_1.glb'), writeGlb([{ name: 'b', mesh: mb, extras: { groups: [{ min: [1, 2, 3], max: [7, 8, 9] }] } }]));
-    await writeFile(path.join(d, 'roads', 'lines', '0_1.json'), JSON.stringify({ format: 'village-twin-road-lines', version: 1, lines: [{ points: [10, 500, 20] }], junctions: [] }));
+    await writeFile(path.join(d, 'roads', 'lines', '0_1.json'), JSON.stringify({ format: 'yourmap-road-lines', version: 1, lines: [{ points: [10, 500, 20] }], junctions: [] }));
     await writeFile(path.join(d, 'nav', 'address', '1_1.json'), JSON.stringify({ x0: 0, z0: 0 }));
     await writeFile(path.join(d, 'roads', 'tunnels.json'), JSON.stringify({ portals: [{ x: 1, z: 2, openings: [[1, 2, 0, 1]] }] }));
   }
@@ -99,6 +99,17 @@ test('two blocks become one world in the start block frame, and files are routed
   }
 });
 
+test('blocks built before the rename (old format id) are stitched into a world with the new id', async () => {
+  const dir = await fixture();
+  try {
+    const blocks = readBlocks(dir);
+    for (const b of blocks) (b.manifest as { format: string }).format = 'village-twin-world';
+    assert.equal(new StitchedWorld(blocks, '2592-1200').manifest.format, 'yourmap-world');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('a block on another grid is left out', async () => {
   const dir = await fixture();
   try {
@@ -122,8 +133,8 @@ test('shiftGlb moves positions and keeps the GLB readable', () => {
 
 test('mergeGraphs joins nodes at the same point and keeps a shared edge once', () => {
   // block A: nodes (0,0)-(10,0); block B (shifted 1 m east): nodes (-10,0)-(0,0), i.e. world (0,0)-(10,0) again plus an edge on
-  const a: NavGraphFile = { format: 'village-twin-nav', version: 1, nodes: [0, 0, 10, 0], edges: [0, 1, 3, 1, 0, 10], counts: [2], geom: [0, 0, 5, 10, 0, 0], names: ['Main'] };
-  const b: NavGraphFile = { format: 'village-twin-nav', version: 1, nodes: [-10, 0, 0, 0, 20, 0], edges: [0, 1, 3, 1, 0, 10, 1, 2, 3, 1, -1, 20], counts: [2, 2], geom: [-10, 0, 5, 10, 0, 0, 0, 0, 5, 20, 0, 0], names: ['Main'] };
+  const a: NavGraphFile = { format: 'yourmap-nav', version: 1, nodes: [0, 0, 10, 0], edges: [0, 1, 3, 1, 0, 10], counts: [2], geom: [0, 0, 5, 10, 0, 0], names: ['Main'] };
+  const b: NavGraphFile = { format: 'yourmap-nav', version: 1, nodes: [-10, 0, 0, 0, 20, 0], edges: [0, 1, 3, 1, 0, 10, 1, 2, 3, 1, -1, 20], counts: [2, 2], geom: [-10, 0, 5, 10, 0, 0, 0, 0, 5, 20, 0, 0], names: ['Main'] };
   const g = mergeGraphs([{ graph: a, dx: 0, dz: 0 }, { graph: b, dx: 1, dz: 0 }]);
   assert.deepEqual(g.nodes, [0, 0, 10, 0, 30, 0]);
   assert.equal(g.counts.length, 2, 'the shared edge once, the new one added');

@@ -91,6 +91,7 @@ import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
 
 // ------------------------------------------------------------------ sources
 
@@ -165,10 +166,10 @@ const ROADS_FITTED_LEVEL_DEFAULT = 3;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export const isWorldManifest = (v: unknown): boolean => isObject(v) && v.format === WORLD_FORMAT;
+export const isWorldManifest = (v: unknown): boolean => isObject(v) && isFormat(v.format, WORLD_FORMAT);
 
 export function checkWorld(manifest: unknown): WorldManifest {
-  if (!isObject(manifest) || manifest.format !== WORLD_FORMAT) throw new Error('world: not a world manifest');
+  if (!isObject(manifest) || !isFormat(manifest.format, WORLD_FORMAT)) throw new Error('world: not a world manifest');
   if (manifest.version !== 1 && manifest.version !== 2) throw new Error(`world: unsupported version ${String(manifest.version)}`);
   const m = manifest as unknown as WorldManifest;
   if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');

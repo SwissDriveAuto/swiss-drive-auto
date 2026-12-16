@@ -10,8 +10,9 @@
 import type { SourceDataset } from '../types.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
+import { formatId } from '../../lib/format-id.ts';
 
-export const WORLD_FORMAT = 'village-twin-world';
+export const WORLD_FORMAT = formatId('world');
 /**
  * Version 1: terrain tiles are GLBs with their aerial image embedded.
  * Version 2 (spec v0.21): terrain tiles hold heights only (terrain-format.ts)
@@ -144,7 +145,7 @@ export interface WorldManifest {
   buildingsFar?: WorldLayer;
   /** Road and path surfaces (one mesh per tile, as in the village package). */
   roads?: WorldLayer;
-  /** Road centrelines with driving profiles, one `village-twin-road-lines` file per road tile. */
+  /** Road centrelines with driving profiles, one `yourmap-road-lines` file per road tile. */
   roadLines?: WorldLayer;
   /**
    * Land cover per terrain tile for the viewer's game look (format in
@@ -165,7 +166,7 @@ export interface WorldManifest {
   attribution: string;
 }
 
-/** The manifest's `tunnels` key: `village-twin-tunnels` files (the region's and the national base's) and how many portals, tunnel lines and metres of tunnel they hold. */
+/** The manifest's `tunnels` key: `yourmap-tunnels` files (the region's and the national base's) and how many portals, tunnel lines and metres of tunnel they hold. */
 export interface WorldTunnels {
   files: string[];
   portals: number;

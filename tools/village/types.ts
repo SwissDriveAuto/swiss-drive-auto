@@ -6,6 +6,8 @@
  */
 
 /** How a road is drawn: hard surfaces are paved; natural ones are tracks, or paths when narrow. */
+import { formatId } from '../lib/format-id.ts';
+
 export type RoadSurface = 'paved' | 'track' | 'path';
 
 /** Axis-aligned box in the world frame, metres. */
@@ -147,14 +149,14 @@ export interface RoadJunction {
 
 /** `roads/lines.json`: every drawn road and path line, clipped to the square. */
 export interface RoadLinesFile {
-  format: 'village-twin-road-lines';
+  format: typeof ROAD_LINES_FORMAT;
   version: 1;
   lines: RoadCentreline[];
   /** The junction patches with their node in the square (since v0.12): there the car drives on the patch. */
   junctions?: RoadJunction[];
 }
 
-export const ROAD_LINES_FORMAT = 'village-twin-road-lines';
+export const ROAD_LINES_FORMAT = formatId('road-lines');
 
 export interface SourceDataset {
   dataset: string;

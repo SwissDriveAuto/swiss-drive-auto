@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { APPROACH_BACK, approachPose, type ApproachDeps } from './race-approach.ts';
 import { newRace, type PackageStamp, type RaceDoc } from './race-model.ts';
 
-const STAMP: PackageStamp = { format: 'village-twin-world', version: 2, data: 'invented 2026' };
+const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, data: 'invented 2026' };
 
 /** An invented straight road going north (−z) along x = 0: start at z 0, checkpoints every 100 m, finish at −400. */
 function sprint(): RaceDoc {

@@ -179,7 +179,7 @@ describe('road tunnels in the viewer', () => {
 
   it('reads tunnel files and refuses others; a network without tunnels has none', () => {
     assert.throws(() => checkTunnels({ format: 'something-else' }));
-    assert.equal(checkTunnels({ format: 'village-twin-tunnels', version: 1, portals: [], lines: 0, length: 0 }).portals.length, 0);
+    assert.equal(checkTunnels({ format: 'yourmap-tunnels', version: 1, portals: [], lines: 0, length: 0 }).portals.length, 0);
     const plain = RoadNetwork.fromFile({ ...setup().file, lines: setup().file.lines.map(({ tunnel: _t, ...l }) => l) });
     assert.equal(plain.tubeAt(0, 0, 503), undefined, 'an older package: no tube');
     assert.equal(plain.tunnelPush(0, -3.6, 502.5, 503.5, 0.9), undefined);

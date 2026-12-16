@@ -45,13 +45,17 @@ export interface UserStore {
   remove(collection: Collection, id: string): Promise<void>;
 }
 
-/** Checks a document before it is written or after it is read: id, collection, size and schema. Returns the JSON text. */
+/**
+ * Checks a document before it is written or after it is read: id, collection,
+ * size and schema. Returns the JSON text of the checked document, which
+ * carries the current format id even when `doc` had an old one.
+ */
 export function validateDoc(collection: Collection, id: string, doc: unknown): string {
   if (!isSlug(id)) throw new Error(`not a valid id: ${JSON.stringify(id).slice(0, 80)}`);
   const c = COLLECTIONS[collection];
   const checked = c.check(doc) as { id?: unknown };
   if (checked.id !== id) throw new Error(`the document's id ${JSON.stringify(checked.id)} is not ${id}`);
-  const text = JSON.stringify(doc);
+  const text = JSON.stringify(checked);
   const bytes = new TextEncoder().encode(text).length;
   if (bytes > c.maxBytes) throw new Error(`${collection}/${id} is ${bytes} bytes, more than ${c.maxBytes}`);
   return text;
@@ -119,8 +123,7 @@ export class HttpUserStore implements UserStore {
     if (res.status === 404) return undefined;
     if (!res.ok) return HttpUserStore.fail(res, `read ${collection}/${id}`);
     const doc = (await res.json()) as unknown;
-    COLLECTIONS[collection].check(doc);
-    return doc as T;
+    return COLLECTIONS[collection].check(doc) as T;
   }
 
   async put(collection: Collection, id: string, doc: unknown): Promise<void> {

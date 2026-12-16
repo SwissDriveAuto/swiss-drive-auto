@@ -22,8 +22,9 @@
 import { isIso, isNum, isObj, isSlug, Problems } from './race-model.ts';
 import type { Species } from './trees.ts';
 import type { UserStore } from './user-store.ts';
+import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 
-export const REMOVALS_FORMAT = 'village-twin-removals';
+export const REMOVALS_FORMAT = formatId('removals');
 export const REMOVALS_VERSION = 1;
 
 /** What was removed. Open: a new kind needs an entry in `KIND_LABELS`, a tolerance in `MATCH_TOLERANCE` and the code that hides it. */
@@ -142,7 +143,7 @@ function checkRecord(v: unknown, path: string, p: Problems): void {
 export function checkRemovals(json: unknown): RemovalsDoc {
   const p = new Problems();
   if (!isObj(json)) throw new Error('invalid removals: not an object');
-  if (json.format !== REMOVALS_FORMAT) p.add('format', `not "${REMOVALS_FORMAT}"`);
+  if (!isFormat(json.format, REMOVALS_FORMAT)) p.add('format', `not "${REMOVALS_FORMAT}"`);
   if (!isNum(json.version, 1, 1)) p.add('version', 'not 1 (this viewer reads version 1)');
   if (typeof json.id !== 'string' || !isSlug(json.id)) p.add('id', 'not a slug');
   if (typeof json.kind !== 'string' || !isSlug(json.kind)) p.add('kind', 'not a kind');
@@ -161,7 +162,7 @@ export function checkRemovals(json: unknown): RemovalsDoc {
     }
   }
   p.throwIfAny('removals');
-  return json as unknown as RemovalsDoc;
+  return { ...json, format: REMOVALS_FORMAT } as unknown as RemovalsDoc;
 }
 
 export const emptyDoc = (kind: RemovalKind): RemovalsDoc => ({ format: REMOVALS_FORMAT, version: REMOVALS_VERSION, id: docId(kind), kind, records: [] });

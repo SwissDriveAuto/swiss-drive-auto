@@ -128,7 +128,7 @@ describe('village build', () => {
     assert.ok(bridge.max[1] > fixtureHeight(FIXTURE_CENTRE.e + 260, FIXTURE_CENTRE.n - 100) + 29.9);
     // the centrelines for the viewer: one per drawn line, in the world frame, the bridge carried
     const lines = JSON.parse(await readFile(path.join(out, roads.lines!.file), 'utf8')) as RoadLinesFile;
-    assert.equal(lines.format, 'village-twin-road-lines');
+    assert.equal(lines.format, 'yourmap-road-lines');
     assert.equal(lines.lines.length, roads.lines!.count);
     assert.ok(Math.abs(roads.lines!.length - roads.classes.reduce((s, c) => s + c.length, 0)) <= roads.classes.length);
     assert.ok(lines.lines.some((l) => l.carried));

@@ -10,8 +10,9 @@
  */
 import { checkHead, Problems, type PackageStamp } from './race-model.ts';
 import type { VehicleKind } from './vehicle.ts';
+import { formatId } from '../../tools/lib/format-id.ts';
 
-export const GHOST_FORMAT = 'village-twin-ghost';
+export const GHOST_FORMAT = formatId('ghost');
 /** Samples a second. */
 export const GHOST_RATE = 10;
 /** At most this long a recording, s (longer runs keep their first 20 minutes). */
@@ -150,7 +151,7 @@ export function checkGhost(json: unknown): GhostDoc {
   if (typeof g.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(g.data)) p.add('data', 'not base64');
   else if (typeof count === 'number' && g.data.length !== Math.ceil((count * BYTES) / 3) * 4) p.add('data', 'length does not match the count');
   p.throwIfAny('ghost');
-  return json as GhostDoc;
+  return { ...(json as GhostDoc), format: GHOST_FORMAT };
 }
 
 /** Replays decoded samples: the pose at `t` s after the clock started (held at the last one after the end). */

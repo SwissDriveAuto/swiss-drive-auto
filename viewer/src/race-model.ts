@@ -21,10 +21,11 @@
 import type { Checkpoint as Pose } from './race.ts';
 import { checkRamp, type Ramp } from './ramp.ts';
 import type { VehicleKind } from './vehicle.ts';
+import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 
 export type { Pose };
 
-export const RACE_FORMAT = 'village-twin-race';
+export const RACE_FORMAT = formatId('race');
 export const RACE_VERSION = 1;
 
 /** A checkpoint's colour, a warning to the driver: orange before a hard bend, red before a hairpin or a U-turn; none is the usual yellow. */
@@ -134,7 +135,7 @@ export function checkStamp(v: unknown, path: string, p: Problems): void {
 
 /** The common head of every saved object: format, version, id, times and the package. */
 export function checkHead(v: Record<string, unknown>, format: string, p: Problems): void {
-  if (v.format !== format) p.add('format', `not "${format}"`);
+  if (!isFormat(v.format, format)) p.add('format', `not "${format}"`);
   if (!isNum(v.version, 1, 1)) p.add('version', 'not 1 (this viewer reads version 1)');
   if (typeof v.id !== 'string' || !isSlug(v.id)) p.add('id', 'not a slug (a–z, 0–9 and -, at most 64)');
   if (!isIso(v.created)) p.add('created', 'not a date');
@@ -159,7 +160,7 @@ export function checkRace(json: unknown): RaceDoc {
   else json.ramps.forEach((r, i) => checkRamp(r, `ramps[${i}]`, p));
   if (typeof json.showRamps !== 'boolean') p.add('showRamps', 'not true or false');
   p.throwIfAny('race');
-  return json as unknown as RaceDoc;
+  return { ...json, format: RACE_FORMAT } as unknown as RaceDoc;
 }
 
 /** Ids of saved objects: lower-case letters, digits and single dashes, 1–64 characters, starting with a letter or digit. */
@@ -427,7 +428,7 @@ export function formatRaceTime(s: number, signed = false): string {
 
 // ---------------------------------------------------------------- best times
 
-export const RESULT_FORMAT = 'village-twin-race-result';
+export const RESULT_FORMAT = formatId('race-result');
 
 /** One vehicle's results: its best run and its last runs, newest first (at most RECENT_RUNS). */
 export interface VehicleResults {
@@ -472,7 +473,7 @@ export function checkResult(json: unknown): ResultDoc {
     else p.add('bike', 'not { best, recent }');
   }
   p.throwIfAny('result');
-  return json as unknown as ResultDoc;
+  return { ...json, format: RESULT_FORMAT } as unknown as ResultDoc;
 }
 
 /** A vehicle's results in a result file (old files: everything is the car's). */

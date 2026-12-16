@@ -42,7 +42,7 @@ describe('world build', () => {
   it('writes a manifest with the grid, the levels and every tile', async () => {
     const onDisk = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8')) as WorldManifest;
     assert.deepEqual(onDisk, manifest);
-    assert.equal(manifest.format, 'village-twin-world');
+    assert.equal(manifest.format, 'yourmap-world');
     assert.equal(manifest.version, 2);
     assert.deepEqual(manifest.origin, { e0: c.e, n0: c.n });
     assert.equal(manifest.levels.length, 4);
@@ -132,7 +132,7 @@ describe('world build', () => {
     // the fixture's drawn roads (the ferry is not a road; the tunnel is part of the graph)
     assert.equal(map.counts.edges, 5);
     const graph = JSON.parse(await readFile(path.join(out, map.graph), 'utf8')) as { format: string; edges: number[] };
-    assert.equal(graph.format, 'village-twin-nav');
+    assert.equal(graph.format, 'yourmap-nav');
     const l = map.levels[2]!;
     const [x, y] = l.tiles[0]!;
     const tile = JSON.parse(await readFile(path.join(out, l.files.replace('{x}', String(x)).replace('{y}', String(y))), 'utf8')) as { lines: Record<string, unknown> };
@@ -147,7 +147,7 @@ describe('world build', () => {
     assert.equal(address.counts.addresses, 0);
     const [x, y] = address.tiles[0]!;
     const tile = JSON.parse(await readFile(path.join(out, address.files.replace('{x}', String(x)).replace('{y}', String(y))), 'utf8')) as { format: string };
-    assert.equal(tile.format, 'village-twin-address-tile');
+    assert.equal(tile.format, 'yourmap-address-tile');
     assert.ok(!manifest.sources.some((s) => s.dataset === 'Building addresses'));
   });
 

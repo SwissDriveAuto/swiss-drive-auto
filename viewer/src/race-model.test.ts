@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
 
-const STAMP: PackageStamp = { format: 'village-twin-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
+const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
 const NORTH = 0; // forward is −z
 
 /** An invented straight road going north from z = 0 to z = −400: start at z 0, gates every 100 m, finish at −400. */

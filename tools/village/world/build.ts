@@ -27,6 +27,7 @@ import type { AddressManifest } from './address-format.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type WorldTerrainTile, type WorldTunnels } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
+import { isFormat } from '../../lib/format-id.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
 export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 8, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 5, far: 2, nav: 2, map: 1, ground: 2, address: 1, dhm25: 1, 'roads-national': 9, 'address-national': 1 } as const;
@@ -800,7 +801,7 @@ export async function writeMergedManifest(out: string, manifest: WorldManifest):
   let old: Record<string, unknown> = {};
   try {
     const raw = JSON.parse(await readFile(file, 'utf8')) as unknown;
-    if (raw && typeof raw === 'object' && !Array.isArray(raw) && (raw as { format?: unknown }).format === WORLD_FORMAT) old = raw as Record<string, unknown>;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && isFormat((raw as { format?: unknown }).format, WORLD_FORMAT)) old = raw as Record<string, unknown>;
   } catch {
     // none yet
   }
