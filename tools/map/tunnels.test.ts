@@ -8,7 +8,7 @@ import { buildRoadNetwork, fitTerrainToRoads, profileAt } from './road-network.t
 import { classifyRoad } from './roads.ts';
 import { fixtureRoad, tunnelHill, tunnelLines } from './tunnel-fixture.ts';
 import { TerrainPosts } from './terrain.ts';
-import { collarDeck, halfWidthAt, insideOpening, MAX_OPEN, MIN_OPEN, portalPush, roofAt, sectionOutline, TUBE_COLLAR, tubeSection } from './tunnels.ts';
+import { collarDeck, halfWidthAt, insideOpening, MAX_OPEN, mergeMouths, MIN_OPEN, portalPush, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TunnelPortal } from './tunnels.ts';
 import { tunnelPortals } from './tunnel-portals.ts';
 import { ROAD_TUNNEL_CODE } from './types.ts';
 
@@ -173,5 +173,40 @@ describe('road tunnels', () => {
     const f = at(-TUBE_COLLAR - 0.2, sec.halfWidth + 1.5);
     const out = portalPush(p, f.x, f.z, p.y + 0.5, p.y + 1.5, 0.5)!;
     assert.ok(out && out.x * p.dx + out.z * p.dz < 0, 'the head wall pushes back out');
+  });
+});
+
+describe('mouths of side-by-side tunnel lines', () => {
+  const portal = (x: number, z: number, over: Partial<TunnelPortal> = {}): TunnelPortal => ({ x, y: 300, z, dx: 0, dz: -1, grade: 0, width: 6, shoulder: 0.45, open: 20, openings: [[x, z, 0, -1, 10, 5, 300, 0, 1.5, 7]], ...over });
+  it('leaves single and distant portals alone', () => {
+    const ps = [portal(0, 0), portal(100, 0), portal(0, 100, { closed: true })];
+    assert.deepEqual(mergeMouths(ps), ps);
+  });
+  it('merges two staggered portals of lines one carriageway apart into one mouth over their union', () => {
+    const [m, ...rest] = mergeMouths([portal(3, -3.4, { name: 'Fictional Tunnel' }), portal(0, 0)]);
+    assert.equal(rest.length, 0);
+    const hw = tubeSection(6, 0.45).halfWidth;
+    const merged = tubeSection(m!.width, m!.shoulder).halfWidth;
+    // the union spans both tubes: 3 m between the axes plus a tube's half width on each side
+    assert.ok(Math.abs(merged - (hw + 1.5)) < 1e-6);
+    // the mouth sits at the outermost portal (z = 0 is further out: the direction is −z, into the tunnel)
+    assert.ok(Math.abs(m!.z - 0) < 1e-6);
+    assert.ok(Math.abs(m!.x - 1.5) < 1e-6);
+    assert.ok(Math.abs((m!.reach ?? 0) - 3.4) < 1e-6);
+    assert.equal(m!.openings.length, 2);
+    assert.equal(m!.name, 'Fictional Tunnel');
+  });
+  it('keeps portals that face another way or whose tubes do not touch', () => {
+    assert.equal(mergeMouths([portal(0, 0), portal(0, -5, { dx: 1, dz: 0 })]).length, 2);
+    assert.equal(mergeMouths([portal(0, 0), portal(14, -2)]).length, 2);
+  });
+  it('the merged collar holds a car anywhere across the union', () => {
+    const [m] = mergeMouths([portal(3, -3.4), portal(0, 0)]);
+    assert.ok(collarDeck(m!, 1.5, -1) !== undefined);
+    // 7 m beside the axes of the union's middle is past the union's wall: not on the collar
+    assert.equal(collarDeck(m!, 1.5 + 9, -1), undefined);
+    // the collar reaches the innermost portal's start
+    assert.ok(collarDeck(m!, 1.5, -3.2) !== undefined);
+    assert.equal(portalPush(m!, 1.5, -2, 300, 302, 1), undefined);
   });
 });
