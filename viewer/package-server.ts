@@ -7,9 +7,8 @@
  *   repository root or absolute). Without `HOUSE_DIR` it is the fictional
  *   sample house, unless a map is served. When the manifest lists no GLBs
  *   or one is missing, the package is built first with `npm run house -- build`.
- * - a map package at `/village/`, from `MAP_DIR`: a world package (built with
- *   `npm run world:build`) or a village package (`npm run village:build`). The
- *   URL path keeps its old name; the viewer tells the two apart by the format.
+ * - a map package at `/map/`, from `MAP_DIR`: a world package (built with
+ *   `npm run map:world`).
  *   When `MAP_DIR` is a folder of map blocks (`data/ch`), the built blocks are
  *   served as one world (stitch.ts), in the frame of block `MAP_START`
  *   (default: the first).
@@ -38,17 +37,17 @@ export function houseDir(env: NodeJS.ProcessEnv = process.env): string {
   return dir ? path.resolve(REPO_ROOT, dir) : SAMPLE_HOUSE;
 }
 
-/** The village folder chosen at start-up, if any. */
-export function villageDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
+/** The map folder chosen at start-up, if any. */
+export function mapDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const dir = env.MAP_DIR?.trim();
   return dir ? path.resolve(REPO_ROOT, dir) : undefined;
 }
 
-/** What to serve: the village if given; the house if given, else the sample house only when there is no village. */
-export function servedDirs(env: NodeJS.ProcessEnv = process.env): { house?: string; village?: string } {
-  const village = villageDir(env);
-  const house = env.HOUSE_DIR?.trim() || !village ? houseDir(env) : undefined;
-  return { ...(house ? { house } : {}), ...(village ? { village } : {}) };
+/** What to serve: the map if given; the house if given, else the sample house only when there is no map. */
+export function servedDirs(env: NodeJS.ProcessEnv = process.env): { house?: string; map?: string } {
+  const map = mapDir(env);
+  const house = env.HOUSE_DIR?.trim() || !map ? houseDir(env) : undefined;
+  return { ...(house ? { house } : {}), ...(map ? { map } : {}) };
 }
 
 const TYPES: Record<string, string> = {
@@ -80,7 +79,7 @@ export function resolveHouseFile(dir: string, requestPath: string): string | und
  * of a world package the land cover and the terrain heights (`.bin` files
  * under `ground/` and `terrain/`) and the imagery (images under `imagery/`).
  */
-export function resolveVillageFile(dir: string, requestPath: string): string | undefined {
+export function resolveMapFile(dir: string, requestPath: string): string | undefined {
   return resolvePackageFile(dir, requestPath, (parts) => parts[0] === 'imagery', (parts) => parts[0] === 'ground' || parts[0] === 'terrain');
 }
 
@@ -184,23 +183,23 @@ export function stitchedMiddleware(prefix: string, dir: string, start: string | 
   };
 }
 
-function install(dirs: { house?: string; village?: string; user?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
+function install(dirs: { house?: string; map?: string; user?: string }, use: (h: Connect.NextHandleFunction) => void, log: (m: string) => void): void {
   if (dirs.house) ensureBuilt(dirs.house, log);
-  const blocks = !!dirs.village && isBlocksFolder(dirs.village);
-  if (dirs.village && !blocks && !existsSync(path.join(dirs.village, 'manifest.json'))) throw new Error(`no manifest.json and no built blocks in map folder ${dirs.village}; run npm run village:build or npm run blocks -- build`);
+  const blocks = !!dirs.map && isBlocksFolder(dirs.map);
+  if (dirs.map && !blocks && !existsSync(path.join(dirs.map, 'manifest.json'))) throw new Error(`no manifest.json and no built blocks in map folder ${dirs.map}; run npm run map:world or npm run blocks -- build`);
   // which packages there are, so the page asks only for those
   use((req, res, next) => {
     if ((req.url ?? '').split('?')[0] !== '/packages.json') return next();
     res.setHeader('Content-Type', TYPES['.json']!);
     res.setHeader('Cache-Control', 'no-store');
-    res.end(JSON.stringify({ house: !!dirs.house, village: !!dirs.village, interior: !!dirs.house && existsSync(path.join(dirs.house, 'interior.glb')) }));
+    res.end(JSON.stringify({ house: !!dirs.house, map: !!dirs.map, interior: !!dirs.house && existsSync(path.join(dirs.house, 'interior.glb')) }));
   });
   use(middleware('/house/', dirs.house, resolveHouseFile));
   if (blocks) {
     const start = process.env.MAP_START?.trim() || undefined;
-    log(`map blocks in ${dirs.village}: ${readBlocks(dirs.village!).map((b) => b.id).join(', ')}${start ? `, starting in ${start}` : ''}`);
-    use(stitchedMiddleware('/village/', dirs.village!, start, log));
-  } else use(middleware('/village/', dirs.village, resolveVillageFile));
+    log(`map blocks in ${dirs.map}: ${readBlocks(dirs.map!).map((b) => b.id).join(', ')}${start ? `, starting in ${start}` : ''}`);
+    use(stitchedMiddleware('/map/', dirs.map!, start, log));
+  } else use(middleware('/map/', dirs.map, resolveMapFile));
   if (dirs.user) use(userStorage(new FileStore(dirs.user)));
   // the block picker (blocks.html): downloads, builds and the saved selection
   const dataDir = dataFolder();
@@ -213,14 +212,14 @@ export function dataFolder(env: NodeJS.ProcessEnv = process.env): string {
   return dir ? path.resolve(REPO_ROOT, dir) : path.join(REPO_ROOT, 'data');
 }
 
-export function viewerPackages(dirs: { house?: string; village?: string; user?: string } = { ...servedDirs(), user: userDir(REPO_ROOT) }): Plugin {
+export function viewerPackages(dirs: { house?: string; map?: string; user?: string } = { ...servedDirs(), user: userDir(REPO_ROOT) }): Plugin {
   return {
     name: 'your-map-your-rules-packages',
     configureServer(server) {
       const log = (m: string) => server.config.logger.info(m);
       install(dirs, (h) => server.middlewares.use(h), log);
       server.httpServer?.once('listening', () => {
-        const lines = [dirs.village ? `Map package: ${dirs.village}` : '', dirs.house ? `House package: ${dirs.house}` : '', dirs.user ? `User data (races): ${dirs.user}` : ''].filter(Boolean);
+        const lines = [dirs.map ? `Map package: ${dirs.map}` : '', dirs.house ? `House package: ${dirs.house}` : '', dirs.user ? `User data (races): ${dirs.user}` : ''].filter(Boolean);
         log(`\n  ${lines.join('\n  ')}\n  On the Quest, open the Network URL below (https, accept the certificate warning).\n`);
       });
     },

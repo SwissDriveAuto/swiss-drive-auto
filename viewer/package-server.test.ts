@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { houseDir, resolveHouseFile, resolveVillageFile, SAMPLE_HOUSE, servedDirs } from './package-server.ts';
+import { houseDir, resolveHouseFile, resolveMapFile, SAMPLE_HOUSE, servedDirs } from './package-server.ts';
 
 describe('package server', () => {
   const dir = SAMPLE_HOUSE;
@@ -24,20 +24,20 @@ describe('package server', () => {
     }
   });
 
-  it('serves the sample house only when no village is given', () => {
+  it('serves the sample house only when no map is given', () => {
     assert.deepEqual(servedDirs({}), { house: dir });
-    const v = servedDirs({ MAP_DIR: '/tmp/village' });
-    assert.deepEqual(v, { village: '/tmp/village' });
-    assert.deepEqual(servedDirs({ MAP_DIR: '/tmp/village', HOUSE_DIR: '/tmp/house' }), { house: '/tmp/house', village: '/tmp/village' });
+    const v = servedDirs({ MAP_DIR: '/tmp/map' });
+    assert.deepEqual(v, { map: '/tmp/map' });
+    assert.deepEqual(servedDirs({ MAP_DIR: '/tmp/map', HOUSE_DIR: '/tmp/house' }), { house: '/tmp/house', map: '/tmp/map' });
   });
 
-  it('serves only json and glb files of the village', () => {
-    const v = '/tmp/village';
-    assert.equal(resolveVillageFile(v, 'manifest.json'), path.join(v, 'manifest.json'));
-    assert.equal(resolveVillageFile(v, 'terrain/0_0.glb'), path.join(v, 'terrain', '0_0.glb'));
-    assert.equal(resolveVillageFile(v, 'ground/5/1_2.bin'), path.join(v, 'ground', '5', '1_2.bin'));
-    assert.equal(resolveVillageFile(v, 'terrain/5/1_2.bin'), path.join(v, 'terrain', '5', '1_2.bin'));
-    assert.equal(resolveVillageFile(v, 'imagery/high/5/1_2.jpg'), path.join(v, 'imagery', 'high', '5', '1_2.jpg'));
-    for (const bad of ['../x.json', 'materials/a.jpg', 'terrain/0_0.jpg', 'x.tif', 'x.bin', '.cache/fill.bin']) assert.equal(resolveVillageFile(v, bad), undefined, bad);
+  it('serves only json and glb files of the map', () => {
+    const v = '/tmp/map';
+    assert.equal(resolveMapFile(v, 'manifest.json'), path.join(v, 'manifest.json'));
+    assert.equal(resolveMapFile(v, 'terrain/0_0.glb'), path.join(v, 'terrain', '0_0.glb'));
+    assert.equal(resolveMapFile(v, 'ground/5/1_2.bin'), path.join(v, 'ground', '5', '1_2.bin'));
+    assert.equal(resolveMapFile(v, 'terrain/5/1_2.bin'), path.join(v, 'terrain', '5', '1_2.bin'));
+    assert.equal(resolveMapFile(v, 'imagery/high/5/1_2.jpg'), path.join(v, 'imagery', 'high', '5', '1_2.jpg'));
+    for (const bad of ['../x.json', 'materials/a.jpg', 'terrain/0_0.jpg', 'x.tif', 'x.bin', '.cache/fill.bin']) assert.equal(resolveMapFile(v, bad), undefined, bad);
   });
 });

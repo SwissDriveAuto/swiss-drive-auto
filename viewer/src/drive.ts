@@ -22,13 +22,13 @@ import { BEST_TIME_PREFIX, LEGACY_BEST_TIME_PREFIX, readMigrated, type KeyStorag
 
 export interface DriveWorld {
   roads: RoadNetwork;
-  /** Terrain height at (x, z), undefined outside the village. */
+  /** Terrain height at (x, z), undefined outside the map. */
   terrainHeightAt(x: number, z: number): number | undefined;
   /** Buildings and the house (and tree trunks). */
   obstacles: Pick<CollisionWorld, 'pushOut'>;
   /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
   cameraObstacles?: Pick<CollisionWorld, 'pushOut'>;
-  /** The village square's extent in x and z. */
+  /** The map's extent in x and z. */
   bounds: Bounds;
   /** Where the checkpoint runs start (the road nearest this point). */
   runStart: { x: number; z: number };

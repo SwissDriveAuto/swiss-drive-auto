@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Vector3 } from 'three';
-import type { RoadCentreline } from '../../tools/village/types.ts';
+import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import { Driving, type DriveWorld } from './drive.ts';
 import { CheckpointRun, formatTime, planRun } from './race.ts';

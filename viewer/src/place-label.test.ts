@@ -1,8 +1,8 @@
 /** Destination labels, with invented streets and places at fictional coordinates. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildAddressTiles, type AddressInput } from '../../tools/village/world/address.ts';
-import type { AddressManifest } from '../../tools/village/world/address-format.ts';
+import { buildAddressTiles, type AddressInput } from '../../tools/map/world/address.ts';
+import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { AddressTiles, decodeAddressTile, type AddressTile } from './location.ts';
 import { localityAt, namedLabel, pointLabel, POINT_LABEL, resolvePlaceLabel } from './place-label.ts';
 

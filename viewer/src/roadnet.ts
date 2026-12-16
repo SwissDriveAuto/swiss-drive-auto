@@ -1,14 +1,14 @@
 /**
- * The road centrelines of the village package (`roads/lines.json`) with a
+ * The road centrelines of a world package (`roads/lines/*.json`) with a
  * uniform grid over their segments, for the driving mode: which surface is
  * under a point, the ground the car drives on (the roads' driving profile,
  * blended into the terrain beside them; bridge decks; tunnel decks and the
  * tunnels' walls and roofs), the nearest road and its direction, and the
  * checkpoints of a run.
  */
-import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/village/types.ts';
-import { ROAD_LINES_FORMAT } from '../../tools/village/types.ts';
-import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/village/tunnels.ts';
+import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
+import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
+import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -20,7 +20,7 @@ export interface Extent {
   maxZ: number;
 }
 
-/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a village package). */
+/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a single square). */
 export type Bounds = Extent | { min: number; max: number };
 
 export const extentOf = (b: Bounds): Extent => ('min' in b ? { minX: b.min, maxX: b.max, minZ: b.min, maxZ: b.max } : b);
@@ -75,7 +75,7 @@ const leftOf = (dx: number, dz: number): [number, number] => {
   const l = Math.hypot(dx, dz);
   return l > 0 ? [dz / l, -dx / l] : [0, 0];
 };
-/** Mitred offset between two unit normals (as tools/village/road-network.ts: at most twice the width). */
+/** Mitred offset between two unit normals (as tools/map/road-network.ts: at most twice the width). */
 function mitre(n0: [number, number], n1: [number, number]): [number, number] {
   const mx = n0[0] + n1[0];
   const mz = n0[1] + n1[1];

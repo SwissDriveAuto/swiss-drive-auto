@@ -21,7 +21,7 @@ import type { Connect } from 'vite';
 import { blockOf, parseBlockId } from '../tools/lib/blocks.ts';
 import type { BlockState } from '../tools/blocks/build.ts';
 import type { ManifestEntry } from '../tools/swisstopo-download/manifest.ts';
-import { parseTileName } from '../tools/village/sources.ts';
+import { parseTileName } from '../tools/map/sources.ts';
 import { HttpError, readBody, sameOrigin, send } from './user-storage.ts';
 
 export const BLOCKS_API = '/api/blocks/';

@@ -1,13 +1,12 @@
 /**
- * What the viewer needs from the scenery around the house: a village package
- * (village.ts, everything loaded at once) or a world package (world-package.ts,
- * tiles loaded and unloaded by distance).
+ * What the viewer needs from the scenery around the house: a world package
+ * (world-package.ts, tiles loaded and unloaded by distance).
  */
 import type { Camera, Group, Vector3 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { Extent, RoadNetwork } from './roadnet.ts';
 
-/** How village and world buildings look: facades (windows, wall materials, roof patterns; world packages built since v0.17), coloured (vertex colours) or plain. */
+/** How buildings look: facades (windows, wall materials, roof patterns; world packages built since v0.17), coloured (vertex colours) or plain. */
 export type BuildingStyle = 'facades' | 'coloured' | 'plain';
 
 /** The building looks in the order the B key cycles them (and their code in the settings). */
@@ -46,12 +45,12 @@ export function nextGroundLook(look: GroundLookId, looks: readonly GroundLookId[
   return list[(list.indexOf(look) + 1) % list.length] ?? look;
 }
 
-/** The road network for driving: all of it (a village), or the tiles around the car (a world). */
+/** The road network for driving: all of it (everything loaded), or the tiles around the car (a world). */
 export interface DriveRoads {
   roads: RoadNetwork;
   /** Where checkpoint runs may lie. */
   bounds: Extent;
-  /** Resolves once the road tiles around (x, z) are loaded (a world package); a village has them all. */
+  /** Resolves once the road tiles around (x, z) are loaded (a world package). */
   around?(x: number, z: number): Promise<void>;
 }
 

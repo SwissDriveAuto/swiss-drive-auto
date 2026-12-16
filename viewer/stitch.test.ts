@@ -5,8 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { readGlbInfo, writeGlb } from '../tools/house/gltf.ts';
 import { Mesh } from '../tools/house/mesh.ts';
-import type { NavGraphFile } from '../tools/village/world/nav-format.ts';
-import type { WorldManifest } from '../tools/village/world/types.ts';
+import type { NavGraphFile } from '../tools/map/world/nav-format.ts';
+import type { WorldManifest } from '../tools/map/world/types.ts';
 import { match, mergeGraphs, readBlocks, shiftGlb, StitchedWorld } from './stitch.ts';
 
 // two fictional blocks on the neutral 16 km grid point 2592-1200, the second south of the first

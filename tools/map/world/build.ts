@@ -2,7 +2,7 @@
  * Builds (or continues building) a world package: plans the tiles, turns
  * them into jobs with input fingerprints, runs the jobs in worker threads
  * (skipping what is unchanged) and writes `manifest.json` from everything
- * built so far. See tools/village/README.md, "World package".
+ * built so far. See tools/map/README.md, "World package".
  */
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';

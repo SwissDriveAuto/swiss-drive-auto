@@ -94,7 +94,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   soundVolume: { label: 'Volume', percent: true },
   carSound: { label: 'Car engine', choices: [] },
   bikeSound: { label: 'Motorbike engine', choices: [], note: 'recorded engines are added as files: see viewer/public/sounds/README.md' },
-  flySpeed: { label: 'Flying speed over the village or world, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
+  flySpeed: { label: 'Flying speed over the map, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
 };
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['ghostCar', 'raceStarts', 'raceStartsRange'];

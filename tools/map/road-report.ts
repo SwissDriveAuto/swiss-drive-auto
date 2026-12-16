@@ -6,7 +6,7 @@
  * acceleration at a speed), side-tilt flips and zero-length profile segments.
  * The output has counts and maxima only, no coordinates, so it can be shared.
  *
- *   node tools/village/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]
+ *   node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]
  *
  * `--radius` keeps the lines with a point within that many metres of the
  * package origin (world packages: only the road tiles that reach it are
@@ -266,7 +266,7 @@ export function readPackageRoads(dir: string, radius = Infinity): { lines: RoadC
 function main(argv: string[]): void {
   const dir = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
   if (!dir) {
-    console.log('usage: node tools/village/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]');
+    console.log('usage: node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]');
     process.exitCode = 1;
     return;
   }

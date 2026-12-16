@@ -1,7 +1,7 @@
 /**
  * Trees of the game look: simple low-poly broadleaf and conifer shapes,
  * instanced, planted from the land cover of the world package near the
- * camera (tools/village/world/ground-format.ts), and far away as cards
+ * camera (tools/map/world/ground-format.ts), and far away as cards
  * (tree-impostors.ts).
  *
  * - **Planting** (`plantTrees`, pure): candidates on a jittered grid of about
@@ -66,7 +66,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { clearanceAt, type GroundTile } from '../../tools/village/world/ground-format.ts';
+import { clearanceAt, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
 import type { CollisionWorld } from './collider.ts';
 import { hash } from './procedural.ts';

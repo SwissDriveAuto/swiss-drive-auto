@@ -1,7 +1,7 @@
 /**
  * Collision for a large scene: one part per chunk or tile (and one for the
  * house), each with its own bounding box. A part's BVH is built the first
- * time a query reaches its box, so flying over the village costs nothing and
+ * time a query reaches its box, so flying over the map costs nothing and
  * walking builds only the parts one walks on. Parts come and go as tiles are
  * loaded and unloaded (`remove`); a `subset` always sees the current parts.
  */

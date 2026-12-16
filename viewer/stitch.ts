@@ -16,11 +16,11 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { AddressManifest } from '../tools/village/world/address-format.ts';
-import { EDGE_FIELDS, NAV_FORMAT, PLACES_FORMAT, type MapManifest, type NavGraphFile, type PlacesFile } from '../tools/village/world/nav-format.ts';
-import { WORLD_FORMAT, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../tools/village/world/types.ts';
-import type { RoadLinesFile } from '../tools/village/types.ts';
-import type { TunnelsFile } from '../tools/village/tunnels.ts';
+import type { AddressManifest } from '../tools/map/world/address-format.ts';
+import { EDGE_FIELDS, NAV_FORMAT, PLACES_FORMAT, type MapManifest, type NavGraphFile, type PlacesFile } from '../tools/map/world/nav-format.ts';
+import { WORLD_FORMAT, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../tools/map/world/types.ts';
+import type { RoadLinesFile } from '../tools/map/types.ts';
+import type { TunnelsFile } from '../tools/map/tunnels.ts';
 
 /** A built block as the stitch sees it. */
 export interface StitchBlock {

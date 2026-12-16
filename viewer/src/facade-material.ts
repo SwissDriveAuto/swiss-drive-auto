@@ -5,7 +5,7 @@
  * beyond one small procedural detail texture.
  *
  * - **Walls** read two attributes the build writes per vertex
- *   (tools/village/facade-style.ts): the position along the facade and above
+ *   (tools/map/facade-style.ts): the position along the facade and above
  *   the building's base, the ground line, the facade's length, the shape of
  *   its top edge and the building's style. From these the shader draws, in
  *   wall-local coordinates: the wall material (the building's plaster colour,
@@ -24,7 +24,7 @@
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, WINDOW_AVERAGE, WINDOW_SHARE, type Rgb } from '../../tools/village/facade-style.ts';
+import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, WINDOW_AVERAGE, WINDOW_SHARE, type Rgb } from '../../tools/map/facade-style.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 
 /** Side of the detail texture, px, and the wall it covers, m. */

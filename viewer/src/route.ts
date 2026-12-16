@@ -1,13 +1,13 @@
 /**
  * Routes over the road graph of a world package (`nav/graph.json`, see
- * tools/village/world/nav-format.ts). Pure, no DOM: the graph with a grid
+ * tools/map/world/nav-format.ts). Pure, no DOM: the graph with a grid
  * over its edges (the nearest road to a point), the fastest route by A*
  * (cars on drivable roads and one way where the data says so; walkers on
  * roads and paths, never on motorways), the route's line with its turns,
  * and a tracker that follows the player along it (distance left, the next
  * turn, leaving the route).
  */
-import { CAR_SPEED_KMH, EDGE_FIELDS, FOOT_SPEED_KMH, NAV_CLASSES, NAV_FLAG, NAV_FORMAT, type NavGraphFile } from '../../tools/village/world/nav-format.ts';
+import { CAR_SPEED_KMH, EDGE_FIELDS, FOOT_SPEED_KMH, NAV_CLASSES, NAV_FLAG, NAV_FORMAT, type NavGraphFile } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
 export type TravelMode = 'car' | 'foot';

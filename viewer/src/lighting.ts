@@ -17,7 +17,7 @@
  *   receive shadows.
  * - **Sky and haze:** a gradient sky dome with a sun glow, drawn behind
  *   everything; exponential haze fog of the horizon colour; and an edge fade
- *   that turns the last few hundred metres of the village square into the
+ *   that turns the last few hundred metres of the map area into the
  *   same colour, so the square's edge disappears into the horizon.
  * - **Indoors:** the hemisphere fill rises while the camera is inside the
  *   house, like eyes adapting, so rooms the sun does not reach stay readable.
@@ -82,7 +82,7 @@ const ATMOS = {
   indoorSky: OLD.hemiSky,
   indoorGround: OLD.hemiGround,
   indoor: 2.6,
-  /** Haze: fog density per metre over the village, and over the house's own ground plane. */
+  /** Haze: fog density per metre over the map, and over the house's own ground plane. */
   fogDensity: 3.6e-4,
   fogDensityHouse: 5e-3,
   /** Near the ground in game mode, separate wooded ridges with at least 14% haze at 3 km. */
@@ -90,7 +90,7 @@ const ATMOS = {
   /** New shadows on the photo: the tint at full shadow (linear), and the photo brightness (linear luma) below which they fade out. */
   shadowTint: [0.42, 0.47, 0.58],
   photoDark: [0.015, 0.09],
-  /** Width of the edge fade of the village square, m. */
+  /** Width of the edge fade of the map area, m. */
   edgeWidth: 350,
 } as const;
 
@@ -113,7 +113,7 @@ interface WorldUniforms {
 
 /**
  * Patches a three.js material (any built-in one) to fade into the fog
- * colour near the village edge and, in photo mode, to show its colour unlit
+ * colour near the map edge and, in photo mode, to show its colour unlit
  * times the sun's shadow term. Earlier `onBeforeCompile` patches are kept.
  */
 function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: 'lit' | 'ground' | 'photo'): void {
@@ -270,7 +270,7 @@ export class Graphics {
     vtEdge: { value: new Vector4(0, 0, 0, 0) },
     vtEdgeWidth: { value: 0 },
   };
-  /** Village square or world area: centre and half-sizes, once known. */
+  /** The map area: centre and half-sizes, once known. */
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
   private oldFog: Fog | undefined;
   private atmosFog = new FogExp2(ATMOS.horizon, ATMOS.fogDensityHouse);
@@ -316,11 +316,10 @@ export class Graphics {
   }
 
   /**
-   * The village square (fog distances, edge fade); call once the village is
-   * loaded. A world package covers far more ground: it passes a thinner haze
-   * and a wider edge fade.
+   * The map area (fog distances, edge fade); call once the map is loaded. A
+   * large world package passes a thinner haze and a wider edge fade.
    */
-  setVillage(size: number, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, atmosphere: { fogDensity?: number; edgeWidth?: number } = {}): void {
+  setArea(size: number, bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, atmosphere: { fogDensity?: number; edgeWidth?: number } = {}): void {
     this.square = { cx: (bounds.minX + bounds.maxX) / 2, cz: (bounds.minZ + bounds.maxZ) / 2, hx: (bounds.maxX - bounds.minX) / 2, hz: (bounds.maxZ - bounds.minZ) / 2 };
     this.edgeWidth = atmosphere.edgeWidth ?? ATMOS.edgeWidth;
     // the old look: fog from 0.8 to 2.5 times the square size (at most 30 km away on a large world)
@@ -411,7 +410,7 @@ export class Graphics {
   /**
    * Lets the opaque meshes under `root` cast and receive sun shadows (house,
    * car); `cast: false` only receives (a ground plane); `edge` also fades
-   * them at the village edge. Closed solids (walls with a thickness, the car)
+   * them at the map edge. Closed solids (walls with a thickness, the car)
    * cast with their back faces, so lit faces never shadow themselves; the
    * house's roof sheets cast with both faces, since with only the underside
    * casting the sun leaked in where the roof does not meet the walls.

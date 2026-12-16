@@ -30,7 +30,7 @@ export interface RunOptions {
   count?: number;
   /** Distance band per checkpoint, m: checkpoint k lies about k · step from the start. */
   step?: number;
-  /** The village square's extent in x and z. */
+  /** The map's extent in x and z. */
   bounds: Bounds;
 }
 
@@ -51,7 +51,7 @@ export function planRun(roads: RoadNetwork, seed: number, start: { x: number; z:
       const d = dist(s, gate);
       return d >= k * step && d < (k + 1) * step && dist(s, prev) >= step * 0.6;
     });
-    // a small village: anything farther than the last checkpoint
+    // a small map: anything farther than the last checkpoint
     if (!pool.length) pool = samples.filter((s) => dist(s, gate) > prevD + 20 && dist(s, prev) >= step * 0.4);
     if (!pool.length) break;
     out.push(pool[Math.floor(rand() * pool.length)]!);

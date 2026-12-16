@@ -68,7 +68,7 @@ export interface Options {
   /** The car's and the motorbike's engine: an index into the recorded packs of that vehicle, then the built-in voices (engine-sound.ts `engineChoices`). */
   carSound: number;
   bikeSound: number;
-  /** Flying speed over a village or world, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
+  /** Flying speed over the map, km/h (the run key multiplies it by five, up to FLY_SPEED_MAX). */
   flySpeed: number;
 }
 

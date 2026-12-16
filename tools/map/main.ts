@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * village — builds a world package (terrain, aerial imagery, buildings, roads,
+ * map — builds a world package (terrain, aerial imagery, buildings, roads,
  * map) for an area or a whole canton from the downloaded swisstopo data. See README.md.
  */
 import path from 'node:path';
@@ -21,14 +21,14 @@ function parseLayers(list: string): Layer[] {
 
 const REPO_DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 
-const USAGE = `Usage: village world [options]
+const USAGE = `Usage: map world [options]
 
 world: builds (or continues) a world package for a large area or a whole
 canton: a quadtree of terrain tiles with the aerial imagery in two quality
 sets, building, far-building and road tiles, the land cover of the game look,
 the map and the addresses, loaded by distance in the viewer. Incremental and
 resumable: run it again to continue or to rebuild what changed. See
-tools/village/README.md.
+tools/map/README.md.
 
 Options:
   --data-dir <path>   Data folder with personal/ and swisstopo/ (default: DATA_DIR, else ./data of the repository).
@@ -164,7 +164,7 @@ if (import.meta.main) {
   run(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (err: unknown) => {
-      console.error(`village: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`map: ${err instanceof Error ? err.message : String(err)}`);
       process.exit(1);
     },
   );

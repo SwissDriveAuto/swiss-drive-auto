@@ -1,10 +1,10 @@
 /**
  * Your Map, Your Rules viewer: loads the house package served at `./house/` and,
- * when served, the village package at `./village/` (terrain, aerial imagery,
- * buildings; the house is placed in it by its anchor). One walks or flies on
+ * when served, the world package at `./map/` (terrain, aerial imagery,
+ * buildings, roads; the house is placed in it by its anchor). One walks or flies on
  * the desktop (pointer lock, W/S walk, A/D turn) or in a WebXR headset
  * (Quest 2 browser). On the desktop V gets into a car on the nearest
- * village road (driving mode, see drive.ts) and out again. See viewer/README.md.
+ * road (driving mode, see drive.ts) and out again. See viewer/README.md.
  */
 import {
   Group,
@@ -75,14 +75,14 @@ import { teleportWorld } from './teleport-world.ts';
 
 const params = new URLSearchParams(location.search);
 const HOUSE_URL = './house/';
-const VILLAGE_URL = './village/';
+const MAP_URL = './map/';
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
 const TURN_SPEED = 1.8;
 const WALK_SPEED = 1.4;
 const RUN_SPEED = 3;
 const FLY_SPEED = 4;
-/** Shift multiplies any fly speed by FAST_FLY (over a village or world the speed is the `flySpeed` option, up to FLY_SPEED_MAX). */
+/** Shift multiplies any fly speed by FAST_FLY (over the map the speed is the `flySpeed` option, up to FLY_SPEED_MAX). */
 const FAST_FLY = 5;
 const VR_SPEED = 1.5;
 /** Gamepad look rates at full right-stick deflection, radians per second. */
@@ -159,11 +159,11 @@ let plan: Plan | undefined;
 let floors: Floor[] = [];
 let roof: Object3D | undefined;
 let house: Group | undefined;
-/** The scenery around the house: a village package (all loaded) or a world package (streamed). */
-let village: Scenery | undefined;
+/** The scenery around the house: the world package (streamed by distance). */
+let scenery: Scenery | undefined;
 /** The same, when it is a world package. */
 let worldPkg: WorldStreamer | undefined;
-/** Where the house-local frame sits in the world (identity without a village). */
+/** Where the house-local frame sits in the world (identity without a map). */
 let placement: HousePlacement = IDENTITY;
 /** The house's lowest-level outline and door fronts (house-local), for its height on the terrain and its plinth. */
 let footprint: Footprint | undefined;
@@ -172,7 +172,7 @@ let walker: Walker | undefined;
 const world = new CompositeWorld();
 let spawns: Spawn[] = [];
 let colourMode: ColourMode = params.get('colours') === 'finish' ? 'finish' : 'kind';
-/** Roads and paths over the village imagery; `?roads=0` starts without them. */
+/** Roads and paths over the aerial imagery; `?roads=0` starts without them. */
 let showRoads = params.get('roads') !== '0';
 /** Building look; `?buildings=facades|coloured|plain` sets it for one visit, else the stored choice, else facades (set once the settings are read). */
 let buildingStyle: BuildingStyle = 'facades';
@@ -184,7 +184,7 @@ let lastSummary: FrameSummary | undefined;
 const frames = new FrameWindow(1000);
 let cpuMs = 0;
 let lastRender = { calls: 0, triangles: 0 };
-/** Driving mode, made on the first V press (undefined until then or without a village). */
+/** Driving mode, made on the first V press (undefined until then or without a map). */
 let driving: Driving | undefined;
 let drivingLoad: Promise<Driving | string> | undefined;
 /** The map, destination and route (M); made once the scenery is loaded. */
@@ -266,7 +266,7 @@ function useSettings(s: Settings): void {
     if (worldPkg && look !== worldPkg.look) showGround(look, false);
   }
   if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
-  if (village) flySpeed = o.flySpeed / 3.6;
+  if (scenery) flySpeed = o.flySpeed / 3.6;
   if (driving) useVehicleOptions(driving, o);
   engineSound.volume = o.sound ? o.soundVolume : 0;
   engineSound.choice = { car: o.carSound, bike: o.bikeSound };
@@ -276,7 +276,7 @@ function useSettings(s: Settings): void {
     const first = storedBuilding < 0;
     storedBuilding = o.buildingLook;
     const look = BUILDING_LOOKS[o.buildingLook];
-    if (!first && village?.hasBuildingColours && look && look !== buildingStyle) buildingStyle = village.setBuildingStyle(look);
+    if (!first && scenery?.hasBuildingColours && look && look !== buildingStyle) buildingStyle = scenery.setBuildingStyle(look);
   }
   gamepad.mapper.bindings = s.bindings;
   Object.assign(gamepad.mapper.options, padOptions(o));
@@ -402,14 +402,14 @@ async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoade
     roof = roofScene.scene;
     house.add(roof);
   }
-  const plinth = village && footprint && placement.ground ? makePlinth(footprint, placement.ground.min) : undefined;
+  const plinth = scenery && footprint && placement.ground ? makePlinth(footprint, placement.ground.min) : undefined;
   if (plinth) house.add(plinth);
   const surfaces = prepareSurfaces(house);
   setColourMode(house, colourMode);
   house.position.set(placement.x, placement.y, placement.z);
   house.rotation.y = placement.yaw;
   const roots: Object3D[] = [house];
-  if (!village) {
+  if (!scenery) {
     // A ground plane just below the lowest floor, so one can walk out of the door.
     const lowest = Math.min(...housePlan.levels.map((l) => l.elevation));
     const ground = new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d9468 }));
@@ -460,12 +460,12 @@ async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoade
 
 async function load(): Promise<void> {
   splash.step('Reading the packages…', 0, 0.05);
-  const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; village?: boolean; interior?: boolean } | undefined;
-  const [houseJson, villageJson] = await Promise.all([
+  const served = (await fetchOptionalJson('./packages.json')) as { house?: boolean; map?: boolean; interior?: boolean } | undefined;
+  const [houseJson, mapJson] = await Promise.all([
     served?.house === false ? undefined : fetchOptionalJson(`${HOUSE_URL}manifest.json`),
-    served?.village === false ? undefined : fetchOptionalJson(`${VILLAGE_URL}manifest.json`),
+    served?.map === false ? undefined : fetchOptionalJson(`${MAP_URL}manifest.json`),
   ]);
-  if (!houseJson && !villageJson) throw new Error('the server has neither a house nor a village package');
+  if (!houseJson && !mapJson) throw new Error('the server has neither a house nor a map package');
   const houseFiles = houseJson ? packageFiles(houseJson, HOUSE_URL) : undefined;
   const houseManifest = houseJson as Manifest | undefined;
   if (houseFiles) {
@@ -475,13 +475,13 @@ async function load(): Promise<void> {
   const loader = new GLTFLoader();
   const info: string[] = [];
 
-  if (villageJson && isWorldManifest(villageJson)) {
+  if (mapJson && isWorldManifest(mapJson)) {
     const egid = houseManifest?.building?.egid;
     const t0 = performance.now();
-    const m = checkWorld(villageJson);
-    const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: new PackageSource(VILLAGE_URL), quality: () => graphics.quality, cutMaterial: discardInside });
+    const m = checkWorld(mapJson);
+    const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: new PackageSource(MAP_URL), quality: () => graphics.quality, cutMaterial: discardInside });
     if (typeof egid === 'number') w.hideEgids([egid]);
-    village = worldPkg = w;
+    scenery = worldPkg = w;
     w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
     w.roads.visible = showRoads;
     buildingStyle = w.setBuildingStyle(buildingStyle);
@@ -490,8 +490,8 @@ async function load(): Promise<void> {
     const e = w.extent;
     // a large area: a thinner haze, a wide fade at its edge, a far horizon
     const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
-    // the haze thins out with the area (the village's 3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
-    graphics.setVillage(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
+    // the haze thins out with the area (3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
+    graphics.setArea(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
     camera.far = 60000;
     camera.updateProjectionMatrix();
     flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
@@ -516,8 +516,8 @@ async function load(): Promise<void> {
         await w.settled(30000, (done, total) => splash.step('Shaping the ground under the house…', 0.6, 0.7, total ? done / total : 0));
       }
     }
-  } else if (villageJson) {
-    throw new Error('the map package is not a world package (the single-square village package of earlier versions is no longer read): build one with npm run map:world');
+  } else if (mapJson) {
+    throw new Error('the map package is not a world package (the single-square package of earlier versions is no longer read): build one with npm run map:world');
   }
   if (houseFiles && plan) {
     splash.step('Building the house…', 0.7, 0.8);
@@ -525,17 +525,17 @@ async function load(): Promise<void> {
     info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
   }
 
-  locationHud.setPackage((worldPkg?.manifest ?? (village as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, VILLAGE_URL);
+  locationHud.setPackage((worldPkg?.manifest ?? (scenery as { manifest?: { origin?: { e0: number; n0: number } } } | undefined)?.manifest)?.origin, worldPkg?.manifest.address, MAP_URL);
   const tunnels = worldPkg?.tunnels;
   locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
-  walker = new Walker(world, { killY: (village?.lowest ?? 0) - 50 });
-  if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, VILLAGE_URL);
-  if (village) teleporter = makeTeleporter(village);
-  if (village) setupRaces(village);
-  if (village) nav = makeNavigation(village);
-  if (village) {
+  walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
+  if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, MAP_URL);
+  if (scenery) teleporter = makeTeleporter(scenery);
+  if (scenery) setupRaces(scenery);
+  if (scenery) nav = makeNavigation(scenery);
+  if (scenery) {
     // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
-    const v = village;
+    const v = scenery;
     walker.flyFloor = (x, z, y) => {
       if (overHouse(x, z)) return undefined;
       // in a road tunnel its deck, not the hill above
@@ -545,11 +545,11 @@ async function load(): Promise<void> {
       return g === undefined ? undefined : g + FLY_CLEARANCE;
     };
   }
-  if (village) {
+  if (scenery) {
     // fly in over the site centre (a world package: the house), looking north at it
-    const c = atParam ? { x: atParam.e - village.origin.e0, z: village.origin.n0 - atParam.n } : worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
-    const ground = village.terrainHeightAt(c.x, c.z) ?? 0;
-    const e = village.extent;
+    const c = atParam ? { x: atParam.e - scenery.origin.e0, z: scenery.origin.n0 - atParam.n } : worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
+    const ground = scenery.terrainHeightAt(c.x, c.z) ?? 0;
+    const e = scenery.extent;
     const back = Math.min(400, (e.maxZ - e.minZ) / 8);
     walker.respawnTo.set(c.x, ground + 2, c.z);
     walker.fly = true;
@@ -576,11 +576,11 @@ async function load(): Promise<void> {
   console.info(`[viewer] loaded ${info.join('; ')}`);
 }
 
-/** The map and routes over the scenery (a village package has no map data: the map key says so). */
+/** The map and routes over the scenery (a package without the map layer: the map key says so). */
 function makeNavigation(v: Scenery): Navigation {
   return new Navigation({
     map: worldPkg?.manifest.map,
-    baseUrl: VILLAGE_URL,
+    baseUrl: MAP_URL,
     attribution: attributionEl.textContent ?? '',
     extent: v.extent,
     scene,
@@ -817,7 +817,7 @@ function setupRaces(v: Scenery): void {
 /** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
 function setupRemovals(w: WorldStreamer, r: Races): void {
   const book = new RemovalBook(new HttpUserStore());
-  const address = w.manifest.address ? new AddressTiles(w.manifest.address, VILLAGE_URL) : undefined;
+  const address = w.manifest.address ? new AddressTiles(w.manifest.address, MAP_URL) : undefined;
   const tool = new RemovalTool({
     book,
     world: w,
@@ -894,8 +894,8 @@ function setLevel(i: number): void {
   const s = spawns[i];
   if (!s) return;
   autopilot = undefined;
-  // over the village, jumping to a level means landing in the house
-  if (village && walker) walker.fly = false;
+  // over the map, jumping to a level means landing in the house
+  if (scenery && walker) walker.fly = false;
   teleport(s.x, s.y, s.z, s.yaw);
   hud.setNote(`Level ${floors[i]!.name}`);
 }
@@ -952,7 +952,7 @@ function onAction(a: Action, source?: 'pad'): void {
   if (!walker) return;
   if (a === 'map') {
     if (renderer.xr.isPresenting) return hud.setNote('The map is on the desktop only');
-    return nav ? nav.toggleMap() : hud.setNote('No map without a village or world package');
+    return nav ? nav.toggleMap() : hud.setNote('No map without a world package');
   }
   if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
     // Space is the handbrake while driving; moving the walker waits until one is out of the car
@@ -1024,22 +1024,22 @@ function onAction(a: Action, source?: 'pad'): void {
       hud.setNote(colourMode === 'kind' ? 'Colours by surface kind' : 'Colours from the plan finishes');
       break;
     case 'roads':
-      if (!village) break;
+      if (!scenery) break;
       showRoads = !showRoads;
-      village.roads.visible = showRoads;
-      hud.setNote(village.hasRoads ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This village package has no roads');
+      scenery.roads.visible = showRoads;
+      hud.setNote(scenery.hasRoads ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This map package has no roads');
       break;
     case 'buildings':
-      if (!village) break;
-      if (!village.hasBuildingColours) {
+      if (!scenery) break;
+      if (!scenery.hasBuildingColours) {
         hud.setNote('This map package has no building colours (rebuild it with npm run map:world)');
         break;
       }
-      buildingStyle = village.setBuildingStyle(nextBuildingStyle(buildingStyle, village.hasFacades));
+      buildingStyle = scenery.setBuildingStyle(nextBuildingStyle(buildingStyle, scenery.hasFacades));
       hud.setNote(
         buildingStyle === 'facades'
           ? worldPkg && worldPkg.facadeTiles === 0 && worldPkg.buildings > 0
-            ? 'Buildings: facades on the roofs only (rebuild the buildings layer with npm run world:build for windows)'
+            ? 'Buildings: facades on the roofs only (rebuild the buildings layer with npm run map:world for windows)'
             : 'Buildings: facades (windows, wall materials, roof tiles)'
           : buildingStyle === 'coloured'
             ? 'Buildings coloured: roofs from the aerial imagery, plaster walls'
@@ -1064,7 +1064,7 @@ function onAction(a: Action, source?: 'pad'): void {
       toggleOption('showCoords', 'Coordinates');
       break;
     case 'address':
-      toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run world:build -- --layers address)');
+      toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run map:world -- --layers address)');
       break;
     case 'tree-collisions':
       toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'Tree collisions' : 'Tree collisions (trees are drawn in the game look only, Y)');
@@ -1134,8 +1134,8 @@ function localStore(): Storage | undefined {
 
 /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
 async function makeDriving(): Promise<Driving | string> {
-  if (!village) return 'Driving needs a village: start the viewer with MAP_DIR';
-  const dr = await village.driveRoads();
+  if (!scenery) return 'Driving needs a map: start the viewer with MAP_DIR';
+  const dr = await scenery.driveRoads();
   if (typeof dr === 'string') return dr;
   // a world package: wait for the road tiles around the player
   if (dr.around && walker) {
@@ -1146,12 +1146,12 @@ async function makeDriving(): Promise<Driving | string> {
   const d = new Driving(
     {
       roads: dr.roads,
-      terrainHeightAt: village.terrainHeightAt,
+      terrainHeightAt: scenery.terrainHeightAt,
       // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
       obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/') || name === 'tunnels'),
       cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       bounds: dr.bounds,
-      // a village: runs start at the site centre; a world: where one gets into the car (its road tiles are loaded there)
+      // runs start where one gets into the car (its road tiles are loaded there)
       runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },
     },
     localStore(),
@@ -1365,9 +1365,9 @@ function updateXr(dt: number): void {
   }
 }
 
-/** Name of the house level one is on; over the village only near the house. */
+/** Name of the house level one is on; over the map only near the house. */
 function levelLabel(p: Vector3): string {
-  if (village && Math.hypot(p.x - placement.x, p.z - placement.z) > 40) return '';
+  if (scenery && Math.hypot(p.x - placement.x, p.z - placement.z) > 40) return '';
   return floors[currentLevelIndex()]?.name ?? '';
 }
 
@@ -1410,7 +1410,7 @@ function showHint(text: string): void {
 
 /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
 function stepFlying(dir: 1 | -1): void {
-  if (!village || !walker?.fly || driving?.active) return;
+  if (!scenery || !walker?.fly || driving?.active) return;
   const kmh = stepFlySpeed(settings.options.flySpeed, dir);
   const next = { ...settings, options: { ...settings.options, flySpeed: kmh } };
   useSettings(next);
@@ -1452,7 +1452,7 @@ const GROUND_NOTES: Record<GroundLookId, string> = {
 function showGround(look: GroundLookId, remember: boolean): void {
   if (!worldPkg) return;
   const shown = worldPkg.setLook(look);
-  const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run world:build -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
+  const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run map:world -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
   hud.setNote(GROUND_NOTES[shown] + missing);
   if (!remember) return;
   const next = { ...settings, options: { ...settings.options, groundLook: GROUND_LOOKS.indexOf(shown) } };
@@ -1463,7 +1463,7 @@ function showGround(look: GroundLookId, remember: boolean): void {
 /** Y: the ground in the game look (land cover and trees), or the aerial imagery low or high; remembered in the settings. */
 function toggleGround(): void {
   if (!worldPkg) {
-    hud.setNote(village ? 'The game look of the ground needs a world package (npm run world:build)' : 'No village or world package loaded');
+    hud.setNote(scenery ? 'The game look of the ground needs a world package (npm run map:world)' : 'No world package loaded');
     return;
   }
   showGround(nextGroundLook(worldPkg.look, worldPkg.looks), true);
@@ -1490,13 +1490,13 @@ function updateFlyingHud(o: Options, time: number, paused: boolean): void {
   compass.visible = flying && o.compass;
   if (flying && o.compass) compass.draw(desktop.yaw);
   if (driving?.active) return;
-  const map = flying && o.minimap && !!village;
+  const map = flying && o.minimap && !!scenery;
   minimap.visible = map;
   if (!map || time - lastFlyMap < 100) return;
   lastFlyMap = time;
-  if (flyRoads === undefined && village) {
+  if (flyRoads === undefined && scenery) {
     flyRoads = 'loading';
-    void village.driveRoads().then((dr) => (flyRoads = typeof dr === 'string' ? undefined : dr.roads), () => (flyRoads = undefined));
+    void scenery.driveRoads().then((dr) => (flyRoads = typeof dr === 'string' ? undefined : dr.roads), () => (flyRoads = undefined));
   }
   const p = walker!.position;
   minimap.draw(
@@ -1515,14 +1515,14 @@ function playerPosition(): { x: number; y: number; z: number; yaw: number } | un
 // the frame-rate box's Copy button: the position with a link that opens the viewer there
 hud.copyText = () => {
   const p = playerPosition();
-  if (!p || !village) return 'no position yet';
-  return positionText(village.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
+  if (!p || !scenery) return 'no position yet';
+  return positionText(scenery.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
 };
 
 function heightAboveGround(): number {
-  if (!village || !walker?.fly) return 0;
+  if (!scenery || !walker?.fly) return 0;
   camera.getWorldPosition(camPos);
-  const g = village.groundBelow(camPos.x, camPos.z);
+  const g = scenery.groundBelow(camPos.x, camPos.z);
   return g !== undefined ? camPos.y - g : 0;
 }
 
@@ -1600,7 +1600,7 @@ renderer.setAnimationLoop((time) => {
     else if (driving?.active) updateDriving(dt, time / 1000);
     else updateDesktop(dt);
     interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
-    if (village) {
+    if (scenery) {
       // a far-reaching view needs a larger near plane while flying, to keep depth precision
       const near = walker.fly ? 0.5 : driving?.active ? 0.2 : 0.1;
       if (camera.near !== near) {
@@ -1609,10 +1609,10 @@ renderer.setAnimationLoop((time) => {
       }
     }
   }
-  if (village?.update) {
+  if (scenery?.update) {
     if (worldPkg && walker && !driving?.active) keepInside(worldPkg, time);
     rig.updateMatrixWorld(true);
-    village.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
+    scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
   }
   if (races && walker) {
     camera.getWorldPosition(camPos);
@@ -1641,13 +1641,13 @@ renderer.setAnimationLoop((time) => {
     hud.setStats([
       `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
       `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}  gfx ${graphics.quality}`,
-      p ? `${levelLabel(p)}  ${village ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
-      ...(village && playerPosition() ? [(() => {
+      p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
+      ...(scenery && playerPosition() ? [(() => {
         const q = playerPosition()!;
-        const { e, n } = lv95Of(village.origin, q.x, q.z);
+        const { e, n } = lv95Of(scenery.origin, q.x, q.z);
         return `E ${e} N ${n}  ${Math.round(q.y)} m  heading ${headingOf(q.yaw)}°`;
       })()] : []),
-      ...(village?.stats?.() ?? []),
+      ...(scenery?.stats?.() ?? []),
       measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
     ]);
   }
@@ -1677,7 +1677,7 @@ Object.assign(window, {
       return plan;
     },
     get village() {
-      return village && { kind: village.kind, manifest: worldPkg?.manifest ?? (village as { manifest?: unknown }).manifest, buildings: village.buildings, hidden: village.hidden, terrainHeightAt: village.terrainHeightAt, extent: village.extent };
+      return scenery && { kind: scenery.kind, manifest: worldPkg?.manifest ?? (scenery as { manifest?: unknown }).manifest, buildings: scenery.buildings, hidden: scenery.hidden, terrainHeightAt: scenery.terrainHeightAt, extent: scenery.extent };
     },
     /** Tile counts and memory of a world package (tests). */
     get world() {
@@ -1699,7 +1699,7 @@ Object.assign(window, {
       return placement;
     },
     get buildingStyle() {
-      return village?.buildingStyle;
+      return scenery?.buildingStyle;
     },
     get collisionParts() {
       return world.built;
