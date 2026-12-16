@@ -52,7 +52,7 @@ Without a default key since v0.34 (give them one on the settings page if you use
 
 ## Gamepad
 
-A gamepad works on the desktop alongside the keyboard and mouse, with nothing to set up: plug it in (or pair it) and press any button. Browsers show a pad to the page only after a button press; that first press only switches the pad on (it does not jump or act), and the overlay says "Gamepad active". Pads with the browser's standard mapping are supported (Xbox, PlayStation and most current pads; others are used with the same button numbers, which may not match). The layout appears beside the help (H, or Menu / Options on the pad) while a pad is active. Keyboard and mouse keep working exactly as before, also at the same time as the pad: their inputs add up.
+A gamepad works on the desktop alongside the keyboard and mouse, with nothing to set up: plug it in (or pair it) and press any button. Browsers show a pad to the page only after a button press; that first press only switches the pad on (it does not jump or act), and the overlay says "Gamepad active". Pads with the browser's standard mapping are supported (Xbox, PlayStation and most current pads; others are used with the same button numbers, which may not match). The layout appears beside the help (H, or Menu / Options on the pad) while a pad is active. Keyboard and mouse keep working exactly as before, also at the same time as the pad: their inputs add up. The mouse cursor hides after 1.5 s without mouse movement while a pad is in use or while driving, and comes back as soon as the mouse moves.
 
 | Pad (Xbox name; PlayStation) | Walking and flying | Driving |
 |---|---|---|

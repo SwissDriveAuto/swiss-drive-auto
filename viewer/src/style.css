@@ -995,3 +995,9 @@ body.settings-open #VRButton {
   outline: 2px solid #4fe3ff;
   outline-offset: 1px;
 }
+
+/* the mouse cursor hides while the pad is in use or while driving, until the mouse moves */
+body.cursor-idle,
+body.cursor-idle * {
+  cursor: none !important;
+}

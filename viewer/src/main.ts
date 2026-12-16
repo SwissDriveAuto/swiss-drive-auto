@@ -1407,12 +1407,26 @@ function levelLabel(p: Vector3): string {
   return floors[currentLevelIndex()]?.name ?? '';
 }
 
+/** When the mouse last moved: the cursor hides after a while with the pad in use or while driving, and comes back when the mouse moves. */
+let mouseMovedAt = performance.now();
+const CURSOR_IDLE_MS = 1500;
+addEventListener('mousemove', () => {
+  mouseMovedAt = performance.now();
+  document.body.classList.remove('cursor-idle');
+});
+
+function hideIdleCursor(): void {
+  const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!driving?.active);
+  document.body.classList.toggle('cursor-idle', idle);
+}
+
 /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
 function pollGamepad(): void {
   const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
   desktop.mode = mode;
   desktop.design = !!designer?.on;
   const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || !!nav?.mapOpen, desktop.design);
+  hideIdleCursor();
   if (change.activated) {
     document.body.classList.add('gamepad');
     const help = padText(settings.bindings, 'help', true);
