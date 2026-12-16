@@ -27,8 +27,8 @@ import { prepareInterior } from './interior.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
-import { discardInside, loadVillage, type BuildingStyle } from './village.ts';
-import { BUILDING_LOOKS, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
+import { discardInside } from './terrain-cut.ts';
+import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
 import { checkWorld, isWorldManifest, PackageSource, WorldStreamer } from './world-package.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
@@ -517,43 +517,7 @@ async function load(): Promise<void> {
       }
     }
   } else if (villageJson) {
-    const egid = houseManifest?.building?.egid;
-    const t0 = performance.now();
-    const v = await loadVillage(villageJson, VILLAGE_URL, loader, {
-      hideEgids: typeof egid === 'number' ? [egid] : [],
-      anisotropy: renderer.capabilities.getMaxAnisotropy(),
-      world,
-      onProgress: (done, total) => {
-        statusEl.textContent = `Loading village… ${done}/${total} chunks`;
-        splash.step(statusEl.textContent, 0.05, 0.7, total ? done / total : 0);
-      },
-    });
-    village = v;
-    v.roads.visible = showRoads;
-    buildingStyle = v.setBuildingStyle(buildingStyle);
-    scene.add(v.root);
-    const m = v.manifest;
-    // a 3 km scene: see across it, fade out the edge
-    graphics.setVillage(m.size, v.extent);
-    camera.far = m.size * 3;
-    camera.updateProjectionMatrix();
-    flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
-    attributionEl.textContent = v.attribution;
-    attributionEl.hidden = false;
-    info.push(`village ${m.size / 1000} km, ${m.chunks.length} chunks, ${v.buildings} buildings${v.hidden.length ? ` (${v.hidden.length} replaced by the house)` : ''} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-    if (houseManifest) {
-      placement = placeHouse(houseManifest, m.origin, (x, z) => v.terrainHeightAt(x, z), footprint);
-      if (footprint) {
-        // the ground under the house is cut away: no slope pokes through the ground floor
-        v.cutTerrain(
-          insetConvex(footprint.outline, CUT_INSET).map(([x, z]) => {
-            const p = toWorld(placement, x, 0, z);
-            return [p.x, p.z];
-          }),
-        );
-      }
-    }
-    graphics.adoptVillage(v.root, v.roads);
+    throw new Error('the map package is not a world package (the single-square village package of earlier versions is no longer read): build one with npm run map:world');
   }
   if (houseFiles && plan) {
     splash.step('Building the house…', 0.7, 0.8);
@@ -1068,7 +1032,7 @@ function onAction(a: Action, source?: 'pad'): void {
     case 'buildings':
       if (!village) break;
       if (!village.hasBuildingColours) {
-        hud.setNote('This village package has no building colours (rebuild it with npm run village:build)');
+        hud.setNote('This map package has no building colours (rebuild it with npm run map:world)');
         break;
       }
       buildingStyle = village.setBuildingStyle(nextBuildingStyle(buildingStyle, village.hasFacades));

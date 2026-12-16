@@ -11,7 +11,7 @@
  *   material that multiplies the image by the sun's shadow term only (no
  *   lighting): new shadows darken it towards a skylight tint, less where the
  *   image is already dark, so shadows the photo already has are not darkened
- *   twice. `adoptVillage` swaps any unlit (`MeshBasicMaterial`) terrain or road
+ *   twice. `adoptTerrain` swaps any unlit (`MeshBasicMaterial`) terrain or road
  *   material for such a copy (map, colour, vertex colours, polygon offset,
  *   side and any `onBeforeCompile` patch are kept); lit road materials simply
  *   receive shadows.
@@ -328,19 +328,6 @@ export class Graphics {
     this.baseDensity = atmosphere.fogDensity ?? ATMOS.fogDensity;
     this.atmosFog.density = this.baseDensity;
     this.apply();
-  }
-
-  /**
-   * Takes over the village's materials: terrain and roads get the photo
-   * material (unlit, shadow term only) and receive shadows; buildings cast
-   * and receive, and fade at the edge like the terrain.
-   */
-  adoptVillage(root: Object3D, roads: Object3D): void {
-    for (const child of root.children) {
-      if (child.name.startsWith('terrain/')) this.adoptTerrain(child);
-      else if (child.name.startsWith('buildings/')) this.adoptBuildings(child);
-    }
-    this.adoptTerrain(roads);
   }
 
   /** Terrain or road meshes under `root` (one tile, as it is loaded): the photo material, receiving shadows. */

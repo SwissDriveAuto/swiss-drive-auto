@@ -56,7 +56,7 @@ export interface DriveRoads {
 }
 
 export interface Scenery {
-  kind: 'village' | 'world';
+  kind: 'world';
   /** Everything drawn; add it to the scene. */
   root: Group;
   /** The road meshes; toggle its `visible`. */
