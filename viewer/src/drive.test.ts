@@ -296,7 +296,7 @@ function world(over: Partial<DriveWorld> = {}): DriveWorld {
 describe('driving mode', () => {
   it('gets in on the nearest road facing along it, and out on foot beside the car', () => {
     const store = new Map<string, string>();
-    const d = new Driving(world(), { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) });
+    const d = new Driving(world(), { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) });
     const w = new Walker(ground);
     w.fly = true;
     w.position.set(30, BASE + 40, -60);
@@ -329,7 +329,7 @@ describe('driving mode', () => {
 
   it('says so when there is no road near, and keeps the best time of a run', () => {
     const store = new Map<string, string>();
-    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
     const d = new Driving(world(), storage);
     const w = new Walker(ground);
     w.position.set(3000, BASE, 3000);
@@ -350,6 +350,15 @@ describe('driving mode', () => {
     const again = new Driving(world(), storage);
     again.newRun(d.seed);
     assert.equal(again.best, d.best, 'remembered');
+    assert.ok([...store.keys()][0]!.startsWith('yourmap.drive.best.'));
+    // a best time saved under the old key moves to the new one
+    const [key, value] = [...store][0]!;
+    store.clear();
+    store.set(key.replace('yourmap.drive.best.', 'village-twin.drive.best.'), value);
+    const old = new Driving(world(), storage);
+    old.newRun(d.seed);
+    assert.equal(old.best, d.best, 'read from the old key');
+    assert.deepEqual([...store], [[key, value]], 'moved, not copied');
   });
 
   it('keeps the chase camera behind, above and out of the ground', () => {

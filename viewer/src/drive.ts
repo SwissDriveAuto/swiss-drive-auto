@@ -18,6 +18,7 @@ import { CheckpointRun, planRun, runId, type RunEvent } from './race.ts';
 import type { Bounds, RoadNetwork } from './roadnet.ts';
 import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
+import { BEST_TIME_PREFIX, LEGACY_BEST_TIME_PREFIX, readMigrated, type KeyStorage } from './storage-keys.ts';
 
 export interface DriveWorld {
   roads: RoadNetwork;
@@ -34,10 +35,7 @@ export interface DriveWorld {
 }
 
 /** Where best times are kept (localStorage in the browser). */
-export interface BestTimes {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+export type BestTimes = KeyStorage;
 
 export type CameraView = 'chase' | 'hood';
 
@@ -56,7 +54,6 @@ export const ROAD_REACH = 500;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
-const BEST_KEY = 'village-twin.drive.best.';
 
 export class Driving {
   readonly world: DriveWorld;
@@ -273,13 +270,14 @@ export class Driving {
   }
 
   private loadBest(): void {
-    const saved = Number(this.storage?.getItem(this.bestKey()) ?? NaN);
+    const key = this.bestKey();
+    const saved = Number((this.storage && readMigrated(this.storage, key, LEGACY_BEST_TIME_PREFIX + key.slice(BEST_TIME_PREFIX.length))) ?? NaN);
     this.best = Number.isFinite(saved) && saved > 0 ? saved : undefined;
   }
 
   /** Best times of a checkpoint run are kept per vehicle (the car's under the key of old). */
   private bestKey(): string {
-    return `${BEST_KEY}${runId(this.run?.points ?? [])}${this.kind === 'car' ? '' : `.${this.kind}`}`;
+    return `${BEST_TIME_PREFIX}${runId(this.run?.points ?? [])}${this.kind === 'car' ? '' : `.${this.kind}`}`;
   }
 
   private buildMarkers(): void {
