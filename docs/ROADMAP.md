@@ -14,8 +14,8 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Viewer served over HTTPS on the local network
 - [x] Frame-rate overlay and 30-second measurement
 - [x] Keyboard and mouse controls: turn, step sideways, drag to look
-- [x] Village build: terrain, aerial imagery and buildings for the site square
-- [x] Viewer village mode with the house placed at its anchor
+- [x] Single-square build: terrain, aerial imagery and buildings for the site square (the first package format; replaced by the world package and removed in the rename below)
+- [x] Viewer map mode with the house placed at its anchor
 - [x] Roads and paths as surfaces on the terrain (toggle `T`)
 - [x] Building colours from the aerial imagery (toggle `B`)
 - [x] Optional driving mode (toggle `V`): car, chase camera, speedometer, minimap, checkpoint run
@@ -43,7 +43,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 
 The game becomes an engine that other apps start, without forking it (spec §4.4, v0.42). The local game stays as it is.
 
-- [ ] Rename the old "village" / "village-twin" names in code, files, scripts, URLs and storage keys; new format ids written, old ids still read (built packages, saved settings and races keep loading); the legacy single-village package format removed
+- [x] Rename the old "village" / "village-twin" names in code, files, scripts, URLs and storage keys; new format ids written, old ids still read (built packages, saved settings and races keep loading); the legacy single-village package format removed
 - [ ] One reader for all world files, so every tile and index load goes through the same source
 - [ ] Engine split: the game starts from one function with options; `viewer/src/main.ts` becomes a small local bootstrap
 - [ ] Plugins, UI slots, events and feature switches; package exports, an API document and an example app proving a second app works
@@ -58,9 +58,9 @@ Built blocks published to static or S3-compatible storage and streamed by the vi
 - [ ] Neighbouring blocks joined in the browser, published independently
 - [ ] Download a map for offline play and manage saved maps in the browser
 
-## Next: village and game
+## Next: the map and the game
 
-- [x] Whole canton around the site square (horizon, no hard edge): `world:build --canton <code>`, full detail inside the canton's outline with 2 m heights and imagery where nothing finer is downloaded (v0.21)
+- [x] Whole canton around the site square (horizon, no hard edge): `map:world --canton <code>`, full detail inside the canton's outline with 2 m heights and imagery where nothing finer is downloaded (v0.21)
 - [x] National base: the rest of Switzerland around the canton, coarse (DHM25 heights, 16 m posts at the finest), with its ground cover and driveable motorways and main roads into the neighbouring cantons, the map zoomed out to the country and routes beyond the canton (`--base national`, v0.22)
 - [x] Loading by distance and level of detail (also the base for 3D Tiles)
 - [x] Driving: engine and tyre sounds
