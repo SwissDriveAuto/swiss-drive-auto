@@ -31,6 +31,7 @@ import {
   type Slot,
 } from './bindings.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
+import type { PluginPage } from './plugins.ts';
 import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 
 export interface SettingsHost {
@@ -52,9 +53,12 @@ export interface SettingsHost {
   choices?(key: keyof Options): readonly string[] | undefined;
   /** Options of features the game runs without (the ground look without imagery): not shown. */
   hidden?: ReadonlySet<keyof Options>;
+  /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
+  pages?(): readonly PluginPage[];
 }
 
-type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed';
+/** A page of the engine's own, or `plugin:<id>`. */
+type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed' | `plugin:${string}`;
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
@@ -146,6 +150,7 @@ export class SettingsPage {
   private readonly body: HTMLElement;
   private readonly status: HTMLElement;
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
+  private readonly tabBar: HTMLElement;
   /** Aborted by `dispose`: removes the window listener. */
   private readonly listening = new AbortController();
   private tab: Tab = 'driving';
@@ -161,20 +166,9 @@ export class SettingsPage {
   constructor(host: SettingsHost) {
     this.host = host;
     this.status = el('p', { className: 'settings-status small' });
-    const tabBar = el('div', { className: 'settings-tabs' });
+    const tabBar = (this.tabBar = el('div', { className: 'settings-tabs' }));
     tabBar.setAttribute('role', 'tablist');
-    for (const [t, label] of [
-      ['driving', 'Driving and sound'],
-      ['world', 'World and display'],
-      ['keys', 'Keyboard and mouse'],
-      ['pad', 'Gamepad'],
-      ...(host.removed ? ([['removed', 'Removed objects']] as const) : []),
-    ] as const) {
-      const b = button(label, () => this.show(t));
-      b.setAttribute('role', 'tab');
-      this.tabs.set(t, b);
-      tabBar.append(b);
-    }
+    this.refreshTabs();
     this.body = el('div', { className: 'settings-body' });
     const close = button('Close', () => this.close(), 'settings-close', 'Close (Esc or the comma key; gamepad B or Menu)');
     this.panel = el(
@@ -208,6 +202,35 @@ export class SettingsPage {
   dispose(): void {
     this.listening.abort();
     this.root.remove();
+  }
+
+  /** Builds the tab bar again (the plugins' pages changed); an open plugin page that went away falls back to the first page. */
+  refreshTabs(): void {
+    this.tabs.clear();
+    const pages = this.host.pages?.() ?? [];
+    const list: [Tab, string][] = [
+      ['driving', 'Driving and sound'],
+      ['world', 'World and display'],
+      ['keys', 'Keyboard and mouse'],
+      ['pad', 'Gamepad'],
+      ...(this.host.removed ? ([['removed', 'Removed objects']] as [Tab, string][]) : []),
+      ...pages.map((p): [Tab, string] => [`plugin:${p.id}`, p.title]),
+    ];
+    this.tabBar.replaceChildren(
+      ...list.map(([t, label]) => {
+        const b = button(label, () => this.show(t));
+        b.setAttribute('role', 'tab');
+        this.tabs.set(t, b);
+        return b;
+      }),
+    );
+    if (!this.tabs.has(this.tab)) this.tab = 'driving';
+    if (this.root?.hidden === false && !this.capture && !this.dialog) this.show(this.tab);
+  }
+
+  /** The plugin page a tab stands for. */
+  private pluginPage(tab: Tab): PluginPage | undefined {
+    return tab.startsWith('plugin:') ? this.host.pages?.().find((p) => `plugin:${p.id}` === tab) : undefined;
   }
 
   /** Draws the page again (choices known later, such as the recorded engines). */
@@ -272,7 +295,8 @@ export class SettingsPage {
     }
     this.render();
     this.panel.scrollTop = 0;
-    this.tabs.get(tab)!.focus();
+    this.tabs.get(tab)?.focus();
+    this.pluginPage(tab)?.onShow?.();
   }
 
   private render(): void {
@@ -282,6 +306,7 @@ export class SettingsPage {
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, 'Removed buildings and trees'), this.host.removed);
+    else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
     else this.body.replaceChildren(...this.drivingTab(s));
     // keep the focus on the same control after a re-render

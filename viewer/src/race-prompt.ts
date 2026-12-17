@@ -96,9 +96,17 @@ export class RacePromptPanel {
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
-  /** Shows `p` with the action's keys (`keys`: the keyboard's, `pad`: the pad's button name), or hides the panel. */
-  show(p: Prompt | undefined, keys: { key: string; pad: string }): void {
-    const sig = p ? JSON.stringify([p, keys]) : '';
+  /** Draws the panel again on the next `show`. */
+  refresh(): void {
+    this.shown = '';
+  }
+
+  /**
+   * Shows `p` with the action's keys (`keys`: the keyboard's, `pad`: the pad's button name), or hides the panel.
+   * `extra`: content added at the bottom (plugins), rendered only when the panel is drawn again (a new race or prompt).
+   */
+  show(p: Prompt | undefined, keys: { key: string; pad: string }, extra?: { id: string; render(): Node[] }): void {
+    const sig = p ? JSON.stringify([p, keys, extra?.id]) : '';
     if (sig === this.shown) return;
     this.shown = sig;
     this.root.hidden = !p;
@@ -115,6 +123,8 @@ export class RacePromptPanel {
       b.addEventListener('click', () => this.onAction?.(id));
       parts.push(b);
     }
+    const more = extra?.render() ?? [];
+    if (more.length) parts.push(el('div', { className: 'race-prompt-extra' }, ...more));
     this.root.replaceChildren(...parts);
   }
 }

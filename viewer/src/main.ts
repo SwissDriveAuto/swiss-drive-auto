@@ -5,6 +5,7 @@
  */
 import { startGame, type GameHandle, type StartPoint } from './game.ts';
 import { urlOptions } from './settings.ts';
+import { blockPickerPlugin } from './local-plugins.ts';
 import { Splash } from './splash.ts';
 import { HttpUserStore } from './user-store.ts';
 import { PackageSource } from './world-package.ts';
@@ -59,7 +60,7 @@ export async function boot(): Promise<GameHandle> {
     ...(packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
     userStore: new HttpUserStore(),
     settingsStorage: localStore(),
-    features: { imagery: true, removals: true, xr: true, blockPicker: BLOCK_PICKER_URL },
+    features: { imagery: true, removals: true, xr: true },
     start: startPoint(params),
     visit: {
       settings: urlOptions(params),
@@ -73,6 +74,7 @@ export async function boot(): Promise<GameHandle> {
       ground: params.get('ground'),
     },
     loading: splash,
+    plugins: [blockPickerPlugin(BLOCK_PICKER_URL)],
   });
   Object.assign(window, { vt: handle.debug });
   return handle;

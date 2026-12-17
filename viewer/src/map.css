@@ -337,3 +337,14 @@
   gap: 6px;
   margin: 6px 0 2px;
 }
+/* the races list's tabs: "My races" and the plugins' (plugins.ts `races.tabs`) */
+#map-screen .map-races .race-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+#map-screen .map-races .race-tabs button.active {
+  background: #4b3a52;
+  border-color: #ff4fd8;
+}

@@ -72,6 +72,8 @@ import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positio
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
+import { PluginHost, type GamePlugin, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartKind, type RaceStartedEvent } from './plugins.ts';
+import { DEFAULT_OPTIONS } from './settings.ts';
 
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
@@ -133,12 +135,10 @@ export interface GameFeatures {
   removals: boolean;
   /** WebXR (the Enter VR button where a headset can be used). */
   xr: boolean;
-  /** The block picker page's URL; false: none. Nothing in the game links to it yet. */
-  blockPicker: string | false;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<GameFeatures> = { imagery: true, removals: true, xr: true, blockPicker: false };
+export const DEFAULT_FEATURES: Readonly<GameFeatures> = { imagery: true, removals: true, xr: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -166,6 +166,8 @@ export interface GameOptions {
   visit?: VisitOptions;
   /** The loading screen to report progress to; undefined: none. */
   loading?: LoadingScreen;
+  /** Plugins (plugins.ts, viewer/ENGINE.md), set up in this order before the world loads. */
+  plugins?: readonly GamePlugin<GameHandle>[];
 }
 
 export interface GameHandle {
@@ -176,6 +178,10 @@ export interface GameHandle {
   /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
   readonly debug: Record<string, unknown>;
 }
+
+/** The options that change how a vehicle drives (plugins.ts `PhysicsOptions`). */
+const physicsOf = (o: Options): PhysicsOptions => ({ carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions });
+const samePhysics = (a: PhysicsOptions, b: PhysicsOptions): boolean => a.carTopSpeed === b.carTopSpeed && a.bikeTopSpeed === b.bikeTopSpeed && a.treeCollisions === b.treeCollisions;
 
 /** Thrown inside a load that `dispose` overtook. */
 class GameDisposed extends Error {}
@@ -294,6 +300,37 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let removals: RemovalTool | undefined;
   /** The settings page's "Removed objects" tab (filled once a world package is loaded). */
   const removedTab = Object.assign(document.createElement('div'), { textContent: 'Buildings and trees can be removed in the race designers of a world package; none is loaded.' });
+  /** The plugins: their events and slots (plugins.ts). */
+  const plugins = new PluginHost<GameHandle>();
+  /** The run now, for the plugin events: how it began and the physics options at its start (undefined: none). */
+  let runInfo: { start: RaceStartKind; physics: PhysicsOptions; changed: boolean } | undefined;
+  /** The `race.finished` slot's box (shown after a finish, until the next run or leaving the car). */
+  const finishedEl = Object.assign(document.createElement('div'), { id: 'race-finished', className: 'panel', hidden: true });
+  finishedEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+  container.appendChild(finishedEl);
+
+  /** The nodes the entries of a slot render (an entry that throws or gives nothing is left out). */
+  function pluginNodes<S extends 'race.startPanel' | 'race.finished'>(slot: S, render: (entry: SlotSpecs[S]) => Node | undefined): Node[] {
+    return plugins.slots.get(slot).flatMap((entry) => plugins.call(`a ${slot} entry`, () => render(entry)) ?? []);
+  }
+
+  /** Shows the `race.finished` slot's content for a finish, or hides it (undefined). */
+  function showFinished(result: RaceFinishedEvent | undefined): void {
+    const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(result)) : [];
+    finishedEl.replaceChildren(...nodes);
+    finishedEl.hidden = !nodes.length;
+  }
+
+  /** The `hud.corner` slot: each entry's element as a line under the location box. */
+  const cornerEl = $('hud-plugins');
+  function renderCorner(): void {
+    const lines = plugins.slots.get('hud.corner').map((entry) => {
+      const line = Object.assign(document.createElement('div'), { className: 'panel small' });
+      line.append(entry.element);
+      return line;
+    });
+    cornerEl.replaceChildren(...lines);
+  }
   /** The crosshair of the 3D race designer (the remove action picks what it points at). */
   const aimEl = Object.assign(document.createElement('div'), { id: 'design-aim', hidden: true });
   container.appendChild(aimEl);
@@ -345,6 +382,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function useSettings(s: Settings): void {
     settings = s;
     const o = effectiveOptions(s, urlSettings);
+    if (runInfo && !samePhysics(runInfo.physics, physicsOf(o))) runInfo.changed = true;
     desktop.bindings = s.bindings;
     desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
     desktop.invertY = o.invertMouseY;
@@ -381,6 +419,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
   }
 
+  /** Applies and saves settings (the settings page, plugins) and tells the plugins. */
+  function applySettings(s: Settings): boolean {
+    useSettings(s);
+    const saved = saveSettings(settingsStorage, s);
+    plugins.events.emit('settingsChanged', { settings: s, options: effectiveOptions(s, urlSettings) });
+    return saved;
+  }
+
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
@@ -395,10 +441,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     url: urlSettings,
     storage: !!settingsStorage,
     layout: () => keyLayout,
-    apply(s) {
-      useSettings(s);
-      return saveSettings(settingsStorage, s);
-    },
+    apply: applySettings,
+    pages: () => plugins.slots.get('settings.sections'),
     onOpen() {
       if (document.pointerLockElement) document.exitPointerLock();
       desktop.setPaused(true);
@@ -798,7 +842,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return;
     }
     if (nav?.mapOpen) nav.toggleMap();
-    void teleporter.go(x, z, { label });
+    void teleportGo(x, z, { label });
+  }
+
+  /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
+  async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
+    if (!teleporter || !scenery) return false;
+    const ok = await teleporter.go(x, z, opts);
+    if (ok && !disposed) {
+      const p = navPlayer();
+      const { e, n } = lv95Of(scenery.origin, p.x, p.z);
+      plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: moveMode() });
+    }
+    return ok;
   }
 
   /** The Start button of the Races list or a start flag: to the start in the current vehicle (getting in when on foot), then the race starts. */
@@ -813,8 +869,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (r.racing) r.abort('');
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
-    if (Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200 && !(await teleporter.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
-    await r.start(race);
+    const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
+    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
+    await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
 
   /** Races over the scenery: saved in the user store, the 2D and 3D designers. */
@@ -823,10 +880,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const t = v.terrainHeightAt(x, z);
       return t === undefined ? undefined : (driving?.groundAt(x, z, t) ?? t);
     };
+    const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
       store,
       parent: container,
-      stamp: packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]),
+      stamp,
       scene,
       world,
       adopt: (root) => graphics.adopt(root),
@@ -871,8 +929,26 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const route = g && from && to ? findRoute(g, from, to, 'car', b) : undefined;
         return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number], pts: route.pts };
       },
+      onRun(e) {
+        const physics = physicsOf(effectiveOptions(settings, urlSettings));
+        if (e.type === 'start') {
+          runInfo = { start: e.start, physics, changed: false };
+          showFinished(undefined);
+          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
+          plugins.events.emit('raceStarted', ev);
+          return;
+        }
+        const modified = !!runInfo?.changed || !samePhysics(physics, physicsOf(DEFAULT_OPTIONS));
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: modified };
+        runInfo = undefined;
+        plugins.events.emit('raceFinished', ev);
+        showFinished(ev);
+      },
+      promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: r.race(id) })),
     });
     races = r;
+    // the finished box goes with the run (aborted, left the car, a new run)
+    r.subscribe(() => !r.racing && showFinished(undefined));
     const testDrive = (from?: number) => {
       if (nav?.mapOpen) nav.toggleMap();
       if (r.editor) void r.start(r.editor.race, { ...(from !== undefined ? { from } : {}), test: true });
@@ -922,6 +998,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
       confirm: askConfirm,
       keys: (id) => keys(id),
+      tabs: () => plugins.slots.get('races.tabs'),
+      raceButtons: (race) =>
+        plugins.slots.get('races.raceActions').flatMap((entry) =>
+          (plugins.call('a races.raceActions entry', () => entry.buttons(race)) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
+        ),
     });
     void r.load();
   }
@@ -1762,7 +1843,45 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   });
   // ---------------------------------------------------------------- debug handle (console and automated tests)
 
-  const ready = load().catch((err: unknown) => {
+  // the slots draw again when a plugin adds or removes content
+  plugins.slots.watch((slot) => {
+    if (disposed) return;
+    if (slot === 'settings.sections') settingsPage.refreshTabs();
+    else if (slot === 'races.tabs' || slot === 'races.raceActions') raceMap?.render();
+    else if (slot === 'race.startPanel') races?.refreshPrompt();
+    else if (slot === 'hud.corner') renderCorner();
+  });
+
+  /** The plugins' `beforeStart` entries, each in its own full-screen element above the loading screen. */
+  function beforeStart(): Promise<void> {
+    return plugins.beforeStart(() => {
+      const element = Object.assign(document.createElement('div'), { className: 'yourmap-before-start' });
+      container.appendChild(element);
+      return { element, remove: () => element.remove() };
+    });
+  }
+
+  /** Plugins, then the world; `worldReady` once it is loaded. */
+  async function start(): Promise<void> {
+    // the handle exists before the plugins see it
+    await Promise.resolve();
+    await plugins.setup(options.plugins ?? [], {
+      game: handle,
+      container,
+      userStore,
+      settings: { get: () => settings, options: () => effectiveOptions(settings, urlSettings), apply: applySettings },
+      note: (text) => hud.setNote(text),
+      signal,
+    });
+    alive();
+    await beforeStart();
+    alive();
+    await load();
+    const origin = scenery?.origin;
+    plugins.events.emit('worldReady', { world: !!scenery, house: !!house, ...(origin ? { origin: { e0: origin.e0, n0: origin.n0 } } : {}), ...(worldPkg ? { stamp: packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]) } : {}) });
+  }
+
+  const ready = start().catch((err: unknown) => {
     // a load that `dispose` overtook ends quietly
     if (disposed) return;
     const msg = err instanceof Error ? err.message : String(err);
@@ -1777,6 +1896,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   async function dispose(): Promise<void> {
     if (disposed) return;
     disposed = true;
+    plugins.dispose();
     renderer.setAnimationLoop(null);
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
@@ -1796,12 +1916,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     container.classList.remove('yourmap-game', 'driving', 'gamepad', 'settings-open', 'cursor-idle');
   }
 
-  return {
+  const handle: GameHandle = {
     ready,
     dispose,
     debug: {
       ready,
       dispose,
+      plugins,
       renderer,
       scene,
       camera,
@@ -1952,4 +2073,5 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       graphics,
     },
   };
+  return handle;
 }

@@ -68,12 +68,32 @@ export interface RacesHost {
   carTopSpeed(): number;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
+  /** A run began or finished (the game turns these into the plugin events). */
+  onRun?(e: RunNotice): void;
+  /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
+  promptExtra?(id: string): Node[];
 }
+
+/** How a run was started (plugins.ts `RaceStartKind`). */
+export type RunStart = 'normal' | 'teleport' | 'restart' | 'test';
+
+/** What `RacesHost.onRun` is told. */
+export type RunNotice =
+  | { type: 'start'; race: RaceDoc; vehicle: VehicleKind; start: RunStart; fromGate: number | undefined; counts: boolean }
+  | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean };
 
 /** How close to a start the player must be for the start panel, m (race-prompt.ts). */
 export const START_REACH = PROMPT_REACH;
 /** Seconds after the last edit before a draft is saved. */
 const DRAFT_DELAY = 3;
+
+/** `Races.start`'s options: a test drive (from before gate `from`), and how the run began (for the plugin events). */
+export interface StartOptions {
+  from?: number;
+  test?: boolean;
+  /** Default `normal` (`test` for a test drive). */
+  how?: RunStart;
+}
 
 export interface RaceSummary {
   id: string;
@@ -101,7 +121,7 @@ interface ActiveRun {
   /** The run counts for best times (not a test drive from the designer). */
   counts: boolean;
   /** How it was started (for a restart). */
-  opts: { from?: number; test?: boolean };
+  opts: StartOptions;
   recorder: GhostRecorder;
   /** The vehicle the run is driven with (its best time and ghost count). */
   vehicle: VehicleKind;
@@ -455,6 +475,11 @@ export class Races {
     d.onStep = (dt) => this.step(d, dt);
   }
 
+  /** Draws the start panel again on its next update (plugin content was added or removed). */
+  refreshPrompt(): void {
+    this.panel.refresh();
+  }
+
   /** The race whose start the car (or the walker) is at, if any. */
   get atStart(): RaceSummary | undefined {
     return this.atStartId ? this.list().find((r) => r.id === this.atStartId) : undefined;
@@ -620,7 +645,7 @@ export class Races {
    * race-approach.ts), stopped, and arms the run: the clock starts when the
    * car moves.
    */
-  async start(race: RaceDoc, opts: { from?: number; test?: boolean } = {}): Promise<boolean> {
+  async start(race: RaceDoc, opts: StartOptions = {}): Promise<boolean> {
     const problem = playable(race);
     if (problem) {
       this.host.note(`${race.name} cannot be driven yet: ${problem}`);
@@ -660,6 +685,7 @@ export class Races {
     this.refreshScene();
     this.emit();
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id, vehicle);
+    this.host.onRun?.({ type: 'start', race: structuredClone(race), vehicle, start: runStart(opts), fromGate: opts.from, counts });
     const what = from ? `Test drive of ${race.name} from ${run.gates[from.next]?.ref === -2 ? 'the finish' : `checkpoint ${opts.from! + 1}`}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
     this.host.note(`${what}: the clock starts when you drive off. ${this.host.hint('drive-run')} restarts, ${this.host.hint('race-abort')} aborts`);
     return true;
@@ -685,7 +711,7 @@ export class Races {
   restart(): void {
     const a = this.active;
     if (!a) return;
-    void this.start(a.race, a.opts);
+    void this.start(a.race, { ...a.opts, how: a.opts.test ? 'test' : 'restart' });
   }
 
   /** Ends the run without a result. */
@@ -763,8 +789,10 @@ export class Races {
   private async finish(a: ActiveRun, time: number): Promise<void> {
     this.host.rumble(0.6, 1, 450);
     let text = `Finished in ${formatRaceTime(time)}`;
+    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record });
     if (!a.counts) {
       a.summary = `${text} (test drive, not counted)`;
+      notice(false);
       return;
     }
     const prevDoc = this.results.get(a.race.id);
@@ -777,6 +805,7 @@ export class Races {
     else if (prev?.best) text += ` · best${what} ${formatRaceTime(prev.best.time)} (${formatRaceTime(time - prev.best.time, true)})`;
     a.summary = text;
     this.emit();
+    notice(record);
     try {
       await this.host.store.put('results', a.race.id, doc);
       if (record && a.recorder.samples.length) {
@@ -816,7 +845,8 @@ export class Races {
     this.atPrompt = this.atStartId ? this.promptFor(this.atStartId, driving ? 'drive' : p.flying ? 'fly' : 'walk') : undefined;
     const keys = this.host.startKeys();
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
-    this.panel.show(this.atPrompt, { key: keys.key, pad: padActs ? keys.pad : '' });
+    const at = this.atStartId;
+    this.panel.show(this.atPrompt, { key: keys.key, pad: padActs ? keys.pad : '' }, at && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined);
     // drafts
     this.retryEstimates();
     const e = this.editor;
@@ -866,6 +896,9 @@ export class Races {
 }
 
 /** The note when the editor is closed: how to start the race, or why it cannot be driven yet. */
+/** How a run with these options began. */
+const runStart = (o: StartOptions): RunStart => o.how ?? (o.test ? 'test' : 'normal');
+
 export function closedNote(name: string, problem: string, dirty: boolean, keys: string): string {
   if (problem) return `${name} is not drivable yet: ${problem}${dirty ? ' (changes kept in a draft)' : ''}`;
   const how = `Drive to the start flag and press ${keys || 'the start key'}, or Start in the Races list (M)`;
