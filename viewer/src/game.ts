@@ -1158,8 +1158,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
   function setupRemovals(w: WorldStreamer, r: Races, store: UserStore): void {
     const book = new RemovalBook(store);
-    const layer = addressLayer(w);
-    const address = layer ? new AddressTiles(layer, w.source) : undefined;
     const tool = new RemovalTool({
       book,
       world: w,
@@ -1168,6 +1166,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       note: (text) => hud.setNote(text),
       keys: (id) => keys(id),
       async label(kind, x, z) {
+        // the address lookup of the world as it is now (it grows when a block joins)
+        const address = addressTiles;
         if (!address) return '';
         // the address tiles load on demand: wait a little for them
         let tiles = address.near(x, z, 100);

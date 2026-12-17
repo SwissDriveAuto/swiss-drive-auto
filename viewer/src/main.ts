@@ -5,7 +5,7 @@
  *
  * `?published=<base URL>[&block=<id>]` plays a published map instead (tools/blocks/README.md, "Publishing"): the
  * blocks streamed from any static web server or public bucket (published-world.ts), starting in `block` (default the
- * first active one), its neighbours joining as the player comes near (`&neighbours=0`: the start block only;
+ * first active one), its neighbours joining as the player comes within `&reach=<m>` (default 10 km; `&neighbours=0`: the start block only;
  * `&release=<id>:<revision>,…`: those revisions only), without the house; without the local server (a static copy of
  * the built viewer) races are kept for the visit only.
  */
@@ -78,6 +78,7 @@ function openPublished(base: string, params: URLSearchParams): Promise<Published
     ...(block ? { start: block } : {}),
     ...(release ? { release } : {}),
     neighbours: params.get('neighbours') !== '0',
+    ...(numberParam(params, 'reach') !== undefined ? { reach: numberParam(params, 'reach')! } : {}),
   });
 }
 
