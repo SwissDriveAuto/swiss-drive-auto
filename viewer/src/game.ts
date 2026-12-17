@@ -135,10 +135,12 @@ export interface GameFeatures {
   removals: boolean;
   /** WebXR (the Enter VR button where a headset can be used). */
   xr: boolean;
+  /** The package's address layer: the location line, building addresses as map destinations and removal labels; off: the layer is ignored even when the package has it. */
+  addresses: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<GameFeatures> = { imagery: true, removals: true, xr: true };
+export const DEFAULT_FEATURES: Readonly<GameFeatures> = { imagery: true, removals: true, xr: true, addresses: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -190,6 +192,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const { container, userStore, settingsStorage } = options;
   const visit = options.visit ?? {};
   const features: GameFeatures = { ...DEFAULT_FEATURES, ...options.features };
+  /** The address layer of a package as this game uses it (none without the feature). */
+  const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
   /** The point `start` asks for (undefined: over the house or the site centre). */
   const atParam = options.start;
   /** Where the house package is served (its files are relative to it). */
@@ -699,11 +703,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
     }
 
-    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, worldPkg.manifest.address, worldPkg.source);
+    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source);
     const tunnels = worldPkg?.tunnels;
     locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
     walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
-    if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, worldPkg.source);
+    const addresses = addressLayer(worldPkg);
+    if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
     if (scenery) teleporter = makeTeleporter(scenery);
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
     if (scenery && userStore) setupRaces(scenery, userStore);
@@ -1043,7 +1048,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
   function setupRemovals(w: WorldStreamer, r: Races, store: UserStore): void {
     const book = new RemovalBook(store);
-    const address = w.manifest.address ? new AddressTiles(w.manifest.address, w.source) : undefined;
+    const layer = addressLayer(w);
+    const address = layer ? new AddressTiles(layer, w.source) : undefined;
     const tool = new RemovalTool({
       book,
       world: w,
@@ -1292,7 +1298,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         toggleOption('showCoords', 'Coordinates');
         break;
       case 'address':
-        toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run map:world -- --layers address)');
+        toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : features.addresses ? 'Location line (this package has no address layer: npm run map:world -- --layers address)' : 'Location line (no addresses in this game: road tunnel names only)');
         break;
       case 'tree-collisions':
         toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'Tree collisions' : 'Tree collisions (trees are drawn in the game look only, Y)');
