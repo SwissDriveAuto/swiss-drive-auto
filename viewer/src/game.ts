@@ -2246,6 +2246,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           grounded: v.grounded,
           hit: v.hit,
           ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
+          topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
+          treeCollisions: worldPkg?.treeCollisions,
           run: driving.run && { next: driving.run.next, points: driving.run.points, startedAt: driving.run.startedAt, finishedIn: driving.run.finishedIn },
           best: driving.best,
         };
