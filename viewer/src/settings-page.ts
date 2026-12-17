@@ -104,10 +104,21 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   carSound: { label: 'Car engine', choices: [] },
   bikeSound: { label: 'Motorbike engine', choices: [], note: 'recorded engines are added as files: see viewer/public/sounds/README.md' },
   flySpeed: { label: 'Flying speed over the map, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
+  quality: {
+    label: 'Graphics quality',
+    note: 'O cycles it; lowest and low have no shadows and a plain sky, lowest also the shortest view and the fewest trees (for old integrated graphics)',
+    choices: ['Lowest: shortest view, fewest trees', 'Low: plain look, no shadows', 'Medium: sun shadows, sky and haze', 'High: sharper, longer shadows'],
+  },
+  resolution: { label: 'Render resolution', percent: true, note: 'of the screen’s; lower draws fewer pixels and is much faster on high-resolution screens, at the cost of a softer picture' },
+  trees: { label: 'Trees', note: 'the game look’s 3D trees and the tree cards beyond them' },
+  farBuildings: { label: 'Distant buildings', note: 'simple boxes beyond the detailed buildings' },
+  shadows: { label: 'Sun shadows', note: 'medium and high only' },
+  antialias: { label: 'Smooth edges (antialiasing)', note: 'takes effect the next time the game starts (reload the page)' },
 };
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
+const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
@@ -505,6 +516,9 @@ export class SettingsPage {
 
   private worldTab(s: Settings): Node[] {
     return [
+      el('h3', {}, 'Graphics'),
+      this.optionsTable(s, GRAPHICS_OPTIONS),
+      el('p', { className: 'small' }, 'For a slow computer: quality lowest, resolution 50 %, trees and distant buildings off. The frame-rate box (top left) shows the effect.'),
       el('h3', {}, 'What is shown'),
       this.optionsTable(s, VIEW_OPTIONS),
       el('h3', {}, 'Walking and flying'),

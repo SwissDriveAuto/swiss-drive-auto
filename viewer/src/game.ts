@@ -55,7 +55,7 @@ import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { nextQuality, parseQuality } from './graphics.ts';
+import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
@@ -110,7 +110,7 @@ export interface StartPoint {
 export interface VisitOptions {
   /** Options that win over the stored settings for this visit (settings.ts `urlOptions`). */
   settings?: Partial<Options>;
-  /** Graphics quality: low, medium or high (graphics.ts `parseQuality`; default high). */
+  /** Graphics quality for this visit: lowest, low, medium or high (graphics.ts `parseQuality`); default the saved setting. */
   quality?: string | null;
   /** A reversed floating-point depth buffer (default true). */
   reversedDepth?: boolean;
@@ -224,11 +224,24 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const driveHud = new DriveHud($('drive'), minimap, container);
   const wheelieMeter = new WheelieMeter($('drive-dash'));
 
+  // ---------------------------------------------------------------- settings (before the renderer: its antialiasing, resolution and quality)
+
+  /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
+  const storedSettings = loadSettings(settingsStorage);
+  let settings: Settings = storedSettings.settings;
+  // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
+  if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
+  const urlSettings = visit.settings ?? {};
+  const startOptions = effectiveOptions(settings, urlSettings);
+
   // ---------------------------------------------------------------- renderer, scene
 
   // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `visit.reversedDepth: false` turns it off
-  const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new WebGLRenderer({ antialias: startOptions.antialias, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
+  /** The render resolution: the screen's pixel ratio (at most 2) × the resolution setting. */
+  let resolution = startOptions.resolution;
+  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * resolution;
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.xr.enabled = features.xr;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -250,7 +263,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   const scene = new Scene();
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
-  const graphics = new Graphics(renderer, scene, parseQuality(visit.quality));
+  // the saved quality, unless the visit names one (`?quality=`, held for the visit like the ground look)
+  const graphics = new Graphics(renderer, scene, parseQuality(visit.quality, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY));
+  graphics.setShadows(startOptions.shadows);
 
   const rig = new Group(); // at the feet; the camera is the head
   const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -262,6 +277,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    // the pixel ratio changes when the window moves to another screen
+    renderer.setPixelRatio(pixelRatio());
     renderer.setSize(window.innerWidth, window.innerHeight);
   }, { signal });
 
@@ -353,12 +370,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- settings: bindings and look options
 
-  /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
-  const storedSettings = loadSettings(settingsStorage);
-  let settings: Settings = storedSettings.settings;
-  // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
-  if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
-  const urlSettings = visit.settings ?? {};
   /** Key names of the keyboard layout, where the browser tells them (Chromium). */
   let keyLayout: ReadonlyMap<string, string> | undefined;
   const keys = (id: ActionId) => noteKeys(settings.bindings, id, keyLayout);
@@ -389,6 +400,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let storedGround = -1;
   /** The building look of the settings last applied. */
   let storedBuilding = -1;
+  /** The quality last taken from the settings (a change on the settings page applies it; `visit.quality` holds otherwise). */
+  let storedQuality = startOptions.quality;
 
   /** The driving sounds; `soundInput` holds the controls of a frame that drove (else the sound fades out). */
   const engineSound = new EngineSound();
@@ -415,7 +428,21 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const look = features.imagery ? (GROUND_LOOKS[o.groundLook] ?? 'game') : 'game';
       if (worldPkg && look !== worldPkg.look) showGround(look, false);
     }
-    if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
+    if (worldPkg) {
+      worldPkg.treeCollisions = o.treeCollisions;
+      worldPkg.showTrees = o.trees;
+      worldPkg.farBuildings = o.farBuildings;
+    }
+    if (o.quality !== storedQuality) {
+      storedQuality = o.quality;
+      if (!renderer.xr.isPresenting) graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
+    }
+    graphics.setShadows(o.shadows);
+    if (o.resolution !== resolution) {
+      resolution = o.resolution;
+      renderer.setPixelRatio(pixelRatio());
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
     if (scenery) flySpeed = o.flySpeed / 3.6;
     if (driving) useVehicleOptions(driving, o);
     engineSound.volume = o.sound ? o.soundVolume : 0;
@@ -677,7 +704,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, cutMaterial: discardInside });
       if (typeof egid === 'number') w.hideEgids([egid]);
       scenery = worldPkg = w;
-      w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
+      const wo = effectiveOptions(settings, urlSettings);
+      w.treeCollisions = wo.treeCollisions;
+      w.showTrees = wo.trees;
+      w.farBuildings = wo.farBuildings;
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
       if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');
@@ -1331,6 +1361,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (renderer.xr.isPresenting) break;
         graphics.setQuality(nextQuality(graphics.quality));
         hud.setNote(`Graphics ${graphics.quality}: ${QUALITY_NOTES[graphics.quality]}`);
+        // remembered in the settings, like the ground look
+        storedQuality = QUALITIES.indexOf(graphics.quality);
+        applySettings({ ...settings, options: { ...settings.options, quality: storedQuality } });
         break;
       case 'help':
         stepHelp();
@@ -1720,6 +1753,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   const QUALITY_NOTES = {
+    lowest: 'the plain look, shortest view, fewest trees',
     low: 'the plain look, no shadows (as in VR)',
     medium: 'sun shadows, sky and haze',
     high: 'sharper, longer sun shadows',

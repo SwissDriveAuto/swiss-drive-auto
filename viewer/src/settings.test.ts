@@ -52,6 +52,19 @@ describe('settings storage', () => {
     assert.equal(odd.bikeTopSpeed, 300);
   });
 
+  it('keeps the graphics options: high quality, full resolution and everything on by default, clamped when stored', () => {
+    assert.deepEqual(
+      [DEFAULT_OPTIONS.quality, DEFAULT_OPTIONS.resolution, DEFAULT_OPTIONS.trees, DEFAULT_OPTIONS.farBuildings, DEFAULT_OPTIONS.shadows, DEFAULT_OPTIONS.antialias],
+      [3, 1, true, true, true, true],
+    );
+    const { settings, warnings } = fromStored({ version: 1, options: { quality: 9, resolution: 0.1, trees: false, farBuildings: false, shadows: false, antialias: false } });
+    assert.deepEqual(warnings, []);
+    const o = settings.options;
+    assert.deepEqual([o.quality, o.resolution, o.trees, o.farBuildings, o.shadows, o.antialias], [3, 0.25, false, false, false, false]);
+    assert.deepEqual(toStored(settings).options, { resolution: 0.25, trees: false, farBuildings: false, shadows: false, antialias: false });
+    assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
+  });
+
   it('saves and loads, and removes the entry when everything is back at the defaults', () => {
     const store = new MemoryStorage();
     const s = defaultSettings();

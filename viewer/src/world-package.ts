@@ -83,6 +83,7 @@ import { ImpostorLayer } from './tree-impostors.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
+import type { Quality } from './graphics.ts';
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
@@ -183,7 +184,8 @@ export interface StreamBudget {
 }
 
 /** Budgets per graphics quality (desktop GPU of about 8 GB at high; WebXR uses low). */
-export const STREAM_BUDGETS: Record<'low' | 'medium' | 'high', StreamBudget> = {
+export const STREAM_BUDGETS: Record<Quality, StreamBudget> = {
+  lowest: { tau: 4, terrainBytes: 400e6, buildingRadius: 700, farRadius: 3000, roadRadius: 600, maxLoads: 3, uploadsPerFrame: 1 },
   low: { tau: 3, terrainBytes: 600e6, buildingRadius: 1200, farRadius: 6000, roadRadius: 800, maxLoads: 4, uploadsPerFrame: 1 },
   medium: { tau: 2, terrainBytes: 900e6, buildingRadius: 2000, farRadius: 10000, roadRadius: 1200, maxLoads: 6, uploadsPerFrame: 1 },
   high: { tau: 1.5, terrainBytes: 1200e6, buildingRadius: 2500, farRadius: 14000, roadRadius: 1500, maxLoads: 6, uploadsPerFrame: 2 },
@@ -407,7 +409,7 @@ export interface WorldOptions {
   world: CompositeWorld;
   source: TileSource;
   fallback?: TileFallback;
-  quality: () => 'low' | 'medium' | 'high';
+  quality: () => Quality;
   /** Overrides the quality's budget (tests, measurements). */
   budget?: Partial<StreamBudget>;
   /** Draws the cut-out of the house into a terrain material (terrain-cut.ts). */
@@ -487,6 +489,10 @@ export class WorldStreamer implements Scenery {
   private loadVersion = 0;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
   treeCollisions = true;
+  /** Whether the trees (3D trees and cards) are drawn at all; off saves their planting, drawing and land-cover loads. */
+  private treesOn = true;
+  /** Whether the distant buildings (far boxes) are loaded. */
+  farBuildings = true;
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
   /** Called when a removed building without an id was found by its position (the record can take the id). */
@@ -534,7 +540,7 @@ export class WorldStreamer implements Scenery {
       edits: () => this.treeEdits,
     };
     // the trunks of the trees drawn near the player: a collision part over the whole area
-    const trunks = new TrunkCollision(this.trees, () => this.treeCollisions && this.look === 'game');
+    const trunks = new TrunkCollision(this.trees, () => this.treeCollisions && this.plantsTrees);
     opts.world.add({ name: 'trees', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => trunks });
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
@@ -697,15 +703,34 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.look === 'game';
-    this.cards.root.visible = this.look === 'game';
+    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
     return this.look;
+  }
+
+  /** Whether trees are planted and drawn: the game look with trees switched on. */
+  private get plantsTrees(): boolean {
+    return this.look === 'game' && this.treesOn;
+  }
+
+  /** Switches the trees on or off (off clears the planted ones). */
+  set showTrees(on: boolean) {
+    if (on === this.treesOn) return;
+    this.treesOn = on;
+    if (!on) {
+      this.trees.clear();
+      this.cards.clear();
+    }
+    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
+  }
+
+  get showTrees(): boolean {
+    return this.treesOn;
   }
 
   /** The tree trunks that collide now within `reach` of (x, z) (tests). */
   trunksNear(x: number, z: number, reach: number): { x: number; z: number; y0: number; y1: number; r: number }[] {
     const out: { x: number; z: number; y0: number; y1: number; r: number }[] = [];
-    if (this.look === 'game') this.trees.trunksNear(x, z, reach, (tx, tz, y0, y1, r) => { if (Math.hypot(tx - x, tz - z) <= reach) out.push({ x: tx, z: tz, y0, y1, r }); });
+    if (this.plantsTrees) this.trees.trunksNear(x, z, reach, (tx, tz, y0, y1, r) => { if (Math.hypot(tx - x, tz - z) <= reach) out.push({ x: tx, z: tz, y0, y1, r }); });
     return out;
   }
 
@@ -725,7 +750,7 @@ export class WorldStreamer implements Scenery {
 
   /** The 3D tree drawn now that the ray from `o` along the unit `dir` meets first within `far` m (game look only). */
   pickTree(o: Vector3, dir: Vector3, far: number): PickedTree | undefined {
-    return this.look === 'game' ? this.trees.pickTree(o, dir, far) : undefined;
+    return this.plantsTrees ? this.trees.pickTree(o, dir, far) : undefined;
   }
 
   /**
@@ -1005,7 +1030,7 @@ export class WorldStreamer implements Scenery {
   update(camera: Camera, focus: Vector3, now: number): void {
     if (this.closed) return;
     this.frame++;
-    this.facadeMats.setLow(this.opts.quality() === 'low');
+    this.facadeMats.setLow(this.opts.quality() === 'low' || this.opts.quality() === 'lowest');
     const cam = camera as PerspectiveCamera;
     cam.getWorldPosition(this.camPos);
     this.track(now);
@@ -1039,7 +1064,7 @@ export class WorldStreamer implements Scenery {
     const loaded = (key: string) => this.items.has(key);
     for (const [kind, tiles, radius, extra] of [
       ['buildings', this.buildingTiles, b.buildingRadius, 500],
-      ['far', this.farTiles, b.farRadius, 1500],
+      ['far', this.farTiles, this.farBuildings ? b.farRadius : -1, 1500],
       ['roads', this.roadTiles, b.roadRadius, 300],
     ] as const)
       for (const t of selectLayer(tiles, p, radius, HYSTERESIS, (id) => loaded(`${kind}:${id}`))) {
@@ -1069,7 +1094,7 @@ export class WorldStreamer implements Scenery {
         // back in the imagery look: tiles loaded without their image are loaded again with it
         if (this.look !== 'game' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
       }
-      if (this.look === 'game') {
+      if (this.plantsTrees) {
         // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
         const tb = TREE_BUDGETS[this.opts.quality()];
         const ahead = this.treeView.ahead;
@@ -1133,7 +1158,7 @@ export class WorldStreamer implements Scenery {
 
     this.applyVisibility(wanted, p);
     this.tunnels?.update(this.camPos.x, this.camPos.z);
-    if (this.look === 'game') {
+    if (this.plantsTrees) {
       const tb = TREE_BUDGETS[this.opts.quality()];
       // planting shares about 2 ms per frame, the 3D trees first
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);

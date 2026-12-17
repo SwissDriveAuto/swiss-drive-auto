@@ -258,6 +258,8 @@ export class Graphics {
   /** The level chosen on the desktop. */
   private chosen: Quality;
   private xr = false;
+  /** Sun shadows allowed (the settings' switch); off drops them at every level. */
+  private shadowsOn = true;
   private settings: QualitySettings;
   readonly sun = new SunLight(ATMOS.sunColour, ATMOS.sun);
   private readonly hemi = new HemisphereLight(ATMOS.hemiSky, ATMOS.hemiGround, ATMOS.hemi);
@@ -306,6 +308,13 @@ export class Graphics {
   /** Chooses the desktop level (shown at once unless in a WebXR session). */
   setQuality(q: Quality): void {
     this.chosen = q;
+    this.apply();
+  }
+
+  /** Allows or forbids the sun shadows (they still need a level that has them). */
+  setShadows(on: boolean): void {
+    if (on === this.shadowsOn) return;
+    this.shadowsOn = on;
     this.apply();
   }
 
@@ -467,9 +476,10 @@ export class Graphics {
   }
 
   private apply(): void {
-    const q: Quality = this.xr ? 'low' : this.chosen;
+    const q: Quality = this.xr && this.chosen !== 'lowest' ? 'low' : this.chosen;
     this.quality = q;
-    const s = (this.settings = QUALITY_SETTINGS[q]);
+    const base = QUALITY_SETTINGS[q];
+    const s = (this.settings = this.shadowsOn || !base.shadows ? base : { ...base, shadows: false });
     const atmos = s.atmosphere;
     this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
     this.oldHemi.visible = this.oldSun.visible = !atmos;

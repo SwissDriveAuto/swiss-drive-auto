@@ -83,6 +83,7 @@ export interface TreeBudget {
 }
 
 export const TREE_BUDGETS: Record<Quality, TreeBudget> = {
+  lowest: { radius: 300, full: 100, shadows: 0, impostors: 1200 },
   low: { radius: 600, full: 160, shadows: 0, impostors: 2500 },
   medium: { radius: 900, full: 260, shadows: 200, impostors: 4500 },
   high: { radius: 1200, full: 360, shadows: 300, impostors: 7000 },
