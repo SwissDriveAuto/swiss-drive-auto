@@ -3,7 +3,8 @@
  *   npm run storage:check          (reads S3_* from the environment or from .env)
  * Needs both key pairs (S3_* and S3_PUBLISH_*). Step 4's browser proof uses Playwright, which is not a dependency of
  * this repository: PW=<dir with node_modules/playwright> and CHROME=<chromium binary> (otherwise that step is "skipped").
- * Writes only under `check/<random>/`, and deletes those objects again when the bucket allows it.
+ * Writes only under `check/<random>/`, and deletes those objects again when the bucket allows it. Sets the bucket's CORS
+ * configuration only when it has none, so an existing configuration is never replaced.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -41,6 +42,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const check = (cond: unknown, msg: string): void => {
   if (!cond) throw new Error(msg);
 };
+/** An authorization refusal; a 5xx, throttling or other client error proves nothing. `hidden` also accepts 404 (provider conceals the object). */
+const refused = (status: number, hidden = false): boolean => status === 400 || status === 401 || status === 403 || (hidden && status === 404);
 
 const region = process.env.S3_REGION ?? 'us-east-1';
 const awsClient = (role: 'runtime' | 'publish'): AwsClient =>
@@ -94,7 +97,7 @@ await run('2b expired URL refused', true, async () => {
   check((await fetch(signed)).status === 200, 'a fresh 1 s URL was not accepted');
   await sleep(3000);
   const res = await fetch(signed);
-  check(res.status >= 400, `expired URL still served (${res.status})`);
+  check(refused(res.status), `expired URL not refused (${res.status})`);
   return `refused with ${res.status}`;
 });
 await run('2c modified signature refused', true, async () => {
@@ -102,7 +105,7 @@ await run('2c modified signature refused', true, async () => {
   const sig = u.searchParams.get('X-Amz-Signature')!;
   u.searchParams.set('X-Amz-Signature', (sig[0] === '0' ? '1' : '0') + sig.slice(1));
   const res = await fetch(u);
-  check(res.status >= 400, `served (${res.status})`);
+  check(refused(res.status), `not refused (${res.status})`);
   return `refused with ${res.status}`;
 });
 await run('2d presign lifetimes accepted', false, async () => {
@@ -114,7 +117,7 @@ await run('2d presign lifetimes accepted', false, async () => {
 // 3. No public access
 await run('3a unsigned GET refused', true, async () => {
   const res = await fetch(run_.objectUrl(jsonKey));
-  check(res.status === 401 || res.status === 403 || res.status === 404, `unsigned GET answered ${res.status}`);
+  check(refused(res.status, true), `unsigned GET answered ${res.status}`);
   return `refused with ${res.status}`;
 });
 await run('3b unsigned listing refused', true, async () => {
@@ -123,15 +126,20 @@ await run('3b unsigned listing refused', true, async () => {
   bucketUrl.search = 'list-type=2';
   const res = await fetch(bucketUrl);
   const text = await res.text();
-  check(res.status >= 400 && !text.includes('<Key>'), `answered ${res.status}`);
+  check(refused(res.status, true) && !text.includes('<Key>'), `answered ${res.status}`);
   return `refused with ${res.status}`;
 });
-await run('3c runtime key cannot write', false, async () => {
+const runtimeWriteKey = `${prefix}runtime-write.json`;
+let runtimeWrote = false;
+await run('3c runtime key cannot write', true, async () => {
   try {
-    await run_.put(`${prefix}runtime-write.json`, jsonBody, { contentType: 'application/json' });
-  } catch {
-    return 'refused (good)';
+    await run_.put(runtimeWriteKey, jsonBody, { contentType: 'application/json' });
+  } catch (e) {
+    const status = Number(/HTTP (\d+)/.exec((e as Error).message)?.[1]);
+    check(status === 401 || status === 403, `write failed, but not as refused: ${(e as Error).message}`);
+    return `refused with ${status}`;
   }
+  runtimeWrote = true;
   throw new Error('the runtime key can write: give it a read-only policy');
 });
 
@@ -139,6 +147,12 @@ await run('3c runtime key cannot write', false, async () => {
 const corsXml = `<CORSConfiguration><CORSRule>${ORIGINS.map((o) => `<AllowedOrigin>${o}</AllowedOrigin>`).join('')}<AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>ETag</ExposeHeader><ExposeHeader>Content-Length</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>`;
 let corsApi = false;
 await run('4a PutBucketCors (S3 API)', false, async () => {
+  const existing = await pub.bucketRequest('GET', 'cors=');
+  const existingText = await existing.text();
+  if (existing.ok && existingText.includes('<CORSRule>')) {
+    corsApi = true;
+    return 'the bucket already has a CORS configuration: kept, not replaced (4b/4c show whether it allows the viewer origin)';
+  }
   const res = await pub.bucketRequest('PUT', 'cors=', { body: corsXml, headers: { 'Content-Type': 'application/xml', 'Content-MD5': createHash('md5').update(corsXml).digest('base64') } });
   const text = (await res.text()).replace(/\s+/g, ' ').slice(0, 200);
   if (!res.ok) throw new Error(`HTTP ${res.status} ${text} — try the Swift container metadata route (X-Container-Meta-Access-Control-Allow-Origin) and ask the owner for OpenStack credentials`);
@@ -169,13 +183,15 @@ await run('4c CORS in a real browser', true, async () => {
       try {
         const r = await fetch(u);
         const b = new Uint8Array(await r.arrayBuffer());
-        return { ok: r.ok, status: r.status, len: b.length, type: r.headers.get('content-type'), etag: r.headers.get('etag') };
+        const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('');
+        return { ok: r.ok, status: r.status, len: b.length, sha, type: r.headers.get('content-type'), etag: r.headers.get('etag') };
       } catch (e) {
         return { error: String(e) };
       }
     }, url);
     check(!('error' in out), `browser fetch blocked: ${(out as { error: string }).error}`);
-    check((out as { len: number }).len === glbBody.length, `got ${JSON.stringify(out)}`);
+    check((out as { status: number }).status === 200 && (out as { len: number }).len === glbBody.length, `got ${JSON.stringify(out)}`);
+    check((out as { sha: string }).sha === createHash('sha256').update(glbBody).digest('hex'), 'browser got different bytes');
     // Range (step 5), same page.
     const range = await page.evaluate(async (u: string) => {
       try {
@@ -195,7 +211,7 @@ await run('4c CORS in a real browser', true, async () => {
 // Clean up our own test objects, when DELETE is supported.
 await run('cleanup (DELETE own test objects)', false, async () => {
   const gone: string[] = [];
-  for (const k of [jsonKey, glbKey]) {
+  for (const k of [jsonKey, glbKey, ...(runtimeWrote ? [runtimeWriteKey] : [])]) {
     const res = await awsClient('publish').fetch(pub.objectUrl(k), { method: 'DELETE' });
     if (!res.ok) throw new Error(`DELETE answered ${res.status}; objects under ${prefix} remain`);
     gone.push(k);
