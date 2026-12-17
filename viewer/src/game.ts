@@ -30,6 +30,8 @@ import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footpri
 import { discardInside } from './terrain-cut.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
 import { checkWorld, disposeObject, isWorldManifest, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
+import type { WorldManifest } from '../../tools/map/world/types.ts';
+import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
@@ -207,6 +209,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The world package's files; every read (tiles, manifest, map, addresses, tunnels) is cancelled by `dispose`. */
   const worldSource: TileSource | undefined = options.source && {
     fetch: (file, own, opts) => options.source!.fetch(file, own ? AbortSignal.any([own, signal]) : signal, opts),
+    ...(options.source.watch ? { watch: (fn: (m: WorldManifest) => void) => options.source!.watch!(fn) } : {}),
   };
   container.classList.add('yourmap-game');
   container.innerHTML = GAME_MARKUP;
@@ -724,7 +727,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // a large area: a thinner haze, a wide fade at its edge, a far horizon
       const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
       // the haze thins out with the area (3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
-      graphics.setArea(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
+      worldArea = { size, atmosphere: { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) } };
+      graphics.setArea(size, e, worldArea.atmosphere);
+      worldEdge = new WorldEdge();
+      worldEdge.update(w);
+      scene.add(worldEdge.root);
       camera.far = 60000;
       camera.updateProjectionMatrix();
       flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
@@ -770,6 +777,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) nav = makeNavigation(worldPkg);
+    if (worldPkg && options.source?.watch) {
+      const w = worldPkg;
+      const area = worldArea!;
+      const stop = options.source.watch((m) => {
+        if (disposed || worldPkg !== w) return;
+        try {
+          growWorld(w, checkWorld(m), area);
+        } catch (err) {
+          console.error('[world] the grown map could not be added', err);
+        }
+      });
+      signal.addEventListener('abort', stop, { once: true });
+    }
     if (scenery) {
       // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
       const v = scenery;
@@ -813,6 +833,39 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     statusEl.textContent = `Loaded: ${info.join('; ')}.`;
     console.info(`[viewer] loaded ${info.join('; ')}`);
   }
+
+  /**
+   * A neighbouring block joined the world (a published map that grows, published-world.ts): its tiles are added to the
+   * streamer, and the haze's edge, the map, the routes and the address lookup cover the larger area. The player stays
+   * where they are; the haze keeps the density it started with.
+   */
+  function growWorld(w: WorldStreamer, m: WorldManifest, area: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } }): void {
+    const before = w.tree.roots.length;
+    w.extend(m);
+    graphics.setArea(area.size, w.extent, area.atmosphere);
+    worldEdge?.update(w);
+    const layer = addressLayer(w);
+    locationHud.setPackage(w.manifest.origin, layer, w.source);
+    addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
+    nav?.setWorld(w.manifest.map);
+    console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
+  }
+
+  /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
+  let lastNear = -Infinity;
+  function reportPosition(time: number): void {
+    if (!options.source?.near || !scenery || time - lastNear < 500) return;
+    const p = playerPosition();
+    if (!p) return;
+    lastNear = time;
+    const { e, n } = lv95Of(scenery.origin, p.x, p.z);
+    options.source.near(e, n);
+  }
+
+  /** The size and haze the world started with (a world that grows keeps them). */
+  let worldArea: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } } | undefined;
+  /** The edge of the world's data, drawn where it ends (world-edge.ts). */
+  let worldEdge: WorldEdge | undefined;
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
@@ -1855,14 +1908,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function keepInside(w: WorldStreamer, time: number): void {
     const p = walker!.position;
     if (!w.outside(p.x, p.z, 2)) return;
-    const e = w.extent;
-    p.x = Math.min(e.maxX - 2, Math.max(e.minX + 2, p.x));
-    p.z = Math.min(e.maxZ - 2, Math.max(e.minZ + 2, p.z));
+    const q = w.nearestInside(p.x, p.z, 2);
+    p.x = q.x;
+    p.z = q.z;
     rig.position.x = p.x;
     rig.position.z = p.z;
     if (time - lastEdgeNote > 4000) {
       lastEdgeNote = time;
-      hud.setNote('Edge of the world package: there is no data beyond');
+      hud.setNote('Edge of the map: there is no map data beyond');
     }
   }
 
@@ -1969,6 +2022,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (scenery?.update) {
       if (worldPkg && walker && !driving?.active) keepInside(worldPkg, time);
+      if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }

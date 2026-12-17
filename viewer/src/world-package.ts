@@ -89,6 +89,7 @@ import { matchObjects, matchTolerance } from './removals.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
+import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
@@ -431,29 +432,32 @@ const PLAIN = { wall: 0xe6e0d3, roof: 0x9a5546 } as const;
 
 export class WorldStreamer implements Scenery {
   readonly kind = 'world' as const;
-  readonly manifest: WorldManifest;
+  /** The package's manifest (a grown one after `extend`). */
+  manifest: WorldManifest;
   readonly tree: TileTree;
   readonly root = new Group();
   readonly roads = new Group();
-  readonly hasRoads: boolean;
+  hasRoads: boolean;
   readonly origin: { e0: number; n0: number };
   readonly extent: Extent;
-  readonly lowest: number;
-  readonly attribution: string;
+  lowest: number;
+  attribution: string;
   private readonly hiddenIds = new Set<string>();
   readonly hasBuildingColours = true;
   readonly hasFacades = true;
   buildingStyle: BuildingStyle = 'coloured';
   /** The road network of the loaded centreline tiles (driving, minimap, nearest road). */
   readonly network = new RoadNetwork();
-  /** The road tunnels, in packages that have them. */
+  /** The road tunnels, in packages that have them (or a world that may grow). */
   readonly tunnels: Tunnels | undefined;
+  /** The tunnel files read so far, in manifest order (undefined while one is on its way or could not be read). */
+  private readonly tunnelFiles = new Map<string, TunnelsFile | undefined>();
 
   private readonly items = new Map<string, Item>();
-  private readonly buildingTiles: LayerTile[];
-  private readonly farTiles: LayerTile[];
-  private readonly roadTiles: LayerTile[];
-  private readonly lineTiles: LayerTile[];
+  private buildingTiles: LayerTile[];
+  private farTiles: LayerTile[];
+  private roadTiles: LayerTile[];
+  private lineTiles: LayerTile[];
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
@@ -557,7 +561,8 @@ export class WorldStreamer implements Scenery {
     const big = 1e5;
     opts.world.add({
       name: 'terrain',
-      box: { min: { x: this.extent.minX - big, y: -big, z: this.extent.minZ - big }, max: { x: this.extent.maxX + big, y: big, z: this.extent.maxZ + big } },
+      // the whole plane: the world may grow (a neighbouring block joins)
+      box: { min: { x: -1e9, y: -big, z: -1e9 }, max: { x: 1e9, y: big, z: 1e9 } },
       make: () => ({
         groundAt: (x, z, fromY, depth) => {
           if (this.cut && this.cutBox && x >= this.cutBox.minX && x <= this.cutBox.maxX && z >= this.cutBox.minZ && z <= this.cutBox.maxZ && insideRing(this.cut, x, z)) return undefined;
@@ -569,20 +574,52 @@ export class WorldStreamer implements Scenery {
         pushOut: () => undefined,
       }),
     });
-    if (m.tunnels?.files.length) {
+    if (m.tunnels?.files.length || opts.source.watch) {
       const tunnels = new Tunnels(this.network);
       this.tunnels = tunnels;
       this.root.add(tunnels.root);
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
-      void Promise.all(
-        m.tunnels.files.map((f) =>
-          this.source
-            .fetch(f)
-            .then((buf) => (buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
-            .catch((err: unknown) => console.warn(`[world] ${f}:`, err)),
-        ),
-      ).then((files) => !this.closed && tunnels.setPortals(files.filter((f) => !!f)));
+      this.readTunnels(m.tunnels?.files ?? []);
     }
+  }
+
+  /** Reads tunnel files not read yet and sets the portals of all once they are in. */
+  private readTunnels(files: readonly string[]): void {
+    const tunnels = this.tunnels;
+    const fresh = files.filter((f) => !this.tunnelFiles.has(f));
+    if (!tunnels || !fresh.length) return;
+    for (const f of fresh) this.tunnelFiles.set(f, undefined);
+    void Promise.all(
+      fresh.map((f) =>
+        this.source
+          .fetch(f)
+          .then((buf) => this.tunnelFiles.set(f, buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
+          .catch((err: unknown) => console.warn(`[world] ${f}:`, err)),
+      ),
+    ).then(() => !this.closed && tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f)));
+  }
+
+  /**
+   * Adds what a grown manifest has more (a neighbouring block joined the world: the same frame and grid, more tiles):
+   * its terrain, building, road and road-line tiles, its tunnels, and the larger extent. Nothing loaded is dropped and
+   * the player is not moved.
+   */
+  extend(manifest: WorldManifest): void {
+    if (this.closed) return;
+    const extra = this.opts.fallback?.terrainTiles?.(manifest) ?? [];
+    const m = extra.length ? { ...manifest, terrain: { ...manifest.terrain, tiles: [...manifest.terrain.tiles, ...extra] } } : manifest;
+    this.manifest = m;
+    this.tree.extend(m);
+    // in place: the driving keeps a reference to the extent as its bounds
+    Object.assign(this.extent, { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ });
+    this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
+    this.attribution = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
+    this.buildingTiles = layerTiles(m, m.buildings);
+    this.farTiles = layerTiles(m, m.buildingsFar);
+    this.roadTiles = layerTiles(m, m.roads);
+    this.lineTiles = layerTiles(m, m.roadLines);
+    this.hasRoads = this.roadTiles.length > 0;
+    this.readTunnels(m.tunnels?.files ?? []);
   }
 
   private get budget(): StreamBudget {
@@ -617,13 +654,41 @@ export class WorldStreamer implements Scenery {
 
   terrainHeightAt = (x: number, z: number): number | undefined => this.readyTileAt(x, z)?.heights?.at(x, z);
 
-  /** Beyond the package's area: the height at the nearest point of its edge (an invisible floor, so nobody falls). */
+  /** Beyond the package's area (also in a gap between blocks): the height at the nearest point of its edge (an invisible floor, so nobody falls). */
   private edgeHeight(x: number, z: number): number | undefined {
-    const e = this.extent;
-    const cx = Math.min(e.maxX - 0.5, Math.max(e.minX + 0.5, x));
-    const cz = Math.min(e.maxZ - 0.5, Math.max(e.minZ + 0.5, z));
-    if (cx === x && cz === z) return undefined;
-    return this.terrainHeightAt(cx, cz);
+    if (!this.outside(x, z)) return undefined;
+    const q = this.nearestInside(x, z, 0.5);
+    return this.terrainHeightAt(q.x, q.z);
+  }
+
+  /** Whether (x, z) lies on a root tile of the world (a block's square), at least `margin` inside it. */
+  private onRoot(x: number, z: number, margin: number): boolean {
+    const covered = (px: number, pz: number) => this.tree.roots.some((r) => r.level === 0 && px >= r.box.minX && px <= r.box.maxX && pz >= r.box.minZ && pz <= r.box.maxZ);
+    // the blocks are squares of one grid: the corners of the margin's square tell (a point on a seam is inside)
+    return covered(x - margin, z - margin) && covered(x + margin, z - margin) && covered(x - margin, z + margin) && covered(x + margin, z + margin);
+  }
+
+  /** The nearest point `margin` inside the world's root tiles (the point itself when it is inside). */
+  nearestInside(x: number, z: number, margin = 0): { x: number; z: number } {
+    if (this.onRoot(x, z, margin)) return { x, z };
+    let best = { x, z };
+    let bd = Infinity;
+    for (const r of this.tree.roots) {
+      if (r.level !== 0) continue;
+      const cx = Math.min(r.box.maxX - margin, Math.max(r.box.minX + margin, x));
+      const cz = Math.min(r.box.maxZ - margin, Math.max(r.box.minZ + margin, z));
+      const d = (cx - x) ** 2 + (cz - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = { x: cx, z: cz };
+      }
+    }
+    if (bd === Infinity) {
+      // no root tiles (a package of orphans): the extent
+      const e = this.extent;
+      best = { x: Math.min(e.maxX - margin, Math.max(e.minX + margin, x)), z: Math.min(e.maxZ - margin, Math.max(e.minZ + margin, z)) };
+    }
+    return best;
   }
 
   groundBelow(x: number, z: number): number | undefined {
@@ -631,10 +696,11 @@ export class WorldStreamer implements Scenery {
     return n?.box.minY;
   }
 
-  /** Whether (x, z) is outside the package's area (the soft boundary in main.ts uses it). */
+  /** Whether (x, z) is outside the package's area: its extent, or a gap between its blocks (the soft boundary in game.ts uses it). */
   outside(x: number, z: number, margin = 0): boolean {
     const e = this.extent;
-    return x < e.minX + margin || x > e.maxX - margin || z < e.minZ + margin || z > e.maxZ - margin;
+    if (x < e.minX + margin || x > e.maxX - margin || z < e.minZ + margin || z > e.maxZ - margin) return true;
+    return this.tree.roots.some((r) => r.level === 0) && !this.onRoot(x, z, margin);
   }
 
   // ---------------------------------------------------------------- the house

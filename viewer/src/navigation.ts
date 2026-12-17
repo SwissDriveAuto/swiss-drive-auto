@@ -91,6 +91,10 @@ export class Navigation {
   private ribbonAt = -Infinity;
   /** The last route's search time, ms (tests). */
   lastRouteMs = 0;
+  /** The world grew while the map was open: the map screen is made again once it is closed. */
+  private staleScreen = false;
+  /** Counts the loads of the graph and places (a newer one wins). */
+  private loads = 0;
 
   constructor(host: NavigationHost) {
     this.host = host;
@@ -150,7 +154,10 @@ export class Navigation {
         extent: this.host.extent,
         ...(this.host.origin ? { origin: this.host.origin } : {}),
         ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
-        onClose: () => this.host.onMapOpen(false),
+        onClose: () => {
+          this.host.onMapOpen(false);
+          if (this.staleScreen) queueMicrotask(() => this.dropScreen());
+        },
         ...(this.host.overlay ? { overlay: this.host.overlay } : {}),
       });
       this.host.parent.appendChild(this.screen.root);
@@ -160,20 +167,46 @@ export class Navigation {
     void this.load();
   }
 
-  /** Loads the road graph and the place index (once). */
+  /**
+   * The world grew (a neighbouring block of a published map joined): the map and its extent cover the larger area, and
+   * the road graph and the places are read again if they were (the old ones serve meanwhile). A destination without a
+   * route gets one if the new roads lead there.
+   */
+  setWorld(map: MapManifest | undefined): void {
+    this.host.map = map;
+    if (this.screen?.isOpen) this.staleScreen = true;
+    else this.dropScreen();
+    if (this.loading) {
+      this.loading = undefined;
+      void this.load();
+    }
+  }
+
+  private dropScreen(): void {
+    this.staleScreen = false;
+    if (this.screen?.isOpen) return;
+    this.screen?.dispose();
+    this.screen = undefined;
+  }
+
+  /** Loads the road graph and the place index (once, and again after `setWorld`). */
   load(): Promise<void> {
     const map = this.host.map;
     if (!map) return Promise.resolve();
-    this.loading ??= (async () => {
+    if (this.loading) return this.loading;
+    const generation = ++this.loads;
+    const loading: Promise<void> = (this.loading = (async () => {
       const [g, p] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places)]);
+      // a newer load (the world grew meanwhile) wins
+      if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.places = new PlaceIndex(checkPlaces(p));
       if (this.dest && !this.route) this.plan();
     })().catch((err: unknown) => {
       console.error('[map]', err);
       this.problem = `The road graph could not be loaded: ${err instanceof Error ? err.message : String(err)}`;
-    });
-    return this.loading;
+    }));
+    return loading;
   }
 
   /** The road graph, once loaded with the map (the race designer snaps to it and draws routes on it). */
