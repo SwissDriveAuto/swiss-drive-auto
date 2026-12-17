@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createS3Store, storeFromEnv } from './s3.ts';
+
+const cfg = { endpoint: 'https://s3.example.test', region: 'eu-test-1', bucket: 'my-bucket', accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'super-secret-value', forcePathStyle: true };
+
+test('presignGet: path style, SigV4 query, no secret', async () => {
+  const url = new URL(await createS3Store(cfg).presignGet('files/ab/cdef', 300));
+  assert.equal(url.origin, 'https://s3.example.test');
+  assert.equal(url.pathname, '/my-bucket/files/ab/cdef');
+  assert.equal(url.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '300');
+  assert.match(url.searchParams.get('X-Amz-Signature') ?? '', /^[0-9a-f]{64}$/);
+  assert.match(url.searchParams.get('X-Amz-Credential') ?? '', /^AKIDEXAMPLE\/\d{8}\/eu-test-1\/s3\/aws4_request$/);
+  assert.ok(!url.toString().includes('super-secret-value'));
+});
+
+test('presignGet: virtual-host style', async () => {
+  const url = new URL(await createS3Store({ ...cfg, forcePathStyle: false }).presignGet('a.json', 60));
+  assert.equal(url.hostname, 'my-bucket.s3.example.test');
+  assert.equal(url.pathname, '/a.json');
+});
+
+test('presignGet: bad key or expiry throws', async () => {
+  const s = createS3Store(cfg);
+  await assert.rejects(s.presignGet('../x', 300));
+  await assert.rejects(s.presignGet('a', 10));
+  await assert.rejects(s.presignGet('a', 99999));
+});
+
+test('presignGet is stable for a fixed date', async () => {
+  const real = Date;
+  const fixed = real.UTC(2026, 11, 17, 12, 0, 0);
+  globalThis.Date = class extends real { constructor(...a: unknown[]) { super(...((a.length ? a : [fixed]) as [number])); } static override now() { return fixed; } } as DateConstructor;
+  try {
+    const s = createS3Store(cfg);
+    const a = await s.presignGet('a.json', 300);
+    const b = await s.presignGet('a.json', 300);
+    assert.equal(a, b);
+    assert.match(a, /X-Amz-Date=20261217T120000Z/);
+  } finally {
+    globalThis.Date = real;
+  }
+});
+
+test('head/put/getBytes: 404 is undefined, errors carry no signed URL', async () => {
+  const real = globalThis.fetch;
+  let last: Request | undefined;
+  globalThis.fetch = (async (input: Request | string | URL, init?: RequestInit) => {
+    last = new Request(input, init);
+    const m = last.method;
+    if (m === 'HEAD') return new Response(null, { status: 404 });
+    if (m === 'GET') return new Response(null, { status: 404 });
+    return new Response('<Error>AccessDenied</Error>', { status: 403 });
+  }) as typeof fetch;
+  try {
+    const s = createS3Store(cfg);
+    assert.equal(await s.head('a.json'), undefined);
+    assert.equal(await s.getBytes('a.json'), undefined);
+    await assert.rejects(s.put('a.json', new Uint8Array([1]), { contentType: 'application/json', cacheControl: 'x' }), (e: Error) => {
+      assert.match(e.message, /HTTP 403/);
+      assert.ok(!/X-Amz|super-secret|Signature/.test(e.message));
+      return true;
+    });
+    assert.equal(last?.headers.get('content-type'), 'application/json');
+    assert.equal(last?.headers.get('cache-control'), 'x');
+    assert.match(last?.headers.get('authorization') ?? '', /^AWS4-HMAC-SHA256 /);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('storeFromEnv picks the key pair by role and supports local', async () => {
+  const env = { S3_ENDPOINT: 'https://s3.example.test', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'RUN', S3_SECRET_ACCESS_KEY: 's1', S3_PUBLISH_ACCESS_KEY_ID: 'PUB', S3_PUBLISH_SECRET_ACCESS_KEY: 's2' };
+  assert.match(await storeFromEnv(env, 'runtime').presignGet('a', 60), /X-Amz-Credential=RUN%2F/);
+  assert.match(await storeFromEnv(env, 'publish').presignGet('a', 60), /X-Amz-Credential=PUB%2F/);
+  assert.throws(() => storeFromEnv({ ...env, S3_BUCKET: '' }, 'runtime'), /S3_BUCKET/);
+  assert.throws(() => storeFromEnv({ STORAGE: 'local' }, 'runtime'), /LOCAL_STORAGE_DIR/);
+  assert.match(await storeFromEnv({ STORAGE: 'local', LOCAL_STORAGE_DIR: '/nonexistent-dir-x' }, 'runtime').presignGet('a.json', 60), /^\/objects\/a\.json\?exp=\d+&sig=[0-9a-f]{64}$/);
+});
