@@ -174,6 +174,11 @@ export class RaceMap implements MapOverlay {
   /** The list's tab: `MY_RACES` or a plugin page's id. */
   private tab = MY_RACES;
 
+  /** The designer's tools; Remove object only where the host can remove things. */
+  private tools(): typeof TOOLS {
+    return this.host.removeAt ? TOOLS : TOOLS.filter((t) => t.id !== 'remove');
+  }
+
   constructor(host: RaceMapHost) {
     this.host = host;
     this.panel = el('div', { className: 'map-panel map-races' });
@@ -477,7 +482,7 @@ export class RaceMap implements MapOverlay {
       el(
         'div',
         { className: 'race-tools' },
-        ...TOOLS.map((t) => {
+        ...this.tools().map((t) => {
           const b = button(t.label, t.id === 'select' ? `Clicks only select, move and turn items; nothing is added (key ${t.key})` : t.id === 'remove' ? `A click on a building or a tree near you asks to remove it (key ${t.key})` : `A click on the empty map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
             this.tool = t.id;
             this.render();
@@ -755,7 +760,7 @@ export class RaceMap implements MapOverlay {
       return false;
     }
     if (ev.altKey) return false;
-    const tool = TOOLS.find((t) => `Digit${t.key}` === k);
+    const tool = this.tools().find((t) => `Digit${t.key}` === k);
     if (tool) {
       this.tool = tool.id;
       this.render();

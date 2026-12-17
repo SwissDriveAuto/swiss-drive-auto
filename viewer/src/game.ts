@@ -187,7 +187,7 @@ const samePhysics = (a: PhysicsOptions, b: PhysicsOptions): boolean => a.carTopS
 class GameDisposed extends Error {}
 
 export async function startGame(options: GameOptions): Promise<GameHandle> {
-  const { container, source: worldSource, userStore, settingsStorage } = options;
+  const { container, userStore, settingsStorage } = options;
   const visit = options.visit ?? {};
   const features: GameFeatures = { ...DEFAULT_FEATURES, ...options.features };
   /** The point `start` asks for (undefined: over the house or the site centre). */
@@ -198,6 +198,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const listening = new AbortController();
   const { signal } = listening;
   let disposed = false;
+  /** The world package's files; every read (tiles, manifest, map, addresses, tunnels) is cancelled by `dispose`. */
+  const worldSource: TileSource | undefined = options.source && {
+    fetch: (file, own, opts) => options.source!.fetch(file, own ? AbortSignal.any([own, signal]) : signal, opts),
+  };
   container.classList.add('yourmap-game');
   container.innerHTML = GAME_MARKUP;
   /** An element of the game's markup, by id. */
@@ -233,6 +237,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ?.isSessionSupported('immersive-vr')
       .then((ok) => ok && !disposed && container.appendChild(VRButton.createButton(renderer)))
       .catch(() => undefined);
+
+  // a headset session granted after `dispose` (the permission prompt was still open) ends at once
+  renderer.xr.addEventListener('sessionstart', () => {
+    if (disposed) void renderer.xr.getSession()?.end().catch(() => undefined);
+  });
 
   const scene = new Scene();
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
@@ -462,7 +471,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const gear = $('settings-button');
   gear.addEventListener('click', () => settingsPage.toggle());
   useSettings(settings);
-  buildingStyle = startBuildingStyle(visit.buildings ?? null, settings.options.buildingLook);
+  buildingStyle = startBuildingStyle(visit.buildings ?? null, effectiveOptions(settings, urlSettings).buildingLook);
   void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
     ?.getLayoutMap?.()
     .then((m) => {
@@ -535,6 +544,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader, furnished: boolean): Promise<number> {
     const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
+    if (disposed) {
+      for (const g of [...floorScenes, roofScene]) if (g) disposeObject(g.scene);
+      alive();
+    }
     house = new Group();
     house.name = 'house';
     floors = files.floors.map((f, i) => ({ level: f.level, name: f.name, root: floorScenes[i]!.scene }));
@@ -575,6 +588,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (furnished) {
       try {
         const model = (await loader.loadAsync(houseUrl + 'interior.glb')).scene;
+        if (disposed) {
+          disposeObject(model);
+          alive();
+        }
         model.name = 'interior';
         house.add(model);
         interior = prepareInterior(model);
@@ -582,6 +599,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const { bounds, collider: furniture } = interior;
         if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
       } catch (error) {
+        if (error instanceof GameDisposed) throw error;
         house.getObjectByName('interior')?.removeFromParent();
         interior = undefined;
         console.warn('[viewer] Could not load optional house interior', error);
@@ -632,7 +650,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
-      w.setLook(startGroundLook(groundParam, settings.options.groundLook));
+      if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');
+      w.setLook(startGroundLook(groundParam, effectiveOptions(settings, urlSettings).groundLook));
       scene.add(w.root);
       const e = w.extent;
       // a large area: a thinner haze, a wide fade at its edge, a far horizon
@@ -864,12 +883,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? 'This race cannot be started');
     if (nav?.mapOpen) nav.toggleMap();
     const race = await r.prepare(id, action);
-    if (!race?.start) return;
+    if (disposed || !race?.start) return;
     if (r.racing) r.abort('');
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
     if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
+    if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
 
@@ -905,7 +925,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       editOnMap(id) {
         void r.edit(id).then(() => {
           const st = r.current(id)?.start;
-          if (!nav) return;
+          if (disposed || !nav) return;
           if (!nav.mapOpen) nav.toggleMap();
           if (st) nav.mapScreen?.show(st.x, st.z, 2);
         });
@@ -991,8 +1011,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         void designer?.toggle(true);
       },
       testDrive,
-      removeAt: (x, z, mpp) => removals?.mapClick(x, z, mpp),
-      removalPanel: (toolOn) => removals?.designerPanel('map', toolOn),
+      // without the removals feature the designer has no Remove object tool
+      ...(removals ? { removeAt: (x: number, z: number, mpp: number) => removals?.mapClick(x, z, mpp), removalPanel: (toolOn: boolean) => removals?.designerPanel('map', toolOn) } : {}),
       closeMap: () => nav?.mapOpen && nav.toggleMap(),
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
       confirm: askConfirm,
@@ -1125,7 +1145,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   function measure(ms = MEASURE_MS): Promise<FrameSummary> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      if (disposed) return reject(new Error('the game was disposed'));
+      // the frames stop with `dispose`: the measurement ends there too
+      signal.addEventListener('abort', () => reject(new Error('the game was disposed')), { once: true });
       hud.setNote(`Measuring ${ms / 1000} s… keep still or walk normally.`);
       measurement = new Measurement(ms, (s) => {
         lastSummary = s;
@@ -1362,6 +1385,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return `Could not load the roads: ${err instanceof Error ? err.message : String(err)}`;
     });
     const d = await drivingLoad;
+    if (disposed) return;
     if (typeof d === 'string') {
       hud.setNote(d);
       return;
@@ -1887,12 +1911,22 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     throw err;
   });
 
-  /** Stops the game for good: the frame loop, the listeners, the sound, the streaming; frees the GPU and empties the container. */
-  async function dispose(): Promise<void> {
-    if (disposed) return;
+  let disposing: Promise<void> | undefined;
+  /** Stops the game for good: the frame loop, the listeners, the sound, the streaming; frees the GPU and empties the container. Every call waits for the same teardown. */
+  function dispose(): Promise<void> {
+    return (disposing ??= teardown());
+  }
+
+  async function teardown(): Promise<void> {
     disposed = true;
+    // an edit not yet written by the draft autosave is kept
+    if (races) await Promise.race([races.flushDraft().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 2000))]);
     plugins.dispose();
     renderer.setAnimationLoop(null);
+    // what waits for frames that no longer come: a walk, a teleport
+    autopilot?.resolve(false);
+    autopilot = undefined;
+    teleporter?.cancel();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);

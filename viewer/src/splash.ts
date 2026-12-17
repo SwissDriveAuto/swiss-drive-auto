@@ -2,6 +2,9 @@
  * The start screen: the logo and a loading bar over the scene while it loads, so the half-built world (tiles still
  * arriving, the camera not yet placed) is never seen. It fades out once the first view is ready.
  */
+/** The pending hide of a screen's last `done` (a game started again reuses the element and cancels it). */
+const pendingHide = new WeakMap<HTMLElement, () => void>();
+
 export class Splash {
   private readonly bar: HTMLElement;
   private readonly text: HTMLElement;
@@ -15,6 +18,7 @@ export class Splash {
     this.bar = el.querySelector<HTMLElement>('.splash-fill')!;
     this.text = el.querySelector<HTMLElement>('.splash-status')!;
     // shown again from the start (a game started again after `dispose` reuses the screen)
+    pendingHide.get(el)?.();
     el.hidden = false;
     el.classList.remove('splash-out', 'splash-error');
     this.bar.style.width = '0%';
@@ -35,9 +39,18 @@ export class Splash {
   done(): void {
     this.step('Ready', 1, 1);
     this.el.classList.add('splash-out');
-    this.el.addEventListener('transitionend', () => (this.el.hidden = true), { once: true });
+    const hide = () => {
+      pendingHide.delete(this.el);
+      this.el.hidden = true;
+    };
+    this.el.addEventListener('transitionend', hide, { once: true });
     // a hidden tab gets no transition events: hide it in any case
-    setTimeout(() => (this.el.hidden = true), 1500);
+    const timer = setTimeout(hide, 1500);
+    pendingHide.set(this.el, () => {
+      clearTimeout(timer);
+      this.el.removeEventListener('transitionend', hide);
+      pendingHide.delete(this.el);
+    });
   }
 
   /** Stays up with the reason the scene could not load. */

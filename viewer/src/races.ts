@@ -407,6 +407,11 @@ export class Races {
     }
   }
 
+  /** Writes the edited race's draft now if it has unsaved changes the autosave has not written yet (a game about to be disposed). */
+  async flushDraft(): Promise<void> {
+    if (this.editor?.dirty) await this.saveDraft();
+  }
+
   private async saveDraft(): Promise<void> {
     const e = this.editor;
     if (!e || this.draftSaved) return;
