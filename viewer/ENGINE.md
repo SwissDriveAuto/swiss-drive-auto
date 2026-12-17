@@ -37,7 +37,7 @@ Only what `src/engine.ts` exports is the API; other modules may change at any ti
 | `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Undefined: no house. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. |
-| `features` | `{ imagery, removals, xr }`, all on by default (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing buildings and trees for good, WebXR. |
+| `features` | `{ imagery, removals, xr, addresses }`, all on by default (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing buildings and trees for good, WebXR, the package's address layer (location line, building addresses as map destinations). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
 | `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. |
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
 | `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |

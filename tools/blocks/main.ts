@@ -5,7 +5,9 @@
  *   npm run blocks -- download <selection> [--yes]    the swisstopo data of the blocks, one block at a time
  *   npm run blocks -- build    <selection> [--yes]    the blocks into <map dir>/<block id>
  *   npm run blocks -- overview                        the overview map for the block picker (overview.ts)
+ *   npm run blocks -- publish --blocks <ids> --to <s3|dir:path> [--yes]   built blocks to object storage (publish.ts)
  */
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +20,10 @@ import { cantonOutline } from '../map/world/region.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { buildBlocks, readBlockState } from './build.ts';
 import { buildOverview } from './overview.ts';
+import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
+import { createLocalStore } from '../storage/local.ts';
+import { storeFromEnv } from '../storage/s3.ts';
+import type { ObjectWriter } from '../storage/types.ts';
 import { resolveSelection, type Selection } from './select.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
@@ -39,6 +45,8 @@ Commands:
   download           Download their swisstopo data, one block at a time (dry run without --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
+  publish            Upload built blocks (--blocks) to object storage, content-addressed, with an
+                     index per revision and catalog.json (dry run without --yes; README "Publishing").
 
 Options:
   --imagery <q>      download: low (2 m, default; roof colours), high (10 cm, large) or none.
@@ -46,7 +54,12 @@ Options:
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
   --jobs <n>         build: jobs at once (default: CPU cores - 2).
-  --yes              Download or build; without it, show what would happen.
+  --to <where>       publish: s3 (S3_* and S3_PUBLISH_* from the environment or .env) or dir:<path>.
+  --layers <a,b>     publish: the layers (default ${DEFAULT_LAYERS.join(',')}; all: ${LAYERS.join(',')}).
+  --no-activate      publish: upload and index, keep the catalog's active revisions.
+  --public           publish: Cache-Control public (a public bucket or web server; default private).
+  --dry-run          publish: show what would be uploaded (also the default without --yes).
+  --yes              Download, build or publish; without it, show what would happen.
   -h, --help         This help.`;
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
@@ -65,6 +78,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
       'data-dir': { type: 'string' },
       out: { type: 'string' },
       jobs: { type: 'string' },
+      to: { type: 'string' },
+      layers: { type: 'string' },
+      'no-activate': { type: 'boolean', default: false },
+      public: { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -77,6 +95,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
+  if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), log);
   if (!['list', 'download', 'build'].includes(command)) {
     log(`unknown command ${command}\n\n${USAGE}`);
     return 2;
@@ -160,6 +179,46 @@ async function selection(values: Record<string, string | boolean | undefined>, d
     }
   }
   return sel;
+}
+
+async function publish(values: { blocks?: string; to?: string; layers?: string; 'no-activate'?: boolean; public?: boolean; 'dry-run'?: boolean; yes?: boolean }, mapDir: string, log: (l: string) => void): Promise<number> {
+  const blocks = (values.blocks ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!blocks.length || !values.to) {
+    log('publish needs --blocks <ids> and --to s3 or --to dir:<path>');
+    return 2;
+  }
+  let store: ObjectWriter;
+  if (values.to.startsWith('dir:')) store = createLocalStore({ dir: path.resolve(values.to.slice(4)), secret: 'unused', urlPrefix: '/' });
+  else if (values.to === 's3') {
+    if (existsSync('.env')) process.loadEnvFile('.env');
+    store = storeFromEnv(process.env, 'publish');
+  } else {
+    log('--to is s3 or dir:<path>');
+    return 2;
+  }
+  const layers = values.layers ? (values.layers.split(',').map((s) => s.trim()) as Layer[]) : undefined;
+  const dryRun = !!values['dry-run'] || !values.yes;
+  const t0 = performance.now();
+  const res = await publishBlocks({ mapDir, blocks, store, ...(layers ? { layers } : {}), dryRun, activate: !values['no-activate'], publicCache: !!values.public, log });
+  printPublish(res, log);
+  log(`${dryRun ? 'Dry run, nothing uploaded: run again with --yes.' : `done in ${((performance.now() - t0) / 1000).toFixed(1)} s`}`);
+  return 0;
+}
+
+const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
+
+function printPublish(res: PublishResult, log: (l: string) => void): void {
+  for (const b of res.blocks) {
+    log(`\n${b.block}  revision ${b.revision}  ${b.files} files, ${mb(b.bytes)}`);
+    for (const [layer, l] of Object.entries(b.perLayer)) log(`  ${layer.padEnd(13)} ${String(l.files).padStart(6)} files ${mb(l.bytes).padStart(10)}  ${l.new} new`);
+    log(`  ${res.dryRun ? 'to upload' : 'uploaded'}: ${b.uploaded} objects, ${mb(b.uploadedBytes)} (incl. manifest and index when new); already there: ${b.present}`);
+    const reasons = new Map<string, number>();
+    for (const e of b.excluded) reasons.set(e.reason, (reasons.get(e.reason) ?? 0) + 1);
+    log(`  excluded: ${[...reasons].map(([r, n]) => `${n} ${r}`).join('; ') || 'none'}`);
+    for (const e of b.excluded.filter((x) => x.reason === 'not referenced by the manifest').slice(0, 10)) log(`    unreferenced: ${e.path}`);
+    log(`  manifest: removed ${b.manifestDiff.removed.join(', ') || 'nothing'}${b.manifestDiff.changed.length ? `; ${b.manifestDiff.changed.join('; ')}` : ''}`);
+  }
+  log(res.catalogWritten ? '\ncatalog.json updated' : res.dryRun ? '' : '\ncatalog.json unchanged');
 }
 
 async function overview(swisstopoDir: string, out: string | undefined, log: (l: string) => void): Promise<number> {

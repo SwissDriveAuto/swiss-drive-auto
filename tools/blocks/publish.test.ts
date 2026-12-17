@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createLocalStore } from '../storage/local.ts';
+import type { ObjectWriter } from '../storage/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldManifest } from '../map/world/types.ts';
+import { legacyFormatId } from '../lib/format-id.ts';
+import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
+import { MANIFEST_FIELDS, planBlock, publishBlocks, sanitizeManifest } from './publish.ts';
+
+/** A tiny fictional block (16 km grid, made-up numbers): two terrain tiles and one file per other layer. */
+const BLOCK = '2592-1200';
+const NEIGHBOUR = '2608-1200';
+
+function manifestOf(e: number): WorldManifest {
+  return {
+    format: legacyFormatId(WORLD_FORMAT) as typeof WORLD_FORMAT,
+    version: 2,
+    generator: 'test build',
+    created: '2026-01-02T03:04:05.000Z',
+    origin: { e0: e + 8000, n0: 1208000 },
+    crs: { horizontal: 'EPSG:2056', vertical: 'LN02', frame: 'x = E - E0, y = H, z = -(N - N0); metres' },
+    area: { minX: -8000, maxX: 8000, minZ: -8000, maxZ: 8000 },
+    grid: { originE: e, originN: 1216000, rootSize: 16000, cols: 1, rows: 1, levels: 2 },
+    levels: [],
+    posts: 4,
+    terrain: { files: 'terrain/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 400, 900, 1 | TILE_FLAG_GROUND | TILE_FLAG_IMAGERY_LOW], [1, 0, 0, 400, 800, TILE_FLAG_GROUND]] },
+    imagery: { files: 'imagery/{set}/{level}/{x}_{y}.jpg', sets: { low: { levels: [0], tiles: 1, bytes: 3 }, high: { levels: [], tiles: 0, bytes: 0 } } },
+    ground: { files: 'ground/{level}/{x}_{y}.bin', size: 4, tiles: 2 },
+    buildings: { level: 1, files: 'buildings/{x}_{y}.glb', tiles: [[0, 0, 400, 500, 3, 30]] },
+    roads: { level: 1, files: 'roads/{x}_{y}.glb', tiles: [[0, 0, 400, 500, 1, 10]] },
+    roadLines: { level: 1, files: 'roads/lines/{x}_{y}.json', tiles: [[0, 0, 400, 500, 1, 10]] },
+    map: { originX: -8000, originZ: -8000, levels: [{ size: 8000, quantum: 2, minMetresPerPixel: 12, files: 'map/0/{x}_{y}.json', tiles: [[0, 0]] }], graph: 'nav/graph.json', places: 'nav/places.json', counts: { nodes: 0, edges: 0, places: {} } },
+    tunnels: { files: ['roads/tunnels.json'], portals: 0, lines: 0, length: 0 },
+    address: { files: 'nav/address/{x}_{y}.json', size: 1000, originX: -8000, originZ: -8000, tiles: [[0, 0]], counts: { addresses: 1, roads: 0, exits: 0, localities: 0 } },
+    totals: { terrainTiles: 2, terrainTriangles: 0, buildings: 3, buildingTriangles: 30, roadTriangles: 10, textureBytes: 0, bytes: 0 },
+    progress: [{ level: 0, planned: 1, built: 1 }],
+    sources: [
+      { dataset: 'swissALTI3D', collection: 'ch.swisstopo.swissalti3d', dates: ['2020'], tiles: 1 },
+      { dataset: 'swissTLM3D', collection: 'ch.swisstopo.swisstlm3d', dates: ['2026'], tiles: 1 },
+    ],
+    attribution: '© swisstopo',
+  } as unknown as WorldManifest;
+}
+
+const FILES = ['terrain/0/0_0.bin', 'terrain/1/0_0.bin', 'ground/0/0_0.bin', 'ground/1/0_0.bin', 'imagery/low/0/0_0.jpg', 'buildings/0_0.glb', 'roads/0_0.glb', 'roads/lines/0_0.json', 'map/0/0_0.json', 'nav/graph.json', 'nav/places.json', 'roads/tunnels.json', 'nav/address/0_0.json'];
+
+function writeBlock(mapDir: string, id: string, e: number, salt = ''): string {
+  const dir = path.join(mapDir, id);
+  for (const f of FILES) {
+    mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    writeFileSync(path.join(dir, f), `${id}:${f}${salt}`);
+  }
+  mkdirSync(path.join(dir, '.cache/heights'), { recursive: true });
+  writeFileSync(path.join(dir, '.cache/heights/x.bin'), 'cache');
+  writeFileSync(path.join(dir, 'build-state.json'), '{"secret":"local"}');
+  writeFileSync(path.join(dir, 'block.json'), JSON.stringify({ format: 'your-map-block', version: 1, id, cells: ['2593,1201', '2594,1201'], aerial: false, built: '2026-01-02T03:04:05.000Z', bytes: 1 }));
+  writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifestOf(e)));
+  return dir;
+}
+
+function setup() {
+  const root = mkdtempSync(path.join(tmpdir(), 'publish-'));
+  const mapDir = path.join(root, 'ch');
+  writeBlock(mapDir, BLOCK, 2592000);
+  const store = createLocalStore({ dir: path.join(root, 'bucket'), secret: 's', urlPrefix: '/' });
+  return { root, mapDir, store };
+}
+
+/** Counts the puts of a store, and throws after `failAfter` of them. */
+function counting(store: ObjectWriter, failAfter = Infinity) {
+  const keys: string[] = [];
+  const wrapped: ObjectWriter = {
+    head: (k) => store.head(k),
+    getBytes: (k) => store.getBytes(k),
+    async put(k, b, o) {
+      if (keys.length >= failAfter) throw new Error('network down');
+      keys.push(k);
+      await store.put(k, b, o);
+    },
+  };
+  return { store: wrapped, keys };
+}
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const catalogOf = async (store: ObjectWriter): Promise<Catalog | undefined> => {
+  const b = await store.getBytes(CATALOG_KEY);
+  return b && checkCatalog(JSON.parse(new TextDecoder().decode(b)));
+};
+
+test('allow-list: the default layers, nothing else; local files and excluded layers are reported', async () => {
+  const { mapDir } = setup();
+  const plan = await planBlock(mapDir, BLOCK);
+  assert.deepEqual(plan.files.map((f) => f.path).sort(), FILES.filter((f) => !f.startsWith('imagery/') && !f.startsWith('nav/address/')).sort());
+  const reasons = Object.fromEntries(plan.excluded.map((e) => [e.path, e.reason]));
+  assert.deepEqual(reasons, {
+    '.cache/heights/x.bin': 'build cache',
+    'build-state.json': 'build state (local)',
+    'block.json': 'block state (local)',
+    'manifest.json': 'replaced by the sanitized manifest',
+    'imagery/low/0/0_0.jpg': 'layer imagery not published',
+    'nav/address/0_0.json': 'layer address not published',
+  });
+  assert.deepEqual(plan.manifestDiff.removed.sort(), ['address', 'imagery']);
+  const all = await planBlock(mapDir, BLOCK, ['terrain', 'ground', 'imagery', 'buildings', 'roads', 'roadLines', 'map', 'tunnels', 'address']);
+  assert.equal(all.files.length, FILES.length);
+});
+
+test('index: hashes, sizes, types, coverage, credits; revision is deterministic', async () => {
+  const { mapDir } = setup();
+  const plan = await planBlock(mapDir, BLOCK);
+  const index = checkBlockIndex(JSON.parse(new TextDecoder().decode(plan.indexBytes)));
+  assert.equal(index.block, BLOCK);
+  assert.match(index.revision, /^20260102-[0-9a-f]{12}$/);
+  assert.deepEqual(index.grid, { crs: 'EPSG:2056', blockSize: 16000, cellSize: 1000, e: 2592000, n: 1200000 });
+  assert.deepEqual(index.origin, { e0: 2600000, n0: 1208000 });
+  assert.deepEqual(index.coverage, ['2593,1201', '2594,1201']);
+  assert.equal(index.worldFormatVersion, 2);
+  assert.equal(index.credits.attribution, '© swisstopo');
+  assert.deepEqual(index.credits.datasets.map((d) => d.dataset), ['swissALTI3D', 'swissTLM3D']);
+  assert.equal(index.credits.terms.length, 1);
+  const glb = index.files['buildings/0_0.glb']!;
+  assert.deepEqual(glb, { sha256: sha(`${BLOCK}:buildings/0_0.glb`), size: `${BLOCK}:buildings/0_0.glb`.length, type: 'model/gltf-binary' });
+  assert.equal(index.manifest.sha256, createHash('sha256').update(plan.manifestBytes).digest('hex'));
+  assert.equal((await planBlock(mapDir, BLOCK)).revision, plan.revision);
+});
+
+test('sanitized manifest: current format id, no excluded layers, flags cleared, unknown field refused, race stamp kept (viewer/publish-stamp.test.ts)', () => {
+  const raw = manifestOf(2592000);
+  const { manifest } = sanitizeManifest(raw, ['terrain', 'buildings', 'roads', 'roadLines', 'map', 'tunnels']);
+  assert.equal(manifest.format, WORLD_FORMAT);
+  assert.equal(manifest.imagery, undefined);
+  assert.equal(manifest.address, undefined);
+  assert.equal(manifest.ground, undefined);
+  assert.deepEqual(manifest.terrain.tiles.map((t) => t[5]), [1, 0]);
+  assert.equal(raw.terrain.tiles[0]![5], 1 | TILE_FLAG_GROUND | TILE_FLAG_IMAGERY_LOW, 'the input is not changed');
+  assert.throws(() => sanitizeManifest({ ...raw, buildMachine: 'x' }, ['terrain']), /buildMachine not classified/);
+  assert.throws(() => sanitizeManifest({ ...raw, generator: '/home/someone/build' }, ['terrain']), /local path/);
+});
+
+test('every top-level field of a world manifest is classified', () => {
+  // the fields of the test manifest are the full WorldManifest set: a new one must be added to MANIFEST_FIELDS
+  const fields = Object.keys(manifestOf(0)).concat('buildingsFar').sort();
+  assert.deepEqual(Object.keys(MANIFEST_FIELDS).sort(), fields);
+});
+
+test('symlink leading outside the block and missing files are refused', async () => {
+  const { root, mapDir } = setup();
+  const outside = path.join(root, 'outside.glb');
+  writeFileSync(outside, 'private');
+  const target = path.join(mapDir, BLOCK, 'buildings/0_0.glb');
+  const { rmSync } = await import('node:fs');
+  rmSync(target);
+  symlinkSync(outside, target);
+  await assert.rejects(planBlock(mapDir, BLOCK), /leads outside the block folder/);
+  rmSync(target);
+  await assert.rejects(planBlock(mapDir, BLOCK), /missing/);
+});
+
+test('traversal in a manifest pattern is refused', async () => {
+  const { mapDir } = setup();
+  const file = path.join(mapDir, BLOCK, 'manifest.json');
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  m.tunnels.files = ['../../secret.json'];
+  writeFileSync(file, JSON.stringify(m));
+  await assert.rejects(planBlock(mapDir, BLOCK), /looks like a local path|refused path/);
+});
+
+test('publish, re-publish uploads nothing, one changed tile uploads that file + index + catalog', async () => {
+  const { mapDir, store } = setup();
+  const first = await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  assert.ok(first.catalogWritten);
+  const cat = (await catalogOf(store))!;
+  const rev = first.blocks[0]!.revision;
+  assert.deepEqual(cat.blocks[BLOCK], { revisions: [rev], active: rev, indexSha256: cat.blocks[BLOCK]!.indexSha256 });
+  const plan = await planBlock(mapDir, BLOCK);
+  for (const f of plan.files) assert.ok(await store.head(fileKey(f.sha256, f.path)), f.path);
+  assert.ok(await store.head(indexKey(BLOCK, rev)));
+
+  const again = counting(store);
+  const r2 = await publishBlocks({ mapDir, blocks: [BLOCK], store: again.store });
+  assert.deepEqual(again.keys, []);
+  assert.equal(r2.catalogWritten, false);
+
+  writeFileSync(path.join(mapDir, BLOCK, 'roads/0_0.glb'), 'changed road tile');
+  const third = counting(store);
+  const r3 = await publishBlocks({ mapDir, blocks: [BLOCK], store: third.store });
+  const rev3 = r3.blocks[0]!.revision;
+  assert.notEqual(rev3, rev);
+  assert.deepEqual(third.keys, [fileKey(sha('changed road tile'), 'roads/0_0.glb'), indexKey(BLOCK, rev3), CATALOG_KEY]);
+  const cat3 = (await catalogOf(store))!;
+  assert.deepEqual(cat3.blocks[BLOCK]!.revisions, [rev, rev3]);
+  assert.equal(cat3.blocks[BLOCK]!.active, rev3);
+});
+
+test('a neighbour block writes its own index only', async () => {
+  const { mapDir, store } = setup();
+  writeBlock(mapDir, NEIGHBOUR, 2608000);
+  const c = counting(store);
+  await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store: c.store });
+  assert.ok(c.keys.some((k) => k.startsWith(`indexes/${NEIGHBOUR}/`)));
+  assert.ok(!c.keys.some((k) => k.startsWith(`indexes/${BLOCK}/`)));
+});
+
+test('an interrupted upload keeps the old catalog; running again completes it', async () => {
+  const { mapDir, store } = setup();
+  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  const before = await store.getBytes(CATALOG_KEY);
+  for (const f of ['terrain/0/0_0.bin', 'buildings/0_0.glb', 'map/0/0_0.json']) writeFileSync(path.join(mapDir, BLOCK, f), `new ${f}`);
+  const broken = counting(store, 2);
+  await assert.rejects(publishBlocks({ mapDir, blocks: [BLOCK], store: broken.store, concurrency: 1 }), /network down/);
+  assert.deepEqual(await store.getBytes(CATALOG_KEY), before);
+  const resumed = counting(store);
+  const r = await publishBlocks({ mapDir, blocks: [BLOCK], store: resumed.store });
+  assert.equal(resumed.keys.filter((k) => k.startsWith('files/')).length, 1, 'the two files already uploaded are skipped');
+  assert.equal((await catalogOf(store))!.blocks[BLOCK]!.active, r.blocks[0]!.revision);
+});
+
+test('--no-activate keeps the active revision; dry run uploads nothing', async () => {
+  const { mapDir, store } = setup();
+  const r1 = await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  writeFileSync(path.join(mapDir, BLOCK, 'roads/0_0.glb'), 'other');
+  const dry = counting(store);
+  const d = await publishBlocks({ mapDir, blocks: [BLOCK], store: dry.store, dryRun: true });
+  assert.deepEqual(dry.keys, []);
+  assert.equal(d.blocks[0]!.uploaded, 2, 'one file and the index');
+  const r2 = await publishBlocks({ mapDir, blocks: [BLOCK], store, activate: false });
+  const cat = (await catalogOf(store))!;
+  assert.equal(cat.blocks[BLOCK]!.active, r1.blocks[0]!.revision);
+  assert.deepEqual(cat.blocks[BLOCK]!.revisions, [r1.blocks[0]!.revision, r2.blocks[0]!.revision]);
+});

@@ -65,7 +65,7 @@ const handle = await startGame({
   source: new PackageSource('./map/'),
   userStore: store,
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
-  features: { imagery: false, removals: false, xr: false },
+  features: { imagery: false, removals: false, xr: false, addresses: true },
   plugins: [examplePlugin],
 });
 // for the console and test scripts

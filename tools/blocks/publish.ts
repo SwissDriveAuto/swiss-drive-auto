@@ -1,0 +1,417 @@
+/**
+ * The map publisher (tools/blocks/README.md, "Publishing"): uploads built
+ * blocks to object storage, content-addressed, with an index per block
+ * revision and a static catalog, so any static or S3-compatible host can
+ * serve them without a server or a database.
+ *
+ * This is the boundary of what leaves the owner's machine: files are listed
+ * from the manifest (an allow-list), never by walking the folder; the
+ * manifest is rebuilt from classified fields only.
+ */
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
+import path from 'node:path';
+import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
+import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
+import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from './publish-format.ts';
+
+/** The layers of a world package a publish can include (manifest keys). */
+export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address'] as const;
+export type Layer = (typeof LAYERS)[number];
+/** Published unless asked otherwise: everything except the aerial imagery and the address layer. */
+export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address');
+
+/**
+ * Every top-level field of a world manifest and what the publisher does with
+ * it: `keep` (copied), `layer` (copied when that layer is published) or
+ * `drop`. A field not listed here stops the publish: decide it first.
+ */
+export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>> = {
+  format: 'keep', // set to the current world format id, as the local server's stitched manifest has it (race stamps)
+  version: 'keep',
+  generator: 'keep', // the build tool's name
+  created: 'keep', // build time; the revision id takes its date
+  origin: 'keep', // the block centre (race stamps, world frame)
+  crs: 'keep',
+  area: 'keep',
+  grid: 'keep',
+  levels: 'keep',
+  posts: 'keep',
+  totals: 'keep',
+  progress: 'keep',
+  sources: 'keep', // race stamps are made from it; credits
+  attribution: 'keep',
+  terrain: 'layer',
+  ground: 'layer',
+  imagery: 'layer',
+  buildings: 'layer',
+  buildingsFar: 'layer',
+  roads: 'layer',
+  roadLines: 'layer',
+  map: 'layer',
+  tunnels: 'layer',
+  address: 'layer',
+};
+
+/** Terms pages of the source datasets, by data owner (collection prefix). */
+const TERMS: Record<string, string> = { 'ch.swisstopo.': 'https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices' };
+
+export interface PlannedFile extends IndexedFile {
+  /** Package-relative path. */
+  path: string;
+  layer: Layer;
+}
+
+export interface ExcludedFile {
+  path: string;
+  reason: string;
+}
+
+/** What one block would publish. */
+export interface BlockPlan {
+  block: string;
+  revision: string;
+  index: BlockIndex;
+  /** The index file's bytes. */
+  indexBytes: Uint8Array;
+  manifestBytes: Uint8Array;
+  files: PlannedFile[];
+  excluded: ExcludedFile[];
+  /** Top-level manifest fields: removed, changed (with why) and kept. */
+  manifestDiff: { removed: string[]; changed: string[] };
+}
+
+const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+const json = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const SAFE_PATH = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$/;
+
+/** Refuses a package path that could leave the block folder or is not a plain relative path. */
+export function checkPackagePath(p: string): string {
+  if (!SAFE_PATH.test(p) || p.split('/').some((s) => s === '.' || s === '..')) throw new Error(`refused path ${JSON.stringify(p)}: not a plain path inside the block`);
+  return p;
+}
+
+/** Fails when a string anywhere in the manifest looks like a local path, a URL or an address. */
+function checkNoLocalStrings(v: unknown, where: string): void {
+  if (typeof v === 'string') {
+    if (/^[/~]|^[A-Za-z]:|\\|:\/\/|@|\.\.|\/home\/|\/Users\//.test(v)) throw new Error(`manifest ${where}: ${JSON.stringify(v)} looks like a local path, URL or address`);
+  } else if (Array.isArray(v)) v.forEach((x, i) => checkNoLocalStrings(x, `${where}[${i}]`));
+  else if (isObject(v)) for (const [k, x] of Object.entries(v)) checkNoLocalStrings(x, where ? `${where}.${k}` : k);
+}
+
+/**
+ * The manifest as published: only classified fields, layers not published
+ * removed, the imagery flags of terrain tiles cleared without the imagery.
+ */
+export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { manifest: WorldManifest; diff: BlockPlan['manifestDiff'] } {
+  if (!isObject(raw)) throw new Error('manifest: not an object');
+  const unknown = Object.keys(raw).filter((k) => !(k in MANIFEST_FIELDS));
+  if (unknown.length) throw new Error(`manifest field(s) ${unknown.join(', ')} not classified: decide them in MANIFEST_FIELDS (tools/blocks/publish.ts) before publishing`);
+  const out: Record<string, unknown> = {};
+  const removed: string[] = [];
+  const changed: string[] = [];
+  for (const [k, v] of Object.entries(raw)) {
+    const kind = MANIFEST_FIELDS[k]!;
+    if (kind === 'drop' || (kind === 'layer' && !layers.includes(k as Layer))) removed.push(k);
+    else out[k] = structuredClone(v);
+  }
+  if (out.format !== WORLD_FORMAT) {
+    changed.push(`format: ${JSON.stringify(out.format)} → ${JSON.stringify(WORLD_FORMAT)}`);
+    out.format = WORLD_FORMAT;
+  }
+  const m = out as unknown as WorldManifest;
+  if (!m.terrain) throw new Error('the terrain layer must be published');
+  if (!m.imagery) {
+    const mask = TILE_FLAG_IMAGERY_LOW | TILE_FLAG_IMAGERY_HIGH;
+    let cleared = 0;
+    for (const t of m.terrain.tiles) if (t[5] & mask) (t[5] &= ~mask), cleared++;
+    if (cleared) changed.push(`terrain: imagery flags cleared on ${cleared} tiles`);
+  }
+  if (!m.ground) {
+    let cleared = 0;
+    for (const t of m.terrain.tiles) if (t[5] & TILE_FLAG_GROUND) (t[5] &= ~TILE_FLAG_GROUND), cleared++;
+    if (cleared) changed.push(`terrain: ground flags cleared on ${cleared} tiles`);
+  }
+  checkNoLocalStrings(m, '');
+  return { manifest: m, diff: { removed, changed } };
+}
+
+const fill = (pattern: string, vars: Record<string, number | string>): string => pattern.replace(/\{(\w+)\}/g, (all, k: string) => (k in vars ? String(vars[k]) : all));
+
+function layerFiles(l: WorldLayer | undefined): string[] {
+  return l ? l.tiles.map((t) => fill(l.files, { x: t[0], y: t[1] })) : [];
+}
+
+/** The package files each layer of a manifest references (the knowledge the viewer's streamer uses). */
+export function manifestFiles(m: WorldManifest): Map<Layer, string[]> {
+  const out = new Map<Layer, string[]>();
+  const tiles = m.terrain.tiles;
+  out.set('terrain', tiles.map(([level, x, y]) => fill(m.terrain.files, { level, x, y })));
+  if (m.ground) out.set('ground', tiles.filter((t) => t[5] & TILE_FLAG_GROUND).map(([level, x, y]) => fill(m.ground!.files, { level, x, y })));
+  if (m.imagery) {
+    const sets = [['low', TILE_FLAG_IMAGERY_LOW], ['high', TILE_FLAG_IMAGERY_HIGH]] as const;
+    out.set('imagery', sets.flatMap(([set, flag]) => tiles.filter((t) => t[5] & flag).map(([level, x, y]) => fill(m.imagery!.files, { set, level, x, y }))));
+  }
+  for (const k of ['buildings', 'buildingsFar', 'roads', 'roadLines'] as const) if (m[k]) out.set(k, layerFiles(m[k]));
+  if (m.map) out.set('map', [...m.map.levels.flatMap((l) => l.tiles.map(([x, y]) => fill(l.files, { x, y }))), m.map.graph, m.map.places]);
+  if (m.tunnels) out.set('tunnels', [...m.tunnels.files]);
+  if (m.address) out.set('address', m.address.tiles.map(([x, y]) => fill(m.address!.files, { x, y })));
+  return out;
+}
+
+async function walk(dir: string, rel = ''): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await readdir(path.join(dir, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...(await walk(dir, r)));
+    else out.push(r);
+  }
+  return out;
+}
+
+const LOCAL_FILES: Record<string, string> = { 'build-state.json': 'build state (local)', 'block.json': 'block state (local)', 'manifest.json': 'replaced by the sanitized manifest' };
+
+function creditsOf(m: WorldManifest): Credits {
+  const datasets = (m.sources ?? []).map((s) => ({ dataset: s.dataset, collection: s.collection, dates: [...s.dates] }));
+  const terms = [...new Set(datasets.map((d) => Object.entries(TERMS).find(([prefix]) => d.collection.startsWith(prefix))?.[1]))];
+  if (terms.includes(undefined)) throw new Error(`no terms of use known for the source(s) ${datasets.filter((d) => !Object.keys(TERMS).some((p) => d.collection.startsWith(p))).map((d) => d.dataset).join(', ')}: add them to TERMS in tools/blocks/publish.ts`);
+  return { attribution: m.attribution || '© swisstopo', datasets, terms: terms as string[] };
+}
+
+/** Plans one block: reads and hashes the files its manifest references; nothing is uploaded. */
+export async function planBlock(mapDir: string, block: string, layers: readonly Layer[] = DEFAULT_LAYERS): Promise<BlockPlan> {
+  const id = parseBlockId(block);
+  const dir = await realpath(path.join(mapDir, block));
+  const state = JSON.parse(await readFile(path.join(dir, 'block.json'), 'utf8')) as { cells?: unknown };
+  const coverage = Array.isArray(state.cells) ? state.cells.filter((c): c is string => typeof c === 'string' && /^\d+,\d+$/.test(c)) : [];
+  const { manifest, diff } = sanitizeManifest(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')), layers);
+  const files: PlannedFile[] = [];
+  const seen = new Set<string>();
+  for (const [layer, list] of manifestFiles(manifest)) {
+    for (const p of list) {
+      checkPackagePath(p);
+      if (seen.has(p)) continue;
+      seen.add(p);
+      const type = contentTypeFor(p);
+      const abs = path.join(dir, ...p.split('/'));
+      const st = await lstat(abs).catch(() => undefined);
+      if (!st) throw new Error(`${block}: ${p} is referenced by the manifest but missing`);
+      const real = await realpath(abs);
+      if (!real.startsWith(dir + path.sep)) throw new Error(`${block}: ${p} leads outside the block folder`);
+      const bytes = new Uint8Array(await readFile(real));
+      files.push({ path: p, layer, sha256: sha256(bytes), size: bytes.length, type });
+    }
+  }
+  files.sort((a, b) => (a.path < b.path ? -1 : 1));
+
+  const excluded: ExcludedFile[] = [];
+  const all = await walk(dir);
+  const notPublished = new Map<string, Layer>();
+  const raw = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')) as WorldManifest;
+  for (const [layer, list] of manifestFiles(raw)) for (const p of list) if (!seen.has(p)) notPublished.set(p, layer);
+  for (const p of all) {
+    if (seen.has(p)) continue;
+    const reason = p.startsWith('.cache/') ? 'build cache' : (LOCAL_FILES[p] ?? (notPublished.has(p) ? `layer ${notPublished.get(p)} not published` : 'not referenced by the manifest'));
+    excluded.push({ path: p, reason });
+  }
+
+  const manifestBytes = json(manifest);
+  const body = {
+    format: BLOCK_INDEX_FORMAT,
+    version: BLOCK_INDEX_VERSION as typeof BLOCK_INDEX_VERSION,
+    block,
+    grid: { crs: 'EPSG:2056' as const, blockSize: BLOCK_SIZE, cellSize: CELL_SIZE, e: id.e, n: id.n },
+    origin: { e0: manifest.origin.e0, n0: manifest.origin.n0 },
+    coverage,
+    worldFormatVersion: manifest.version,
+    credits: creditsOf(manifest),
+    manifest: { sha256: sha256(manifestBytes), size: manifestBytes.length, type: 'application/json' },
+    files: Object.fromEntries(files.map((f) => [f.path, { sha256: f.sha256, size: f.size, type: f.type }])),
+  };
+  const date = (Number.isNaN(Date.parse(manifest.created)) ? new Date(0) : new Date(manifest.created)).toISOString().slice(0, 10).replaceAll('-', '');
+  const revision = `${date}-${sha256(json(body)).slice(0, 12)}`;
+  const { format, version, block: b, ...rest } = body;
+  const index: BlockIndex = { format, version, block: b, revision, ...rest };
+  return { block, revision, index, indexBytes: json(index), manifestBytes, files, excluded, manifestDiff: diff };
+}
+
+export interface PublishOptions {
+  /** The folder of block folders (`data/ch`). */
+  mapDir: string;
+  blocks: string[];
+  store: ObjectWriter;
+  layers?: readonly Layer[];
+  /** Plan and compare with the store, upload nothing. */
+  dryRun?: boolean;
+  /** Make the new revisions active in the catalog (default true). */
+  activate?: boolean;
+  /** Cache-Control `public` for the immutable objects (a public bucket or web server); default `private`. */
+  publicCache?: boolean;
+  /** Uploads at once (default 8). */
+  concurrency?: number;
+  /** New files read back byte for byte after the upload (default 16, plus the index and the manifest). */
+  verifySample?: number;
+  now?: () => Date;
+  log?: (line: string) => void;
+}
+
+export interface BlockResult {
+  block: string;
+  revision: string;
+  files: number;
+  bytes: number;
+  /** Objects uploaded (or, in a dry run, that would be) and their bytes. */
+  uploaded: number;
+  uploadedBytes: number;
+  present: number;
+  perLayer: Record<string, { files: number; bytes: number; new: number }>;
+  excluded: ExcludedFile[];
+  manifestDiff: BlockPlan['manifestDiff'];
+  indexUploaded: boolean;
+}
+
+export interface PublishResult {
+  blocks: BlockResult[];
+  catalog: Catalog;
+  catalogWritten: boolean;
+  dryRun: boolean;
+}
+
+async function pool<T>(items: readonly T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed: unknown;
+  const worker = async () => {
+    while (next < items.length && failed === undefined) {
+      const item = items[next++]!;
+      try {
+        await fn(item);
+      } catch (err) {
+        failed ??= err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  if (failed !== undefined) throw failed;
+}
+
+function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
+  return !!a && a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+}
+
+async function readCatalog(store: ObjectWriter, now: Date): Promise<{ catalog: Catalog; bytes?: Uint8Array }> {
+  const bytes = await store.getBytes(CATALOG_KEY);
+  if (!bytes) return { catalog: { format: CATALOG_FORMAT, version: CATALOG_VERSION, updated: now.toISOString(), blocks: {} } };
+  return { catalog: checkCatalog(JSON.parse(new TextDecoder().decode(bytes))), bytes };
+}
+
+/**
+ * Publishes blocks: every referenced file once by its content, an index per
+ * block revision, then the catalog, last, once everything it names has been
+ * verified. A run that stops leaves the old catalog; running it again skips
+ * what is already there.
+ */
+export async function publishBlocks(opts: PublishOptions): Promise<PublishResult> {
+  const log = opts.log ?? (() => {});
+  const now = opts.now ?? (() => new Date());
+  const layers = opts.layers ?? DEFAULT_LAYERS;
+  for (const l of layers) if (!LAYERS.includes(l)) throw new Error(`unknown layer ${l} (layers: ${LAYERS.join(', ')})`);
+  if (!layers.includes('terrain')) throw new Error('the terrain layer must be published');
+  const store = opts.store;
+  const cacheControl = immutableCacheControl(!opts.publicCache);
+  const concurrency = opts.concurrency ?? 8;
+  const { catalog, bytes: oldCatalogBytes } = await readCatalog(store, now());
+  const results: BlockResult[] = [];
+
+  for (const block of opts.blocks) {
+    const plan = await planBlock(opts.mapDir, block, layers);
+    log(`${block}: revision ${plan.revision}, ${plan.files.length} files`);
+    const dir = await realpath(path.join(opts.mapDir, block));
+    // one object per content: files with the same bytes share it
+    const objects = new Map<string, { key: string; path: string; size: number; type: string; sha256: string }>();
+    for (const f of plan.files) objects.set(fileKey(f.sha256, f.path), { key: fileKey(f.sha256, f.path), path: f.path, size: f.size, type: f.type, sha256: f.sha256 });
+    const manifestKey = fileKey(plan.index.manifest.sha256, 'manifest.json');
+    const missing = new Set<string>();
+    await pool([...objects.values()], concurrency * 2, async (o) => {
+      const h = await store.head(o.key);
+      if (!h || h.size !== o.size) missing.add(o.key);
+    });
+    const manifestHead = await store.head(manifestKey);
+    const manifestNew = !manifestHead || manifestHead.size !== plan.manifestBytes.length;
+    const iKey = indexKey(block, plan.revision);
+    const indexHead = await store.head(iKey);
+    const indexNew = !indexHead || indexHead.size !== plan.indexBytes.length;
+
+    const perLayer: BlockResult['perLayer'] = {};
+    for (const f of plan.files) {
+      const l = (perLayer[f.layer] ??= { files: 0, bytes: 0, new: 0 });
+      l.files++;
+      l.bytes += f.size;
+      if (missing.has(fileKey(f.sha256, f.path))) l.new++;
+    }
+    const newObjects = [...objects.values()].filter((o) => missing.has(o.key));
+    const result: BlockResult = {
+      block,
+      revision: plan.revision,
+      files: plan.files.length,
+      bytes: plan.files.reduce((a, f) => a + f.size, 0),
+      uploaded: newObjects.length + (manifestNew ? 1 : 0) + (indexNew ? 1 : 0),
+      uploadedBytes: newObjects.reduce((a, o) => a + o.size, 0) + (manifestNew ? plan.manifestBytes.length : 0) + (indexNew ? plan.indexBytes.length : 0),
+      present: objects.size - newObjects.length,
+      perLayer,
+      excluded: plan.excluded,
+      manifestDiff: plan.manifestDiff,
+      indexUploaded: indexNew,
+    };
+    results.push(result);
+    if (opts.dryRun) continue;
+
+    // files, then the manifest, then the index: an index never names an object that is not there
+    let done = 0;
+    await pool(newObjects, concurrency, async (o) => {
+      const bytes = new Uint8Array(await readFile(path.join(dir, ...o.path.split('/'))));
+      if (sha256(bytes) !== o.sha256) throw new Error(`${block}: ${o.path} changed while publishing; run again`);
+      await store.put(o.key, bytes, { contentType: o.type, cacheControl });
+      if (++done % 500 === 0) log(`${block}: ${done}/${newObjects.length} uploaded`);
+    });
+    if (manifestNew) await store.put(manifestKey, plan.manifestBytes, { contentType: 'application/json', cacheControl });
+
+    // verify: every new object by its size, a sample and the manifest byte for byte
+    await pool(newObjects, concurrency * 2, async (o) => {
+      const h = await store.head(o.key);
+      if (!h || h.size !== o.size) throw new Error(`${block}: verify failed for ${o.path} (${o.key}): ${h ? `${h.size} bytes, expected ${o.size}` : 'missing'}`);
+    });
+    const sample = [...newObjects].sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)).slice(0, opts.verifySample ?? 16);
+    for (const o of sample) {
+      const got = await store.getBytes(o.key);
+      if (!got || sha256(got) !== o.sha256) throw new Error(`${block}: verify failed for ${o.path}: content differs`);
+    }
+    if (!sameBytes(await store.getBytes(manifestKey), plan.manifestBytes)) throw new Error(`${block}: verify failed for the manifest`);
+
+    if (indexNew) await store.put(iKey, plan.indexBytes, { contentType: 'application/json', cacheControl });
+    if (!sameBytes(await store.getBytes(iKey), plan.indexBytes)) throw new Error(`${block}: verify failed for the index ${iKey}`);
+    log(`${block}: ${result.uploaded} objects uploaded (${result.present} already there), index ${iKey} verified`);
+
+    const entry = (catalog.blocks[block] ??= { revisions: [] });
+    if (!entry.revisions.includes(plan.revision)) entry.revisions.push(plan.revision);
+    if (opts.activate !== false) {
+      entry.active = plan.revision;
+      entry.indexSha256 = sha256(plan.indexBytes);
+    }
+  }
+
+  // the catalog last, and only when it changed
+  const changed = JSON.stringify({ ...catalog, updated: '' }) !== (oldCatalogBytes ? JSON.stringify({ ...checkCatalog(JSON.parse(new TextDecoder().decode(oldCatalogBytes))), updated: '' }) : '');
+  let catalogWritten = false;
+  if (!opts.dryRun && changed) {
+    catalog.updated = now().toISOString();
+    const bytes = json(catalog);
+    await store.put(CATALOG_KEY, bytes, { contentType: 'application/json', cacheControl: 'no-cache' });
+    if (!sameBytes(await store.getBytes(CATALOG_KEY), bytes)) throw new Error('verify failed for catalog.json');
+    catalogWritten = true;
+    log(`catalog.json written (${Object.keys(catalog.blocks).length} blocks)`);
+  }
+  return { blocks: results, catalog, catalogWritten, dryRun: !!opts.dryRun };
+}
