@@ -144,6 +144,25 @@ describe('road tunnels in the viewer', () => {
     assert.ok(outer >= 4, 'the outer walls are drawn');
   });
 
+  it('keeps the walls of a long segment whose two ends lie inside other tubes', () => {
+    // a 4 m tube from x = 0 to 30 with a wider tube ending at each end: its end stations are inside them, its middle is not
+    const line = (w: number, x0: number, x1: number): RoadCentreline => ({ kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: {}, points: [x0, 500, 0, x1, 500, 0], profile: [0, 500, 0, x1 - x0, 500, 0], shoulder: 0 });
+    const g = tubeGeometry([line(4, 0, 30), line(8, -10, 0), line(8, 30, 40)])!;
+    const hw = tubeSection(4, 0).halfWidth;
+    const pos = g.getAttribute('position');
+    const idx = g.getIndex()!;
+    const tube = g.getAttribute('vtTube');
+    const sides = new Set<number>();
+    for (let t = 0; t < idx.count; t += 3) {
+      const vs = [0, 1, 2].map((k) => idx.getX(t + k));
+      const x = vs.reduce((s, v) => s + pos.getX(v), 0) / 3;
+      const u = vs.reduce((s, v) => s + tube.getX(v), 0) / 3;
+      const h = vs.reduce((s, v) => s + tube.getY(v), 0) / 3;
+      if (x > 5 && x < 25 && h > 0.5 && Math.abs(Math.abs(u) - hw) < 0.01) sides.add(Math.sign(u));
+    }
+    assert.deepEqual([...sides].sort(), [-1, 1], 'both walls are drawn along the middle');
+  });
+
   it('closes the step where a wide tube ends against a narrow one, facing in', () => {
     // a 7 m tube east to x = 100, where a 3 m tube continues: the ring of quads between them is drawn in the plane x = 100, and faces into the wide tube
     const line = (w: number, x0: number, x1: number): RoadCentreline => ({ kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: {}, points: [x0, 500, 0, x1, 500, 0], profile: [0, 500, 0, x1 - x0, 500, 0], shoulder: 0 });
