@@ -67,6 +67,30 @@ const handle = await startGame({ container, source, features: { imagery: false, 
 - **Preload.** `preload(areas, onProgress?, { signal?, kinds? })` loads the files covering LV95 circles `{ e, n, radius }` into the cache (default kinds: terrain of every level, its land cover, buildings, road meshes and centrelines; `DEFAULT_PRELOAD_KINDS`), for example a race course's corridor before a timed run. It runs in a background lane that leaves two download slots to the game (a game read of a file it is waiting for moves that download to the front), asks for the URLs of a few files at a time (signed URLs do not wait long in a queue), and resolves with `{ files, cached, downloaded, bytes, failed }` once the files are kept in the cache: a file that could not be kept is listed as failed.
 - **Counters.** `stats` (cache hits, downloads, bytes, requests, resolver calls, renewals, hash failures, failures, shared reads), and `credits` from the index (shown by the engine).
 
+### Several blocks: `PublishedWorld`
+
+`PublishedWorld` plays the blocks of a published map as one world, as the local server does for a folder of built blocks: the player drives from block to block without a reload, and routes and search cover every block that has joined.
+
+```ts
+import { startGame, PublishedWorld, baseUrlResolver } from 'your-map-your-rules/engine';
+
+const world = await PublishedWorld.open({
+  catalog: 'https://maps.example.org/catalog.json',
+  resolve: baseUrlResolver('https://maps.example.org/'),
+  start: '2592-1200', // default: the first active block (or the release's first)
+});
+const handle = await startGame({ container, source: world, features: { imagery: false, addresses: false } });
+// later: await handle.dispose(); world.dispose();
+```
+
+- **Frame.** The start block's frame is the world's and never moves. Every other block is placed by the 16 km grid (negative columns and rows west and north of the start block). Terrain, land cover and imagery are read as they are; building and road meshes, road lines, map and address tiles and tunnel files are shifted into the start frame, and the road graph and place index of all joined blocks are merged. The bytes are the same as the local server's for the same blocks (both use `viewer/src/block-stitch.ts`).
+- **Neighbours.** The engine calls `near(e, n)` (LV95) about every half second. A catalog block with an active revision whose square is within `reach` (default 10 000 m: from about the middle of a block, its eight neighbours) is opened: its index and manifest are read in the background lane, two blocks at a time, nearest first. When it fits the start block's grid it joins and the engine hears the grown manifest through `watch`: it adds the tiles, and the map, routes and the address lookup cover the larger area. Nothing loaded is dropped and the player is not moved. `neighbours: false` plays the start block only.
+- **The edge.** A block that is not published, cannot be opened (tried again after 30 s, doubling up to 5 min) or does not fit the grid (`left out`) does not join; the engine draws a translucent curtain on each side of a block with no block next to it and keeps an invisible floor beyond it. `blocks` lists every block tried with its state (`open`, `opening`, `unavailable`, `left out`) and why.
+- **Worker.** Shifts and merges run in a Web Worker (`defaultRunner()`; the page's CSP needs `worker-src 'self'`, which the engine's bundle uses). `runner: inlineRunner()` runs them on the calling thread; `workerRunner(make)` takes a worker you create. Raw files are cached by their hash as with one block; shifted files and merged graphs are not stored (a shift takes a few milliseconds; the merged graph is kept in memory until the next block joins).
+- **Pinned release.** `release: { '<block>': { revision, indexSha256? }, … }` plays those revisions instead of the catalog's active ones, and only those blocks join: what a shared race was made on. `revisions` gives the revisions played now (save it with a race). A game plays one release: to play a race made on another, dispose the game and the world, and start again with a world opened on the race's release (tell the player why the map reloads).
+- **Offline.** When the catalog cannot be reached, the start block and its neighbours open from the record of the last visit (`records`), if their files are still in the cache.
+- **Preload.** `preload(areas, …)` as for one block, over every block the areas reach into (opened first). `stats` counts the reads of all blocks; `first` is the start block's `PublishedSource`.
+
 When map data is slow or lost: the engine tries a tile that failed before its bytes arrived again after 2 s, doubling up to 30 s. A vehicle whose terrain (at the level the roads are fitted to) or road centrelines are not loaded stands still where it is; after 0.4 s a note says why, with a Retry button once a file failed. It drives on when the data is there.
 
 **Measuring.** The engine sets the performance marks `yourmap:first-frame` (the first frame after the loading screen) and `yourmap:drivable` (the terrain and roads under the player are loaded well enough to drive there): `performance.getEntriesByName('yourmap:drivable')`.
