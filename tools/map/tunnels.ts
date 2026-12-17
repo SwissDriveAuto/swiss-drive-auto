@@ -104,6 +104,8 @@ export interface TunnelPortal {
   /** How far into the tunnel the terrain is opened, m. */
   open: number;
   openings: OpeningBox[];
+  /** Set by `mergeMouths` only (never in a file): the collar reaches this much further into the tunnel, m, to cover the road up to where the last merged line's tube starts. */
+  reach?: number;
 }
 
 export interface TunnelsFile {
@@ -118,6 +120,94 @@ export interface TunnelsFile {
 export const TUNNELS_FORMAT = formatId('tunnels');
 
 // ------------------------------------------------------------------ queries (the viewer's terrain opening and portal collision)
+
+// ------------------------------------------------------------------ mouths (portals that are one structure)
+
+/** Portals at most this far apart, along and across their direction, whose tubes touch, are one mouth, m. */
+export const MOUTH_JOIN = 15;
+/** ... if their directions differ by no more than this (cosine of 30°). */
+const MOUTH_COS = 0.866;
+
+/**
+ * Portals of tunnel lines that run side by side into one bore (a carriageway
+ * each, swissTLM3D gives them as two lines) are one mouth: one collar and one
+ * head wall over the union of their tubes, not a wall of each across the
+ * other's mouth. The merged portal sits at the outermost one, centred over the
+ * union, `reach` covers the road up to the innermost one; its openings are all
+ * of theirs. Closed portals and portals that do not touch stay as they are.
+ */
+export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
+  const n = portals.length;
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  const hw = portals.map((p) => tubeSection(p.width, p.shoulder).halfWidth);
+  const order = Array.from({ length: n }, (_, i) => i).filter((i) => !portals[i]!.closed).sort((a, b) => portals[a]!.x - portals[b]!.x);
+  for (let oi = 0; oi < order.length; oi++) {
+    const i = order[oi]!;
+    const p = portals[i]!;
+    for (let oj = oi + 1; oj < order.length; oj++) {
+      const j = order[oj]!;
+      const q = portals[j]!;
+      if (q.x - p.x > MOUTH_JOIN) break;
+      if (p.dx * q.dx + p.dz * q.dz < MOUTH_COS) continue;
+      const { a, u } = portalLocal(p, q.x, q.z);
+      if (Math.abs(a) > MOUTH_JOIN || Math.abs(u) > hw[i]! + hw[j]!) continue;
+      parent[find(j)] = find(i);
+    }
+  }
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const g = groups.get(find(i));
+    if (g) g.push(i);
+    else groups.set(find(i), [i]);
+  }
+  const out: TunnelPortal[] = [];
+  for (const members of groups.values()) {
+    if (members.length === 1) {
+      out.push(portals[members[0]!]!);
+      continue;
+    }
+    const ps = members.map((i) => portals[i]!);
+    let dx = 0;
+    let dz = 0;
+    for (const p of ps) {
+      dx += p.dx;
+      dz += p.dz;
+    }
+    const dl = Math.hypot(dx, dz) || 1;
+    dx /= dl;
+    dz /= dl;
+    const o = ps[0]!;
+    // each member along (a) and across (u, left of the direction as in portalLocal) the merged direction
+    const at = ps.map((p, k) => ({ p, hw: hw[members[k]!]!, a: (p.x - o.x) * dx + (p.z - o.z) * dz, u: -(p.x - o.x) * dz + (p.z - o.z) * dx }));
+    const a0 = Math.min(...at.map((m) => m.a));
+    const a1 = Math.max(...at.map((m) => m.a));
+    const lo = Math.min(...at.map((m) => m.u - m.hw));
+    const hi = Math.max(...at.map((m) => m.u + m.hw));
+    const uc = (lo + hi) / 2;
+    const outer = at.find((m) => m.a === a0)!.p;
+    const shoulder = Math.min(...ps.map((p) => p.shoulder));
+    const named = ps.find((p) => p.name);
+    const tops = ps.map((p) => p.wallTop).filter((t): t is number => t !== undefined);
+    const merged: TunnelPortal = {
+      x: o.x + dx * a0 - dz * uc,
+      y: outer.y,
+      z: o.z + dz * a0 + dx * uc,
+      dx,
+      dz,
+      grade: ps.reduce((s, p) => s + p.grade, 0) / ps.length,
+      width: Math.max(1, 2 * ((hi - lo) / 2 - shoulder - TUBE_WALKWAY)),
+      shoulder,
+      ...(named ? { name: named.name! } : {}),
+      ...(tops.length ? { wallTop: Math.min(...tops) } : {}),
+      open: Math.max(...at.map((m) => m.p.open + (m.a - a0))),
+      openings: ps.flatMap((p) => p.openings),
+      reach: a1 - a0,
+    };
+    out.push(merged);
+  }
+  return out;
+}
 
 /** Whether the world point (x, y, z) lies in the opening box `b` (where the terrain is not drawn). */
 export function insideOpening(b: OpeningBox, x: number, y: number, z: number): boolean {
@@ -149,7 +239,7 @@ const HEAD_WALL_DEPTH = 2;
 export function collarDeck(p: TunnelPortal, x: number, z: number): number | undefined {
   if (p.closed) return undefined;
   const { a, u, deck } = portalLocal(p, x, z);
-  if (a < -TUBE_COLLAR || a > 0.5) return undefined;
+  if (a < -TUBE_COLLAR || a > 0.5 + (p.reach ?? 0)) return undefined;
   return Math.abs(u) <= tubeSection(p.width, p.shoulder).halfWidth ? deck : undefined;
 }
 
@@ -168,7 +258,7 @@ export function portalPush(p: TunnelPortal, x: number, z: number, lo: number, hi
   const au = Math.abs(u);
   const side = u >= 0 ? 1 : -1;
   // the lateral direction of +u in the world: (−dz, dx)
-  if (a >= -TUBE_COLLAR && a <= 0.5) {
+  if (a >= -TUBE_COLLAR && a <= 0.5 + (p.reach ?? 0)) {
     if (au <= room) return undefined;
     if (au > sec.halfWidth + HEAD_WALL_WING) return undefined;
     const push = -(au - Math.max(0, room)) * side;

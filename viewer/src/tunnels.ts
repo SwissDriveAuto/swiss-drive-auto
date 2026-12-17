@@ -18,7 +18,7 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
-import { collarDeck, HEAD_WALL_WING, insideOpening, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, HEAD_WALL_WING, insideOpening, mergeMouths, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork } from './roadnet.ts';
@@ -101,7 +101,7 @@ export class Tunnels {
 
   /** The portals of the given files (merged); files that fail are skipped. */
   setPortals(files: readonly TunnelsFile[]): void {
-    this.portals = files.flatMap((f) => f.portals);
+    this.portals = mergeMouths(files.flatMap((f) => f.portals));
     this.grid.clear();
     this.portals.forEach((p, i) => {
       const k = this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL));

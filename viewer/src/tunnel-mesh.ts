@@ -53,6 +53,24 @@ class Builder {
   quad(a: number, b: number, c: number, d: number): void {
     this.index.push(a, c, b, a, d, c);
   }
+  /** Quad a-b-c-d wound so that it faces the point (px, py, pz). */
+  quadToward(a: number, b: number, c: number, d: number, px: number, py: number, pz: number): void {
+    const P = (i: number) => [this.pos[i * 3]!, this.pos[i * 3 + 1]!, this.pos[i * 3 + 2]!] as const;
+    const [A, B, C, D] = [P(a), P(b), P(c), P(d)];
+    // the normal of the quad's two diagonals, and the quad's centre
+    const e1 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const e2 = [D[0] - B[0], D[1] - B[1], D[2] - B[2]];
+    const nx = e1[1]! * e2[2]! - e1[2]! * e2[1]!;
+    const ny = e1[2]! * e2[0]! - e1[0]! * e2[2]!;
+    const nz = e1[0]! * e2[1]! - e1[1]! * e2[0]!;
+    const qx = (A[0] + B[0] + C[0] + D[0]) / 4;
+    const qy = (A[1] + B[1] + C[1] + D[1]) / 4;
+    const qz = (A[2] + B[2] + C[2] + D[2]) / 4;
+    // quad(a, b, c, d) indexes (a, c, b), (a, d, c): the front face is on the side of the normal of (a, c, b), the reverse of e1 × e2
+    const facing = -(nx * (px - qx) + ny * (py - qy) + nz * (pz - qz));
+    if (facing >= 0) this.quad(a, b, c, d);
+    else this.quad(a, d, c, b);
+  }
   geometry(): BufferGeometry | undefined {
     if (!this.index.length) return undefined;
     const g = new BufferGeometry();
@@ -80,14 +98,25 @@ type Station = { x: number; y: number; z: number; nx: number; nz: number; s: num
 function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
   const ring = tubeRing(sec);
   const edges = ringEdges(ring.length);
-  let prev: { ids: number[]; hide: boolean[] } | undefined;
+  let prev: { ids: number[]; hide: boolean[]; at: (readonly [number, number, number])[] } | undefined;
   for (const st of stations) {
     const at = ring.map(([u, h]) => [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as const);
     const ids = ring.map(([u, h], k) => b.vertex(at[k]![0], at[k]![1], at[k]![2], u, h, st.s, kind));
     // the floor and the skirts stay (under the road, level with the other tube's)
     const hide = ring.map(([, h], k) => h >= 0 && !!hidden?.(at[k]![0], at[k]![1], at[k]![2]));
-    if (prev) for (const [i, j] of edges) if (!(prev.hide[i] && hide[i] && hide[j] && prev.hide[j])) b.quad(prev.ids[i]!, ids[i]!, ids[j]!, prev.ids[j]!);
-    prev = { ids, hide };
+    if (prev) {
+      for (const [i, j] of edges) {
+        // a quad is left out only where it lies inside the other tube all along: its corners and its middle (a long quad between two stations that each end inside a neighbour's tube is open in between)
+        const corners = prev.hide[i] && hide[i] && hide[j] && prev.hide[j];
+        const p0 = prev.at[i]!;
+        const p1 = at[i]!;
+        const p2 = at[j]!;
+        const p3 = prev.at[j]!;
+        const mid = hidden?.((p0[0] + p1[0] + p2[0] + p3[0]) / 4, (p0[1] + p1[1] + p2[1] + p3[1]) / 4, (p0[2] + p1[2] + p2[2] + p3[2]) / 4);
+        if (!(corners && mid)) b.quad(prev.ids[i]!, ids[i]!, ids[j]!, prev.ids[j]!);
+      }
+    }
+    prev = { ids, hide, at };
   }
 }
 
@@ -139,12 +168,52 @@ function stationsOf(line: RoadCentreline): Station[] {
   });
 }
 
+/** Tube ends closer than this, in plan and in height, are one place (a node of the road network), m. */
+const JOINT_PLAN = 0.3;
+const JOINT_HEIGHT = 0.5;
+
+/**
+ * Where a wider tube ends against a narrower one (tunnel lines of different
+ * width meet at a node: two carriageway stubs and the line they lead into),
+ * the step between the two is closed: a ring of quads from the wide tube's
+ * wall and vault to the narrow one's, facing into the wide tube, so the rock
+ * behind the step does not show.
+ */
+function closeJoints(b: Builder, tubes: readonly { sec: TubeSection; stations: Station[] }[]): void {
+  const edges: [number, number][] = [];
+  const outline = tubeRing({ halfWidth: 1, wallHeight: 1, rise: 1, height: 2 }).length - 4; // the wall and vault points, between the skirts and the floor
+  for (let k = 0; k + 1 < outline; k++) edges.push([k + 2, k + 3]);
+  for (const t of tubes) {
+    const n = t.stations.length;
+    // each end with the station next to it: the wide tube's body lies that way
+    for (const [end, next] of [[t.stations[0], t.stations[1]], [t.stations[n - 1], t.stations[n - 2]]] as const) {
+      if (!end || !next) continue;
+      for (const o of tubes) {
+        if (o === t || o.sec.halfWidth >= t.sec.halfWidth - 0.05) continue;
+        for (const oend of [o.stations[0], o.stations[o.stations.length - 1]]) {
+          if (!oend || Math.hypot(oend.x - end.x, oend.z - end.z) > JOINT_PLAN || Math.abs(oend.y - end.y) > JOINT_HEIGHT) continue;
+          const wide = tubeRing(t.sec);
+          const narrow = tubeRing(o.sec);
+          const w = wide.map(([u, h]) => b.vertex(end.x + end.nx * u, end.y + h, end.z + end.nz * u, u, h, end.s, TUBE_KIND.tube));
+          const nr = narrow.map(([u, h]) => b.vertex(oend.x + oend.nx * u, oend.y + h, oend.z + oend.nz * u, u, h, oend.s, TUBE_KIND.tube));
+          // the front face looks into the wide tube: a point 5 m along it from the end, mid height
+          const dx = next.x - end.x;
+          const dz = next.z - end.z;
+          const dl = Math.hypot(dx, dz) || 1;
+          for (const [i, j] of edges) b.quadToward(w[i]!, w[j]!, nr[j]!, nr[i]!, end.x + (dx / dl) * 5, end.y + t.sec.wallHeight / 2, end.z + (dz / dl) * 5);
+        }
+      }
+    }
+  }
+}
+
 /** The tubes of a road tile's tunnel lines as one geometry, or undefined without any. */
 export function tubeGeometry(lines: readonly RoadCentreline[]): BufferGeometry | undefined {
   const b = new Builder();
   const tubes = lines.filter((l) => l.tunnel).map((l) => ({ sec: tubeSection(l.width, l.shoulder ?? 0), stations: stationsOf(l) }));
   // two tunnel lines in one bore (a carriageway each): the walls of one inside the other are not drawn, so the two read as one wide tunnel
   for (const t of tubes) sweep(b, t.sec, t.stations, TUBE_KIND.tube, (x, y, z) => tubes.some((o) => o !== t && insideTube(o.sec, o.stations, x, y, z)));
+  closeJoints(b, tubes);
   return b.geometry();
 }
 
@@ -156,7 +225,7 @@ export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry
     const sec = tubeSection(p.width, p.shoulder);
     const [nx, nz] = leftOf(p.dx, p.dz);
     const at = (a: number) => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
-    sweep(b, sec, [at(-TUBE_COLLAR), at(0.3)], TUBE_KIND.collar);
+    sweep(b, sec, [at(-TUBE_COLLAR), at(0.3 + (p.reach ?? 0))], TUBE_KIND.collar);
     // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
     const w = at(-TUBE_COLLAR);
     const top = sec.height + (p.wallTop ?? HEAD_WALL_TOP);
