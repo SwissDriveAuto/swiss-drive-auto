@@ -1,4 +1,5 @@
 /** S3-compatible object storage (AWS Signature V4 through aws4fetch; no AWS SDK). */
+import { randomBytes } from 'node:crypto';
 import { AwsClient } from 'aws4fetch';
 import { createLocalStore } from './local.ts';
 import { checkExpires, checkKey, type ObjectStore } from './types.ts';
@@ -76,12 +77,15 @@ export function createS3Store(cfg: S3Config): S3Store {
   };
 }
 
+/** Without LOCAL_STORAGE_SECRET: a random secret for this process, so signed local URLs stop working on restart (never a known default). */
+const processSecret = randomBytes(32).toString('hex');
+
 /** The store chosen by the environment. `runtime` is read-only in practice (its key should only allow GET); `publish` writes. */
 export function storeFromEnv(env: NodeJS.ProcessEnv, role: 'runtime' | 'publish'): ObjectStore {
   if (env.STORAGE === 'local') {
     const dir = env.LOCAL_STORAGE_DIR?.trim();
     if (!dir) throw new Error('STORAGE=local needs LOCAL_STORAGE_DIR');
-    return createLocalStore({ dir, secret: env.LOCAL_STORAGE_SECRET?.trim() || 'local-dev-secret', urlPrefix: env.LOCAL_STORAGE_URL_PREFIX?.trim() || '/objects/' });
+    return createLocalStore({ dir, secret: env.LOCAL_STORAGE_SECRET?.trim() || processSecret, urlPrefix: env.LOCAL_STORAGE_URL_PREFIX?.trim() || '/objects/' });
   }
   const pick = (name: string): string => {
     const v = env[name]?.trim();

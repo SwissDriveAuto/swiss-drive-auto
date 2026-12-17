@@ -14,7 +14,7 @@ const get = (store: ReturnType<typeof createLocalStore>, rel: string) => serveLo
 
 test('put → presign → serve', async () => {
   const { store } = setup();
-  await store.put('files/ab/abcd.glb', new Uint8Array([1, 2, 3]), { contentType: 'model/gltf-binary' });
+  await store.put('files/ab/abcd.glb', new Uint8Array([1, 2, 3]), { contentType: 'model/gltf-binary', cacheControl: 'private, max-age=31536000, immutable' });
   assert.deepEqual(await store.head('files/ab/abcd.glb'), { size: 3, contentType: 'model/gltf-binary' });
   assert.equal(await store.head('nope.json'), undefined);
   assert.deepEqual([...(await store.getBytes('files/ab/abcd.glb'))!], [1, 2, 3]);
@@ -24,6 +24,17 @@ test('put → presign → serve', async () => {
   assert.equal(res.headers.get('content-type'), 'model/gltf-binary');
   assert.equal(res.headers.get('cache-control'), 'private, max-age=31536000, immutable');
   assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [1, 2, 3]);
+});
+
+test('extensionless content-addressed key keeps its type; no cache control → no-cache', async () => {
+  const { store } = setup();
+  const key = `files/ab/${'ab'.repeat(32)}`;
+  await store.put(key, new Uint8Array([9]), { contentType: 'model/gltf-binary' });
+  assert.deepEqual(await store.head(key), { size: 1, contentType: 'model/gltf-binary' });
+  const res = await get(store, await store.presignGet(key, 60));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'model/gltf-binary');
+  assert.equal(res.headers.get('cache-control'), 'private, no-cache');
 });
 
 test('tampered signature, other key, expired → 403', async () => {
@@ -45,7 +56,7 @@ test('invalid keys are rejected', async () => {
   const { store } = setup();
   await assert.rejects(store.put('../x.json', new Uint8Array(), { contentType: 'application/json' }));
   await assert.rejects(store.presignGet('a/../b.json', 60));
-  await assert.rejects(store.put('a.txt', new Uint8Array(), { contentType: 'text/plain' }));
+  await assert.rejects(store.put('a/./b.json', new Uint8Array(), { contentType: 'application/json' }));
   assert.equal((await get(store, '/objects/%2e%2e/x.json?exp=1&sig=00')).status, 404);
 });
 

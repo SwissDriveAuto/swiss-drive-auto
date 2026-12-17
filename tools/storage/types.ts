@@ -35,7 +35,7 @@ export function checkKey(key: string): string {
   if (typeof key !== 'string' || key.length === 0 || key.length > 512) throw new Error('invalid storage key: length');
   if (!KEY_RE.test(key)) throw new Error('invalid storage key: characters');
   if (key.includes('//') || key.endsWith('/')) throw new Error('invalid storage key: empty segment');
-  if (key.split('/').some((s) => s === '..')) throw new Error('invalid storage key: ..');
+  if (key.split('/').some((s) => s === '..' || s === '.')) throw new Error('invalid storage key: . or .. segment');
   return key;
 }
 
@@ -61,7 +61,8 @@ const CONTENT_TYPES: Record<string, string> = {
 export function contentTypeFor(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1);
   const dot = name.lastIndexOf('.');
-  const type = dot < 0 ? undefined : CONTENT_TYPES[name.slice(dot + 1)];
+  const ext = dot < 0 ? '' : name.slice(dot + 1);
+  const type = Object.hasOwn(CONTENT_TYPES, ext) ? CONTENT_TYPES[ext] : undefined;
   if (!type) throw new Error(`no content type known for ${JSON.stringify(path)}`);
   return type;
 }

@@ -7,7 +7,7 @@ test('checkKey accepts normal keys', () => {
 });
 
 test('checkKey rejects bad keys', () => {
-  const bad = ['', '/a', 'a/', 'a//b', 'a/../b', '..', '../a', 'A', 'a b', 'ä', 'a\\b', '.hidden', '-a', 'a?b', 'a'.repeat(513)];
+  const bad = ['', '/a', 'a/', 'a//b', 'a/../b', '..', 'a/./b', 'a/.', '../a', 'A', 'a b', 'ä', 'a\\b', '.hidden', '-a', 'a?b', 'a'.repeat(513)];
   for (const k of bad) assert.throws(() => checkKey(k), Error, JSON.stringify(k));
   assert.equal(checkKey('a'.repeat(512)).length, 512);
 });
@@ -23,7 +23,7 @@ test('contentTypeFor', () => {
     'a.webp': 'image/webp',
   };
   for (const [p, t] of Object.entries(table)) assert.equal(contentTypeFor(p), t);
-  for (const p of ['a.txt', 'a', 'dir.json/a', 'a.JSON']) assert.throws(() => contentTypeFor(p), Error, p);
+  for (const p of ['a.txt', 'a', 'dir.json/a', 'a.JSON', 'a.constructor', 'a.toString']) assert.throws(() => contentTypeFor(p), Error, p);
 });
 
 test('checkExpires and cache control', () => {
