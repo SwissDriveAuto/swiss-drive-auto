@@ -10,6 +10,7 @@ Streaming published maps. Not breaking: everything is new or optional.
 - `TileSource.credits` (optional, `SourceCredits`): a source that knows its data's credits; the engine shows the text and links to the terms pages.
 - The engine retries tiles that failed to load (2 s, doubling up to 30 s); a vehicle whose terrain or roads are not loaded waits with a note, and Retry once a file failed.
 - Performance marks `yourmap:first-frame` and `yourmap:drivable` (measurements).
+- After review, the same day: `PublishedSource.open` plays the cache only when the catalog cannot be reached (no connection, 5xx); a refused (401, 403) or missing catalog and an active revision without `indexSha256` are errors. Cached files are checked against their hash, `preload` counts a file as done once it is kept in the cache, and hashing works without Web Crypto (plain http on a LAN).
 
 ## 0.1.1 — 2026-12-17
 

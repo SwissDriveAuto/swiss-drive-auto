@@ -1837,8 +1837,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
    * streamed map). It then stands still where it is (never falls through the ground), and after a moment a panel says
    * why, with Retry when a file could not be loaded (failed files are also tried again by themselves).
    */
-  function waitForData(now: number): boolean {
-    const v = driving?.active && worldPkg ? driving.vehicle.position : undefined;
+  function waitForData(now: number, active: boolean): boolean {
+    const v = active && driving?.active && worldPkg ? driving.vehicle.position : undefined;
     const state = v && worldPkg!.drivableAt(v.x, v.z);
     if (!state || state.ok) {
       if (dataWait) dataWaitEl.hidden = true;
@@ -1899,6 +1899,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;
     const held = !!teleporter?.update(performance.now()) && !!teleportHold;
+    // every frame, so the panel goes when the player leaves the vehicle or enters XR
+    const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
     if (walker && !paused && held) {
       // held over a teleport's point while the world there loads: nothing moves, the camera looks on
       const h = teleportHold!;
@@ -1908,7 +1910,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (driving?.active) updateDriving(dt, time / 1000, waitForData(performance.now()));
+      else if (driving?.active) updateDriving(dt, time / 1000, dataHold);
       else updateDesktop(dt);
       interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
       if (scenery) {

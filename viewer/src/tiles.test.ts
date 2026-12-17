@@ -122,6 +122,19 @@ describe('world tiles: no holes', () => {
     assert.ok(!sel.want.some((t) => t.parent?.id === '1/0_0'));
   });
 
+  it('loadableAt stops where the selection stops: under a tile that is not refinable', () => {
+    const partial = new TileTree(manifest(['2/0_0']));
+    // a point in the built child 2/1_0 of 1/0_0: built, but never selected
+    const child = partial.byId.get('2/1_0')!;
+    const x = (child.box.minX + child.box.maxX) / 2;
+    const z = (child.box.minZ + child.box.maxZ) / 2;
+    assert.equal(partial.finestAt(x, z)!.id, '2/1_0');
+    assert.equal(partial.loadableAt(x, z)!.id, '1/0_0');
+    assert.equal(partial.loadableAt(x, z, 0)!.id, '0/0_0');
+    const full = new TileTree(manifest());
+    assert.equal(full.loadableAt(x, z)!.id, '2/1_0');
+  });
+
   it('draws nothing where no ancestor is ready (the caller keeps the roots loaded)', () => {
     assert.deepEqual(selectTerrain(tree, above(30), opts, () => false).display, []);
   });
