@@ -18,6 +18,11 @@ describe('the start prompt', () => {
     assert.equal(p.facts, 'Circuit · 3 laps · no best time with the motorbike yet');
   });
 
+  it('without trees: the best time of that class', () => {
+    assert.equal(startPrompt({ ...base, trees: false, best: 70 }).facts, 'Sprint · best car without trees 1:10.00');
+    assert.equal(startPrompt({ ...base, vehicle: 'bike', trees: false }).facts, 'Sprint · no best time with the motorbike without trees yet');
+  });
+
   it('on foot or flying: get in and start', () => {
     for (const moving of ['walk', 'fly'] as const) {
       const p = startPrompt({ ...base, moving });

@@ -47,7 +47,7 @@ export interface Options {
   minimap: boolean;
   /** The compass tape at the top while flying. */
   compass: boolean;
-  /** The trunks of the game look's trees stop the walker and the car (flying never collides). */
+  /** The trunks of the game look's trees stop the walker and the car (flying never collides); in races they always do. */
   treeCollisions: boolean;
   /** Races: a translucent ghost car replays the best run. */
   ghostCar: boolean;
@@ -55,9 +55,9 @@ export interface Options {
   raceStarts: number;
   /** How near a race start must be to show, m (with `raceStarts` 0). */
   raceStartsRange: number;
-  /** The car's top speed on paved roads, km/h (other surfaces scale with it). */
+  /** The car's top speed on paved roads, km/h (other surfaces scale with it); not in races (`RACE_TOP_SPEED_KMH`). */
   carTopSpeed: number;
-  /** The motorbike's top speed on paved roads, km/h (other surfaces scale with it). */
+  /** The motorbike's top speed on paved roads, km/h (other surfaces scale with it); not in races (`RACE_TOP_SPEED_KMH`). */
   bikeTopSpeed: number;
   /** The vehicle one gets into: 0 the car, 1 the motorbike (VEHICLE_CHOICES; the switch key changes it). */
   vehicle: number;
@@ -106,6 +106,8 @@ export const CAR_TOP_SPEED = 120;
 export const VEHICLE_CHOICES = ['car', 'bike'] as const;
 /** The speed the built-in motorbike reaches on paved roads, km/h (as bike.ts BIKE_TOP_SPEED). */
 export const BIKE_TOP_SPEED_KMH = 100;
+/** Both vehicles' top speed on paved roads in races, km/h, whatever the top speed settings say (one class per vehicle, race-model.ts `RaceClass`). */
+export const RACE_TOP_SPEED_KMH = 300;
 /** The fastest flight, km/h, with or without the run key. */
 export const FLY_SPEED_MAX = 2000;
 /** The steps of the faster / slower flying keys, km/h. */
@@ -117,7 +119,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: 300, bikeTopSpeed: 300, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {

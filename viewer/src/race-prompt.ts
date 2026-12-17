@@ -35,7 +35,9 @@ export interface PromptInput {
   /** Driving is possible in this package (it has roads). */
   canDrive: boolean;
   vehicle: VehicleKind;
-  /** Best time with that vehicle, s. */
+  /** The trees stand now (false: the best time is the one without trees). */
+  trees?: boolean;
+  /** Best time with that vehicle, with or without trees as `trees` says, s. */
   best?: number;
   /** Length of the race (all laps), m. */
   length?: number;
@@ -56,7 +58,8 @@ const VEHICLE_WORD: Record<VehicleKind, string> = { car: 'car', bike: 'motorbike
 /** What the start panel says and offers (see the module comment). */
 export function startPrompt(i: PromptInput): Prompt {
   const kind = i.kind === 'circuit' ? `Circuit · ${i.laps} ${i.laps === 1 ? 'lap' : 'laps'}` : 'Sprint';
-  const best = i.best !== undefined ? `best ${VEHICLE_WORD[i.vehicle]} ${formatRaceTime(i.best)}` : `no best time with the ${VEHICLE_WORD[i.vehicle]} yet`;
+  const what = `${VEHICLE_WORD[i.vehicle]}${i.trees === false ? ' without trees' : ''}`;
+  const best = i.best !== undefined ? `best ${what} ${formatRaceTime(i.best)}` : `no best time with the ${what} yet`;
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', best].filter(Boolean).join(' · ');
   const base = { title: i.name, facts };
   if (!i.canDrive) return { ...base, state: 'no-roads', reason: 'Races need roads to drive on: this package has none' };

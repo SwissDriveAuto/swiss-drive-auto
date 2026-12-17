@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, vehicleResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
+import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, classResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
 
 const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
 const NORTH = 0; // forward is −z
@@ -234,25 +234,37 @@ describe('race files', () => {
     assert.equal(checkResult(c.doc).best!.time, 55);
   });
 
-  it('keep results per vehicle: a bike time never replaces the car record, old files count as car', () => {
+  it('keep results per class: a bike or treeless time never replaces the car record, old files count as car with trees', () => {
     const t = new Date('2026-01-01T00:00:00Z');
+    const bikeT = { vehicle: 'bike', trees: true } as const;
     const car = addResult(undefined, 'r-1', STAMP, 60, [60], t);
-    const bike = addResult(car.doc, 'r-1', STAMP, 50, [50], t, 'bike');
+    const bike = addResult(car.doc, 'r-1', STAMP, 50, [50], t, bikeT);
     assert.ok(bike.record, 'the first bike time is the bike record');
     assert.equal(bike.doc.best!.time, 60, 'the car record stays');
     assert.equal(bike.doc.recent.length, 1, 'the car runs stay');
-    assert.equal(vehicleResults(bike.doc, 'bike')!.best!.time, 50);
-    const slower = addResult(bike.doc, 'r-1', STAMP, 70, [70], t, 'bike');
+    assert.equal(classResults(bike.doc, bikeT)!.best!.time, 50);
+    const slower = addResult(bike.doc, 'r-1', STAMP, 70, [70], t, bikeT);
     assert.ok(!slower.record);
-    assert.deepEqual(vehicleResults(slower.doc, 'bike')!.recent.map((r) => r.time), [70, 50]);
+    assert.deepEqual(classResults(slower.doc, bikeT)!.recent.map((r) => r.time), [70, 50]);
     assert.equal(checkResult(structuredClone(slower.doc)).bike!.best!.time, 50, 'validates');
-    // a file written before the motorbike: everything is the car's
+    // without trees: classes of their own
+    const bare = addResult(slower.doc, 'r-1', STAMP, 40, [40], t, { vehicle: 'car', trees: false });
+    assert.ok(bare.record, 'the first time without trees is that class record');
+    assert.equal(bare.doc.best!.time, 60, 'the car record with trees stays');
+    assert.equal(classResults(bare.doc, { vehicle: 'car', trees: false })!.best!.time, 40);
+    assert.equal(classResults(bare.doc, { vehicle: 'bike', trees: false }), undefined);
+    assert.equal(checkResult(structuredClone(bare.doc)).classes!['car-notrees']!.best!.time, 40, 'validates');
+    assert.throws(() => checkResult({ ...bare.doc, classes: { car: { recent: [] } } }), /classes\.car/);
+    assert.throws(() => checkResult({ ...bare.doc, classes: { 'car-notrees': 3 } }), /classes\.car-notrees/);
+    // a file written before the motorbike and the classes: everything is the car's with trees
     const old = structuredClone(car.doc);
-    assert.equal(vehicleResults(checkResult(old), 'car')!.best!.time, 60);
-    assert.equal(vehicleResults(old, 'bike'), undefined);
+    assert.equal(classResults(checkResult(old), { vehicle: 'car', trees: true })!.best!.time, 60);
+    assert.equal(classResults(old, bikeT), undefined);
+    assert.equal(classResults(old, { vehicle: 'car', trees: false }), undefined);
     assert.throws(() => checkResult({ ...car.doc, bike: { recent: 'x' } }), /bike\.recent/);
     assert.throws(() => checkResult({ ...car.doc, bike: 3 }), /bike/);
   });
+
 
   it('format times', () => {
     assert.equal(formatRaceTime(83.456), '1:23.46');

@@ -437,10 +437,39 @@ export interface VehicleResults {
 }
 
 /**
+ * A race class: best times and ghosts are kept apart per vehicle and per
+ * trees. `trees`: the trees stood all through the run (drawn, so their
+ * trunks stop the vehicle; races always collide with them); a run with the
+ * trees switched off, or the aerial imagery's ground (no trees), at any
+ * moment races without them.
+ */
+export interface RaceClass {
+  vehicle: VehicleKind;
+  trees: boolean;
+}
+
+/** The class of runs written before the classes (and the default): the car, with trees. */
+export const DEFAULT_CLASS: Readonly<RaceClass> = { vehicle: 'car', trees: true };
+
+/** A class's key: the vehicle, `-notrees` without trees (`car`, `bike-notrees`, ...). */
+export const classKey = (c: RaceClass): string => `${c.vehicle}${c.trees ? '' : '-notrees'}`;
+
+/** How a class is named after a time ("on the motorbike, without trees"; nothing for the default class). */
+export function classLabel(c: RaceClass): string {
+  const parts = [...(c.vehicle === 'bike' ? ['on the motorbike'] : []), ...(c.trees ? [] : ['without trees'])];
+  return parts.join(', ');
+}
+
+/** The keys a class may have in a result file's `classes`. */
+const CLASS_KEY = /^[a-z][a-z0-9]{0,15}(-notrees)?$/;
+const CLASSES_MAX = 32;
+
+/**
  * The best run and the last runs of a race, kept apart from the race so
- * editing it never touches them. Per vehicle: the top-level `best` and
- * `recent` are the car's (as in files written before the motorbike, which
- * all count as car results), `bike` the motorbike's.
+ * editing it never touches them. Per class (`RaceClass`): the top-level
+ * `best` and `recent` are the car's with trees (as in files written before
+ * the motorbike and before the classes, which all count as that), `bike` the
+ * motorbike's with trees, `classes` the others by `classKey`.
  */
 export interface ResultDoc extends VehicleResults {
   format: typeof RESULT_FORMAT;
@@ -451,6 +480,8 @@ export interface ResultDoc extends VehicleResults {
   updated: string;
   package: PackageStamp;
   bike?: VehicleResults;
+  /** The other classes, by `classKey` (`car-notrees`, ...). */
+  classes?: Record<string, VehicleResults>;
 }
 
 export const RECENT_RUNS = 20;
@@ -472,21 +503,33 @@ export function checkResult(json: unknown): ResultDoc {
     if (isObj(json.bike)) checkVehicleResults(json.bike, 'bike.', p);
     else p.add('bike', 'not { best, recent }');
   }
+  if (json.classes !== undefined) {
+    const c = json.classes;
+    if (!isObj(c) || Object.keys(c).length > CLASSES_MAX) p.add('classes', `not an object of at most ${CLASSES_MAX} classes`);
+    else
+      for (const [k, v] of Object.entries(c)) {
+        if (!CLASS_KEY.test(k) || k === 'car' || k === 'bike') p.add(`classes.${k}`, 'not a class key');
+        else if (isObj(v)) checkVehicleResults(v, `classes.${k}.`, p);
+        else p.add(`classes.${k}`, 'not { best, recent }');
+      }
+  }
   p.throwIfAny('result');
   return { ...json, format: RESULT_FORMAT } as unknown as ResultDoc;
 }
 
-/** A vehicle's results in a result file (old files: everything is the car's). */
-export function vehicleResults(doc: ResultDoc | undefined, vehicle: VehicleKind): VehicleResults | undefined {
-  return vehicle === 'bike' ? doc?.bike : doc;
+/** A class's results in a result file (old files: everything is the car's with trees). */
+export function classResults(doc: ResultDoc | undefined, c: RaceClass): VehicleResults | undefined {
+  const key = classKey(c);
+  return key === 'car' ? doc : key === 'bike' ? doc?.bike : doc?.classes?.[key];
 }
 
-/** The results after a finished run with `vehicle`: a new best for that vehicle when faster (or its first). Returns the new document and whether it is a record. */
-export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: PackageStamp, time: number, splits: readonly number[], now = new Date(), vehicle: VehicleKind = 'car'): { doc: ResultDoc; record: boolean } {
+/** The results after a finished run in class `c`: a new best for that class when faster (or its first). Returns the new document and whether it is a record. */
+export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: PackageStamp, time: number, splits: readonly number[], now = new Date(), c: RaceClass = DEFAULT_CLASS): { doc: ResultDoc; record: boolean } {
   const at = now.toISOString();
   const doc: ResultDoc = prev ? structuredClone(prev) : { format: RESULT_FORMAT, version: 1, id: raceId, created: at, updated: at, package: stamp, recent: [] };
   doc.updated = at;
-  const r: VehicleResults = vehicle === 'bike' ? (doc.bike ??= { recent: [] }) : doc;
+  const key = classKey(c);
+  const r: VehicleResults = key === 'car' ? doc : key === 'bike' ? (doc.bike ??= { recent: [] }) : ((doc.classes ??= {})[key] ??= { recent: [] });
   r.recent = [{ time, at }, ...r.recent].slice(0, RECENT_RUNS);
   const record = !r.best || time < r.best.time;
   if (record) r.best = { time, splits: [...splits], at };

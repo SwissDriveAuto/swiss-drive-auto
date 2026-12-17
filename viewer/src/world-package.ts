@@ -808,6 +808,11 @@ export class WorldStreamer implements Scenery {
   }
 
   /** Whether trees are planted and drawn: the game look with trees switched on. */
+  /** The trees stand: drawn (the game look with trees on), so their trunks can stop a vehicle. */
+  get treesStand(): boolean {
+    return this.plantsTrees;
+  }
+
   private get plantsTrees(): boolean {
     return this.look === 'game' && this.treesOn;
   }

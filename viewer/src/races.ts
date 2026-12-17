@@ -24,9 +24,10 @@ import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, runGateLook, stampDiffers, vehicleResults, type PackageStamp, type Pose, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, runGateLook, stampDiffers, classKey, classLabel, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
+import { RACE_TOP_SPEED_KMH, VEHICLE_CHOICES } from './settings.ts';
 import type { UserStore } from './user-store.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
@@ -64,8 +65,8 @@ export interface RacesHost {
   ghostOn(): boolean;
   /** How near a race start must be to show in the world and on the minimap, m; undefined: everywhere. */
   startsReach?(): number | undefined;
-  /** The car's top speed setting, km/h (for the estimated race times). */
-  carTopSpeed(): number;
+  /** The trees stand now (drawn: the game look with trees on; their trunks stop the vehicle in races). */
+  trees(): boolean;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
   /** A run began or finished (the game turns these into the plugin events). */
@@ -81,6 +82,8 @@ export type RunStart = 'normal' | 'teleport' | 'restart' | 'test';
 interface RunBegin {
   race: RaceDoc;
   vehicle: VehicleKind;
+  /** The trees stand (the run's class, race-model.ts `RaceClass`). */
+  trees: boolean;
   start: RunStart;
   fromGate: number | undefined;
   counts: boolean;
@@ -90,7 +93,7 @@ interface RunBegin {
 export type RunNotice =
   | ({ type: 'ready' } & RunBegin)
   | ({ type: 'go' } & RunBegin)
-  | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean };
+  | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; trees: boolean; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean };
 
 /** How close to a start the player must be for the start panel, m (race-prompt.ts). */
 export const START_REACH = PROMPT_REACH;
@@ -115,9 +118,10 @@ export interface RaceSummary {
   start?: { x: number; z: number; yaw: number };
   /** The start can be used now (Start in the list): the action the start panel offers in a vehicle, unless it is to edit. */
   startable: boolean;
-  /** Best times with the car and with the motorbike, s. */
+  /** Best times with the car and with the motorbike, s, with or without trees as they are now (`trees`). */
   best?: number;
   bikeBest?: number;
+  trees: boolean;
   problem: string;
   /** Has a draft newer than the saved race (closed without saving). */
   unsaved: boolean;
@@ -135,6 +139,8 @@ interface ActiveRun {
   recorder: GhostRecorder;
   /** The vehicle the run is driven with (its best time and ghost count). */
   vehicle: VehicleKind;
+  /** The trees stood all through the run so far (before the clock starts: they stand now); with `vehicle` the run's class. */
+  trees: boolean;
   ghost: GhostPlayer | undefined;
   /** The vehicle the ghost shows. */
   ghostVehicle: VehicleKind;
@@ -252,6 +258,12 @@ export class Races {
 
   /** The races (the one being edited as it is now), by name. */
   list(): RaceSummary[] {
+    const trees = this.host.trees();
+    const bests = (doc: ResultDoc | undefined) => {
+      const car = classResults(doc, { vehicle: 'car', trees })?.best;
+      const bike = classResults(doc, { vehicle: 'bike', trees })?.best;
+      return { ...(car ? { best: car.time } : {}), ...(bike ? { bikeBest: bike.time } : {}) };
+    };
     return [...this.docs.values()]
       .map((saved) => ({ saved, r: this.current(saved.id)! }))
       .map(({ saved, r }) => ({
@@ -263,8 +275,8 @@ export class Races {
         ramps: r.ramps.length,
         ...(r.start ? { start: r.start } : {}),
         startable: !!r.start && ['start', 'close-editor-start', 'save-start'].includes(this.promptFor(r.id, 'drive')?.action?.id ?? ''),
-        ...(this.results.get(r.id)?.best ? { best: this.results.get(r.id)!.best!.time } : {}),
-        ...(this.results.get(r.id)?.bike?.best ? { bikeBest: this.results.get(r.id)!.bike!.best!.time } : {}),
+        ...bests(this.results.get(r.id)),
+        trees,
         problem: playable(r),
         unsaved: this.drafts.has(r.id) && this.editor?.race.id !== r.id,
         mismatch: stampDiffers(saved.package, this.host.stamp),
@@ -337,7 +349,11 @@ export class Races {
     if (!(await this.safely('Could not delete the race', () => s.remove('races', id)))) return;
     if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
     if (this.results.has(id)) await s.remove('results', id).catch(() => undefined);
-    for (const v of ['car', 'bike'] as const) if (this.ghostIds.delete(ghostId(id, v))) await s.remove('ghosts', ghostId(id, v)).catch(() => undefined);
+    for (const vehicle of VEHICLE_CHOICES)
+      for (const trees of [true, false]) {
+        const g = ghostId(id, { vehicle, trees });
+        if (this.ghostIds.delete(g)) await s.remove('ghosts', g).catch(() => undefined);
+      }
     this.docs.delete(id);
     this.drafts.delete(id);
     this.results.delete(id);
@@ -517,7 +533,8 @@ export class Races {
     const e = this.editor?.race.id === id ? this.editor : undefined;
     const draft = e ? undefined : this.drafts.get(id);
     const vehicle = this.host.vehicle();
-    const best = vehicleResults(this.results.get(id), vehicle)?.best?.time;
+    const trees = this.host.trees();
+    const best = classResults(this.results.get(id), { vehicle, trees })?.best?.time;
     const shown = e?.race ?? draft ?? saved;
     return startPrompt({
       name: shown.name,
@@ -529,6 +546,7 @@ export class Races {
       moving,
       canDrive: this.host.canDrive(),
       vehicle,
+      trees,
       ...(best !== undefined ? { best } : {}),
       length: this.lengthOf(shown),
     });
@@ -551,9 +569,9 @@ export class Races {
     return e && { ...e, routed: this.estimates.get(this.estimateKey(r))?.routed ?? false };
   }
 
-  /** The car's top speed the estimates are made for, km/h. */
+  /** The car's top speed the estimates are made for, km/h: the race top speed (settings.ts `RACE_TOP_SPEED_KMH`). */
   get carTopSpeed(): number {
-    return this.host.carTopSpeed();
+    return RACE_TOP_SPEED_KMH;
   }
 
   private estimateKey(r: RaceDoc): string {
@@ -674,7 +692,8 @@ export class Races {
     this.attach(d);
     if (this.active) this.abort();
     const vehicle = d.kind;
-    const results = vehicleResults(this.results.get(race.id), vehicle);
+    const trees = this.host.trees();
+    const results = classResults(this.results.get(race.id), { vehicle, trees });
     const counts = !opts.test;
     const run = new RaceRun(race, counts ? results?.best : undefined);
     // from a gate: a little before it on its approach, with it the next gate to pass
@@ -694,24 +713,29 @@ export class Races {
     d.quiet = true;
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, recorder: new GhostRecorder(), vehicle, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.active = { race, run, counts, opts, recorder: new GhostRecorder(), vehicle, trees, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
-    if (counts && this.host.ghostOn()) void this.loadGhost(race.id, vehicle);
-    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, start: runStart(opts), fromGate: opts.from, counts });
+    if (counts && this.host.ghostOn()) void this.loadGhost(race.id, { vehicle, trees });
+    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, start: runStart(opts), fromGate: opts.from, counts });
     const what = from ? `Test drive of ${race.name} from ${run.gates[from.next]?.ref === -2 ? 'the finish' : `checkpoint ${opts.from! + 1}`}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
     this.host.note(`${what}: the clock starts when you drive off. ${this.host.hint('drive-run')} restarts, ${this.host.hint('race-abort')} aborts`);
     return true;
   }
 
-  /** The ghost of the best run with `vehicle` (each vehicle races its own). */
-  private async loadGhost(id: string, vehicle: VehicleKind): Promise<void> {
+  /** The class of the run (its best time and ghost). */
+  private classOf(a: ActiveRun): RaceClass {
+    return { vehicle: a.vehicle, trees: a.trees };
+  }
+
+  /** The ghost of the best run in class `c` (each class races its own). */
+  private async loadGhost(id: string, c: RaceClass): Promise<void> {
     try {
-      const key = ghostId(id, vehicle);
+      const key = ghostId(id, c);
       const g = this.ghostIds.has(key) ? await this.host.store.get<GhostDoc>('ghosts', key) : undefined;
-      if (!g || this.active?.race.id !== id || this.active.vehicle !== vehicle) return;
+      if (!g || this.active?.race.id !== id || classKey(this.classOf(this.active)) !== classKey(c)) return;
       checkGhost(g);
       const shift = frameShift(g.package, this.host.stamp);
       const poses = decodeGhost(g.data, g.count);
@@ -788,7 +812,7 @@ export class Races {
     const total = a.run.gates.length;
     if (e.type === 'start') {
       this.message('Go!', 1.5);
-      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, start: runStart(a.opts), fromGate: a.opts.from, counts: a.counts });
+      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), fromGate: a.opts.from, counts: a.counts });
     }
     else if (e.type === 'gate') {
       const d = e.delta !== undefined ? ` (${formatRaceTime(e.delta, true)})` : '';
@@ -807,17 +831,18 @@ export class Races {
   private async finish(a: ActiveRun, time: number): Promise<void> {
     this.host.rumble(0.6, 1, 450);
     let text = `Finished in ${formatRaceTime(time)}`;
-    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record });
+    const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record });
     if (!a.counts) {
       a.summary = `${text} (test drive, not counted)`;
       notice(false);
       return;
     }
     const prevDoc = this.results.get(a.race.id);
-    const prev = vehicleResults(prevDoc, a.vehicle);
-    const { doc, record } = addResult(prevDoc, a.race.id, this.host.stamp, time, a.run.splits, new Date(), a.vehicle);
+    const c = this.classOf(a);
+    const prev = classResults(prevDoc, c);
+    const { doc, record } = addResult(prevDoc, a.race.id, this.host.stamp, time, a.run.splits, new Date(), c);
     this.results.set(a.race.id, doc);
-    const what = a.vehicle === 'bike' ? ' on the motorbike' : '';
+    const what = classLabel(c) ? ` ${classLabel(c)}` : '';
     if (prev?.best && record) text += ` · new record${what}, ${formatRaceTime(time - prev.best.time, true)}`;
     else if (record) text += ` · first time${what}: the best so far`;
     else if (prev?.best) text += ` · best${what} ${formatRaceTime(prev.best.time)} (${formatRaceTime(time - prev.best.time, true)})`;
@@ -827,7 +852,7 @@ export class Races {
     try {
       await this.host.store.put('results', a.race.id, doc);
       if (record && a.recorder.samples.length) {
-        const ghost = makeGhost(a.race.id, time, a.recorder.samples, this.host.stamp, new Date(), a.vehicle);
+        const ghost = makeGhost(a.race.id, time, a.recorder.samples, this.host.stamp, new Date(), c);
         await this.host.store.put('ghosts', ghost.id, ghost);
         this.ghostIds.add(ghost.id);
       }
@@ -881,11 +906,29 @@ export class Races {
     const a = this.active;
     if (a && d) {
       const t = a.run.elapsed(a.clock);
+      this.followTrees(a, t !== undefined);
       if (t !== undefined && a.run.state === 'running') {
         a.recorder.push(t, d.vehicle.pose());
       }
       this.scene.ghost.show(a.ghost && this.host.ghostOn() && t !== undefined ? a.ghost.at(t) : undefined, a.ghostVehicle);
     } else this.scene.ghost.show(undefined);
+  }
+
+  /**
+   * The run's class follows the trees: on the line it is whatever they are now; once the clock runs, switching them off
+   * (or the aerial imagery's ground) makes the run one without trees for good. A change shows that class's ghost.
+   */
+  private followTrees(a: ActiveRun, running: boolean): void {
+    const now = this.host.trees();
+    if (now === a.trees || (running && now)) return;
+    a.trees = now;
+    a.ghost = undefined;
+    a.ghostVehicle = a.vehicle;
+    if (a.counts) {
+      if (running) this.message('Trees off: this run counts without trees', 4);
+      this.emit();
+      if (this.host.ghostOn()) void this.loadGhost(a.race.id, this.classOf(a));
+    }
   }
 
   /** What the driving HUD shows for the run: text, the next gate and the gates ahead for the minimap. */
@@ -898,10 +941,12 @@ export class Races {
     if (!a) return { text: '', gates: [], starts };
     const r = a.run;
     const t = r.elapsed(a.clock);
-    const best = vehicleResults(this.results.get(a.race.id), a.vehicle)?.best;
+    const c = this.classOf(a);
+    const best = classResults(this.results.get(a.race.id), c)?.best;
+    const label = classLabel(c);
     const head = `${a.race.name}${r.laps > 1 ? ` · lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}` : ''} · gate ${Math.min(r.next + 1, r.gates.length)}/${r.gates.length}`;
     const clock = t === undefined ? 'Drive off to start the clock' : formatRaceTime(t);
-    const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${a.vehicle === 'bike' ? '(motorbike) ' : ''}${formatRaceTime(best.time)}` : a.counts ? `no best time yet${a.vehicle === 'bike' ? ' on the motorbike' : ''}` : 'test drive');
+    const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${label ? `(${label}) ` : ''}${formatRaceTime(best.time)}` : a.counts ? `no best time yet${label ? ` ${label}` : ''}` : 'test drive');
     const next = r.gates[r.next];
     const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : (next.tone ?? 'checkpoint') } : undefined;
     return { text: `${head}\n${clock}\n${msg}`, ...(target ? { target } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };

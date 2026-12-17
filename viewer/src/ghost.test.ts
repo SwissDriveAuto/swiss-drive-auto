@@ -15,15 +15,30 @@ describe('ghost car', () => {
   it('keeps a ghost per vehicle: the car under the race id, the bike beside it', () => {
     const samples = [poseAt(0), poseAt(0.1)];
     const car = makeGhost('hill-climb-a1b2c', 12, samples, STAMP);
-    const bike = makeGhost('hill-climb-a1b2c', 11, samples, STAMP, new Date(), 'bike');
+    const bike = makeGhost('hill-climb-a1b2c', 11, samples, STAMP, new Date(), { vehicle: 'bike', trees: true });
     assert.equal(car.id, 'hill-climb-a1b2c');
     assert.equal(car.vehicle, undefined, 'car ghosts are written as before');
     assert.equal(ghostVehicle(checkGhost(car)), 'car');
     assert.equal(bike.id, 'hill-climb-a1b2c-bike');
     assert.ok(isSlug(bike.id));
     assert.equal(ghostVehicle(checkGhost(bike)), 'bike');
-    assert.equal(ghostId('x'.repeat(64), 'bike').length, 63, 'a long id still fits');
+    assert.equal(ghostId('x'.repeat(64), { vehicle: 'bike', trees: true }).length, 63, 'a long id still fits');
     assert.throws(() => checkGhost({ ...bike, vehicle: 'tractor' }), /vehicle/);
+  });
+
+  it('keeps a ghost per class: without trees beside the one with trees', () => {
+    const samples = [poseAt(0), poseAt(0.1)];
+    const car = makeGhost('hill-climb-a1b2c', 14, samples, STAMP, new Date(), { vehicle: 'car', trees: false });
+    const bike = makeGhost('hill-climb-a1b2c', 13, samples, STAMP, new Date(), { vehicle: 'bike', trees: false });
+    assert.equal(car.id, 'hill-climb-a1b2c-car-notrees');
+    assert.equal(bike.id, 'hill-climb-a1b2c-bike-notrees');
+    assert.ok(isSlug(car.id) && isSlug(bike.id));
+    assert.equal(checkGhost(car).trees, false);
+    assert.equal(checkGhost(bike).vehicle, 'bike');
+    const ids = new Set([ghostId('r-a1b2c'), ghostId('r-a1b2c', { vehicle: 'bike', trees: true }), car.id, bike.id].map((id) => id.replace('hill-climb-a1b2c', 'r-a1b2c')));
+    assert.equal(ids.size, 4, 'four classes, four ids');
+    assert.equal(ghostId('x'.repeat(64), { vehicle: 'bike', trees: false }).length, 63, 'a long id still fits');
+    assert.throws(() => checkGhost({ ...car, trees: true }), /trees/);
   });
 
   it('records at a fixed rate from the frames it is fed', () => {
