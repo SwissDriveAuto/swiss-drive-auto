@@ -6,7 +6,7 @@
  */
 
 /** The version of this API; equal to the package's `version` (a test keeps them in step). */
-export const ENGINE_API_VERSION = '0.1.3';
+export const ENGINE_API_VERSION = '0.1.4';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
@@ -42,6 +42,9 @@ export { PublishedWorld } from './published-world.ts';
 export type { PublishedWorldOptions, Release, WorldBlock } from './published-world.ts';
 export { defaultRunner, inlineRunner, workerRunner } from './stitch-jobs.ts';
 export type { StitchRunner, StitchJob } from './stitch-jobs.ts';
+export { SavedMaps, SavedMapsError, indexedDbSaved, memorySaved, revisionObjects, unreferenced, formatBytes } from './saved-maps.ts';
+export type { SavedMapsOptions, SavedRevision, SavedRecords, SavedBlock, SavedRevisionStatus, SaveProgress, SaveResult, StorageLike } from './saved-maps.ts';
+export { savedMapsPlugin, SAVED_MAPS_NOTES } from './saved-maps-page.ts';
 export { DEFAULT_PRELOAD_KINDS } from './area-files.ts';
 export type { PreloadArea, PreloadKind } from './area-files.ts';
 export { openContentCache, memoryContentCache, indexedDbRecords, memoryRecords, CONTENT_CACHE_NAME } from './content-cache.ts';

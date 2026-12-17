@@ -1074,3 +1074,24 @@ kbd {
 .settings-panel a {
   color: #ffd23f;
 }
+.saved-maps-table th {
+  text-align: left;
+  font-weight: 600;
+  color: #a9b3c4;
+  padding: 2px 8px 2px 0;
+}
+.saved-maps-table td:first-child {
+  width: auto;
+  font-family: ui-monospace, monospace;
+}
+.saved-maps-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.saved-maps-actions button {
+  margin-left: 6px;
+}
+.saved-maps-notes {
+  color: #a9b3c4;
+  padding-left: 18px;
+}
