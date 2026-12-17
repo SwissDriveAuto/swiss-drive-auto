@@ -126,8 +126,9 @@ await run('3b unsigned listing refused', true, async () => {
   bucketUrl.search = 'list-type=2';
   const res = await fetch(bucketUrl);
   const text = await res.text();
-  check(refused(res.status, true) && !text.includes('<Key>'), `answered ${res.status}`);
-  return `refused with ${res.status}`;
+  // a listing is refused when no 2xx answer lists keys; some gateways answer an anonymous bucket URL with another 4xx (OpenStack Swift: 412 "Bad URL")
+  check((refused(res.status, true) || (res.status >= 400 && res.status < 500)) && !text.includes('<Key>'), `answered ${res.status}`);
+  return `refused with ${res.status}${refused(res.status, true) ? '' : ` (${text.trim().slice(0, 40)})`}`;
 });
 const runtimeWriteKey = `${prefix}runtime-write.json`;
 let runtimeWrote = false;
