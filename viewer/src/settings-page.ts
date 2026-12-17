@@ -50,6 +50,8 @@ export interface SettingsHost {
   removed?: HTMLElement;
   /** Choices known only at run time (the recorded engine sounds), by option. */
   choices?(key: keyof Options): readonly string[] | undefined;
+  /** Options of features the game runs without (the ground look without imagery): not shown. */
+  hidden?: ReadonlySet<keyof Options>;
 }
 
 type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed';
@@ -144,6 +146,8 @@ export class SettingsPage {
   private readonly body: HTMLElement;
   private readonly status: HTMLElement;
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
+  /** Aborted by `dispose`: removes the window listener. */
+  private readonly listening = new AbortController();
   private tab: Tab = 'driving';
   /** The key groups unfolded on the keyboard and gamepad pages. */
   private readonly unfolded = new Set<string>(OPEN_GROUPS.flatMap((g) => [`keys:${g}`, `pad:${g}`]));
@@ -196,8 +200,14 @@ export class SettingsPage {
     this.root.setAttribute('aria-label', 'Settings');
     // clicks on the dimmed background close the page
     this.root.addEventListener('pointerdown', (e) => e.target === this.root && !this.dialog && !this.capture && this.close());
-    window.addEventListener('keydown', (e) => this.onKey(e), true);
+    window.addEventListener('keydown', (e) => this.onKey(e), { capture: true, signal: this.listening.signal });
     if (!host.storage) this.setStatus('This browser does not let the page store settings (private mode?): changes last until the page is reloaded.', true);
+  }
+
+  /** Stops listening to the keyboard and takes the page off the screen. */
+  dispose(): void {
+    this.listening.abort();
+    this.root.remove();
   }
 
   /** Draws the page again (choices known later, such as the recorded engines). */
@@ -473,6 +483,7 @@ export class SettingsPage {
   private optionsTable(s: Settings, keys: (keyof Options)[]): HTMLTableElement {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
+      if (this.host.hidden?.has(key)) continue;
       const meta = OPTION_LABELS[key];
       const choices = this.host.choices?.(key) ?? meta.choices;
       const range = OPTION_RANGES[key];

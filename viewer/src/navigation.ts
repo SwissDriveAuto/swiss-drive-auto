@@ -22,6 +22,8 @@ export interface NavigationHost {
   map: MapManifest | undefined;
   /** Where the package files come from. */
   source: TileSource;
+  /** The element the route panel and the map screen are added to (the game's container). */
+  parent: HTMLElement;
   attribution: string;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
@@ -99,13 +101,19 @@ export class Navigation {
     const text = document.createElement('div');
     text.append(this.next, this.rest);
     this.panel.append(this.arrow, text);
-    document.body.appendChild(this.panel);
+    host.parent.appendChild(this.panel);
     this.ribbon = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: 0xc77dff, transparent: true, opacity: 0.6, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
     this.ribbon.frustumCulled = false;
     this.ribbon.renderOrder = 5;
     this.ribbon.visible = false;
     this.ribbon.name = 'route-ribbon';
     host.scene.add(this.ribbon);
+  }
+
+  /** Stops the map screen's listeners and takes the route panel and the map off the page. */
+  dispose(): void {
+    this.screen?.dispose();
+    this.panel.remove();
   }
 
   get mapOpen(): boolean {
@@ -145,7 +153,7 @@ export class Navigation {
         onClose: () => this.host.onMapOpen(false),
         ...(this.host.overlay ? { overlay: this.host.overlay } : {}),
       });
-      document.body.appendChild(this.screen.root);
+      this.host.parent.appendChild(this.screen.root);
     }
     this.screen.openAt();
     this.host.onMapOpen(true);

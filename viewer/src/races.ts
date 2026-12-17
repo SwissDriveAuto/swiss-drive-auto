@@ -33,6 +33,8 @@ import type { CompositeWorld } from './world.ts';
 
 export interface RacesHost {
   store: UserStore;
+  /** The element the race start panel is added to (the game's container). */
+  parent: HTMLElement;
   stamp: PackageStamp;
   scene: Object3D;
   world: CompositeWorld;
@@ -155,7 +157,7 @@ export class Races {
     host.scene.add(this.scene.root);
     this.panel = new RacePromptPanel();
     this.panel.onAction = (id) => void this.act(id);
-    document.body.appendChild(this.panel.root);
+    host.parent.appendChild(this.panel.root);
   }
 
   /** Calls `fn` when the list, a result or the edited race changes (the panels redraw); returns the unsubscribe. */

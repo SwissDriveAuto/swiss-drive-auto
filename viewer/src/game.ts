@@ -1,0 +1,1955 @@
+/**
+ * The game engine: `startGame(options)` builds the game into a container and returns a handle. Everything that runs
+ * the game lives here (renderer, scene, input, HUDs, settings page, loading, the house, the world package, driving,
+ * races and their designers, the map, removals, the frame loop); where the world, the house and the user data come
+ * from, and which optional features run, are options. The local app (main.ts) reads the URL and the local server and
+ * starts it. See viewer/README.md, "Architecture".
+ */
+import {
+  Group,
+  Mesh,
+  MeshLambertMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Raycaster,
+  Scene,
+  Vector2,
+  Vector3,
+  Box3,
+  WebGLRenderer,
+  type Object3D,
+} from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
+import type { Plan, Vec2 } from '../../tools/house/types.ts';
+import type { Light } from 'three';
+import { prepareInterior } from './interior.ts';
+import { Collider } from './collider.ts';
+import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
+import { discardInside } from './terrain-cut.ts';
+import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
+import { checkWorld, disposeObject, isWorldManifest, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
+import type { Scenery } from './scenery.ts';
+import { CompositeWorld } from './world.ts';
+import { Hud } from './hud.ts';
+import { LocationHud } from './location-hud.ts';
+import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
+import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
+import { actionSpec, padText, type ActionId } from './bindings.ts';
+import { Navigation } from './navigation.ts';
+import { findRoute, pointAlong } from './route.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { SettingsPage } from './settings-page.ts';
+import { ConfirmDialog } from './confirm-dialog.ts';
+import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
+import type { Manifest } from '../../tools/house/types.ts';
+import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
+import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
+import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
+import { PathFollower, Walker } from './walker.ts';
+import { Driving } from './drive.ts';
+import { engineChoices, EngineSound } from './engine-sound.ts';
+import type { VehicleInput } from './vehicle.ts';
+import { DriveHud } from './drive-hud.ts';
+import { rampLean } from './bike.ts';
+import { WheelieMeter } from './bike-hud.ts';
+import { nextQuality, parseQuality } from './graphics.ts';
+import type { GroundLookId } from './world-package.ts';
+import { Graphics } from './lighting.ts';
+import { packageStamp, Races } from './races.ts';
+import { RaceMap } from './race-map.ts';
+import { Designer3d } from './race-design.ts';
+import type { UserStore } from './user-store.ts';
+import { GAME_MARKUP } from './game-markup.ts';
+import { RemovalBook } from './removals.ts';
+import { RemovalTool } from './removal-tool.ts';
+import { stackOverlays } from './map-screen.ts';
+import { Minimap, type MinimapLayers } from './minimap.ts';
+import { Compass } from './compass.ts';
+import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText } from './location.ts';
+import { resolvePlaceLabel } from './place-label.ts';
+import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { teleportWorld } from './teleport-world.ts';
+
+const EYE_HEIGHT = 1.6;
+/** Keyboard turn rate, radians per second. */
+const TURN_SPEED = 1.8;
+const WALK_SPEED = 1.4;
+const RUN_SPEED = 3;
+const FLY_SPEED = 4;
+/** Shift multiplies any fly speed by FAST_FLY (over the map the speed is the `flySpeed` option, up to FLY_SPEED_MAX). */
+const FAST_FLY = 5;
+const VR_SPEED = 1.5;
+/** Gamepad look rates at full right-stick deflection, radians per second. */
+const PAD_TURN = 2.6;
+const PAD_PITCH = 1.8;
+const MEASURE_MS = 30_000;
+
+/** Where the house package is served, and whether to load its furniture (`interior.glb`). */
+export interface HouseOptions {
+  /** Base URL of the package, ending in `/` (its manifest is `manifest.json` there). */
+  url: string;
+  interior: boolean;
+}
+
+/** A start over an LV95 point instead of over the house or the site centre. */
+export interface StartPoint {
+  e: number;
+  n: number;
+  /** Above the ground, m. */
+  height: number;
+  /** Degrees from north, clockwise. */
+  heading: number;
+}
+
+/** Choices for one visit that do not go into the stored settings (the local app takes them from the URL). */
+export interface VisitOptions {
+  /** Options that win over the stored settings for this visit (settings.ts `urlOptions`). */
+  settings?: Partial<Options>;
+  /** Graphics quality: low, medium or high (graphics.ts `parseQuality`; default high). */
+  quality?: string | null;
+  /** A reversed floating-point depth buffer (default true). */
+  reversedDepth?: boolean;
+  /** WebXR eye buffer scale and foveation (default 1 and 1). */
+  framebufferScale?: number;
+  foveation?: number;
+  /** House colours: by surface kind (default) or from the plan finishes. */
+  colours?: ColourMode;
+  /** Roads and paths drawn (default true). */
+  roads?: boolean;
+  /** Building look for this visit: facades, coloured or plain (scenery.ts `startBuildingStyle`); else the stored one. */
+  buildings?: string | null;
+  /** Ground look for this visit: game, low or high (scenery.ts `startGroundLook`); else the stored one. */
+  ground?: string | null;
+}
+
+/** Optional features. Off: the feature's UI does not appear and its code does not run. */
+export interface GameFeatures {
+  /** The aerial imagery looks of the ground (Y, the settings choice); off: the game look only. */
+  imagery: boolean;
+  /** Removing buildings and trees for good (the designers' "everywhere", the settings tab); needs a user store. */
+  removals: boolean;
+  /** WebXR (the Enter VR button where a headset can be used). */
+  xr: boolean;
+  /** The block picker page's URL; false: none. Nothing in the game links to it yet. */
+  blockPicker: string | false;
+}
+
+/** The local defaults of the features. */
+export const DEFAULT_FEATURES: Readonly<GameFeatures> = { imagery: true, removals: true, xr: true, blockPicker: false };
+
+/** The loading screen the engine reports to (splash.ts `Splash` is one). */
+export interface LoadingScreen {
+  /** A step: its label, its span [from, to] of the whole bar, and the share done within it (0…1). */
+  step(label: string, from: number, to: number, share?: number): void;
+  done(): void;
+  fail(message: string): void;
+}
+
+export interface GameOptions {
+  /** The element the game builds its screen in (it gets the class `yourmap-game`; the HUD is fixed to the window). */
+  container: HTMLElement;
+  /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
+  source?: TileSource;
+  /** The house package; undefined: no house. */
+  house?: HouseOptions;
+  /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
+  userStore?: UserStore;
+  /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
+  settingsStorage?: Storage;
+  /** Optional features; missing ones take `DEFAULT_FEATURES`. */
+  features?: Partial<GameFeatures>;
+  /** Where to start; undefined: over the house or the site centre. */
+  start?: StartPoint;
+  visit?: VisitOptions;
+  /** The loading screen to report progress to; undefined: none. */
+  loading?: LoadingScreen;
+}
+
+export interface GameHandle {
+  /** Resolves once the world (or the house) is loaded and the first view is ready. */
+  readonly ready: Promise<void>;
+  /** Stops the game and releases it (the container is emptied); `startGame` may then be called again. */
+  dispose(): Promise<void>;
+  /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
+  readonly debug: Record<string, unknown>;
+}
+
+/** Thrown inside a load that `dispose` overtook. */
+class GameDisposed extends Error {}
+
+export async function startGame(options: GameOptions): Promise<GameHandle> {
+  const { container, source: worldSource, userStore, settingsStorage } = options;
+  const visit = options.visit ?? {};
+  const features: GameFeatures = { ...DEFAULT_FEATURES, ...options.features };
+  /** The point `start` asks for (undefined: over the house or the site centre). */
+  const atParam = options.start;
+  /** Where the house package is served (its files are relative to it). */
+  const houseUrl = options.house?.url ?? '';
+  /** Aborted by `dispose`: removes every window and document listener the engine added itself. */
+  const listening = new AbortController();
+  const { signal } = listening;
+  let disposed = false;
+  container.classList.add('yourmap-game');
+  container.innerHTML = GAME_MARKUP;
+  /** An element of the game's markup, by id. */
+  const $ = <T extends HTMLElement = HTMLElement>(id: string): T => container.querySelector<T>(`#${id}`)!;
+  const app = $('app');
+  const statusEl = $('status');
+  const splash: LoadingScreen = options.loading ?? { step() {}, done() {}, fail() {} };
+  const helpEl = $('help');
+  const driveKeysEl = $('drive-keys');
+  const attributionEl = $('attribution');
+  const hud = new Hud($('stats'), $('stats-box'), $('message'), $('location'));
+  const locationHud = new LocationHud(hud);
+  const minimap = new Minimap($<HTMLCanvasElement>('minimap'));
+  const compass = new Compass($<HTMLCanvasElement>('compass'));
+  const driveHud = new DriveHud($('drive'), minimap, container);
+  const wheelieMeter = new WheelieMeter($('drive-dash'));
+
+  // ---------------------------------------------------------------- renderer, scene
+
+  // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `visit.reversedDepth: false` turns it off
+  const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.xr.enabled = features.xr;
+  renderer.xr.setReferenceSpaceType('local-floor');
+  // Quest 2: full-resolution eye buffers are affordable for a simple house; foveation keeps the edges cheap.
+  renderer.xr.setFramebufferScaleFactor(visit.framebufferScale ?? 1);
+  renderer.xr.setFoveation(visit.foveation ?? 1);
+  app.appendChild(renderer.domElement);
+  // the Enter VR button only where a headset can be used: no "VR not supported" otherwise
+  if (features.xr)
+    void navigator.xr
+      ?.isSessionSupported('immersive-vr')
+      .then((ok) => ok && !disposed && container.appendChild(VRButton.createButton(renderer)))
+      .catch(() => undefined);
+
+  const scene = new Scene();
+  // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
+  const graphics = new Graphics(renderer, scene, parseQuality(visit.quality));
+
+  const rig = new Group(); // at the feet; the camera is the head
+  const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
+  camera.position.y = EYE_HEIGHT;
+  rig.add(camera);
+  scene.add(rig);
+  hud.attachTo(camera);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }, { signal });
+
+  // ---------------------------------------------------------------- state
+
+  interface Floor {
+    level: string;
+    name: string;
+    root: Object3D;
+  }
+  let plan: Plan | undefined;
+  let floors: Floor[] = [];
+  let roof: Object3D | undefined;
+  let house: Group | undefined;
+  /** The scenery around the house: the world package (streamed by distance). */
+  let scenery: Scenery | undefined;
+  /** The same, when it is a world package. */
+  let worldPkg: WorldStreamer | undefined;
+  /** Where the house-local frame sits in the world (identity without a map). */
+  let placement: HousePlacement = IDENTITY;
+  /** The house's lowest-level outline and door fronts (house-local), for its height on the terrain and its plinth. */
+  let footprint: Footprint | undefined;
+  let flySpeed = FLY_SPEED;
+  let walker: Walker | undefined;
+  const world = new CompositeWorld();
+  let spawns: Spawn[] = [];
+  let colourMode: ColourMode = visit.colours ?? 'kind';
+  /** Roads and paths over the aerial imagery (`visit.roads: false` starts without them). */
+  let showRoads = visit.roads ?? true;
+  /** Building look; `visit.buildings` (facades, coloured, plain) sets it for one visit, else the stored choice, else facades (set once the settings are read). */
+  let buildingStyle: BuildingStyle = 'facades';
+  /** Look of a world package's ground (Y): `visit.ground` (game, low, high; `imagery` is high) for one visit, else the stored choice, else the game look; only the game look without the imagery feature. */
+  const groundParam = features.imagery ? (visit.ground ?? null) : 'game';
+  let autopilot: { path: PathFollower; resolve: (arrived: boolean) => void; until: number } | undefined;
+  let measurement: Measurement | undefined;
+  let lastSummary: FrameSummary | undefined;
+  const frames = new FrameWindow(1000);
+  let cpuMs = 0;
+  let lastRender = { calls: 0, triangles: 0 };
+  /** Driving mode, made on the first V press (undefined until then or without a map). */
+  let driving: Driving | undefined;
+  let drivingLoad: Promise<Driving | string> | undefined;
+  /** The map, destination and route (M); made once the scenery is loaded. */
+  let nav: Navigation | undefined;
+  /** User-made races (races.ts), their designer on the map and in the world; made once the scenery is loaded. */
+  let races: Races | undefined;
+  let raceMap: RaceMap | undefined;
+  let designer: Designer3d | undefined;
+  /** Removing buildings and trees in the race designers (removal-tool.ts); world packages only. */
+  let removals: RemovalTool | undefined;
+  /** The settings page's "Removed objects" tab (filled once a world package is loaded). */
+  const removedTab = Object.assign(document.createElement('div'), { textContent: 'Buildings and trees can be removed in the race designers of a world package; none is loaded.' });
+  /** The crosshair of the 3D race designer (the remove action picks what it points at). */
+  const aimEl = Object.assign(document.createElement('div'), { id: 'design-aim', hidden: true });
+  container.appendChild(aimEl);
+
+  // ---------------------------------------------------------------- settings: bindings and look options
+
+  /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
+  const storedSettings = loadSettings(settingsStorage);
+  let settings: Settings = storedSettings.settings;
+  // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
+  if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
+  const urlSettings = visit.settings ?? {};
+  /** Key names of the keyboard layout, where the browser tells them (Chromium). */
+  let keyLayout: ReadonlyMap<string, string> | undefined;
+  const keys = (id: ActionId) => noteKeys(settings.bindings, id, keyLayout);
+  const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
+
+  const desktop = new DesktopInput(renderer.domElement, onAction);
+  // a click (a press without dragging the view) in the race designer selects what is under the mouse (locked: the middle of the view)
+  {
+    let down: { x: number; y: number; t: number } | undefined;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      down = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : undefined;
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      const d = down;
+      down = undefined;
+      if (!d || !designer?.on || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || performance.now() - d.t > 500) return;
+      designer.click(document.pointerLockElement === renderer.domElement ? undefined : { x: e.clientX, y: e.clientY });
+    });
+  }
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
+  }, { signal });
+  const xrInput = new XrInput(onAction);
+  /** Gamepad on the desktop; `visit.settings.invertY` makes pushing the right stick up look down (and other options, see settings.ts). */
+  const gamepad = new GamepadInput((a) => onAction(a, 'pad'), padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
+
+  /** The ground look of the settings last applied (see useSettings). */
+  let storedGround = -1;
+  /** The building look of the settings last applied. */
+  let storedBuilding = -1;
+
+  /** The driving sounds; `soundInput` holds the controls of a frame that drove (else the sound fades out). */
+  const engineSound = new EngineSound();
+  let soundInput: VehicleInput | undefined;
+
+  /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
+  function useSettings(s: Settings): void {
+    settings = s;
+    const o = effectiveOptions(s, urlSettings);
+    desktop.bindings = s.bindings;
+    desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
+    desktop.invertY = o.invertMouseY;
+    hud.statsVisible = o.showStats;
+    hud.notesOff = o.notes === 2;
+    if (hud.notesOff) hud.setNote('');
+    // the full help also hides while the mouse is locked and in VR; the setting only says what H last chose
+    if (o.helpLevel < 2) helpEl.hidden = true;
+    else if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) helpEl.hidden = false;
+    driveKeysEl.hidden = o.helpLevel < 1;
+    // the ground look when it was changed on the settings page (not otherwise: `visit.ground` holds for the visit)
+    if (o.groundLook !== storedGround) {
+      storedGround = o.groundLook;
+      const look = features.imagery ? (GROUND_LOOKS[o.groundLook] ?? 'game') : 'game';
+      if (worldPkg && look !== worldPkg.look) showGround(look, false);
+    }
+    if (worldPkg) worldPkg.treeCollisions = o.treeCollisions;
+    if (scenery) flySpeed = o.flySpeed / 3.6;
+    if (driving) useVehicleOptions(driving, o);
+    engineSound.volume = o.sound ? o.soundVolume : 0;
+    engineSound.choice = { car: o.carSound, bike: o.bikeSound };
+    driveHud.showMap = o.minimap;
+    // the building look when it was changed on the settings page (not at the start: `visit.buildings` holds for the visit)
+    if (o.buildingLook !== storedBuilding) {
+      const first = storedBuilding < 0;
+      storedBuilding = o.buildingLook;
+      const look = BUILDING_LOOKS[o.buildingLook];
+      if (!first && scenery?.hasBuildingColours && look && look !== buildingStyle) buildingStyle = scenery.setBuildingStyle(look);
+    }
+    gamepad.mapper.bindings = s.bindings;
+    Object.assign(gamepad.mapper.options, padOptions(o));
+    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), s.bindings, keyLayout);
+    renderPadLayout($<HTMLTableElement>('help-pad-keys'), s.bindings);
+    renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
+  }
+
+  // before the settings page: its keys come first while it is open
+  const confirmDialog = new ConfirmDialog();
+  container.appendChild(confirmDialog.root);
+  /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
+  function askConfirm(question: string, onYes: () => void): void {
+    if (document.pointerLockElement) document.exitPointerLock();
+    confirmDialog.ask(question, onYes);
+  }
+
+  const settingsPage = new SettingsPage({
+    settings: () => settings,
+    url: urlSettings,
+    storage: !!settingsStorage,
+    layout: () => keyLayout,
+    apply(s) {
+      useSettings(s);
+      return saveSettings(settingsStorage, s);
+    },
+    onOpen() {
+      if (document.pointerLockElement) document.exitPointerLock();
+      desktop.setPaused(true);
+      container.classList.add('settings-open');
+    },
+    onClose() {
+      desktop.setPaused(false);
+      container.classList.remove('settings-open');
+    },
+    ...(features.removals && userStore ? { removed: removedTab } : {}),
+    ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
+    choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
+  });
+  engineSound.onPacks = () => settingsPage.refresh();
+  void engineSound.loadPacks();
+  container.appendChild(settingsPage.root);
+  const gear = $('settings-button');
+  gear.addEventListener('click', () => settingsPage.toggle());
+  useSettings(settings);
+  buildingStyle = startBuildingStyle(visit.buildings ?? null, settings.options.buildingLook);
+  void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
+    ?.getLayoutMap?.()
+    .then((m) => {
+      if (disposed) return;
+      keyLayout = m;
+      useSettings(settings);
+    })
+    .catch(() => undefined);
+  let carWasHit = false;
+  let carSpeed = 0;
+  /** The keyboard's lean on the motorbike, ramped (bike.ts `rampLean`). */
+  let keyLean = 0;
+
+  /** The vehicle chosen in the settings. */
+  const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
+
+  /** Top speeds and the chosen vehicle (switching mid-race restarts the race with the other one). */
+  function useVehicleOptions(d: Driving, o: Options): void {
+    d.car.topSpeedScale = o.carTopSpeed / CAR_TOP_SPEED;
+    d.bike.topSpeedScale = o.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
+    if (d.switchTo(chosenVehicle(o)) && races?.racing) races.restart();
+  }
+
+  const VEHICLE_NAMES = { car: 'car', bike: 'motocross motorbike' } as const;
+
+  /** The switch-vehicle key: the other vehicle, remembered in the settings; while driving it takes the place of the one in use. */
+  function switchVehicle(): void {
+    const next = { ...settings, options: { ...settings.options, vehicle: (settings.options.vehicle + 1) % VEHICLE_CHOICES.length } };
+    useSettings(next);
+    saveSettings(settingsStorage, next);
+    const kind = chosenVehicle(next.options);
+    hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]}${settings.options.notes === 0 ? ` (${keys('drive')} gets on)` : ''}`);
+  }
+  const snap = new SnapTurn(30);
+  let xrRecentre = false;
+
+  // ---------------------------------------------------------------- loading
+
+  async function fetchJson(url: string): Promise<unknown> {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  /** The JSON at `url`, or undefined when the server does not have it (404). */
+  async function fetchOptionalJson(url: string): Promise<unknown> {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (res.status === 404) return undefined;
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  /** The plinth's sides stand this far inside the footprint, and the terrain is cut this far inside it, m (so the plinth always covers the cut edge). */
+  const PLINTH_INSET = 0.02;
+  const CUT_INSET = 0.05;
+  /** The plinth reaches this far below the lowest ground under the footprint, m. */
+  const PLINTH_DEPTH = 0.5;
+
+  /** A plain base under the lowest level, from inside its slab down below the lowest ground under the house (house-local). */
+  function makePlinth(fp: Footprint, groundMin: number): Mesh | undefined {
+    const top = fp.floor - fp.slab / 2;
+    const bottom = groundMin - PLINTH_DEPTH - placement.y;
+    if (bottom >= top) return undefined;
+    const mesh = new Mesh(plinthGeometry(insetConvex(fp.outline, PLINTH_INSET), top, bottom), new MeshLambertMaterial({ color: 0x9a968d }));
+    mesh.name = 'plinth';
+    mesh.userData.kind = 'plinth';
+    return mesh;
+  }
+
+  let interior: ReturnType<typeof prepareInterior> | undefined;
+
+  async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader, furnished: boolean): Promise<number> {
+    const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
+    house = new Group();
+    house.name = 'house';
+    floors = files.floors.map((f, i) => ({ level: f.level, name: f.name, root: floorScenes[i]!.scene }));
+    for (const f of floors) house.add(f.root);
+    if (roofScene) {
+      roof = roofScene.scene;
+      house.add(roof);
+    }
+    const plinth = scenery && footprint && placement.ground ? makePlinth(footprint, placement.ground.min) : undefined;
+    if (plinth) house.add(plinth);
+    const surfaces = prepareSurfaces(house);
+    setColourMode(house, colourMode);
+    house.position.set(placement.x, placement.y, placement.z);
+    house.rotation.y = placement.yaw;
+    const roots: Object3D[] = [house];
+    if (!scenery) {
+      // A ground plane just below the lowest floor, so one can walk out of the door.
+      const lowest = Math.min(...housePlan.levels.map((l) => l.elevation));
+      const ground = new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new MeshLambertMaterial({ color: 0x7d9468 }));
+      ground.position.y = lowest - 0.02;
+      ground.name = 'ground';
+      roots.push(ground);
+    }
+    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground' });
+    scene.add(...roots);
+    // The house is static: compute matrices once.
+    for (const root of roots) {
+      root.updateMatrixWorld(true);
+      root.traverse((o) => (o.matrixAutoUpdate = false));
+    }
+    const t0 = performance.now();
+    const collider = Collider.fromObjects(roots);
+    const box = new Box3();
+    for (const r of roots) box.expandByObject(r);
+    world.add({ name: 'house', box: box.expandByScalar(1), make: () => collider });
+    console.info(`[viewer] house: ${collider.triangleCount} collision triangles (BVH ${(performance.now() - t0).toFixed(0)} ms)`);
+    // Attach after the static collision pass. Door hinges need live transforms.
+    if (furnished) {
+      try {
+        const model = (await loader.loadAsync(houseUrl + 'interior.glb')).scene;
+        model.name = 'interior';
+        house.add(model);
+        interior = prepareInterior(model);
+        graphics.adopt(model);
+        const { bounds, collider: furniture } = interior;
+        if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
+      } catch (error) {
+        house.getObjectByName('interior')?.removeFromParent();
+        interior = undefined;
+        console.warn('[viewer] Could not load optional house interior', error);
+      }
+    }
+    const room = interior;
+    const point = new Vector3();
+    const clear = room ? (x: number, y: number, z: number) => room.spawnClear(house!.localToWorld(point.set(x, y, z))) : undefined;
+    // spawn points are computed in the house frame and placed in the world
+    spawns = floors.map((f) => {
+      const s = computeSpawn(housePlan, f.level, 0.2, clear);
+      const p = toWorld(placement, s.x, s.y, s.z);
+      return { ...s, ...p, yaw: s.yaw + placement.yaw };
+    });
+    return surfaces;
+  }
+
+  /** Ends a load that `dispose` overtook (the catch below swallows it). */
+  function alive(): void {
+    if (disposed) throw new GameDisposed();
+  }
+
+  async function load(): Promise<void> {
+    splash.step('Reading the packages…', 0, 0.05);
+    const [houseJson, mapJson] = await Promise.all([
+      options.house ? fetchOptionalJson(`${houseUrl}manifest.json`) : undefined,
+      worldSource ? readOptionalJson(worldSource, 'manifest.json', { fresh: true }) : undefined,
+    ]);
+    alive();
+    if (!houseJson && !mapJson) throw new Error('the server has neither a house nor a map package');
+    const houseFiles = houseJson ? packageFiles(houseJson, houseUrl) : undefined;
+    const houseManifest = houseJson as Manifest | undefined;
+    if (houseFiles) {
+      plan = checkPlan(await fetchJson(houseFiles.plan));
+      alive();
+      footprint = houseFootprint(plan);
+    }
+    const loader = new GLTFLoader();
+    const info: string[] = [];
+
+    if (mapJson && worldSource && isWorldManifest(mapJson)) {
+      const egid = houseManifest?.building?.egid;
+      const t0 = performance.now();
+      const m = checkWorld(mapJson);
+      const w = new WorldStreamer(m, { renderer, loader, graphics, world, source: worldSource, quality: () => graphics.quality, cutMaterial: discardInside });
+      if (typeof egid === 'number') w.hideEgids([egid]);
+      scenery = worldPkg = w;
+      w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
+      w.roads.visible = showRoads;
+      buildingStyle = w.setBuildingStyle(buildingStyle);
+      w.setLook(startGroundLook(groundParam, settings.options.groundLook));
+      scene.add(w.root);
+      const e = w.extent;
+      // a large area: a thinner haze, a wide fade at its edge, a far horizon
+      const size = Math.max(e.maxX - e.minX, e.maxZ - e.minZ);
+      // the haze thins out with the area (3.6e-4 at 3 km, about 7e-5 from 15 km); the edge fade widens with it (350 m at 3 km, 2 km at 40 km)
+      graphics.setArea(size, e, { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) });
+      camera.far = 60000;
+      camera.updateProjectionMatrix();
+      flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
+      attributionEl.textContent = w.attribution;
+      attributionEl.hidden = false;
+      // the tiles under the house (or the site centre) first: the house stands on them
+      const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
+      rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
+      statusEl.textContent = 'Loading the environment tiles…';
+      await w.settled(30000, (done, total) => splash.step(`Loading the environment tiles… ${done}/${total}`, 0.05, 0.6, total ? done / total : 0));
+      alive();
+      info.push(`world ${((e.maxX - e.minX) / 1000).toFixed(0)} × ${((e.maxZ - e.minZ) / 1000).toFixed(0)} km, ${m.terrain.tiles.length} terrain tiles in ${m.levels.length} levels, first tiles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      if (houseManifest) {
+        placement = placeHouse(houseManifest, m.origin, (x, z) => w.terrainHeightAt(x, z), footprint);
+        if (footprint) {
+          w.cutTerrain(
+            insetConvex(footprint.outline, CUT_INSET).map(([x, z]) => {
+              const p = toWorld(placement, x, 0, z);
+              return [p.x, p.z];
+            }),
+          );
+          // the tiles under the house load again with the cut
+          await w.settled(30000, (done, total) => splash.step('Shaping the ground under the house…', 0.6, 0.7, total ? done / total : 0));
+          alive();
+        }
+      }
+    } else if (mapJson) {
+      throw new Error('the map package is not a world package (the single-square package of earlier versions is no longer read): build one with npm run map:world');
+    }
+    if (houseFiles && plan) {
+      splash.step('Building the house…', 0.7, 0.8);
+      const surfaces = await loadHouse(houseFiles, plan, loader, !!options.house?.interior);
+      alive();
+      info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
+    }
+
+    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, worldPkg.manifest.address, worldPkg.source);
+    const tunnels = worldPkg?.tunnels;
+    locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
+    walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
+    if (worldPkg?.manifest.address) addressTiles = new AddressTiles(worldPkg.manifest.address, worldPkg.source);
+    if (scenery) teleporter = makeTeleporter(scenery);
+    // races are saved in the user store: without one there are none (no list, no designers, no start flags)
+    if (scenery && userStore) setupRaces(scenery, userStore);
+    if (worldPkg) nav = makeNavigation(worldPkg);
+    if (scenery) {
+      // flying stops at the terrain, except over the house, whose lower levels may lie below the ground around it
+      const v = scenery;
+      walker.flyFloor = (x, z, y) => {
+        if (overHouse(x, z)) return undefined;
+        // in a road tunnel its deck, not the hill above
+        const tube = y === undefined ? undefined : worldPkg?.network.tubeAt(x, z, y, 1);
+        if (tube) return tube.deck + FLY_CLEARANCE;
+        const g = v.terrainHeightAt(x, z);
+        return g === undefined ? undefined : g + FLY_CLEARANCE;
+      };
+    }
+    if (scenery) {
+      // fly in over the site centre (a world package: the house), looking north at it
+      const c = atParam ? { x: atParam.e - scenery.origin.e0, z: scenery.origin.n0 - atParam.n } : worldPkg && house ? { x: placement.x, z: placement.z } : { x: 0, z: 0 };
+      const ground = scenery.terrainHeightAt(c.x, c.z) ?? 0;
+      const e = scenery.extent;
+      const back = Math.min(400, (e.maxZ - e.minZ) / 8);
+      walker.respawnTo.set(c.x, ground + 2, c.z);
+      walker.fly = true;
+      if (atParam) {
+        // yaw 0 looks north (−z); a heading turns clockwise seen from above
+        teleport(c.x, ground + atParam.height, c.z, -(atParam.heading * Math.PI) / 180);
+        desktop.pitch = -0.15;
+      } else {
+        teleport(c.x, ground + 180, c.z + back, 0);
+        desktop.pitch = -Math.atan2(180, back);
+      }
+      showHint(`Flying: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
+    } else {
+      const start = spawns[0]!;
+      walker.respawnTo.set(start.x, start.y, start.z);
+      setLevel(0);
+    }
+    if (worldPkg) {
+      // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash
+      await worldPkg.settled(15000, (done, total) => splash.step('Preparing the view…', 0.8, 1, total ? done / total : 0));
+      alive();
+    }
+    splash.done();
+    statusEl.textContent = `Loaded: ${info.join('; ')}.`;
+    console.info(`[viewer] loaded ${info.join('; ')}`);
+  }
+
+  /** The map and routes over the scenery (a package without the map layer: the map key says so). */
+  function makeNavigation(v: WorldStreamer): Navigation {
+    return new Navigation({
+      parent: container,
+      map: worldPkg?.manifest.map,
+      source: v.source,
+      attribution: attributionEl.textContent ?? '',
+      extent: v.extent,
+      scene,
+      player: () => {
+        const d = driving?.active ? driving.vehicle : undefined;
+        const p = d?.position ?? walker!.position;
+        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
+      },
+      house: () => (house ? { x: placement.x, z: placement.z } : undefined),
+      origin: v.origin,
+      playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: walker?.fly ? heightAboveGround() : 5 },
+      terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
+      note: (text) => hud.setNote(text),
+      location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
+      isMapKey: (code) => settings.bindings.map.keys.includes(code),
+      onMapOpen(open) {
+        if (open && document.pointerLockElement) document.exitPointerLock();
+        desktop.setPaused(open);
+      },
+      ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : {}),
+      ...(addressTiles ? { label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => resolvePlaceLabel(addressTiles!, x, z, kind) } : {}),
+      teleport: (x, z, label) => teleportTo(x, z, label),
+      teleportBinding() {
+        const b = settings.bindings['map-teleport'];
+        const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
+        return { keys: b.keys, pad: pad ? Number(pad[1]) : undefined, text: `${keys('map-teleport').replace('(not bound)', '')} | ${padText(settings.bindings, 'map-teleport')}` };
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------- teleport (teleport.ts)
+
+  /** The address tiles for destination labels (a world package with the address layer). */
+  let addressTiles: AddressTiles | undefined;
+  /** Where the player is held while the world loads after a teleport (no physics until then). */
+  let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
+  let teleporter: Teleporter | undefined;
+  let teleportQueries: PlaceQueries | undefined;
+
+  function moveMode(): MoveMode {
+    return driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
+  }
+
+  function makeTeleporter(v: Scenery): Teleporter {
+    const tw = teleportWorld({
+      world,
+      terrainAt: (x, z) => v.terrainHeightAt(x, z),
+      roads: () => driving?.world.roads ?? worldPkg?.network,
+      ...(worldPkg ? { trunksNear: (x: number, z: number, reach: number) => worldPkg!.trunksNear(x, z, reach), streamer: worldPkg } : {}),
+    });
+    teleportQueries = tw.queries;
+    return new Teleporter({
+      mode: moveMode,
+      player() {
+        const d = driving?.active ? driving.vehicle : undefined;
+        const p = d?.position ?? walker!.position;
+        return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw };
+      },
+      racing: () => !!races?.racing,
+      extent: v.extent,
+      ...tw,
+      hold(x, y, z, yaw) {
+        teleportHold = { x, y, z, yaw };
+        autopilot?.resolve(false);
+        autopilot = undefined;
+        walker!.position.set(x, y, z);
+        walker!.velocityY = 0;
+        // the streamer loads around the vehicle while driving: it waits at the point too
+        if (driving?.active) driving.vehicle.position.set(x, y, z);
+      },
+      place(p) {
+        teleportHold = undefined;
+        const w = walker!;
+        if (p.mode === 'drive' && driving?.active) {
+          driving.placeClear(p.x, p.z, p.yaw);
+          w.position.copy(driving.vehicle.position);
+          desktop.yaw = desktop.pitch = 0;
+        } else if (p.mode === 'fly') {
+          w.fly = true;
+          w.position.set(p.x, p.y!, p.z);
+          w.velocityY = 0;
+        } else {
+          w.fly = false;
+          w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
+          desktop.yaw = p.yaw;
+          desktop.pitch = 0;
+        }
+        rig.position.copy(w.position);
+        if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
+        xrRecentre = true;
+      },
+      setFlyY(y) {
+        walker!.position.y = y;
+        rig.position.y = y;
+      },
+      note: (text) => hud.setNote(text),
+    });
+  }
+
+  /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. */
+  function teleportTo(x: number, z: number, label: string): void {
+    if (!teleporter) return;
+    if (races?.racing) {
+      hud.setNote(`No teleport during a race: abort it first (${keys('race-abort')})`);
+      return;
+    }
+    if (nav?.mapOpen) nav.toggleMap();
+    void teleporter.go(x, z, { label });
+  }
+
+  /** The Start button of the Races list or a start flag: to the start in the current vehicle (getting in when on foot), then the race starts. */
+  async function startRace(id: string): Promise<void> {
+    const r = races;
+    if (!r || !teleporter) return;
+    const action = r.promptFor(id, 'drive')?.action?.id;
+    if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? 'This race cannot be started');
+    if (nav?.mapOpen) nav.toggleMap();
+    const race = await r.prepare(id, action);
+    if (!race?.start) return;
+    if (r.racing) r.abort('');
+    const p = driving?.active ? driving.vehicle.position : walker!.position;
+    // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
+    if (Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200 && !(await teleporter.go(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
+    await r.start(race);
+  }
+
+  /** Races over the scenery: saved in the user store, the 2D and 3D designers. */
+  function setupRaces(v: Scenery, store: UserStore): void {
+    const groundAt = (x: number, z: number): number | undefined => {
+      const t = v.terrainHeightAt(x, z);
+      return t === undefined ? undefined : (driving?.groundAt(x, z, t) ?? t);
+    };
+    const r = new Races({
+      store,
+      parent: container,
+      stamp: packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]),
+      scene,
+      world,
+      adopt: (root) => graphics.adopt(root),
+      groundAt,
+      async enterCar() {
+        if (!driving?.active) await toggleDriving();
+        return driving?.active ? driving : 'Get into the car first: no road near';
+      },
+      leaveCar,
+      driving: () => driving,
+      canDrive: () => v.hasRoads,
+      player() {
+        const d = driving?.active ? driving.vehicle : undefined;
+        const p = d?.position ?? walker!.position;
+        return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
+      },
+      vehicle: () => (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))),
+      startKeys: () => ({ key: keys('race-start').split(' / ')[0]!.replace('(not bound)', ''), pad: padText(settings.bindings, 'drive') }),
+      editOnMap(id) {
+        void r.edit(id).then(() => {
+          const st = r.current(id)?.start;
+          if (!nav) return;
+          if (!nav.mapOpen) nav.toggleMap();
+          if (st) nav.mapScreen?.show(st.x, st.z, 2);
+        });
+      },
+      note: (text) => hud.setNote(text),
+      hint(id) {
+        const b = settings.bindings;
+        // at a start the pad's get-in button (Y) starts the race
+        const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padText(b, id) + (actionSpec(id).longPress ? ' (hold)' : '') : '';
+        return [pad, keys(id).split(' / ')[0]].filter((x) => x && x !== '(not bound)').join(' / ');
+      },
+      rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
+      ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
+      startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
+      carTopSpeed: () => effectiveOptions(settings, urlSettings).carTopSpeed,
+      route(a, b) {
+        const g = nav?.roads;
+        const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
+        const to = g?.nearest(b.x, b.z, 'car', 300);
+        const route = g && from && to ? findRoute(g, from, to, 'car', b) : undefined;
+        return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number], pts: route.pts };
+      },
+    });
+    races = r;
+    const testDrive = (from?: number) => {
+      if (nav?.mapOpen) nav.toggleMap();
+      if (r.editor) void r.start(r.editor.race, { ...(from !== undefined ? { from } : {}), test: true });
+    };
+    if (worldPkg && features.removals) setupRemovals(worldPkg, r, store);
+    designer = new Designer3d({
+      races: r,
+      parent: container,
+      pose() {
+        const d = driving?.active ? driving.vehicle : undefined;
+        const p = d?.position ?? walker!.position;
+        return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw, viewYaw: rig.rotation.y, driving: !!d };
+      },
+      snap(x, z, yaw) {
+        const hit = (driving?.world.roads ?? worldPkg?.network)?.nearest(x, z, 15, yaw);
+        return hit && hit.distance <= hit.segment.half + 0.5 ? { x: hit.x, z: hit.z, yaw: hit.yaw } : undefined;
+      },
+      note: (text) => hud.setNote(text),
+      keys: (id) => keys(id),
+      testDrive,
+      openMap: () => nav?.toggleMap(),
+      ray(at) {
+        if (!at) return { origin: camera.getWorldPosition(new Vector3()), dir: camera.getWorldDirection(new Vector3()) };
+        const rect = renderer.domElement.getBoundingClientRect();
+        const ray = new Raycaster();
+        ray.setFromCamera(new Vector2(((at.x - rect.left) / rect.width) * 2 - 1, -((at.y - rect.top) / rect.height) * 2 + 1), camera);
+        return { origin: ray.ray.origin, dir: ray.ray.direction };
+      },
+      groundAt,
+      ...(removals ? { objects: removals } : {}),
+    });
+    raceMap = new RaceMap({
+      races: r,
+      roads: () => nav?.roads,
+      player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },
+      setDestination: (x, z, label) => nav?.setDestination(x, z, label, { named: label }),
+      startRace: (id) => void startRace(id),
+      teleport: (x, z, label) => teleportTo(x, z, label),
+      design3d() {
+        if (nav?.mapOpen) nav.toggleMap();
+        void designer?.toggle(true);
+      },
+      testDrive,
+      removeAt: (x, z, mpp) => removals?.mapClick(x, z, mpp),
+      removalPanel: (toolOn) => removals?.designerPanel('map', toolOn),
+      closeMap: () => nav?.mapOpen && nav.toggleMap(),
+      centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
+      confirm: askConfirm,
+      keys: (id) => keys(id),
+    });
+    void r.load();
+  }
+
+  /** Removed buildings and trees: the records in the user store, the tool in both designers, the map markers and the settings list. */
+  function setupRemovals(w: WorldStreamer, r: Races, store: UserStore): void {
+    const book = new RemovalBook(store);
+    const address = w.manifest.address ? new AddressTiles(w.manifest.address, w.source) : undefined;
+    const tool = new RemovalTool({
+      book,
+      world: w,
+      races: r,
+      scene,
+      note: (text) => hud.setNote(text),
+      keys: (id) => keys(id),
+      async label(kind, x, z) {
+        if (!address) return '';
+        // the address tiles load on demand: wait a little for them
+        let tiles = address.near(x, z, 100);
+        for (let i = 0; i < 15 && !tiles.length; i++) {
+          await new Promise((res) => setTimeout(res, 100));
+          tiles = address.near(x, z, 100);
+        }
+        const where = describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text;
+        return kind === 'building' ? (addressText(tiles, x, z, 40) ?? where) : where;
+      },
+      mapBuildingAt: (x, z) => nav?.mapScreen?.data.buildingAt(x, z),
+      teleport: (x, z, label) => teleportTo(x, z, label),
+      showOnMap(x, z) {
+        settingsPage.close();
+        if (!nav) return;
+        if (!nav.mapOpen) nav.toggleMap();
+        nav.mapScreen?.show(x, z, 1.5);
+      },
+      changed() {
+        designer?.render();
+        raceMap?.render();
+      },
+    });
+    removals = tool;
+    removedTab.replaceChildren(tool.list);
+    void book.load().catch((err: unknown) => {
+      console.error('[removals] could not load', err);
+      hud.setNote(`Removed objects could not be loaded: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
+  function navPlayer(): { x: number; z: number; yaw: number } {
+    const d = driving?.active ? driving.vehicle : undefined;
+    const p = d?.position ?? walker!.position;
+    return { x: p.x, z: p.z, yaw: d ? d.yaw : desktop.yaw };
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  function currentLevelIndex(): number {
+    if (!walker || !plan) return 0;
+    const y = walker.position.y - placement.y + 0.3;
+    let best = 0;
+    floors.forEach((f, i) => {
+      const elev = plan!.levels.find((l) => l.id === f.level)?.elevation ?? 0;
+      const bestElev = plan!.levels.find((l) => l.id === floors[best]!.level)?.elevation ?? 0;
+      if (elev <= y && elev >= bestElev) best = i;
+    });
+    return best;
+  }
+
+  function teleport(x: number, y: number, z: number, yaw?: number): void {
+    if (!walker) return;
+    if (walker.fly) walker.position.set(x, y, z);
+    else walker.teleport(x, y, z);
+    if (yaw !== undefined) {
+      desktop.yaw = yaw;
+      desktop.pitch = 0;
+      rig.rotation.y = yaw;
+    }
+    rig.position.copy(walker.position);
+    xrRecentre = true;
+  }
+
+  function setLevel(i: number): void {
+    const s = spawns[i];
+    if (!s) return;
+    autopilot = undefined;
+    // over the map, jumping to a level means landing in the house
+    if (scenery && walker) walker.fly = false;
+    teleport(s.x, s.y, s.z, s.yaw);
+    hud.setNote(`Level ${floors[i]!.name}`);
+  }
+
+  /** Walks the walker along `points` with normal collision; resolves with whether it arrived. */
+  function walk(points: Vec2[], speed = 1.2, maxSeconds = 60): Promise<boolean> {
+    autopilot?.resolve(false);
+    return new Promise((resolve) => {
+      autopilot = { path: new PathFollower(points, speed), resolve, until: performance.now() + maxSeconds * 1000 };
+    });
+  }
+
+  /** Walks the stair that starts (or, going down, ends) on the current level. */
+  function walkStairs(): Promise<boolean> {
+    if (!plan) return Promise.resolve(false);
+    const level = floors[currentLevelIndex()]!.level;
+    const up = (plan.stairs ?? []).find((s) => s.fromLevel === level);
+    const down = (plan.stairs ?? []).find((s) => s.toLevel === level);
+    const stair = up ?? down;
+    if (!stair) {
+      hud.setNote(`No stair on level ${level}`);
+      return Promise.resolve(false);
+    }
+    const path = stairPath(stair).map(([x, z]): Vec2 => {
+      const p = toWorld(placement, x, 0, z);
+      return [p.x, p.z];
+    });
+    if (!up) path.reverse();
+    hud.setNote(`Autopilot: stair ${stair.id} ${up ? 'up' : 'down'}`);
+    return walk([[walker!.position.x, walker!.position.z], ...path]).then((ok) => {
+      const p = walker!.position;
+      hud.setNote(`Autopilot ${ok ? 'arrived' : 'stuck'} at x ${p.x.toFixed(2)}, y ${p.y.toFixed(2)}, z ${p.z.toFixed(2)}`);
+      return ok;
+    });
+  }
+
+  function measure(ms = MEASURE_MS): Promise<FrameSummary> {
+    return new Promise((resolve) => {
+      hud.setNote(`Measuring ${ms / 1000} s… keep still or walk normally.`);
+      measurement = new Measurement(ms, (s) => {
+        lastSummary = s;
+        const presenting = renderer.xr.isPresenting;
+        const text = `${presenting ? 'VR' : 'Desktop'} ${formatSummary(s)}; ${lastRender.calls} draw calls, ${lastRender.triangles} triangles${presenting ? ' (both eyes)' : ''}`;
+        console.info(`[viewer] frame-rate measurement: ${text}`, { ...s, ...lastRender, presenting });
+        hud.setNote(text);
+        measurement = undefined;
+        resolve(s);
+      });
+    });
+  }
+
+  function onAction(a: Action, source?: 'pad'): void {
+    if (a === 'settings') return settingsPage.toggle();
+    if (!walker) return;
+    if (a === 'map') {
+      if (renderer.xr.isPresenting) return hud.setNote('The map is on the desktop only');
+      return nav ? nav.toggleMap() : hud.setNote('No map without a world package');
+    }
+    if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
+      // Space is the handbrake while driving; moving the walker waits until one is out of the car
+      if (a !== 'jump') hud.setNote(`Leave the car first (${keys('drive')})`);
+      return;
+    }
+    if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
+    if (a.startsWith('design-')) {
+      designer?.action(a as ActionId);
+      return;
+    }
+    switch (a) {
+      case 'drive':
+        // the pad's Y at a race start: the start panel's action (start; on foot: get in and start); elsewhere, and V, as before
+        if (source === 'pad' && races && !races.racing && ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(races.prompt?.action?.id ?? '')) void races.act();
+        else void toggleDriving();
+        break;
+      case 'race-start':
+        if (races?.racing) hud.setNote('A race is on');
+        else if (!races?.prompt) hud.setNote('No race start here: go to a start flag (magenta, also on the map), or Start in the Races list (M)');
+        else if (!races.prompt.action) hud.setNote(races.prompt.reason);
+        else void races.act();
+        break;
+      case 'map-teleport': {
+        // outside the map: to the destination chosen on it
+        const d = nav?.state.destination;
+        if (d) teleportTo(d.x, d.z, d.label);
+        else hud.setNote(`Teleport: open the map (${keys('map')}), choose a point, then Teleport here`);
+        break;
+      }
+      case 'race-abort':
+        if (races?.racing) askConfirm(`End ${races.run?.counts ? 'the race' : 'the test drive'}? Are you sure? The time is not counted.`, () => races?.racing && races.abort());
+        else races?.abort();
+        break;
+      case 'design':
+        void designer?.toggle();
+        break;
+      case 'vehicle':
+        switchVehicle();
+        break;
+      case 'drive-view':
+        if (!driving?.active) break;
+        driving.view = driving.view === 'chase' ? 'hood' : 'chase';
+        desktop.yaw = desktop.pitch = 0;
+        break;
+      case 'drive-reset':
+        if (!driving?.active) break;
+        hud.setNote(driving.reset() ? 'Car put back on the road' : 'No road near to put the car on');
+        break;
+      case 'drive-run':
+        if (!driving?.active) break;
+        if (races?.racing) {
+          races.restart();
+          break;
+        }
+        driving.newRun(driving.seed + 1);
+        hud.setNote(`New checkpoint run (number ${driving.seed}): drive to the green start gate`);
+        break;
+      case 'fly':
+        walker.fly = !walker.fly;
+        hud.setNote(walker.fly ? 'Fly / no-clip on' : 'Fly off: walking');
+        break;
+      case 'roof':
+        if (roof) roof.visible = !roof.visible;
+        break;
+      case 'colours':
+        colourMode = colourMode === 'kind' ? 'finish' : 'kind';
+        if (house) setColourMode(house, colourMode);
+        hud.setNote(colourMode === 'kind' ? 'Colours by surface kind' : 'Colours from the plan finishes');
+        break;
+      case 'roads':
+        if (!scenery) break;
+        showRoads = !showRoads;
+        scenery.roads.visible = showRoads;
+        hud.setNote(scenery.hasRoads ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This map package has no roads');
+        break;
+      case 'buildings':
+        if (!scenery) break;
+        if (!scenery.hasBuildingColours) {
+          hud.setNote('This map package has no building colours (rebuild it with npm run map:world)');
+          break;
+        }
+        buildingStyle = scenery.setBuildingStyle(nextBuildingStyle(buildingStyle, scenery.hasFacades));
+        hud.setNote(
+          buildingStyle === 'facades'
+            ? worldPkg && worldPkg.facadeTiles === 0 && worldPkg.buildings > 0
+              ? 'Buildings: facades on the roofs only (rebuild the buildings layer with npm run map:world for windows)'
+              : 'Buildings: facades (windows, wall materials, roof tiles)'
+            : buildingStyle === 'coloured'
+              ? 'Buildings coloured: roofs from the aerial imagery, plaster walls'
+              : 'Buildings plain: one wall and one roof colour',
+        );
+        {
+          const next = { ...settings, options: { ...settings.options, buildingLook: BUILDING_LOOKS.indexOf(buildingStyle) } };
+          useSettings(next);
+          saveSettings(settingsStorage, next);
+        }
+        break;
+      case 'ground':
+        toggleGround();
+        break;
+      case 'measure':
+        if (!measurement) void measure();
+        break;
+      case 'stats':
+        toggleOption('showStats', 'Frame-rate box');
+        break;
+      case 'coords':
+        toggleOption('showCoords', 'Coordinates');
+        break;
+      case 'address':
+        toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : 'Location line (this package has no address layer: npm run map:world -- --layers address)');
+        break;
+      case 'tree-collisions':
+        toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'Tree collisions' : 'Tree collisions (trees are drawn in the game look only, Y)');
+        break;
+      case 'fly-faster':
+      case 'fly-slower':
+        stepFlying(a === 'fly-faster' ? 1 : -1);
+        break;
+      case 'quality':
+        if (renderer.xr.isPresenting) break;
+        graphics.setQuality(nextQuality(graphics.quality));
+        hud.setNote(`Graphics ${graphics.quality}: ${QUALITY_NOTES[graphics.quality]}`);
+        break;
+      case 'help':
+        stepHelp();
+        break;
+      case 'hud':
+        hud.panel.visible = !hud.panel.visible;
+        break;
+      case 'level-up':
+        setLevel((currentLevelIndex() + 1) % floors.length);
+        break;
+      case 'level-down':
+        setLevel((currentLevelIndex() - 1 + floors.length) % floors.length);
+        break;
+      case 'stairs':
+        void walkStairs();
+        break;
+      case 'crouch':
+        if (!walker.fly) {
+          const changed = walker.toggleCrouch();
+          hud.setNote(changed ? (walker.crouched ? 'Crouching' : 'Standing') : 'Too low to stand here');
+        }
+        break;
+      case 'jump':
+        if (walker.fly) break;
+        walker.jump();
+        break;
+    }
+  }
+
+  renderer.xr.addEventListener('sessionstart', () => {
+    graphics.setXr(true);
+    if (driving?.active) leaveCar();
+    xrRecentre = true;
+    hud.panel.visible = true;
+    helpEl.hidden = true;
+  });
+  renderer.xr.addEventListener('sessionend', () => {
+    graphics.setXr(false);
+    hud.panel.visible = false;
+    camera.position.set(0, EYE_HEIGHT, 0);
+    camera.quaternion.identity();
+    rig.rotation.set(0, desktop.yaw, 0);
+    if (walker) rig.position.copy(walker.position);
+  });
+
+  // ---------------------------------------------------------------- driving
+
+  /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
+  async function makeDriving(): Promise<Driving | string> {
+    if (!scenery) return 'Driving needs a map: start the viewer with MAP_DIR';
+    const dr = await scenery.driveRoads();
+    if (typeof dr === 'string') return dr;
+    // a world package: wait for the road tiles around the player
+    if (dr.around && walker) {
+      hud.setNote('Loading the roads around you…');
+      await dr.around(walker.position.x, walker.position.z);
+    }
+    const w = walker;
+    const d = new Driving(
+      {
+        roads: dr.roads,
+        terrainHeightAt: scenery.terrainHeightAt,
+        // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
+        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/') || name === 'tunnels'),
+        cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
+        bounds: dr.bounds,
+        // runs start where one gets into the car (its road tiles are loaded there)
+        runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },
+      },
+      settingsStorage,
+    );
+    graphics.adopt(d.model.root);
+    graphics.adopt(d.bikeModel.root);
+    scene.add(d.model.root, d.bikeModel.root, d.markers);
+    d.bike.onCrash = (cause) => {
+      const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', wall: 'into a wall' }[cause];
+      hud.setNote(`Crash: ${why}. The bike is put back up in a moment`);
+      gamepad.rumble(1, 0.8, 450);
+    };
+    races?.attach(d);
+    return d;
+  }
+
+  async function toggleDriving(): Promise<void> {
+    if (!walker) return;
+    if (renderer.xr.isPresenting) return; // desktop only
+    if (driving?.active) return leaveCar();
+    autopilot?.resolve(false);
+    autopilot = undefined;
+    drivingLoad ??= makeDriving().catch((err: unknown) => {
+      drivingLoad = undefined;
+      return `Could not load the roads: ${err instanceof Error ? err.message : String(err)}`;
+    });
+    const d = await drivingLoad;
+    if (typeof d === 'string') {
+      hud.setNote(d);
+      return;
+    }
+    driving = d;
+    useVehicleOptions(d, effectiveOptions(settings, urlSettings));
+    const msg = d.enter(walker, desktop.yaw);
+    if (msg) {
+      hud.setNote(msg);
+      return;
+    }
+    // while driving, the mouse look turns the camera around the car
+    desktop.yaw = desktop.pitch = 0;
+    driveHud.visible = true;
+    const b = settings.bindings;
+    const hint = (id: ActionId, what: string) => {
+      const k = gamepad.active ? padText(b, id, true) : keys(id);
+      return k && k !== '(not bound)' ? `${k} ${what}` : '';
+    };
+    const bike = d.kind === 'bike';
+    showHint(
+      `${bike ? 'Motorbike' : 'Driving'}: ${[hint('throttle', 'throttle and brake'), hint('steer', 'steers'), bike ? (gamepad.active ? 'Right stick ↓ ↑ leans back / forward (wheelie)' : hint('lean', 'lean back / forward (wheelie)')) : '', hint('handbrake', bike ? 'rear brake' : 'handbrake'), hint('drive-view', 'camera'), hint('vehicle', bike ? 'car' : 'motorbike'), hint('drive-reset', 'back on the road'), hint('drive', 'get out')]
+        .filter(Boolean)
+        .join(', ')}`,
+    );
+  }
+
+  function leaveCar(): void {
+    if (!driving || !walker) return;
+    const yaw = driving.exit(walker);
+    driveHud.visible = false;
+    desktop.yaw = yaw;
+    desktop.pitch = 0;
+    rig.position.copy(walker.position);
+    rig.rotation.y = yaw;
+    camera.rotation.set(0, 0, 0);
+    showHint(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
+  }
+
+  function updateDriving(dt: number, now: number): void {
+    const d = driving!;
+    const k = desktop;
+    const pad = gamepad.intent;
+    // keyboard and pad add up; the pad's triggers and stick stay analogue
+    const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
+    const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
+    // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
+    const bike = d.kind === 'bike';
+    keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
+    const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
+    soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
+    const event = d.update(dt, soundInput, now, walker);
+    if (event === 'start') hud.setNote('Go! The clock is running');
+    else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
+    else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
+    if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
+    // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
+    const hit = d.vehicle.hit;
+    if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
+    carWasHit = hit;
+    carSpeed = Math.abs(d.vehicle.speed);
+    // the right stick looks around the car (on the motorbike its up / down leans instead)
+    const lookY = bike ? 0 : pad.look.y;
+    k.yaw -= pad.look.x * PAD_TURN * dt;
+    k.pitch = Math.max(-1.2, Math.min(1.2, k.pitch + lookY * PAD_PITCH * dt));
+    // the camera swings back behind the car once the mouse and the stick are let go
+    if (!k.dragging && !pad.look.x && !lookY) {
+      const back = Math.exp(-2 * dt);
+      k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
+      k.pitch *= back;
+    }
+    const pose = d.camera(dt, k.yaw, k.pitch);
+    d.animateMarkers(now, pose.x, pose.z);
+    camera.position.y = EYE_HEIGHT;
+    rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
+    rig.rotation.y = pose.yaw;
+    camera.rotation.set(pose.pitch, 0, -(pose.roll ?? 0));
+    driveHud.route = nav?.minimapRoute;
+    driveHud.race = races?.hud();
+    driveHud.update(d, now, camera);
+    wheelieMeter.update(bike ? d.bike : undefined);
+  }
+
+  // ---------------------------------------------------------------- per frame
+
+  const head = new Vector3();
+  const look = new Vector3();
+
+  function autopilotWish(dt: number): Vec2 | undefined {
+    if (!autopilot || !walker) return undefined;
+    const wish = autopilot.path.wish(walker.position, dt);
+    if (autopilot.path.done || performance.now() > autopilot.until) {
+      autopilot.resolve(autopilot.path.done);
+      autopilot = undefined;
+      return [0, 0];
+    }
+    if (!renderer.xr.isPresenting && Math.hypot(wish[0], wish[1]) > 1e-6) {
+      desktop.yaw = Math.atan2(-wish[0], -wish[1]);
+      desktop.pitch = 0;
+    }
+    return wish;
+  }
+
+  function updateDesktop(dt: number): void {
+    const w = walker!;
+    rig.rotation.y = desktop.yaw;
+    camera.rotation.set(desktop.pitch, 0, 0);
+    let wish = autopilotWish(dt);
+    let dy = 0;
+    if (!wish) {
+      // A/D and the left/right arrows turn; Q/E step sideways (default keys, see bindings.ts).
+      const pad = gamepad.intent;
+      const turn = desktop.value('turn');
+      desktop.yaw -= Math.sign(turn) * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
+      rig.rotation.y = desktop.yaw;
+      // I/K look up and down from the keyboard; the right stick too.
+      desktop.tilt(desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt);
+      camera.rotation.set(desktop.pitch, 0, 0);
+      // keys give full steps, the left stick analogue ones; together at most a full step
+      let fwd = Math.sign(desktop.value('forward'));
+      let side = desktop.value('strafe');
+      const keyLen = Math.hypot(fwd, side) || 1;
+      fwd = fwd / keyLen + pad.move.y;
+      side = side / keyLen + pad.move.x;
+      const len = Math.max(1, Math.hypot(fwd, side));
+      fwd /= len;
+      side /= len;
+      const shift = desktop.held('run') || pad.fast;
+      const speed = w.fly ? Math.min(flySpeed * (shift ? FAST_FLY : 1), Math.max(flySpeed, FLY_SPEED_MAX / 3.6)) : shift ? RUN_SPEED : WALK_SPEED;
+      const s = Math.sin(desktop.yaw);
+      const c = Math.cos(desktop.yaw);
+      // forward = (-sin, -cos), right = (cos, -sin)
+      wish = [(-s * fwd + c * side) * speed * dt, (-c * fwd - s * side) * speed * dt];
+      if (w.fly) {
+        // Flying follows the view: looking up or down while moving forward climbs or descends.
+        const climb = fwd * Math.sin(desktop.pitch) + desktop.value('climb') + pad.climb;
+        dy = climb * speed * dt;
+      }
+    }
+    w.step(dt, wish[0], wish[1], dy);
+    camera.position.y = w.fly ? EYE_HEIGHT : w.eyeHeight;
+    rig.position.copy(w.position);
+  }
+
+  function updateXr(dt: number): void {
+    const w = walker!;
+    const session = renderer.xr.getSession();
+    if (!session) return;
+    xrInput.update(session);
+    camera.getWorldPosition(head);
+    if (xrRecentre) {
+      // Put the head (not the play-area centre) on the walker.
+      rig.position.x += w.position.x - head.x;
+      rig.position.z += w.position.z - head.z;
+      rig.position.y = w.position.y;
+      xrRecentre = false;
+      return;
+    }
+    camera.getWorldDirection(look);
+    look.y = 0;
+    if (look.lengthSq() < 1e-6) look.set(0, 0, -1);
+    look.normalize();
+    const speed = (w.fly ? flySpeed : VR_SPEED) * dt;
+    const stick = xrInput.move;
+    let wish = autopilotWish(dt) ?? [(look.x * -stick.y + -look.z * stick.x) * speed, (look.z * -stick.y + look.x * stick.x) * speed];
+    // Physical steps in the room move the walker too, so walls stop them as well.
+    wish = [wish[0] + head.x - w.position.x, wish[1] + head.z - w.position.z];
+    w.options.height = Math.min(2.1, Math.max(1.0, camera.position.y + 0.1));
+    w.step(dt, wish[0], wish[1]);
+    rig.position.x += w.position.x - head.x;
+    rig.position.z += w.position.z - head.z;
+    rig.position.y = w.position.y;
+
+    const turn = snap.update(xrInput.turn);
+    if (turn !== 0) {
+      // Rotate the rig about the head, so the view turns in place.
+      const ox = rig.position.x - w.position.x;
+      const oz = rig.position.z - w.position.z;
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      rig.position.x = w.position.x + ox * c + oz * s;
+      rig.position.z = w.position.z - ox * s + oz * c;
+      rig.rotation.y += turn;
+    }
+  }
+
+  /** Name of the house level one is on; over the map only near the house. */
+  function levelLabel(p: Vector3): string {
+    if (scenery && Math.hypot(p.x - placement.x, p.z - placement.z) > 40) return '';
+    return floors[currentLevelIndex()]?.name ?? '';
+  }
+
+  /** When the mouse last moved: the cursor hides after a while with the pad in use or while driving, and comes back when the mouse moves. */
+  let mouseMovedAt = performance.now();
+  const CURSOR_IDLE_MS = 1500;
+  window.addEventListener('mousemove', () => {
+    mouseMovedAt = performance.now();
+    container.classList.remove('cursor-idle');
+  }, { signal });
+
+  function hideIdleCursor(): void {
+    const idle = performance.now() - mouseMovedAt > CURSOR_IDLE_MS && (gamepad.active || !!driving?.active);
+    container.classList.toggle('cursor-idle', idle);
+  }
+
+  /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
+  function pollGamepad(): void {
+    const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
+    desktop.mode = mode;
+    desktop.design = !!designer?.on;
+    const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || !!nav?.mapOpen, desktop.design);
+    hideIdleCursor();
+    if (change.activated) {
+      container.classList.add('gamepad');
+      const help = padText(settings.bindings, 'help', true);
+      const name = gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad';
+      if (settings.options.notes > 0) hud.setNote(`Gamepad active (${name})`);
+      else hud.setNote(`Gamepad active (${name}): left stick moves, right stick looks${help ? `; ${help} shows the layout` : ''}; hold ${padText(settings.bindings, 'settings', true)} for the settings`);
+    } else if (change.lost) {
+      container.classList.remove('gamepad');
+      hud.setNote('Gamepad disconnected: keyboard and mouse as before');
+    }
+  }
+
+  /** A key hint that shows up on its own (not an answer to a key press): only with all notes on. */
+  function showHint(text: string): void {
+    if (settings.options.notes === 0) hud.setNote(text);
+  }
+
+  /** The faster / slower flying keys: the next speed on the ladder, remembered in the settings. */
+  function stepFlying(dir: 1 | -1): void {
+    if (!scenery || !walker?.fly || driving?.active) return;
+    const kmh = stepFlySpeed(settings.options.flySpeed, dir);
+    const next = { ...settings, options: { ...settings.options, flySpeed: kmh } };
+    useSettings(next);
+    saveSettings(settingsStorage, next);
+    hud.setNote(`Flying speed ${kmh} km/h (with the run key up to ${Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX))} km/h)`);
+  }
+
+  /** The help key: the next help level, kept in the settings (see nextHelpLevel). */
+  function stepHelp(): void {
+    const level = settings.options.helpLevel;
+    const shown = helpEl.hidden ? Math.min(level, 1) : level;
+    const next = nextHelpLevel(shown, !!driving?.active);
+    const s = { ...settings, options: { ...settings.options, helpLevel: next } };
+    useSettings(s);
+    helpEl.hidden = next < 2;
+    saveSettings(settingsStorage, s);
+    // no note: the level is visible on screen and in Settings → World and display
+  }
+
+  $('stats-close').addEventListener('click', () => {
+    if (settings.options.showStats) toggleOption('showStats', 'Frame-rate box');
+  });
+
+  /** Switches a display option on or off and remembers it in the settings. */
+  function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
+    const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
+    useSettings(next);
+    saveSettings(settingsStorage, next);
+    hud.setNote(`${label} ${next.options[key] ? 'on' : 'off'}`);
+  }
+
+  const GROUND_NOTES: Record<GroundLookId, string> = {
+    game: 'Ground: game textures and trees',
+    low: 'Ground: aerial imagery, low (about 2 m per pixel)',
+    high: 'Ground: aerial imagery, high (the finest downloaded)',
+  };
+
+  /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
+  function showGround(look: GroundLookId, remember: boolean): void {
+    if (!worldPkg) return;
+    const shown = worldPkg.setLook(look);
+    const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run map:world -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
+    hud.setNote(GROUND_NOTES[shown] + missing);
+    if (!remember) return;
+    const next = { ...settings, options: { ...settings.options, groundLook: GROUND_LOOKS.indexOf(shown) } };
+    useSettings(next);
+    saveSettings(settingsStorage, next);
+  }
+
+  /** Y: the ground in the game look (land cover and trees), or the aerial imagery low or high; remembered in the settings. */
+  function toggleGround(): void {
+    if (!features.imagery) {
+      hud.setNote(`${GROUND_NOTES.game} (no aerial imagery in this game)`);
+      return;
+    }
+    if (!worldPkg) {
+      hud.setNote(scenery ? 'The game look of the ground needs a world package (npm run map:world)' : 'No world package loaded');
+      return;
+    }
+    showGround(nextGroundLook(worldPkg.look, worldPkg.looks), true);
+  }
+
+  const QUALITY_NOTES = {
+    low: 'the plain look, no shadows (as in VR)',
+    medium: 'sun shadows, sky and haze',
+    high: 'sharper, longer sun shadows',
+  } as const;
+  const camPos = new Vector3();
+
+  /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
+  /** Where the player is: the car while driving, else the walker. */
+  /** Metres from the player to the edge of the minimap while flying (zoomed out: the road lines are loaded 1.5 km around). */
+  const FLY_MAP_RANGE = 1200;
+  /** The roads for the minimap while flying (the driving roads, loaded once asked for). */
+  let flyRoads: MinimapLayers['roads'] | 'loading' | undefined;
+  let lastFlyMap = 0;
+
+  /** The compass and the zoomed-out minimap while flying (the minimap while driving is the driving HUD's). */
+  function updateFlyingHud(o: Options, time: number, paused: boolean): void {
+    const flying = !!walker?.fly && !driving?.active && !renderer.xr.isPresenting && !paused;
+    compass.visible = flying && o.compass;
+    if (flying && o.compass) compass.draw(desktop.yaw);
+    if (driving?.active) return;
+    const map = flying && o.minimap && !!scenery;
+    minimap.visible = map;
+    if (!map || time - lastFlyMap < 100) return;
+    lastFlyMap = time;
+    if (flyRoads === undefined && scenery) {
+      flyRoads = 'loading';
+      void scenery.driveRoads().then((dr) => (flyRoads = typeof dr === 'string' ? undefined : dr.roads), () => (flyRoads = undefined));
+    }
+    const p = walker!.position;
+    minimap.draw(
+      { x: p.x, z: p.z, yaw: desktop.yaw, range: FLY_MAP_RANGE },
+      { ...(typeof flyRoads === 'object' ? { roads: flyRoads } : {}), ...(nav?.minimapRoute ? { route: nav.minimapRoute } : {}), starts: races?.hud().starts ?? [] },
+      time / 1000,
+    );
+  }
+
+  function playerPosition(): { x: number; y: number; z: number; yaw: number } | undefined {
+    const car = driving?.active ? driving.vehicle : undefined;
+    const p = car?.position ?? walker?.position;
+    return p && { x: p.x, y: p.y, z: p.z, yaw: car ? car.yaw : desktop.yaw };
+  }
+
+  // the frame-rate box's Copy button: the position with a link that opens the viewer there
+  hud.copyText = () => {
+    const p = playerPosition();
+    if (!p || !scenery) return 'no position yet';
+    return positionText(scenery.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
+  };
+
+  function heightAboveGround(): number {
+    if (!scenery || !walker?.fly) return 0;
+    camera.getWorldPosition(camPos);
+    const g = scenery.groundBelow(camPos.x, camPos.z);
+    return g !== undefined ? camPos.y - g : 0;
+  }
+
+  /** Whether the camera is inside the house (its lowest level's outline, below the top of the house). */
+  function insideHouse(): boolean {
+    if (!house || !footprint || driving?.active) return false;
+    camera.getWorldPosition(camPos);
+    const top = houseTop ?? (houseTop = new Box3().setFromObject(house).max.y);
+    if (camPos.y < placement.y + footprint.floor - 0.5 || camPos.y > top) return false;
+    return overHouse(camPos.x, camPos.z);
+  }
+
+  /** Whether (x, z) lies over the house's lowest level outline. */
+  function overHouse(x: number, z: number): boolean {
+    if (!house || !footprint) return false;
+    // into house-local coordinates (the inverse of toWorld)
+    const dx = x - placement.x;
+    const dz = z - placement.z;
+    const c = Math.cos(placement.yaw);
+    const s = Math.sin(placement.yaw);
+    return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
+  }
+
+  /** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
+  const FLY_CLEARANCE = 0.3;
+  let houseTop: number | undefined;
+
+  let last = performance.now();
+  let lastHud = 0;
+  let lastEdgeNote = 0;
+  /** Haze of a world package (exponential squared fog density, per m): about 40 % at 10 km. */
+  const WORLD_FOG = 7e-5;
+
+  /** A soft boundary at the edge of a world package: the walker is held inside, with a note. */
+  function keepInside(w: WorldStreamer, time: number): void {
+    const p = walker!.position;
+    if (!w.outside(p.x, p.z, 2)) return;
+    const e = w.extent;
+    p.x = Math.min(e.maxX - 2, Math.max(e.minX + 2, p.x));
+    p.z = Math.min(e.maxZ - 2, Math.max(e.minZ + 2, p.z));
+    rig.position.x = p.x;
+    rig.position.z = p.z;
+    if (time - lastEdgeNote > 4000) {
+      lastEdgeNote = time;
+      hud.setNote('Edge of the world package: there is no data beyond');
+    }
+  }
+
+  renderer.setAnimationLoop((time) => {
+    const frameMs = time - last;
+    last = time;
+    if (frameMs > 0 && frameMs < 1000) {
+      frames.push(frameMs);
+      measurement?.push(frameMs);
+    }
+    const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.1);
+    const t0 = performance.now();
+    if (walker && !renderer.xr.isPresenting) pollGamepad();
+    settingsPage.update(performance.now());
+    confirmDialog.update();
+    if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen;
+    nav?.update(performance.now());
+    // the map pauses the game: nothing moves and the 3D view is not drawn behind it
+    const paused = !!nav?.mapOpen;
+    const held = !!teleporter?.update(performance.now()) && !!teleportHold;
+    if (walker && !paused && held) {
+      // held over a teleport's point while the world there loads: nothing moves, the camera looks on
+      const h = teleportHold!;
+      rig.position.set(h.x, h.y, h.z);
+      rig.rotation.y = desktop.yaw = driving?.active ? h.yaw : desktop.yaw;
+      camera.position.y = EYE_HEIGHT;
+      camera.rotation.set(-0.12, 0, 0);
+    } else if (walker && !paused) {
+      if (renderer.xr.isPresenting) updateXr(dt);
+      else if (driving?.active) updateDriving(dt, time / 1000);
+      else updateDesktop(dt);
+      interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
+      if (scenery) {
+        // a far-reaching view needs a larger near plane while flying, to keep depth precision
+        const near = walker.fly ? 0.5 : driving?.active ? 0.2 : 0.1;
+        if (camera.near !== near) {
+          camera.near = near;
+          camera.updateProjectionMatrix();
+        }
+      }
+    }
+    if (scenery?.update) {
+      if (worldPkg && walker && !driving?.active) keepInside(worldPkg, time);
+      rig.updateMatrixWorld(true);
+      scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
+    }
+    if (races && walker) {
+      camera.getWorldPosition(camPos);
+      races.update(time / 1000, camPos.x, camPos.z, camPos.y);
+    }
+    removals?.update();
+    engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
+    soundInput = undefined;
+    aimEl.hidden = !designer?.on || paused;
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: worldPkg?.look === 'game' }, dt);
+    if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
+    cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
+    lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+
+    if (walker) {
+      const o = effectiveOptions(settings, urlSettings);
+      const car = driving?.active ? driving.vehicle : undefined;
+      const p = car?.position ?? walker.position;
+      locationHud.update(performance.now(), { coords: o.showCoords, address: o.showAddress }, { x: p.x, y: p.y, z: p.z, driving: !!car, aboveGround: heightAboveGround() });
+      updateFlyingHud(o, time, paused);
+    }
+    if (time - lastHud > 500) {
+      lastHud = time;
+      const s = frames.summary();
+      const p = walker?.position;
+      hud.setStats([
+        `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
+        `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}  gfx ${graphics.quality}`,
+        p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
+        ...(scenery && playerPosition() ? [(() => {
+          const q = playerPosition()!;
+          const { e, n } = lv95Of(scenery.origin, q.x, q.z);
+          return `E ${e} N ${n}  ${Math.round(q.y)} m  heading ${headingOf(q.yaw)}°`;
+        })()] : []),
+        ...(scenery?.stats?.() ?? []),
+        measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
+      ]);
+    }
+  });
+  // ---------------------------------------------------------------- debug handle (console and automated tests)
+
+  const ready = load().catch((err: unknown) => {
+    // a load that `dispose` overtook ends quietly
+    if (disposed) return;
+    const msg = err instanceof Error ? err.message : String(err);
+    statusEl.textContent = `Could not load: ${msg}`;
+    statusEl.className = 'error';
+    splash.fail(msg);
+    console.error('[viewer]', err);
+    throw err;
+  });
+
+  /** Stops the game for good: the frame loop, the listeners, the sound, the streaming; frees the GPU and empties the container. */
+  async function dispose(): Promise<void> {
+    if (disposed) return;
+    disposed = true;
+    renderer.setAnimationLoop(null);
+    listening.abort();
+    if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+    await renderer.xr.getSession()?.end().catch(() => undefined);
+    desktop.dispose();
+    confirmDialog.dispose();
+    settingsPage.dispose();
+    nav?.dispose();
+    designer?.dispose();
+    engineSound.dispose();
+    worldPkg?.dispose();
+    scene.traverse((o) => (o as Light).isLight && (o as Light).dispose());
+    disposeObject(scene);
+    renderer.dispose();
+    renderer.forceContextLoss();
+    container.replaceChildren();
+    container.classList.remove('yourmap-game', 'driving', 'gamepad', 'settings-open', 'cursor-idle');
+  }
+
+  return {
+    ready,
+    dispose,
+    debug: {
+      ready,
+      dispose,
+      renderer,
+      scene,
+      camera,
+      get walker() {
+        return walker;
+      },
+      get plan() {
+        return plan;
+      },
+      get village() {
+        return scenery && { kind: scenery.kind, manifest: worldPkg?.manifest ?? (scenery as { manifest?: unknown }).manifest, buildings: scenery.buildings, hidden: scenery.hidden, terrainHeightAt: scenery.terrainHeightAt, extent: scenery.extent };
+      },
+      /** Tile counts and memory of a world package (tests). */
+      get world() {
+        return worldPkg?.info();
+      },
+      /** The road network of the loaded centreline tiles of a world package (tests). */
+      get worldRoads() {
+        return worldPkg?.network;
+      },
+      /** The road tunnels of a world package (tests). */
+      get worldTunnels() {
+        return worldPkg?.tunnels;
+      },
+      /** Level of the world terrain tile drawn at (x, z), and the finest built there (tests). */
+      worldLevelAt(x: number, z: number) {
+        return worldPkg?.levelAt(x, z);
+      },
+      get placement() {
+        return placement;
+      },
+      get buildingStyle() {
+        return scenery?.buildingStyle;
+      },
+      get collisionParts() {
+        return world.built;
+      },
+      get spawns() {
+        return spawns;
+      },
+      /** Driving mode state (undefined before the first V press). */
+      get driving() {
+        if (!driving) return undefined;
+        const v = driving.vehicle;
+        return {
+          active: driving.active,
+          view: driving.view,
+          kind: driving.kind,
+          wheelie: driving.bike.wheelie,
+          crash: driving.bike.crash?.cause,
+          lastLanding: driving.bike.lastLanding,
+          x: v.position.x,
+          y: v.position.y,
+          z: v.position.z,
+          yaw: v.yaw,
+          pitch: v.pitch,
+          roll: v.roll,
+          speedKmh: v.speed * 3.6,
+          surface: v.surface,
+          grounded: v.grounded,
+          hit: v.hit,
+          ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          run: driving.run && { next: driving.run.next, points: driving.run.points, startedAt: driving.run.startedAt, finishedIn: driving.run.finishedIn },
+          best: driving.best,
+        };
+      },
+      /** The nearest drivable road point `ahead` m in front of the car, with its direction (tests steer along it). */
+      roadAhead(ahead: number) {
+        if (!driving) return undefined;
+        const v = driving.vehicle;
+        const h = driving.world.roads.nearest(v.position.x - Math.sin(v.yaw) * ahead, v.position.z - Math.cos(v.yaw) * ahead, 100, v.yaw);
+        return h && { x: h.x, z: h.z, yaw: h.yaw, distance: h.distance };
+      },
+      /** Push out of the obstacles (buildings, house) of a vertical capsule at the car, from `low` to `high` m above its wheels (tests). */
+      probeObstacles(low: number, high: number, radius: number) {
+        if (!driving) return undefined;
+        const p = driving.vehicle.position;
+        return driving.world.obstacles.pushOut(new Vector3(p.x, p.y + low, p.z), new Vector3(p.x, p.y + high, p.z), radius);
+      },
+      /** The tree trunks that collide now within `reach` of (x, z), in the game look of a world package (tests). */
+      trunksNear(x: number, z: number, reach: number) {
+        return worldPkg?.trunksNear(x, z, reach) ?? [];
+      },
+      /** The stored settings (bindings and options) and whether the settings page is open (tests). */
+      get settings() {
+        return { ...settings, open: settingsPage.isOpen };
+      },
+      /** Gamepad state: whether one is active, its name and this frame's intent (tests). */
+      get gamepad() {
+        return { active: gamepad.active, name: gamepad.name, intent: gamepad.intent };
+      },
+      /** Puts the car at (x, z) facing `yaw` (tests). */
+      placeCar(x: number, z: number, yaw: number) {
+        driving?.vehicle.place(x, z, yaw);
+      },
+      toggleDriving,
+      /** Teleports to (x, z) by the rules of teleport.ts and closes the map (tests). */
+      teleportTo,
+      startRace,
+      get teleporter() {
+        return teleporter;
+      },
+      /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point (tests). */
+      get teleportQueries() {
+        return teleportQueries;
+      },
+      /** Races, the 3D designer and the map's race panel (tests). */
+      get races() {
+        return races;
+      },
+      get designer() {
+        return designer;
+      },
+      get raceMap() {
+        return raceMap;
+      },
+      /** Removed buildings and trees (tests). */
+      get removals() {
+        return removals;
+      },
+      /** The world package's streamer (tests). */
+      get worldStreamer() {
+        return worldPkg;
+      },
+      /** The map and route state, with the map screen and place search (tests). */
+      get nav() {
+        return nav;
+      },
+      get floors() {
+        return floors.map((f) => ({ level: f.level, name: f.name }));
+      },
+      setLevel,
+      teleport,
+      walk,
+      walkStairs,
+      measure,
+      action: onAction,
+      setView(yaw: number, pitch = 0) {
+        desktop.yaw = yaw;
+        desktop.pitch = pitch;
+      },
+      stats: () => ({ ...frames.summary(), ...lastRender, cpuMs }),
+      /** Graphics quality shown now, and a setter (tests). */
+      get quality() {
+        return graphics.quality;
+      },
+      setQuality: (q: string) => graphics.setQuality(parseQuality(q, graphics.quality)),
+      graphics,
+    },
+  };
+}
