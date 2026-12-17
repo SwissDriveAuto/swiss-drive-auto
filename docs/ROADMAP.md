@@ -7,6 +7,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Project specification reviewed and updated (now v0.10)
 - [x] Repository rules that keep personal data out of the repo (`AGENTS.md`)
 - [x] swisstopo downloader: canton and site profiles, resumable, checksum-verified
+- [x] Free disk space: `swisstopo:download -- --prune` removes downloads outside a keep list, dry run by default (v0.54)
 - [x] House schema (`plan.json`, `manifest.json`) with documentation
 - [x] House tools: `import-sh3d`, `validate`, `build`
 - [x] Fictional sample house for tests and documentation

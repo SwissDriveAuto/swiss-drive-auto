@@ -12,6 +12,7 @@ import { defaultSitePath, readSite, resolveDataDir, siteRect } from '../lib/site
 import { cantonArea, rectArea, type Area } from './area.ts';
 import { downloadFile, isComplete } from './download.ts';
 import { readManifest, updateEntries, updateManifest } from './manifest.ts';
+import { pruneCommand, readKeepList } from './prune.ts';
 import { reindexEntries } from './reindex.ts';
 import { planDataset, type DatasetPlan, type PlannedFile } from './plan.ts';
 import { DEFAULT_CANTON, HEIGHTS, IMAGERY_QUALITIES, PROFILES, profileDatasets, type Profile } from './profiles.ts';
@@ -21,6 +22,7 @@ const MAX_CONCURRENCY = 4;
 
 const USAGE = `Usage: swisstopo-download --profile <${Object.keys(PROFILES).join('|')}> [options]
        swisstopo-download --reindex [--data-dir <path>]
+       swisstopo-download --prune [--keep <file>] [--drop <a,b>] [--map-dir <path>] [--yes]
 
 Options:
   --profile <name>      ${Object.values(PROFILES)
@@ -37,6 +39,11 @@ Options:
   --datasets <a,b>      Only these datasets of the profile (e.g. addresses). Default: all
   --concurrency <n>     Parallel requests, 1-${MAX_CONCURRENCY}. Default: ${MAX_CONCURRENCY}
   --yes                 Download. Without it, only print what would be downloaded.
+  --prune               Free disk space: remove the tiles outside the keep list (and their manifest entries).
+                        Dry run unless --yes. National files are kept unless named with --drop.
+  --keep <file>         Keep list for --prune. Default: <data-dir>/personal/swisstopo-keep.json
+  --drop <a,b>          National datasets --prune removes too: roads, addresses, heights-national, boundaries.
+  --map-dir <path>      Built blocks, for the cells a kept block was built with. Default: <data-dir>/ch
   --reindex             Add the downloads on disk that manifest.json does not list (no network).
   -h, --help            Show this help.`;
 
@@ -97,12 +104,27 @@ export async function run(opts: RunOptions): Promise<number> {
       concurrency: { type: 'string', default: String(MAX_CONCURRENCY) },
       yes: { type: 'boolean', default: false },
       reindex: { type: 'boolean', default: false },
+      prune: { type: 'boolean', default: false },
+      keep: { type: 'string' },
+      drop: { type: 'string' },
+      'map-dir': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
   if (values.help) {
     log(USAGE);
     return 0;
+  }
+  if (values.prune) {
+    const dataDir = resolveDataDir(values['data-dir'], opts.env ?? process.env);
+    try {
+      const keep = await readKeepList(values.keep ?? path.join(dataDir, 'personal', 'swisstopo-keep.json'));
+      const drop = values.drop?.split(',').map((d) => d.trim()).filter(Boolean);
+      return await pruneCommand({ swisstopoDir: path.join(dataDir, 'swisstopo'), mapDir: path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), keep, drop, yes: values.yes }, log);
+    } catch (err) {
+      log(err instanceof Error ? err.message : String(err));
+      return 2;
+    }
   }
   if (values.reindex) {
     const dir = path.join(resolveDataDir(values['data-dir'], opts.env ?? process.env), 'swisstopo');

@@ -44,6 +44,34 @@ Raster tiles are kept when their 1 km cell shares area with the area of interest
 
 Files are stored as `<data-dir>/swisstopo/<collection>/<asset file name>`.
 
+## Freeing disk space
+
+`--prune` removes the downloads a rebuild does not need, from a keep list. It is a dry run unless you add `--yes`.
+
+```bash
+# a summary per dataset: files and size kept and removed, and the files it does not know
+npm run swisstopo:download -- --prune --data-dir data
+# really remove them (and their manifest entries, so a later download fetches them again)
+npm run swisstopo:download -- --prune --data-dir data --yes
+```
+
+The keep list is `<data-dir>/personal/swisstopo-keep.json` (or `--keep <file>`); it holds your areas, so it stays in the git-ignored data folder. Format `your-map-swisstopo-keep`, version 1, here with fictional blocks and cells:
+
+```json
+{ "format": "your-map-swisstopo-keep", "version": 1,
+  "keep": [
+    { "blocks": ["2592-1200"], "datasets": ["terrain-2m", "imagery-2m", "buildings"] },
+    { "cells": ["2600,1200", "2601,1200"], "datasets": ["terrain-0.5m", "imagery-0.1m"] }
+  ] }
+```
+
+- A block keeps the cells it was built with (its `block.json` in `--map-dir`, default `<data-dir>/ch`), or the whole 16 km block when it is not built. A cell is a 1 km square, "E,N" in km.
+- Tile datasets (`terrain-2m`, `terrain-0.5m`, `imagery-2m`, `imagery-0.1m`, `buildings`) are kept only where a group lists them: a tile dataset in no group is removed completely. A tile is kept when it touches a kept cell plus the 100 m margin a build reads around it; a buildings map sheet when its extent touches one (a sheet whose extent cannot be read is kept).
+- National files (`roads`, `addresses`, `heights-national`, `boundaries`) are always kept; `--drop roads,…` removes the named ones.
+- Files in the folder that the manifest does not list (an extracted `.gpkg`, `*.bak`, `*.unreadable-*`) are listed and never removed.
+- It refuses a missing, empty or wrong keep list, and while a `.part` file shows a download is running or was interrupted. The previous manifest is kept as `manifest.json.bak`.
+- The swissTLM3D GeoPackage extracted next to the zip is only a cache: the build extracts it again from the zip when it is missing (10 GB of disk while building). Keep the zip, which the downloader tracks; the extracted file can be deleted by hand.
+
 ## Data credit
 
 © swisstopo (open government data).
