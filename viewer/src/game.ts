@@ -181,8 +181,6 @@ export interface GameHandle {
 class GameDisposed extends Error {}
 
 export async function startGame(options: GameOptions): Promise<GameHandle> {
-  // ---------------------------------------------------------------- renderer, scene
-
   const { container, source: worldSource, userStore, settingsStorage } = options;
   const visit = options.visit ?? {};
   const features: GameFeatures = { ...DEFAULT_FEATURES, ...options.features };
@@ -211,7 +209,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const driveHud = new DriveHud($('drive'), minimap, container);
   const wheelieMeter = new WheelieMeter($('drive-dash'));
 
-  // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `?depth=standard` turns it off
+  // ---------------------------------------------------------------- renderer, scene
+
+  // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `visit.reversedDepth: false` turns it off
   const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -229,7 +229,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       .catch(() => undefined);
 
   const scene = new Scene();
-  // Lights, sky, fog and shadows by graphics quality (O cycles, `?quality=low|medium|high`); WebXR always gets low (see lighting.ts).
+  // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
   const graphics = new Graphics(renderer, scene, parseQuality(visit.quality));
 
   const rig = new Group(); // at the feet; the camera is the head
@@ -271,7 +271,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let colourMode: ColourMode = visit.colours ?? 'kind';
   /** Roads and paths over the aerial imagery (`visit.roads: false` starts without them). */
   let showRoads = visit.roads ?? true;
-  /** Building look; `?buildings=facades|coloured|plain` sets it for one visit, else the stored choice, else facades (set once the settings are read). */
+  /** Building look; `visit.buildings` (facades, coloured, plain) sets it for one visit, else the stored choice, else facades (set once the settings are read). */
   let buildingStyle: BuildingStyle = 'facades';
   /** Look of a world package's ground (Y): `visit.ground` (game, low, high; `imagery` is high) for one visit, else the stored choice, else the game look; only the game look without the imagery feature. */
   const groundParam = features.imagery ? (visit.ground ?? null) : 'game';
@@ -329,7 +329,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (document.pointerLockElement === renderer.domElement) helpEl.hidden = true;
   }, { signal });
   const xrInput = new XrInput(onAction);
-  /** Gamepad on the desktop; `?invertY=1` makes pushing the right stick up look down (and other options, see settings.ts). */
+  /** Gamepad on the desktop; `visit.settings.invertY` makes pushing the right stick up look down (and other options, see settings.ts). */
   const gamepad = new GamepadInput((a) => onAction(a, 'pad'), padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
 
   /** The ground look of the settings last applied (see useSettings). */
@@ -355,7 +355,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (o.helpLevel < 2) helpEl.hidden = true;
     else if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) helpEl.hidden = false;
     driveKeysEl.hidden = o.helpLevel < 1;
-    // the ground look when it was changed on the settings page (not otherwise: `?ground=` holds for the visit)
+    // the ground look when it was changed on the settings page (not otherwise: `visit.ground` holds for the visit)
     if (o.groundLook !== storedGround) {
       storedGround = o.groundLook;
       const look = features.imagery ? (GROUND_LOOKS[o.groundLook] ?? 'game') : 'game';
@@ -367,7 +367,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.volume = o.sound ? o.soundVolume : 0;
     engineSound.choice = { car: o.carSound, bike: o.bikeSound };
     driveHud.showMap = o.minimap;
-    // the building look when it was changed on the settings page (not at the start: `?buildings=` holds for the visit)
+    // the building look when it was changed on the settings page (not at the start: `visit.buildings` holds for the visit)
     if (o.buildingLook !== storedBuilding) {
       const first = storedBuilding < 0;
       storedBuilding = o.buildingLook;
