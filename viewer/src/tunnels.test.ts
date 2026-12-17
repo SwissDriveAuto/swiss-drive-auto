@@ -144,6 +144,32 @@ describe('road tunnels in the viewer', () => {
     assert.ok(outer >= 4, 'the outer walls are drawn');
   });
 
+  it('closes the step where a wide tube ends against a narrow one, facing in', () => {
+    // a 7 m tube east to x = 100, where a 3 m tube continues: the ring of quads between them is drawn in the plane x = 100, and faces into the wide tube
+    const line = (w: number, x0: number, x1: number): RoadCentreline => ({ kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: {}, points: [x0, 500, 0, x1, 500, 0], profile: [0, 500, 0, x1 - x0, 500, 0], shoulder: 0 });
+    const joined = tubeGeometry([line(7, 0, 100), line(3, 100, 200)])!;
+    const alone = tubeGeometry([line(7, 0, 100)])!;
+    assert.ok(joined.getIndex()!.count > alone.getIndex()!.count + 3 * 2 * 10, 'the joint adds quads');
+    // an equal tube there adds none
+    const same = tubeGeometry([line(7, 0, 100), line(7, 100, 200)])!;
+    const sameAlone = tubeGeometry([line(7, 0, 100)])!.getIndex()!.count + tubeGeometry([line(7, 100, 200)])!.getIndex()!.count;
+    assert.equal(same.getIndex()!.count, sameAlone);
+    // every joint triangle faces into the wide tube
+    const pos = joined.getAttribute('position');
+    const idx = joined.getIndex()!;
+    let faced = 0;
+    for (let t = 0; t < idx.count; t += 3) {
+      const ps = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, idx.getX(t + k)));
+      if (!ps.every((p) => p.x > 99.99 && p.x < 100.01)) continue;
+      const n = ps[1]!.clone().sub(ps[0]!).cross(ps[2]!.clone().sub(ps[0]!));
+      if (n.lengthSq() < 1e-9) continue;
+      // the wide tube is the one at x < 100: the front faces −x
+      assert.ok(n.x < 0, 'faces into the wide tube');
+      faced++;
+    }
+    assert.ok(faced >= 10, 'the ring is drawn');
+  });
+
   it('opens the terrain at the portals whose tube is loaded, near the camera only', () => {
     const { tunnels, portals } = setup();
     const p = portals.portals[0]!;
