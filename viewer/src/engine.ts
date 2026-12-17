@@ -6,7 +6,7 @@
  */
 
 /** The version of this API; equal to the package's `version` (a test keeps them in step). */
-export const ENGINE_API_VERSION = '0.1.1';
+export const ENGINE_API_VERSION = '0.1.2';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
@@ -34,7 +34,14 @@ export type {
 } from './plugins.ts';
 
 export { PackageSource } from './world-package.ts';
-export type { TileSource, FetchOptions } from './world-package.ts';
+export type { TileSource, FetchOptions, SourceCredits } from './world-package.ts';
+
+export { PublishedSource, PublishedError, baseUrlResolver } from './published-source.ts';
+export type { PublishedSourceOptions, PublishedObject, Resolver, ResolveOptions, PublishedStats, PreloadResult } from './published-source.ts';
+export { DEFAULT_PRELOAD_KINDS } from './area-files.ts';
+export type { PreloadArea, PreloadKind } from './area-files.ts';
+export { openContentCache, memoryContentCache, indexedDbRecords, memoryRecords, CONTENT_CACHE_NAME } from './content-cache.ts';
+export type { ContentCache, IndexRecords, IndexRecord } from './content-cache.ts';
 
 export { HttpUserStore, MemoryUserStore, COLLECTIONS } from './user-store.ts';
 export type { UserStore, Collection, StoredEntry } from './user-store.ts';

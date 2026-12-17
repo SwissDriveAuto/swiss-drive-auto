@@ -15,6 +15,7 @@ export const GAME_MARKUP = `
   </div>
   <div id="message" class="panel" hidden></div>
   <div id="attribution" class="panel" hidden></div>
+  <div id="data-wait" class="panel" role="status" hidden><span id="data-wait-text"></span><button id="data-wait-retry" type="button" hidden>Retry</button></div>
   <button id="settings-button" type="button" title="Settings: keys, gamepad, look speed (comma key)" aria-label="Settings">⚙</button>
   <canvas id="minimap" width="200" height="200" hidden></canvas>
   <canvas id="compass" width="320" height="40" hidden></canvas>
