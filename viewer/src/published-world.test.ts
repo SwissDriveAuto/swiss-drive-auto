@@ -20,6 +20,7 @@ import { checkGraph, findRoute, NavGraph } from './route.ts';
 import { inlineRunner, runStitchJob, workerRunner, type StitchReply, type StitchRequest, type WorkerLike } from './stitch-jobs.ts';
 import { TileTree } from './tiles.ts';
 import { edgePieces } from './world-edge.ts';
+import { Stitch } from './block-stitch.ts';
 
 const BASE = 'http://published.test/map/';
 /** The corner of the four blocks, LV95 (x = z = -8000 in the frame of 2608-1184). */
@@ -383,4 +384,91 @@ test('stitch jobs give the same bytes in a worker as inline, and fall back to in
   await assert.rejects(broken.run({ op: 'file', shift: 'glb', bytes: raw.slice(0), dx: 1, dz: 1 }), /stopped/);
   assert.deepEqual(new Uint8Array(await broken.run({ op: 'file', shift: 'glb', bytes: raw.slice(0), dx: 16000, dz: -16000 })), want, 'later jobs run inline');
   assert.equal(notes.length, 1);
+});
+
+test('a block whose manifest cannot be merged is left out and the world stays as it was', () => {
+  const blocks = readBlocks(corner.mapDir);
+  const start = blocks.find((b) => b.id === '2608-1184')!;
+  const other = blocks.find((b) => b.id === '2592-1184')!;
+  const s = new Stitch([start], start.id);
+  const before = JSON.stringify(s.manifest);
+  const broken = structuredClone(other.manifest) as Partial<WorldManifest>;
+  delete broken.totals;
+  assert.equal(s.add({ id: other.id, manifest: broken as WorldManifest }), false);
+  assert.match(s.skippedWhy.get(other.id)!, /cannot be merged/);
+  assert.equal(JSON.stringify(s.manifest), before);
+  assert.deepEqual(s.blocks.map((b) => b.id), [start.id]);
+  assert.ok(s.route('terrain/0/0_0.bin'));
+});
+
+test('without a map or address layer in the start block, tile numbers do not depend on the blocks that joined or their order', () => {
+  const blocks = readBlocks(corner.mapDir);
+  const start = blocks.find((b) => b.id === '2608-1184')!;
+  const bare = { id: start.id, manifest: { ...start.manifest } };
+  delete bare.manifest.map;
+  delete bare.manifest.address;
+  const [a, b] = ['2592-1184', '2592-1200'].map((id) => blocks.find((x) => x.id === id)!);
+  const one = new Stitch([bare, a!], start.id);
+  const two = new Stitch([bare, b!], start.id);
+  two.add(a!);
+  for (const key of ['map', 'address'] as const) {
+    if (!start.manifest[key]) continue;
+    const own = { originX: start.manifest[key].originX, originZ: start.manifest[key].originZ };
+    // the start block's own grid, as if it had the layer
+    assert.deepEqual({ originX: one.manifest[key]!.originX, originZ: one.manifest[key]!.originZ }, own, key);
+    assert.deepEqual({ originX: two.manifest[key]!.originX, originZ: two.manifest[key]!.originZ }, own, key);
+  }
+});
+
+test('a listener that comes after blocks joined hears the grown world at once', async () => {
+  const w = await openWorld('2608-1184');
+  try {
+    await grow(w);
+    const heard: WorldManifest[] = [];
+    w.watch((m) => heard.push(m));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(heard.length, 1);
+    assert.equal(new TileTree(heard[0]!).roots.filter((r) => r.level === 0).length, 4);
+  } finally {
+    w.dispose();
+  }
+});
+
+test('dispose ends the blocks being opened: openAround rejects and the index download stops', async () => {
+  let aborted = false;
+  const slow = folderFetch(pubDir);
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes('indexes/2592-1200/')) return slow(input, init);
+    return new Promise<Response>((_, reject) =>
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+        reject(new DOMException('aborted', 'AbortError'));
+      }),
+    );
+  }) as typeof fetch;
+  const w = await openWorld('2608-1184', { fetch: fetchImpl });
+  const opening = w.openAround([{ e: CORNER.e - 300, n: CORNER.n + 300, radius: 100 }]);
+  await new Promise((r) => setTimeout(r, 100));
+  w.dispose();
+  await assert.rejects(opening, { name: 'AbortError' });
+  assert.ok(aborted, 'the index download was stopped');
+  assert.ok(!w.blocks.some((b) => b.state === 'opening'));
+});
+
+test('preload: a block that could not be opened is listed as failed; with neighbours off no block joins', async () => {
+  const w = await openWorld('2608-1184', { fetch: folderFetch(pubDir, [], (key) => key.startsWith('indexes/2592-1200/')) });
+  try {
+    const r = await w.preload([{ e: CORNER.e, n: CORNER.n, radius: 300 }], undefined, { kinds: ['terrain'] });
+    assert.ok(r.files > 0);
+    assert.deepEqual(r.failed.filter((f) => f.startsWith('blocks/2592-1200/ ')).length, 1, JSON.stringify(r.failed));
+  } finally {
+    w.dispose();
+  }
+  const alone = await openWorld('2608-1184', { neighbours: false });
+  try {
+    await alone.preload([{ e: CORNER.e, n: CORNER.n, radius: 300 }], undefined, { kinds: ['terrain'] });
+    assert.deepEqual(alone.blocks.map((b) => b.id), ['2608-1184']);
+  } finally {
+    alone.dispose();
+  }
 });

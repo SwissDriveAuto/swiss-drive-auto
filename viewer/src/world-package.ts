@@ -452,6 +452,8 @@ export class WorldStreamer implements Scenery {
   readonly tunnels: Tunnels | undefined;
   /** The tunnel files read so far, in manifest order (undefined while one is on its way or could not be read). */
   private readonly tunnelFiles = new Map<string, TunnelsFile | undefined>();
+  /** Root tiles of joined blocks whose terrain has not loaded yet: not ground to stand on (`outside`, `nearestInside`). */
+  private readonly pendingRoots = new Set<string>();
 
   private readonly items = new Map<string, Item>();
   private buildingTiles: LayerTile[];
@@ -491,9 +493,9 @@ export class WorldStreamer implements Scenery {
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
   look: GroundLookId = 'game';
-  readonly hasGround: boolean;
+  hasGround: boolean;
   /** The ground looks this package can show (version 1 has one imagery set, shown as high). */
-  readonly looks: GroundLookId[];
+  looks: GroundLookId[];
   /** Format version 2: terrain heights and a separate imagery layer. */
   private readonly separateImagery: boolean;
   private groundLook: GroundLook | undefined;
@@ -538,10 +540,10 @@ export class WorldStreamer implements Scenery {
     this.lineTiles = layerTiles(m, m.roadLines);
     this.hasRoads = this.roadTiles.length > 0;
     this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
-    this.hasGround = !!m.ground && m.terrain.tiles.some((t) => t[5] & TILE_FLAG_GROUND);
     this.separateImagery = m.version === 2;
-    const imagery = this.separateImagery ? !!m.imagery : true;
-    this.looks = [...(this.hasGround ? (['game'] as const) : []), ...(imagery && this.separateImagery ? (['low'] as const) : []), ...(imagery ? (['high'] as const) : [])];
+    this.hasGround = false;
+    this.looks = [];
+    this.setLooks(m);
     this.trees = new TreeLayer((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.trees.root);
     this.cards = new ImpostorLayer(this.trees.uniforms, (mat) => opts.graphics.fadeAtEdge(mat));
@@ -594,7 +596,11 @@ export class WorldStreamer implements Scenery {
         this.source
           .fetch(f)
           .then((buf) => this.tunnelFiles.set(f, buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
-          .catch((err: unknown) => console.warn(`[world] ${f}:`, err)),
+          .catch((err: unknown) => {
+            // read again when the world grows next
+            this.tunnelFiles.delete(f);
+            console.warn(`[world] ${f}:`, err);
+          }),
       ),
     ).then(() => !this.closed && tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f)));
   }
@@ -602,14 +608,18 @@ export class WorldStreamer implements Scenery {
   /**
    * Adds what a grown manifest has more (a neighbouring block joined the world: the same frame and grid, more tiles):
    * its terrain, building, road and road-line tiles, its tunnels, and the larger extent. Nothing loaded is dropped and
-   * the player is not moved.
+   * the player is not moved. Returns the number of terrain tiles added (0: nothing new).
    */
-  extend(manifest: WorldManifest): void {
-    if (this.closed) return;
+  extend(manifest: WorldManifest): number {
+    if (this.closed) return 0;
     const extra = this.opts.fallback?.terrainTiles?.(manifest) ?? [];
     const m = extra.length ? { ...manifest, terrain: { ...manifest.terrain, tiles: [...manifest.terrain.tiles, ...extra] } } : manifest;
     this.manifest = m;
-    this.tree.extend(m);
+    const nodes = this.tree.extend(m);
+    // a joined block's ground counts once its root terrain is there (before, its side stays an edge)
+    for (const n of nodes) if (n.level === 0) this.pendingRoots.add(n.id);
+    const added = nodes.length;
+    this.setLooks(m);
     // in place: the driving keeps a reference to the extent as its bounds
     Object.assign(this.extent, { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ });
     this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
@@ -620,6 +630,14 @@ export class WorldStreamer implements Scenery {
     this.lineTiles = layerTiles(m, m.roadLines);
     this.hasRoads = this.roadTiles.length > 0;
     this.readTunnels(m.tunnels?.files ?? []);
+    return added;
+  }
+
+  /** The ground looks the manifest's layers allow (a grown world may bring the land cover or the imagery). */
+  private setLooks(m: WorldManifest): void {
+    this.hasGround = !!m.ground && m.terrain.tiles.some((t) => t[5] & TILE_FLAG_GROUND);
+    const imagery = this.separateImagery ? !!m.imagery : true;
+    this.looks = [...(this.hasGround ? (['game'] as const) : []), ...(imagery && this.separateImagery ? (['low'] as const) : []), ...(imagery ? (['high'] as const) : [])];
   }
 
   private get budget(): StreamBudget {
@@ -663,18 +681,22 @@ export class WorldStreamer implements Scenery {
 
   /** Whether (x, z) lies on a root tile of the world (a block's square), at least `margin` inside it. */
   private onRoot(x: number, z: number, margin: number): boolean {
-    const covered = (px: number, pz: number) => this.tree.roots.some((r) => r.level === 0 && px >= r.box.minX && px <= r.box.maxX && pz >= r.box.minZ && pz <= r.box.maxZ);
+    const covered = (px: number, pz: number) => this.tree.roots.some((r) => r.level === 0 && !this.pendingRoots.has(r.id) && px >= r.box.minX && px <= r.box.maxX && pz >= r.box.minZ && pz <= r.box.maxZ);
     // the blocks are squares of one grid: the corners of the margin's square tell (a point on a seam is inside)
     return covered(x - margin, z - margin) && covered(x + margin, z - margin) && covered(x - margin, z + margin) && covered(x + margin, z + margin);
   }
 
-  /** The nearest point `margin` inside the world's root tiles (the point itself when it is inside). */
+  /** The nearest point `margin` inside the world's extent and its root tiles (the point itself when it is inside). */
   nearestInside(x: number, z: number, margin = 0): { x: number; z: number } {
+    // the extent first: a package's area may be smaller than its root tiles
+    const e = this.extent;
+    const inExtent = (px: number, pz: number) => ({ x: Math.min(e.maxX - margin, Math.max(e.minX + margin, px)), z: Math.min(e.maxZ - margin, Math.max(e.minZ + margin, pz)) });
+    ({ x, z } = inExtent(x, z));
     if (this.onRoot(x, z, margin)) return { x, z };
     let best = { x, z };
     let bd = Infinity;
     for (const r of this.tree.roots) {
-      if (r.level !== 0) continue;
+      if (r.level !== 0 || this.pendingRoots.has(r.id)) continue;
       const cx = Math.min(r.box.maxX - margin, Math.max(r.box.minX + margin, x));
       const cz = Math.min(r.box.maxZ - margin, Math.max(r.box.minZ + margin, z));
       const d = (cx - x) ** 2 + (cz - z) ** 2;
@@ -683,12 +705,8 @@ export class WorldStreamer implements Scenery {
         best = { x: cx, z: cz };
       }
     }
-    if (bd === Infinity) {
-      // no root tiles (a package of orphans): the extent
-      const e = this.extent;
-      best = { x: Math.min(e.maxX - margin, Math.max(e.minX + margin, x)), z: Math.min(e.maxZ - margin, Math.max(e.minZ + margin, z)) };
-    }
-    return best;
+    // no root tiles (a package of orphans): the extent
+    return bd === Infinity ? { x, z } : inExtent(best.x, best.z);
   }
 
   groundBelow(x: number, z: number): number | undefined {
@@ -700,7 +718,7 @@ export class WorldStreamer implements Scenery {
   outside(x: number, z: number, margin = 0): boolean {
     const e = this.extent;
     if (x < e.minX + margin || x > e.maxX - margin || z < e.minZ + margin || z > e.maxZ - margin) return true;
-    return this.tree.roots.some((r) => r.level === 0) && !this.onRoot(x, z, margin);
+    return this.tree.roots.some((r) => r.level === 0 && !this.pendingRoots.has(r.id)) && !this.onRoot(x, z, margin);
   }
 
   // ---------------------------------------------------------------- the house
@@ -1458,6 +1476,7 @@ export class WorldStreamer implements Scenery {
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
+    if (it.kind === 'terrain') this.pendingRoots.delete(it.id);
     if (it.kind === 'ground' || it.kind === 'imagery') {
       it.state = 'ready';
       this.loadedBytes += it.bytes;

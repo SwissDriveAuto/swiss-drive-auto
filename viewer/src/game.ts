@@ -841,7 +841,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
    */
   function growWorld(w: WorldStreamer, m: WorldManifest, area: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } }): void {
     const before = w.tree.roots.length;
-    w.extend(m);
+    // a manifest heard twice (a block that joined while the game was loading) adds nothing
+    if (!w.extend(m)) return;
+    // the fall limit follows the lowest ground of the larger world
+    if (walker) walker.options.killY = Math.min(walker.options.killY, w.lowest - 50);
     graphics.setArea(area.size, w.extent, area.atmosphere);
     worldEdge?.update(w);
     const layer = addressLayer(w);
@@ -893,7 +896,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         desktop.setPaused(open);
       },
       ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : {}),
-      ...(addressTiles ? { label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => resolvePlaceLabel(addressTiles!, x, z, kind) } : {}),
+      // the address lookup at the time of asking: a block with addresses may join later
+      label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: (x, z, label) => teleportTo(x, z, label),
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
@@ -1524,6 +1528,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const d = await drivingLoad;
     if (disposed) return;
     if (typeof d === 'string') {
+      // not kept: the roads may come later (a neighbouring block joins)
+      drivingLoad = undefined;
       hud.setNote(d);
       return;
     }

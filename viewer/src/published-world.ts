@@ -30,7 +30,7 @@ import type { FetchOptions, TileSource } from './world-package.ts';
 /** Pinned revisions, by block id: what a shared race was made on. */
 export type Release = Record<string, { revision: string; indexSha256?: string }>;
 
-export interface PublishedWorldOptions extends Omit<PublishedSourceOptions, 'block' | 'revision' | 'indexSha256' | 'share' | 'offline' | 'background'> {
+export interface PublishedWorldOptions extends Omit<PublishedSourceOptions, 'block' | 'revision' | 'indexSha256' | 'share' | 'offline' | 'background' | 'signal'> {
   /** The block to start in (its frame is the world's); default: the first of the release, else the first active block of the catalog. */
   start?: string;
   /** Play these revisions instead of the catalog's active ones; only these blocks join the world. */
@@ -181,6 +181,11 @@ export class PublishedWorld implements TileSource {
   /** Hears the grown manifest each time a block joins; returns the way to stop. */
   watch(listener: (manifest: WorldManifest) => void): () => void {
     this.listeners.add(listener);
+    // blocks that joined before the listener came (while the game was loading) are heard at once; a listener adds
+    // only what it does not have yet
+    if (this.version > 0) queueMicrotask(() => {
+      if (this.listeners.has(listener) && !this.abort.signal.aborted) listener(this.stitch.manifest);
+    });
     return () => this.listeners.delete(listener);
   }
 
@@ -220,6 +225,7 @@ export class PublishedWorld implements TileSource {
 
   /** Opens the blocks whose squares meet `areas` (LV95 circles) and waits for them (a race course reaching into a neighbour). */
   async openAround(areas: readonly PreloadArea[], signal?: AbortSignal): Promise<void> {
+    if (!this.neighbours) return;
     for (const a of areas) this.near(a.e, a.n);
     const ids = areas.flatMap((a) => this.candidates(a.e, a.n, a.radius)).filter((id, i, all) => all.indexOf(id) === i && !this.stitch.blocks.some((p) => p.id === id)).filter((id) => {
       try {
@@ -231,9 +237,11 @@ export class PublishedWorld implements TileSource {
     for (const id of ids) if (!this.states.has(id) && !this.queue.includes(id)) this.queue.push(id);
     this.pump();
     while (ids.some((id) => this.queue.includes(id) || this.states.get(id)?.state === 'opening')) {
-      if (signal?.aborted) throw abortError();
+      if (signal?.aborted || this.abort.signal.aborted) throw abortError();
       await new Promise((r) => setTimeout(r, 50));
     }
+    // disposed meanwhile: the blocks were not opened
+    if (this.abort.signal.aborted) throw abortError();
   }
 
   private pump(): void {
@@ -251,9 +259,9 @@ export class PublishedWorld implements TileSource {
     const before = this.states.get(id);
     this.states.set(id, { id, state: 'opening', ...(before?.failures ? { failures: before.failures } : {}) });
     try {
-      const src = await PublishedSource.open({ ...this.openOptions, block: id, share: this.first, background: true, ...PublishedWorld.pin(this.release, id) });
+      const src = await PublishedSource.open({ ...this.openOptions, block: id, share: this.first, background: true, signal: this.abort.signal, ...PublishedWorld.pin(this.release, id) });
       const manifest = await src.worldManifest(this.abort.signal, true);
-      if (this.abort.signal.aborted) return;
+      if (this.abort.signal.aborted) return void this.states.delete(id);
       if (!this.stitch.add({ id, manifest })) {
         const why = this.stitch.skippedWhy.get(id) ?? 'left out';
         this.states.set(id, { id, state: 'left out', revision: src.revision, why });
@@ -272,7 +280,7 @@ export class PublishedWorld implements TileSource {
         }
       }
     } catch (err) {
-      if (this.abort.signal.aborted) return;
+      if (this.abort.signal.aborted) return void this.states.delete(id);
       const failures = (before?.failures ?? 0) + 1;
       const why = err instanceof Error ? err.message : String(err);
       this.states.set(id, { id, state: 'unavailable', why, failures, retryAt: Date.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (failures - 1)) });
@@ -315,6 +323,15 @@ export class PublishedWorld implements TileSource {
   async preload(areas: readonly PreloadArea[], onProgress?: (done: number, total: number) => void, opts: { signal?: AbortSignal; kinds?: readonly PreloadKind[] } = {}): Promise<PreloadResult> {
     await this.openAround(areas, opts.signal);
     const result: PreloadResult = { files: 0, cached: 0, downloaded: 0, bytes: 0, failed: [] };
+    // a block the areas reach into that could not be opened: listed as failed as a whole
+    for (const b of this.blocks) {
+      if (b.state === 'open' || b.state === 'opening') continue;
+      try {
+        if (areas.some((a) => distanceToBlock(b.id, a.e, a.n) <= a.radius)) result.failed.push(`blocks/${b.id}/ (${b.state}${b.why ? `: ${b.why}` : ''})`);
+      } catch {
+        // not a block id
+      }
+    }
     const srcs = [...this.sources.values()].filter((s) => areas.some((a) => distanceToBlock(s.block, a.e, a.n) <= a.radius));
     let doneBefore = 0;
     for (const s of srcs) {

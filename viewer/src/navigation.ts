@@ -43,7 +43,7 @@ export interface NavigationHost {
   onMapOpen(open: boolean): void;
   /** A layer over the map (the race designer). */
   overlay?: MapOverlay;
-  /** The label of a destination from the address layer (undefined: a package without one). */
+  /** The label of a destination from the address layer (undefined, or an empty text: none known there). */
   label?(x: number, z: number, kind: LabelKind): Promise<string>;
   /** Teleports to a point chosen on the map (teleport.ts). */
   teleport?(x: number, z: number, label: string): void;
@@ -62,6 +62,7 @@ const ARRIVED = 25;
 const RIBBON_AHEAD = 600;
 const RIBBON_WIDTH = { car: 3.2, foot: 1.4 };
 const RIBBON_LIFT = 0.35;
+const GRAPH_PROBLEM = 'The road graph could not be loaded';
 
 interface Destination {
   x: number;
@@ -91,8 +92,6 @@ export class Navigation {
   private ribbonAt = -Infinity;
   /** The last route's search time, ms (tests). */
   lastRouteMs = 0;
-  /** The world grew while the map was open: the map screen is made again once it is closed. */
-  private staleScreen = false;
   /** Counts the loads of the graph and places (a newer one wins). */
   private loads = 0;
 
@@ -156,7 +155,6 @@ export class Navigation {
         ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
         onClose: () => {
           this.host.onMapOpen(false);
-          if (this.staleScreen) queueMicrotask(() => this.dropScreen());
         },
         ...(this.host.overlay ? { overlay: this.host.overlay } : {}),
       });
@@ -169,24 +167,16 @@ export class Navigation {
 
   /**
    * The world grew (a neighbouring block of a published map joined): the map and its extent cover the larger area, and
-   * the road graph and the places are read again if they were (the old ones serve meanwhile). A destination without a
-   * route gets one if the new roads lead there.
+   * the road graph and the places are read again if they were (the old ones serve meanwhile), and the destination's
+   * route is planned again on the new roads. An open map stays open and paints the new tiles.
    */
   setWorld(map: MapManifest | undefined): void {
     this.host.map = map;
-    if (this.screen?.isOpen) this.staleScreen = true;
-    else this.dropScreen();
+    if (map && this.screen) this.screen.setData(new MapData(map, this.host.source));
     if (this.loading) {
       this.loading = undefined;
       void this.load();
     }
-  }
-
-  private dropScreen(): void {
-    this.staleScreen = false;
-    if (this.screen?.isOpen) return;
-    this.screen?.dispose();
-    this.screen = undefined;
   }
 
   /** Loads the road graph and the place index (once, and again after `setWorld`). */
@@ -201,10 +191,15 @@ export class Navigation {
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.places = new PlaceIndex(checkPlaces(p));
-      if (this.dest && !this.route) this.plan();
+      if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
+      // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
+      if (this.dest) this.plan();
     })().catch((err: unknown) => {
+      if (generation !== this.loads) return;
       console.error('[map]', err);
-      this.problem = `The road graph could not be loaded: ${err instanceof Error ? err.message : String(err)}`;
+      this.problem = `${GRAPH_PROBLEM}: ${err instanceof Error ? err.message : String(err)}`;
+      // the next opening of the map tries again
+      if (this.loading === loading) this.loading = undefined;
     }));
     return loading;
   }

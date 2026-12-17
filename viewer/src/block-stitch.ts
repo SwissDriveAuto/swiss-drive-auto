@@ -104,9 +104,20 @@ export class Stitch {
   /** Adds a block (a neighbour opened later); false when it was left out (another grid) or is there already. */
   add(block: BlockManifest): boolean {
     if (this.placed.some((p) => p.id === block.id) || this.skippedWhy.has(block.id)) return false;
-    const ok = this.place(block);
-    this.merged = undefined;
-    return ok;
+    if (!this.place(block)) return false;
+    // merged before the block is kept: a manifest that cannot be merged leaves the world as it was
+    try {
+      this.merged = this.merge();
+    } catch (err) {
+      const p = this.placed.find((q) => q.id === block.id)!;
+      this.placed = this.placed.filter((q) => q !== p);
+      this.byRoot.delete(`${p.col},${p.row}`);
+      this.merged = undefined;
+      this.skipped.push(block.id);
+      this.skippedWhy.set(block.id, `its manifest cannot be merged (${err instanceof Error ? err.message : String(err)})`);
+      return false;
+    }
+    return true;
   }
 
   private place(b: BlockManifest): boolean {
@@ -224,19 +235,22 @@ export class Stitch {
   }
 
   /**
-   * The tile grid of the address or map layer: the start block's own (the first block with the layer if the start
-   * block has none), so a tile keeps its number when blocks are added; each other block's tiles move by whole tiles
-   * (negative numbers west and north of it).
+   * The tile grid of the address or map layer: the start block's own (if the start block has none, the first block
+   * with the layer's grid moved to the start block by whole tiles of `tile` metres), so a tile keeps its number when
+   * blocks are added; each other block's tiles move by whole tiles (negative numbers west and north of it).
    */
-  private gridOrigin(get: (m: WorldManifest) => { originX: number; originZ: number } | undefined): { originX: number; originZ: number } | undefined {
+  private gridOrigin(get: (m: WorldManifest) => { originX: number; originZ: number } | undefined, tile: number): { originX: number; originZ: number } | undefined {
     const p = this.placed.find((q) => q.id === this.start && get(q.manifest)) ?? this.placed.find((q) => get(q.manifest));
     if (!p) return undefined;
     const g = get(p.manifest)!;
-    return { originX: g.originX + p.dx, originZ: g.originZ + p.dz };
+    // a start block without the layer: the other block's grid moved by whole (largest) tiles to the start block, so the
+    // numbers do not depend on which blocks have the layer or joined first
+    const back = (d: number) => d - Math.round(d / tile) * tile;
+    return { originX: g.originX + back(p.dx), originZ: g.originZ + back(p.dz) };
   }
 
   private mergeAddress(): AddressManifest | undefined {
-    const o = this.gridOrigin((m) => m.address);
+    const o = this.gridOrigin((m) => m.address, this.placed.find((p) => p.manifest.address)?.manifest.address?.size ?? 1);
     if (!o) return undefined;
     const P = this.placed.filter((p) => p.manifest.address);
     const a0 = P[0]!.manifest.address!;
@@ -253,7 +267,7 @@ export class Stitch {
   }
 
   private mergeMap(): MapManifest | undefined {
-    const o = this.gridOrigin((m) => m.map);
+    const o = this.gridOrigin((m) => m.map, Math.max(1, ...(this.placed.find((p) => p.manifest.map)?.manifest.map?.levels.map((l) => l.size) ?? [])));
     if (!o) return undefined;
     const P = this.placed.filter((p) => p.manifest.map);
     const m0 = P[0]!.manifest.map!;

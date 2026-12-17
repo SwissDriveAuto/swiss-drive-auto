@@ -77,6 +77,8 @@ export interface PublishedSourceOptions {
   offline?: unknown;
   /** Reads the index in the background lane (a neighbour's metadata read ahead: the game's own reads go first). */
   background?: boolean;
+  /** Stops the index's download (the source is no longer wanted). */
+  signal?: AbortSignal;
 }
 
 /** Counters of a source (measurements, tests). */
@@ -407,7 +409,7 @@ export class PublishedSource implements TileSource {
     let bytes = sha ? await cache?.get(sha) : undefined;
     if (bytes && (await sha256Hex(bytes)) !== sha) bytes = undefined;
     if (bytes) fetcher.stats.cacheHits++;
-    else bytes = await fetcher.download({ key, sha256: sha ?? '', size: 0 }, 'application/json', key, new AbortController().signal, () => (o.background ? BACKGROUND : FOREGROUND));
+    else bytes = await fetcher.download({ key, sha256: sha ?? '', size: 0 }, 'application/json', key, o.signal ?? new AbortController().signal, () => (o.background ? BACKGROUND : FOREGROUND));
     const index = checkBlockIndex(JSON.parse(new TextDecoder().decode(bytes)));
     if (index.block !== o.block || index.revision !== revision) throw new PublishedError(`${key}: the index is of ${index.block} ${index.revision}`);
     const indexSha = sha ?? (await sha256Hex(bytes));

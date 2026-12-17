@@ -122,7 +122,7 @@ export class MapScreen {
   private readonly host: MapScreenHost;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly painter: MapPainter;
+  private painter: MapPainter;
   private readonly search: HTMLInputElement;
   private readonly results: HTMLUListElement;
   private readonly status: HTMLElement;
@@ -217,6 +217,13 @@ export class MapScreen {
   /** The map tiles (the race designer's removal tool finds mapped buildings in them). */
   get data(): MapData {
     return this.host.data;
+  }
+
+  /** The map's tiles of a world that grew: painted again from them, the view, search and destination kept. */
+  setData(data: MapData): void {
+    this.host.data = data;
+    this.painter = new MapPainter(data);
+    this.dirty = true;
   }
 
   openAt(): void {
