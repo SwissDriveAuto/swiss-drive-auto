@@ -55,7 +55,7 @@ import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES } from './graphics.ts';
+import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES, type Quality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
@@ -182,7 +182,8 @@ export interface GameHandle {
 }
 
 /** The options that change how a vehicle drives (plugins.ts `PhysicsOptions`). */
-const physicsOf = (o: Options): PhysicsOptions => ({ carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions });
+// trees switched off take their trunks with them: no tree collisions either
+const physicsOf = (o: Options): PhysicsOptions => ({ carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions && o.trees });
 const samePhysics = (a: PhysicsOptions, b: PhysicsOptions): boolean => a.carTopSpeed === b.carTopSpeed && a.bikeTopSpeed === b.bikeTopSpeed && a.treeCollisions === b.treeCollisions;
 
 /** Thrown inside a load that `dispose` overtook. */
@@ -231,7 +232,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let settings: Settings = storedSettings.settings;
   // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
   if (storedSettings.warnings.length) console.warn(`[viewer] saved settings: ${storedSettings.warnings.join('; ')}`);
-  const urlSettings = visit.settings ?? {};
+  /** The visit's own quality (`?quality=lowest`), held like the URL's options: shown on the settings page as set by the address. */
+  const visitQuality = QUALITIES.indexOf((visit.quality ?? '').trim().toLowerCase() as Quality);
+  const urlSettings: Partial<Options> = { ...(visit.settings ?? {}), ...(visitQuality >= 0 ? { quality: visitQuality } : {}) };
   const startOptions = effectiveOptions(settings, urlSettings);
 
   // ---------------------------------------------------------------- renderer, scene
@@ -263,8 +266,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   const scene = new Scene();
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
-  // the saved quality, unless the visit names one (`?quality=`, held for the visit like the ground look)
-  const graphics = new Graphics(renderer, scene, parseQuality(visit.quality, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY));
+  // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
+  const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
 
   const rig = new Group(); // at the feet; the camera is the head
@@ -435,13 +438,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (o.quality !== storedQuality) {
       storedQuality = o.quality;
-      if (!renderer.xr.isPresenting) graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
+      // Graphics keeps the desktop choice through a WebXR session and shows it afterwards
+      graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
     }
     graphics.setShadows(o.shadows);
     if (o.resolution !== resolution) {
       resolution = o.resolution;
-      renderer.setPixelRatio(pixelRatio());
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
+      if (!renderer.xr.isPresenting) {
+        renderer.setPixelRatio(pixelRatio());
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
     }
     if (scenery) flySpeed = o.flySpeed / 3.6;
     if (driving) useVehicleOptions(driving, o);
@@ -1361,7 +1368,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (renderer.xr.isPresenting) break;
         graphics.setQuality(nextQuality(graphics.quality));
         hud.setNote(`Graphics ${graphics.quality}: ${QUALITY_NOTES[graphics.quality]}`);
-        // remembered in the settings, like the ground look
+        // remembered in the settings, like the ground look (not while the address sets it for the visit)
+        if ('quality' in urlSettings) break;
         storedQuality = QUALITIES.indexOf(graphics.quality);
         applySettings({ ...settings, options: { ...settings.options, quality: storedQuality } });
         break;
@@ -1402,6 +1410,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   });
   renderer.xr.addEventListener('sessionend', () => {
     graphics.setXr(false);
+    // after three.js restored the size from before the session: the resolution chosen since
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(window.innerWidth, window.innerHeight);
     hud.panel.visible = false;
     camera.position.set(0, EYE_HEIGHT, 0);
     camera.quaternion.identity();

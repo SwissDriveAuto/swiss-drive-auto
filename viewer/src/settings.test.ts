@@ -65,6 +65,11 @@ describe('settings storage', () => {
     assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
   });
 
+  it('reads a numeric ?quality= as an option and leaves a level name to the game (it parses names itself)', () => {
+    assert.deepEqual(urlOptions(new URLSearchParams('quality=1')), { quality: 1 });
+    assert.deepEqual(urlOptions(new URLSearchParams('quality=lowest')), {});
+  });
+
   it('saves and loads, and removes the entry when everything is back at the defaults', () => {
     const store = new MemoryStorage();
     const s = defaultSettings();
