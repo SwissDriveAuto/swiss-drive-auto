@@ -52,7 +52,7 @@ The game becomes an engine that other apps start, without forking it (spec §4.4
 
 Built blocks published to static or S3-compatible storage and streamed by the viewer (spec §4.4, [hosting notes](HOSTING.md)).
 
-- [ ] Object storage adapter for any S3-compatible store
+- [x] Object storage adapter for any S3-compatible store (`tools/storage`; the live provider check is run per provider)
 - [ ] Publisher: content-addressed upload of the playable files of chosen blocks, a versioned index per block revision, only new files uploaded, private inputs excluded; play without imagery and addresses
 - [ ] Streaming published blocks in the viewer through a tile source: by distance, verified, cached in the browser
 - [ ] Neighbouring blocks joined in the browser, published independently
