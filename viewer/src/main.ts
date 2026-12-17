@@ -76,8 +76,9 @@ export async function boot(): Promise<GameHandle> {
   let packages: Awaited<ReturnType<typeof served>>;
   let published: PublishedSource | undefined;
   try {
-    // a static copy of the viewer has no local server: no packages.json (404), or none of its answers
-    packages = publishedBase ? await served().catch(() => undefined) : await served();
+    // a static copy of the viewer has no local server: no packages.json (a bucket answers 403 or 404), or not JSON
+    // (a page in its place); no connection at all is an error, not a reason to keep the races for this visit only
+    packages = publishedBase ? await served().catch((err: unknown) => (err instanceof TypeError ? Promise.reject(err) : undefined)) : await served();
     if (publishedBase) published = await openPublished(publishedBase, params.get('block'));
   } catch (err) {
     splash.fail(err instanceof Error ? err.message : String(err));

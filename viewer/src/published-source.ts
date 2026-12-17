@@ -22,6 +22,7 @@ import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Blo
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { areaFiles, DEFAULT_PRELOAD_KINDS, type PreloadArea, type PreloadKind } from './area-files.ts';
 import { indexedDbRecords, openContentCache, type ContentCache, type IndexRecords } from './content-cache.ts';
+import { sha256Hex } from './sha256.ts';
 import { checkWorld, type FetchOptions, type TileSource } from './world-package.ts';
 
 /** An object the resolver is asked for: its key in the store, its SHA-256 (empty when not known) and size. */
@@ -107,25 +108,24 @@ export interface PreloadResult {
 
 export class PublishedError extends Error {}
 
+/** The catalog could not be reached (no connection, a server error, not JSON): the offline fallback may play the cache. A refusal or a wrong catalog may not. */
+class CatalogUnreachable extends PublishedError {}
+
 const abortError = (): Error => new DOMException('The read was aborted', 'AbortError');
 const REFUSED = new Set([401, 403, 410]);
 /** Block and revision ids are plain tokens (they become part of object keys). */
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const BACKGROUND = 1;
 const FOREGROUND = 0;
+/** Files a preload has asked for at once (URL resolved, waiting for or in a download). */
+const PRELOAD_AHEAD = 16;
 
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  let s = '';
-  for (const b of d) s += b.toString(16).padStart(2, '0');
-  return s;
-}
-
-/** One file's read, shared by everyone who reads it meanwhile. */
+/** One file's read, shared by everyone who reads it meanwhile; in the foreground while a game read waits for it. */
 interface Job {
   sha256: string;
-  lane: number;
+  /** Readers waiting, and of them the game's (foreground) ones. */
   waiters: number;
+  foreground: number;
   readonly abort: AbortController;
   readonly promise: Promise<ArrayBuffer>;
 }
@@ -163,6 +163,8 @@ class ObjectFetcher {
   private runningBackground = 0;
   private waiting: SlotWait[] = [];
   private cacheWarned = false;
+  /** Cache writes under way, by hash. */
+  private readonly puts = new Map<string, Promise<void>>();
 
   constructor(o: PublishedSourceOptions, cache: ContentCache | undefined) {
     this.cache = cache;
@@ -200,15 +202,24 @@ class ObjectFetcher {
       }
       this.stats.bytes += bytes.byteLength;
       if (this.cache && object.sha256) {
-        // the put copies the bytes at once; its end is not waited for
-        this.cache.put(object.sha256, bytes, type).catch((err: unknown) => {
+        // the put copies the bytes at once; a read does not wait for its end (`stored` does)
+        const sha = object.sha256;
+        const put = this.cache.put(sha, bytes, type).catch((err: unknown) => {
           if (this.cacheWarned) return;
           this.cacheWarned = true;
           this.log(`files are not being cached (${err instanceof Error ? err.message : String(err)}); they will be downloaded again`);
         });
+        this.puts.set(sha, put);
+        void put.then(() => this.puts.get(sha) === put && this.puts.delete(sha));
       }
       return bytes;
     }
+  }
+
+  /** Whether the object is in the cache, once its write (if under way) has ended. */
+  async stored(sha256: string): Promise<boolean> {
+    await this.puts.get(sha256);
+    return !!(await this.cache?.has(sha256));
   }
 
   // ---------------------------------------------------------------- batched URLs
@@ -290,8 +301,8 @@ class ObjectFetcher {
     return lane === BACKGROUND;
   }
 
-  /** Starts waiting downloads while slots are free: aborted ones are dropped, the foreground goes first. */
-  private pump(): void {
+  /** Starts waiting downloads while slots are free (also when a waiting one has moved to the foreground): aborted ones are dropped, the foreground goes first. */
+  pump(): void {
     this.waiting = this.waiting.filter((w) => {
       if (w.signal.aborted) w.fail(abortError());
       return !w.signal.aborted;
@@ -346,6 +357,8 @@ export class PublishedSource implements TileSource {
     try {
       catalog = typeof o.catalog === 'string' ? await readCatalog(o.catalog, o.fetch ?? globalThis.fetch.bind(globalThis)) : checkCatalog(o.catalog);
     } catch (err) {
+      // only an unreachable catalog falls back to the cache; a refused or wrong one is an answer
+      if (!(err instanceof CatalogUnreachable)) throw err;
       catalogError = err;
     }
     let revision = o.revision;
@@ -359,9 +372,11 @@ export class PublishedSource implements TileSource {
       if (!entry.revisions.includes(revision)) throw new PublishedError(`block ${o.block} has no revision ${revision}`);
       active = revision === entry.active;
       if (active) sha ??= entry.indexSha256;
+      if (active && !sha) throw new PublishedError(`block ${o.block}: the catalog has no index SHA-256 for the active revision`);
     } else {
-      const rec = await records?.get(recordKey);
-      const usable = rec && (!revision || rec.revision === revision) && (await cache?.has(rec.sha256));
+      // a pinned revision with its hash plays from the cache as it is; else the one recorded, if it fits what was asked
+      const rec = revision && sha ? { revision, sha256: sha } : await records?.get(recordKey);
+      const usable = rec && (!revision || rec.revision === revision) && (!sha || rec.sha256 === sha) && (await cache?.has(rec.sha256));
       if (!usable) throw catalogError;
       fetcher.log(`the catalog could not be read (${catalogError instanceof Error ? catalogError.message : String(catalogError)}); playing revision ${rec.revision} from the cache`);
       revision = rec.revision;
@@ -409,24 +424,30 @@ export class PublishedSource implements TileSource {
     const result: PreloadResult = { files: paths.length, cached: 0, downloaded: 0, bytes: 0, failed: [] };
     const cache = this.fetcher.cache;
     let done = 0;
+    let next = 0;
     onProgress?.(0, paths.length);
-    await Promise.all(
-      paths.map(async (p) => {
-        const entry = this.entry(p)!;
-        try {
-          if (await cache?.has(entry.sha256)) result.cached++;
-          else {
-            await this.read(p, entry, opts.signal, BACKGROUND);
-            result.downloaded++;
-            result.bytes += entry.size;
-          }
-        } catch (err) {
-          if (opts.signal?.aborted) throw err;
-          result.failed.push(p);
+    const one = async (p: string) => {
+      const entry = this.entry(p)!;
+      try {
+        if (await cache?.has(entry.sha256)) result.cached++;
+        else {
+          await this.read(p, entry, opts.signal, BACKGROUND);
+          // a preload is done when the file is kept, not when it has arrived
+          if (cache && !(await this.fetcher.stored(entry.sha256))) throw new PublishedError(`${p}: not kept in the cache`);
+          result.downloaded++;
+          result.bytes += entry.size;
         }
-        onProgress?.(++done, paths.length);
-      }),
-    );
+      } catch (err) {
+        if (opts.signal?.aborted) throw err;
+        result.failed.push(p);
+      }
+      onProgress?.(++done, paths.length);
+    };
+    // a batch of files at a time, so the URLs (signed ones expire) are asked for shortly before their download
+    const worker = async () => {
+      while (next < paths.length) await one(paths[next++]!);
+    };
+    await Promise.all(Array.from({ length: Math.min(paths.length, PRELOAD_AHEAD) }, worker));
     if (!cache && paths.length) this.fetcher.log('preload without a cache: the files were downloaded but not kept');
     return result;
   }
@@ -444,25 +465,30 @@ export class PublishedSource implements TileSource {
   private read(path: string, entry: IndexedFile, signal: AbortSignal | undefined, lane: number): Promise<ArrayBuffer> {
     if (signal?.aborted) return Promise.reject(abortError());
     let job = this.jobs.get(entry.sha256);
-    if (job) {
-      this.fetcher.stats.shared++;
-      job.lane = Math.min(job.lane, lane);
-    } else {
+    if (job) this.fetcher.stats.shared++;
+    else {
       const abort = new AbortController();
-      const created: Job = { sha256: entry.sha256, lane, waiters: 0, abort, promise: this.load(path, entry, abort.signal, () => created.lane) };
+      const created: Job = { sha256: entry.sha256, waiters: 0, foreground: 0, abort, promise: this.load(path, entry, abort.signal, () => (created.foreground > 0 ? FOREGROUND : BACKGROUND)) };
       job = created;
       this.jobs.set(entry.sha256, created);
       const forget = () => void (this.jobs.get(created.sha256) === created && this.jobs.delete(created.sha256));
       created.promise.then(forget, forget);
     }
     const j = job;
+    const fg = lane === FOREGROUND;
     j.waiters++;
+    // a game read moves a waiting preload download to the foreground (and back when it leaves)
+    if (fg && ++j.foreground === 1) this.fetcher.pump();
+    const leave = () => {
+      if (fg) j.foreground--;
+      return --j.waiters;
+    };
     return new Promise<ArrayBuffer>((resolve, reject) => {
       let settled = false;
       const onAbort = () => {
         if (settled) return;
         settled = true;
-        if (--j.waiters === 0) {
+        if (leave() === 0) {
           // nobody wants it any more: stop it, and let a later read start afresh
           j.abort.abort();
           if (this.jobs.get(j.sha256) === j) this.jobs.delete(j.sha256);
@@ -476,12 +502,12 @@ export class PublishedSource implements TileSource {
           settled = true;
           signal?.removeEventListener('abort', onAbort);
           // every reader but the last gets its own copy: the streamer may hand its buffer to a decoder that takes it over
-          resolve(--j.waiters > 0 ? buf.slice(0) : buf);
+          resolve(leave() > 0 ? buf.slice(0) : buf);
         },
         (err: unknown) => {
           if (settled) return;
           settled = true;
-          j.waiters--;
+          leave();
           signal?.removeEventListener('abort', onAbort);
           reject(err);
         },
@@ -494,7 +520,8 @@ export class PublishedSource implements TileSource {
     try {
       const cached = await this.fetcher.cache?.get(entry.sha256);
       if (signal.aborted) throw abortError();
-      if (cached && cached.byteLength === entry.size) {
+      // a cached copy is checked like a download (a damaged one is downloaded again and replaced)
+      if (cached && cached.byteLength === entry.size && (await sha256Hex(cached)) === entry.sha256) {
         stats.cacheHits++;
         return cached;
       }
@@ -508,7 +535,21 @@ export class PublishedSource implements TileSource {
 
 /** Reads and checks a catalog without the HTTP cache. */
 async function readCatalog(url: string, fetchImpl: typeof fetch): Promise<Catalog> {
-  const res = await fetchImpl(url, { cache: 'no-cache', credentials: 'omit' });
+  let res: Response;
+  let doc: unknown;
+  try {
+    res = await fetchImpl(url, { cache: 'no-cache', credentials: 'omit' });
+  } catch (err) {
+    throw new CatalogUnreachable(`${CATALOG_KEY}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  // a server error or a timeout is "not reachable now"; a refusal (401, 403) or a missing catalog (404) is an answer
+  if (res.status >= 500 || res.status === 408 || res.status === 429) throw new CatalogUnreachable(`${CATALOG_KEY}: HTTP ${res.status}`);
   if (!res.ok) throw new PublishedError(`${CATALOG_KEY}: HTTP ${res.status}`);
-  return checkCatalog(await res.json());
+  try {
+    doc = await res.json();
+  } catch (err) {
+    // not JSON: a captive portal's page, a cut-off answer
+    throw new CatalogUnreachable(`${CATALOG_KEY}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return checkCatalog(doc);
 }

@@ -157,6 +157,19 @@ export class TileTree {
     }
   }
 
+  /** The finest tile containing (x, z), up to `maxLevel`, that the selection can reach: it refines only through refinable tiles (in a partial build, a tile with some children built is not). */
+  loadableAt(x: number, z: number, maxLevel = Infinity): TileNode | undefined {
+    let best: TileNode | undefined;
+    let list = this.roots;
+    for (;;) {
+      const n = list.find((t) => x >= t.box.minX && x <= t.box.maxX && z >= t.box.minZ && z <= t.box.maxZ);
+      if (!n || n.level > maxLevel) return best;
+      best = n;
+      if (!n.refinable) return best;
+      list = n.children;
+    }
+  }
+
   /** The finest built tile containing world point (x, z) whose level is at most `maxLevel`. */
   finestAt(x: number, z: number, maxLevel = Infinity): TileNode | undefined {
     let best: TileNode | undefined;

@@ -584,7 +584,7 @@ export class WorldStreamer implements Scenery {
 
   // ---------------------------------------------------------------- queries
 
-  /** The finest ready terrain tile under (x, z). */
+  /** The finest ready terrain tile under (x, z), also below a level that is not loaded (as the drawing does). */
   private readyTileAt(x: number, z: number): Item | undefined {
     let best: Item | undefined;
     let list = this.tree.roots;
@@ -593,10 +593,10 @@ export class WorldStreamer implements Scenery {
       if (!n) return best;
       const it = this.items.get(`terrain:${n.id}`);
       if (it?.state === 'ready' && it.heights) best = it;
-      else if (best) return best;
       list = n.children;
     }
   }
+
 
   terrainHeightAt = (x: number, z: number): number | undefined => this.readyTileAt(x, z)?.heights?.at(x, z);
 
@@ -1051,6 +1051,9 @@ export class WorldStreamer implements Scenery {
       const d = boxDistance(t.box, focus.x, t.box.minY, focus.z);
       wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: d * 0.5, bytes: 0 });
     }
+    // and those a vehicle there waits for (drivableAt), whatever their height
+    for (const t of this.lineTiles)
+      if (!wanted.has(`lines:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
     // roots stay (those within the horizon)
     for (const r0 of this.tree.roots) if (boxDistanceXz(r0.box, p.x, p.z) <= TERRAIN_HORIZON) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
@@ -1627,7 +1630,7 @@ export class WorldStreamer implements Scenery {
     const done = (key: string) => ['ready', 'missing', 'failed'].includes(this.items.get(key)?.state ?? '');
     const t = this.readyTileAt(x, z);
     const level = t ? (this.tree.byId.get(t.id)?.level ?? 0) : -1;
-    if (level < (this.tree.finestAt(x, z)?.level ?? 0)) return false;
+    if (level < (this.tree.loadableAt(x, z)?.level ?? 0)) return false;
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
     if (b && !done(`buildings:${b.id}`)) return false;
     return !roads || this.lineTiles.filter((lt) => boxDistance(lt.box, x, lt.box.minY, z) < 600).every((lt) => done(`lines:${lt.id}`));
@@ -1640,17 +1643,16 @@ export class WorldStreamer implements Scenery {
    * way. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): { ok: boolean; failed: boolean } {
-    const built = this.tree.finestAt(x, z);
-    if (!built) return { ok: true, failed: false };
-    const need = this.tree.finestAt(x, z, Math.min(this.fittedLevel, built.level))!;
+    const need = this.tree.loadableAt(x, z, this.fittedLevel);
+    if (!need) return { ok: true, failed: false };
     /** done: loaded, missing, or failed for good (its bytes cannot be read: nothing to wait for); failed: to be tried again. */
     const status = (key: string): 'done' | 'failed' | 'wait' => {
       const it = this.items.get(key);
       if (it?.state === 'ready' || it?.state === 'missing' || (it?.state === 'failed' && it.retryAt === Infinity)) return 'done';
       return it?.state === 'failed' ? 'failed' : 'wait';
     };
+    // the tile the physics uses (readyTileAt): at the needed level or finer; else waiting for the needed one (a coarser one is not fitted to the roads)
     const t = this.readyTileAt(x, z);
-    // a finer tile loaded will do; else the one at the needed level (a coarser one is not fitted to the roads)
     const terrain = t && (this.tree.byId.get(t.id)?.level ?? -1) >= need.level ? 'done' : status(`terrain:${need.id}`);
     let ok = terrain === 'done';
     let failed = terrain === 'failed';
