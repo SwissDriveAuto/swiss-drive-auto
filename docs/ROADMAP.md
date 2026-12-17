@@ -44,8 +44,8 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 The game becomes an engine that other apps start, without forking it (spec §4.4, v0.42). The local game stays as it is.
 
 - [x] Rename the old "village" / "village-twin" names in code, files, scripts, URLs and storage keys; new format ids written, old ids still read (built packages, saved settings and races keep loading); the legacy single-village package format removed
-- [ ] One reader for all world files, so every tile and index load goes through the same source
-- [ ] Engine split: the game starts from one function with options; `viewer/src/main.ts` becomes a small local bootstrap
+- [x] One reader for all world files, so every tile and index load goes through the same source
+- [x] Engine split: the game starts from one function with options; `viewer/src/main.ts` becomes a small local bootstrap
 - [ ] Plugins, UI slots, events and feature switches; package exports, an API document and an example app proving a second app works
 
 ## Published maps
