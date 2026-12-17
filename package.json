@@ -8,6 +8,8 @@
     "./engine": "./viewer/src/engine.ts",
     "./engine/style.css": "./viewer/src/style.css",
     "./engine/map.css": "./viewer/src/map.css",
+    "./tools/publish": "./tools/blocks/publish.ts",
+    "./tools/publish-format": "./tools/blocks/publish-format.ts",
     "./package.json": "./package.json"
   },
   "engines": {

@@ -22,4 +22,67 @@ Base and extras:
 - `build --aerial` also builds the aerial imagery tiles for the Y key. A block built with them keeps them in later builds.
 - A later build of a block adds cells and never removes them (`block.json` in the block folder).
 
-Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `main.ts` (commands).
+Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `main.ts` (commands).
+
+## Publishing
+
+`publish` copies the playable files of built blocks to object storage, so a streaming client can play them from any static web server or S3-compatible bucket, without a server or a database.
+
+```sh
+npm run blocks -- publish --blocks 2592-1200 --to dir:/srv/map          # dry run: counts, bytes, exclusions, manifest changes
+npm run blocks -- publish --blocks 2592-1200 --to dir:/srv/map --yes    # publish into a folder (plain web server, tests)
+npm run blocks -- publish --blocks 2592-1200 --to s3 --yes              # publish to the bucket in .env (tools/storage/README.md)
+```
+
+Options: `--layers <a,b>` (default `terrain,ground,buildings,buildingsFar,roads,roadLines,map,tunnels`; `imagery` and `address` are left out unless named, check their terms first), `--no-activate` (upload and index, keep the catalog's active revision), `--public` (`Cache-Control: public` for a public bucket or web server; default `private`), `--dry-run` (also the default without `--yes`). Library: `publishBlocks(options)` and `planBlock(mapDir, id, layers)`, package export `./tools/publish`; the formats below are typed in `./tools/publish-format` (browser-safe).
+
+What leaves the machine:
+
+- **Allow-list.** The files are listed from the manifest (terrain tiles, ground and imagery tiles by their flags, the tile lists of the buildings, far buildings, roads and road lines layers, map tiles, the road graph and the place index, tunnel files, address tiles), never by walking the folder. A referenced file that is missing, a path that is not a plain relative path, a symbolic link leading out of the block folder and a file type without a known content type stop the publish. `.cache/`, `build-state.json`, `block.json` and the original `manifest.json` are never uploaded; the dry run lists every file left out and why.
+- **Sanitized manifest.** Rebuilt from the top-level fields classified in `MANIFEST_FIELDS` (`publish.ts`); a field not listed there stops the publish until it is decided. Layers not published are removed, and so are the imagery and ground flags of the terrain tiles that point at them. `format` becomes the current world format id (`yourmap-world`), as in the manifest the local server serves. `version`, `origin` and `sources` are kept, so a race made on the published block has the same package stamp as one made locally on the same build. No string in it may look like a local path, URL or e-mail address.
+
+### Object layout
+
+```text
+files/<aa>/<sha256>.<ext>          each file once, named by the SHA-256 of its bytes (aa: the first two hex characters)
+indexes/<block>/<revision>.json    one index per block revision, immutable
+catalog.json                       the active revision of each block, written last
+```
+
+A file already in storage with the same size is not uploaded again, so a publish after a rebuild uploads only the files that changed, and revisions share the rest. The extension stays on the object name so that stores and web servers serve the right content type. Objects under `files/` and `indexes/` get `Cache-Control: … max-age=31536000, immutable`; `catalog.json` gets `no-cache`. After the upload every new object is checked by its size, a sample of 16 and the manifest are read back byte for byte, then the index is written and read back, and only then the catalog. A run that stops leaves the old catalog; running it again skips what is already there. One publisher at a time per store: two runs at once could each write the catalog.
+
+### Block index (`yourmap-block-index`, version 1)
+
+```json
+{
+  "format": "yourmap-block-index", "version": 1,
+  "block": "2592-1200", "revision": "20260102-a1b2c3d4e5f6",
+  "grid": { "crs": "EPSG:2056", "blockSize": 16000, "cellSize": 1000, "e": 2592000, "n": 1200000 },
+  "origin": { "e0": 2600000, "n0": 1208000 },
+  "coverage": ["2593,1201", "2594,1201"],
+  "worldFormatVersion": 2,
+  "credits": { "attribution": "© swisstopo", "datasets": [{ "dataset": "swissTLM3D", "collection": "ch.swisstopo.swisstlm3d", "dates": ["2026"] }], "terms": ["https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"] },
+  "manifest": { "sha256": "…", "size": 4120, "type": "application/json" },
+  "files": { "roads/10_10.glb": { "sha256": "…", "size": 51234, "type": "model/gltf-binary" } }
+}
+```
+
+- `grid`: the block grid, LV95 m, and the block's south-west corner. `origin`: the block's world origin (its centre), the frame of its world-frame files. `coverage`: the 1 km cells built, as `E,N` of their south-west corner in km.
+- `manifest`: the sanitized world manifest, a file under `files/` like any other. `files`: every file of the block by its package-relative path, the paths the manifest's patterns resolve to. The object of an entry is `files/<sha256[0..2]>/<sha256><extension of the path>`.
+- `revision`: the manifest's build date (UTC, `YYYYMMDD`) and the first 12 hex characters of the SHA-256 of the index without its `revision`: the same build published twice has the same revision.
+- `credits`: the text a client must show (`attribution`), the source datasets and the terms pages. A client shows the attribution whenever the map is on screen.
+
+### Catalog (`yourmap-catalog`, version 1)
+
+```json
+{
+  "format": "yourmap-catalog", "version": 1, "updated": "2026-12-17T09:00:00.000Z",
+  "blocks": { "2592-1200": { "active": "20260102-a1b2c3d4e5f6", "revisions": ["20260102-a1b2c3d4e5f6"], "indexSha256": "…" } }
+}
+```
+
+`revisions` lists every revision published, oldest first; `active` is the one clients stream and `indexSha256` the SHA-256 of its index file (absent until a revision of the block is activated, with `--no-activate`). A client reads the catalog, then the active index, checks the index against `indexSha256`, then fetches files by their hashes. A hosted service may keep its own catalog and ignore this one.
+
+### Data sources and credits
+
+The blocks are built from swisstopo's free geodata (swissALTI3D, SWISSIMAGE for the roof colours and the optional imagery layer, swissTLM3D, swissBUILDINGS3D 3.0 Beta, the official directory of building addresses). swisstopo's [terms of use for free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices) allow use, distribution and commercial use with a source reference ("© swisstopo" or "Federal Office of Topography swisstopo"); the listed exceptions (swissALTIRegio, swissEO) are not used. A source whose collection has no known terms stops the publish (`TERMS` in `publish.ts`). Not legal advice: the terms of the individual datasets were not read one by one.
