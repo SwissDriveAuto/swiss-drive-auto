@@ -93,7 +93,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 
 - [ ] Forest area: the player clicks points on the terrain (slopes included) to outline an area, and the inside is filled with forest
 - [ ] Forest mix: choose the tree species for an area, or a mixed forest with a percentage per species
-- [x] Remove buildings and trees in the race designers: a building from the map, a tree in the races (every race) or from the map, saved in the user folder with the first removal date; restore and remove again on the settings page and the map
+- [x] Remove buildings and trees in the race designers (buildings no longer since v0.55: in races every building stands): a building from the map, a tree in the races (every race) or from the map, saved in the user folder with the first removal date; restore and remove again on the settings page and the map
 - [ ] Tree edits in the designer: place trees by hand (removing single trees is done, see above)
 - [ ] Tree catalogue: start with the best-known trees of the canton of Ticino (for example chestnut, beech, birch, larch, spruce, palm)
 - [ ] Single trees: place one tree and set its species, height and crown width
@@ -141,6 +141,8 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Turbo, ramps, jumps and stunt records (ramps with boosts and jumps are done, v0.23; turbo and stunt records open)
 - [x] User-made races: a designer on the map and in the world, sprints and circuits, start markers, HUD, best times (v0.23)
 - [x] Race length and estimated time in the races list and both designers (v0.38)
+- [x] Fair race classes: races ignore the top speed and tree collision settings (both vehicles at 300 km/h, trunks always collide), best times and ghosts per vehicle and per trees, every building stands in races (v0.55)
+- [ ] Moderation of removed trees for a hosted, shared version: an admin approves a removal before it changes other players' races, above all near existing circuits
 - [ ] Record a race by driving it (checkpoints dropped along the driven line)
 - [ ] Share races: export and import a race file, and a list of races made on another package
 - [x] Starting a race is obvious: start icon and name on the road, a start panel with the key and pad glyph (also on foot), the reason when it cannot start, Start in the races list and on the map's flags (v0.28)

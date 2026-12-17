@@ -15,12 +15,12 @@ import type { VehicleKind } from './vehicle.ts';
 
 // ---------------------------------------------------------------- events
 
-/** The settings that change how a vehicle drives (a leaderboard may count only runs with the defaults). */
+/** How a vehicle drives. In races these are fixed (settings.ts `RACE_TOP_SPEED_KMH`, trunks always collide) but for the trees, which make a class of their own (`trees`). */
 export interface PhysicsOptions {
   /** Top speeds on paved roads, km/h (settings.ts `carTopSpeed`, `bikeTopSpeed`). */
   carTopSpeed: number;
   bikeTopSpeed: number;
-  /** Tree trunks stop the vehicle. */
+  /** Tree trunks stop the vehicle (in races: the trees stand). */
   treeCollisions: boolean;
 }
 
@@ -36,6 +36,8 @@ export interface RaceStartedEvent {
   /** A copy of the race as it is driven. */
   race: RaceDoc;
   vehicle: VehicleKind;
+  /** The trees stand (drawn, their trunks stop the vehicle); with `vehicle` the run's class: best times and ghosts are kept per class. */
+  trees: boolean;
   start: RaceStartKind;
   /** A test drive: the gate it starts before (undefined: from the start line). */
   fromGate?: number;
@@ -50,18 +52,20 @@ export interface RaceFinishedEvent {
   raceId: string;
   race: RaceDoc;
   vehicle: VehicleKind;
+  /** The trees stood all through the run (from the moment the clock started); false: the class without trees. */
+  trees: boolean;
   start: RaceStartKind;
   counts: boolean;
   /** s, from the moment the vehicle moved off the start line. */
   time: number;
   /** Time at each gate, s from the start (checkpoints of every lap, then the finish). */
   splits: number[];
-  /** A new best time of this player with this vehicle (always false for a test drive). */
+  /** A new best time of this player in this class, `vehicle` and `trees` (always false for a test drive). */
   record: boolean;
   stamp: PackageStamp;
-  /** The physics options at the finish. */
+  /** The race's physics (the trunks collided while `trees`). */
   physics: PhysicsOptions;
-  /** The physics options differ from the defaults (settings.ts `DEFAULT_OPTIONS`) or changed during the run. */
+  /** Not the default class: the run was without trees for at least a moment (`!trees`). */
   physicsModified: boolean;
 }
 

@@ -4,15 +4,17 @@
  * world-package.ts):
  *
  * - **3D designer** (race-design.ts decides what a click or Delete is
- *   about): a click on a building or tree selects it (outlined); Delete asks
- *   (outlined in red), Delete again removes it (a building from the map, a
- *   tree in the races: every race, never on walks), the "everywhere" action
- *   (F8, pad: hold Delete) removes a tree from the map. The designer's panel
- *   shows the question with buttons too.
- * - **Map designer**: the "Remove object" tool: a click on a building
- *   outlines it (the 3D building where its tile is loaded, else the mapped
- *   outline) and asks; a click on a tree near the player (only there are the
- *   trees planted) likewise. A second click on the same object confirms.
+ *   about): a click on a tree selects it (outlined); Delete asks (outlined in
+ *   red), Delete again removes it in the races (every race, never on walks),
+ *   the "everywhere" action (F8, pad: hold Delete) removes it from the map.
+ *   The designer's panel shows the question with buttons too.
+ * - **Map designer**: the "Remove object" tool: a click on a tree near the
+ *   player (only there are the trees planted) outlines it and asks; a second
+ *   click on it confirms.
+ * - **Buildings** are not removed in the designers any more: in races every
+ *   building stands (a race must not run through one). Buildings removed
+ *   from the map before still hide outside races, and are listed, restored
+ *   and removed again like trees.
  * - Right after a removal, "Undo removal" takes it back exactly.
  * - **On the map**: removed objects are marked (buildings by their outline,
  *   trees by a ringed cross; race-only trees orange; restored ones dim,
@@ -21,9 +23,9 @@
  * - **Settings page**: the list of removed objects, filtered by type and
  *   state, with Restore, Remove again and Show on map.
  *
- * What applies now: buildings removed from the map, trees removed from the
- * map, and, while any race is edited, test-driven or raced, the trees
- * removed in the races.
+ * What applies now: trees removed from the map, buildings removed from the
+ * map while no race is in play, and, while any race is edited, test-driven
+ * or raced, the trees removed in the races.
  */
 import { BoxGeometry, CylinderGeometry, EdgesGeometry, LineBasicMaterial, LineSegments, Vector3, type BufferGeometry, type Object3D } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
@@ -158,7 +160,13 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     return { x: r.e - this.origin.e0, z: this.origin.n0 - r.n };
   }
 
-  /** The race in play (raced or test-driven, else edited): the race removals apply while there is one; a new one records it. */
+  /** A race is in play (raced, test-driven, being placed on the line, or edited): the race removals apply and every building stands. */
+  private inPlay(): boolean {
+    const races = this.host.races;
+    return races.racing || races.raceRules || !!races.editor;
+  }
+
+  /** The race in play (raced or test-driven, else edited): a new removal in the races records it. */
   private race(): string | undefined {
     const races = this.host.races;
     return races.run?.race.id ?? races.editor?.race.id;
@@ -172,12 +180,13 @@ export class RemovalTool implements MapOverlay, WorldObjects {
 
   /** Hands the world the buildings and trees removed now. */
   private sync(): void {
-    const racing = this.race() !== undefined;
+    const racing = this.inPlay();
     this.racingInSync = racing;
     const records = this.host.book.records().filter((r) => appliesTo(r, racing));
+    // in races every building stands
     this.host.world.setBuildingRemovals(
       records
-        .filter((r) => r.kind === 'building')
+        .filter((r) => r.kind === 'building' && !racing)
         .map((r) => ({ key: r.id, ...(r.ref !== undefined ? { ref: r.ref } : {}), ...this.toWorld(r), w: r.building?.w ?? 10, d: r.building?.d ?? 10 })),
     );
     const trees: TreeRemoval[] = records.filter((r) => r.kind === 'tree').map((r) => ({ ...this.toWorld(r), r: TREE_REMOVAL_RADIUS }));
@@ -189,12 +198,17 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     if (changed.length) this.host.world.setTreeEdits(trees.length ? { removed: trees, placed: [] } : undefined, changed.map((t): Box2 => ({ minX: t.x - 2, maxX: t.x + 2, minZ: t.z - 2, maxZ: t.z + 2 })));
   }
 
-  /** Per frame: whether a race is in play (the trees removed in the races), the question's time-out (in 3D the object stays selected). */
-  update(): void {
-    if ((this.race() !== undefined) !== this.racingInSync) {
+  /** Applies the removals for a race in play or not, when that changed (per frame, and at once when the race rules begin or end). */
+  syncPlay(): void {
+    if (this.inPlay() !== this.racingInSync) {
       this.sync();
       this.renderPanel();
     }
+  }
+
+  /** Per frame: whether a race is in play (the trees removed in the races), the question's time-out (in 3D the object stays selected). */
+  update(): void {
+    this.syncPlay();
     const now = this.now();
     const a = this.ask;
     if (a?.asking && now - a.at > ASK_S) {
@@ -263,7 +277,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
 
   // ---------------------------------------------------------------- the 3D designer (WorldObjects)
 
-  /** The tree or building the ray (`dir` a unit vector) hits first, within the pick ranges: its distance, and selecting it. */
+  /** The tree the ray (`dir` a unit vector) hits first, within the pick range and before any building: its distance, and selecting it. */
   peek(origin: XYZ, dir: XYZ): { distance: number; select(): void } | undefined {
     const o = new Vector3(origin.x, origin.y, origin.z);
     const d = new Vector3(dir.x, dir.y, dir.z);
@@ -271,7 +285,6 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const b = w.pickBuilding(o, d, PICK_BUILDING);
     const t = w.pickTree(o, d, Math.min(PICK_TREE, b?.distance ?? Infinity));
     if (t) return { distance: o.distanceTo(new Vector3(t.x, t.y, t.z)), select: () => this.setAsk({ kind: 'tree', x: t.x, y: t.y, z: t.z, tree: t }, '3d', false) };
-    if (b) return { distance: b.distance, select: () => this.setAsk(buildingTarget(b), '3d', false) };
     return undefined;
   }
 
@@ -307,7 +320,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     return this.designerPanel('3d');
   }
 
-  /** The map designer's tool: a click at (x, z) asks about the building or tree there; a second click on it removes it. */
+  /** The map designer's tool: a click at (x, z) asks about the tree there; a second click on it removes it. */
   mapClick(x: number, z: number, mpp: number): void {
     const a = this.ask;
     if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp)) {
@@ -315,14 +328,11 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       return;
     }
     const w = this.host.world;
-    const b = w.buildingAt(x, z);
-    if (b) return this.setAsk(buildingTarget(b), 'map');
-    const mapped = this.host.mapBuildingAt(x, z);
-    if (mapped && mapped.length >= 3) return this.setAsk({ kind: 'building', ...planBox(mapped), ring: mapped }, 'map');
     const t = w.pickTree(new Vector3(x, 9000, z), new Vector3(0, -1, 0), 20000);
     if (t && Math.hypot(t.x - x, t.z - z) <= Math.max(3, 8 * mpp)) return this.setAsk({ kind: 'tree', x: t.x, y: t.y, z: t.z, tree: t }, 'map');
     this.cancel();
-    this.host.note('No building or tree there. Trees can be picked on the map only near you (where they are planted); elsewhere remove them in 3D');
+    if (w.buildingAt(x, z) || (this.host.mapBuildingAt(x, z)?.length ?? 0) >= 3) return this.host.note('Buildings cannot be removed: in races every building stands');
+    this.host.note('No tree there. Trees can be picked on the map only near you (where they are planted); elsewhere remove them in 3D');
   }
 
   private targetHit(t: Target, x: number, z: number, mpp: number): boolean {

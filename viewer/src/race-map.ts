@@ -270,7 +270,7 @@ export class RaceMap implements MapOverlay {
     const rows = shown.slice(span.from, span.to).map((r) => {
       const editing = e?.race.id === r.id;
       const est = races.estimate(r.id);
-      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'}${est ? ` · ${estimateHead(est)}` : ''} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}`;
+      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'}${est ? ` · ${estimateHead(est)}` : ''} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}${!r.trees && (r.best !== undefined || r.bikeBest !== undefined) ? ' (without trees)' : ''}`;
       const li = el('li', { className: editing ? 'editing' : '' });
       if (this.renaming === r.id) {
         const input = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name });
@@ -421,13 +421,14 @@ export class RaceMap implements MapOverlay {
   private pickedBox(r: ReturnType<Races['list']>[number]): HTMLElement {
     const races = this.host.races;
     const best = [r.best !== undefined ? `car ${formatRaceTime(r.best)}` : '', r.bikeBest !== undefined ? `motorbike ${formatRaceTime(r.bikeBest)}` : ''].filter(Boolean).join(' · ');
+    const bestText = best ? `best ${best}${r.trees ? '' : ' (without trees)'}` : `no best time${r.trees ? '' : ' without trees'} yet`;
     const why = r.startable ? '' : (races.promptFor(r.id, 'drive')?.reason ?? '');
     const start = r.start!;
     return el(
       'div',
       { className: 'race-picked' },
       el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }),
-      el('small', { textContent: `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${best ? `best ${best}` : 'no best time yet'}${why ? ` · ${why}` : ''}` }),
+      el('small', { textContent: `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${bestText}${why ? ` · ${why}` : ''}` }),
       el(
         'div',
         { className: 'map-buttons' },

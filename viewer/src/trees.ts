@@ -807,6 +807,8 @@ export class CellSet {
     for (const id of [...this.cells.keys()]) this.drop(id);
     for (const l of this.leaving.values()) this.dispose(l.cell);
     this.leaving.clear();
+    // plant again at the next update, even where nothing else changed (trees switched back on in place)
+    this.pending = true;
   }
 }
 

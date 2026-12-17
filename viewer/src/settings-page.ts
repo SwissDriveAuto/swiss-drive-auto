@@ -32,7 +32,7 @@ import {
 } from './bindings.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import type { PluginPage } from './plugins.ts';
-import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
@@ -92,12 +92,12 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
   showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
   minimap: { label: 'Minimap (bottom right): roads, route and race gates', note: 'while driving close up, while flying zoomed out' },
   compass: { label: 'Compass (top) while flying' },
-  treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides' },
+  treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides; races always collide with them' },
   ghostCar: { label: 'Ghost car: replay the best run of a race', note: 'a translucent car, no collision' },
   raceStarts: { label: 'Race starts in the world and on the minimap', note: 'the full map shows them with its race list', choices: ['Only near them', 'Everywhere'] },
   raceStartsRange: { label: 'Race starts: shown within, m', note: 'with “Only near them”: how near a start must be to show' },
-  carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: '120 is the built-in car; high speeds outrun the loading of the world' },
-  bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: '100 is the built-in motocross bike; it is quicker off the road than the car' },
+  carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: `120 is the built-in car; high speeds outrun the loading of the world; races always use ${RACE_TOP_SPEED_KMH}` },
+  bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: `100 is the built-in motocross bike; it is quicker off the road than the car; races always use ${RACE_TOP_SPEED_KMH}` },
   vehicle: { label: 'Vehicle to drive', note: 'the switch-vehicle key changes it, also while driving', choices: ['Car', 'Motocross motorbike'] },
   sound: { label: 'Driving sound: engine, tyres and wind', note: 'the browser starts it after a key press or a click on the page' },
   soundVolume: { label: 'Volume', percent: true },
@@ -110,7 +110,7 @@ const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; n
     choices: ['Lowest: shortest view, fewest trees', 'Low: plain look, no shadows', 'Medium: sun shadows, sky and haze', 'High: sharper, longer shadows'],
   },
   resolution: { label: 'Render resolution', percent: true, note: 'of the screen’s; lower draws fewer pixels and is much faster on high-resolution screens, at the cost of a softer picture' },
-  trees: { label: 'Trees', note: 'the game look’s 3D trees and the tree cards beyond them' },
+  trees: { label: 'Trees', note: 'the game look’s 3D trees and the tree cards beyond them; races without trees keep their own best times and ghosts' },
   farBuildings: { label: 'Distant buildings', note: 'simple boxes beyond the detailed buildings' },
   shadows: { label: 'Sun shadows', note: 'medium and high only' },
   antialias: { label: 'Smooth edges (antialiasing)', note: 'takes effect the next time the game starts (reload the page)' },

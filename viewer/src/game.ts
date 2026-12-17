@@ -41,7 +41,7 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
-import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -74,8 +74,7 @@ import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positio
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
-import { PluginHost, type GamePlugin, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartKind, type RaceStartedEvent } from './plugins.ts';
-import { DEFAULT_OPTIONS } from './settings.ts';
+import { PluginHost, type GamePlugin, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent } from './plugins.ts';
 
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
@@ -183,10 +182,13 @@ export interface GameHandle {
   readonly debug: Record<string, unknown>;
 }
 
-/** The options that change how a vehicle drives (plugins.ts `PhysicsOptions`). */
-// trees switched off take their trunks with them: no tree collisions either
-const physicsOf = (o: Options): PhysicsOptions => ({ carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions && o.trees });
-const samePhysics = (a: PhysicsOptions, b: PhysicsOptions): boolean => a.carTopSpeed === b.carTopSpeed && a.bikeTopSpeed === b.bikeTopSpeed && a.treeCollisions === b.treeCollisions;
+/**
+ * How a vehicle drives (plugins.ts `PhysicsOptions`): the settings, or in a race (test drives too) the race's own: both
+ * vehicles at `RACE_TOP_SPEED_KMH` and the trees' trunks always stopping them (trees switched off, or a ground without
+ * trees, take their trunks with them: such a run is in the class without trees, race-model.ts `RaceClass`).
+ */
+const physicsOf = (o: Options, racing: boolean): PhysicsOptions =>
+  racing ? { carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, treeCollisions: true } : { carTopSpeed: o.carTopSpeed, bikeTopSpeed: o.bikeTopSpeed, treeCollisions: o.treeCollisions };
 
 /** Thrown inside a load that `dispose` overtook. */
 class GameDisposed extends Error {}
@@ -340,7 +342,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The plugins: their events and slots (plugins.ts). */
   const plugins = new PluginHost<GameHandle>();
   /** The run now, for the plugin events: how it began and the physics options at its start (undefined: none). */
-  let runInfo: { start: RaceStartKind; physics: PhysicsOptions; changed: boolean } | undefined;
   /** The `race.finished` slot's box (shown after a finish, until the next run or leaving the car). */
   const finishedEl = Object.assign(document.createElement('div'), { id: 'race-finished', className: 'panel', hidden: true });
   finishedEl.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -417,7 +418,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function useSettings(s: Settings): void {
     settings = s;
     const o = effectiveOptions(s, urlSettings);
-    if (runInfo && !samePhysics(runInfo.physics, physicsOf(o))) runInfo.changed = true;
     desktop.bindings = s.bindings;
     desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
     desktop.invertY = o.invertMouseY;
@@ -435,8 +435,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (worldPkg && look !== worldPkg.look) showGround(look, false);
     }
     if (worldPkg) {
-      worldPkg.treeCollisions = o.treeCollisions;
+      const before = worldPkg.treesStand;
       worldPkg.showTrees = o.trees;
+      if (worldPkg.treesStand !== before) races?.treesChanged();
       worldPkg.farBuildings = o.farBuildings;
     }
     if (o.quality !== storedQuality) {
@@ -454,6 +455,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       }
     }
     if (scenery) flySpeed = o.flySpeed / 3.6;
+    usePhysics(o);
     if (driving) useVehicleOptions(driving, o);
     engineSound.volume = o.sound ? o.soundVolume : 0;
     engineSound.choice = { car: o.carSound, bike: o.bikeSound };
@@ -535,10 +537,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The vehicle chosen in the settings. */
   const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 
-  /** Top speeds and the chosen vehicle (switching mid-race restarts the race with the other one). */
+  /** Top speeds and tree collisions as `physicsOf` says (again when a race begins or ends). */
+  function usePhysics(o: Options): void {
+    const p = physicsOf(o, !!races?.raceRules);
+    if (worldPkg) worldPkg.treeCollisions = p.treeCollisions;
+    if (driving) {
+      driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
+      driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
+    }
+  }
+
+  /** The chosen vehicle (switching mid-race restarts the race with the other one). */
   function useVehicleOptions(d: Driving, o: Options): void {
-    d.car.topSpeedScale = o.carTopSpeed / CAR_TOP_SPEED;
-    d.bike.topSpeedScale = o.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
     if (d.switchTo(chosenVehicle(o)) && races?.racing) races.restart();
   }
 
@@ -1070,7 +1080,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
       ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
       startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
-      carTopSpeed: () => effectiveOptions(settings, urlSettings).carTopSpeed,
+      trees: () => !!worldPkg?.treesStand,
+      // at once, before the vehicle is placed on the line: the race's physics, and every building standing
+      rulesChanged() {
+        usePhysics(effectiveOptions(settings, urlSettings));
+        removals?.syncPlay();
+      },
       route(a, b) {
         const g = nav?.roads;
         const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
@@ -1079,20 +1094,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return route && { length: route.length, at: (s) => pointAlong(route, s).slice(0, 2) as [number, number], pts: route.pts };
       },
       onRun(e) {
-        const physics = physicsOf(effectiveOptions(settings, urlSettings));
+        // the race's physics; the trunks stop the vehicle while the trees stand (the run's class)
+        const physics: PhysicsOptions = { ...physicsOf(effectiveOptions(settings, urlSettings), true), treeCollisions: e.trees };
         if (e.type === 'ready' || e.type === 'go') {
-          // on the line: the run's physics are watched from here (a change while waiting also marks the run)
-          if (e.type === 'ready') {
-            runInfo = { start: e.start, physics, changed: false };
-            showFinished(undefined);
-          }
-          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
+          if (e.type === 'ready') showFinished(undefined);
+          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
           plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
-        const modified = !!runInfo?.changed || !samePhysics(physics, physicsOf(DEFAULT_OPTIONS));
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: modified };
-        runInfo = undefined;
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: !e.trees };
         plugins.events.emit('raceFinished', ev);
         showFinished(ev);
       },
@@ -1534,6 +1544,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return;
     }
     driving = d;
+    usePhysics(effectiveOptions(settings, urlSettings));
     useVehicleOptions(d, effectiveOptions(settings, urlSettings));
     const msg = d.enter(walker, desktop.yaw);
     if (msg) {
@@ -1801,7 +1812,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
   function showGround(look: GroundLookId, remember: boolean): void {
     if (!worldPkg) return;
+    const before = worldPkg.treesStand;
     const shown = worldPkg.setLook(look);
+    if (worldPkg.treesStand !== before) races?.treesChanged();
     const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run map:world -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
     hud.setNote(GROUND_NOTES[shown] + missing);
     if (!remember) return;
@@ -2233,6 +2246,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           grounded: v.grounded,
           hit: v.hit,
           ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
+          topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
+          treeCollisions: worldPkg?.treeCollisions,
           run: driving.run && { next: driving.run.next, points: driving.run.points, startedAt: driving.run.startedAt, finishedIn: driving.run.finishedIn },
           best: driving.best,
         };

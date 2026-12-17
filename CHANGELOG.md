@@ -2,6 +2,14 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.5 — 2026-12-17
+
+Race classes. Not breaking: a new payload field, and the existing fields keep their types.
+
+- `RaceStartedEvent.trees` and `RaceFinishedEvent.trees`: the trees stand (drawn, their trunks stop the vehicle). With `vehicle` they are the run's class: best times and ghosts are kept per class. In `raceFinished`, `trees` is true only when the trees stood from the clock's start to the finish.
+- Races ignore the top speed and tree collision settings: `physics` in race events always has both top speeds at 300 km/h (`RACE_TOP_SPEED_KMH`, exported) and `treeCollisions` equal to `trees`; `physicsModified` is now `!trees`. A leaderboard that counted only `!physicsModified` runs keeps working and can now rank the class without trees too.
+- In races every building stands: buildings removed from the map no longer hide there, and the race designers no longer remove buildings.
+
 ## 0.1.4 — 2026-12-17
 
 Saved maps (Download Map / Manage Maps). Not breaking: everything is new or optional.
