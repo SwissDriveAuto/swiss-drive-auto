@@ -148,7 +148,7 @@ export const ACTIONS = [
   { id: 'roads', label: 'Map: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button' },
   { id: 'buildings', label: 'Buildings: facades / coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
   { id: 'ground', label: 'Ground: game textures / aerial imagery low / high', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },
-  { id: 'quality', label: 'Graphics quality: low / medium / high', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },
+  { id: 'quality', label: 'Graphics quality: lowest / low / medium / high (saved)', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },
   { id: 'measure', label: 'Measure the frame rate for 30 s', short: 'measure', group: 'general', kind: 'button' },
   { id: 'stats', label: 'Show / hide the frame-rate box', short: 'frame-rate box', group: 'general', kind: 'button' },
   { id: 'coords', label: 'Show / hide the coordinates', short: 'coordinates', group: 'general', kind: 'button' },

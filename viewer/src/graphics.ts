@@ -4,6 +4,9 @@
  * azimuth and an elevation, and how far the sun's shadows reach from the
  * camera. Tested in graphics.test.ts.
  *
+ * - **lowest**: as low, with the shortest draw distances and the fewest
+ *   trees (streaming and tree budgets in world-package.ts and trees.ts), for
+ *   old integrated graphics.
  * - **low**: the old look. Hemisphere and one directional light, no
  *   shadows, no tone mapping, a flat sky colour, the aerial image unlit.
  *   Forced in a WebXR session (the Quest 2 budget, spec §4).
@@ -14,11 +17,14 @@
  *   shadow edges.
  */
 
-export type Quality = 'low' | 'medium' | 'high';
+export type Quality = 'lowest' | 'low' | 'medium' | 'high';
 
-export const QUALITIES: readonly Quality[] = ['low', 'medium', 'high'];
+export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high'];
 
 export const DEFAULT_QUALITY: Quality = 'high';
+
+/** How far the lowest level shows the terrain, m: the streamer loads none beyond, and its fog ends just inside. */
+export const LOWEST_VIEW = 12000;
 
 /** The quality named by a URL value (`?quality=low`), case and spaces ignored; `fallback` when it names none. */
 export function parseQuality(value: string | null | undefined, fallback: Quality = DEFAULT_QUALITY): Quality {
@@ -26,7 +32,7 @@ export function parseQuality(value: string | null | undefined, fallback: Quality
   return (QUALITIES as readonly string[]).includes(v) ? (v as Quality) : fallback;
 }
 
-/** The next level in the cycle low → medium → high → low. */
+/** The next level in the cycle lowest → low → medium → high → lowest. */
 export function nextQuality(q: Quality): Quality {
   return QUALITIES[(QUALITIES.indexOf(q) + 1) % QUALITIES.length]!;
 }
@@ -47,6 +53,7 @@ export interface QualitySettings {
 }
 
 export const QUALITY_SETTINGS: Record<Quality, QualitySettings> = {
+  lowest: { shadows: false, shadowMapSize: 0, shadowRadius: 0, shadowNear: 0, shadowFar: 0, atmosphere: false },
   low: { shadows: false, shadowMapSize: 0, shadowRadius: 0, shadowNear: 0, shadowFar: 0, atmosphere: false },
   medium: { shadows: true, shadowMapSize: 1024, shadowRadius: 1.5, shadowNear: 200, shadowFar: 1200, atmosphere: true },
   high: { shadows: true, shadowMapSize: 2048, shadowRadius: 2, shadowNear: 320, shadowFar: 2000, atmosphere: true },

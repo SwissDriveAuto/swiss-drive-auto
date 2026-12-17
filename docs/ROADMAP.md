@@ -27,6 +27,7 @@ A checklist of what is done and what is planned. The specification (`PROJECT_SPE
 - [x] Coordinates on screen: WGS84 latitude and longitude, LV95 east and north, height above sea level (settings page)
 - [x] Location line: address with house number, street, motorway number and exit, or locality, from the official address register and swissTLM3D (settings page; also in the map's side panel)
 - [x] Speed settings: flying speed with faster / slower keys (up to 2000 km/h) and the car's top speed (up to 400 km/h)
+- [x] Graphics settings for slow computers: saved quality with a lowest level, render resolution, switches for trees, distant buildings, shadows and antialiasing
 
 ## In progress
 

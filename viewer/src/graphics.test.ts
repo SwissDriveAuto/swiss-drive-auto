@@ -21,7 +21,9 @@ describe('quality option', () => {
   it('cycles low, medium, high', () => {
     assert.equal(nextQuality('low'), 'medium');
     assert.equal(nextQuality('medium'), 'high');
-    assert.equal(nextQuality('high'), 'low');
+    assert.equal(nextQuality('high'), 'lowest');
+    assert.equal(nextQuality('lowest'), 'low');
+    assert.equal(parseQuality('Lowest'), 'lowest');
   });
 
   it('keeps low as the old look without shadows', () => {
