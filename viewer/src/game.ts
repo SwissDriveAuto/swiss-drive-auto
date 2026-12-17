@@ -425,8 +425,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     gamepad.mapper.bindings = s.bindings;
     Object.assign(gamepad.mapper.options, padOptions(o));
-    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), s.bindings, keyLayout);
-    renderPadLayout($<HTMLTableElement>('help-pad-keys'), s.bindings);
+    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), s.bindings, keyLayout, [...hiddenActions]);
+    renderPadLayout($<HTMLTableElement>('help-pad-keys'), s.bindings, [...hiddenActions]);
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
   }
 
@@ -447,7 +447,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     confirmDialog.ask(question, onYes);
   }
 
+  /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
+  const hiddenActions: ReadonlySet<ActionId> = new Set(features.removals && userStore ? [] : (['design-remove-map'] as const));
   const settingsPage = new SettingsPage({
+    hiddenActions,
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
@@ -958,11 +961,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       onRun(e) {
         const physics = physicsOf(effectiveOptions(settings, urlSettings));
-        if (e.type === 'start') {
-          runInfo = { start: e.start, physics, changed: false };
-          showFinished(undefined);
+        if (e.type === 'ready' || e.type === 'go') {
+          // on the line: the run's physics are watched from here (a change while waiting also marks the run)
+          if (e.type === 'ready') {
+            runInfo = { start: e.start, physics, changed: false };
+            showFinished(undefined);
+          }
           const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
-          plugins.events.emit('raceStarted', ev);
+          plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
         const modified = !!runInfo?.changed || !samePhysics(physics, physicsOf(DEFAULT_OPTIONS));

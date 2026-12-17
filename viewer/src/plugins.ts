@@ -30,6 +30,7 @@ export interface PhysicsOptions {
  */
 export type RaceStartKind = 'normal' | 'teleport' | 'restart' | 'test';
 
+/** `raceReady` (the vehicle is on the line) and `raceStarted` (it drove off: the clock started) carry the same fields. */
 export interface RaceStartedEvent {
   raceId: string;
   /** A copy of the race as it is driven. */
@@ -94,6 +95,7 @@ export interface WorldReadyEvent {
 /** Every event and its payload. */
 export interface GameEvents {
   worldReady: WorldReadyEvent;
+  raceReady: RaceStartedEvent;
   raceStarted: RaceStartedEvent;
   raceFinished: RaceFinishedEvent;
   teleported: TeleportedEvent;

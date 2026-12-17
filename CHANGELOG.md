@@ -9,6 +9,6 @@ First versioned API.
 - `startGame(options)` with the options of the engine split (container, tile source, house, user store, settings storage, features, start point, visit options, loading screen) and `plugins`.
 - Plugins: `GamePlugin` with `setup(ctx)` returning an optional dispose; the context gives events, slots, the user store, the settings and notes.
 - Slots: `beforeStart`, `settings.sections`, `races.tabs`, `races.raceActions`, `race.startPanel`, `race.finished`, `hud.corner`.
-- Events: `worldReady`, `raceStarted`, `raceFinished`, `teleported`, `settingsChanged`.
+- Events: `worldReady`, `raceReady` (on the start line), `raceStarted` (drove off, the clock started), `raceFinished`, `teleported`, `settingsChanged`.
 - Package exports: `./engine`, `./engine/style.css`, `./engine/map.css`.
 - Breaking against the unversioned engine split: `GameFeatures.blockPicker` is removed; the local app adds the block picker link with a plugin (`viewer/src/local-plugins.ts`).
