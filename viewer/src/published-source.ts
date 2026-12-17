@@ -395,9 +395,12 @@ export class PublishedSource implements TileSource {
       if (active && !sha) throw new PublishedError(`block ${o.block}: the catalog has no index SHA-256 for the active revision`);
     } else {
       // a pinned revision with its hash plays from the cache as it is; else the one recorded, if it fits what was asked
-      const rec = revision && sha ? { revision, sha256: sha } : await records?.get(recordKey);
-      const usable = rec && (!revision || rec.revision === revision) && (!sha || rec.sha256 === sha) && (await cache?.has(rec.sha256));
-      if (!usable) throw catalogError;
+      // a pinned revision with its hash; else the revision saved complete (Saved maps), then the one opened last
+      const fits = async (r: { revision: string; sha256: string } | undefined) => !!r && (!revision || r.revision === revision) && (!sha || r.sha256 === sha) && !!(await cache?.has(r.sha256));
+      const saved = revision && sha ? undefined : await records?.get(savedRecordKey(recordKey));
+      const rec = revision && sha ? { revision, sha256: sha } : (await fits(saved)) ? saved : await records?.get(recordKey);
+      const usable = await fits(rec);
+      if (!usable || !rec) throw catalogError;
       fetcher.log(`the catalog could not be read (${catalogError instanceof Error ? catalogError.message : String(catalogError)}); playing revision ${rec.revision} from the cache`);
       revision = rec.revision;
       sha = rec.sha256;
@@ -477,10 +480,14 @@ export class PublishedSource implements TileSource {
       onProgress?.(++done, paths.length, p, ok);
     };
     // a batch of files at a time, so the URLs (signed ones expire) are asked for shortly before their download
+    // on an abort no file is started any more, and the fill settles once every file under way has (no progress after it)
     const worker = async () => {
-      while (next < paths.length) await one(paths[next++]!);
+      while (next < paths.length && !opts.signal?.aborted) await one(paths[next++]!);
     };
-    await Promise.all(Array.from({ length: Math.min(paths.length, PRELOAD_AHEAD) }, worker));
+    const ends = await Promise.allSettled(Array.from({ length: Math.min(paths.length, PRELOAD_AHEAD) }, worker));
+    if (opts.signal?.aborted) throw abortError();
+    const failed = ends.find((e) => e.status === 'rejected');
+    if (failed) throw failed.reason;
     if (!cache && paths.length) this.fetcher.log('preload without a cache: the files were downloaded but not kept');
     return result;
   }
@@ -591,6 +598,9 @@ export class PublishedSource implements TileSource {
     }
   }
 }
+
+/** The record key of the revision of a block saved complete (Saved maps): preferred to the last opened one offline. */
+export const savedRecordKey = (recordKey: string): string => `${recordKey}#saved`;
 
 /** Reads and checks a catalog without the HTTP cache; `CatalogUnreachable` when it cannot be reached (offline, a server error, not JSON). */
 export async function readCatalog(url: string, fetchImpl: typeof fetch): Promise<Catalog> {

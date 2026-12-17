@@ -23,7 +23,7 @@ import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { PreloadArea, PreloadKind } from './area-files.ts';
 import { Stitch } from './block-stitch.ts';
 import { indexedDbRecords } from './content-cache.ts';
-import { CatalogUnreachable, PublishedError, PublishedSource, readCatalog, type PreloadResult, type PublishedSourceOptions, type PublishedStats } from './published-source.ts';
+import { CatalogUnreachable, PublishedError, PublishedSource, readCatalog, savedRecordKey, type PreloadResult, type PublishedSourceOptions, type PublishedStats } from './published-source.ts';
 import { defaultRunner, type StitchRunner } from './stitch-jobs.ts';
 import type { FetchOptions, TileSource } from './world-package.ts';
 
@@ -202,7 +202,7 @@ export class PublishedWorld implements TileSource {
 
   /** Records `revision` as the one of `block` that plays when the catalog cannot be read (a saved map). */
   async remember(block: string, revision: string, indexSha256: string): Promise<void> {
-    await this.openOptions.records?.put(`${this.storeId}/${block}`, { block, revision, sha256: indexSha256, at: new Date().toISOString() });
+    await this.openOptions.records?.put(savedRecordKey(`${this.storeId}/${block}`), { block, revision, sha256: indexSha256, at: new Date().toISOString() });
   }
 
   /** The blocks tried so far: open, being opened, unavailable or left out (another grid). */

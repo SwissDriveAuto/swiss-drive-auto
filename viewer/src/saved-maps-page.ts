@@ -101,7 +101,9 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
         if (maps.downloading(id)) out.push(button('Pause', 'Stop the download; Resume goes on from here', () => maps.pause(id), `pause:${id}`));
         else if (b.active || newest) {
           const label = !newest ? 'Save' : b.progress?.state === 'paused' ? 'Resume' : newest.evicted ? 'Repair' : b.updateAvailable ? 'Update' : newest.state === 'partial' ? 'Resume' : undefined;
-          if (label) out.push(button(label, label === 'Update' ? 'Download the new version; the saved one stays until it is complete' : 'Download the block into this browser', () => act(() => maps.download(id), true), `save:${id}`));
+          // Repair and Resume go on with the revision shown; Save and Update take the active one
+          const rev = label === 'Resume' ? (b.progress?.state === 'paused' && b.progress.revision ? b.progress.revision : newest?.revision) : label === 'Repair' ? newest?.revision : undefined;
+          if (label) out.push(button(label, label === 'Update' ? 'Download the new version; the saved one stays until it is complete' : 'Download the block into this browser', () => act(() => maps.download(id, rev), true), `save:${id}`));
         }
         if (newest || maps.downloading(id))
           out.push(
@@ -121,7 +123,16 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
           return rendering;
         }
         rendering = (async () => {
-          const [blocks, est] = await Promise.all([maps.blocks({ check }), maps.estimate()]);
+          let blocks: SavedBlock[];
+          let est: Awaited<ReturnType<SavedMaps['estimate']>>;
+          try {
+            [blocks, est] = await Promise.all([maps.blocks({ check }), maps.estimate()]);
+          } catch (err) {
+            // the saved maps' records could not be read (storage blocked or broken): say so; showing the page again retries
+            message.textContent = `The saved maps could not be read: ${err instanceof Error ? err.message : String(err)}`;
+            message.classList.add('warn');
+            return;
+          }
           const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
           const rows = blocks.map((b) => {
             const st = blockStatus(b);

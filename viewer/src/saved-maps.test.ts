@@ -324,3 +324,68 @@ test('offline: the saved revision plays, and a repair without the catalog uses t
   assert.equal((await maps.download(BLOCK)).complete, true); // checked from the cache
   await assert.rejects(maps.download('2608-1200'), (err: unknown) => err instanceof SavedMapsError && err.reason === 'offline');
 });
+
+test('offline: the saved complete revision plays, not a newer one opened online and only partly saved', async () => {
+  const e = env();
+  await (await visit(e)).maps.download(BLOCK);
+  e.st.publish('r2', FILES_2);
+  // online with r2 active: the world opens r2 (its last-visit record), and saving r2 fails on its new file
+  const key = [...e.st.objects.keys()].find((k) => new TextDecoder().decode(e.st.objects.get(k)) === 'terrain two')!;
+  e.st.missing.add(key);
+  const second = await visit(e);
+  assert.equal(second.world.first.revision, 'r2');
+  assert.equal((await second.maps.download(BLOCK)).complete, false);
+  e.st.offline = true;
+  const { world } = await visit(e);
+  assert.equal(world.first.revision, 'r1');
+  assert.equal(new TextDecoder().decode(await world.first.fetch('terrain/0/0_0.bin')), 'terrain one');
+});
+
+test('repairing an older revision keeps a newer one being saved', async () => {
+  const e = env();
+  await (await visit(e)).maps.download(BLOCK);
+  e.st.publish('r2', FILES_2);
+  const key = [...e.st.objects.keys()].find((k) => new TextDecoder().decode(e.st.objects.get(k)) === 'terrain two')!;
+  e.st.missing.add(key);
+  const { maps } = await visit(e);
+  assert.equal((await maps.download(BLOCK)).complete, false);
+  await e.cache.delete(shaOf(e, 'r1', 'terrain/0/0_0.bin'));
+  assert.equal((await maps.download(BLOCK, 'r1')).complete, true);
+  assert.deepEqual(
+    (await maps.saved()).map((r) => [r.revision, r.state]),
+    [
+      ['r1', 'complete'],
+      ['r2', 'partial'],
+    ],
+  );
+});
+
+test('an eviction check that overlaps a clear does not bring the removed map back', async () => {
+  const e = env();
+  const { maps } = await visit(e);
+  await maps.download(BLOCK);
+  await e.cache.delete(shaOf(e, 'r1', 'terrain/0/0_0.bin'));
+  // the check's cache reads are slow: the clear runs meanwhile
+  const has = e.cache.has.bind(e.cache);
+  e.cache.has = async (s) => (await new Promise((r) => setTimeout(r, 5)), has(s));
+  const checking = maps.blocks({ check: true });
+  await new Promise((r) => setTimeout(r, 1));
+  e.cache.has = has;
+  await maps.clear();
+  await checking;
+  assert.deepEqual(await maps.saved(), []);
+});
+
+test('a pause at once stops before anything is recorded; a revision removed while its download starts is not saved', async () => {
+  const e = env();
+  const { maps } = await visit(e);
+  const p = maps.download(BLOCK);
+  maps.pause(BLOCK);
+  await assert.rejects(p, (err: unknown) => err instanceof DOMException && err.name === 'AbortError');
+  assert.equal((await maps.blocks())[0]!.progress!.state, 'paused');
+  assert.deepEqual(await maps.saved(), []);
+  const q = maps.download(BLOCK);
+  await maps.remove(BLOCK, 'r1');
+  await assert.rejects(q);
+  assert.deepEqual(await maps.saved(), []);
+});

@@ -104,11 +104,14 @@ export function idbStore(dbName: string, storeName: string): <T>(mode: IDBTransa
       req.onerror = () => reject(req.error);
     }));
   return async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> => {
-    const store = (await open()).transaction(storeName, mode).objectStore(storeName);
+    const tx = (await open()).transaction(storeName, mode);
     return new Promise<T>((resolve, reject) => {
-      const req = fn(store);
-      req.onsuccess = () => resolve(req.result as T);
+      const req = fn(tx.objectStore(storeName));
+      // a write counts once its transaction has committed (a request can succeed in a transaction that aborts)
+      if (mode === 'readonly') req.onsuccess = () => resolve(req.result as T);
+      else tx.oncomplete = () => resolve(req.result as T);
       req.onerror = () => reject(req.error);
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
     });
   };
 }

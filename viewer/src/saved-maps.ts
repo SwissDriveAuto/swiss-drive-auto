@@ -44,6 +44,7 @@ export interface SavedRevision {
 /** Where the saved revisions are recorded. */
 export interface SavedRecords {
   all(): Promise<SavedRevision[]>;
+  get(store: string, block: string, revision: string): Promise<SavedRevision | undefined>;
   put(r: SavedRevision): Promise<void>;
   delete(store: string, block: string, revision: string): Promise<void>;
 }
@@ -56,6 +57,7 @@ export function indexedDbSaved(name = 'yourmap-saved'): SavedRecords | undefined
   const run = idbStore(name, 'revisions');
   return {
     all: () => run<SavedRevision[]>('readonly', (s) => s.getAll()),
+    get: async (store, block, revision) => (await run<SavedRevision | undefined>('readonly', (s) => s.get(savedKey(store, block, revision)))) ?? undefined,
     put: (r) => run('readwrite', (s) => s.put(r, savedKey(r.store, r.block, r.revision))),
     delete: (store, block, revision) => run('readwrite', (s) => s.delete(savedKey(store, block, revision))),
   };
@@ -66,6 +68,7 @@ export function memorySaved(): SavedRecords {
   const m = new Map<string, SavedRevision>();
   return {
     all: async () => [...m.values()].map((r) => structuredClone(r)),
+    get: async (store, block, revision) => structuredClone(m.get(savedKey(store, block, revision))),
     put: async (r) => void m.set(savedKey(r.store, r.block, r.revision), structuredClone(r)),
     delete: async (store, block, revision) => void m.delete(savedKey(store, block, revision)),
   };
@@ -167,19 +170,21 @@ export class SavedMapsError extends PublishedError {
 export interface SavedMapsOptions {
   /** Default IndexedDB; null keeps the records in memory. */
   records?: SavedRecords | null;
-  /** Default the world's content cache. */
-  cache?: ContentCache;
   /** Default `navigator.storage`; null: no estimate, no persistence request. */
   storage?: StorageLike | null;
   log?: (message: string) => void;
 }
 
+/** The Web Lock that orders record changes and removals across tabs. */
+const SAVED_LOCK = 'yourmap-saved-maps';
 const MB = 1e6;
 export const formatBytes = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 10 * MB ? `${Math.round(n / MB)} MB` : `${(n / MB).toFixed(1)} MB`);
 
 interface Job {
   abort: AbortController;
   promise: Promise<SaveResult>;
+  /** The revision being saved, once it is known. */
+  revision?: string;
 }
 
 export class SavedMaps {
@@ -198,7 +203,9 @@ export class SavedMaps {
   constructor(world: PublishedWorld, o: SavedMapsOptions = {}) {
     this.world = world;
     this.records = o.records ?? (o.records === null ? undefined : indexedDbSaved()) ?? memorySaved();
-    this.cache = o.cache ?? world.first.fetcher.cache;
+    // the world's cache: the one its downloads write to (a cache that cannot delete cannot drop a damaged copy or a removed map)
+    const cache = world.first.fetcher.cache;
+    this.cache = cache?.delete ? cache : undefined;
     this.storage = o.storage === null ? undefined : (o.storage ?? (globalThis.navigator as Navigator | undefined)?.storage);
     this.log = o.log ?? ((m) => console.warn(`[saved maps] ${m}`));
   }
@@ -288,9 +295,17 @@ export class SavedMaps {
     if (r.state === 'complete' && files < objects.size && !this.jobs.has(r.block)) {
       // the browser dropped files of a complete revision: partial until it is downloaded again
       this.log(`block ${r.block} revision ${r.revision}: ${objects.size - files} saved files are missing (evicted); download it again to repair`);
-      await this.write(() => this.records.put({ ...r, state: 'partial', evictedAt: new Date().toISOString() }));
-      s.state = 'partial';
-      s.evicted = true;
+      // only if the record is still the one counted (not removed, repaired or replaced meanwhile)
+      const marked = await this.write(async () => {
+        const now = await this.records.get(r.store, r.block, r.revision);
+        if (!now || now.state !== 'complete' || now.completedAt !== r.completedAt || this.jobs.has(r.block)) return false;
+        await this.records.put({ ...now, state: 'partial', evictedAt: new Date().toISOString() });
+        return true;
+      });
+      if (marked) {
+        s.state = 'partial';
+        s.evicted = true;
+      }
     }
     return s;
   }
@@ -309,11 +324,13 @@ export class SavedMaps {
     const running = this.jobs.get(block);
     if (running) return running.promise;
     const abort = new AbortController();
-    const promise = this.run(block, revision, abort.signal).finally(() => {
-      if (this.jobs.get(block)?.promise === promise) this.jobs.delete(block);
+    const job: Job = { abort, promise: undefined as unknown as Promise<SaveResult>, ...(revision ? { revision } : {}) };
+    const promise = this.run(block, revision, abort.signal, job).finally(() => {
+      if (this.jobs.get(block) === job) this.jobs.delete(block);
       this.changed();
     });
-    this.jobs.set(block, { abort, promise });
+    job.promise = promise;
+    this.jobs.set(block, job);
     // the caller may not wait for it (a button): a rejection is shown through the progress
     promise.catch(() => undefined);
     return promise;
@@ -324,7 +341,10 @@ export class SavedMaps {
     this.jobs.get(block)?.abort.abort();
   }
 
-  private async run(block: string, revision: string | undefined, signal: AbortSignal): Promise<SaveResult> {
+  private async run(block: string, revision: string | undefined, signal: AbortSignal, job: Job): Promise<SaveResult> {
+    const stop = () => {
+      if (signal.aborted) throw new DOMException('paused', 'AbortError');
+    };
     const setProgress = (p: SaveProgress) => {
       this.progress.set(block, p);
       this.changed();
@@ -332,7 +352,7 @@ export class SavedMaps {
     let progress: SaveProgress = { revision: revision ?? '', files: 0, done: 0, bytes: 0, bytesDone: 0, remaining: 0, state: 'downloading' };
     setProgress(progress);
     try {
-      if (!this.cache) throw new SavedMapsError('this browser does not keep files for this page (it needs https or localhost, and storage allowed)', 'no cache');
+      if (!this.cache) throw new SavedMapsError('this browser does not keep files for this page (it needs https or localhost, and storage allowed), or the map’s cache cannot remove files', 'no cache');
       const catalog = this.world.catalog;
       const mine = (await this.saved()).filter((r) => r.block === block);
       let sha: string | undefined;
@@ -348,25 +368,35 @@ export class SavedMaps {
         revision = last.revision;
         sha = last.indexSha256;
       }
+      job.revision = revision;
       progress = { ...progress, revision };
       setProgress(progress);
+      stop();
       const src = await this.world.sourceFor(block, revision, sha, signal);
       const paths = ['manifest.json', ...Object.keys(src.index.files)];
       const total = paths.reduce((a, p) => a + src.entry(p)!.size, 0);
 
       // room: what the cache does not have yet, against the browser's quota
       let missing = 0;
-      for (const [s, size] of revisionObjects(src.index, src.indexSha256)) if (!(await this.cache.has(s))) missing += size;
+      for (const [s, size] of revisionObjects(src.index, src.indexSha256)) {
+        stop();
+        if (!(await this.cache.has(s))) missing += size;
+      }
       const { usage, quota } = await this.estimate();
+      stop();
       if (quota !== undefined && missing > quota - (usage ?? 0)) {
         throw new SavedMapsError(`not enough storage to save block ${block}: it needs ${formatBytes(missing)} more, and this browser allows ${formatBytes(Math.max(0, quota - (usage ?? 0)))} more for this site. Remove saved maps or free space on the device.`, 'quota');
       }
       const persisted = await this.persist();
+      stop();
 
       // the record first: from now on its files count as referenced
       const had = mine.find((r) => r.revision === src.revision);
       const record: SavedRevision = { store: this.world.storeId, block, revision: src.revision, indexSha256: src.indexSha256, index: src.index, state: 'partial', savedAt: had?.savedAt ?? new Date().toISOString() };
-      await this.write(() => this.records.put(record));
+      await this.write(async () => {
+        stop();
+        await this.records.put(record);
+      });
 
       progress = { ...progress, files: paths.length, bytes: total, remaining: total };
       setProgress(progress);
@@ -400,7 +430,8 @@ export class SavedMaps {
         await this.world.remember(block, src.revision, src.indexSha256);
       });
       // an update: the older revisions of the block go once the new one is complete
-      const older = mine.filter((r) => r.revision !== src.revision);
+      // (a repair of an older revision keeps a newer one being saved)
+      const older = mine.filter((r) => r.revision !== src.revision && r.savedAt <= record.savedAt);
       if (older.length) await this.removeRevisions(older);
       out.complete = true;
       setProgress({ ...progress, state: 'complete', remaining: 0 });
@@ -425,7 +456,7 @@ export class SavedMaps {
   /** Removes a block's saved revisions (all, or `revision`) and the files no other saved revision references; stops its download first. */
   async remove(block: string, revision?: string): Promise<void> {
     const job = this.jobs.get(block);
-    if (job && (!revision || this.progress.get(block)?.revision === revision)) {
+    if (job && (!revision || !job.revision || job.revision === revision)) {
       job.abort.abort();
       await job.promise.catch(() => undefined);
     }
@@ -462,17 +493,26 @@ export class SavedMaps {
       if (cache?.delete) {
         // a few at a time: thousands of files, one by one, take long
         let next = 0;
+        let failed = 0;
         const worker = async () => {
-          while (next < shas.length) await cache.delete!(shas[next++]!).catch(() => undefined);
+          while (next < shas.length) await cache.delete!(shas[next++]!).catch(() => void failed++);
         };
         await Promise.all(Array.from({ length: Math.min(16, shas.length) }, worker));
+        if (failed) this.log(`${failed} files of removed maps could not be deleted; the browser keeps them until it clears the site's storage`);
       }
       if (!this.cache?.delete && shas.length) this.log('this cache cannot delete files: the removed maps stay in the browser until it clears them');
     });
   }
 
+  /**
+   * Runs record changes and removals one after another, also across the site's tabs (Web Locks, where the browser has
+   * them): a removal computes what no record references and deletes it before another tab can record a revision that
+   * uses those files.
+   */
   private write<T>(fn: () => Promise<T>): Promise<T> {
-    const p = this.serial.then(fn);
+    const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+    const locked = locks ? () => locks.request(SAVED_LOCK, () => fn()) as Promise<T> : fn;
+    const p = this.serial.then(locked);
     this.serial = p.catch(() => undefined);
     return p;
   }
