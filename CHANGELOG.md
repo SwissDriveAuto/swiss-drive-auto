@@ -2,6 +2,15 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.4 — 2026-12-17
+
+Saved maps (Download Map / Manage Maps). Not breaking: everything is new or optional.
+
+- `SavedMaps` over a `PublishedWorld`: `download(block, revision?)` saves a block revision completely (quota checked first, persistent storage asked for, every file checked against its hash, in the background lane), `pause`, `remove`, `clear`, `blocks({ check })` (area, size, saved revisions, progress, updates available, eviction found), `estimate()`, `onChange`. Records in IndexedDB (`indexedDbSaved`, `memorySaved`); `SavedMapsError` with a `reason`; helpers `revisionObjects`, `unreferenced`, `formatBytes`.
+- `savedMapsPlugin(saved)`: the "Saved maps" settings page; `SAVED_MAPS_NOTES`, the notes it shows players.
+- `ContentCache.delete` (optional): `openContentCache` and `memoryContentCache` have it; a cache without it keeps removed maps' files.
+- `PublishedSource.fill(paths, onProgress?, { signal, verify })` (loads files into the cache in the background lane; `verify` reads back and checks cached copies) and `keepIndex()`; `preload` uses `fill`. `PublishedWorld.catalog`, `storeId`, `sourceFor(block, revision?, indexSha256?)` (a revision on the world's queue and cache without joining it), `opened(block)` and `remember(block, revision, indexSha256)` (the revision that plays offline).
+
 ## 0.1.3 — 2026-12-17
 
 Neighbouring blocks in the browser. Not breaking: everything is new or optional.

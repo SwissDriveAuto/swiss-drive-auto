@@ -1080,9 +1080,16 @@ kbd {
   color: #a9b3c4;
   padding: 2px 8px 2px 0;
 }
+.saved-maps-table td {
+  white-space: nowrap;
+}
 .saved-maps-table td:first-child {
   width: auto;
   font-family: ui-monospace, monospace;
+}
+.saved-maps-table td.saved-maps-status {
+  white-space: normal;
+  width: 100%;
 }
 .saved-maps-actions {
   white-space: nowrap;

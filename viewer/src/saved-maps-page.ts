@@ -26,7 +26,8 @@ const percent = (done: number, total: number) => `${total ? Math.floor((100 * do
 /** The status text of a block, and whether it is a warning. */
 export function blockStatus(b: SavedBlock): { text: string; warn: boolean } {
   const p = b.progress;
-  if (p?.state === 'downloading') return { text: p.files ? `saving ${percent(p.bytesDone, p.bytes)}, ${formatBytes(p.remaining)} left` : 'starting…', warn: false };
+  if (p?.state === 'removing') return { text: 'removing…', warn: false };
+  if (p?.state === 'downloading') return { text: p.files ? `saving ${percent(p.bytesDone, p.bytes)}, ${formatBytes(p.remaining)} left` : 'saving: checking what is stored…', warn: false };
   if (p?.state === 'paused') return { text: `paused at ${percent(p.bytesDone, p.bytes)}, ${formatBytes(p.remaining)} left`, warn: false };
   if (p?.state === 'failed' && p.error) return { text: p.error, warn: true };
   const newest = b.saved.at(-1);
@@ -70,11 +71,12 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
         }, 4000);
         return false;
       };
-      const act = (fn: () => Promise<unknown>) => {
+      /** Runs an action; its failure is shown under the list (`quiet`: a download, whose failure the block's row shows). */
+      const act = (fn: () => Promise<unknown>, quiet = false) => {
         message.textContent = '';
         message.classList.remove('warn');
         fn().catch((err: unknown) => {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
+          if (quiet || (err instanceof DOMException && err.name === 'AbortError')) return;
           message.textContent = err instanceof Error ? err.message : String(err);
           message.classList.add('warn');
         });
@@ -95,10 +97,11 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
         const out: HTMLButtonElement[] = [];
         const id = b.block;
         const newest = b.saved.at(-1);
+        if (b.progress?.state === 'removing') return out;
         if (maps.downloading(id)) out.push(button('Pause', 'Stop the download; Resume goes on from here', () => maps.pause(id), `pause:${id}`));
         else if (b.active || newest) {
           const label = !newest ? 'Save' : b.progress?.state === 'paused' ? 'Resume' : newest.evicted ? 'Repair' : b.updateAvailable ? 'Update' : newest.state === 'partial' ? 'Resume' : undefined;
-          if (label) out.push(button(label, label === 'Update' ? 'Download the new version; the saved one stays until it is complete' : 'Download the block into this browser', () => act(() => maps.download(id)), `save:${id}`));
+          if (label) out.push(button(label, label === 'Update' ? 'Download the new version; the saved one stays until it is complete' : 'Download the block into this browser', () => act(() => maps.download(id), true), `save:${id}`));
         }
         if (newest || maps.downloading(id))
           out.push(
@@ -122,7 +125,7 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
           const focused = (document.activeElement as HTMLElement | null)?.dataset?.key;
           const rows = blocks.map((b) => {
             const st = blockStatus(b);
-            const status = el('td', st.warn ? 'warn' : '', st.text);
+            const status = el('td', st.warn ? 'warn saved-maps-status' : 'saved-maps-status', st.text);
             return el(
               'tr',
               '',

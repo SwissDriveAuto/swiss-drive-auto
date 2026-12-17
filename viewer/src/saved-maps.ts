@@ -120,7 +120,7 @@ export interface SaveProgress {
   bytesDone: number;
   /** Bytes of the files not yet checked or downloaded. */
   remaining: number;
-  state: 'downloading' | 'paused' | 'complete' | 'failed';
+  state: 'downloading' | 'paused' | 'complete' | 'failed' | 'removing';
   /** Why it failed (quota, files that could not be downloaded). */
   error?: string;
 }
@@ -430,9 +430,16 @@ export class SavedMaps {
       await job.promise.catch(() => undefined);
     }
     const gone = (await this.saved()).filter((r) => r.block === block && (!revision || r.revision === revision));
-    await this.removeRevisions(gone);
-    if (!revision || this.progress.get(block)?.revision === revision) this.progress.delete(block);
+    const was = this.progress.get(block);
+    this.progress.set(block, { revision: revision ?? gone.at(-1)?.revision ?? '', files: 0, done: 0, bytes: 0, bytesDone: 0, remaining: 0, state: 'removing' });
     this.changed();
+    try {
+      await this.removeRevisions(gone);
+    } finally {
+      if (revision && was && was.revision !== revision) this.progress.set(block, was);
+      else this.progress.delete(block);
+      this.changed();
+    }
   }
 
   /** Removes every saved map of this store (for example at sign-out on a shared device). */
@@ -451,7 +458,15 @@ export class SavedMaps {
       // every store's records count: two maps on one site may share files
       const kept = await this.records.all();
       const shas = unreferenced(gone, kept);
-      for (const sha of shas) await this.cache?.delete?.(sha).catch(() => undefined);
+      const cache = this.cache;
+      if (cache?.delete) {
+        // a few at a time: thousands of files, one by one, take long
+        let next = 0;
+        const worker = async () => {
+          while (next < shas.length) await cache.delete!(shas[next++]!).catch(() => undefined);
+        };
+        await Promise.all(Array.from({ length: Math.min(16, shas.length) }, worker));
+      }
       if (!this.cache?.delete && shas.length) this.log('this cache cannot delete files: the removed maps stay in the browser until it clears them');
     });
   }
