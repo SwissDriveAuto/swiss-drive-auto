@@ -84,6 +84,10 @@ A file already in storage with the same size is not uploaded again, so a publish
 
 `revisions` lists every revision published, oldest first; `active` is the one clients stream and `indexSha256` the SHA-256 of its index file (absent until a revision of the block is activated, with `--no-activate`). A client reads the catalog, then the active index, checks the index against `indexSha256`, then fetches files by their hashes. A hosted service may keep its own catalog and ignore this one.
 
+### Playing a published map
+
+Serve the built viewer (`npm run viewer:build`, folder `viewer/dist`) and the published folder from any static web server, then open `…/?published=<URL of the published folder>[&block=<id>]` (without `block`, the first block of the catalog with an active revision). The viewer streams the block through `PublishedSource` (`viewer/ENGINE.md`, "Published maps"): it checks every file against its hash and keeps it in the browser's cache, so a second visit downloads nothing that did not change. The page must be served over https or from `localhost` for the cache; elsewhere every visit downloads again. Published files on another origin (a bucket) need CORS allowing `GET` from the viewer's origin.
+
 ### Data sources and credits
 
 The blocks are built from swisstopo's free geodata (swissALTI3D, SWISSIMAGE for the roof colours and the optional imagery layer, swissTLM3D, swissBUILDINGS3D 3.0 Beta, the official directory of building addresses). swisstopo's [terms of use for free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices) allow use, distribution and commercial use with a source reference ("© swisstopo" or "Federal Office of Topography swisstopo"); the listed exceptions (swissALTIRegio, swissEO) are not used. A source whose collection has no known terms stops the publish (`TERMS` in `publish.ts`). Not legal advice: the terms of the individual datasets were not read one by one.

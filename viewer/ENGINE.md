@@ -33,7 +33,7 @@ Only what `src/engine.ts` exports is the API; other modules may change at any ti
 | Option | Meaning |
 |---|---|
 | `container` | The element the game builds its screen in (it gets the class `yourmap-game` and the state classes `driving`, `gamepad`, `settings-open`, `cursor-idle`). |
-| `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads them over HTTP. Undefined: no map. |
+| `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads a package folder over HTTP; `PublishedSource` streams a published block (below). A source with `credits` (`{ attribution, terms? }`) has them shown on the attribution line, with a link to each terms page. Undefined: no map. |
 | `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Undefined: no house. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. |
@@ -44,6 +44,32 @@ Only what `src/engine.ts` exports is the API; other modules may change at any ti
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
 
 The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again) and `debug` (the console and test object; not part of the API).
+
+## Published maps
+
+`PublishedSource` plays a block published by `npm run blocks -- publish` (formats in [tools/blocks/README.md](../tools/blocks/README.md), "Publishing") from any storage:
+
+```ts
+import { startGame, PublishedSource, baseUrlResolver } from 'your-map-your-rules/engine';
+
+const source = await PublishedSource.open({
+  catalog: 'https://maps.example.org/catalog.json', // or a Catalog object your service gives
+  block: '2592-1200',
+  resolve: baseUrlResolver('https://maps.example.org/'), // or your signing API
+});
+const handle = await startGame({ container, source, features: { imagery: false, addresses: false } });
+```
+
+- **Resolver.** `resolve(objects, signal, { renew })` turns object keys (`files/<aa>/<sha256>.<ext>`, `indexes/<block>/<revision>.json`; each with its `sha256` and `size`) into URLs and returns them as a `Map` by key. It is called with batches of up to `batchSize` (default 64) objects gathered for `batchWindowMs` (default 8 ms). `renew: true` means URLs given before were refused (401, 403, 410: expired or a wrong signature): give new ones. A key missing from the map fails its read. `baseUrlResolver(base)` is `base + key`, for a static web server or a public bucket.
+- **Index and revision.** `open` reads the catalog, takes the block's active revision (or `revision`), reads its index and checks it against the catalog's `indexSha256` (a pinned revision: against `indexSha256` if you give it, else by its block and revision). Paths the index does not list read as missing (like a 404).
+- **Checks and retries.** Every file is checked against its SHA-256 before it is used or cached. A refused URL or a file that does not match its hash is fetched once more with a renewed URL; then the read fails (the engine tries the tile again later). Reads of one file share one download; a read stops when all its readers' signals are aborted. At most `concurrency` (default 6) downloads run at once, in the order they were asked for: the engine asks for the most urgent tiles first (coarse before fine, near before far, in view before out of view, the roads around the vehicle early), so that order is the priority.
+- **Cache.** Files are kept in Cache Storage (`CONTENT_CACHE_NAME`) under a key made of their hash, never their URL: signed URLs that change or expire do not matter, a revisit downloads nothing, and a new revision downloads only the files that changed. The index opened is recorded in IndexedDB, so the block plays from the cache when the catalog cannot be read (offline). Cache Storage needs a secure context (https or localhost); without it (`cache: null`) every visit downloads again. Options `cache` and `records` take your own (`memoryContentCache()`, `memoryRecords()`). Evicting old files is not done yet (a later version, with offline maps).
+- **Preload.** `preload(areas, onProgress?, { signal?, kinds? })` loads the files covering LV95 circles `{ e, n, radius }` into the cache (default kinds: terrain of every level, its land cover, buildings, road meshes and centrelines; `DEFAULT_PRELOAD_KINDS`), for example a race course's corridor before a timed run. It runs in a background lane that leaves two download slots to the game, and resolves with `{ files, cached, downloaded, bytes, failed }`.
+- **Counters.** `stats` (cache hits, downloads, bytes, requests, resolver calls, renewals, hash failures, failures, shared reads), and `credits` from the index (shown by the engine).
+
+When map data is slow or lost: the engine tries a tile that failed before its bytes arrived again after 2 s, doubling up to 30 s. A vehicle whose terrain (at the level the roads are fitted to) or road centrelines are not loaded stands still where it is; after 0.4 s a note says why, with a Retry button once a file failed. It drives on when the data is there.
+
+**Measuring.** The engine sets the performance marks `yourmap:first-frame` (the first frame after the loading screen) and `yourmap:drivable` (the terrain and roads under the player are loaded well enough to drive there): `performance.getEntriesByName('yourmap:drivable')`.
 
 ## Plugins
 
