@@ -84,6 +84,12 @@ World files are too large for an application host and do not belong in a databas
 - **Other clients.** The formats are documented and public, so another web app or a native engine can use published maps too; a 3D Tiles export for engines such as Cesium for Unreal or Unity is on the roadmap.
 - **Terms.** Check the redistribution conditions of every source dataset before publishing, and show the required credits ("© swisstopo") in the viewer and next to every download.
 
+### Object storage
+
+The adapter for this is `tools/storage` ([README](../tools/storage/README.md)): any S3-compatible endpoint (path-style or virtual-host URLs), or a folder on disk. Against a **private** bucket the server signs short-lived GET URLs (AWS Signature V4 in the query string, 60 s to 1 h) and the browser fetches the files directly, so the server never proxies tile bytes; against a public bucket or a static web server the viewer fetches plain URLs. A deployed server holds a read-only key; the write key stays with the publisher.
+
+What a bucket must provide for the private setup, and what `npm run storage:check` verifies: presigned GETs that expire and reject a changed signature; no anonymous reads or listings; CORS for the viewer's origin so the browser may `fetch` the signed URLs (`GET`, `HEAD`, exposing `ETag` and `Content-Length`); range requests. S3-compatible services differ here: some implement only part of the API (for example no `PutBucketCors`, where CORS is set through the provider's own metadata or console), so run the check against a new provider before relying on it. No provider has been checked yet in this repository; results will be added here as findings, without bucket names or accounts.
+
 Player data is small. A hosted service keeps it in its own database behind its own API; a public world contains only public data, never private houses.
 
 ## Trees and manual edits

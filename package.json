@@ -30,10 +30,12 @@
     "viewer:build": "vite build --config viewer/vite.config.ts",
     "viewer:preview": "vite preview --config viewer/vite.config.ts",
     "example:dev": "vite --config examples/custom-host/vite.config.ts",
-    "example:build": "vite build --config examples/custom-host/vite.config.ts"
+    "example:build": "vite build --config examples/custom-host/vite.config.ts",
+    "storage:check": "node tools/storage/check.ts"
   },
   "dependencies": {
     "ajv": "^8.20.0",
+    "aws4fetch": "1.0.20",
     "earcut": "^3.2.4",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
