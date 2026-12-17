@@ -10,6 +10,7 @@
     "./engine/map.css": "./viewer/src/map.css",
     "./tools/publish": "./tools/blocks/publish.ts",
     "./tools/publish-format": "./tools/blocks/publish-format.ts",
+    "./tools/storage": "./tools/storage/index.ts",
     "./package.json": "./package.json"
   },
   "engines": {

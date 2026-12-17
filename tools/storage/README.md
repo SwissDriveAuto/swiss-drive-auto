@@ -8,6 +8,7 @@ One small interface for the bytes of published maps, with two implementations. T
 | `s3.ts` | `createS3Store(cfg)` for any S3-compatible endpoint (AWS Signature V4 through `aws4fetch`, no AWS SDK); `storeFromEnv(env, 'runtime' \| 'publish')` |
 | `local.ts` | `createLocalStore({ dir, secret, urlPrefix })`: files in a folder, atomic writes, HMAC-signed URLs, content type and `Cache-Control` kept in `<dir>/.meta/`; `serveLocalObject(req, store)` verifies and serves them |
 | `check.ts` | `npm run storage:check`: live check of a real bucket |
+| `index.ts` | Package export `./tools/storage` (Node only): everything above but the live check, for hosts that sign or serve objects |
 
 ## Keys and files
 
