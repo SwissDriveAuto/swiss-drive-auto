@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
+import { isFormat } from '../lib/format-id.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
 import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from './publish-format.ts';
@@ -94,12 +95,21 @@ export function checkPackagePath(p: string): string {
   return p;
 }
 
-/** Fails when a string anywhere in the manifest looks like a local path, a URL or an address. */
+/** A local path (also inside a sentence), a Windows path, a URL, an e-mail address or a parent folder. */
+const LOCAL_STRING = /(^|[\s([{'"=:,;])[/~]|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
+
+/** Fails when a string or key anywhere in the manifest looks like a local path, a URL or an address. */
 function checkNoLocalStrings(v: unknown, where: string): void {
-  if (typeof v === 'string') {
-    if (/^[/~]|^[A-Za-z]:|\\|:\/\/|@|\.\.|\/home\/|\/Users\//.test(v)) throw new Error(`manifest ${where}: ${JSON.stringify(v)} looks like a local path, URL or address`);
-  } else if (Array.isArray(v)) v.forEach((x, i) => checkNoLocalStrings(x, `${where}[${i}]`));
-  else if (isObject(v)) for (const [k, x] of Object.entries(v)) checkNoLocalStrings(x, where ? `${where}.${k}` : k);
+  const check = (s: string, at: string) => {
+    if (LOCAL_STRING.test(s)) throw new Error(`manifest ${at}: ${JSON.stringify(s)} looks like a local path, URL or address`);
+  };
+  if (typeof v === 'string') check(v, where);
+  else if (Array.isArray(v)) v.forEach((x, i) => checkNoLocalStrings(x, `${where}[${i}]`));
+  else if (isObject(v))
+    for (const [k, x] of Object.entries(v)) {
+      check(k, `${where} key`);
+      checkNoLocalStrings(x, where ? `${where}.${k}` : k);
+    }
 }
 
 /**
@@ -108,9 +118,12 @@ function checkNoLocalStrings(v: unknown, where: string): void {
  */
 export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { manifest: WorldManifest; diff: BlockPlan['manifestDiff'] } {
   if (!isObject(raw)) throw new Error('manifest: not an object');
-  const unknown = Object.keys(raw).filter((k) => !(k in MANIFEST_FIELDS));
+  if (!isFormat(raw.format, WORLD_FORMAT)) throw new Error(`manifest: not a world manifest (format ${JSON.stringify(raw.format)})`);
+  if (raw.version !== 1 && raw.version !== 2) throw new Error(`manifest: unsupported world version ${String(raw.version)}`);
+  if (raw.version === 1 && !layers.includes('imagery')) throw new Error('manifest: a version 1 package has the aerial imagery inside its terrain tiles; rebuild the terrain (npm run blocks -- build) or publish with the imagery layer');
+  const unknown = Object.keys(raw).filter((k) => !Object.hasOwn(MANIFEST_FIELDS, k));
   if (unknown.length) throw new Error(`manifest field(s) ${unknown.join(', ')} not classified: decide them in MANIFEST_FIELDS (tools/blocks/publish.ts) before publishing`);
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   const removed: string[] = [];
   const changed: string[] = [];
   for (const [k, v] of Object.entries(raw)) {
@@ -123,7 +136,9 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     out.format = WORLD_FORMAT;
   }
   const m = out as unknown as WorldManifest;
-  if (!m.terrain) throw new Error('the terrain layer must be published');
+  if (!isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('the terrain layer must be published');
+  if (!m.terrain.tiles.some((t) => t[0] === 0)) throw new Error('manifest: no root terrain tile is built');
+  if (!isObject(m.origin) || !isObject(m.grid)) throw new Error('manifest: "origin" or "grid" is missing');
   if (!m.imagery) {
     const mask = TILE_FLAG_IMAGERY_LOW | TILE_FLAG_IMAGERY_HIGH;
     let cleared = 0;
@@ -136,7 +151,7 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     if (cleared) changed.push(`terrain: ground flags cleared on ${cleared} tiles`);
   }
   checkNoLocalStrings(m, '');
-  return { manifest: m, diff: { removed, changed } };
+  return { manifest: { ...m }, diff: { removed, changed } };
 }
 
 const fill = (pattern: string, vars: Record<string, number | string>): string => pattern.replace(/\{(\w+)\}/g, (all, k: string) => (k in vars ? String(vars[k]) : all));
@@ -184,13 +199,46 @@ function creditsOf(m: WorldManifest): Credits {
 /** Plans one block: reads and hashes the files its manifest references; nothing is uploaded. */
 export async function planBlock(mapDir: string, block: string, layers: readonly Layer[] = DEFAULT_LAYERS): Promise<BlockPlan> {
   const id = parseBlockId(block);
+  if (`${id.e / 1000}-${id.n / 1000}` !== block) throw new Error(`${block}: not a block id`);
+  // the map folder may be a link (data/ is one); the block folder must be its real child, not a link elsewhere
+  const realMap = await realpath(mapDir);
   const dir = await realpath(path.join(mapDir, block));
-  const state = JSON.parse(await readFile(path.join(dir, 'block.json'), 'utf8')) as { cells?: unknown };
+  if (dir !== path.join(realMap, block)) throw new Error(`${block}: the block folder is a link to ${dir}, outside ${realMap}; publish from the folder itself`);
+  const readMeta = async (name: string): Promise<Record<string, unknown>> => {
+    const st = await lstat(path.join(dir, name));
+    if (!st.isFile()) throw new Error(`${block}: ${name} is not a plain file`);
+    const v: unknown = JSON.parse(await readFile(path.join(dir, name), 'utf8'));
+    if (!isObject(v)) throw new Error(`${block}: ${name} is not a JSON object`);
+    return v;
+  };
+  const state = await readMeta('block.json');
+  if (state.format !== 'your-map-block' || state.id !== block) throw new Error(`${block}: block.json is not the block state of ${block}`);
   const coverage = Array.isArray(state.cells) ? state.cells.filter((c): c is string => typeof c === 'string' && /^\d+,\d+$/.test(c)) : [];
-  const { manifest, diff } = sanitizeManifest(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')), layers);
+  const raw = await readMeta('manifest.json');
+  const { manifest, diff } = (() => {
+    try {
+      return sanitizeManifest(raw, layers);
+    } catch (err) {
+      throw new Error(`${block}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  })();
+  // the package must be this block as the block build makes it: its grid root and its centre as origin (not a site package written into the folder)
+  const g = manifest.grid;
+  const half = BLOCK_SIZE / 2;
+  if (g.originE !== id.e || g.originN !== id.n + BLOCK_SIZE || g.rootSize !== BLOCK_SIZE || g.cols !== 1 || g.rows !== 1 || (g.x0 ?? 0) !== 0 || (g.y0 ?? 0) !== 0 || manifest.origin.e0 !== id.e + half || manifest.origin.n0 !== id.n + half) {
+    throw new Error(`${block}: manifest.json is not a block package of ${block} (grid or origin differ); rebuild it with npm run blocks -- build`);
+  }
+
+  // files that must never leave: the build's own files and the layers not published
+  const notPublished = new Map<string, Layer>();
+  const published = manifestFiles(manifest);
+  // every file of a layer not published, whichever published layer may point at it
+  for (const [layer, list] of manifestFiles(raw as unknown as WorldManifest)) if (!layers.includes(layer)) for (const p of list) notPublished.set(p, layer);
+  const forbidden = (rel: string): string | undefined => (rel.startsWith('.cache/') ? 'build cache' : (LOCAL_FILES[rel] ?? (notPublished.has(rel) ? `layer ${notPublished.get(rel)} not published` : undefined)));
+
   const files: PlannedFile[] = [];
   const seen = new Set<string>();
-  for (const [layer, list] of manifestFiles(manifest)) {
+  for (const [layer, list] of published) {
     for (const p of list) {
       checkPackagePath(p);
       if (seen.has(p)) continue;
@@ -201,6 +249,9 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
       if (!st) throw new Error(`${block}: ${p} is referenced by the manifest but missing`);
       const real = await realpath(abs);
       if (!real.startsWith(dir + path.sep)) throw new Error(`${block}: ${p} leads outside the block folder`);
+      const target = path.relative(dir, real).split(path.sep).join('/');
+      const why = forbidden(p) ?? forbidden(target);
+      if (why) throw new Error(`${block}: ${p}${target !== p ? ` (a link to ${target})` : ''} is referenced by the published layer ${layer} but is excluded (${why})`);
       const bytes = new Uint8Array(await readFile(real));
       files.push({ path: p, layer, sha256: sha256(bytes), size: bytes.length, type });
     }
@@ -208,15 +259,7 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
 
   const excluded: ExcludedFile[] = [];
-  const all = await walk(dir);
-  const notPublished = new Map<string, Layer>();
-  const raw = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')) as WorldManifest;
-  for (const [layer, list] of manifestFiles(raw)) for (const p of list) if (!seen.has(p)) notPublished.set(p, layer);
-  for (const p of all) {
-    if (seen.has(p)) continue;
-    const reason = p.startsWith('.cache/') ? 'build cache' : (LOCAL_FILES[p] ?? (notPublished.has(p) ? `layer ${notPublished.get(p)} not published` : 'not referenced by the manifest'));
-    excluded.push({ path: p, reason });
-  }
+  for (const p of await walk(dir)) if (!seen.has(p)) excluded.push({ path: p, reason: forbidden(p) ?? 'not referenced by the manifest' });
 
   const manifestBytes = json(manifest);
   const body = {
@@ -281,20 +324,24 @@ export interface PublishResult {
 }
 
 async function pool<T>(items: readonly T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
+  if (!Number.isInteger(n) || n < 1) throw new Error(`concurrency must be a positive whole number, not ${n}`);
   let next = 0;
-  let failed: unknown;
+  // a flag, not the error: a promise may reject with undefined
+  let failed = false;
+  let reason: unknown;
   const worker = async () => {
-    while (next < items.length && failed === undefined) {
+    while (next < items.length && !failed) {
       const item = items[next++]!;
       try {
         await fn(item);
       } catch (err) {
-        failed ??= err;
+        if (!failed) (failed = true), (reason = err);
       }
     }
   };
+  // in-flight work of the other workers ends before the error is passed on
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
-  if (failed !== undefined) throw failed;
+  if (failed) throw reason ?? new Error('an upload task failed without a reason');
 }
 
 function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
@@ -322,6 +369,9 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
   const store = opts.store;
   const cacheControl = immutableCacheControl(!opts.publicCache);
   const concurrency = opts.concurrency ?? 8;
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error(`concurrency must be a positive whole number, not ${concurrency}`);
+  const sampleSize = opts.verifySample ?? 16;
+  if (!Number.isInteger(sampleSize) || sampleSize < 0) throw new Error(`verifySample must be a whole number ≥ 0, not ${sampleSize}`);
   const { catalog, bytes: oldCatalogBytes } = await readCatalog(store, now());
   const results: BlockResult[] = [];
 
@@ -383,10 +433,18 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
       const h = await store.head(o.key);
       if (!h || h.size !== o.size) throw new Error(`${block}: verify failed for ${o.path} (${o.key}): ${h ? `${h.size} bytes, expected ${o.size}` : 'missing'}`);
     });
-    const sample = [...newObjects].sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)).slice(0, opts.verifySample ?? 16);
+    // the sample is drawn from all objects of the revision, new or already there, always the same ones (by hash):
+    // an object that failed this check in an earlier run is checked again, and uploaded again when it still differs
+    const sample = [...objects.values()].sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1)).slice(0, sampleSize);
     for (const o of sample) {
       const got = await store.getBytes(o.key);
-      if (!got || sha256(got) !== o.sha256) throw new Error(`${block}: verify failed for ${o.path}: content differs`);
+      if (got && sha256(got) === o.sha256) continue;
+      const bytes = new Uint8Array(await readFile(path.join(dir, ...o.path.split('/'))));
+      if (sha256(bytes) !== o.sha256) throw new Error(`${block}: ${o.path} changed while publishing; run again`);
+      await store.put(o.key, bytes, { contentType: o.type, cacheControl });
+      const again = await store.getBytes(o.key);
+      if (!again || sha256(again) !== o.sha256) throw new Error(`${block}: verify failed for ${o.path} (${o.key}): the store returns other bytes than uploaded`);
+      log(`${block}: ${o.path} differed in the store and was uploaded again`);
     }
     if (!sameBytes(await store.getBytes(manifestKey), plan.manifestBytes)) throw new Error(`${block}: verify failed for the manifest`);
 

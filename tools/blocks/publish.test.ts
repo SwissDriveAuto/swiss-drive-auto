@@ -232,3 +232,106 @@ test('--no-activate keeps the active revision; dry run uploads nothing', async (
   assert.equal(cat.blocks[BLOCK]!.active, r1.blocks[0]!.revision);
   assert.deepEqual(cat.blocks[BLOCK]!.revisions, [r1.blocks[0]!.revision, r2.blocks[0]!.revision]);
 });
+
+// ------------------------------------------------------------------ review fixes
+
+const editManifest = (mapDir: string, f: (m: Record<string, any>) => void) => {
+  const file = path.join(mapDir, BLOCK, 'manifest.json');
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  f(m);
+  writeFileSync(file, JSON.stringify(m));
+};
+
+test('a manifest cannot reference local files or files of a layer not published, also through a link', async () => {
+  for (const ref of ['build-state.json', 'manifest.json', 'block.json', 'nav/address/0_0.json', 'imagery/low/0/0_0.jpg']) {
+    const { mapDir } = setup();
+    editManifest(mapDir, (m) => (m.tunnels.files = [ref]));
+    await assert.rejects(planBlock(mapDir, BLOCK), /is excluded|no content type/, ref);
+  }
+  const { mapDir } = setup();
+  const tunnels = path.join(mapDir, BLOCK, 'roads/tunnels.json');
+  const { rmSync } = await import('node:fs');
+  rmSync(tunnels);
+  symlinkSync(path.join(mapDir, BLOCK, 'build-state.json'), tunnels);
+  await assert.rejects(planBlock(mapDir, BLOCK), /a link to build-state\.json.*excluded/);
+});
+
+test('a block folder that is a link elsewhere, or metadata that is a link, is refused', async () => {
+  const { root, mapDir } = setup();
+  const elsewhere = path.join(root, 'elsewhere');
+  writeBlock(elsewhere, NEIGHBOUR, 2608000);
+  symlinkSync(path.join(elsewhere, NEIGHBOUR), path.join(mapDir, NEIGHBOUR));
+  await assert.rejects(planBlock(mapDir, NEIGHBOUR), /is a link/);
+  // a linked map folder itself is fine (data/ is a link)
+  const linked = path.join(root, 'linked-ch');
+  symlinkSync(mapDir, linked);
+  assert.equal((await planBlock(linked, BLOCK)).block, BLOCK);
+  const { rmSync, renameSync } = await import('node:fs');
+  const m = path.join(mapDir, BLOCK, 'manifest.json');
+  renameSync(m, path.join(root, 'manifest.json'));
+  symlinkSync(path.join(root, 'manifest.json'), m);
+  await assert.rejects(planBlock(mapDir, BLOCK), /manifest\.json is not a plain file/);
+  rmSync(m);
+});
+
+test('the package must be the block: block.json id, grid and origin are checked', async () => {
+  {
+    const { mapDir } = setup();
+    editManifest(mapDir, (m) => (m.origin = { e0: 2597123, n0: 1205456 })); // e.g. a site-centred package written into the folder
+    await assert.rejects(planBlock(mapDir, BLOCK), /not a block package/);
+  }
+  {
+    const { mapDir } = setup();
+    writeFileSync(path.join(mapDir, BLOCK, 'block.json'), JSON.stringify({ format: 'your-map-block', version: 1, id: NEIGHBOUR, cells: [] }));
+    await assert.rejects(planBlock(mapDir, BLOCK), /block\.json is not the block state/);
+  }
+});
+
+test('sanitizer: version 1 without imagery, inherited names, embedded paths and keys, no root tile are refused', () => {
+  const raw = manifestOf(2592000) as unknown as Record<string, unknown>;
+  assert.throws(() => sanitizeManifest({ ...raw, version: 1 }, ['terrain']), /version 1/);
+  assert.doesNotThrow(() => sanitizeManifest({ ...raw, version: 1 }, ['terrain', 'imagery']));
+  assert.throws(() => sanitizeManifest({ ...raw, version: 3 }, ['terrain']), /unsupported world version/);
+  assert.throws(() => sanitizeManifest({ ...raw, format: 'something-else' }, ['terrain']), /not a world manifest/);
+  assert.throws(() => sanitizeManifest(JSON.parse(JSON.stringify({ ...raw, constructor: { x: 1 } })), ['terrain']), /constructor not classified/);
+  assert.throws(() => sanitizeManifest({ ...raw, generator: 'world build from /srv/private/site.json' }, ['terrain']), /local path/);
+  assert.throws(() => sanitizeManifest({ ...raw, generator: 'build (C:\\\\work)' }, ['terrain']), /local path/);
+  assert.throws(() => sanitizeManifest({ ...raw, crs: { ...(raw.crs as object), 'someone@example.invalid': 1 } }, ['terrain']), /key/);
+  assert.throws(() => sanitizeManifest({ ...raw, terrain: { files: 'terrain/{level}/{x}_{y}.bin', tiles: [] } }, ['terrain']), /no root terrain tile/);
+  // ordinary texts pass: the frame description, dataset names, file patterns
+  assert.doesNotThrow(() => sanitizeManifest(raw, ['terrain', 'map', 'roads', 'roadLines', 'tunnels']));
+});
+
+test('bad concurrency and a rejection without a reason stop the publish', async () => {
+  const { mapDir, store } = setup();
+  await assert.rejects(publishBlocks({ mapDir, blocks: [BLOCK], store, concurrency: 0 }), /concurrency/);
+  const silent: ObjectWriter = { ...store, head: (k) => (k.startsWith('files/') ? Promise.reject(undefined) : store.head(k)), put: store.put.bind(store), getBytes: store.getBytes.bind(store) };
+  await assert.rejects(publishBlocks({ mapDir, blocks: [BLOCK], store: silent }));
+  assert.equal(await store.getBytes(CATALOG_KEY), undefined);
+});
+
+test('an object with the right size but other bytes in the store is found and uploaded again', async () => {
+  const { root, mapDir, store } = setup();
+  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  const f = (await planBlock(mapDir, BLOCK)).files.find((x) => x.path === 'roads/0_0.glb')!;
+  const objectFile = path.join(root, 'bucket', ...fileKey(f.sha256, f.path).split('/'));
+  const good = readFileSync(objectFile);
+  writeFileSync(objectFile, Buffer.alloc(good.length, 120));
+  const c = counting(store);
+  await publishBlocks({ mapDir, blocks: [BLOCK], store: c.store });
+  assert.deepEqual(c.keys, [fileKey(f.sha256, f.path)]);
+  assert.deepEqual(readFileSync(objectFile), good);
+});
+
+test('an unreadable catalog stops the publish instead of being replaced', { skip: process.getuid?.() === 0 }, async () => {
+  const { root, mapDir, store } = setup();
+  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  const { chmodSync } = await import('node:fs');
+  const file = path.join(root, 'bucket', CATALOG_KEY);
+  chmodSync(file, 0o000);
+  try {
+    await assert.rejects(publishBlocks({ mapDir, blocks: [BLOCK], store }), /EACCES/);
+  } finally {
+    chmodSync(file, 0o644);
+  }
+});

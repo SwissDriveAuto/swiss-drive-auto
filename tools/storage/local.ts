@@ -49,7 +49,7 @@ export function createLocalStore(cfg: LocalConfig): LocalStore {
       return `${cfg.urlPrefix}${key}?exp=${exp}&sig=${sign(cfg.secret, key, exp)}`;
     },
     async head(key) {
-      const s = await stat(file(key)).catch(() => undefined);
+      const s = await stat(file(key)).catch(notFound);
       if (!s?.isFile()) return undefined;
       return { size: s.size, contentType: readMeta(dir, key).contentType };
     },
@@ -61,11 +61,17 @@ export function createLocalStore(cfg: LocalConfig): LocalStore {
       writeAtomic(file(key), body);
     },
     async getBytes(key) {
-      const bytes = await readFile(file(key)).catch(() => undefined);
+      const bytes = await readFile(file(key)).catch(notFound);
       return bytes && new Uint8Array(bytes);
     },
   };
   return store;
+}
+
+/** A missing object is undefined; any other error (permissions, I/O) is thrown, never taken for a missing object. */
+function notFound(err: unknown): undefined {
+  if ((err as NodeJS.ErrnoException)?.code === 'ENOENT' || (err as NodeJS.ErrnoException)?.code === 'ENOTDIR') return undefined;
+  throw err;
 }
 
 function metaFile(dir: string, key: string): string {

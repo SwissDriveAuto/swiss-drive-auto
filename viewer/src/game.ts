@@ -135,12 +135,12 @@ export interface GameFeatures {
   removals: boolean;
   /** WebXR (the Enter VR button where a headset can be used). */
   xr: boolean;
-  /** The package's address layer: the location line, building addresses as map destinations and removal labels; off: the layer is ignored even when the package has it. */
-  addresses: boolean;
+  /** The package's address layer: the location line, building addresses as map destinations and removal labels; off: the layer is ignored even when the package has it. Optional (added in 0.1.1, default on), so features typed against 0.1.0 still compile. */
+  addresses?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<GameFeatures> = { imagery: true, removals: true, xr: true, addresses: true };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -191,7 +191,8 @@ class GameDisposed extends Error {}
 export async function startGame(options: GameOptions): Promise<GameHandle> {
   const { container, userStore, settingsStorage } = options;
   const visit = options.visit ?? {};
-  const features: GameFeatures = { ...DEFAULT_FEATURES, ...options.features };
+  // a feature given as undefined keeps its default
+  const features: Required<GameFeatures> = { ...DEFAULT_FEATURES, ...Object.fromEntries(Object.entries(options.features ?? {}).filter(([, v]) => v !== undefined)) };
   /** The address layer of a package as this game uses it (none without the feature). */
   const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
   /** The point `start` asks for (undefined: over the house or the site centre). */

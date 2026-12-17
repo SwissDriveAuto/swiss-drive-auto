@@ -4,7 +4,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ## 0.1.1 — 2026-12-17
 
-- `GameFeatures.addresses` (default on): off, the engine ignores the package's address layer (location line, building addresses as map destinations, removal labels). Not breaking: hosts that pass no value keep the layer.
+- `GameFeatures.addresses` (optional, default on): off, the engine ignores the package's address layer (location line, building addresses as map destinations, removal labels). Not breaking: hosts that pass no value keep the layer.
 
 ## 0.1.0 — 2026-12-17
 
