@@ -4,15 +4,18 @@
  * and the settings in this browser. `boot` starts it again after `window.vt.dispose()`. See viewer/README.md.
  *
  * `?published=<base URL>[&block=<id>]` plays a published map instead (tools/blocks/README.md, "Publishing"): the
- * block streamed from any static web server or public bucket (published-source.ts), without the house; without the
- * local server (a static copy of the built viewer) races are kept for the visit only.
+ * blocks streamed from any static web server or public bucket (published-world.ts), starting in `block` (default the
+ * first active one), its neighbours joining as the player comes within `&reach=<m>` (default 10 km; `&neighbours=0`: the start block only;
+ * `&release=<id>:<revision>,…`: those revisions only), without the house; without the local server (a static copy of
+ * the built viewer) races are kept for the visit only.
  */
 import { startGame, type GameHandle, type StartPoint } from './game.ts';
 import { urlOptions } from './settings.ts';
 import { blockPickerPlugin } from './local-plugins.ts';
 import { Splash } from './splash.ts';
-import { CATALOG_KEY, checkCatalog } from '../../tools/blocks/publish-format.ts';
-import { baseUrlResolver, PublishedSource } from './published-source.ts';
+import { CATALOG_KEY } from '../../tools/blocks/publish-format.ts';
+import { baseUrlResolver } from './published-source.ts';
+import { PublishedWorld, type Release } from './published-world.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
 import { PackageSource, type TileSource } from './world-package.ts';
 
@@ -48,23 +51,35 @@ async function served(): Promise<{ house?: boolean; map?: boolean; interior?: bo
   return res.json();
 }
 
+/** `?release=<block>:<revision>[:<index sha256>],…`: pinned revisions (undefined: the catalog's active ones). */
+function releaseParam(params: URLSearchParams): Release | undefined {
+  const v = params.get('release');
+  if (!v) return undefined;
+  const out: Release = {};
+  for (const part of v.split(',')) {
+    const [block, revision, indexSha256] = part.split(':');
+    if (block && revision) out[block] = { revision, ...(indexSha256 ? { indexSha256 } : {}) };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /**
- * The published block to play: `block`, or the first block of the catalog with an active revision. With a block named,
- * the catalog is read by the source itself, so the block still plays from the browser's cache when it cannot be read.
+ * The published map to play, starting in `block` (default: the release's first, else the catalog's first active
+ * block). The catalog is read by the world itself, so the blocks still play from the browser's cache when it cannot
+ * be read.
  */
-async function openPublished(base: string, block: string | null): Promise<PublishedSource> {
+function openPublished(base: string, params: URLSearchParams): Promise<PublishedWorld> {
   const baseUrl = new URL(base.endsWith('/') ? base : `${base}/`, location.href).href;
-  const catalogUrl = new URL(CATALOG_KEY, baseUrl).href;
-  const resolve = baseUrlResolver(baseUrl);
-  if (block) return PublishedSource.open({ catalog: catalogUrl, block, resolve });
-  const res = await fetch(catalogUrl, { cache: 'no-cache' });
-  if (!res.ok) throw new Error(`${catalogUrl}: HTTP ${res.status}`);
-  const catalog = checkCatalog(await res.json());
-  const first = Object.keys(catalog.blocks)
-    .sort()
-    .find((id) => catalog.blocks[id]!.active);
-  if (!first) throw new Error('the published map has no active block');
-  return PublishedSource.open({ catalog, block: first, resolve, storeId: catalogUrl });
+  const block = params.get('block');
+  const release = releaseParam(params);
+  return PublishedWorld.open({
+    catalog: new URL(CATALOG_KEY, baseUrl).href,
+    resolve: baseUrlResolver(baseUrl),
+    ...(block ? { start: block } : {}),
+    ...(release ? { release } : {}),
+    neighbours: params.get('neighbours') !== '0',
+    ...(numberParam(params, 'reach') !== undefined ? { reach: numberParam(params, 'reach')! } : {}),
+  });
 }
 
 /** Starts the local game; the handle's debug object becomes `window.vt` (console and test scripts). */
@@ -74,12 +89,12 @@ export async function boot(): Promise<GameHandle> {
   const publishedBase = params.get('published');
   splash.step(publishedBase ? 'Reading the published map…' : 'Reading the packages…', 0, 0.05);
   let packages: Awaited<ReturnType<typeof served>>;
-  let published: PublishedSource | undefined;
+  let published: PublishedWorld | undefined;
   try {
     // a static copy of the viewer has no local server: no packages.json (a bucket answers 403 or 404), or not JSON
     // (a page in its place); no connection at all is an error, not a reason to keep the races for this visit only
     packages = publishedBase ? await served().catch((err: unknown) => (err instanceof TypeError ? Promise.reject(err) : undefined)) : await served();
-    if (publishedBase) published = await openPublished(publishedBase, params.get('block'));
+    if (publishedBase) published = await openPublished(publishedBase, params);
   } catch (err) {
     splash.fail(err instanceof Error ? err.message : String(err));
     throw err;
@@ -112,10 +127,11 @@ export async function boot(): Promise<GameHandle> {
   });
   // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
   const debug = handle.debug;
-  // the published map's source: its counters and `preload` (console and test scripts)
+  // the published map's world: its counters, blocks and `preload` (console and test scripts)
   if (published) debug.published = published;
   debug.dispose = () =>
     handle.dispose().then(() => {
+      published?.dispose();
       if ((window as { vt?: unknown }).vt === debug) delete (window as { vt?: unknown }).vt;
     });
   Object.assign(window, { vt: debug });

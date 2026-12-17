@@ -15,6 +15,14 @@ import type { ManifestEntry } from '../swisstopo-download/manifest.ts';
 export const FIXTURE_CENTRE = { e: 2601000, n: 1201000 };
 /** Terrain of the fixture: a tilted plane. */
 export const fixtureHeight = (e: number, n: number): number => 500 + 0.01 * (e - 2600000) + 0.02 * (n - 1200000);
+/** Moves the whole fixture (whole kilometres, metres): its landscape moves along with it. */
+export interface FixtureOffset {
+  e: number;
+  n: number;
+}
+const NO_OFFSET: FixtureOffset = { e: 0, n: 0 };
+export const fixtureCentre = (o: FixtureOffset = NO_OFFSET): { e: number; n: number } => ({ e: FIXTURE_CENTRE.e + o.e, n: FIXTURE_CENTRE.n + o.n });
+const shiftedHeight = (o: FixtureOffset) => (e: number, n: number) => fixtureHeight(e - o.e, n - o.n);
 export const TERRAIN_GSD = 50;
 export const IMAGERY_GSD = 25;
 
@@ -151,8 +159,9 @@ function writeTable(db: DatabaseSync, table: string, rows: readonly { geom: Uint
 }
 
 /** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees. */
-export function writeLandCover(file: string): void {
-  const c = FIXTURE_CENTRE;
+export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET): void {
+  const c = fixtureCentre(offset);
+  const height = shiftedHeight(offset);
   const sq = (e0: number, n0: number, e1: number, n1: number): [number, number][] => [
     [c.e + e0, c.n + n0],
     [c.e + e1, c.n + n0],
@@ -171,7 +180,7 @@ export function writeLandCover(file: string): void {
     [
       [c.e - 50, c.n + 60],
       [c.e + 30, c.n - 40],
-    ].map(([e, n]) => ({ geom: gpkgPoint(e!, n!, fixtureHeight(e!, n!)), objektart: 'Einzelbaum', box: [e!, e!, n!, n!] as [number, number, number, number] })),
+    ].map(([e, n]) => ({ geom: gpkgPoint(e!, n!, height(e!, n!)), objektart: 'Einzelbaum', box: [e!, e!, n!, n!] as [number, number, number, number] })),
   );
   db.close();
 }
@@ -205,9 +214,10 @@ export function writeRoadsGpkg(file: string, features: readonly RoadFeature[]): 
 }
 
 /** Roads of the fixture: a paved road across the centre (cut by the chunk edges), a track, a path, a bridge, a tunnel and a ferry. */
-export function fixtureRoads(): RoadFeature[] {
-  const c = FIXTURE_CENTRE;
-  const g = (de: number, dn: number, up = 0): [number, number, number] => [c.e + de, c.n + dn, fixtureHeight(c.e + de, c.n + dn) + up];
+export function fixtureRoads(offset: FixtureOffset = NO_OFFSET): RoadFeature[] {
+  const c = fixtureCentre(offset);
+  const height = shiftedHeight(offset);
+  const g = (de: number, dn: number, up = 0): [number, number, number] => [c.e + de, c.n + dn, height(c.e + de, c.n + dn) + up];
   return [
     { objektart: '4m Strasse', points: [g(-300, -5), g(-100, -5), g(100, 20), g(300, 20)] },
     { objektart: '3m Strasse', belagsart: 'Natur', points: [g(-100, -5), g(-100, -200)] },
@@ -221,6 +231,8 @@ export function fixtureRoads(): RoadFeature[] {
 export interface Fixture {
   dataDir: string;
   swisstopoDir: string;
+  /** The centre of the fixture, LV95 m (FIXTURE_CENTRE moved by the offset). */
+  centre: { e: number; n: number };
 }
 
 /**
@@ -228,9 +240,13 @@ export interface Fixture {
  * tiles around FIXTURE_CENTRE, one building sheet (building A (EGID 9000001)
  * near the centre, B without EGID, C outside the 1 km square), the land cover
  * of `writeLandCover` and the roads of
- * `fixtureRoads`.
+ * `fixtureRoads`. With `offset` (whole kilometres) everything, heights
+ * included, is moved by it; the default writes exactly the unmoved fixture.
  */
-export async function writeFixture(): Promise<Fixture> {
+export async function writeFixture(opts: { offset?: FixtureOffset } = {}): Promise<Fixture> {
+  const offset = opts.offset ?? NO_OFFSET;
+  const height = shiftedHeight(offset);
+  const c = fixtureCentre(offset);
   const dataDir = await mkdtemp(path.join(tmpdir(), 'yourmap-test-'));
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   const entries: ManifestEntry[] = [];
@@ -239,15 +255,14 @@ export async function writeFixture(): Promise<Fixture> {
     await writeFile(path.join(swisstopoDir, collection, asset), bytes);
     entries.push({ dataset, collection, item: asset.replace(/\.(tif|citygml\.zip)$/, ''), itemDate: `${year}-01-01T00:00:00Z`, asset, size: bytes.byteLength, path: `${collection}/${asset}`, href: `https://example.invalid/${asset}` });
   };
-  for (const ek of [2600, 2601])
-    for (const nk of [1200, 1201]) {
+  for (const ek of [2600 + offset.e / 1000, 2601 + offset.e / 1000])
+    for (const nk of [1200 + offset.n / 1000, 1201 + offset.n / 1000]) {
       const minE = ek * 1000;
       const maxN = (nk + 1) * 1000;
-      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${TERRAIN_GSD}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, TERRAIN_GSD, 1000 / TERRAIN_GSD, fixtureHeight)));
+      await add('ch.swisstopo.swissalti3d', 'terrain', `swissalti3d_2020_${ek}-${nk}_${TERRAIN_GSD}_2056_5728.tif`, new Uint8Array(heightTiff(minE, maxN, TERRAIN_GSD, 1000 / TERRAIN_GSD, height)));
       await add('ch.swisstopo.swissimage-dop10', 'imagery', `swissimage-dop10_2021_${ek}-${nk}_${IMAGERY_GSD}_2056.tif`, new Uint8Array(rgbTiff(minE, maxN, IMAGERY_GSD, 1000 / IMAGERY_GSD)), '2021');
     }
-  const c = FIXTURE_CENTRE;
-  const h = (e: number, n: number) => fixtureHeight(e, n);
+  const h = height;
   const gml = cityGml(
     [
       boxBuilding('A', c.e + 10, c.n + 10, c.e + 22, c.n + 20, h(c.e + 10, c.n + 10) - 1, h(c.e + 10, c.n + 10) + 8, 9000001),
@@ -258,10 +273,10 @@ export async function writeFixture(): Promise<Fixture> {
   );
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');
-  writeRoadsGpkg(gpkg, fixtureRoads());
-  writeLandCover(gpkg);
+  writeRoadsGpkg(gpkg, fixtureRoads(offset));
+  writeLandCover(gpkg, offset);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
   await rm(gpkg);
   await writeFile(path.join(swisstopoDir, 'manifest.json'), JSON.stringify({ source: 'fixture', updated: '2020-01-01T00:00:00Z', entries }, null, 2));
-  return { dataDir, swisstopoDir };
+  return { dataDir, swisstopoDir, centre: c };
 }

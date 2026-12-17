@@ -105,6 +105,12 @@ export class Tunnels {
   setPortals(files: readonly TunnelsFile[]): void {
     this.portals = mergeMouths(files.flatMap((f) => f.portals));
     this.grid.clear();
+    // mouths built from the old portals (a joined block's portal may merge with one shown): built again near the camera
+    for (const m of this.mouths.values()) {
+      m.mesh.removeFromParent();
+      m.mesh.geometry.dispose();
+    }
+    this.mouths.clear();
     this.portals.forEach((p, i) => {
       const k = this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
       const list = this.grid.get(k);

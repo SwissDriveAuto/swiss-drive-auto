@@ -43,7 +43,7 @@ export interface NavigationHost {
   onMapOpen(open: boolean): void;
   /** A layer over the map (the race designer). */
   overlay?: MapOverlay;
-  /** The label of a destination from the address layer (undefined: a package without one). */
+  /** The label of a destination from the address layer (undefined, or an empty text: none known there). */
   label?(x: number, z: number, kind: LabelKind): Promise<string>;
   /** Teleports to a point chosen on the map (teleport.ts). */
   teleport?(x: number, z: number, label: string): void;
@@ -62,6 +62,7 @@ const ARRIVED = 25;
 const RIBBON_AHEAD = 600;
 const RIBBON_WIDTH = { car: 3.2, foot: 1.4 };
 const RIBBON_LIFT = 0.35;
+const GRAPH_PROBLEM = 'The road graph could not be loaded';
 
 interface Destination {
   x: number;
@@ -91,6 +92,8 @@ export class Navigation {
   private ribbonAt = -Infinity;
   /** The last route's search time, ms (tests). */
   lastRouteMs = 0;
+  /** Counts the loads of the graph and places (a newer one wins). */
+  private loads = 0;
 
   constructor(host: NavigationHost) {
     this.host = host;
@@ -150,7 +153,9 @@ export class Navigation {
         extent: this.host.extent,
         ...(this.host.origin ? { origin: this.host.origin } : {}),
         ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
-        onClose: () => this.host.onMapOpen(false),
+        onClose: () => {
+          this.host.onMapOpen(false);
+        },
         ...(this.host.overlay ? { overlay: this.host.overlay } : {}),
       });
       this.host.parent.appendChild(this.screen.root);
@@ -160,20 +165,44 @@ export class Navigation {
     void this.load();
   }
 
-  /** Loads the road graph and the place index (once). */
+  /**
+   * The world grew (a neighbouring block of a published map joined): the map and its extent cover the larger area, and
+   * the road graph and the places are read again if they were (the old ones serve meanwhile), and the destination's
+   * route is planned again on the new roads. An open map stays open and paints the new tiles.
+   */
+  setWorld(map: MapManifest | undefined): void {
+    this.host.map = map;
+    if (map && this.screen) this.screen.setData(new MapData(map, this.host.source));
+    // read again if it was ever read (also after a failed read)
+    if (this.loads > 0) {
+      this.loading = undefined;
+      void this.load();
+    }
+  }
+
+  /** Loads the road graph and the place index (once, and again after `setWorld`). */
   load(): Promise<void> {
     const map = this.host.map;
     if (!map) return Promise.resolve();
-    this.loading ??= (async () => {
+    if (this.loading) return this.loading;
+    const generation = ++this.loads;
+    const loading: Promise<void> = (this.loading = (async () => {
       const [g, p] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places)]);
+      // a newer load (the world grew meanwhile) wins
+      if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.places = new PlaceIndex(checkPlaces(p));
-      if (this.dest && !this.route) this.plan();
+      if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
+      // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
+      if (this.dest) this.plan();
     })().catch((err: unknown) => {
+      if (generation !== this.loads) return;
       console.error('[map]', err);
-      this.problem = `The road graph could not be loaded: ${err instanceof Error ? err.message : String(err)}`;
-    });
-    return this.loading;
+      this.problem = `${GRAPH_PROBLEM}: ${err instanceof Error ? err.message : String(err)}`;
+      // the next opening of the map tries again
+      if (this.loading === loading) this.loading = undefined;
+    }));
+    return loading;
   }
 
   /** The road graph, once loaded with the map (the race designer snaps to it and draws routes on it). */
