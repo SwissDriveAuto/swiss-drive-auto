@@ -109,6 +109,8 @@ export class PublishedError extends Error {}
 
 const abortError = (): Error => new DOMException('The read was aborted', 'AbortError');
 const REFUSED = new Set([401, 403, 410]);
+/** Block and revision ids are plain tokens (they become part of object keys). */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const BACKGROUND = 1;
 const FOREGROUND = 0;
 
@@ -337,6 +339,7 @@ export class PublishedSource implements TileSource {
     const fetcher = new ObjectFetcher(o, cache);
     const storeId = o.storeId ?? (typeof o.catalog === 'string' ? new URL(o.catalog, globalThis.location?.href).href : 'default');
     const recordKey = `${storeId}/${o.block}`;
+    if (!ID.test(o.block)) throw new PublishedError(`not a block id: ${o.block}`);
 
     let catalog: Catalog | undefined;
     let catalogError: unknown;
@@ -349,7 +352,7 @@ export class PublishedSource implements TileSource {
     let sha = o.indexSha256;
     let active = false;
     if (catalog) {
-      const entry = catalog.blocks[o.block];
+      const entry = Object.hasOwn(catalog.blocks, o.block) ? catalog.blocks[o.block] : undefined;
       if (!entry) throw new PublishedError(`block ${o.block} is not in the catalog`);
       revision ??= entry.active;
       if (!revision) throw new PublishedError(`block ${o.block} has no active revision`);
@@ -366,6 +369,7 @@ export class PublishedSource implements TileSource {
     }
 
     // the index: from the cache when its hash is known, else downloaded (and checked against the hash when known)
+    if (!ID.test(revision)) throw new PublishedError(`not a revision id: ${revision}`);
     const key = indexKey(o.block, revision);
     let bytes = sha ? await cache?.get(sha) : undefined;
     if (bytes && (await sha256Hex(bytes)) !== sha) bytes = undefined;

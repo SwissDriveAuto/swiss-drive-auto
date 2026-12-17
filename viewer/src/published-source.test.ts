@@ -158,6 +158,11 @@ test('open: the active revision, its index checked against the catalog; credits 
   await assert.rejects(bad.open({ catalog: bad.catalog }), /SHA-256/);
   await assert.rejects(s.open({ block: '2608-1200' }), /not in the catalog/);
   await assert.rejects(s.open({ revision: '20200101-bbbbbbbbbbbb' }), /no revision/);
+  await assert.rejects(s.open({ block: '__proto__' }), /not a block id|not in the catalog/);
+  await assert.rejects(s.open({ block: '../x' }), /not a block id/);
+  const odd = setup();
+  odd.catalog.blocks[BLOCK]!.revisions.push('../../catalog');
+  await assert.rejects(odd.open({ catalog: odd.catalog, revision: '../../catalog' }), /not a revision id/);
 });
 
 test('fetch: index paths only; the manifest; bytes checked; a second read comes from the cache', async () => {
