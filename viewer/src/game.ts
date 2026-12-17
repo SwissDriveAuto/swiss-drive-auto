@@ -1465,28 +1465,31 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     showHint(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
   }
 
-  function updateDriving(dt: number, now: number): void {
+  /** A frame of driving: the vehicle (unless `hold`: it waits for the map data under it, `waitForData`), then the camera, which follows it either way (the streaming loads around the camera). */
+  function updateDriving(dt: number, now: number, hold = false): void {
     const d = driving!;
     const k = desktop;
     const pad = gamepad.intent;
-    // keyboard and pad add up; the pad's triggers and stick stay analogue
-    const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
-    const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
-    // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
     const bike = d.kind === 'bike';
-    keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
-    const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
-    soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
-    const event = d.update(dt, soundInput, now, walker);
-    if (event === 'start') hud.setNote('Go! The clock is running');
-    else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
-    else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
-    if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
-    // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
-    const hit = d.vehicle.hit;
-    if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
-    carWasHit = hit;
-    carSpeed = Math.abs(d.vehicle.speed);
+    if (!hold) {
+      // keyboard and pad add up; the pad's triggers and stick stay analogue
+      const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
+      const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
+      // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
+      keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
+      const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
+      soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
+      const event = d.update(dt, soundInput, now, walker);
+      if (event === 'start') hud.setNote('Go! The clock is running');
+      else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
+      else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
+      if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
+      // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
+      const hit = d.vehicle.hit;
+      if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
+      carWasHit = hit;
+      carSpeed = Math.abs(d.vehicle.speed);
+    }
     // the right stick looks around the car (on the motorbike its up / down leans instead)
     const lookY = bike ? 0 : pad.look.y;
     k.yaw -= pad.look.x * PAD_TURN * dt;
@@ -1905,9 +1908,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (driving?.active) {
-        if (!waitForData(performance.now())) updateDriving(dt, time / 1000);
-      }
+      else if (driving?.active) updateDriving(dt, time / 1000, waitForData(performance.now()));
       else updateDesktop(dt);
       interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
       if (scenery) {
