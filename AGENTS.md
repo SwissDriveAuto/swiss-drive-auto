@@ -34,6 +34,7 @@ If personal information is found in the history, stop and tell the owner; do not
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and map packages. See `viewer/README.md`. |
 | `examples/sample-house/` | yes | Fictional sample house; the only house tests and docs may use. |
+| `examples/custom-host/` | yes | A second app on the engine's public API (`viewer/ENGINE.md`); the template for other hosts. |
 | `data/personal/` | no | The owner's private inputs: house files, measurements, photos, `site.json`. |
 | `data/swisstopo/` | no | Downloaded swisstopo geodata. |
 | `data/world/` | no | Built world package (large area, tiles loaded by distance). |

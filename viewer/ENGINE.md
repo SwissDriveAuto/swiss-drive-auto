@@ -1,0 +1,114 @@
+# The engine API
+
+The game is an engine plus a small app that starts it. The local app (`src/main.ts`) is one such app; [`examples/custom-host/`](../examples/custom-host/) is a second one, and the template for your own: a hosted version, a kiosk, a page with your own sign-in or leaderboard. A host never copies or patches engine files: what it needs is an option, a plugin, a slot or an event here, and when something is missing, it is added to the engine first.
+
+## Using it
+
+The engine is TypeScript source, built by the host's bundler (Vite). Add this repository as a dependency (a git submodule, a workspace or a `file:` dependency) and import the public entry and the stylesheets:
+
+```ts
+import { startGame, PackageSource, HttpUserStore, type GamePlugin, type GameHandle } from 'your-map-your-rules/engine';
+import 'your-map-your-rules/engine/style.css';
+import 'your-map-your-rules/engine/map.css';
+
+const handle = await startGame({
+  container: document.getElementById('game')!,
+  source: new PackageSource('./map/'),
+  userStore: new HttpUserStore('/api/user/'),
+  settingsStorage: localStorage,
+  plugins: [myPlugin],
+});
+await handle.ready;
+```
+
+Only what `src/engine.ts` exports is the API; other modules may change at any time. The page also needs:
+
+- the engine's sounds at `./sounds/` relative to the page (`viewer/public/sounds/`, for Vite as the `publicDir`: see the example's `vite.config.ts`); without them the game is silent;
+- one game per page: the engine's markup uses fixed ids, and its HUD is fixed to the window.
+
+## Options
+
+`startGame(options: GameOptions): Promise<GameHandle>`.
+
+| Option | Meaning |
+|---|---|
+| `container` | The element the game builds its screen in (it gets the class `yourmap-game` and the state classes `driving`, `gamepad`, `settings-open`, `cursor-idle`). |
+| `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads them over HTTP. Undefined: no map. |
+| `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Undefined: no house. |
+| `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
+| `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. |
+| `features` | `{ imagery, removals, xr }`, all on by default (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing buildings and trees for good, WebXR. |
+| `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. |
+| `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
+| `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
+| `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
+
+The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again) and `debug` (the console and test object; not part of the API).
+
+## Plugins
+
+```ts
+const plugin: GamePlugin<GameHandle> = {
+  name: 'my-plugin',
+  setup(ctx) {
+    const off = ctx.on('raceFinished', (e) => console.log(e.race.name, e.time));
+    ctx.slot('hud.corner', { element: myStatusLine });
+    return () => { /* the game is being disposed */ };
+  },
+};
+```
+
+`setup(ctx)` runs once, after the game's screen is built and before the world loads; plugins are set up one after the other, and an async `setup` is awaited. It may return a dispose function. The context:
+
+| Member | |
+|---|---|
+| `game` | The `GameHandle`. |
+| `container` | The game's container. |
+| `on(event, fn)` | Subscribes to an event; returns the unsubscribe. |
+| `slot(name, spec)` | Mounts content into a slot; returns its removal. |
+| `userStore` | The user store the game runs with (undefined: none). |
+| `settings` | `get()` the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). |
+| `note(text)` | Shows a note at the top of the screen. |
+| `signal` | An `AbortSignal` aborted when the game is disposed. |
+
+When the game is disposed, the plugins' dispose functions run in reverse setup order, then every subscription and slot entry they made is removed.
+
+**Errors:** a plugin never breaks the game. A `setup` that throws or rejects is logged and the plugin is left out (what it registered before the error is removed). A listener, a slot callback, a button's `onClick`, a `beforeStart` or a dispose that throws is logged and the game goes on; a failed `beforeStart` counts as done. A `setup` or `beforeStart` that never resolves holds the game at its start: that is the point of `beforeStart`, and a plugin's own responsibility elsewhere.
+
+**Text:** the engine sets plugin strings (titles, labels) as text, never as HTML. Content a plugin mounts as elements is the plugin's own, including what it puts in them.
+
+## Slots
+
+| Slot | Spec | Where |
+|---|---|---|
+| `beforeStart` | `{ run(element): Promise<void> }` | Before the world loads: `element` is empty, full screen above the loading screen (class `yourmap-before-start`); the load waits until every `run` has resolved, and the element is removed then. For a sign-in screen. |
+| `settings.sections` | `PluginPage` | An extra page (tab) of the settings page, after the engine's own; the page title is shown above `content`. |
+| `races.tabs` | `PluginPage` | An extra tab of the races list on the map, beside "My races" (the tab bar shows only when there is one). For shared races. |
+| `races.raceActions` | `{ buttons(race: RaceRef): PluginButton[] }` | Extra buttons in each row of the races list and in the box of a clicked start flag. For "Publish" or "Copy link". |
+| `race.startPanel` | `{ render(race: RaceRef): Node \| undefined }` | Extra content at the bottom of the start panel near a race start, rendered when the panel is drawn for a race; the plugin updates its node itself (for example when a leaderboard arrives). |
+| `race.finished` | `{ render(result: RaceFinishedEvent): Node \| undefined }` | A box in the lower middle after a finish, until the next run starts or the run ends (aborted, out of the vehicle). |
+| `hud.corner` | `{ element: HTMLElement }` | A line in the top-left corner under the location box (each in a `panel small` box). For "Signed in as …". |
+
+`PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it is shown. `PluginButton` is `{ label, title?, disabled?, onClick() }`, drawn with the engine's button style. `RaceRef` is `{ id, name, race }` (`race`: the saved `RaceDoc`, undefined while only a draft exists).
+
+Slots draw again when entries are added or removed. Content takes the engine's CSS where it sits (buttons inside the settings and map panels look like theirs); a plugin brings its own CSS for anything else.
+
+## Events
+
+| Event | Payload |
+|---|---|
+| `worldReady` | `{ world, house, origin?, stamp? }`: the world package (and house) loaded and the first view ready; `stamp` is the package's `PackageStamp`. |
+| `raceStarted` | `{ raceId, race, vehicle, start, fromGate?, counts, stamp, physics }` |
+| `raceFinished` | `{ raceId, race, vehicle, start, counts, time, splits, record, stamp, physics, physicsModified }` |
+| `teleported` | `{ x, z, e, n, label, mode }`: arrived after a teleport (map, race start, a removed object); scene and LV95 coordinates, `mode` walk, drive or fly. |
+| `settingsChanged` | `{ settings, options }`: the settings page or a plugin applied settings; `options` are the ones in effect. |
+
+For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car` or `bike`; `start` is `normal` (start panel, races list, flag), `teleport` (the same, after a teleport to a far start), `restart` (back to the start line during a run) or `test` (a test drive from the designer, `fromGate` set when it starts before a gate); `counts` is false for a test drive; `time` and `splits` are seconds from the moment the vehicle moved off the line; `record` is a new personal best for this vehicle; `physics` is `{ carTopSpeed, bikeTopSpeed, treeCollisions }` at the start or the finish; `physicsModified` is true when these differ from the defaults (`DEFAULT_OPTIONS`) or changed during the run. A leaderboard can count only runs with `counts`, `start !== 'test'` and `!physicsModified`, on the `stamp` it expects.
+
+## Versions and stability
+
+The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaking changes bump it and are listed in [CHANGELOG.md](../CHANGELOG.md) with what a host has to change. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version does not; additions (a new slot, event, option or payload field) are not breaking.
+
+## The example host
+
+[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a settings page listing the finishes, a "Hello" button per race, a corner line, and logs every `raceFinished` to the console. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.

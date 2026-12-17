@@ -46,7 +46,7 @@ The game becomes an engine that other apps start, without forking it (spec §4.4
 - [x] Rename the old "village" / "village-twin" names in code, files, scripts, URLs and storage keys; new format ids written, old ids still read (built packages, saved settings and races keep loading); the legacy single-village package format removed
 - [x] One reader for all world files, so every tile and index load goes through the same source
 - [x] Engine split: the game starts from one function with options; `viewer/src/main.ts` becomes a small local bootstrap
-- [ ] Plugins, UI slots, events and feature switches; package exports, an API document and an example app proving a second app works
+- [x] Plugins, UI slots, events and feature switches; package exports, an API document and an example app proving a second app works
 
 ## Published maps
 
