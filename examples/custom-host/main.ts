@@ -1,7 +1,8 @@
 /**
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
- * settings page, a button per race, a corner line and a log of every finish.
+ * settings page, a button per race, a line in the start panel, a box after a finish, a corner line and a log of every
+ * finish.
  */
 import { MemoryUserStore, PackageSource, startGame, type GameHandle, type GamePlugin, type RaceFinishedEvent } from 'your-map-your-rules/engine';
 import 'your-map-your-rules/engine/style.css';
@@ -35,6 +36,14 @@ const examplePlugin: GamePlugin<GameHandle> = {
     // a button in every row of the races list
     ctx.slot('races.raceActions', {
       buttons: (race) => [{ label: 'Hello', title: 'A button from the example host', onClick: () => ctx.note(`Hello from the example host: ${race.name}`) }],
+    });
+
+    // a line in the start panel of every race, and a box after each finish
+    ctx.slot('race.startPanel', {
+      render: (race) => Object.assign(document.createElement('div'), { className: 'small', textContent: `Example host: ${finishes.filter((f) => f.raceId === race.id).length} finish(es) of this race this visit` }),
+    });
+    ctx.slot('race.finished', {
+      render: (f) => Object.assign(document.createElement('div'), { textContent: `Example host: ${f.race.name} finished in ${f.time.toFixed(2)} s${f.counts ? '' : ' (test drive)'}` }),
     });
 
     // a status line in the corner
