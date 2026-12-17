@@ -325,3 +325,73 @@ test('base URL resolver: relative keys under the base', async () => {
   const m = await r([{ key: 'files/ab/abc.bin', sha256: '', size: 0 }]);
   assert.equal(m.get('files/ab/abc.bin'), 'https://cdn.test/a/b/files/ab/abc.bin');
 });
+
+test('the catalog: a refusal or a missing one is an error, not offline; a server error plays the cache', async () => {
+  const s = setup();
+  await (await s.open()).fetch('terrain/0/0_0.bin');
+  for (const status of [403, 404]) {
+    s.srv.refuse = { n: 1, status };
+    await assert.rejects(s.open(), new RegExp(`HTTP ${status}`));
+  }
+  s.srv.refuse = { n: 1, status: 503 };
+  assert.equal((await s.open()).revision, s.index.revision);
+});
+
+test('offline: a pinned index hash is kept; a pinned revision with its hash opens from the cache alone', async () => {
+  const s = setup();
+  await s.open();
+  const rev = s.index.revision;
+  const good = s.catalog.blocks[BLOCK]!.indexSha256!;
+  s.srv.offline = true;
+  await assert.rejects(s.open({ revision: rev, indexSha256: 'e'.repeat(64) }), /fetch failed/);
+  const pinned = await s.open({ revision: rev, indexSha256: good, records: memoryRecords() });
+  assert.equal(pinned.revision, rev);
+});
+
+test('an active revision without an index hash in the catalog is refused', async () => {
+  const s = setup();
+  const catalog = structuredClone(s.catalog);
+  delete catalog.blocks[BLOCK]!.indexSha256;
+  await assert.rejects(s.open({ catalog }), /no index SHA-256/);
+});
+
+test('a damaged cached copy is downloaded again and replaced', async () => {
+  const s = setup();
+  const src = await s.open();
+  const entry = src.entry('terrain/0/0_0.bin')!;
+  // same length, other bytes
+  const bad = bytesOf('bytes of terrain/0/0_0.bin'.replace('b', 'x'));
+  await s.cache.put(entry.sha256, bad.buffer as ArrayBuffer, entry.type);
+  const n = s.srv.requests.length;
+  assert.equal(text(await src.fetch('terrain/0/0_0.bin')), 'bytes of terrain/0/0_0.bin');
+  assert.equal(s.srv.requests.length, n + 1);
+  assert.equal(text(await s.cache.get(entry.sha256)), 'bytes of terrain/0/0_0.bin');
+});
+
+test('a game read of a file a preload is waiting for starts it at once', async () => {
+  // concurrency 3: the preload runs one download at a time
+  const s = setup({ concurrency: 3 });
+  s.srv.delayMs = 100;
+  const src = await s.open();
+  const area = { e: 2600000, n: 1208000, radius: 9000 };
+  const pre = src.preload([area]);
+  const isFile = (u: string) => u.includes('/files/') && !u.includes(src.index.manifest.sha256);
+  while (!s.srv.requests.some(isFile)) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(s.srv.inFlight, 1);
+  const waiting = areaFiles(MANIFEST, [area]).find((p) => !s.srv.requests.some((u) => u.includes(src.entry(p)!.sha256)))!;
+  const read = src.fetch(waiting);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(s.srv.inFlight, 2, 'the promoted download runs beside the preload one');
+  await read;
+  await pre;
+});
+
+test('preload lists a file that could not be kept in the cache as failed', async () => {
+  const cache = memoryContentCache();
+  const s = setup({ cache: { ...cache, get: cache.get, has: cache.has, put: () => Promise.reject(new Error('quota')) } });
+  const src = await s.open();
+  const r = await src.preload([{ e: 2596000, n: 1204000, radius: 100 }]);
+  assert.equal(r.downloaded, 0);
+  assert.equal(r.failed.length, r.files);
+});
