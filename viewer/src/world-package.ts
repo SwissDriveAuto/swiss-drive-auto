@@ -105,6 +105,13 @@ export interface TileSource {
   fetch(file: string, signal?: AbortSignal, opts?: FetchOptions): Promise<ArrayBuffer | undefined>;
   /** Credits the source's data must be shown with, when it knows them (a published map's index): the engine shows the text and a link to each terms page. */
   readonly credits?: SourceCredits;
+  /**
+   * A world that grows while playing (a published map whose neighbouring blocks join, published-world.ts): the engine
+   * tells it where the player is (LV95, every half second or so) ...
+   */
+  near?(e: number, n: number): void;
+  /** ... and hears the grown manifest (same frame, more tiles) each time; returns the way to stop listening. */
+  watch?(listener: (manifest: WorldManifest) => void): () => void;
 }
 
 export interface SourceCredits {

@@ -21,7 +21,7 @@
  * - **Layers** (buildings, far buildings, roads, road lines) are loaded within
  *   a distance of the camera, with the same hysteresis.
  */
-import type { WorldLayer, WorldManifest } from '../../tools/map/world/types.ts';
+import type { WorldLayer, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE } from '../../tools/map/world/types.ts';
 import type { GroundLookId } from './scenery.ts';
 import { tileFile, tileId, tileXz } from '../../tools/map/world/quadtree.ts';
@@ -90,13 +90,28 @@ export function imageryOwner(t: TileNode, look: 'low' | 'high'): { node: TileNod
 export class TileTree {
   readonly roots: TileNode[] = [];
   readonly byId = new Map<string, TileNode>();
-  readonly manifest: WorldManifest;
+  /** The manifest the tiles come from (`extend` replaces it with a grown one). */
+  manifest: WorldManifest;
+  private look: GroundLookId = 'high';
 
   constructor(manifest: WorldManifest) {
     this.manifest = manifest;
-    const m = manifest;
-    const flags = new Map<string, number>();
-    for (const t of m.terrain.tiles) {
+    this.addTiles(manifest.terrain.tiles);
+  }
+
+  /**
+   * Adds the tiles of a grown manifest (the same grid and frame with more blocks: a neighbour joined) that are not in
+   * the tree yet; the tiles there already stay as they are. Returns the tiles added.
+   */
+  extend(manifest: WorldManifest): TileNode[] {
+    this.manifest = manifest;
+    return this.addTiles(manifest.terrain.tiles.filter((t) => !this.byId.has(tileId({ level: t[0], x: t[1], y: t[2] }))));
+  }
+
+  private addTiles(tiles: readonly WorldTerrainTile[]): TileNode[] {
+    const m = this.manifest;
+    const added: TileNode[] = [];
+    for (const t of tiles) {
       const [level, x, y, minY, maxY, f] = t;
       const level0 = m.levels[level]!;
       const xz = tileXz(m.grid, { level, x, y }, m.origin);
@@ -116,10 +131,11 @@ export class TileTree {
         empty: f & TILE_FLAG_EMPTY ? 'all' : f & TILE_FLAG_PARTLY_EMPTY ? 'part' : 'none',
         flags: f,
       };
-      flags.set(id, f);
       this.byId.set(id, node);
+      added.push(node);
     }
-    for (const node of this.byId.values()) {
+    const isNew = new Set(added);
+    for (const node of added) {
       if (node.level === 0) {
         this.roots.push(node);
         continue;
@@ -130,8 +146,19 @@ export class TileTree {
         parent.children.push(node);
       } else this.roots.push(node); // orphan (parent not built): treat as a root
     }
-    for (const node of this.byId.values()) if (node.refinable && node.children.length === 0) node.refinable = false;
-    this.setLook('high');
+    // an orphan whose parent came now is a root no more
+    for (let i = this.roots.length - 1; i >= 0; i--) {
+      const r = this.roots[i]!;
+      if (r.level === 0 || r.parent || isNew.has(r)) continue;
+      const parent = this.byId.get(tileId({ level: r.level - 1, x: r.x >> 1, y: r.y >> 1 }));
+      if (!parent) continue;
+      r.parent = parent;
+      parent.children.push(r);
+      this.roots.splice(i, 1);
+    }
+    for (const node of added) if (node.refinable && node.children.length === 0) node.refinable = false;
+    this.setLook(this.look);
+    return added;
   }
 
   /**
@@ -142,6 +169,7 @@ export class TileTree {
    * land cover's two textures.
    */
   setLook(look: GroundLookId): void {
+    this.look = look;
     const m = this.manifest;
     const ground = m.ground ? 2 * textureBytes(m.ground.size) : 0;
     for (const n of this.byId.values()) {
