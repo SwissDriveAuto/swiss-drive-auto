@@ -441,27 +441,40 @@ export class PublishedSource implements TileSource {
   async preload(areas: readonly PreloadArea[], onProgress?: (done: number, total: number) => void, opts: { signal?: AbortSignal; kinds?: readonly PreloadKind[] } = {}): Promise<PreloadResult> {
     const manifest = await this.worldManifest(opts.signal);
     const paths = areaFiles(manifest, areas, opts.kinds ?? DEFAULT_PRELOAD_KINDS).filter((p) => this.entry(p));
+    return this.fill(paths, onProgress, opts.signal ? { signal: opts.signal } : {});
+  }
+
+  /**
+   * Loads files of the block (package-relative paths it has) into the cache, in the background lane, a batch at a
+   * time. Without `verify` a file the cache has counts as cached unread; with it every cached copy is read and checked
+   * against its SHA-256 (a missing or damaged one is downloaded again): a saved map is complete only when this passes.
+   * `onProgress(done, total, path, ok)` hears each file settle; failed files are listed, an abort throws.
+   */
+  async fill(paths: readonly string[], onProgress?: (done: number, total: number, path: string, ok: boolean) => void, opts: { signal?: AbortSignal; verify?: boolean } = {}): Promise<PreloadResult> {
     const result: PreloadResult = { files: paths.length, cached: 0, downloaded: 0, bytes: 0, failed: [] };
     const cache = this.fetcher.cache;
     let done = 0;
     let next = 0;
-    onProgress?.(0, paths.length);
+    onProgress?.(0, paths.length, '', true);
     const one = async (p: string) => {
-      const entry = this.entry(p)!;
+      const entry = this.entry(p);
+      let ok = true;
       try {
-        if (await cache?.has(entry.sha256)) result.cached++;
+        if (!entry) throw new PublishedError(`${p}: not in the block`);
+        if (await this.cachedOk(entry, !!opts.verify, opts.signal)) result.cached++;
         else {
+          // downloaded (and checked against its hash); done when the file is kept, not when it has arrived
           await this.read(p, entry, opts.signal, BACKGROUND);
-          // a preload is done when the file is kept, not when it has arrived
           if (cache && !(await this.fetcher.stored(entry.sha256))) throw new PublishedError(`${p}: not kept in the cache`);
           result.downloaded++;
           result.bytes += entry.size;
         }
       } catch (err) {
         if (opts.signal?.aborted) throw err;
+        ok = false;
         result.failed.push(p);
       }
-      onProgress?.(++done, paths.length);
+      onProgress?.(++done, paths.length, p, ok);
     };
     // a batch of files at a time, so the URLs (signed ones expire) are asked for shortly before their download
     const worker = async () => {
@@ -470,6 +483,32 @@ export class PublishedSource implements TileSource {
     await Promise.all(Array.from({ length: Math.min(paths.length, PRELOAD_AHEAD) }, worker));
     if (!cache && paths.length) this.fetcher.log('preload without a cache: the files were downloaded but not kept');
     return result;
+  }
+
+  /**
+   * Keeps the index file in the cache (what the block opens from without the catalog): a cached copy is checked
+   * against its SHA-256, a missing or damaged one downloaded again. Returns false where there is no cache.
+   */
+  async keepIndex(signal?: AbortSignal): Promise<boolean> {
+    const cache = this.fetcher.cache;
+    if (!cache) return false;
+    if (await this.cachedOk({ sha256: this.indexSha256, size: -1, type: 'application/json' }, true, signal)) return true;
+    const key = indexKey(this.block, this.revision);
+    await this.fetcher.download({ key, sha256: this.indexSha256, size: 0 }, 'application/json', key, signal ?? new AbortController().signal, () => BACKGROUND);
+    return this.fetcher.stored(this.indexSha256);
+  }
+
+  /** Whether the cache has the file (`verify`: and its copy matches the SHA-256; a damaged copy is removed). */
+  private async cachedOk(entry: IndexedFile, verify: boolean, signal: AbortSignal | undefined): Promise<boolean> {
+    const cache = this.fetcher.cache;
+    if (!cache) return false;
+    if (!verify) return cache.has(entry.sha256);
+    const bytes = await this.fetcher.cached(entry.sha256);
+    if (signal?.aborted) throw abortError();
+    if (!bytes) return false;
+    if ((entry.size < 0 || bytes.byteLength === entry.size) && (await sha256Hex(bytes)) === entry.sha256) return true;
+    await cache.delete?.(entry.sha256).catch(() => undefined);
+    return false;
   }
 
   /** The block's world manifest, read once through the cache (`background`: in the background lane, as a neighbour's metadata read ahead). */
