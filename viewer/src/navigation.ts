@@ -173,7 +173,8 @@ export class Navigation {
   setWorld(map: MapManifest | undefined): void {
     this.host.map = map;
     if (map && this.screen) this.screen.setData(new MapData(map, this.host.source));
-    if (this.loading) {
+    // read again if it was ever read (also after a failed read)
+    if (this.loads > 0) {
       this.loading = undefined;
       void this.load();
     }

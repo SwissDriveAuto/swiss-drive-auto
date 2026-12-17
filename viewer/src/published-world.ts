@@ -258,9 +258,13 @@ export class PublishedWorld implements TileSource {
   private async openBlock(id: string): Promise<void> {
     const before = this.states.get(id);
     this.states.set(id, { id, state: 'opening', ...(before?.failures ? { failures: before.failures } : {}) });
+    // this opening's own signal, linked to the world's while it runs (no listeners left on the world's signal)
+    const open = new AbortController();
+    const link = () => open.abort();
+    this.abort.signal.addEventListener('abort', link, { once: true });
     try {
-      const src = await PublishedSource.open({ ...this.openOptions, block: id, share: this.first, background: true, signal: this.abort.signal, ...PublishedWorld.pin(this.release, id) });
-      const manifest = await src.worldManifest(this.abort.signal, true);
+      const src = await PublishedSource.open({ ...this.openOptions, block: id, share: this.first, background: true, signal: open.signal, ...PublishedWorld.pin(this.release, id) });
+      const manifest = await src.worldManifest(open.signal, true);
       if (this.abort.signal.aborted) return void this.states.delete(id);
       if (!this.stitch.add({ id, manifest })) {
         const why = this.stitch.skippedWhy.get(id) ?? 'left out';
@@ -285,6 +289,8 @@ export class PublishedWorld implements TileSource {
       const why = err instanceof Error ? err.message : String(err);
       this.states.set(id, { id, state: 'unavailable', why, failures, retryAt: Date.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (failures - 1)) });
       if (failures === 1) this.log(`block ${id} could not be opened: ${why}`);
+    } finally {
+      this.abort.signal.removeEventListener('abort', link);
     }
   }
 

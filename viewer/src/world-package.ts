@@ -686,6 +686,11 @@ export class WorldStreamer implements Scenery {
     return covered(x - margin, z - margin) && covered(x + margin, z - margin) && covered(x - margin, z + margin) && covered(x + margin, z + margin);
   }
 
+  /** The point lies on the root tile of a joined block whose terrain is still loading. */
+  loadingAt(x: number, z: number): boolean {
+    return this.tree.roots.some((r) => this.pendingRoots.has(r.id) && x >= r.box.minX && x <= r.box.maxX && z >= r.box.minZ && z <= r.box.maxZ);
+  }
+
   /** The nearest point `margin` inside the world's extent and its root tiles (the point itself when it is inside). */
   nearestInside(x: number, z: number, margin = 0): { x: number; z: number } {
     // the extent first: a package's area may be smaller than its root tiles

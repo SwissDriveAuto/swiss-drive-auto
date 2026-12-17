@@ -53,7 +53,7 @@ function host(source: TileSource): NavigationHost {
 const json = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).buffer as ArrayBuffer;
 const routeLength = (nav: Navigation) => (nav as unknown as { route?: { length: number } }).route?.length;
 
-test('a failed read of the road graph is tried again; a grown graph plans the route again', async () => {
+test('a failed read of the road graph is tried again when the world grows; a grown graph plans the route again', async () => {
   let graph: unknown = small;
   let fail = true;
   const source: TileSource = {
@@ -75,8 +75,10 @@ test('a failed read of the road graph is tried again; a grown graph plans the ro
   }
   assert.equal(nav.roads, undefined, 'the first read failed');
   fail = false;
-  await nav.load();
-  assert.ok(nav.roads, 'read again');
+  // the world grows: read again, though the last read failed
+  nav.setWorld(map);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(nav.roads, 'read again when the world grew');
   nav.setDestination(1000, 0, 'X');
   const before = routeLength(nav)!;
   assert.ok(before > 0 && before < 200, `the route ends at the old last road: ${before}`);

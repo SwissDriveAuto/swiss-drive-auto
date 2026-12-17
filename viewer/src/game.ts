@@ -1914,6 +1914,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function keepInside(w: WorldStreamer, time: number): void {
     const p = walker!.position;
     if (!w.outside(p.x, p.z, 2)) return;
+    // a joined block whose ground is still loading: a flyer, or a teleport waiting there, stays (a walker is held out)
+    if ((walker!.fly || teleportHold) && w.loadingAt(p.x, p.z)) return;
     const q = w.nearestInside(p.x, p.z, 2);
     p.x = q.x;
     p.z = q.z;
