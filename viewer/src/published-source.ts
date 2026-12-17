@@ -1,0 +1,510 @@
+/**
+ * Playing a block published by the publisher (tools/blocks/README.md, "Publishing") from any storage: a
+ * `TileSource` that reads the block's index and fetches each file by its content hash.
+ *
+ * - **Where a file is:** a resolver turns object keys into URLs, in batches. `baseUrlResolver(base)` is a static web
+ *   server or a public bucket (`base + key`); a hosted service passes one that asks its signing API and renews
+ *   expired URLs when asked (`renew`).
+ * - **Index:** the catalog names the active revision of the block and the SHA-256 of its index; the index is checked
+ *   against it, and its paths map the package's files to objects. A path the index does not list reads as missing.
+ * - **Cache:** Cache Storage keyed by the SHA-256 (content-cache.ts), so a file is downloaded once, whatever URL it
+ *   came from, and a revision shares the files it has in common with the last one. A small IndexedDB record of the
+ *   index opened lets the block play from the cache when the catalog cannot be read (offline).
+ * - **Misses:** concurrent reads of one file share one download; misses are gathered for a few milliseconds and
+ *   resolved in one batch; downloads run a few at a time, in the order they were asked for (the streamer asks for the
+ *   most urgent tiles first and has a few loads in flight, so its order is the priority). Preloads run in a background
+ *   lane that never takes the last slots. Every file is checked against its SHA-256 before it is used or cached. A
+ *   refused URL (401, 403, 410: expired or wrong signature) and a file that does not match its hash are tried once
+ *   more with a renewed URL; then the read fails. A read stops when every caller's signal is aborted.
+ * - **Memory:** nothing keeps the bytes after a read: the cache is on disk, the streamer keeps what it has decoded.
+ */
+import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from '../../tools/blocks/publish-format.ts';
+import type { WorldManifest } from '../../tools/map/world/types.ts';
+import { areaFiles, DEFAULT_PRELOAD_KINDS, type PreloadArea, type PreloadKind } from './area-files.ts';
+import { indexedDbRecords, openContentCache, type ContentCache, type IndexRecords } from './content-cache.ts';
+import { checkWorld, type FetchOptions, type TileSource } from './world-package.ts';
+
+/** An object the resolver is asked for: its key in the store, its SHA-256 (empty when not known) and size. */
+export interface PublishedObject {
+  key: string;
+  sha256: string;
+  size: number;
+}
+
+export interface ResolveOptions {
+  /** URLs given before were refused (expired, wrong signature): give new ones, not cached ones. */
+  renew?: boolean;
+}
+
+/** Turns object keys into URLs to GET, in batches; a key missing from the result fails that read. */
+export type Resolver = (objects: readonly PublishedObject[], signal?: AbortSignal, opts?: ResolveOptions) => Promise<Map<string, string>>;
+
+/** A static web server or a public bucket: the object at `baseUrl + key` (a relative base is relative to the page). */
+export function baseUrlResolver(baseUrl: string): Resolver {
+  const base = new URL(baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`, globalThis.location?.href);
+  return async (objects) => new Map(objects.map((o) => [o.key, new URL(o.key, base).href]));
+}
+
+export interface PublishedSourceOptions {
+  /** The catalog, or the URL of `catalog.json` (read without the HTTP cache: it changes). */
+  catalog: Catalog | string;
+  /** The block id, e.g. "2592-1200". */
+  block: string;
+  /** A revision of the block other than the active one (a race made on it). */
+  revision?: string;
+  /** SHA-256 of that revision's index (the catalog has only the active one's); without it a pinned index is checked by its block and revision only. */
+  indexSha256?: string;
+  resolve: Resolver;
+  /** Where files are kept; default the browser's Cache Storage; null: none (every read downloads). */
+  cache?: ContentCache | null;
+  /** The record of indexes seen; default IndexedDB; null: none. */
+  records?: IndexRecords | null;
+  /** Names the store in the records (default the catalog URL, else "default"). */
+  storeId?: string;
+  /** How long misses are gathered before one resolver call, ms (default 8). */
+  batchWindowMs?: number;
+  /** Most objects in one resolver call (default 64). */
+  batchSize?: number;
+  /** Downloads at once (default 6); preloads use at most this minus 2. */
+  concurrency?: number;
+  /** The fetch to use (tests). */
+  fetch?: typeof fetch;
+  log?: (message: string) => void;
+}
+
+/** Counters of a source (measurements, tests). */
+export interface PublishedStats {
+  /** Reads answered from the cache. */
+  cacheHits: number;
+  /** Reads that had to download. */
+  downloads: number;
+  /** Bytes downloaded (checked files only). */
+  bytes: number;
+  /** HTTP requests made for files and the index, renewed ones included. */
+  requests: number;
+  resolverCalls: number;
+  /** URLs renewed after a refusal. */
+  renewals: number;
+  /** Downloads whose bytes did not match their hash. */
+  integrityFailures: number;
+  /** Reads that failed (not aborted ones). */
+  failures: number;
+  /** Reads that joined a download already running. */
+  shared: number;
+}
+
+export interface PreloadResult {
+  /** Files of the areas. */
+  files: number;
+  /** Of them, already in the cache. */
+  cached: number;
+  /** Downloaded now. */
+  downloaded: number;
+  bytes: number;
+  /** Paths that failed. */
+  failed: string[];
+}
+
+export class PublishedError extends Error {}
+
+const abortError = (): Error => new DOMException('The read was aborted', 'AbortError');
+const REFUSED = new Set([401, 403, 410]);
+const BACKGROUND = 1;
+const FOREGROUND = 0;
+
+async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  let s = '';
+  for (const b of d) s += b.toString(16).padStart(2, '0');
+  return s;
+}
+
+/** One file's read, shared by everyone who reads it meanwhile. */
+interface Job {
+  sha256: string;
+  lane: number;
+  waiters: number;
+  readonly abort: AbortController;
+  readonly promise: Promise<ArrayBuffer>;
+}
+
+/** A miss waiting for its URL. */
+interface UrlRequest {
+  object: PublishedObject;
+  renew: boolean;
+  signal: AbortSignal;
+  resolve: (url: string) => void;
+  reject: (err: unknown) => void;
+}
+
+/** A download waiting for a slot; `go` is called with the slot already taken. */
+interface SlotWait {
+  lane: () => number;
+  signal: AbortSignal;
+  go: (background: boolean) => void;
+  fail: (err: unknown) => void;
+}
+
+/** Downloads objects: URLs from the resolver in batches, a few downloads at once, each checked by its hash and cached. */
+class ObjectFetcher {
+  readonly stats: PublishedStats = { cacheHits: 0, downloads: 0, bytes: 0, requests: 0, resolverCalls: 0, renewals: 0, integrityFailures: 0, failures: 0, shared: 0 };
+  readonly cache: ContentCache | undefined;
+  readonly log: (message: string) => void;
+  private readonly resolver: Resolver;
+  private readonly fetchImpl: typeof fetch;
+  private readonly batchWindowMs: number;
+  private readonly batchSize: number;
+  private readonly concurrency: number;
+  private urlQueue: UrlRequest[] = [];
+  private urlTimer: ReturnType<typeof setTimeout> | undefined;
+  private running = 0;
+  private runningBackground = 0;
+  private waiting: SlotWait[] = [];
+  private cacheWarned = false;
+
+  constructor(o: PublishedSourceOptions, cache: ContentCache | undefined) {
+    this.cache = cache;
+    this.resolver = o.resolve;
+    this.fetchImpl = o.fetch ?? globalThis.fetch.bind(globalThis);
+    this.log = o.log ?? ((m) => console.warn(`[published] ${m}`));
+    this.batchWindowMs = o.batchWindowMs ?? 8;
+    this.batchSize = Math.max(1, o.batchSize ?? 64);
+    this.concurrency = Math.max(1, o.concurrency ?? 6);
+  }
+
+  /** Downloads and checks an object (one more try with a renewed URL after a refusal or a hash mismatch), and caches it. An empty `sha256` is not checked or cached. */
+  async download(object: PublishedObject, type: string, what: string, signal: AbortSignal, lane: () => number): Promise<ArrayBuffer> {
+    this.stats.downloads++;
+    for (let attempt = 0; ; attempt++) {
+      const renew = attempt > 0;
+      if (renew) this.stats.renewals++;
+      const url = await this.urlFor(object, renew, signal);
+      const outcome = await this.withSlot(lane, signal, async () => {
+        this.stats.requests++;
+        const res = await this.fetchImpl(url, { signal, cache: 'no-store', credentials: 'omit' });
+        if (REFUSED.has(res.status)) return { refused: res.status } as const;
+        if (!res.ok) throw new PublishedError(`${what}: HTTP ${res.status}`);
+        return { bytes: await res.arrayBuffer() } as const;
+      });
+      if ('refused' in outcome) {
+        if (attempt === 0) continue;
+        throw new PublishedError(`${what}: HTTP ${outcome.refused} (refused again with a renewed URL)`);
+      }
+      const bytes = outcome.bytes;
+      if (object.sha256 && (await sha256Hex(bytes)) !== object.sha256) {
+        this.stats.integrityFailures++;
+        if (attempt === 0) continue;
+        throw new PublishedError(`${what}: the downloaded bytes do not match their SHA-256 (twice)`);
+      }
+      this.stats.bytes += bytes.byteLength;
+      if (this.cache && object.sha256) {
+        // the put copies the bytes at once; its end is not waited for
+        this.cache.put(object.sha256, bytes, type).catch((err: unknown) => {
+          if (this.cacheWarned) return;
+          this.cacheWarned = true;
+          this.log(`files are not being cached (${err instanceof Error ? err.message : String(err)}); they will be downloaded again`);
+        });
+      }
+      return bytes;
+    }
+  }
+
+  // ---------------------------------------------------------------- batched URLs
+
+  private urlFor(object: PublishedObject, renew: boolean, signal: AbortSignal): Promise<string> {
+    if (signal.aborted) return Promise.reject(abortError());
+    return new Promise((resolve, reject) => {
+      this.urlQueue.push({ object, renew, signal, resolve, reject });
+      if (this.urlQueue.length >= this.batchSize) this.flushUrls();
+      else this.urlTimer ??= setTimeout(() => this.flushUrls(), this.batchWindowMs);
+    });
+  }
+
+  private flushUrls(): void {
+    if (this.urlTimer !== undefined) clearTimeout(this.urlTimer);
+    this.urlTimer = undefined;
+    const queue = this.urlQueue.filter((r) => {
+      if (r.signal.aborted) r.reject(abortError());
+      return !r.signal.aborted;
+    });
+    this.urlQueue = [];
+    for (const renew of [false, true]) {
+      const group = queue.filter((r) => r.renew === renew);
+      for (let i = 0; i < group.length; i += this.batchSize) void this.resolveBatch(group.slice(i, i + this.batchSize), renew);
+    }
+  }
+
+  private async resolveBatch(batch: UrlRequest[], renew: boolean): Promise<void> {
+    if (!batch.length) return;
+    // the call is cancelled only when every read in it is
+    const abort = new AbortController();
+    let open = batch.length;
+    for (const r of batch) r.signal.addEventListener('abort', () => --open === 0 && abort.abort(), { once: true });
+    const objects = [...new Map(batch.map((r) => [r.object.key, r.object])).values()];
+    this.stats.resolverCalls++;
+    try {
+      const urls = await this.resolver(objects, abort.signal, renew ? { renew } : undefined);
+      for (const r of batch) {
+        const url = urls.get(r.object.key);
+        if (r.signal.aborted) r.reject(abortError());
+        else if (url) r.resolve(url);
+        else r.reject(new PublishedError(`${r.object.key}: no URL from the resolver`));
+      }
+    } catch (err) {
+      for (const r of batch) r.reject(r.signal.aborted ? abortError() : err);
+    }
+  }
+
+  // ---------------------------------------------------------------- download slots
+
+  /** Runs `fn` in a download slot: the foreground first, each lane in order; the background leaves two slots free. */
+  private async withSlot<T>(lane: () => number, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+    let background: boolean;
+    if (!this.waiting.length && this.canRun(lane())) background = this.take(lane());
+    else
+      background = await new Promise<boolean>((go, fail) => {
+        this.waiting.push({ lane, signal, go, fail });
+        signal.addEventListener('abort', () => this.pump(), { once: true });
+        this.pump();
+      });
+    try {
+      return await fn();
+    } finally {
+      this.running--;
+      if (background) this.runningBackground--;
+      this.pump();
+    }
+  }
+
+  private canRun(lane: number): boolean {
+    if (this.running >= this.concurrency) return false;
+    return lane !== BACKGROUND || this.runningBackground < Math.max(1, this.concurrency - 2);
+  }
+
+  /** Takes a slot; returns whether it is a background one. */
+  private take(lane: number): boolean {
+    this.running++;
+    if (lane === BACKGROUND) this.runningBackground++;
+    return lane === BACKGROUND;
+  }
+
+  /** Starts waiting downloads while slots are free: aborted ones are dropped, the foreground goes first. */
+  private pump(): void {
+    this.waiting = this.waiting.filter((w) => {
+      if (w.signal.aborted) w.fail(abortError());
+      return !w.signal.aborted;
+    });
+    for (;;) {
+      let i = this.canRun(FOREGROUND) ? this.waiting.findIndex((w) => w.lane() === FOREGROUND) : -1;
+      if (i < 0 && this.canRun(BACKGROUND)) i = this.waiting.findIndex((w) => w.lane() === BACKGROUND);
+      if (i < 0) return;
+      const [w] = this.waiting.splice(i, 1);
+      w!.go(this.take(w!.lane()));
+    }
+  }
+}
+
+export class PublishedSource implements TileSource {
+  readonly block: string;
+  readonly revision: string;
+  readonly index: BlockIndex;
+  /** The credits the map must be shown with. */
+  readonly credits: Credits;
+  private readonly fetcher: ObjectFetcher;
+  private readonly jobs = new Map<string, Job>();
+  private manifest: WorldManifest | undefined;
+
+  private constructor(index: BlockIndex, fetcher: ObjectFetcher) {
+    this.block = index.block;
+    this.revision = index.revision;
+    this.index = index;
+    this.credits = index.credits;
+    this.fetcher = fetcher;
+  }
+
+  /** Counters since `open` (the catalog and index reads included). */
+  get stats(): Readonly<PublishedStats> {
+    return this.fetcher.stats;
+  }
+
+  /**
+   * Reads the catalog and the block's index (checked against the catalog's hash). Without the catalog (offline) the
+   * index recorded the last time is used if it is still in the cache; otherwise this throws.
+   */
+  static async open(o: PublishedSourceOptions): Promise<PublishedSource> {
+    const cache = o.cache === undefined ? await openContentCache() : (o.cache ?? undefined);
+    const records = o.records === undefined ? indexedDbRecords() : (o.records ?? undefined);
+    const fetcher = new ObjectFetcher(o, cache);
+    const storeId = o.storeId ?? (typeof o.catalog === 'string' ? new URL(o.catalog, globalThis.location?.href).href : 'default');
+    const recordKey = `${storeId}/${o.block}`;
+
+    let catalog: Catalog | undefined;
+    let catalogError: unknown;
+    try {
+      catalog = typeof o.catalog === 'string' ? await readCatalog(o.catalog, o.fetch ?? globalThis.fetch.bind(globalThis)) : checkCatalog(o.catalog);
+    } catch (err) {
+      catalogError = err;
+    }
+    let revision = o.revision;
+    let sha = o.indexSha256;
+    let active = false;
+    if (catalog) {
+      const entry = catalog.blocks[o.block];
+      if (!entry) throw new PublishedError(`block ${o.block} is not in the catalog`);
+      revision ??= entry.active;
+      if (!revision) throw new PublishedError(`block ${o.block} has no active revision`);
+      if (!entry.revisions.includes(revision)) throw new PublishedError(`block ${o.block} has no revision ${revision}`);
+      active = revision === entry.active;
+      if (active) sha ??= entry.indexSha256;
+    } else {
+      const rec = await records?.get(recordKey);
+      const usable = rec && (!revision || rec.revision === revision) && (await cache?.has(rec.sha256));
+      if (!usable) throw catalogError;
+      fetcher.log(`the catalog could not be read (${catalogError instanceof Error ? catalogError.message : String(catalogError)}); playing revision ${rec.revision} from the cache`);
+      revision = rec.revision;
+      sha = rec.sha256;
+    }
+
+    // the index: from the cache when its hash is known, else downloaded (and checked against the hash when known)
+    const key = indexKey(o.block, revision);
+    let bytes = sha ? await cache?.get(sha) : undefined;
+    if (bytes && (await sha256Hex(bytes)) !== sha) bytes = undefined;
+    if (bytes) fetcher.stats.cacheHits++;
+    else bytes = await fetcher.download({ key, sha256: sha ?? '', size: 0 }, 'application/json', key, new AbortController().signal, () => FOREGROUND);
+    const index = checkBlockIndex(JSON.parse(new TextDecoder().decode(bytes)));
+    if (index.block !== o.block || index.revision !== revision) throw new PublishedError(`${key}: the index is of ${index.block} ${index.revision}`);
+    const indexSha = sha ?? (await sha256Hex(bytes));
+    // a pinned index without a known hash is cached under its own (it is the key the record keeps)
+    if (!sha) await cache?.put(indexSha, bytes, 'application/json').catch(() => undefined);
+    if (active || !catalog) await records?.put(recordKey, { block: o.block, revision, sha256: indexSha, at: new Date().toISOString() });
+    return new PublishedSource(index, fetcher);
+  }
+
+  /** The file entry of a package-relative path, or undefined when the block does not have it. */
+  entry(file: string): IndexedFile | undefined {
+    const path = file.replace(/^\.\//, '');
+    if (path === 'manifest.json') return this.index.manifest;
+    return Object.hasOwn(this.index.files, path) ? this.index.files[path] : undefined;
+  }
+
+  fetch(file: string, signal?: AbortSignal, _opts?: FetchOptions): Promise<ArrayBuffer | undefined> {
+    // `fresh` needs nothing: a revision's files never change
+    const entry = this.entry(file);
+    if (!entry) return Promise.resolve(undefined);
+    return this.read(file, entry, signal, FOREGROUND);
+  }
+
+  /**
+   * Loads the files covering `areas` (LV95 circles) into the cache, in the background lane: for a race course's
+   * corridor before a timed run. `onProgress(done, total)` hears each file settle. Resolves when all have settled;
+   * failed files are listed (a later read tries them again). Nothing is kept in memory.
+   */
+  async preload(areas: readonly PreloadArea[], onProgress?: (done: number, total: number) => void, opts: { signal?: AbortSignal; kinds?: readonly PreloadKind[] } = {}): Promise<PreloadResult> {
+    const manifest = await this.worldManifest(opts.signal);
+    const paths = areaFiles(manifest, areas, opts.kinds ?? DEFAULT_PRELOAD_KINDS).filter((p) => this.entry(p));
+    const result: PreloadResult = { files: paths.length, cached: 0, downloaded: 0, bytes: 0, failed: [] };
+    const cache = this.fetcher.cache;
+    let done = 0;
+    onProgress?.(0, paths.length);
+    await Promise.all(
+      paths.map(async (p) => {
+        const entry = this.entry(p)!;
+        try {
+          if (await cache?.has(entry.sha256)) result.cached++;
+          else {
+            await this.read(p, entry, opts.signal, BACKGROUND);
+            result.downloaded++;
+            result.bytes += entry.size;
+          }
+        } catch (err) {
+          if (opts.signal?.aborted) throw err;
+          result.failed.push(p);
+        }
+        onProgress?.(++done, paths.length);
+      }),
+    );
+    if (!cache && paths.length) this.fetcher.log('preload without a cache: the files were downloaded but not kept');
+    return result;
+  }
+
+  /** The block's world manifest (read once, through the cache). */
+  private async worldManifest(signal?: AbortSignal): Promise<WorldManifest> {
+    if (!this.manifest) {
+      const bytes = await this.read('manifest.json', this.index.manifest, signal, FOREGROUND);
+      this.manifest = checkWorld(JSON.parse(new TextDecoder().decode(bytes)));
+    }
+    return this.manifest;
+  }
+
+  /** A file from the cache, or downloaded once however many read it meanwhile; stops when every reader's signal is aborted. */
+  private read(path: string, entry: IndexedFile, signal: AbortSignal | undefined, lane: number): Promise<ArrayBuffer> {
+    if (signal?.aborted) return Promise.reject(abortError());
+    let job = this.jobs.get(entry.sha256);
+    if (job) {
+      this.fetcher.stats.shared++;
+      job.lane = Math.min(job.lane, lane);
+    } else {
+      const abort = new AbortController();
+      const created: Job = { sha256: entry.sha256, lane, waiters: 0, abort, promise: this.load(path, entry, abort.signal, () => created.lane) };
+      job = created;
+      this.jobs.set(entry.sha256, created);
+      const forget = () => void (this.jobs.get(created.sha256) === created && this.jobs.delete(created.sha256));
+      created.promise.then(forget, forget);
+    }
+    const j = job;
+    j.waiters++;
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        if (--j.waiters === 0) {
+          // nobody wants it any more: stop it, and let a later read start afresh
+          j.abort.abort();
+          if (this.jobs.get(j.sha256) === j) this.jobs.delete(j.sha256);
+        }
+        reject(abortError());
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      j.promise.then(
+        (buf) => {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          // every reader but the last gets its own copy: the streamer may hand its buffer to a decoder that takes it over
+          resolve(--j.waiters > 0 ? buf.slice(0) : buf);
+        },
+        (err: unknown) => {
+          if (settled) return;
+          settled = true;
+          j.waiters--;
+          signal?.removeEventListener('abort', onAbort);
+          reject(err);
+        },
+      );
+    });
+  }
+
+  private async load(path: string, entry: IndexedFile, signal: AbortSignal, lane: () => number): Promise<ArrayBuffer> {
+    const stats = this.fetcher.stats;
+    try {
+      const cached = await this.fetcher.cache?.get(entry.sha256);
+      if (signal.aborted) throw abortError();
+      if (cached && cached.byteLength === entry.size) {
+        stats.cacheHits++;
+        return cached;
+      }
+      return await this.fetcher.download({ key: fileKey(entry.sha256, path), sha256: entry.sha256, size: entry.size }, entry.type, path, signal, lane);
+    } catch (err) {
+      if (!signal.aborted) stats.failures++;
+      throw err;
+    }
+  }
+}
+
+/** Reads and checks a catalog without the HTTP cache. */
+async function readCatalog(url: string, fetchImpl: typeof fetch): Promise<Catalog> {
+  const res = await fetchImpl(url, { cache: 'no-cache', credentials: 'omit' });
+  if (!res.ok) throw new PublishedError(`${CATALOG_KEY}: HTTP ${res.status}`);
+  return checkCatalog(await res.json());
+}
