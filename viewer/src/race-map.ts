@@ -55,7 +55,9 @@ export interface RaceMapHost {
 }
 
 /** The list's own tab. */
+/** The built-in tab; plugin pages are kept apart by `pageTab`, so a page with any id cannot take its place. */
 const MY_RACES = 'mine';
+const pageTab = (id: string): string => `plugin:${id}`;
 
 export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp' | 'remove';
 const TOOLS: { id: Tool; label: string; key: string }[] = [
@@ -173,6 +175,8 @@ export class RaceMap implements MapOverlay {
   private lastMpp = 6;
   /** The list's tab: `MY_RACES` or a plugin page's id. */
   private tab = MY_RACES;
+  /** The plugin page on screen at the last render (its `onShow` runs each time it comes into view). */
+  private pageShown: PluginPage | undefined;
 
   /** The designer's tools; Remove object only where the host can remove things. */
   private tools(): typeof TOOLS {
@@ -319,10 +323,19 @@ export class RaceMap implements MapOverlay {
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
     const tabs = this.host.tabs?.() ?? [];
-    const page = tabs.find((t) => t.id === this.tab);
+    const page = tabs.find((t) => pageTab(t.id) === this.tab);
     if (!page) this.tab = MY_RACES;
     if (this.listShown && tabs.length) parts.push(this.tabBar(tabs));
-    if (this.listShown && page) parts.push(page.content);
+    const visible = this.listShown ? page : undefined;
+    if (visible && visible !== this.pageShown) {
+      try {
+        visible.onShow?.();
+      } catch (err) {
+        console.error(`[plugins] onShow of the races tab "${visible.id}" failed`, err);
+      }
+    }
+    this.pageShown = visible;
+    if (visible) parts.push(visible.content);
     else if (this.listShown) {
       parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)));
       if (list.length) parts.push(this.search);
@@ -342,16 +355,12 @@ export class RaceMap implements MapOverlay {
   private tabBar(tabs: readonly PluginPage[]): HTMLElement {
     const bar = el('div', { className: 'race-tabs' });
     bar.setAttribute('role', 'tablist');
-    for (const [id, title] of [[MY_RACES, 'My races'], ...tabs.map((t) => [t.id, t.title] as const)] as const) {
+    for (const [id, title] of [[MY_RACES, 'My races'], ...tabs.map((t) => [pageTab(t.id), t.title] as const)] as const) {
       const b = button(title, title, () => {
         this.tab = id;
+        // a click on the open page shows it again (its onShow refreshes it)
+        this.pageShown = undefined;
         this.render();
-        const page = tabs.find((t) => t.id === id);
-        try {
-          page?.onShow?.();
-        } catch (err) {
-          console.error(`[plugins] onShow of the races tab "${id}" failed`, err);
-        }
       });
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(id === this.tab));

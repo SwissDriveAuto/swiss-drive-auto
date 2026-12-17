@@ -70,6 +70,31 @@ describe('EventBus', () => {
     bus.emit('teleported', TELEPORT);
     assert.deepEqual(got, [1, 2, 2]);
   });
+
+  it('each listener gets its own copy of the payload', () => {
+    const bus = new EventBus();
+    const seen: string[] = [];
+    bus.on('teleported', (e) => {
+      seen.push(e.label);
+      e.label = 'forged';
+    });
+    bus.on('teleported', (e) => seen.push(e.label));
+    const payload = { ...TELEPORT };
+    bus.emit('teleported', payload);
+    assert.deepEqual(seen, ['an invented place', 'an invented place']);
+    assert.equal(payload.label, 'an invented place');
+  });
+
+  it('the same function subscribed twice is unsubscribed once per unsubscribe', () => {
+    const bus = new EventBus();
+    let n = 0;
+    const fn = () => n++;
+    const offA = bus.on('teleported', fn);
+    bus.on('teleported', fn);
+    offA();
+    bus.emit('teleported', TELEPORT);
+    assert.equal(n, 1);
+  });
 });
 
 describe('SlotRegistry', () => {
@@ -173,6 +198,29 @@ describe('PluginHost', () => {
     assert.match(out[1]!, /"rejecting"/);
     host.dispose();
     assert.equal(disposed, true);
+  });
+
+  it('a plugin left out or disposed cannot register later (a late callback)', async () => {
+    const { out, log } = logs();
+    const host = new PluginHost<string>(log);
+    const late: { ctx?: Parameters<GamePlugin<string>['setup']>[0] } = {};
+    await host.setup(
+      [
+        {
+          name: 'broken',
+          setup(ctx) {
+            late.ctx = ctx;
+            throw new Error('boom');
+          },
+        },
+      ],
+      base(),
+    );
+    late.ctx!.on('teleported', () => undefined);
+    late.ctx!.slot('hud.corner', { element: {} as HTMLElement });
+    assert.equal(host.events.count('teleported'), 0);
+    assert.equal(host.slots.get('hud.corner').length, 0);
+    assert.equal(out.length, 3);
   });
 
   it('a game disposed while a setup runs undoes that plugin when its setup ends, and sets up no more', async () => {

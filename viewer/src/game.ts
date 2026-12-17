@@ -39,7 +39,7 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
-import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -324,8 +324,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Shows the `race.finished` slot's content for a finish, or hides it (undefined). */
+  let finishShown: RaceFinishedEvent | undefined;
   function showFinished(result: RaceFinishedEvent | undefined): void {
-    const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(result)) : [];
+    finishShown = result;
+    const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(structuredClone(result))) : [];
     finishedEl.replaceChildren(...nodes);
     finishedEl.hidden = !nodes.length;
   }
@@ -789,6 +791,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let addressTiles: AddressTiles | undefined;
   /** Where the player is held while the world loads after a teleport (no physics until then). */
   let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
+  /** Where the last teleport put the player, and how they moved then. */
+  let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
   let teleporter: Teleporter | undefined;
   let teleportQueries: PlaceQueries | undefined;
 
@@ -843,6 +847,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
         xrRecentre = true;
+        // the `teleported` event reports this point, not where the player has moved by the time it is sent
+        const at = navPlayer();
+        placedAt = { x: at.x, z: at.z, mode: moveMode() };
       },
       setFlyY(y) {
         walker!.position.y = y;
@@ -866,11 +873,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
   async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !scenery) return false;
+    placedAt = undefined;
     const ok = await teleporter.go(x, z, opts);
     if (ok && !disposed) {
-      const p = navPlayer();
+      const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-      plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: moveMode() });
+      plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
     }
     return ok;
   }
@@ -963,7 +971,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         plugins.events.emit('raceFinished', ev);
         showFinished(ev);
       },
-      promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: r.race(id) })),
+      promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
     // the finished box goes with the run (aborted, left the car, a new run)
@@ -1020,7 +1028,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       tabs: () => plugins.slots.get('races.tabs'),
       raceButtons: (race) =>
         plugins.slots.get('races.raceActions').flatMap((entry) =>
-          (plugins.call('a races.raceActions entry', () => entry.buttons(race)) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
+          (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
         ),
     });
     void r.load();
@@ -1867,6 +1875,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (slot === 'settings.sections') settingsPage.refreshTabs();
     else if (slot === 'races.tabs' || slot === 'races.raceActions') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
+    else if (slot === 'race.finished' && finishShown) showFinished(finishShown);
     else if (slot === 'hud.corner') renderCorner();
   });
 
@@ -1887,13 +1896,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       game: handle,
       container,
       userStore,
-      settings: { get: () => settings, options: () => effectiveOptions(settings, urlSettings), apply: applySettings },
+      // copies both ways: a plugin changes the engine's settings only through apply
+      settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
       signal,
     });
     alive();
     // a dispose during a beforeStart (a sign-in left open) ends the start quietly instead of waiting for it
-    await Promise.race([beforeStart(), new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]);
+    // (the abort is watched before beforeStart runs: an entry may dispose the game at once)
+    const aborted = new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })));
+    await Promise.race([beforeStart(), aborted]);
     alive();
     await load();
     const origin = scenery?.origin;

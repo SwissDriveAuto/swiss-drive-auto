@@ -67,7 +67,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `on(event, fn)` | Subscribes to an event; returns the unsubscribe. |
 | `slot(name, spec)` | Mounts content into a slot; returns its removal. |
 | `userStore` | The user store the game runs with (undefined: none). |
-| `settings` | `get()` the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). |
+| `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. |
 | `note(text)` | Shows a note at the top of the screen. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
 
@@ -89,16 +89,18 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 | `race.finished` | `{ render(result: RaceFinishedEvent): Node \| undefined }` | A box in the lower middle after a finish, until the next run starts or the run ends (aborted, out of the vehicle). |
 | `hud.corner` | `{ element: HTMLElement }` | A line in the top-left corner under the location box (each in a `panel small` box). For "Signed in as …". |
 
-`PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it is shown. `PluginButton` is `{ label, title?, disabled?, onClick() }`, drawn with the engine's button style. `RaceRef` is `{ id, name, race }` (`race`: the saved `RaceDoc`, undefined while only a draft exists).
+`PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it comes into view (its tab chosen, or the list opened again on it). A races tab may have any `id`, even one of the engine's own tabs. `PluginButton` is `{ label, title?, disabled?, onClick() }`, drawn with the engine's button style. `RaceRef` is `{ id, name, race }` (`race`: a copy of the saved `RaceDoc`, undefined while only a draft exists).
 
 Slots draw again when entries are added or removed. Content takes the engine's CSS where it sits (buttons inside the settings and map panels look like theirs); a plugin brings its own CSS for anything else.
 
 ## Events
 
+Each listener (and each `race.finished` entry) gets its own copy of the payload: what one changes, the others and the engine never see.
+
 | Event | Payload |
 |---|---|
 | `worldReady` | `{ world, house, origin?, stamp? }`: the world package (and house) loaded and the first view ready; `stamp` is the package's `PackageStamp`. |
-| `raceStarted` | `{ raceId, race, vehicle, start, fromGate?, counts, stamp, physics }` |
+| `raceStarted` | `{ raceId, race, vehicle, start, fromGate?, counts, stamp, physics }`: the vehicle is on the line, ready; the clock starts later, when it drives off, and a run aborted before that has no finish. Not a time reference: use `raceFinished.time`. |
 | `raceFinished` | `{ raceId, race, vehicle, start, counts, time, splits, record, stamp, physics, physicsModified }` |
 | `teleported` | `{ x, z, e, n, label, mode }`: arrived after a teleport (map, race start, a removed object); scene and LV95 coordinates, `mode` walk, drive or fly. |
 | `settingsChanged` | `{ settings, options }`: settings were applied (the settings page, a key that changes a setting such as the vehicle, tree collisions or the looks, or a plugin); `options` are the ones in effect. |
