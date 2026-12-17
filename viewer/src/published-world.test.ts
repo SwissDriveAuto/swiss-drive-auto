@@ -319,6 +319,28 @@ test('an unavailable neighbour stays out and the edge of the world is drawn on i
   }
 });
 
+test('blocks share their downloads: an object in several blocks is downloaded once, read at once or after', async () => {
+  const log: string[] = [];
+  const w = await openWorld('2608-1184', {}, log);
+  try {
+    await grow(w);
+    const sources = (w as unknown as { sources: Map<string, import('./published-source.ts').PublishedSource> }).sources;
+    // the same object (a land cover tile of the artificial ground) under paths of different blocks
+    const byHash = new Map<string, [string, string][]>();
+    for (const [id, src] of sources) for (const [file, f] of Object.entries(src.index.files)) byHash.set(f.sha256, [...(byHash.get(f.sha256) ?? []), [id, file]]);
+    const [sha, paths] = [...byHash].find(([, p]) => new Set(p.map(([id]) => id)).size >= 3)!;
+    const downloads = () => log.filter((k) => k.includes(sha)).length;
+    const [a, b, c] = [...new Map(paths.map((p) => [p[0], p])).values()];
+    const [x, y] = await Promise.all([sources.get(a![0])!.fetch(a![1]), sources.get(b![0])!.fetch(b![1])]);
+    assert.deepEqual(new Uint8Array(x!), new Uint8Array(y!));
+    assert.equal(downloads(), 1, 'read at once by two blocks: one download');
+    await sources.get(c![0])!.fetch(c![1]);
+    assert.equal(downloads(), 1, 'read after by a third block: from the cache');
+  } finally {
+    w.dispose();
+  }
+});
+
 test('stitch jobs give the same bytes in a worker as inline, and fall back to inline when the worker fails', async () => {
   const w = await openWorld('2608-1184');
   let raw: ArrayBuffer;

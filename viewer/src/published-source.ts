@@ -171,6 +171,8 @@ class ObjectFetcher {
   private cacheWarned = false;
   /** Cache writes under way, by hash. */
   private readonly puts = new Map<string, Promise<void>>();
+  /** Reads under way, by hash: shared by every source on this fetcher (the blocks of one map share objects). */
+  readonly jobs = new Map<string, Job>();
 
   constructor(o: PublishedSourceOptions, cache: ContentCache | undefined) {
     this.cache = cache;
@@ -226,6 +228,12 @@ class ObjectFetcher {
   async stored(sha256: string): Promise<boolean> {
     await this.puts.get(sha256);
     return !!(await this.cache?.has(sha256));
+  }
+
+  /** The cached copy of an object, once its write (if under way) has ended: a read right after a download finds it. */
+  async cached(sha256: string): Promise<ArrayBuffer | undefined> {
+    await this.puts.get(sha256);
+    return this.cache?.get(sha256);
   }
 
   // ---------------------------------------------------------------- batched URLs
@@ -333,7 +341,6 @@ export class PublishedSource implements TileSource {
   readonly credits: Credits;
   /** @internal shared with the sources opened with `share: this` */
   readonly fetcher: ObjectFetcher;
-  private readonly jobs = new Map<string, Job>();
   private manifest: WorldManifest | undefined;
 
   private constructor(index: BlockIndex, indexSha256: string, fetcher: ObjectFetcher) {
@@ -475,14 +482,14 @@ export class PublishedSource implements TileSource {
   /** A file from the cache, or downloaded once however many read it meanwhile; stops when every reader's signal is aborted. */
   private read(path: string, entry: IndexedFile, signal: AbortSignal | undefined, lane: number): Promise<ArrayBuffer> {
     if (signal?.aborted) return Promise.reject(abortError());
-    let job = this.jobs.get(entry.sha256);
+    let job = this.fetcher.jobs.get(entry.sha256);
     if (job) this.fetcher.stats.shared++;
     else {
       const abort = new AbortController();
       const created: Job = { sha256: entry.sha256, waiters: 0, foreground: 0, abort, promise: this.load(path, entry, abort.signal, () => (created.foreground > 0 ? FOREGROUND : BACKGROUND)) };
       job = created;
-      this.jobs.set(entry.sha256, created);
-      const forget = () => void (this.jobs.get(created.sha256) === created && this.jobs.delete(created.sha256));
+      this.fetcher.jobs.set(entry.sha256, created);
+      const forget = () => void (this.fetcher.jobs.get(created.sha256) === created && this.fetcher.jobs.delete(created.sha256));
       created.promise.then(forget, forget);
     }
     const j = job;
@@ -502,7 +509,7 @@ export class PublishedSource implements TileSource {
         if (leave() === 0) {
           // nobody wants it any more: stop it, and let a later read start afresh
           j.abort.abort();
-          if (this.jobs.get(j.sha256) === j) this.jobs.delete(j.sha256);
+          if (this.fetcher.jobs.get(j.sha256) === j) this.fetcher.jobs.delete(j.sha256);
         }
         reject(abortError());
       };
@@ -529,7 +536,7 @@ export class PublishedSource implements TileSource {
   private async load(path: string, entry: IndexedFile, signal: AbortSignal, lane: () => number): Promise<ArrayBuffer> {
     const stats = this.fetcher.stats;
     try {
-      const cached = await this.fetcher.cache?.get(entry.sha256);
+      const cached = await this.fetcher.cached(entry.sha256);
       if (signal.aborted) throw abortError();
       // a cached copy is checked like a download (a damaged one is downloaded again and replaced)
       if (cached && cached.byteLength === entry.size && (await sha256Hex(cached)) === entry.sha256) {
