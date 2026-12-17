@@ -14,6 +14,10 @@ export class Splash {
     this.el = el;
     this.bar = el.querySelector<HTMLElement>('.splash-fill')!;
     this.text = el.querySelector<HTMLElement>('.splash-status')!;
+    // shown again from the start (a game started again after `dispose` reuses the screen)
+    el.hidden = false;
+    el.classList.remove('splash-out', 'splash-error');
+    this.bar.style.width = '0%';
   }
 
   /**

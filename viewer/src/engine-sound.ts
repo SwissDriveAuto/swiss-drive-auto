@@ -311,10 +311,24 @@ export class EngineSound {
   packs: SoundPack[] = [];
   onPacks: (() => void) | undefined;
 
+  /** Aborted by `dispose`: removes the wake-up listeners. */
+  private readonly listening = new AbortController();
+  private disposed = false;
+
   constructor(target: EventTarget = globalThis) {
     // the browser starts audio only after a gesture on the page
     const wake = () => void this.ctx?.resume().catch(() => undefined);
-    for (const t of ['keydown', 'pointerdown', 'touchstart']) target.addEventListener(t, wake, { passive: true });
+    for (const t of ['keydown', 'pointerdown', 'touchstart']) target.addEventListener(t, wake, { passive: true, signal: this.listening.signal });
+  }
+
+  /** Stops listening and closes the audio context; the sound stays silent afterwards. */
+  dispose(): void {
+    this.disposed = true;
+    this.listening.abort();
+    void this.ctx?.close().catch(() => undefined);
+    this.ctx = undefined;
+    this.engine = this.skid = this.crunch = this.wind = undefined;
+    this.master = undefined;
   }
 
   /** Reads the list of recorded packs, where there is one. */
@@ -331,7 +345,7 @@ export class EngineSound {
   }
 
   private setup(): AudioContext | undefined {
-    if (this.ctx) return this.ctx;
+    if (this.ctx || this.disposed) return this.ctx;
     const AC = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
     if (!AC) return undefined;
     const ctx = (this.ctx = new AC());

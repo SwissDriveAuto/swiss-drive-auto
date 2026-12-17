@@ -315,7 +315,7 @@ kbd {
   }
 }
 /* the VR button would sit on the dashboard; driving is desktop only anyway */
-body.driving #VRButton {
+.yourmap-game.driving #VRButton {
   display: none !important;
 }
 
@@ -323,7 +323,7 @@ body.driving #VRButton {
 .pad-only {
   display: none;
 }
-body.gamepad .pad-only {
+.yourmap-game.gamepad .pad-only {
   display: revert;
 }
 
@@ -369,9 +369,9 @@ body.gamepad .pad-only {
 #settings[hidden] {
   display: none;
 }
-body.settings-open #help,
-body.settings-open #help-pad,
-body.settings-open #VRButton {
+.yourmap-game.settings-open #help,
+.yourmap-game.settings-open #help-pad,
+.yourmap-game.settings-open #VRButton {
   display: none !important;
 }
 .settings-panel {
@@ -997,7 +997,7 @@ body.settings-open #VRButton {
 }
 
 /* the mouse cursor hides while the pad is in use or while driving, until the mouse moves */
-body.cursor-idle,
-body.cursor-idle * {
+.yourmap-game.cursor-idle,
+.yourmap-game.cursor-idle * {
   cursor: none !important;
 }

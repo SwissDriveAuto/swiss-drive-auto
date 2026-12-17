@@ -23,9 +23,12 @@ export class DesktopInput {
   private paused = false;
   private drag: { x: number; y: number } | null = null;
   private readonly onAction: (a: Action) => void;
+  /** Aborted by `dispose`: removes the window listeners. */
+  private readonly listening = new AbortController();
 
   constructor(canvas: HTMLCanvasElement, onAction: (a: Action) => void) {
     this.onAction = onAction;
+    const { signal } = this.listening;
     const look = (dx: number, dy: number): void => {
       this.yaw -= dx * this.sensitivity;
       this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - (this.invertY ? -dy : dy) * this.sensitivity));
@@ -67,9 +70,14 @@ export class DesktopInput {
         else if (document.pointerLockElement === canvas) document.exitPointerLock();
         else void canvas.requestPointerLock?.()?.catch?.(() => undefined);
       }
-    });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    }, { signal });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code), { signal });
+    window.addEventListener('blur', () => this.keys.clear(), { signal });
+  }
+
+  /** Stops listening to the keyboard (the canvas listeners go with the canvas). */
+  dispose(): void {
+    this.listening.abort();
   }
 
   /** Whether a mouse button is held to look around. */

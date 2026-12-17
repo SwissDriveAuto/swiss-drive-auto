@@ -146,6 +146,8 @@ export class MapScreen {
   private lastFrame = 0;
   /** When the map opened: the key press that opened it does not close it again. */
   private openedAt = 0;
+  /** Aborted by `dispose`: removes the window listener. */
+  private readonly listening = new AbortController();
 
   constructor(host: MapScreenHost) {
     this.host = host;
@@ -725,7 +727,13 @@ export class MapScreen {
         this.search.select();
       } else used = false;
       if (used) e.preventDefault();
-    });
+    }, { signal: this.listening.signal });
+  }
+
+  /** Stops listening to the keyboard and takes the map off the page. */
+  dispose(): void {
+    this.listening.abort();
+    this.root.remove();
   }
 
   // ---------------------------------------------------------------- gamepad

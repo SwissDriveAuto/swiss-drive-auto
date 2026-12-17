@@ -28,6 +28,8 @@ export class ConfirmDialog {
   private padDown = new Set<number>();
   /** The browser's gamepads (tests pass their own). */
   private readonly pads: () => readonly (PadState | null)[];
+  /** Aborted by `dispose`: removes the window listener. */
+  private readonly listening = new AbortController();
 
   constructor(pads: () => readonly (PadState | null)[] = () => (navigator.getGamepads?.() ?? []) as readonly (PadState | null)[]) {
     this.pads = pads;
@@ -48,7 +50,13 @@ export class ConfirmDialog {
     this.root.append(box);
     // a click on the backdrop is no answer; it only keeps the click from reaching what lies below
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
-    window.addEventListener('keydown', (e) => this.key(e), { capture: true });
+    window.addEventListener('keydown', (e) => this.key(e), { capture: true, signal: this.listening.signal });
+  }
+
+  /** Stops listening to the keyboard and takes the dialog off the page. */
+  dispose(): void {
+    this.listening.abort();
+    this.root.remove();
   }
 
   get isOpen(): boolean {

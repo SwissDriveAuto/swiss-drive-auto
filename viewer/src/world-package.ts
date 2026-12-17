@@ -431,7 +431,8 @@ export class WorldStreamer implements Scenery {
   private readonly facadeMats: FacadeMaterials;
   private readonly farLook = { value: 0 };
   private readonly roadMats;
-  private readonly source: TileSource;
+  /** Where the package's files come from. */
+  readonly source: TileSource;
   private readonly fittedLevel: number;
   private refined = new Set<string>();
   private display = new Set<string>();
@@ -447,6 +448,8 @@ export class WorldStreamer implements Scenery {
   private readonly size = new Vector2();
   private lastFocus = new Vector3();
   private settleWaiters: { resolve: () => void; until: number; onProgress?: (done: number, total: number) => void }[] = [];
+  /** Set by `dispose`: nothing streams any more. */
+  private closed = false;
   private loadedBytes = 0;
   private counters = { loaded: 0, unloaded: 0, failed: 0 };
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
@@ -611,7 +614,7 @@ export class WorldStreamer implements Scenery {
     const zs = this.cut.map((p) => p[1]);
     this.cutBox = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
     // tiles already loaded under the house are loaded again with the cut (their materials are set up once)
-    for (const it of [...this.items.values()]) if (it.kind === 'terrain' && it.object && this.overlapsCut(it.box)) this.dispose(it.key);
+    for (const it of [...this.items.values()]) if (it.kind === 'terrain' && it.object && this.overlapsCut(it.box)) this.unloadItem(it.key);
     // the far box of the building the house replaces
     for (const it of this.items.values())
       if (it.kind === 'far' && it.object && this.overlapsCut(it.box))
@@ -982,6 +985,7 @@ export class WorldStreamer implements Scenery {
   }
 
   update(camera: Camera, focus: Vector3, now: number): void {
+    if (this.closed) return;
     this.frame++;
     this.facadeMats.setLow(this.opts.quality() === 'low');
     const cam = camera as PerspectiveCamera;
@@ -1135,6 +1139,7 @@ export class WorldStreamer implements Scenery {
 
   /** Resolves when every item the view wants is done (or after the timeout); `onProgress` hears the count each frame meanwhile. */
   settled(timeoutMs = 30000, onProgress?: (done: number, total: number) => void): Promise<void> {
+    if (this.closed) return Promise.resolve();
     return new Promise((resolve) => this.settleWaiters.push({ resolve, until: performance.now() + timeoutMs, onProgress }));
   }
 
@@ -1500,10 +1505,10 @@ export class WorldStreamer implements Scenery {
     const go = planUnload(resident, keep, budget);
     // and tiles not wanted for 20 s whatever the budget, lines and missing ones included
     for (const r of resident) if (!keep.has(r.id) && this.frame - r.lastUsed > 1200 && !go.includes(r.id)) go.push(r.id);
-    for (const key of go) this.dispose(key);
+    for (const key of go) this.unloadItem(key);
   }
 
-  private dispose(key: string): void {
+  private unloadItem(key: string): void {
     const it = this.items.get(key);
     if (!it) return;
     this.items.delete(key);
@@ -1536,6 +1541,16 @@ export class WorldStreamer implements Scenery {
     }
     if (it.state === 'ready') this.loadedBytes -= it.bytes;
     this.counters.unloaded++;
+  }
+
+  /** Stops streaming for good: aborts the loads in flight, frees every tile, lets waiting `settled` calls go and leaves the scene. */
+  dispose(): void {
+    this.closed = true;
+    for (const it of this.items.values()) it.abort?.abort();
+    for (const key of [...this.items.keys()]) this.unloadItem(key);
+    for (const w of this.settleWaiters) w.resolve();
+    this.settleWaiters = [];
+    this.root.removeFromParent();
   }
 
   // ---------------------------------------------------------------- driving

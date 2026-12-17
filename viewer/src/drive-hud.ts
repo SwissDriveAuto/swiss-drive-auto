@@ -49,9 +49,13 @@ export class DriveHud {
   /** A user race (races.ts `hud()`): its text and gates replace the checkpoint run's; race starts show on the minimap. */
   race: { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } | undefined;
 
-  constructor(root: HTMLElement, minimap: Minimap) {
+  /** The game's container: it carries the `driving` class while the HUD shows (the stylesheet hides other panels then). */
+  private readonly state: HTMLElement;
+
+  constructor(root: HTMLElement, minimap: Minimap, state: HTMLElement) {
     this.minimap = minimap;
     this.root = root;
+    this.state = state;
     this.speed = root.querySelector('#drive-kmh')!;
     this.run = root.querySelector('#drive-run')!;
     this.guide = root.querySelector('#drive-guide')!;
@@ -62,7 +66,7 @@ export class DriveHud {
   set visible(on: boolean) {
     this.root.hidden = !on;
     this.minimap.visible = on && this.showMap;
-    document.body.classList.toggle('driving', on);
+    this.state.classList.toggle('driving', on);
   }
 
   update(d: Driving, now: number, camera: PerspectiveCamera): void {

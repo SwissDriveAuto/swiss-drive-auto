@@ -172,7 +172,7 @@
   pointer-events: none;
   max-width: min(560px, calc(100vw - 40px));
 }
-body.driving #nav {
+.yourmap-game.driving #nav {
   top: 104px;
 }
 #nav[hidden] {

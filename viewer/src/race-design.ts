@@ -28,6 +28,8 @@ import { BOOST_DEFAULTS, RAMP_LIMITS, type BoostMode } from './ramp.ts';
 
 export interface Designer3dHost {
   races: Races;
+  /** The element the designer's panel is added to (the game's container). */
+  parent: HTMLElement;
   /** Where the player stands (or the car), its heading and the view's heading, and whether driving. */
   pose(): { x: number; z: number; yaw: number; viewYaw: number; driving: boolean };
   /** The road under (x, z), facing along it the way closest to `yaw`; undefined off the roads. */
@@ -78,11 +80,13 @@ export class Designer3d {
   private confirmTimer: ReturnType<typeof setTimeout> | undefined;
   /** The race's selection was chosen (a click, the select keys, a new item): Delete acts on it, not on the middle of the view. */
   private raceChosen = false;
+  /** Aborted by `dispose`: removes the window listener. */
+  private readonly listening = new AbortController();
 
   constructor(host: Designer3dHost) {
     this.host = host;
     this.panel = el('div', { id: 'race-design', className: 'panel', hidden: true });
-    document.body.appendChild(this.panel);
+    host.parent.appendChild(this.panel);
     host.races.subscribe(() => this.render());
     window.addEventListener('keydown', (e) => {
       if (!this.on || !(e.ctrlKey || e.metaKey) || (e.target instanceof HTMLInputElement && !editorUndoInField(e))) return;
@@ -92,7 +96,14 @@ export class Designer3d {
       else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) ed.redo();
       else return;
       e.preventDefault();
-    });
+    }, { signal: this.listening.signal });
+  }
+
+  /** Stops the undo / redo keys and the delete question's timer, and takes the panel off the page. */
+  dispose(): void {
+    this.listening.abort();
+    clearTimeout(this.confirmTimer);
+    this.panel.remove();
   }
 
   get on(): boolean {
