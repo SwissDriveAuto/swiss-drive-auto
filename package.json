@@ -1,15 +1,22 @@
 {
   "name": "your-map-your-rules",
+  "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./engine": "./viewer/src/engine.ts",
+    "./engine/style.css": "./viewer/src/style.css",
+    "./engine/map.css": "./viewer/src/map.css",
+    "./package.json": "./package.json"
+  },
   "engines": {
     "node": ">=24.2"
   },
   "scripts": {
-    "typecheck": "tsc && tsc -p viewer",
+    "typecheck": "tsc && tsc -p viewer && tsc -p examples/custom-host",
     "test": "node --test \"tools/**/*.test.ts\" \"viewer/**/*.test.ts\"",
-    "check": "npm run typecheck && npm test",
+    "check": "npm run typecheck && npm test && npm run example:build",
     "setup": "node tools/setup/main.ts",
     "blocks": "node tools/blocks/main.ts",
     "swisstopo:download": "node tools/swisstopo-download/main.ts",
@@ -21,7 +28,9 @@
     "map:world": "node tools/map/main.ts world",
     "viewer:dev": "vite --config viewer/vite.config.ts",
     "viewer:build": "vite build --config viewer/vite.config.ts",
-    "viewer:preview": "vite preview --config viewer/vite.config.ts"
+    "viewer:preview": "vite preview --config viewer/vite.config.ts",
+    "example:dev": "vite --config examples/custom-host/vite.config.ts",
+    "example:build": "vite build --config examples/custom-host/vite.config.ts"
   },
   "dependencies": {
     "ajv": "^8.20.0",
