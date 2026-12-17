@@ -144,6 +144,30 @@ describe('road tunnels in the viewer', () => {
     assert.ok(outer >= 4, 'the outer walls are drawn');
   });
 
+  it('leaves out the walls of a tube where the collar of a merged mouth encloses them', () => {
+    const line: RoadCentreline = { kind: 'Zufahrt', surface: 'paved', width: 6, carried: false, tunnel: {}, points: Array.from({ length: 16 }, (_, i) => [i * 2, 500, 0]).flat(), profile: [0, 500, 0, 30, 500, 0], shoulder: 0 };
+    const hw = tubeSection(6, 0).halfWidth;
+    const wallsUpTo = (g: ReturnType<typeof tubeGeometry>, x1: number) => {
+      const pos = g!.getAttribute('position');
+      const idx = g!.getIndex()!;
+      const tube = g!.getAttribute('vtTube');
+      let n = 0;
+      for (let t = 0; t < idx.count; t += 3) {
+        const vs = [0, 1, 2].map((k) => idx.getX(t + k));
+        const x = vs.reduce((s, v) => s + pos.getX(v), 0) / 3;
+        const u = vs.reduce((s, v) => s + tube.getX(v), 0) / 3;
+        const h = vs.reduce((s, v) => s + tube.getY(v), 0) / 3;
+        if (x < x1 && h > 0.5 && Math.abs(Math.abs(u) - hw) < 0.01) n++;
+      }
+      return n;
+    };
+    // the collar encloses the first 8 m
+    const covered = (x: number) => x < 8;
+    assert.ok(wallsUpTo(tubeGeometry([line]), 6.5) > 0, 'drawn without a mouth');
+    assert.equal(wallsUpTo(tubeGeometry([line], (x) => covered(x)), 6.5), 0, 'not drawn inside the collar');
+    assert.ok(wallsUpTo(tubeGeometry([line], (x) => covered(x)), 30) > 0, 'drawn beyond it');
+  });
+
   it('keeps the walls of a long segment whose two ends lie inside other tubes', () => {
     // a 4 m tube from x = 0 to 30 with a wider tube ending at each end: its end stations are inside them, its middle is not
     const line = (w: number, x0: number, x1: number): RoadCentreline => ({ kind: 'Zufahrt', surface: 'paved', width: w, carried: false, tunnel: {}, points: [x0, 500, 0, x1, 500, 0], profile: [0, 500, 0, x1 - x0, 500, 0], shoulder: 0 });

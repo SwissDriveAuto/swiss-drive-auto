@@ -91,13 +91,44 @@ const leftOf = (dx: number, dz: number): [number, number] => {
 
 type Station = { x: number; y: number; z: number; nx: number; nz: number; s: number };
 
+const lerpStation = (a: Station, c: Station, t: number): Station => ({ x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t, z: a.z + (c.z - a.z) * t, nx: a.nx + (c.nx - a.nx) * t, nz: a.nz + (c.nz - a.nz) * t, s: a.s + (c.s - a.s) * t });
+
+/** Halvings of a station interval where the walls are partly inside another tube (down to about a thirty-second of it). */
+const REFINE_DEPTH = 5;
+
+/**
+ * Adds stations where a wall is only partly inside another tube between two
+ * stations, so the part that stays is cut along the other tube's edge, not a
+ * whole long quad kept or dropped: halves the interval until every wall point
+ * is hidden at both ends and in the middle, or at none of them.
+ */
+function refineStations(ring: readonly (readonly [number, number])[], stations: Station[], hidden: (x: number, y: number, z: number) => boolean): Station[] {
+  const hide = (st: Station): boolean[] => ring.map(([u, h]) => h >= 0 && hidden(st.x + st.nx * u, st.y + h, st.z + st.nz * u));
+  const out: Station[] = stations.length ? [stations[0]!] : [];
+  const between = (a: Station, ha: boolean[], c: Station, hc: boolean[], depth: number): void => {
+    if (depth < REFINE_DEPTH) {
+      const m = lerpStation(a, c, 0.5);
+      const hm = hide(m);
+      if (ring.some((_, k) => ha[k] !== hc[k] || ha[k] !== hm[k])) {
+        between(a, ha, m, hm, depth + 1);
+        between(m, hm, c, hc, depth + 1);
+        return;
+      }
+    }
+    out.push(c);
+  };
+  for (let i = 0; i + 1 < stations.length; i++) between(stations[i]!, hide(stations[i]!), stations[i + 1]!, hide(stations[i + 1]!), 0);
+  return out;
+}
+
 /**
  * Sweeps the ring along stations (x, y, z, left offset (nx, nz), s) with the ring's quads between them.
  * `hidden`: a wall or vault point that is not drawn (inside another tube); a quad with all four corners hidden is left out.
  */
-function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
+function sweep(b: Builder, sec: TubeSection, stationsIn: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
   const ring = tubeRing(sec);
   const edges = ringEdges(ring.length);
+  const stations = hidden ? refineStations(ring, stationsIn, hidden) : stationsIn;
   let prev: { ids: number[]; hide: boolean[]; at: (readonly [number, number, number])[] } | undefined;
   for (const st of stations) {
     const at = ring.map(([u, h]) => [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as const);
@@ -207,12 +238,16 @@ function closeJoints(b: Builder, tubes: readonly { sec: TubeSection; stations: S
   }
 }
 
-/** The tubes of a road tile's tunnel lines as one geometry, or undefined without any. */
-export function tubeGeometry(lines: readonly RoadCentreline[]): BufferGeometry | undefined {
+/**
+ * The tubes of a road tile's tunnel lines as one geometry, or undefined
+ * without any. `covered`: points that another structure encloses (the collar
+ * of a merged mouth), where the walls are not drawn either.
+ */
+export function tubeGeometry(lines: readonly RoadCentreline[], covered?: (x: number, y: number, z: number) => boolean): BufferGeometry | undefined {
   const b = new Builder();
   const tubes = lines.filter((l) => l.tunnel).map((l) => ({ sec: tubeSection(l.width, l.shoulder ?? 0), stations: stationsOf(l) }));
   // two tunnel lines in one bore (a carriageway each): the walls of one inside the other are not drawn, so the two read as one wide tunnel
-  for (const t of tubes) sweep(b, t.sec, t.stations, TUBE_KIND.tube, (x, y, z) => tubes.some((o) => o !== t && insideTube(o.sec, o.stations, x, y, z)));
+  for (const t of tubes) sweep(b, t.sec, t.stations, TUBE_KIND.tube, (x, y, z) => !!covered?.(x, y, z) || tubes.some((o) => o !== t && insideTube(o.sec, o.stations, x, y, z)));
   closeJoints(b, tubes);
   return b.geometry();
 }

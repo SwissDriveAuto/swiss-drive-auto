@@ -229,6 +229,21 @@ export function portalLocal(p: Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' 
   return { a, u: -qx * p.dz + qz * p.dx, deck: p.y + p.grade * a };
 }
 
+/**
+ * Whether (x, y, z) lies inside the collar of a merged mouth where it reaches
+ * in past the outermost portal (`reach`): the walls of the lines that lead in
+ * are not drawn there, the collar is the wall over the union of their tubes.
+ */
+export function insideMouth(p: TunnelPortal, x: number, y: number, z: number): boolean {
+  if (!p.reach || p.closed) return false;
+  const { a, u, deck } = portalLocal(p, x, z);
+  if (a < 0 || a > p.reach + 0.3) return false;
+  const sec = tubeSection(p.width, p.shoulder);
+  if (Math.abs(u) > sec.halfWidth - 0.05) return false;
+  const h = y - deck;
+  return h > -0.05 && h < roofAt(sec, u) - 0.05;
+}
+
 /** The head wall reaches this far beside the tube, and this far above its crown, m. */
 export const HEAD_WALL_WING = 4;
 export const HEAD_WALL_TOP = 2.5;

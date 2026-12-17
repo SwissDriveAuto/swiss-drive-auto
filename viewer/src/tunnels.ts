@@ -18,7 +18,7 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
-import { collarDeck, HEAD_WALL_WING, insideOpening, mergeMouths, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, HEAD_WALL_WING, insideMouth, insideOpening, mergeMouths, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork } from './roadnet.ts';
@@ -83,6 +83,8 @@ export class Tunnels {
   /** Portal indices per CELL m cell of their position. */
   private readonly grid = new Map<string, number[]>();
   private readonly tubes = new Map<string, Mesh>();
+  /** The loaded centreline tiles, to build their tubes again when the portals arrive. */
+  private readonly files = new Map<string, RoadLinesFile>();
   private readonly mouths = new Map<string, Mouths>();
   /** The opening boxes in use (the shader's and the collision's). */
   private active: OpeningBox[] = [];
@@ -109,6 +111,8 @@ export class Tunnels {
       if (list) list.push(i);
       else this.grid.set(k, [i]);
     });
+    // the tubes next to a merged mouth depend on the portals: build the loaded ones again
+    if (this.portals.some((p) => p.reach)) for (const [id, file] of this.files) this.buildTile(id, file);
   }
 
   get portalCount(): number {
@@ -129,15 +133,35 @@ export class Tunnels {
 
   /** The tubes of a loaded road centreline tile. */
   addTile(id: string, file: RoadLinesFile): void {
-    this.removeTile(id);
-    const g = tubeGeometry(file.lines);
+    this.files.set(id, file);
+    this.buildTile(id, file);
+  }
+
+  /** The tile's tubes, without the walls the collar of a merged mouth encloses. */
+  private buildTile(id: string, file: RoadLinesFile): void {
+    this.removeMesh(id);
+    const g = tubeGeometry(file.lines, (x, y, z) => this.inMouth(x, y, z));
     if (!g) return;
     const m = tunnelMesh(g, this.material, `tunnels/${id}`);
     this.tubes.set(id, m);
     this.root.add(m);
   }
 
+  /** Whether a point lies inside the collar of a merged mouth near it. */
+  private inMouth(x: number, y: number, z: number): boolean {
+    let hit = false;
+    this.near(x, z, 60, (p) => {
+      if (!hit && p.reach && insideMouth(p, x, y, z)) hit = true;
+    });
+    return hit;
+  }
+
   removeTile(id: string): void {
+    this.files.delete(id);
+    this.removeMesh(id);
+  }
+
+  private removeMesh(id: string): void {
     const m = this.tubes.get(id);
     if (!m) return;
     m.removeFromParent();
@@ -288,6 +312,7 @@ export class Tunnels {
 
   dispose(): void {
     for (const id of [...this.tubes.keys()]) this.removeTile(id);
+    this.files.clear();
     for (const m of this.mouths.values()) m.mesh.geometry.dispose();
     this.mouths.clear();
     this.material.dispose();
