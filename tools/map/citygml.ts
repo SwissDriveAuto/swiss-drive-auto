@@ -56,9 +56,12 @@ export async function readEnvelope(file: string): Promise<Rect | undefined> {
   let text = '';
   for await (const chunk of gmlText(file)) {
     text += chunk;
-    const m = /<gml:lowerCorner>\s*([\d.\-]+)\s+([\d.\-]+)[^<]*<\/gml:lowerCorner>\s*<gml:upperCorner>\s*([\d.\-]+)\s+([\d.\-]+)/.exec(text);
+    // only the document's own envelope, before the first member: a member's envelope is one building's
+    const member = text.indexOf('<core:cityObjectMember');
+    const head = member < 0 ? text : text.slice(0, member);
+    const m = /<gml:lowerCorner>\s*([\d.\-]+)\s+([\d.\-]+)[^<]*<\/gml:lowerCorner>\s*<gml:upperCorner>\s*([\d.\-]+)\s+([\d.\-]+)/.exec(head);
     if (m) return { minE: Number(m[1]), minN: Number(m[2]), maxE: Number(m[3]), maxN: Number(m[4]) };
-    if (text.length > 200_000 || text.includes('<core:cityObjectMember')) return undefined;
+    if (text.length > 200_000 || member >= 0) return undefined;
   }
   return undefined;
 }

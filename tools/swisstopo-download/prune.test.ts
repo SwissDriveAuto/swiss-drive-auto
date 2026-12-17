@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { run } from './main.ts';
-import { groupRects, PRUNE_MARGIN_M } from './prune.ts';
+import { applyPrune, groupRects, planPrune, PRUNE_MARGIN_M, readKeepList } from './prune.ts';
 import { readManifest, type ManifestEntry } from './manifest.ts';
 
 const ALTI = 'ch.swisstopo.swissalti3d';
@@ -84,22 +84,69 @@ test('--yes removes exactly the files outside the keep list plus margin, and the
 });
 
 test('the kept rectangles carry the build margin', async () => {
-  const [r] = await groupRects({ cells: ['2600,1200'], datasets: ['terrain-2m'] }, '/nonexistent');
+  const [r] = groupRects({ cells: ['2600,1200'], datasets: ['terrain-2m'] });
   assert.deepEqual(r, { minE: 2600000 - PRUNE_MARGIN_M, minN: 1200000 - PRUNE_MARGIN_M, maxE: 2601000 + PRUNE_MARGIN_M, maxN: 1201000 + PRUNE_MARGIN_M });
 });
 
-test('a built block keeps only the cells it was built with', async () => {
+test('a block is kept whole, also when only some of its cells were built', async () => {
   const f = await fixture();
   try {
+    // its root terrain spans the whole block: tiles outside the built cells are inputs too
     await mkdir(path.join(f.data, 'ch', '2592-1200'), { recursive: true });
-    await writeFile(path.join(f.data, 'ch', '2592-1200', 'block.json'), JSON.stringify({ id: '2592-1200', cells: ['2600,1200', '2601,1200'] }));
+    await writeFile(path.join(f.data, 'ch', '2592-1200', 'block.json'), JSON.stringify({ id: '2592-1200', cells: ['2600,1200'] }));
     await writeFile(f.keepFile, JSON.stringify({ ...f.keep, keep: [{ blocks: ['2592-1200'], datasets: ['terrain-2m'] }] }));
     await prune(f.data, f.keepFile, '--yes');
-    assert.ok(exists(f.dir, ALTI, 'swissalti3d_2022_2601-1200_2_2056_5728.tif'));
-    assert.ok(exists(f.dir, ALTI, 'swissalti3d_2022_2602-1200_2_2056_5728.tif'), 'the margin reaches the neighbouring tile');
-    assert.ok(!exists(f.dir, ALTI, 'swissalti3d_2022_2603-1200_2_2056_5728.tif'));
+    for (const e of [2600, 2601, 2602, 2603]) assert.ok(exists(f.dir, ALTI, `swissalti3d_2022_${e}-1200_2_2056_5728.tif`));
   } finally {
     await rm(f.data, { recursive: true });
+  }
+});
+
+test('cells and blocks off the national grid are refused (E and N swapped)', async () => {
+  const f = await fixture();
+  try {
+    for (const k of [{ cells: ['1200,2600'] }, { blocks: ['1200-2592'] }, { cells: [2600] }]) {
+      await writeFile(f.keepFile, JSON.stringify({ ...f.keep, keep: [{ ...k, datasets: ['terrain-2m'] }] }));
+      await assert.rejects(readKeepList(f.keepFile), /outside|not a/);
+    }
+  } finally {
+    await rm(f.data, { recursive: true });
+  }
+});
+
+test('a sheet whose only envelope is one building is kept (its extent is unknown)', async () => {
+  const f = await fixture();
+  try {
+    const member = '<core:cityObjectMember><bldg:Building gml:id="b"><gml:Envelope><gml:lowerCorner>2700000 1100000 0</gml:lowerCorner><gml:upperCorner>2700010 1100010 0</gml:upperCorner></gml:Envelope></bldg:Building></core:cityObjectMember>';
+    await writeFile(path.join(f.dir, BLD, 'sheet-far.gml'), `<CityModel>${member}</CityModel>`);
+    await prune(f.data, f.keepFile, '--yes');
+    assert.ok(exists(f.dir, BLD, 'sheet-far.gml'));
+  } finally {
+    await rm(f.data, { recursive: true });
+  }
+});
+
+test('a file behind a linked folder is not removed and stays in the manifest', async () => {
+  const f = await fixture();
+  const other = await mkdtemp(path.join(os.tmpdir(), 'vt-prune-other-'));
+  try {
+    const name = 'swissimage-dop10_2022_2700-1100_2_2056.tif';
+    await writeFile(path.join(other, name), 'elsewhere');
+    await symlink(other, path.join(f.dir, 'linked'));
+    const m = (await readManifest(f.dir))!;
+    m.entries.push({ ...m.entries.find((e) => e.dataset === 'imagery-2m')!, asset: name, item: name, collection: 'linked', path: `linked/${name}` });
+    await writeFile(path.join(f.dir, 'manifest.json'), JSON.stringify(m));
+    const plan = await planPrune({ swisstopoDir: f.dir, keep: await readKeepList(f.keepFile) });
+    assert.ok(plan.removed.some((e) => e.path === `linked/${name}`));
+    const { failed } = await applyPrune(f.dir, plan);
+    assert.deepEqual(failed.map((x) => x.path), [`linked/${name}`]);
+    assert.equal(await readFile(path.join(other, name), 'utf8'), 'elsewhere');
+    const paths = (await readManifest(f.dir))!.entries.map((e) => e.path);
+    assert.ok(paths.includes(`linked/${name}`), 'a file not removed keeps its entry');
+    assert.ok(!paths.some((p) => p.includes('2602-1200')), 'the others are removed');
+  } finally {
+    await rm(f.data, { recursive: true });
+    await rm(other, { recursive: true });
   }
 });
 

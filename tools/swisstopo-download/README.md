@@ -65,11 +65,11 @@ The keep list is `<data-dir>/personal/swisstopo-keep.json` (or `--keep <file>`);
   ] }
 ```
 
-- A block keeps the cells it was built with (its `block.json` in `--map-dir`, default `<data-dir>/ch`), or the whole 16 km block when it is not built. A cell is a 1 km square, "E,N" in km.
+- A block keeps its whole 16 km square, also when only some of its cells were built: its coarse terrain tiles span the whole block and read every raster there. A cell is a 1 km square, "E,N" in km. Blocks and cells must lie on Switzerland's grid, so swapped E and N are refused.
 - Tile datasets (`terrain-2m`, `terrain-0.5m`, `imagery-2m`, `imagery-0.1m`, `buildings`) are kept only where a group lists them: a tile dataset in no group is removed completely. A tile is kept when it touches a kept cell plus the 100 m margin a build reads around it; a buildings map sheet when its extent touches one (a sheet whose extent cannot be read is kept).
 - National files (`roads`, `addresses`, `heights-national`, `boundaries`) are always kept; `--drop roads,…` removes the named ones.
 - Files in the folder that the manifest does not list (an extracted `.gpkg`, `*.bak`, `*.unreadable-*`) are listed and never removed.
-- It refuses a missing, empty or wrong keep list, and while a `.part` file shows a download is running or was interrupted. The previous manifest is kept as `manifest.json.bak`.
+- It refuses a missing, empty or wrong keep list, and while a `.part` file shows a download is running or was interrupted. The previous manifest is kept as `manifest.json.bak`. Files are deleted first and the manifest written after, without the entries of the files that are gone: a file that cannot be deleted (or whose folder is a link leading out of the download folder) stays on disk and in the manifest, and the command exits with 1.
 - The swissTLM3D GeoPackage extracted next to the zip is only a cache: the build extracts it again from the zip when it is missing (10 GB of disk while building). Keep the zip, which the downloader tracks; the extracted file can be deleted by hand.
 
 ## Data credit
