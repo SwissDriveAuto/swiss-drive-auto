@@ -13,7 +13,7 @@ Never commit:
 - Coordinates, EGID, parcel number or footprint of a specific private house.
 - Floor plans, measurements, photos, Sweet Home 3D files, house packages or models of a real house.
 
-This covers code, documentation, tests, fixtures, sample data, comments, file names, branch names and commit messages. Canton-level scope and the names of public datasets are fine.
+This covers code, documentation, tests, fixtures, sample data, comments, file names, branch names and commit messages. Canton-level scope and the names of public datasets are fine. The one exception is a contributor's own commit author and `Signed-off-by` line (see `CONTRIBUTING.md`): the identity they choose to publish, ideally with a no-reply e-mail address.
 
 How to work with personal data instead:
 

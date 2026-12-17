@@ -26,6 +26,8 @@ Signed-off-by: Your Name <you@example.com>
 
 It means you agree to the [Developer Certificate of Origin 1.1](https://developercertificate.org/) and to the licence terms above for that commit. This is not legal advice.
 
+`git commit -s` copies the name and e-mail of your git configuration into the commit. That is your own public contributor identity, which you choose; it is the one exception to the "no names or e-mail addresses" rule in `AGENTS.md`, and it covers only you, never anyone else. To keep your private address out of the history, set the name you want to be known by and your GitHub no-reply address (`git config user.email <id>+<user>@users.noreply.github.com`, shown in your GitHub e-mail settings) before signing off.
+
 ## Workflow
 
 - Conventional Commits with an all-lowercase subject: `type(scope): short subject`.
