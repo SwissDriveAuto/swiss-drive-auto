@@ -80,6 +80,17 @@ describe('settings storage', () => {
     assert.ok(store.data.has(SETTINGS_KEY));
   });
 
+  it('a reset to the defaults does not bring back settings left under the old key', () => {
+    const store = new MemoryStorage();
+    const s = defaultSettings();
+    s.options.invertY = true;
+    assert.equal(saveSettings(store, s), true);
+    store.data.set(LEGACY_SETTINGS_KEY, store.data.get(SETTINGS_KEY)!);
+    assert.equal(saveSettings(store, defaultSettings()), true);
+    assert.equal(store.data.has(LEGACY_SETTINGS_KEY), false);
+    assert.deepEqual(loadSettings(store).settings, defaultSettings());
+  });
+
   it('ignores unknown actions and malformed entries, never throws', () => {
     const raw = {
       version: 1,

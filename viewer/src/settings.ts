@@ -315,11 +315,15 @@ export function loadSettings(storage: SettingsStorage | undefined): { settings: 
   return fromStored(raw);
 }
 
-/** Saves the settings (removes the entry when everything is at its default); false when the browser refuses. */
+/**
+ * Saves the settings (removes the entry when everything is at its default); false when the browser refuses.
+ * An entry under the old key is removed too, so a reset cannot bring old settings back on the next load.
+ */
 export function saveSettings(storage: SettingsStorage | undefined, s: Settings): boolean {
   if (!storage) return false;
   const stored = toStored(s);
   try {
+    storage.removeItem(LEGACY_SETTINGS_KEY);
     if (!stored.bindings && !stored.options) storage.removeItem(SETTINGS_KEY);
     else storage.setItem(SETTINGS_KEY, JSON.stringify(stored));
     return true;

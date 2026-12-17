@@ -33,6 +33,7 @@ import {
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import type { PluginPage } from './plugins.ts';
 import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
   /** The settings as stored (not including URL overrides). */
@@ -506,7 +507,7 @@ export class SettingsPage {
       this.optionsTable(s, VIEW_OPTIONS),
       el('h3', {}, 'Walking and flying'),
       this.optionsTable(s, MOVING_OPTIONS),
-      el('p', { className: 'small' }, `Saved in this browser only (localStorage, key “vt.settings.v1”), as the differences from the defaults. Address options (${Object.values(URL_OPTIONS)
+      el('p', { className: 'small' }, `Saved in this browser only (localStorage, key “${SETTINGS_KEY}”), as the differences from the defaults. Address options (${Object.values(URL_OPTIONS)
         .map((p) => `?${p}=`)
         .join(', ')}) override the saved values for one visit.`),
     ];
