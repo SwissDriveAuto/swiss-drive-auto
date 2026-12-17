@@ -341,7 +341,12 @@ export class RaceMap implements MapOverlay {
       const b = button(title, title, () => {
         this.tab = id;
         this.render();
-        tabs.find((t) => t.id === id)?.onShow?.();
+        const page = tabs.find((t) => t.id === id);
+        try {
+          page?.onShow?.();
+        } catch (err) {
+          console.error(`[plugins] onShow of the races tab "${id}" failed`, err);
+        }
       });
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(id === this.tab));

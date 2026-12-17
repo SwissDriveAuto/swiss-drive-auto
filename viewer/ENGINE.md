@@ -71,7 +71,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `note(text)` | Shows a note at the top of the screen. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
 
-When the game is disposed, the plugins' dispose functions run in reverse setup order, then every subscription and slot entry they made is removed.
+When the game is disposed, the plugins' dispose functions run in reverse setup order, then every subscription and slot entry they made is removed. A plugin whose `setup` is still running when the game is disposed is undone as soon as its `setup` ends; a game disposed during a `beforeStart` stops waiting for it (`ready` then resolves without loading).
 
 **Errors:** a plugin never breaks the game. A `setup` that throws or rejects is logged and the plugin is left out (what it registered before the error is removed). A listener, a slot callback, a button's `onClick`, a `beforeStart` or a dispose that throws is logged and the game goes on; a failed `beforeStart` counts as done. A `setup` or `beforeStart` that never resolves holds the game at its start: that is the point of `beforeStart`, and a plugin's own responsibility elsewhere.
 
@@ -101,9 +101,9 @@ Slots draw again when entries are added or removed. Content takes the engine's C
 | `raceStarted` | `{ raceId, race, vehicle, start, fromGate?, counts, stamp, physics }` |
 | `raceFinished` | `{ raceId, race, vehicle, start, counts, time, splits, record, stamp, physics, physicsModified }` |
 | `teleported` | `{ x, z, e, n, label, mode }`: arrived after a teleport (map, race start, a removed object); scene and LV95 coordinates, `mode` walk, drive or fly. |
-| `settingsChanged` | `{ settings, options }`: the settings page or a plugin applied settings; `options` are the ones in effect. |
+| `settingsChanged` | `{ settings, options }`: settings were applied (the settings page, a key that changes a setting such as the vehicle, tree collisions or the looks, or a plugin); `options` are the ones in effect. |
 
-For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car` or `bike`; `start` is `normal` (start panel, races list, flag), `teleport` (the same, after a teleport to a far start), `restart` (back to the start line during a run) or `test` (a test drive from the designer, `fromGate` set when it starts before a gate); `counts` is false for a test drive; `time` and `splits` are seconds from the moment the vehicle moved off the line; `record` is a new personal best for this vehicle; `physics` is `{ carTopSpeed, bikeTopSpeed, treeCollisions }` at the start or the finish; `physicsModified` is true when these differ from the defaults (`DEFAULT_OPTIONS`) or changed during the run. A leaderboard can count only runs with `counts`, `start !== 'test'` and `!physicsModified`, on the `stamp` it expects.
+For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car` or `bike`; `start` is `normal` (start panel, races list, flag), `teleport` (the same, after a teleport to a far start), `restart` (back to the start line during a run) or `test` (a test drive from the designer, `fromGate` set when it starts before a gate); `counts` is false for a test drive; `time` and `splits` are seconds from the moment the vehicle moved off the line; `record` is a new personal best for this vehicle; `physics` is `{ carTopSpeed, bikeTopSpeed, treeCollisions }` at the start or the finish; `physicsModified` is true when these differ from the defaults (`DEFAULT_OPTIONS`) or changed during the run. A leaderboard can count only runs with `counts`, `start !== 'test'` and `!physicsModified`, on the `stamp` it expects; it must also compare the race itself (`race` is a copy as driven, and a race may be edited under the same id) and take into account removed buildings and trees (they change what a vehicle hits: run without `features.removals`, or check the user's removals). The events come from the player's browser: they say what happened, they are not proof of it.
 
 ## Versions and stability
 

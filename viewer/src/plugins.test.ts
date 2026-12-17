@@ -175,6 +175,33 @@ describe('PluginHost', () => {
     assert.equal(disposed, true);
   });
 
+  it('a game disposed while a setup runs undoes that plugin when its setup ends, and sets up no more', async () => {
+    const host = new PluginHost<string>();
+    const order: string[] = [];
+    let finish: () => void = () => undefined;
+    const done = host.setup(
+      [
+        {
+          name: 'slow',
+          async setup(ctx) {
+            ctx.on('teleported', () => undefined);
+            await new Promise<void>((r) => (finish = r));
+            return () => void order.push('dispose slow');
+          },
+        },
+        { name: 'later', setup: () => void order.push('setup later') },
+      ],
+      base(),
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    host.dispose();
+    finish();
+    await done;
+    assert.deepEqual(order, ['dispose slow']);
+    assert.equal(host.events.count('teleported'), 0);
+    assert.deepEqual(host.names, []);
+  });
+
   it('a throwing dispose is logged and the others are still disposed', async () => {
     const { out, log } = logs();
     const host = new PluginHost<string>(log);

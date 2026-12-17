@@ -296,7 +296,14 @@ export class SettingsPage {
     this.render();
     this.panel.scrollTop = 0;
     this.tabs.get(tab)?.focus();
-    this.pluginPage(tab)?.onShow?.();
+    const page = this.pluginPage(tab);
+    if (page?.onShow) {
+      try {
+        page.onShow();
+      } catch (err) {
+        console.error(`[plugins] onShow of the settings page "${page.id}" failed`, err);
+      }
+    }
   }
 
   private render(): void {

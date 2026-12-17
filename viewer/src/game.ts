@@ -491,8 +491,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The switch-vehicle key: the other vehicle, remembered in the settings; while driving it takes the place of the one in use. */
   function switchVehicle(): void {
     const next = { ...settings, options: { ...settings.options, vehicle: (settings.options.vehicle + 1) % VEHICLE_CHOICES.length } };
-    useSettings(next);
-    saveSettings(settingsStorage, next);
+    applySettings(next);
     const kind = chosenVehicle(next.options);
     hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]}${settings.options.notes === 0 ? ` (${keys('drive')} gets on)` : ''}`);
   }
@@ -1240,8 +1239,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         );
         {
           const next = { ...settings, options: { ...settings.options, buildingLook: BUILDING_LOOKS.indexOf(buildingStyle) } };
-          useSettings(next);
-          saveSettings(settingsStorage, next);
+          applySettings(next);
         }
         break;
       case 'ground':
@@ -1598,8 +1596,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!scenery || !walker?.fly || driving?.active) return;
     const kmh = stepFlySpeed(settings.options.flySpeed, dir);
     const next = { ...settings, options: { ...settings.options, flySpeed: kmh } };
-    useSettings(next);
-    saveSettings(settingsStorage, next);
+    applySettings(next);
     hud.setNote(`Flying speed ${kmh} km/h (with the run key up to ${Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX))} km/h)`);
   }
 
@@ -1609,9 +1606,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const shown = helpEl.hidden ? Math.min(level, 1) : level;
     const next = nextHelpLevel(shown, !!driving?.active);
     const s = { ...settings, options: { ...settings.options, helpLevel: next } };
-    useSettings(s);
+    applySettings(s);
     helpEl.hidden = next < 2;
-    saveSettings(settingsStorage, s);
     // no note: the level is visible on screen and in Settings → World and display
   }
 
@@ -1622,8 +1618,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Switches a display option on or off and remembers it in the settings. */
   function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
     const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
-    useSettings(next);
-    saveSettings(settingsStorage, next);
+    applySettings(next);
     hud.setNote(`${label} ${next.options[key] ? 'on' : 'off'}`);
   }
 
@@ -1641,8 +1636,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     hud.setNote(GROUND_NOTES[shown] + missing);
     if (!remember) return;
     const next = { ...settings, options: { ...settings.options, groundLook: GROUND_LOOKS.indexOf(shown) } };
-    useSettings(next);
-    saveSettings(settingsStorage, next);
+    applySettings(next);
   }
 
   /** Y: the ground in the game look (land cover and trees), or the aerial imagery low or high; remembered in the settings. */
@@ -1874,7 +1868,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       signal,
     });
     alive();
-    await beforeStart();
+    // a dispose during a beforeStart (a sign-in left open) ends the start quietly instead of waiting for it
+    await Promise.race([beforeStart(), new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]);
     alive();
     await load();
     const origin = scenery?.origin;

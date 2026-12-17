@@ -308,8 +308,15 @@ export class PluginHost<Handle = unknown> {
         },
       };
       try {
-        const dispose = await plugin.setup(ctx);
-        this.active.push({ plugin, undo, dispose: typeof dispose === 'function' ? dispose : undefined });
+        const result = await plugin.setup(ctx);
+        const dispose = typeof result === 'function' ? result : undefined;
+        if (this.disposed) {
+          // the game was disposed while this setup ran: undo it at once
+          if (dispose) this.call(`dispose of plugin "${plugin.name}"`, dispose);
+          for (const off of undo.reverse()) off();
+          return;
+        }
+        this.active.push({ plugin, undo, dispose });
       } catch (err) {
         this.log(`plugin "${plugin.name}" failed to set up and is left out`, err);
         for (const off of undo.reverse()) off();
