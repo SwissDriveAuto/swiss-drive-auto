@@ -156,7 +156,7 @@ Low is the old rendering (the same counts as before). Medium and high cost about
 `MAP_DIR` may also point at a folder of map blocks (`data/ch`, built with `npm run blocks -- build`): the server then shows every built block as one world, in the frame of the block `MAP_START` (default the first), see `viewer/stitch.ts` and the spec's "Map blocks". Blocks built while the server runs appear after a reload.
 
 ```bash
-MAP_DIR=data/ch MAP_START=2688-1168 npm run viewer:dev
+MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev   # then https://localhost:5173/?at=2717700,1095800 (Lugano)
 ```
 
 `MAP_DIR` is a world package (`npm run map:world`, see [`tools/map`](../tools/map/README.md#world-package-large-areas-loaded-by-distance)), or a folder of map blocks. A package of the old single-square kind (`format` `village-twin-village`) is no longer read; the viewer says so.
