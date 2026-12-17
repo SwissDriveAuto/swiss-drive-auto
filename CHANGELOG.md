@@ -9,7 +9,8 @@ Saved maps (Download Map / Manage Maps). Not breaking: everything is new or opti
 - `SavedMaps` over a `PublishedWorld`: `download(block, revision?)` saves a block revision completely (quota checked first, persistent storage asked for, every file checked against its hash, in the background lane), `pause`, `remove`, `clear`, `blocks({ check })` (area, size, saved revisions, progress, updates available, eviction found), `estimate()`, `onChange`. Records in IndexedDB (`indexedDbSaved`, `memorySaved`); `SavedMapsError` with a `reason`; helpers `revisionObjects`, `unreferenced`, `formatBytes`.
 - `savedMapsPlugin(saved)`: the "Saved maps" settings page; `SAVED_MAPS_NOTES`, the notes it shows players.
 - `ContentCache.delete` (optional): `openContentCache` and `memoryContentCache` have it; a cache without it keeps removed maps' files.
-- `PublishedSource.fill(paths, onProgress?, { signal, verify })` (loads files into the cache in the background lane; `verify` reads back and checks cached copies) and `keepIndex()`; `preload` uses `fill`. `PublishedWorld.catalog`, `storeId`, `sourceFor(block, revision?, indexSha256?)` (a revision on the world's queue and cache without joining it), `opened(block)` and `remember(block, revision, indexSha256)` (the revision that plays offline).
+- `PublishedSource.fill(paths, onProgress?, { signal, verify })` (loads files into the cache in the background lane; `verify` reads back and checks cached copies) and `keepIndex()`; `preload` uses `fill`. `PublishedWorld.catalog`, `storeId`, `sourceFor(block, revision?, indexSha256?)` (a revision on the world's queue and cache without joining it), `opened(block)` and `remember(block, revision, indexSha256)` (the revision that plays offline). Offline, `PublishedSource.open` prefers the revision saved complete (`savedRecordKey`) to the one opened last.
+- `idbStore` writes resolve once their transaction has committed.
 
 ## 0.1.3 — 2026-12-17
 
