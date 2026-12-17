@@ -1,0 +1,362 @@
+/**
+ * Plugins, slots and events: how a host app adds its own UI and logic to the game without changing engine files
+ * (viewer/ENGINE.md). `startGame({ plugins })` calls each plugin's `setup` with a `PluginContext`; the plugin subscribes
+ * to `GameEvents` and mounts content into the engine's named `slots`. This module holds the parts that do not touch
+ * the game: the event bus, the slot registry and the plugin host with its error policy.
+ *
+ * Error policy (tested in plugins.test.ts): a plugin never breaks the game. A `setup` that throws or rejects is logged
+ * and the plugin is dropped (whatever it registered before the error is removed); a listener, slot callback,
+ * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
+ */
+import type { RaceDoc, PackageStamp } from './race-model.ts';
+import type { Options, Settings } from './settings.ts';
+import type { UserStore } from './user-store.ts';
+import type { VehicleKind } from './vehicle.ts';
+
+// ---------------------------------------------------------------- events
+
+/** The settings that change how a vehicle drives (a leaderboard may count only runs with the defaults). */
+export interface PhysicsOptions {
+  /** Top speeds on paved roads, km/h (settings.ts `carTopSpeed`, `bikeTopSpeed`). */
+  carTopSpeed: number;
+  bikeTopSpeed: number;
+  /** Tree trunks stop the vehicle. */
+  treeCollisions: boolean;
+}
+
+/**
+ * How a run began: `normal` from the start panel, the races list or a flag; `teleport` the same after a teleport to a far
+ * start; `restart` back to the start line during a run; `test` a test drive from the designer (from the start or a gate).
+ */
+export type RaceStartKind = 'normal' | 'teleport' | 'restart' | 'test';
+
+export interface RaceStartedEvent {
+  raceId: string;
+  /** A copy of the race as it is driven. */
+  race: RaceDoc;
+  vehicle: VehicleKind;
+  start: RaceStartKind;
+  /** A test drive: the gate it starts before (undefined: from the start line). */
+  fromGate?: number;
+  /** The run can set a best time (not a test drive). */
+  counts: boolean;
+  /** The world package the race is driven on. */
+  stamp: PackageStamp;
+  physics: PhysicsOptions;
+}
+
+export interface RaceFinishedEvent {
+  raceId: string;
+  race: RaceDoc;
+  vehicle: VehicleKind;
+  start: RaceStartKind;
+  counts: boolean;
+  /** s, from the moment the vehicle moved off the start line. */
+  time: number;
+  /** Time at each gate, s from the start (checkpoints of every lap, then the finish). */
+  splits: number[];
+  /** A new best time of this player with this vehicle (always false for a test drive). */
+  record: boolean;
+  stamp: PackageStamp;
+  /** The physics options at the finish. */
+  physics: PhysicsOptions;
+  /** The physics options differ from the defaults (settings.ts `DEFAULT_OPTIONS`) or changed during the run. */
+  physicsModified: boolean;
+}
+
+export interface TeleportedEvent {
+  /** Scene coordinates (x east, z south, m) and LV95 east / north. */
+  x: number;
+  z: number;
+  e: number;
+  n: number;
+  label: string;
+  /** How the player arrived. */
+  mode: 'walk' | 'drive' | 'fly';
+}
+
+export interface SettingsChangedEvent {
+  /** The stored settings. */
+  settings: Settings;
+  /** The options in effect (the stored ones with this visit's overrides). */
+  options: Options;
+}
+
+export interface WorldReadyEvent {
+  /** A world package was loaded (else only the house). */
+  world: boolean;
+  house: boolean;
+  /** The world package's origin (LV95, m), when there is one. */
+  origin?: { e0: number; n0: number };
+  stamp?: PackageStamp;
+}
+
+/** Every event and its payload. */
+export interface GameEvents {
+  worldReady: WorldReadyEvent;
+  raceStarted: RaceStartedEvent;
+  raceFinished: RaceFinishedEvent;
+  teleported: TeleportedEvent;
+  settingsChanged: SettingsChangedEvent;
+}
+
+export type GameEventName = keyof GameEvents;
+export type Listener<K extends GameEventName> = (payload: GameEvents[K]) => void;
+
+/** Typed subscribe / unsubscribe; a throwing listener is logged and the others still run. */
+export class EventBus {
+  private readonly listeners = new Map<GameEventName, Set<(p: never) => void>>();
+  private readonly log: (message: string, err: unknown) => void;
+
+  constructor(log: (message: string, err: unknown) => void = defaultLog) {
+    this.log = log;
+  }
+
+  /** Calls `fn` on each `name` event; returns the unsubscribe. */
+  on<K extends GameEventName>(name: K, fn: Listener<K>): () => void {
+    let set = this.listeners.get(name);
+    if (!set) this.listeners.set(name, (set = new Set()));
+    set.add(fn as (p: never) => void);
+    return () => void set.delete(fn as (p: never) => void);
+  }
+
+  emit<K extends GameEventName>(name: K, payload: GameEvents[K]): void {
+    // a copy: a listener may unsubscribe (or subscribe) while the event is delivered
+    for (const fn of [...(this.listeners.get(name) ?? [])]) {
+      try {
+        (fn as Listener<K>)(payload);
+      } catch (err) {
+        this.log(`a "${name}" listener failed`, err);
+      }
+    }
+  }
+
+  /** The number of listeners of `name` (tests). */
+  count(name: GameEventName): number {
+    return this.listeners.get(name)?.size ?? 0;
+  }
+
+  clear(): void {
+    this.listeners.clear();
+  }
+}
+
+// ---------------------------------------------------------------- slots
+
+/** A race as the races list shows it, for `races.raceActions` and `race.startPanel`. */
+export interface RaceRef {
+  id: string;
+  name: string;
+  /** The saved race (undefined while it is only a draft). */
+  race: RaceDoc | undefined;
+}
+
+/** A button the engine draws (with its own button style) for a plugin. */
+export interface PluginButton {
+  /** The button's text (set as text, never as HTML). */
+  label: string;
+  /** Its tooltip. */
+  title?: string;
+  disabled?: boolean;
+  onClick(): void;
+}
+
+/** A page of the settings, or a tab of the races list: a title and an element the plugin owns and updates. */
+export interface PluginPage {
+  /** Unique within the slot; used for the tab's id. */
+  id: string;
+  /** The tab's text. */
+  title: string;
+  /** Shown while the page is open (the engine moves it in and out; it is never cleared). */
+  content: HTMLElement;
+  /** Called each time the page is shown (to refresh it). */
+  onShow?(): void;
+}
+
+/** What each slot takes. */
+export interface SlotSpecs {
+  /**
+   * Before the game loads: the engine shows `element` (empty, full-screen above the loading screen, class
+   * `yourmap-before-start`) and waits for `run` to resolve before it loads the world. For a sign-in screen.
+   */
+  beforeStart: { run(element: HTMLElement): Promise<void> };
+  /** An extra page (tab) of the settings page. */
+  'settings.sections': PluginPage;
+  /** An extra tab of the map's races list, beside "My races". */
+  'races.tabs': PluginPage;
+  /** Extra buttons in each row of the races list and in the box of a picked start flag. */
+  'races.raceActions': { buttons(race: RaceRef): readonly PluginButton[] };
+  /** Extra content at the bottom of a race's start panel (for example a leaderboard); undefined: none for this race. */
+  'race.startPanel': { render(race: RaceRef): Node | undefined };
+  /** Content shown after a finish, until the next run or leaving the car. */
+  'race.finished': { render(result: RaceFinishedEvent): Node | undefined };
+  /** A short status line in the top-left corner, under the location box (class `panel small`). */
+  'hud.corner': { element: HTMLElement };
+}
+
+export type SlotName = keyof SlotSpecs;
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'races.tabs', 'races.raceActions', 'race.startPanel', 'race.finished', 'hud.corner'];
+
+/** The registered contents of every slot, in registration order. */
+export class SlotRegistry {
+  private readonly entries = new Map<SlotName, SlotSpecs[SlotName][]>();
+  private readonly watchers = new Set<(slot: SlotName) => void>();
+
+  /** Adds `spec` to `slot`; returns its removal. */
+  add<S extends SlotName>(slot: S, spec: SlotSpecs[S]): () => void {
+    if (!SLOT_NAMES.includes(slot)) throw new Error(`no slot "${String(slot)}" (slots: ${SLOT_NAMES.join(', ')})`);
+    let list = this.entries.get(slot);
+    if (!list) this.entries.set(slot, (list = []));
+    list.push(spec);
+    this.changed(slot);
+    return () => {
+      const i = list.indexOf(spec);
+      if (i < 0) return;
+      list.splice(i, 1);
+      this.changed(slot);
+    };
+  }
+
+  get<S extends SlotName>(slot: S): readonly SlotSpecs[S][] {
+    return (this.entries.get(slot) ?? []) as SlotSpecs[S][];
+  }
+
+  /** Calls `fn` with the slot's name whenever an entry is added or removed. */
+  watch(fn: (slot: SlotName) => void): () => void {
+    this.watchers.add(fn);
+    return () => void this.watchers.delete(fn);
+  }
+
+  private changed(slot: SlotName): void {
+    for (const fn of [...this.watchers]) fn(slot);
+  }
+}
+
+// ---------------------------------------------------------------- plugins
+
+/** The settings as a plugin sees them. */
+export interface PluginSettings {
+  /** The stored settings. */
+  get(): Settings;
+  /** The options in effect (with this visit's overrides). */
+  options(): Options;
+  /** Applies and saves new settings (as the settings page does); false when they could not be saved. */
+  apply(s: Settings): boolean;
+}
+
+/** What `setup` gets. */
+export interface PluginContext<Handle = unknown> {
+  /** The game's handle (`ready`, `dispose`, `debug`). */
+  readonly game: Handle;
+  /** The game's container element. */
+  readonly container: HTMLElement;
+  /** Subscribes to an event; returns the unsubscribe (all are removed when the game is disposed). */
+  on<K extends GameEventName>(name: K, fn: Listener<K>): () => void;
+  /** Mounts content into a slot; returns its removal (all are removed when the game is disposed). */
+  slot<S extends SlotName>(name: S, spec: SlotSpecs[S]): () => void;
+  /** The user store the game was started with, if any. */
+  readonly userStore: UserStore | undefined;
+  readonly settings: PluginSettings;
+  /** Shows a note at the top of the screen (the engine's own notes). */
+  note(text: string): void;
+  /** Aborted when the game is disposed (for the plugin's own listeners and requests). */
+  readonly signal: AbortSignal;
+}
+
+export interface GamePlugin<Handle = unknown> {
+  /** For log messages. */
+  name: string;
+  /** Called once, before the game loads; may return (or resolve to) a dispose function. */
+  setup(ctx: PluginContext<Handle>): void | (() => void) | Promise<void | (() => void)>;
+}
+
+/** The base of each plugin's context (the host adds the per-plugin `on` and `slot`). */
+export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot'>;
+
+const defaultLog = (message: string, err: unknown): void => console.error(`[plugins] ${message}`, err);
+
+/** Runs the plugins' `setup` and `dispose` with the error policy (see the module comment). */
+export class PluginHost<Handle = unknown> {
+  readonly events: EventBus;
+  readonly slots = new SlotRegistry();
+  private readonly log: (message: string, err: unknown) => void;
+  /** The set-up plugins, in setup order, each with what it registered. */
+  private readonly active: { plugin: GamePlugin<Handle>; undo: (() => void)[]; dispose: (() => void) | undefined }[] = [];
+  private disposed = false;
+
+  constructor(log: (message: string, err: unknown) => void = defaultLog) {
+    this.log = log;
+    this.events = new EventBus(log);
+  }
+
+  /** Sets the plugins up one after the other (in the given order), each with its own context. */
+  async setup(plugins: readonly GamePlugin<Handle>[], base: ContextBase<Handle>): Promise<void> {
+    for (const plugin of plugins) {
+      if (this.disposed) return;
+      const undo: (() => void)[] = [];
+      const ctx: PluginContext<Handle> = {
+        ...base,
+        on: (name, fn) => {
+          const off = this.events.on(name, fn);
+          undo.push(off);
+          return off;
+        },
+        slot: (name, spec) => {
+          const off = this.slots.add(name, spec);
+          undo.push(off);
+          return off;
+        },
+      };
+      try {
+        const dispose = await plugin.setup(ctx);
+        this.active.push({ plugin, undo, dispose: typeof dispose === 'function' ? dispose : undefined });
+      } catch (err) {
+        this.log(`plugin "${plugin.name}" failed to set up and is left out`, err);
+        for (const off of undo.reverse()) off();
+      }
+    }
+  }
+
+  /** Runs every `beforeStart` entry, all at once, and resolves when each has resolved or failed. */
+  async beforeStart(mount: (entry: SlotSpecs['beforeStart']) => { element: HTMLElement; remove(): void }): Promise<void> {
+    await Promise.all(
+      this.slots.get('beforeStart').map(async (entry) => {
+        const { element, remove } = mount(entry);
+        try {
+          await entry.run(element);
+        } catch (err) {
+          this.log('a beforeStart entry failed; the game starts anyway', err);
+        } finally {
+          remove();
+        }
+      }),
+    );
+  }
+
+  /** Calls a plugin callback with the error policy; returns its result, or undefined when it threw. */
+  call<T>(what: string, fn: () => T): T | undefined {
+    try {
+      return fn();
+    } catch (err) {
+      this.log(`${what} failed`, err);
+      return undefined;
+    }
+  }
+
+  /** Disposes the plugins in reverse setup order, then removes what each registered. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const p of this.active.reverse()) {
+      if (p.dispose) this.call(`dispose of plugin "${p.plugin.name}"`, p.dispose);
+      for (const off of p.undo.reverse()) off();
+    }
+    this.active.length = 0;
+    this.events.clear();
+  }
+
+  /** The names of the set-up plugins (tests). */
+  get names(): string[] {
+    return this.active.map((p) => p.plugin.name);
+  }
+}
