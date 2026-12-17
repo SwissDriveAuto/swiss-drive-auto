@@ -16,6 +16,8 @@ import { Splash } from './splash.ts';
 import { CATALOG_KEY } from '../../tools/blocks/publish-format.ts';
 import { baseUrlResolver } from './published-source.ts';
 import { PublishedWorld, type Release } from './published-world.ts';
+import { SavedMaps } from './saved-maps.ts';
+import { savedMapsPlugin } from './saved-maps-page.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
 import { PackageSource, type TileSource } from './world-package.ts';
 
@@ -102,6 +104,8 @@ export async function boot(): Promise<GameHandle> {
   const source: TileSource | undefined = published ?? (packages?.map === false ? undefined : new PackageSource(MAP_URL));
   /** The local server keeps races and removals; a published map served without it keeps races for the visit. */
   const localServer = !published || packages !== undefined;
+  /** A published map can be saved in the browser (settings, "Saved maps"). */
+  const saved = published && new SavedMaps(published);
   const handle = await startGame({
     container: document.getElementById('game')!,
     ...(source ? { source } : {}),
@@ -123,12 +127,13 @@ export async function boot(): Promise<GameHandle> {
       ground: params.get('ground'),
     },
     loading: splash,
-    plugins: [blockPickerPlugin(BLOCK_PICKER_URL)],
+    plugins: [blockPickerPlugin(BLOCK_PICKER_URL), ...(saved ? [savedMapsPlugin(saved)] : [])],
   });
   // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
   const debug = handle.debug;
   // the published map's world: its counters, blocks and `preload` (console and test scripts)
   if (published) debug.published = published;
+  if (saved) debug.saved = saved;
   debug.dispose = () =>
     handle.dispose().then(() => {
       published?.dispose();

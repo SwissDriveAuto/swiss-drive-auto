@@ -57,7 +57,7 @@ Built blocks published to static or S3-compatible storage and streamed by the vi
 - [x] Publisher: content-addressed upload of the playable files of chosen blocks, a versioned index per block revision, only new files uploaded, private inputs excluded; play without imagery and addresses
 - [x] Streaming published blocks in the viewer through a tile source: by distance, verified, cached in the browser
 - [x] Neighbouring blocks joined in the browser, published independently (v0.51)
-- [ ] Download a map for offline play and manage saved maps in the browser
+- [x] Download a map for offline play and manage saved maps in the browser (v0.52)
 
 ## Next: the map and the game
 

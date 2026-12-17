@@ -23,7 +23,7 @@ import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { PreloadArea, PreloadKind } from './area-files.ts';
 import { Stitch } from './block-stitch.ts';
 import { indexedDbRecords } from './content-cache.ts';
-import { CatalogUnreachable, PublishedError, PublishedSource, readCatalog, type PreloadResult, type PublishedSourceOptions, type PublishedStats } from './published-source.ts';
+import { CatalogUnreachable, PublishedError, PublishedSource, readCatalog, savedRecordKey, type PreloadResult, type PublishedSourceOptions, type PublishedStats } from './published-source.ts';
 import { defaultRunner, type StitchRunner } from './stitch-jobs.ts';
 import type { FetchOptions, TileSource } from './world-package.ts';
 
@@ -91,7 +91,7 @@ export class PublishedWorld implements TileSource {
   private readonly states = new Map<string, WorldBlock & { retryAt?: number; failures?: number }>();
   private readonly listeners = new Set<(manifest: WorldManifest) => void>();
   private readonly openOptions: PublishedSourceOptions;
-  private readonly catalog: Catalog | undefined;
+  private readonly catalog_: Catalog | undefined;
   private readonly release: Release | undefined;
   private readonly reach: number;
   private readonly neighbours: boolean;
@@ -106,7 +106,7 @@ export class PublishedWorld implements TileSource {
 
   private constructor(o: PublishedWorldOptions, openOptions: PublishedSourceOptions, catalog: Catalog | undefined, first: PublishedSource, manifest: WorldManifest) {
     this.openOptions = openOptions;
-    this.catalog = catalog;
+    this.catalog_ = catalog;
     this.release = o.release;
     this.reach = o.reach ?? DEFAULT_REACH;
     this.neighbours = o.neighbours ?? true;
@@ -173,6 +173,38 @@ export class PublishedWorld implements TileSource {
     return Object.fromEntries([...this.sources].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, s]) => [id, { revision: s.revision, indexSha256: s.indexSha256 }]));
   }
 
+  /** The catalog read at the start (undefined when it could not be read: offline). */
+  get catalog(): Catalog | undefined {
+    return this.catalog_;
+  }
+
+  /** Names the store in the browser's records (the catalog URL, or the host's `storeId`). */
+  get storeId(): string {
+    return this.openOptions.storeId ?? 'default';
+  }
+
+  /**
+   * A revision of a block on this world's download queue and cache (default its active one), without joining the
+   * world: what a saved map is downloaded through. The block's own source when the world has that revision open.
+   */
+  async sourceFor(block: string, revision?: string, indexSha256?: string, signal?: AbortSignal): Promise<PublishedSource> {
+    const open = this.sources.get(block);
+    if (open && (revision === undefined || open.revision === revision)) return open;
+    // no record is written here: the record (what plays offline) moves to a revision once it is saved (`remember`)
+    const offline = this.catalog_ ? {} : { offline: new CatalogUnreachable('the catalog could not be read at the start') };
+    return PublishedSource.open({ ...this.openOptions, ...offline, block, share: this.first, background: true, records: null, ...(signal ? { signal } : {}), ...(revision ? { revision } : {}), ...(indexSha256 ? { indexSha256 } : {}) });
+  }
+
+  /** The source of a block open in the world, if it is. */
+  opened(block: string): PublishedSource | undefined {
+    return this.sources.get(block);
+  }
+
+  /** Records `revision` as the one of `block` that plays when the catalog cannot be read (a saved map). */
+  async remember(block: string, revision: string, indexSha256: string): Promise<void> {
+    await this.openOptions.records?.put(savedRecordKey(`${this.storeId}/${block}`), { block, revision, sha256: indexSha256, at: new Date().toISOString() });
+  }
+
   /** The blocks tried so far: open, being opened, unavailable or left out (another grid). */
   get blocks(): WorldBlock[] {
     return [...this.states.values()].map(({ id, state, revision, why }) => ({ id, state, ...(revision ? { revision } : {}), ...(why ? { why } : {}) }));
@@ -215,7 +247,7 @@ export class PublishedWorld implements TileSource {
   /** The blocks that may join: the release's, else the catalog's active ones, else (offline) the grid's blocks around (e, n). */
   private candidates(e: number, n: number, reach = this.reach): string[] {
     if (this.release) return Object.keys(this.release);
-    if (this.catalog) return Object.keys(this.catalog.blocks).filter((id) => this.catalog!.blocks[id]!.active);
+    if (this.catalog_) return Object.keys(this.catalog_.blocks).filter((id) => this.catalog_!.blocks[id]!.active);
     try {
       return blocksAround(e, n, reach).map((b) => b.id);
     } catch {

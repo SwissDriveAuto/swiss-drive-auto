@@ -12,6 +12,8 @@ export interface ContentCache {
   has(sha256: string): Promise<boolean>;
   /** Stores a file; the bytes are copied before it returns a promise, so the caller may hand them on at once. */
   put(sha256: string, bytes: ArrayBuffer, type: string): Promise<void>;
+  /** Removes a file (saved maps removed by the player); a cache without it keeps its files. */
+  delete?(sha256: string): Promise<void>;
 }
 
 /** Name of the Cache Storage cache; a new version starts an empty cache. */
@@ -50,17 +52,20 @@ export async function openContentCache(name: string = CONTENT_CACHE_NAME): Promi
       const res = new Response(bytes, { headers: { 'content-type': type, 'content-length': String(bytes.byteLength) } });
       return cache.put(contentKey(sha256), res);
     },
+    async delete(sha256) {
+      await cache.delete(contentKey(sha256));
+    },
   };
 }
 
 /** A cache in memory (tests; a host that wants no persistent copy). */
-export function memoryContentCache(): ContentCache & { readonly size: number; delete(sha256: string): void } {
+export function memoryContentCache(): ContentCache & { readonly size: number; delete(sha256: string): Promise<void> } {
   const files = new Map<string, ArrayBuffer>();
   return {
     get size() {
       return files.size;
     },
-    delete: (sha256) => void files.delete(sha256),
+    delete: async (sha256) => void files.delete(sha256),
     get: async (sha256) => files.get(sha256)?.slice(0),
     has: async (sha256) => files.has(sha256),
     put(sha256, bytes) {
@@ -88,25 +93,33 @@ export interface IndexRecords {
 const DB_NAME = 'yourmap-published';
 const DB_STORE = 'indexes';
 
-/** IndexedDB, or undefined where it is not available. Failures read as "nothing recorded". */
-export function indexedDbRecords(name: string = DB_NAME): IndexRecords | undefined {
-  if (typeof indexedDB === 'undefined') return undefined;
+/** One object store of an IndexedDB database (keys given by the caller), opened on first use. */
+export function idbStore(dbName: string, storeName: string): <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest) => Promise<T> {
   let db: Promise<IDBDatabase> | undefined;
   const open = (): Promise<IDBDatabase> =>
     (db ??= new Promise((resolve, reject) => {
-      const req = indexedDB.open(name, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
+      const req = indexedDB.open(dbName, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(storeName);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     }));
-  const run = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> => {
-    const store = (await open()).transaction(DB_STORE, mode).objectStore(DB_STORE);
+  return async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> => {
+    const tx = (await open()).transaction(storeName, mode);
     return new Promise<T>((resolve, reject) => {
-      const req = fn(store);
-      req.onsuccess = () => resolve(req.result as T);
+      const req = fn(tx.objectStore(storeName));
+      // a write counts once its transaction has committed (a request can succeed in a transaction that aborts)
+      if (mode === 'readonly') req.onsuccess = () => resolve(req.result as T);
+      else tx.oncomplete = () => resolve(req.result as T);
       req.onerror = () => reject(req.error);
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
     });
   };
+}
+
+/** IndexedDB, or undefined where it is not available. Failures read as "nothing recorded". */
+export function indexedDbRecords(name: string = DB_NAME): IndexRecords | undefined {
+  if (typeof indexedDB === 'undefined') return undefined;
+  const run = idbStore(name, DB_STORE);
   return {
     async get(key) {
       try {
