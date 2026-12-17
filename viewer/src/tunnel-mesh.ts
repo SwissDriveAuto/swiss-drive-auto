@@ -98,14 +98,25 @@ type Station = { x: number; y: number; z: number; nx: number; nz: number; s: num
 function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
   const ring = tubeRing(sec);
   const edges = ringEdges(ring.length);
-  let prev: { ids: number[]; hide: boolean[] } | undefined;
+  let prev: { ids: number[]; hide: boolean[]; at: (readonly [number, number, number])[] } | undefined;
   for (const st of stations) {
     const at = ring.map(([u, h]) => [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as const);
     const ids = ring.map(([u, h], k) => b.vertex(at[k]![0], at[k]![1], at[k]![2], u, h, st.s, kind));
     // the floor and the skirts stay (under the road, level with the other tube's)
     const hide = ring.map(([, h], k) => h >= 0 && !!hidden?.(at[k]![0], at[k]![1], at[k]![2]));
-    if (prev) for (const [i, j] of edges) if (!(prev.hide[i] && hide[i] && hide[j] && prev.hide[j])) b.quad(prev.ids[i]!, ids[i]!, ids[j]!, prev.ids[j]!);
-    prev = { ids, hide };
+    if (prev) {
+      for (const [i, j] of edges) {
+        // a quad is left out only where it lies inside the other tube all along: its corners and its middle (a long quad between two stations that each end inside a neighbour's tube is open in between)
+        const corners = prev.hide[i] && hide[i] && hide[j] && prev.hide[j];
+        const p0 = prev.at[i]!;
+        const p1 = at[i]!;
+        const p2 = at[j]!;
+        const p3 = prev.at[j]!;
+        const mid = hidden?.((p0[0] + p1[0] + p2[0] + p3[0]) / 4, (p0[1] + p1[1] + p2[1] + p3[1]) / 4, (p0[2] + p1[2] + p2[2] + p3[2]) / 4);
+        if (!(corners && mid)) b.quad(prev.ids[i]!, ids[i]!, ids[j]!, prev.ids[j]!);
+      }
+    }
+    prev = { ids, hide, at };
   }
 }
 
