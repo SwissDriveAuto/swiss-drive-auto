@@ -54,6 +54,8 @@ export interface SettingsHost {
   choices?(key: keyof Options): readonly string[] | undefined;
   /** Options of features the game runs without (the ground look without imagery): not shown. */
   hidden?: ReadonlySet<keyof Options>;
+  /** Actions of features the game runs without (removing trees everywhere without removals): not shown. */
+  hiddenActions?: ReadonlySet<ActionId>;
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
 }
@@ -349,7 +351,7 @@ export class SettingsPage {
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
       for (const a of SPECS) {
-        if (a.group !== group || a.only === 'pad') continue;
+        if (a.group !== group || a.only === 'pad' || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         const id = a.id as ActionId;
         if (a.kind === 'axis') {
           this.keyRow(table, a, `${a.label}: ${a.pos}`, { id, field: 'keys', index: 0 }, b);
@@ -411,7 +413,7 @@ export class SettingsPage {
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
       for (const a of SPECS) {
-        if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad))) continue;
+        if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad)) || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         this.padRow(table, a, b);
       }
       out.push(this.fold(`pad:${group}`, GROUPS[group].label, table));

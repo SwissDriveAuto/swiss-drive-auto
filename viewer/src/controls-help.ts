@@ -84,10 +84,10 @@ function rowName(a: ActionSpec, source: string): { name: string; order: number }
 const BIKE_LEAN = 'motorbike: lean (down: wheelie)';
 
 /** The gamepad layout: one row per input, with what it does on foot / flying and driving. */
-export function padLayoutRows(b: Bindings): PadRow[] {
+export function padLayoutRows(b: Bindings, hide: readonly ActionId[] = []): PadRow[] {
   const rows = new Map<string, PadRow & { order: number }>();
   for (const a of SPECS) {
-    if (!canBind(a, 'pad') && !a.fixed) continue;
+    if ((!canBind(a, 'pad') && !a.fixed) || hide.includes(a.id as ActionId)) continue;
     const modes = padModesOf(a);
     for (const s of b[a.id as ActionId].pad) {
       if (!parsePad(a.kind, s)) continue;
@@ -135,7 +135,8 @@ function appendChips(parent: HTMLElement, chips: string[][]): void {
 }
 
 /** Fills the help table (on foot and flying, then general) and the driving paragraph. */
-export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>): void {
+/** `hide`: actions of features the game runs without (not listed). */
+export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HTMLElement, b: Bindings, layout?: ReadonlyMap<string, string>, hide: readonly ActionId[] = []): void {
   table.replaceChildren();
   for (const group of ['foot', 'general', 'map', 'design'] as const) {
     if (group === 'design' || group === 'map') {
@@ -144,7 +145,7 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
       th.colSpan = 2;
       th.textContent = group === 'map' ? `${GROUPS.map.label}, while it is open` : `${GROUPS.design.label}, while it is on`;
     }
-    for (const row of keyHelpRows(b, group, layout)) {
+    for (const row of keyHelpRows(b, group, layout, ['mouse-lock', ...hide])) {
       const tr = table.insertRow();
       appendChips(tr.insertCell(), row.chips);
       const cell = tr.insertCell();
@@ -176,12 +177,12 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
 }
 
 /** Fills the gamepad layout table. */
-export function renderPadLayout(table: HTMLTableElement, b: Bindings): void {
+export function renderPadLayout(table: HTMLTableElement, b: Bindings, hide: readonly ActionId[] = []): void {
   table.replaceChildren();
   const head = table.createTHead().insertRow();
   for (const t of ['', 'On foot and flying', 'Driving', 'Race designer']) head.appendChild(document.createElement('th')).textContent = t;
   const body = table.createTBody();
-  for (const row of padLayoutRows(b)) {
+  for (const row of padLayoutRows(b, hide)) {
     const tr = body.insertRow();
     tr.insertCell().textContent = row.input;
     tr.insertCell().textContent = row.foot.join('; ');

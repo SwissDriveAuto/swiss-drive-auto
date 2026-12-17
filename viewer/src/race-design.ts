@@ -201,7 +201,8 @@ export class Designer3d {
         this.host.testDrive(sel?.kind === 'checkpoint' ? sel.index : sel?.kind === 'finish' ? e.race.checkpoints.length : undefined);
         break;
       case 'design-remove-map':
-        if (!this.host.objects?.removeEverywhere()) this.host.note(`${this.host.keys('design-remove-map')} removes a tree everywhere once it is asked about: select the tree (click it, or aim at it), press ${this.host.keys('design-delete')}, then ${this.host.keys('design-remove-map')}`);
+        // without removals in this game the key does nothing
+        if (this.host.objects && !this.host.objects.removeEverywhere()) this.host.note(`${this.host.keys('design-remove-map')} removes a tree everywhere once it is asked about: select the tree (click it, or aim at it), press ${this.host.keys('design-delete')}, then ${this.host.keys('design-remove-map')}`);
         break;
       default:
         return false;
@@ -375,7 +376,8 @@ export class Designer3d {
       );
     const removal = this.host.objects?.designPanel();
     if (removal) parts.push(removal);
-    parts.push(el('small', { className: 'race-keys', textContent: `Click a gate, ramp, tree or building to select it · ${k('design-delete')} delete the selection (asks; a tree: ${k('design-remove-map')} everywhere) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, hold L3 delete what you aim at (asks; hold L3 again confirms, hold R3: a tree everywhere), L3 click fast flight, View save.` }));
+    const objects = !!this.host.objects;
+    parts.push(el('small', { className: 'race-keys', textContent: `Click a gate${objects ? ', ramp, tree or building' : ' or ramp'} to select it · ${k('design-delete')} delete the selection (asks${objects ? `; a tree: ${k('design-remove-map')} everywhere` : ''}) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, hold L3 delete what you aim at (asks; hold L3 again confirms${objects ? ', hold R3: a tree everywhere' : ''}), L3 click fast flight, View save.` }));
     this.panel.replaceChildren(...parts);
   }
 }

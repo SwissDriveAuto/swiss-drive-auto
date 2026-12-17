@@ -69,6 +69,9 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: 'remove', label: 'Remove object', key: '5' },
 ];
 
+/** The designer's keys; `removals` false: without the 5 remove tool. */
+export const mapKeys = (removals: boolean): string => (removals ? KEYS : KEYS.replace(', 5 remove buildings and trees', ''));
+
 export const KEYS =
   'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z undo · Ctrl+Y or Ctrl+Shift+Z redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
 
@@ -577,7 +580,7 @@ export class RaceMap implements MapOverlay {
         button('Close', 'Stop editing (unsaved changes stay in a draft)', () => this.host.races.closeEditor()),
       ),
     );
-    box.append(el('small', { className: 'race-keys', textContent: KEYS }));
+    box.append(el('small', { className: 'race-keys', textContent: mapKeys(!!this.host.removeAt) }));
     return box;
   }
 
