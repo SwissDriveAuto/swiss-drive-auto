@@ -23,6 +23,9 @@ export const QUALITIES: readonly Quality[] = ['lowest', 'low', 'medium', 'high']
 
 export const DEFAULT_QUALITY: Quality = 'high';
 
+/** How far the lowest level shows the terrain, m: the streamer loads none beyond, and its fog ends just inside. */
+export const LOWEST_VIEW = 12000;
+
 /** The quality named by a URL value (`?quality=low`), case and spaces ignored; `fallback` when it names none. */
 export function parseQuality(value: string | null | undefined, fallback: Quality = DEFAULT_QUALITY): Quality {
   const v = (value ?? '').trim().toLowerCase();

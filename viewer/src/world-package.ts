@@ -83,7 +83,7 @@ import { ImpostorLayer } from './tree-impostors.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
-import type { Quality } from './graphics.ts';
+import { LOWEST_VIEW, type Quality } from './graphics.ts';
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
@@ -166,6 +166,9 @@ export function chainSources(primary: TileSource, fallback?: TileSource): TileSo
 
 // ------------------------------------------------------------------ budgets
 
+/** Terrain roots farther than this are left out, m: beyond the fog (a national base has hundreds of roots). */
+const TERRAIN_HORIZON = 45000;
+
 export interface StreamBudget {
   /** Screen pixels one image pixel may cover before a terrain tile is refined. */
   tau: number;
@@ -181,14 +184,16 @@ export interface StreamBudget {
   maxLoads: number;
   /** Tile uploads (texture to the GPU) per frame. */
   uploadsPerFrame: number;
+  /** Terrain beyond this horizontal distance is left out, m (the fog hides the edge). */
+  horizon: number;
 }
 
 /** Budgets per graphics quality (desktop GPU of about 8 GB at high; WebXR uses low). */
 export const STREAM_BUDGETS: Record<Quality, StreamBudget> = {
-  lowest: { tau: 4, terrainBytes: 400e6, buildingRadius: 700, farRadius: 3000, roadRadius: 600, maxLoads: 3, uploadsPerFrame: 1 },
-  low: { tau: 3, terrainBytes: 600e6, buildingRadius: 1200, farRadius: 6000, roadRadius: 800, maxLoads: 4, uploadsPerFrame: 1 },
-  medium: { tau: 2, terrainBytes: 900e6, buildingRadius: 2000, farRadius: 10000, roadRadius: 1200, maxLoads: 6, uploadsPerFrame: 1 },
-  high: { tau: 1.5, terrainBytes: 1200e6, buildingRadius: 2500, farRadius: 14000, roadRadius: 1500, maxLoads: 6, uploadsPerFrame: 2 },
+  lowest: { tau: 8, terrainBytes: 400e6, buildingRadius: 700, farRadius: 3000, roadRadius: 400, maxLoads: 3, uploadsPerFrame: 1, horizon: LOWEST_VIEW },
+  low: { tau: 3, terrainBytes: 600e6, buildingRadius: 1200, farRadius: 6000, roadRadius: 800, maxLoads: 4, uploadsPerFrame: 1, horizon: TERRAIN_HORIZON },
+  medium: { tau: 2, terrainBytes: 900e6, buildingRadius: 2000, farRadius: 10000, roadRadius: 1200, maxLoads: 6, uploadsPerFrame: 1, horizon: TERRAIN_HORIZON },
+  high: { tau: 1.5, terrainBytes: 1200e6, buildingRadius: 2500, farRadius: 14000, roadRadius: 1500, maxLoads: 6, uploadsPerFrame: 2, horizon: TERRAIN_HORIZON },
 };
 
 /** Road centrelines (for driving and the nearest road) within this distance of the player, m. */
@@ -222,7 +227,6 @@ export type { GroundLookId };
 /** Colour of a terrain tile loaded without its image until its land cover is there (sRGB). */
 const NO_IMAGE_COLOUR = 0x7d8466;
 /** Terrain roots farther than this are not loaded, m: the haze hides them (a national base has hundreds of 16 km roots). */
-const TERRAIN_HORIZON = 45000;
 /** A load that failed before its bytes arrived (network, storage) is tried again after this, doubling up to `RETRY_MAX_MS`, ms. */
 const RETRY_FIRST_MS = 2000;
 const RETRY_MAX_MS = 30000;
@@ -1048,7 +1052,7 @@ export class WorldStreamer implements Scenery {
     };
     const ready = (id: string) => this.items.get(`terrain:${id}`)?.state === 'ready';
     const view = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z, focal, inView };
-    const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes, horizon: TERRAIN_HORIZON }, ready, this.refined);
+    const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes, horizon: b.horizon }, ready, this.refined);
     this.refined = sel.refined;
     this.display = new Set(sel.display.map((t) => t.id));
     this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
@@ -1080,7 +1084,7 @@ export class WorldStreamer implements Scenery {
     for (const t of this.lineTiles)
       if (!wanted.has(`lines:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
     // roots stay (those within the horizon)
-    for (const r0 of this.tree.roots) if (boxDistanceXz(r0.box, p.x, p.z) <= TERRAIN_HORIZON) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
+    for (const r0 of this.tree.roots) if (boxDistanceXz(r0.box, p.x, p.z) <= b.horizon) wanted.set(`terrain:${r0.id}`, { kind: 'terrain', id: r0.id, file: r0.file, box: r0.box, priority: -1, bytes: r0.bytes });
     // the land cover of the wanted terrain tiles in the game look (and of tiles loaded without their image), and the trees' cells near the camera
     const ground = this.manifest.ground;
     if (ground) {
