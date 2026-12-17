@@ -5,9 +5,9 @@
  * them again. `planPrune` only reads; `applyPrune` deletes. See README.md.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { blockRect, CELL_SIZE, parseBlockId } from '../lib/blocks.ts';
+import { blockRect, CELL_SIZE, GRID_EXTENT, parseBlockId } from '../lib/blocks.ts';
 import { formatBytes, table } from '../lib/format.ts';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { readEnvelope } from '../map/citygml.ts';
@@ -25,7 +25,7 @@ export const NATIONAL_DATASETS = ['roads', 'addresses', 'heights-national', 'bou
 export const PRUNE_MARGIN_M = 100;
 
 export interface KeepGroup {
-  /** Block ids: the cells the block was built with (its `block.json`), else the whole block. */
+  /** Block ids: the whole 16 km block (a block's coarse terrain spans all of it, also where only some cells were built). */
   blocks?: string[];
   /** 1 km cells as "E,N" in km, e.g. "2600,1200". */
   cells?: string[];
@@ -39,6 +39,9 @@ export interface KeepList {
 }
 
 const CELL_RE = /^(\d{4}),(\d{4})$/;
+
+/** True when a rectangle lies inside the national grid: catches swapped E and N. */
+const onGrid = (r: Rect): boolean => r.minE >= GRID_EXTENT.minE && r.maxE <= GRID_EXTENT.maxE && r.minN >= GRID_EXTENT.minN && r.maxN <= GRID_EXTENT.maxN;
 
 /** Checks a parsed keep list; throws with every problem found. */
 export function checkKeepList(value: unknown): KeepList {
@@ -57,11 +60,14 @@ export function checkKeepList(value: unknown): KeepList {
       else {
         for (const b of blocks)
           try {
-            parseBlockId(String(b));
+            if (typeof b !== 'string') throw new Error(`not a block id: ${String(b)}`);
+            if (!onGrid(blockRect(parseBlockId(b)))) throw new Error(`block outside Switzerland's grid: ${b}`);
           } catch (err) {
             problems.push(`${at}: ${err instanceof Error ? err.message : String(err)}`);
           }
-        for (const c of cells) if (!CELL_RE.test(String(c))) problems.push(`${at}: not a cell "E,N" in km: ${String(c)}`);
+        for (const c of cells)
+          if (typeof c !== 'string' || !CELL_RE.test(c)) problems.push(`${at}: not a cell "E,N" in km: ${String(c)}`);
+          else if (!onGrid(cellRect(c))) problems.push(`${at}: cell outside Switzerland's grid (E and N swapped?): ${c}`);
       }
       if (!Array.isArray(g.datasets) || !g.datasets.length) problems.push(`${at}: needs "datasets"`);
       else for (const d of g.datasets) if (!(TILE_DATASETS as readonly string[]).includes(d)) problems.push(`${at}: unknown dataset ${String(d)} (one of ${TILE_DATASETS.join(', ')})`);
@@ -82,17 +88,14 @@ export async function readKeepList(file: string): Promise<KeepList> {
 
 const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
 
-/** The rectangles a group keeps, with the build margin: the cells of its built blocks (the whole block when not built) and its cells. */
-export async function groupRects(group: KeepGroup, mapDir: string): Promise<Rect[]> {
-  const rects: Rect[] = [];
-  for (const id of group.blocks ?? []) {
-    const block = parseBlockId(id);
-    const state = await readFile(path.join(mapDir, id, 'block.json'), 'utf8').then((t) => JSON.parse(t) as { cells?: string[] }, () => undefined);
-    const cells = state?.cells?.filter((c) => CELL_RE.test(c));
-    if (cells?.length) for (const c of cells) rects.push(cellRect(c));
-    else rects.push(blockRect(block));
-  }
-  for (const c of group.cells ?? []) rects.push(cellRect(c));
+/**
+ * The rectangles a group keeps, with the build margin: each block whole and
+ * each cell. A block is kept whole even when only some of its cells were
+ * built: its root and coarse terrain tiles span the whole block and read every
+ * raster there, so a rebuild without them would differ.
+ */
+export function groupRects(group: KeepGroup): Rect[] {
+  const rects = [...(group.blocks ?? []).map((id) => blockRect(parseBlockId(id))), ...(group.cells ?? []).map(cellRect)];
   return rects.map((r) => pad(r, PRUNE_MARGIN_M));
 }
 
@@ -110,7 +113,6 @@ export interface PrunePlan {
 
 export interface PruneOptions {
   swisstopoDir: string;
-  mapDir: string;
   keep: KeepList;
   /** National datasets to remove as well. */
   drop?: readonly string[];
@@ -124,7 +126,7 @@ export async function planPrune(opts: PruneOptions): Promise<PrunePlan> {
 
   const perDataset = new Map<string, Rect[]>();
   for (const g of opts.keep.keep) {
-    const rects = await groupRects(g, opts.mapDir);
+    const rects = groupRects(g);
     for (const d of g.datasets) perDataset.set(d, [...(perDataset.get(d) ?? []), ...rects]);
   }
 
@@ -174,14 +176,38 @@ export function pruneBlocker(plan: PrunePlan): string | undefined {
   return part ? `a download seems to be running or was interrupted (${part}): finish or clean it up first` : undefined;
 }
 
-/** Writes the manifest without the removed entries (the previous one kept as .bak), then deletes their files. */
-export async function applyPrune(swisstopoDir: string, plan: PrunePlan, now = new Date()): Promise<void> {
+/**
+ * Deletes the removed files, then writes the manifest without the entries of
+ * the files that are gone (the previous one kept as .bak). Files first: a
+ * deletion that fails leaves its entry in the manifest (a listed file that is
+ * missing is downloaded again), never a file on disk the manifest forgot.
+ * Every target must resolve inside the folder: a linked subfolder is refused.
+ */
+export async function applyPrune(swisstopoDir: string, plan: PrunePlan, now = new Date()): Promise<{ failed: { path: string; error: string }[] }> {
   const manifest = await readManifest(swisstopoDir);
   if (!manifest) throw new Error('manifest vanished');
+  const root = await realpath(swisstopoDir);
+  const targets = new Set(plan.removed.map((e) => e.path));
+  const gone = new Set<string>();
+  const failed: { path: string; error: string }[] = [];
+  for (const p of targets) {
+    const file = path.join(swisstopoDir, p);
+    try {
+      const parent = await realpath(path.dirname(file)).catch(() => undefined);
+      if (parent === undefined) {
+        gone.add(p); // its folder is gone, so is the file
+        continue;
+      }
+      if (parent !== root && !parent.startsWith(root + path.sep)) throw new Error(`its folder resolves outside ${swisstopoDir} (a link?): not removed`);
+      await rm(path.join(parent, path.basename(file)), { force: true });
+      gone.add(p);
+    } catch (err) {
+      failed.push({ path: p, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
   await writeFile(path.join(swisstopoDir, BACKUP_NAME), `${JSON.stringify(manifest, null, 2)}\n`);
-  const gone = new Set(plan.removed.map((e) => e.path));
   await writeManifest(swisstopoDir, { ...manifest, updated: now.toISOString(), entries: manifest.entries.filter((e) => !gone.has(e.path)) });
-  for (const p of gone) await rm(path.join(swisstopoDir, p), { force: true });
+  return { failed };
 }
 
 export interface PruneCommand extends PruneOptions {
@@ -219,7 +245,12 @@ export async function pruneCommand(opts: PruneCommand, log: (line: string) => vo
     log('Nothing removed: run again with --yes.');
     return 0;
   }
-  await applyPrune(opts.swisstopoDir, plan);
-  log(`Removed ${plan.removed.length} files and their manifest entries (previous manifest: ${BACKUP_NAME}).`);
+  const { failed } = await applyPrune(opts.swisstopoDir, plan);
+  log(`Removed ${plan.removed.length - failed.length} files and their manifest entries (previous manifest: ${BACKUP_NAME}).`);
+  if (failed.length) {
+    log(`Not removed, still in the manifest (${failed.length}):`);
+    for (const f of failed) log(`  ${f.path}: ${f.error}`);
+    return 1;
+  }
   return 0;
 }

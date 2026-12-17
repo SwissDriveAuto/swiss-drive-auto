@@ -22,7 +22,7 @@ const MAX_CONCURRENCY = 4;
 
 const USAGE = `Usage: swisstopo-download --profile <${Object.keys(PROFILES).join('|')}> [options]
        swisstopo-download --reindex [--data-dir <path>]
-       swisstopo-download --prune [--keep <file>] [--drop <a,b>] [--map-dir <path>] [--yes]
+       swisstopo-download --prune [--keep <file>] [--drop <a,b>] [--yes]
 
 Options:
   --profile <name>      ${Object.values(PROFILES)
@@ -43,7 +43,6 @@ Options:
                         Dry run unless --yes. National files are kept unless named with --drop.
   --keep <file>         Keep list for --prune. Default: <data-dir>/personal/swisstopo-keep.json
   --drop <a,b>          National datasets --prune removes too: roads, addresses, heights-national, boundaries.
-  --map-dir <path>      Built blocks, for the cells a kept block was built with. Default: <data-dir>/ch
   --reindex             Add the downloads on disk that manifest.json does not list (no network).
   -h, --help            Show this help.`;
 
@@ -107,7 +106,6 @@ export async function run(opts: RunOptions): Promise<number> {
       prune: { type: 'boolean', default: false },
       keep: { type: 'string' },
       drop: { type: 'string' },
-      'map-dir': { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -120,7 +118,7 @@ export async function run(opts: RunOptions): Promise<number> {
     try {
       const keep = await readKeepList(values.keep ?? path.join(dataDir, 'personal', 'swisstopo-keep.json'));
       const drop = values.drop?.split(',').map((d) => d.trim()).filter(Boolean);
-      return await pruneCommand({ swisstopoDir: path.join(dataDir, 'swisstopo'), mapDir: path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), keep, drop, yes: values.yes }, log);
+      return await pruneCommand({ swisstopoDir: path.join(dataDir, 'swisstopo'), keep, drop, yes: values.yes }, log);
     } catch (err) {
       log(err instanceof Error ? err.message : String(err));
       return 2;
