@@ -67,6 +67,8 @@ export interface RacesHost {
   startsReach?(): number | undefined;
   /** The trees stand now (drawn: the game look with trees on; their trunks stop the vehicle in races). */
   trees(): boolean;
+  /** The race rules (`Races.raceRules`) began or ended: called at once, before the vehicle is placed on the line. */
+  rulesChanged?(on: boolean): void;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
   /** A run began or finished (the game turns these into the plugin events). */
@@ -158,6 +160,10 @@ export class Races {
   private results = new Map<string, ResultDoc>();
   /** Races with a ghost and with a draft in the store (so only those are fetched). */
   private ghostIds = new Set<string>();
+  /** A run is being placed on the line (the race rules apply already). */
+  private arming = false;
+  /** `raceRules` as last told to the host. */
+  private rulesOn = false;
   private draftIds = new Set<string>();
   /** Drafts newer than their saved race (the editor was closed without saving), by race. */
   private drafts = new Map<string, RaceDoc>();
@@ -520,6 +526,30 @@ export class Races {
     return !!this.active;
   }
 
+  /**
+   * The race rules are in force (fixed top speed, trunks always collide, every building stands): from before the vehicle
+   * is placed on the line until the finish or the end of the run (not while the finish summary shows).
+   */
+  get raceRules(): boolean {
+    const a = this.active;
+    return this.arming || (!!a && a.run.state !== 'finished');
+  }
+
+  /** Tells the host at once when `raceRules` changes. */
+  private syncRules(): void {
+    const on = this.raceRules;
+    if (on === this.rulesOn) return;
+    this.rulesOn = on;
+    this.host.rulesChanged?.(on);
+  }
+
+  /** The trees were switched on or off, or the ground changed (the host calls this at once): the run's class and the lists follow. */
+  treesChanged(): void {
+    const a = this.active;
+    if (a && a.run.state !== 'finished') this.followTrees(a, a.run.state === 'running');
+    this.emit();
+  }
+
   /** The run now (tests and the HUD). */
   get run(): (ActiveRun & { elapsed: number | undefined }) | undefined {
     const a = this.active;
@@ -691,6 +721,19 @@ export class Races {
     }
     this.attach(d);
     if (this.active) this.abort();
+    // the race rules before the vehicle is placed: the start is cleared of trunks and buildings as every run's is
+    this.arming = true;
+    this.syncRules();
+    try {
+      return this.arm(race, opts, d);
+    } finally {
+      this.arming = false;
+      this.syncRules();
+    }
+  }
+
+  /** Places the vehicle on the line and makes the run (`start`, under the race rules). */
+  private arm(race: RaceDoc, opts: StartOptions, d: Driving): boolean {
     const vehicle = d.kind;
     const trees = this.host.trees();
     const results = classResults(this.results.get(race.id), { vehicle, trees });
@@ -746,10 +789,11 @@ export class Races {
     }
   }
 
-  /** Back to the start line of the race being run. */
+  /** Back to the start line of the race being run (the old run ends at once: nothing of this frame counts for it). */
   restart(): void {
     const a = this.active;
     if (!a) return;
+    this.abort('');
     void this.start(a.race, { ...a.opts, how: a.opts.test ? 'test' : 'restart' });
   }
 
@@ -758,6 +802,7 @@ export class Races {
     const a = this.active;
     if (!a) return;
     this.active = undefined;
+    this.syncRules();
     this.scene.ghost.show(undefined);
     const d = this.host.driving();
     if (d) d.quiet = false;
@@ -795,6 +840,8 @@ export class Races {
     }
     const a = this.active;
     if (!a) return;
+    // the class before this step's gates: a step driven without trees never counts with them
+    if (a.run.state !== 'finished') this.followTrees(a, a.run.state === 'running');
     const p = v.position;
     const t0 = a.clock;
     a.clock += dt;
@@ -830,10 +877,13 @@ export class Races {
 
   private async finish(a: ActiveRun, time: number): Promise<void> {
     this.host.rumble(0.6, 1, 450);
+    // the finish ends the race rules (the summary stays)
+    this.syncRules();
     let text = `Finished in ${formatRaceTime(time)}`;
     const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record });
     if (!a.counts) {
       a.summary = `${text} (test drive, not counted)`;
+      this.emit();
       notice(false);
       return;
     }
@@ -906,7 +956,7 @@ export class Races {
     const a = this.active;
     if (a && d) {
       const t = a.run.elapsed(a.clock);
-      this.followTrees(a, t !== undefined);
+      if (a.run.state !== 'finished') this.followTrees(a, a.run.state === 'running');
       if (t !== undefined && a.run.state === 'running') {
         a.recorder.push(t, d.vehicle.pose());
       }
@@ -925,6 +975,7 @@ export class Races {
     a.ghost = undefined;
     a.ghostVehicle = a.vehicle;
     if (a.counts) {
+      a.run.useBest(classResults(this.results.get(a.race.id), this.classOf(a))?.best);
       if (running) this.message('Trees off: this run counts without trees', 4);
       this.emit();
       if (this.host.ghostOn()) void this.loadGhost(a.race.id, this.classOf(a));

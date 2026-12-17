@@ -435,7 +435,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (worldPkg && look !== worldPkg.look) showGround(look, false);
     }
     if (worldPkg) {
+      const before = worldPkg.treesStand;
       worldPkg.showTrees = o.trees;
+      if (worldPkg.treesStand !== before) races?.treesChanged();
       worldPkg.farBuildings = o.farBuildings;
     }
     if (o.quality !== storedQuality) {
@@ -537,7 +539,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Top speeds and tree collisions as `physicsOf` says (again when a race begins or ends). */
   function usePhysics(o: Options): void {
-    const p = physicsOf(o, !!races?.racing);
+    const p = physicsOf(o, !!races?.raceRules);
     if (worldPkg) worldPkg.treeCollisions = p.treeCollisions;
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
@@ -1079,6 +1081,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
       startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
       trees: () => !!worldPkg?.treesStand,
+      // at once, before the vehicle is placed on the line: the race's physics, and every building standing
+      rulesChanged() {
+        usePhysics(effectiveOptions(settings, urlSettings));
+        removals?.syncPlay();
+      },
       route(a, b) {
         const g = nav?.roads;
         const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
@@ -1104,13 +1111,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     races = r;
     // the finished box goes with the run (aborted, left the car, a new run)
     r.subscribe(() => !r.racing && showFinished(undefined));
-    // a race begins or ends: its physics or the settings'
-    let racingPhysics = false;
-    r.subscribe(() => {
-      if (r.racing === racingPhysics) return;
-      racingPhysics = r.racing;
-      usePhysics(effectiveOptions(settings, urlSettings));
-    });
     const testDrive = (from?: number) => {
       if (nav?.mapOpen) nav.toggleMap();
       if (r.editor) void r.start(r.editor.race, { ...(from !== undefined ? { from } : {}), test: true });
@@ -1812,7 +1812,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
   function showGround(look: GroundLookId, remember: boolean): void {
     if (!worldPkg) return;
+    const before = worldPkg.treesStand;
     const shown = worldPkg.setLook(look);
+    if (worldPkg.treesStand !== before) races?.treesChanged();
     const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run map:world -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
     hud.setNote(GROUND_NOTES[shown] + missing);
     if (!remember) return;

@@ -133,7 +133,8 @@ export function decodeGhost(data: string, count: number): GhostPose[] {
 /** Where a race's ghost of a class is stored: the car's with trees under the race's id, others under `<id>-<class key>` (`-bike`, `-car-notrees`; race ids end in a five-character tail, so this never names a race), at most 63 characters. */
 export function ghostId(raceId: string, c: RaceClass = DEFAULT_CLASS): string {
   const key = classKey(c);
-  return key === 'car' ? raceId : `${raceId.slice(0, 62 - key.length)}-${key}`;
+  // ids made by the viewer (at most 46 characters) are never cut; a cut one loses its trailing hyphens (no `--`)
+  return key === 'car' ? raceId : `${raceId.slice(0, 62 - key.length).replace(/-+$/, '')}-${key}`;
 }
 
 export function makeGhost(raceId: string, time: number, samples: readonly GhostPose[], stamp: PackageStamp, now = new Date(), c: RaceClass = DEFAULT_CLASS): GhostDoc {

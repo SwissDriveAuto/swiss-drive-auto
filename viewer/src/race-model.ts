@@ -325,7 +325,8 @@ const WRONG_WAY_SECONDS = 2.5;
 export class RaceRun {
   readonly race: RaceDoc;
   readonly gates: RunGate[];
-  readonly best: BestRun | undefined;
+  /** The best run compared against (its splits only when they match these gates); see `useBest`. */
+  best: BestRun | undefined;
   state: 'armed' | 'running' | 'finished' = 'armed';
   /** Index of the next gate in `gates`. */
   next = 0;
@@ -339,6 +340,11 @@ export class RaceRun {
   constructor(race: RaceDoc, best?: BestRun) {
     this.race = race;
     this.gates = runGates(race);
+    this.useBest(best);
+  }
+
+  /** Compares against `best` from now on (the run's class changed): its splits only when they match these gates. */
+  useBest(best: BestRun | undefined): void {
     this.best = best && best.splits.length === this.gates.length ? best : best ? { time: best.time, splits: [] } : undefined;
   }
 
@@ -528,6 +534,10 @@ export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: Pa
   const at = now.toISOString();
   const doc: ResultDoc = prev ? structuredClone(prev) : { format: RESULT_FORMAT, version: 1, id: raceId, created: at, updated: at, package: stamp, recent: [] };
   doc.updated = at;
+  // milliseconds are kept (a full best run of every class fits the store's limit)
+  const ms = (s: number) => Math.round(s * 1000) / 1000;
+  time = ms(time);
+  splits = splits.map(ms);
   const key = classKey(c);
   const r: VehicleResults = key === 'car' ? doc : key === 'bike' ? (doc.bike ??= { recent: [] }) : ((doc.classes ??= {})[key] ??= { recent: [] });
   r.recent = [{ time, at }, ...r.recent].slice(0, RECENT_RUNS);

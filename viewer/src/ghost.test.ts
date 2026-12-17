@@ -39,6 +39,8 @@ describe('ghost car', () => {
     assert.equal(ids.size, 4, 'four classes, four ids');
     assert.equal(ghostId('x'.repeat(64), { vehicle: 'bike', trees: false }).length, 63, 'a long id still fits');
     assert.throws(() => checkGhost({ ...car, trees: true }), /trees/);
+    const cut = ghostId(`${'a'.repeat(50)}-abcde`, { vehicle: 'car', trees: false });
+    assert.ok(isSlug(cut), `a cut id is still a slug: ${cut}`);
   });
 
   it('records at a fixed rate from the frames it is fed', () => {

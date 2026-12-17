@@ -160,7 +160,13 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     return { x: r.e - this.origin.e0, z: this.origin.n0 - r.n };
   }
 
-  /** The race in play (raced or test-driven, else edited): the race removals apply while there is one; a new one records it. */
+  /** A race is in play (raced, test-driven, being placed on the line, or edited): the race removals apply and every building stands. */
+  private inPlay(): boolean {
+    const races = this.host.races;
+    return races.racing || races.raceRules || !!races.editor;
+  }
+
+  /** The race in play (raced or test-driven, else edited): a new removal in the races records it. */
   private race(): string | undefined {
     const races = this.host.races;
     return races.run?.race.id ?? races.editor?.race.id;
@@ -174,7 +180,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
 
   /** Hands the world the buildings and trees removed now. */
   private sync(): void {
-    const racing = this.race() !== undefined;
+    const racing = this.inPlay();
     this.racingInSync = racing;
     const records = this.host.book.records().filter((r) => appliesTo(r, racing));
     // in races every building stands
@@ -192,12 +198,17 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     if (changed.length) this.host.world.setTreeEdits(trees.length ? { removed: trees, placed: [] } : undefined, changed.map((t): Box2 => ({ minX: t.x - 2, maxX: t.x + 2, minZ: t.z - 2, maxZ: t.z + 2 })));
   }
 
-  /** Per frame: whether a race is in play (the trees removed in the races), the question's time-out (in 3D the object stays selected). */
-  update(): void {
-    if ((this.race() !== undefined) !== this.racingInSync) {
+  /** Applies the removals for a race in play or not, when that changed (per frame, and at once when the race rules begin or end). */
+  syncPlay(): void {
+    if (this.inPlay() !== this.racingInSync) {
       this.sync();
       this.renderPanel();
     }
+  }
+
+  /** Per frame: whether a race is in play (the trees removed in the races), the question's time-out (in 3D the object stays selected). */
+  update(): void {
+    this.syncPlay();
     const now = this.now();
     const a = this.ask;
     if (a?.asking && now - a.at > ASK_S) {

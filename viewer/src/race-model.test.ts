@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, classResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
+import { LIMITS, addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, classResults, type PackageStamp, type RaceDoc, type RaceEvent } from './race-model.ts';
+
+import { validateDoc } from './user-store.ts';
 
 const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
 const NORTH = 0; // forward is −z
@@ -232,6 +234,31 @@ describe('race files', () => {
     const c = addResult(b.doc, 'r-1', STAMP, 55, [19, 38, 55]);
     assert.ok(c.record);
     assert.equal(checkResult(c.doc).best!.time, 55);
+  });
+
+  it('keep times to the millisecond, so every class of a longest race fits the store', () => {
+    const n = LIMITS.checkpoints * LIMITS.laps.max + LIMITS.laps.max;
+    const splits = Array.from({ length: n }, (_, i) => 1000 + i * 1.234567891234 + 0.000123456789);
+    let doc = addResult(undefined, 'r-1', STAMP, splits[n - 1]!, splits).doc;
+    assert.equal(doc.best!.splits[1], 1001.235, 'milliseconds');
+    for (const c of [{ vehicle: 'bike', trees: true }, { vehicle: 'car', trees: false }, { vehicle: 'bike', trees: false }] as const) doc = addResult(doc, 'r-1', STAMP, splits[n - 1]!, splits, new Date(), c).doc;
+    for (let i = 0; i < 25; i++) doc = addResult(doc, 'r-1', STAMP, 9999.999, splits).doc;
+    assert.doesNotThrow(() => validateDoc('results', 'r-1', doc));
+  });
+
+  it('compare against another best when the class changes (its splits only when the gates match)', () => {
+    const race = newRace('Invented sprint', STAMP);
+    race.start = { x: 0, z: 0, yaw: 0 };
+    race.checkpoints.push({ x: 0, z: -100, yaw: 0 }, { x: 0, z: -200, yaw: 0 });
+    const n = runGates(race).length;
+    const splits = (t: number) => Array.from({ length: n }, (_, i) => ((i + 1) * t) / n);
+    const run = new RaceRun(race, { time: 30, splits: splits(30) });
+    run.useBest({ time: 20, splits: splits(20) });
+    assert.deepEqual(run.best, { time: 20, splits: splits(20) });
+    run.useBest({ time: 25, splits: [1] });
+    assert.deepEqual(run.best, { time: 25, splits: [] }, 'other gates: the time only');
+    run.useBest(undefined);
+    assert.equal(run.best, undefined);
   });
 
   it('keep results per class: a bike or treeless time never replaces the car record, old files count as car with trees', () => {
