@@ -2,13 +2,19 @@
  * The local app: reads the URL and asks the local server what it serves (`/packages.json`), then starts the game
  * engine (game.ts) with the house at `./house/`, the world package at `./map/`, the user data under `./api/user/`
  * and the settings in this browser. `boot` starts it again after `window.vt.dispose()`. See viewer/README.md.
+ *
+ * `?published=<base URL>[&block=<id>]` plays a published map instead (tools/blocks/README.md, "Publishing"): the
+ * block streamed from any static web server or public bucket (published-source.ts), without the house; without the
+ * local server (a static copy of the built viewer) races are kept for the visit only.
  */
 import { startGame, type GameHandle, type StartPoint } from './game.ts';
 import { urlOptions } from './settings.ts';
 import { blockPickerPlugin } from './local-plugins.ts';
 import { Splash } from './splash.ts';
-import { HttpUserStore } from './user-store.ts';
-import { PackageSource } from './world-package.ts';
+import { CATALOG_KEY, checkCatalog } from '../../tools/blocks/publish-format.ts';
+import { baseUrlResolver, PublishedSource } from './published-source.ts';
+import { HttpUserStore, MemoryUserStore } from './user-store.ts';
+import { PackageSource, type TileSource } from './world-package.ts';
 
 const HOUSE_URL = './house/';
 const MAP_URL = './map/';
@@ -42,26 +48,52 @@ async function served(): Promise<{ house?: boolean; map?: boolean; interior?: bo
   return res.json();
 }
 
+/**
+ * The published block to play: `block`, or the first block of the catalog with an active revision. With a block named,
+ * the catalog is read by the source itself, so the block still plays from the browser's cache when it cannot be read.
+ */
+async function openPublished(base: string, block: string | null): Promise<PublishedSource> {
+  const baseUrl = new URL(base.endsWith('/') ? base : `${base}/`, location.href).href;
+  const catalogUrl = new URL(CATALOG_KEY, baseUrl).href;
+  const resolve = baseUrlResolver(baseUrl);
+  if (block) return PublishedSource.open({ catalog: catalogUrl, block, resolve });
+  const res = await fetch(catalogUrl, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`${catalogUrl}: HTTP ${res.status}`);
+  const catalog = checkCatalog(await res.json());
+  const first = Object.keys(catalog.blocks)
+    .sort()
+    .find((id) => catalog.blocks[id]!.active);
+  if (!first) throw new Error('the published map has no active block');
+  return PublishedSource.open({ catalog, block: first, resolve, storeId: catalogUrl });
+}
+
 /** Starts the local game; the handle's debug object becomes `window.vt` (console and test scripts). */
 export async function boot(): Promise<GameHandle> {
   const params = new URLSearchParams(location.search);
   const splash = new Splash(document.getElementById('splash')!);
-  splash.step('Reading the packages…', 0, 0.05);
+  const publishedBase = params.get('published');
+  splash.step(publishedBase ? 'Reading the published map…' : 'Reading the packages…', 0, 0.05);
   let packages: Awaited<ReturnType<typeof served>>;
+  let published: PublishedSource | undefined;
   try {
-    packages = await served();
+    // a static copy of the viewer has no local server: no packages.json (404), or none of its answers
+    packages = publishedBase ? await served().catch(() => undefined) : await served();
+    if (publishedBase) published = await openPublished(publishedBase, params.get('block'));
   } catch (err) {
     splash.fail(err instanceof Error ? err.message : String(err));
     throw err;
   }
+  const source: TileSource | undefined = published ?? (packages?.map === false ? undefined : new PackageSource(MAP_URL));
+  /** The local server keeps races and removals; a published map served without it keeps races for the visit. */
+  const localServer = !published || packages !== undefined;
   const handle = await startGame({
     container: document.getElementById('game')!,
-    ...(packages?.map === false ? {} : { source: new PackageSource(MAP_URL) }),
-    ...(packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
-    userStore: new HttpUserStore(),
+    ...(source ? { source } : {}),
+    ...(published || packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
+    userStore: localServer ? new HttpUserStore() : new MemoryUserStore(),
     settingsStorage: localStore(),
     // `?imagery=0` / `?addresses=0`: play without the aerial imagery looks or the address layer, as a published map without them does
-    features: { imagery: params.get('imagery') !== '0', removals: true, xr: true, addresses: params.get('addresses') !== '0' },
+    features: { imagery: params.get('imagery') !== '0', removals: localServer, xr: true, addresses: params.get('addresses') !== '0' },
     start: startPoint(params),
     visit: {
       settings: urlOptions(params),
@@ -79,6 +111,8 @@ export async function boot(): Promise<GameHandle> {
   });
   // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
   const debug = handle.debug;
+  // the published map's source: its counters and `preload` (console and test scripts)
+  if (published) debug.published = published;
   debug.dispose = () =>
     handle.dispose().then(() => {
       if ((window as { vt?: unknown }).vt === debug) delete (window as { vt?: unknown }).vt;

@@ -1020,6 +1020,36 @@ kbd {
   padding-top: 8px;
   border-top: 1px solid rgba(255, 79, 216, 0.35);
 }
+/* the vehicle waits for the map data under it (a slow or lost connection): Retry tries the failed files at once */
+#data-wait {
+  left: 50%;
+  top: 28%;
+  transform: translateX(-50%);
+  max-width: min(480px, 92vw);
+  z-index: 6;
+  pointer-events: auto;
+  color: #ffe680;
+  text-align: center;
+}
+#data-wait[hidden],
+#data-wait-retry[hidden] {
+  display: none;
+}
+#data-wait-retry {
+  margin-left: 10px;
+  padding: 3px 12px;
+  font: 13px system-ui, sans-serif;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  cursor: pointer;
+}
+/* the terms of use of a published map's data: the attribution line takes clicks only on its links */
+#attribution a {
+  color: inherit;
+  pointer-events: auto;
+}
 #race-finished {
   position: fixed;
   left: 50%;

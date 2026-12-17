@@ -627,6 +627,26 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return surfaces;
   }
 
+  /** The attribution line's text (without the terms links). */
+  let attributionText = '';
+
+  /** The data's credits on screen: the package's attribution and sources, the source's own credits if it has others, and its terms pages as links. */
+  function showCredits(w: WorldStreamer): void {
+    const credits = options.source?.credits;
+    attributionText = credits?.attribution && !w.attribution.includes(credits.attribution) ? `${credits.attribution} · ${w.attribution}` : w.attribution;
+    attributionEl.textContent = attributionText;
+    for (const url of credits?.terms ?? []) {
+      if (!/^https?:\/\//.test(url)) continue;
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = 'terms of use';
+      attributionEl.append(' · ', a);
+    }
+    attributionEl.hidden = false;
+  }
+
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
   function alive(): void {
     if (disposed) throw new GameDisposed();
@@ -671,8 +691,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.far = 60000;
       camera.updateProjectionMatrix();
       flySpeed = effectiveOptions(settings, urlSettings).flySpeed / 3.6;
-      attributionEl.textContent = w.attribution;
-      attributionEl.hidden = false;
+      showCredits(w);
       // the tiles under the house (or the site centre) first: the house stands on them
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
       rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
@@ -764,7 +783,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      attribution: attributionEl.textContent ?? '',
+      attribution: attributionText,
       extent: v.extent,
       scene,
       player: () => {
@@ -1446,28 +1465,31 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     showHint(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
   }
 
-  function updateDriving(dt: number, now: number): void {
+  /** A frame of driving: the vehicle (unless `hold`: it waits for the map data under it, `waitForData`), then the camera, which follows it either way (the streaming loads around the camera). */
+  function updateDriving(dt: number, now: number, hold = false): void {
     const d = driving!;
     const k = desktop;
     const pad = gamepad.intent;
-    // keyboard and pad add up; the pad's triggers and stick stay analogue
-    const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
-    const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
-    // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
     const bike = d.kind === 'bike';
-    keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
-    const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
-    soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
-    const event = d.update(dt, soundInput, now, walker);
-    if (event === 'start') hud.setNote('Go! The clock is running');
-    else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
-    else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
-    if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
-    // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
-    const hit = d.vehicle.hit;
-    if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
-    carWasHit = hit;
-    carSpeed = Math.abs(d.vehicle.speed);
+    if (!hold) {
+      // keyboard and pad add up; the pad's triggers and stick stay analogue
+      const throttle = Math.max(-1, Math.min(1, k.value('throttle') + pad.throttle));
+      const steer = Math.max(-1, Math.min(1, k.value('steer') + pad.steer));
+      // the motorbike: the lean keys ramp (a held key gives a controllable wheelie), the pad's right stick up / down is analogue
+      keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
+      const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
+      soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
+      const event = d.update(dt, soundInput, now, walker);
+      if (event === 'start') hud.setNote('Go! The clock is running');
+      else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
+      else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
+      if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
+      // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
+      const hit = d.vehicle.hit;
+      if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
+      carWasHit = hit;
+      carSpeed = Math.abs(d.vehicle.speed);
+    }
     // the right stick looks around the car (on the motorbike its up / down leans instead)
     const lookY = bike ? 0 : pad.look.y;
     k.yaw -= pad.look.x * PAD_TURN * dt;
@@ -1799,6 +1821,67 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
+  // ---------------------------------------------------------------- waiting for map data
+
+  /** Map data under a vehicle missing this long shows the waiting panel, ms (shorter waits pass unnoticed). */
+  const DATA_WAIT_SHOW_MS = 400;
+  const dataWaitEl = $('data-wait');
+  const dataWaitText = $('data-wait-text');
+  const dataWaitRetry = $<HTMLButtonElement>('data-wait-retry');
+  /** Since when the vehicle waits for the map data under it (performance.now() ms), and what the panel says. */
+  let dataWait: { since: number; shown: string } | undefined;
+  dataWaitRetry.addEventListener('click', () => worldPkg?.retryFailed(), { signal });
+
+  /**
+   * Whether the vehicle must wait: the terrain or the roads under it are not loaded (a slow or lost connection to a
+   * streamed map). It then stands still where it is (never falls through the ground), and after a moment a panel says
+   * why, with Retry when a file could not be loaded (failed files are also tried again by themselves).
+   */
+  function waitForData(now: number): boolean {
+    const v = driving?.active && worldPkg ? driving.vehicle.position : undefined;
+    const state = v && worldPkg!.drivableAt(v.x, v.z);
+    if (!state || state.ok) {
+      if (dataWait) dataWaitEl.hidden = true;
+      dataWait = undefined;
+      return false;
+    }
+    dataWait ??= { since: now, shown: '' };
+    if (now - dataWait.since >= DATA_WAIT_SHOW_MS) {
+      const text = state.failed ? 'The map data here could not be loaded (connection lost?). The vehicle waits; loading is tried again by itself.' : 'Loading the map data here… the vehicle waits.';
+      if (dataWait.shown !== text) {
+        dataWait.shown = text;
+        dataWaitText.textContent = text;
+        dataWaitRetry.hidden = !state.failed;
+        dataWaitEl.hidden = false;
+      }
+    }
+    return true;
+  }
+
+  /** Whether `load` has finished (the loading screen is gone): the frame loop then marks the first frame and the first drivable moment. */
+  let loaded = false;
+  const marks = { frame: false, drivable: false };
+
+  /**
+   * Performance marks for measurements (`performance.getEntriesByName(...)`): `yourmap:first-frame` once the first
+   * frame after the loading screen is drawn, `yourmap:drivable` once the terrain and roads under the player are loaded
+   * well enough to drive there (a car could be taken and driven at once).
+   */
+  function markProgress(): void {
+    if (!loaded) return;
+    if (!marks.frame) {
+      marks.frame = true;
+      performance.mark('yourmap:first-frame');
+    }
+    if (!marks.drivable && worldPkg) {
+      const p = playerPosition();
+      if (p && worldPkg.drivableAt(p.x, p.z).ok) {
+        marks.drivable = true;
+        performance.mark('yourmap:drivable');
+      }
+    }
+  }
+
   renderer.setAnimationLoop((time) => {
     const frameMs = time - last;
     last = time;
@@ -1825,7 +1908,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       camera.rotation.set(-0.12, 0, 0);
     } else if (walker && !paused) {
       if (renderer.xr.isPresenting) updateXr(dt);
-      else if (driving?.active) updateDriving(dt, time / 1000);
+      else if (driving?.active) updateDriving(dt, time / 1000, waitForData(performance.now()));
       else updateDesktop(dt);
       interior?.update(driving?.active ? rig.position : walker.position, dt, roof?.visible ?? true);
       if (scenery) {
@@ -1852,6 +1935,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     aimEl.hidden = !designer?.on || paused;
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: worldPkg?.look === 'game' }, dt);
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
+    markProgress();
     cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
 
@@ -1921,6 +2005,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     await Promise.race([beforeStart(), aborted]);
     alive();
     await load();
+    loaded = true;
     const origin = scenery?.origin;
     plugins.events.emit('worldReady', { world: !!scenery, house: !!house, ...(origin ? { origin: { e0: origin.e0, n0: origin.n0 } } : {}), ...(worldPkg ? { stamp: packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]) } : {}) });
   }

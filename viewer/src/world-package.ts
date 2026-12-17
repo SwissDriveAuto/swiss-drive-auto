@@ -102,6 +102,15 @@ export interface TileSource {
    * `fresh` asks for the current copy, not a cached one (the manifest).
    */
   fetch(file: string, signal?: AbortSignal, opts?: FetchOptions): Promise<ArrayBuffer | undefined>;
+  /** Credits the source's data must be shown with, when it knows them (a published map's index): the engine shows the text and a link to each terms page. */
+  readonly credits?: SourceCredits;
+}
+
+export interface SourceCredits {
+  /** The text to show with the map, e.g. "© swisstopo". */
+  attribution: string;
+  /** Pages with the terms of use of the data (http or https). */
+  terms?: readonly string[];
 }
 
 export interface FetchOptions {
@@ -212,6 +221,11 @@ export type { GroundLookId };
 const NO_IMAGE_COLOUR = 0x7d8466;
 /** Terrain roots farther than this are not loaded, m: the haze hides them (a national base has hundreds of 16 km roots). */
 const TERRAIN_HORIZON = 45000;
+/** A load that failed before its bytes arrived (network, storage) is tried again after this, doubling up to `RETRY_MAX_MS`, ms. */
+const RETRY_FIRST_MS = 2000;
+const RETRY_MAX_MS = 30000;
+/** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
+const DRIVE_LINES_REACH = 100;
 
 interface Item {
   key: string;
@@ -220,6 +234,8 @@ interface Item {
   file: string;
   box: Box3Like;
   state: 'loading' | 'parsed' | 'ready' | 'failed' | 'missing';
+  /** Failed: when it may be loaded again (performance.now() ms; Infinity: its bytes arrived but could not be read, never). */
+  retryAt?: number;
   object?: Object3D;
   textures: Texture[];
   bytes: number;
@@ -452,6 +468,8 @@ export class WorldStreamer implements Scenery {
   private closed = false;
   private loadedBytes = 0;
   private counters = { loaded: 0, unloaded: 0, failed: 0 };
+  /** Loads failed in a row, by item key (the backoff before the next try). */
+  private readonly failures = new Map<string, number>();
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
@@ -1080,6 +1098,8 @@ export class WorldStreamer implements Scenery {
       }
     }
 
+    // a failed load whose wait is over is forgotten, so it starts again below if still wanted
+    for (const it of this.items.values()) if (it.state === 'failed' && (it.retryAt ?? Infinity) <= now) this.items.delete(it.key);
     // start loads, most urgent first
     for (const [key, w] of wanted) {
       const it = this.items.get(key);
@@ -1152,9 +1172,13 @@ export class WorldStreamer implements Scenery {
       this.loading--;
       it.abort = undefined;
     };
+    /** The bytes arrived: a failure after this is in the data, and trying again would not help. */
+    let fetched = false;
     this.source
       .fetch(w.file, abort.signal)
       .then(async (buf) => {
+        fetched = true;
+        this.failures.delete(key);
         if (!buf) {
           it.state = 'missing';
           return;
@@ -1223,7 +1247,11 @@ export class WorldStreamer implements Scenery {
         }
         it.state = 'failed';
         this.counters.failed++;
-        console.warn(`[world] ${w.file}:`, err);
+        const n = (this.failures.get(key) ?? 0) + 1;
+        this.failures.set(key, n);
+        it.retryAt = fetched ? Infinity : performance.now() + Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (n - 1));
+        // the first failure of a file is worth a line; its retries while the network is down are not
+        if (n === 1) console.warn(`[world] ${w.file}:`, err);
       })
       .finally(done);
   }
@@ -1603,6 +1631,41 @@ export class WorldStreamer implements Scenery {
     const b = this.buildingTiles.find((bt) => x >= bt.box.minX && x <= bt.box.maxX && z >= bt.box.minZ && z <= bt.box.maxZ);
     if (b && !done(`buildings:${b.id}`)) return false;
     return !roads || this.lineTiles.filter((lt) => boxDistance(lt.box, x, lt.box.minY, z) < 600).every((lt) => done(`lines:${lt.id}`));
+  }
+
+  /**
+   * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
+   * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
+   * tunnels). Otherwise `failed` says whether one of them could not be loaded (the network is down?) or is only on its
+   * way. Outside the package's tiles there is nothing to wait for.
+   */
+  drivableAt(x: number, z: number): { ok: boolean; failed: boolean } {
+    const built = this.tree.finestAt(x, z);
+    if (!built) return { ok: true, failed: false };
+    const need = this.tree.finestAt(x, z, Math.min(this.fittedLevel, built.level))!;
+    /** done: loaded, missing, or failed for good (its bytes cannot be read: nothing to wait for); failed: to be tried again. */
+    const status = (key: string): 'done' | 'failed' | 'wait' => {
+      const it = this.items.get(key);
+      if (it?.state === 'ready' || it?.state === 'missing' || (it?.state === 'failed' && it.retryAt === Infinity)) return 'done';
+      return it?.state === 'failed' ? 'failed' : 'wait';
+    };
+    const t = this.readyTileAt(x, z);
+    // a finer tile loaded will do; else the one at the needed level (a coarser one is not fitted to the roads)
+    const terrain = t && (this.tree.byId.get(t.id)?.level ?? -1) >= need.level ? 'done' : status(`terrain:${need.id}`);
+    let ok = terrain === 'done';
+    let failed = terrain === 'failed';
+    for (const lt of this.lineTiles) {
+      if (boxDistanceXz(lt.box, x, z) > DRIVE_LINES_REACH) continue;
+      const s = status(`lines:${lt.id}`);
+      if (s !== 'done') ok = false;
+      if (s === 'failed') failed = true;
+    }
+    return { ok, failed };
+  }
+
+  /** Tries the failed loads again at the next update (a player's "Retry"), without waiting for their backoff. */
+  retryFailed(): void {
+    for (const it of this.items.values()) if (it.state === 'failed' && it.retryAt !== Infinity) it.retryAt = 0;
   }
 
   /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there and the tallest building of the buildings tile. */
