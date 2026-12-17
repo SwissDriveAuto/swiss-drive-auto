@@ -33,6 +33,7 @@ import {
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import type { PluginPage } from './plugins.ts';
 import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
   /** The settings as stored (not including URL overrides). */
@@ -53,6 +54,8 @@ export interface SettingsHost {
   choices?(key: keyof Options): readonly string[] | undefined;
   /** Options of features the game runs without (the ground look without imagery): not shown. */
   hidden?: ReadonlySet<keyof Options>;
+  /** Actions of features the game runs without (removing trees everywhere without removals): not shown. */
+  hiddenActions?: ReadonlySet<ActionId>;
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
 }
@@ -348,7 +351,7 @@ export class SettingsPage {
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
       for (const a of SPECS) {
-        if (a.group !== group || a.only === 'pad') continue;
+        if (a.group !== group || a.only === 'pad' || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         const id = a.id as ActionId;
         if (a.kind === 'axis') {
           this.keyRow(table, a, `${a.label}: ${a.pos}`, { id, field: 'keys', index: 0 }, b);
@@ -410,7 +413,7 @@ export class SettingsPage {
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
       for (const a of SPECS) {
-        if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad))) continue;
+        if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad)) || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         this.padRow(table, a, b);
       }
       out.push(this.fold(`pad:${group}`, GROUPS[group].label, table));
@@ -506,7 +509,7 @@ export class SettingsPage {
       this.optionsTable(s, VIEW_OPTIONS),
       el('h3', {}, 'Walking and flying'),
       this.optionsTable(s, MOVING_OPTIONS),
-      el('p', { className: 'small' }, `Saved in this browser only (localStorage, key “vt.settings.v1”), as the differences from the defaults. Address options (${Object.values(URL_OPTIONS)
+      el('p', { className: 'small' }, `Saved in this browser only (localStorage, key “${SETTINGS_KEY}”), as the differences from the defaults. Address options (${Object.values(URL_OPTIONS)
         .map((p) => `?${p}=`)
         .join(', ')}) override the saved values for one visit.`),
     ];

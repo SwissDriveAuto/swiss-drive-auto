@@ -221,6 +221,13 @@ export class Teleporter {
     this.host = host;
   }
 
+  /** Drops a teleport still waiting for the world (it resolves false) and the watch after one (the game is disposed). */
+  cancel(): void {
+    this.pending?.resolve(false);
+    this.pending = undefined;
+    this.watch = undefined;
+  }
+
   /** Whether the player is held while the world loads (main.ts skips moving them). */
   get holding(): boolean {
     return !!this.pending;

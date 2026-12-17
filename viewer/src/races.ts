@@ -77,9 +77,19 @@ export interface RacesHost {
 /** How a run was started (plugins.ts `RaceStartKind`). */
 export type RunStart = 'normal' | 'teleport' | 'restart' | 'test';
 
-/** What `RacesHost.onRun` is told. */
+/** A run that is ready or under way. */
+interface RunBegin {
+  race: RaceDoc;
+  vehicle: VehicleKind;
+  start: RunStart;
+  fromGate: number | undefined;
+  counts: boolean;
+}
+
+/** What `RacesHost.onRun` is told: `ready` the vehicle is on the line, `go` it drove off and the clock started, `finish`. */
 export type RunNotice =
-  | { type: 'start'; race: RaceDoc; vehicle: VehicleKind; start: RunStart; fromGate: number | undefined; counts: boolean }
+  | ({ type: 'ready' } & RunBegin)
+  | ({ type: 'go' } & RunBegin)
   | { type: 'finish'; race: RaceDoc; vehicle: VehicleKind; start: RunStart; counts: boolean; time: number; splits: number[]; record: boolean };
 
 /** How close to a start the player must be for the start panel, m (race-prompt.ts). */
@@ -407,6 +417,11 @@ export class Races {
     }
   }
 
+  /** Writes the edited race's draft now if it has unsaved changes the autosave has not written yet (a game about to be disposed). */
+  async flushDraft(): Promise<void> {
+    if (this.editor?.dirty) await this.saveDraft();
+  }
+
   private async saveDraft(): Promise<void> {
     const e = this.editor;
     if (!e || this.draftSaved) return;
@@ -685,7 +700,7 @@ export class Races {
     this.refreshScene();
     this.emit();
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id, vehicle);
-    this.host.onRun?.({ type: 'start', race: structuredClone(race), vehicle, start: runStart(opts), fromGate: opts.from, counts });
+    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, start: runStart(opts), fromGate: opts.from, counts });
     const what = from ? `Test drive of ${race.name} from ${run.gates[from.next]?.ref === -2 ? 'the finish' : `checkpoint ${opts.from! + 1}`}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
     this.host.note(`${what}: the clock starts when you drive off. ${this.host.hint('drive-run')} restarts, ${this.host.hint('race-abort')} aborts`);
     return true;
@@ -771,7 +786,10 @@ export class Races {
 
   private onEvent(a: ActiveRun, e: RaceEvent): void {
     const total = a.run.gates.length;
-    if (e.type === 'start') this.message('Go!', 1.5);
+    if (e.type === 'start') {
+      this.message('Go!', 1.5);
+      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, start: runStart(a.opts), fromGate: a.opts.from, counts: a.counts });
+    }
     else if (e.type === 'gate') {
       const d = e.delta !== undefined ? ` (${formatRaceTime(e.delta, true)})` : '';
       this.message(`Checkpoint ${e.index + 1}/${total} ${formatRaceTime(e.split)}${d}`);

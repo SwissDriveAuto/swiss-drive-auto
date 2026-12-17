@@ -30,6 +30,7 @@ export interface PhysicsOptions {
  */
 export type RaceStartKind = 'normal' | 'teleport' | 'restart' | 'test';
 
+/** `raceReady` (the vehicle is on the line) and `raceStarted` (it drove off: the clock started) carry the same fields. */
 export interface RaceStartedEvent {
   raceId: string;
   /** A copy of the race as it is driven. */
@@ -94,6 +95,7 @@ export interface WorldReadyEvent {
 /** Every event and its payload. */
 export interface GameEvents {
   worldReady: WorldReadyEvent;
+  raceReady: RaceStartedEvent;
   raceStarted: RaceStartedEvent;
   raceFinished: RaceFinishedEvent;
   teleported: TeleportedEvent;
@@ -112,19 +114,21 @@ export class EventBus {
     this.log = log;
   }
 
-  /** Calls `fn` on each `name` event; returns the unsubscribe. */
+  /** Calls `fn` on each `name` event; returns the unsubscribe (of this subscription only, even when `fn` is subscribed twice). */
   on<K extends GameEventName>(name: K, fn: Listener<K>): () => void {
     let set = this.listeners.get(name);
     if (!set) this.listeners.set(name, (set = new Set()));
-    set.add(fn as (p: never) => void);
-    return () => void set.delete(fn as (p: never) => void);
+    const entry = ((p: GameEvents[K]) => fn(p)) as (p: never) => void;
+    set.add(entry);
+    return () => void set.delete(entry);
   }
 
+  /** Delivers `payload` to every listener, each with its own copy: what one listener changes, the others and the engine never see. */
   emit<K extends GameEventName>(name: K, payload: GameEvents[K]): void {
     // a copy: a listener may unsubscribe (or subscribe) while the event is delivered
     for (const fn of [...(this.listeners.get(name) ?? [])]) {
       try {
-        (fn as Listener<K>)(payload);
+        (fn as Listener<K>)(structuredClone(payload));
       } catch (err) {
         this.log(`a "${name}" listener failed`, err);
       }
@@ -294,14 +298,23 @@ export class PluginHost<Handle = unknown> {
     for (const plugin of plugins) {
       if (this.disposed) return;
       const undo: (() => void)[] = [];
+      /** False once the plugin is left out or disposed: what it registers later (a late callback) is refused. */
+      let live = true;
+      const refused = (what: string): (() => void) => {
+        this.log(`plugin "${plugin.name}" registered ${what} after it was left out or disposed; ignored`, undefined);
+        return () => undefined;
+      };
+      undo.push(() => (live = false));
       const ctx: PluginContext<Handle> = {
         ...base,
         on: (name, fn) => {
+          if (!live) return refused(`a "${name}" listener`);
           const off = this.events.on(name, fn);
           undo.push(off);
           return off;
         },
         slot: (name, spec) => {
+          if (!live) return refused(`a "${name}" slot entry`);
           const off = this.slots.add(name, spec);
           undo.push(off);
           return off;

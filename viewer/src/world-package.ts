@@ -546,7 +546,7 @@ export class WorldStreamer implements Scenery {
             .then((buf) => (buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
             .catch((err: unknown) => console.warn(`[world] ${f}:`, err)),
         ),
-      ).then((files) => tunnels.setPortals(files.filter((f) => !!f)));
+      ).then((files) => !this.closed && tunnels.setPortals(files.filter((f) => !!f)));
     }
   }
 
@@ -1550,6 +1550,16 @@ export class WorldStreamer implements Scenery {
     for (const key of [...this.items.keys()]) this.unloadItem(key);
     for (const w of this.settleWaiters) w.resolve();
     this.settleWaiters = [];
+    // the layers that outlive single tiles, and the materials the tiles share
+    this.trees.dispose();
+    this.cards.dispose();
+    this.tunnels?.dispose();
+    this.groundLook?.detailA.dispose();
+    this.groundLook?.detailB.dispose();
+    this.roadMats.dispose();
+    this.facadeMats.dispose();
+    this.wallMat.dispose();
+    this.roofMat.dispose();
     this.root.removeFromParent();
   }
 

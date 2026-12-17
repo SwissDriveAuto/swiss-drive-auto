@@ -76,7 +76,13 @@ export async function boot(): Promise<GameHandle> {
     loading: splash,
     plugins: [blockPickerPlugin(BLOCK_PICKER_URL)],
   });
-  Object.assign(window, { vt: handle.debug });
+  // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
+  const debug = handle.debug;
+  debug.dispose = () =>
+    handle.dispose().then(() => {
+      if ((window as { vt?: unknown }).vt === debug) delete (window as { vt?: unknown }).vt;
+    });
+  Object.assign(window, { vt: debug });
   return handle;
 }
 

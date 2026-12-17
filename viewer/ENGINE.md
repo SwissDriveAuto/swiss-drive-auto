@@ -67,7 +67,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `on(event, fn)` | Subscribes to an event; returns the unsubscribe. |
 | `slot(name, spec)` | Mounts content into a slot; returns its removal. |
 | `userStore` | The user store the game runs with (undefined: none). |
-| `settings` | `get()` the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). |
+| `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. |
 | `note(text)` | Shows a note at the top of the screen. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
 
@@ -89,21 +89,24 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 | `race.finished` | `{ render(result: RaceFinishedEvent): Node \| undefined }` | A box in the lower middle after a finish, until the next run starts or the run ends (aborted, out of the vehicle). |
 | `hud.corner` | `{ element: HTMLElement }` | A line in the top-left corner under the location box (each in a `panel small` box). For "Signed in as …". |
 
-`PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it is shown. `PluginButton` is `{ label, title?, disabled?, onClick() }`, drawn with the engine's button style. `RaceRef` is `{ id, name, race }` (`race`: the saved `RaceDoc`, undefined while only a draft exists).
+`PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it comes into view (its tab chosen, or the list opened again on it). A races tab may have any `id`, even one of the engine's own tabs. `PluginButton` is `{ label, title?, disabled?, onClick() }`, drawn with the engine's button style. `RaceRef` is `{ id, name, race }` (`race`: a copy of the saved `RaceDoc`, undefined while only a draft exists).
 
 Slots draw again when entries are added or removed. Content takes the engine's CSS where it sits (buttons inside the settings and map panels look like theirs); a plugin brings its own CSS for anything else.
 
 ## Events
 
+Each listener (and each `race.finished` entry) gets its own copy of the payload: what one changes, the others and the engine never see.
+
 | Event | Payload |
 |---|---|
 | `worldReady` | `{ world, house, origin?, stamp? }`: the world package (and house) loaded and the first view ready; `stamp` is the package's `PackageStamp`. |
-| `raceStarted` | `{ raceId, race, vehicle, start, fromGate?, counts, stamp, physics }` |
+| `raceReady` | `{ raceId, race, vehicle, start, fromGate?, counts, stamp, physics }`: the vehicle is placed on the start line (or before the gate of a test drive), waiting; a run aborted now has no `raceStarted` and no finish. |
+| `raceStarted` | The same fields: the vehicle drove off and the race clock started (`physics` as they are now). |
 | `raceFinished` | `{ raceId, race, vehicle, start, counts, time, splits, record, stamp, physics, physicsModified }` |
 | `teleported` | `{ x, z, e, n, label, mode }`: arrived after a teleport (map, race start, a removed object); scene and LV95 coordinates, `mode` walk, drive or fly. |
 | `settingsChanged` | `{ settings, options }`: settings were applied (the settings page, a key that changes a setting such as the vehicle, tree collisions or the looks, or a plugin); `options` are the ones in effect. |
 
-For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car` or `bike`; `start` is `normal` (start panel, races list, flag), `teleport` (the same, after a teleport to a far start), `restart` (back to the start line during a run) or `test` (a test drive from the designer, `fromGate` set when it starts before a gate); `counts` is false for a test drive; `time` and `splits` are seconds from the moment the vehicle moved off the line; `record` is a new personal best for this vehicle; `physics` is `{ carTopSpeed, bikeTopSpeed, treeCollisions }` at the start or the finish; `physicsModified` is true when these differ from the defaults (`DEFAULT_OPTIONS`) or changed during the run. A leaderboard can count only runs with `counts`, `start !== 'test'` and `!physicsModified`, on the `stamp` it expects; it must also compare the race itself (`race` is a copy as driven, and a race may be edited under the same id) and take into account removed buildings and trees (they change what a vehicle hits: run without `features.removals`, or check the user's removals). The events come from the player's browser: they say what happened, they are not proof of it.
+For races: `race` is a copy of the `RaceDoc` as driven; `vehicle` is `car` or `bike`; `start` is `normal` (start panel, races list, flag), `teleport` (the same, after a teleport to a far start), `restart` (back to the start line during a run) or `test` (a test drive from the designer, `fromGate` set when it starts before a gate); `counts` is false for a test drive; `time` and `splits` are seconds from the moment the vehicle moved off the line; `record` is a new personal best for this vehicle; `physics` is `{ carTopSpeed, bikeTopSpeed, treeCollisions }` at the start or the finish; `physicsModified` is true when these differ from the defaults (`DEFAULT_OPTIONS`) or changed since `raceReady` (while waiting on the line too). A leaderboard can count only runs with `counts`, `start !== 'test'` and `!physicsModified`, on the `stamp` it expects; it must also compare the race itself (`race` is a copy as driven, and a race may be edited under the same id) and take into account removed buildings and trees (they change what a vehicle hits: run without `features.removals`, or check the user's removals). The events come from the player's browser: they say what happened, they are not proof of it.
 
 ## Versions and stability
 

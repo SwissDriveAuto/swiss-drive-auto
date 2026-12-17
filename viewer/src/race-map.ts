@@ -55,7 +55,9 @@ export interface RaceMapHost {
 }
 
 /** The list's own tab. */
+/** The built-in tab; plugin pages are kept apart by `pageTab`, so a page with any id cannot take its place. */
 const MY_RACES = 'mine';
+const pageTab = (id: string): string => `plugin:${id}`;
 
 export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp' | 'remove';
 const TOOLS: { id: Tool; label: string; key: string }[] = [
@@ -66,6 +68,9 @@ const TOOLS: { id: Tool; label: string; key: string }[] = [
   { id: 'ramp', label: 'Ramp', key: '4' },
   { id: 'remove', label: 'Remove object', key: '5' },
 ];
+
+/** The designer's keys; `removals` false: without the 5 remove tool. */
+export const mapKeys = (removals: boolean): string => (removals ? KEYS : KEYS.replace(', 5 remove buildings and trees', ''));
 
 export const KEYS =
   'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z undo · Ctrl+Y or Ctrl+Shift+Z redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
@@ -173,6 +178,13 @@ export class RaceMap implements MapOverlay {
   private lastMpp = 6;
   /** The list's tab: `MY_RACES` or a plugin page's id. */
   private tab = MY_RACES;
+  /** The plugin page on screen at the last render (its `onShow` runs each time it comes into view). */
+  private pageShown: PluginPage | undefined;
+
+  /** The designer's tools; Remove object only where the host can remove things. */
+  private tools(): typeof TOOLS {
+    return this.host.removeAt ? TOOLS : TOOLS.filter((t) => t.id !== 'remove');
+  }
 
   constructor(host: RaceMapHost) {
     this.host = host;
@@ -314,10 +326,19 @@ export class RaceMap implements MapOverlay {
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
     const tabs = this.host.tabs?.() ?? [];
-    const page = tabs.find((t) => t.id === this.tab);
+    const page = tabs.find((t) => pageTab(t.id) === this.tab);
     if (!page) this.tab = MY_RACES;
     if (this.listShown && tabs.length) parts.push(this.tabBar(tabs));
-    if (this.listShown && page) parts.push(page.content);
+    const visible = this.listShown ? page : undefined;
+    if (visible && visible !== this.pageShown) {
+      try {
+        visible.onShow?.();
+      } catch (err) {
+        console.error(`[plugins] onShow of the races tab "${visible.id}" failed`, err);
+      }
+    }
+    this.pageShown = visible;
+    if (visible) parts.push(visible.content);
     else if (this.listShown) {
       parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)));
       if (list.length) parts.push(this.search);
@@ -337,16 +358,12 @@ export class RaceMap implements MapOverlay {
   private tabBar(tabs: readonly PluginPage[]): HTMLElement {
     const bar = el('div', { className: 'race-tabs' });
     bar.setAttribute('role', 'tablist');
-    for (const [id, title] of [[MY_RACES, 'My races'], ...tabs.map((t) => [t.id, t.title] as const)] as const) {
+    for (const [id, title] of [[MY_RACES, 'My races'], ...tabs.map((t) => [pageTab(t.id), t.title] as const)] as const) {
       const b = button(title, title, () => {
         this.tab = id;
+        // a click on the open page shows it again (its onShow refreshes it)
+        this.pageShown = undefined;
         this.render();
-        const page = tabs.find((t) => t.id === id);
-        try {
-          page?.onShow?.();
-        } catch (err) {
-          console.error(`[plugins] onShow of the races tab "${id}" failed`, err);
-        }
       });
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(id === this.tab));
@@ -477,7 +494,7 @@ export class RaceMap implements MapOverlay {
       el(
         'div',
         { className: 'race-tools' },
-        ...TOOLS.map((t) => {
+        ...this.tools().map((t) => {
           const b = button(t.label, t.id === 'select' ? `Clicks only select, move and turn items; nothing is added (key ${t.key})` : t.id === 'remove' ? `A click on a building or a tree near you asks to remove it (key ${t.key})` : `A click on the empty map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
             this.tool = t.id;
             this.render();
@@ -563,7 +580,7 @@ export class RaceMap implements MapOverlay {
         button('Close', 'Stop editing (unsaved changes stay in a draft)', () => this.host.races.closeEditor()),
       ),
     );
-    box.append(el('small', { className: 'race-keys', textContent: KEYS }));
+    box.append(el('small', { className: 'race-keys', textContent: mapKeys(!!this.host.removeAt) }));
     return box;
   }
 
@@ -755,7 +772,7 @@ export class RaceMap implements MapOverlay {
       return false;
     }
     if (ev.altKey) return false;
-    const tool = TOOLS.find((t) => `Digit${t.key}` === k);
+    const tool = this.tools().find((t) => `Digit${t.key}` === k);
     if (tool) {
       this.tool = tool.id;
       this.render();

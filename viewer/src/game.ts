@@ -39,7 +39,7 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
-import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -187,7 +187,7 @@ const samePhysics = (a: PhysicsOptions, b: PhysicsOptions): boolean => a.carTopS
 class GameDisposed extends Error {}
 
 export async function startGame(options: GameOptions): Promise<GameHandle> {
-  const { container, source: worldSource, userStore, settingsStorage } = options;
+  const { container, userStore, settingsStorage } = options;
   const visit = options.visit ?? {};
   const features: GameFeatures = { ...DEFAULT_FEATURES, ...options.features };
   /** The point `start` asks for (undefined: over the house or the site centre). */
@@ -198,6 +198,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const listening = new AbortController();
   const { signal } = listening;
   let disposed = false;
+  /** The world package's files; every read (tiles, manifest, map, addresses, tunnels) is cancelled by `dispose`. */
+  const worldSource: TileSource | undefined = options.source && {
+    fetch: (file, own, opts) => options.source!.fetch(file, own ? AbortSignal.any([own, signal]) : signal, opts),
+  };
   container.classList.add('yourmap-game');
   container.innerHTML = GAME_MARKUP;
   /** An element of the game's markup, by id. */
@@ -233,6 +237,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ?.isSessionSupported('immersive-vr')
       .then((ok) => ok && !disposed && container.appendChild(VRButton.createButton(renderer)))
       .catch(() => undefined);
+
+  // a headset session granted after `dispose` (the permission prompt was still open) ends at once
+  renderer.xr.addEventListener('sessionstart', () => {
+    if (disposed) void renderer.xr.getSession()?.end().catch(() => undefined);
+  });
 
   const scene = new Scene();
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
@@ -315,8 +324,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Shows the `race.finished` slot's content for a finish, or hides it (undefined). */
+  let finishShown: RaceFinishedEvent | undefined;
   function showFinished(result: RaceFinishedEvent | undefined): void {
-    const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(result)) : [];
+    finishShown = result;
+    const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(structuredClone(result))) : [];
     finishedEl.replaceChildren(...nodes);
     finishedEl.hidden = !nodes.length;
   }
@@ -414,8 +425,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     gamepad.mapper.bindings = s.bindings;
     Object.assign(gamepad.mapper.options, padOptions(o));
-    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), s.bindings, keyLayout);
-    renderPadLayout($<HTMLTableElement>('help-pad-keys'), s.bindings);
+    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), s.bindings, keyLayout, [...hiddenActions]);
+    renderPadLayout($<HTMLTableElement>('help-pad-keys'), s.bindings, [...hiddenActions]);
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
   }
 
@@ -436,7 +447,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     confirmDialog.ask(question, onYes);
   }
 
+  /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
+  const hiddenActions: ReadonlySet<ActionId> = new Set(features.removals && userStore ? [] : (['design-remove-map'] as const));
   const settingsPage = new SettingsPage({
+    hiddenActions,
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
@@ -462,7 +476,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const gear = $('settings-button');
   gear.addEventListener('click', () => settingsPage.toggle());
   useSettings(settings);
-  buildingStyle = startBuildingStyle(visit.buildings ?? null, settings.options.buildingLook);
+  buildingStyle = startBuildingStyle(visit.buildings ?? null, effectiveOptions(settings, urlSettings).buildingLook);
   void (navigator as Navigator & { keyboard?: { getLayoutMap?(): Promise<ReadonlyMap<string, string>> } }).keyboard
     ?.getLayoutMap?.()
     .then((m) => {
@@ -535,6 +549,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   async function loadHouse(files: PackageFiles, housePlan: Plan, loader: GLTFLoader, furnished: boolean): Promise<number> {
     const [floorScenes, roofScene] = await Promise.all([Promise.all(files.floors.map((f) => loader.loadAsync(f.url))), files.roof ? loader.loadAsync(files.roof) : undefined]);
+    if (disposed) {
+      for (const g of [...floorScenes, roofScene]) if (g) disposeObject(g.scene);
+      alive();
+    }
     house = new Group();
     house.name = 'house';
     floors = files.floors.map((f, i) => ({ level: f.level, name: f.name, root: floorScenes[i]!.scene }));
@@ -575,6 +593,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (furnished) {
       try {
         const model = (await loader.loadAsync(houseUrl + 'interior.glb')).scene;
+        if (disposed) {
+          disposeObject(model);
+          alive();
+        }
         model.name = 'interior';
         house.add(model);
         interior = prepareInterior(model);
@@ -582,6 +604,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const { bounds, collider: furniture } = interior;
         if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
       } catch (error) {
+        if (error instanceof GameDisposed) throw error;
         house.getObjectByName('interior')?.removeFromParent();
         interior = undefined;
         console.warn('[viewer] Could not load optional house interior', error);
@@ -632,7 +655,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       w.treeCollisions = effectiveOptions(settings, urlSettings).treeCollisions;
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
-      w.setLook(startGroundLook(groundParam, settings.options.groundLook));
+      if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');
+      w.setLook(startGroundLook(groundParam, effectiveOptions(settings, urlSettings).groundLook));
       scene.add(w.root);
       const e = w.extent;
       // a large area: a thinner haze, a wide fade at its edge, a far horizon
@@ -770,6 +794,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let addressTiles: AddressTiles | undefined;
   /** Where the player is held while the world loads after a teleport (no physics until then). */
   let teleportHold: { x: number; y: number; z: number; yaw: number } | undefined;
+  /** Where the last teleport put the player, and how they moved then. */
+  let placedAt: { x: number; z: number; mode: MoveMode } | undefined;
   let teleporter: Teleporter | undefined;
   let teleportQueries: PlaceQueries | undefined;
 
@@ -824,6 +850,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         rig.position.copy(w.position);
         if (p.mode !== 'drive') rig.rotation.y = desktop.yaw;
         xrRecentre = true;
+        // the `teleported` event reports this point, not where the player has moved by the time it is sent
+        const at = navPlayer();
+        placedAt = { x: at.x, z: at.z, mode: moveMode() };
       },
       setFlyY(y) {
         walker!.position.y = y;
@@ -847,11 +876,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
   async function teleportGo(x: number, z: number, opts: Parameters<Teleporter['go']>[2]): Promise<boolean> {
     if (!teleporter || !scenery) return false;
+    placedAt = undefined;
     const ok = await teleporter.go(x, z, opts);
     if (ok && !disposed) {
-      const p = navPlayer();
+      const p = placedAt ?? { ...navPlayer(), mode: moveMode() };
       const { e, n } = lv95Of(scenery.origin, p.x, p.z);
-      plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: moveMode() });
+      plugins.events.emit('teleported', { x: p.x, z: p.z, e, n, label: opts?.label ?? '', mode: p.mode });
     }
     return ok;
   }
@@ -864,12 +894,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? 'This race cannot be started');
     if (nav?.mapOpen) nav.toggleMap();
     const race = await r.prepare(id, action);
-    if (!race?.start) return;
+    if (disposed || !race?.start) return;
     if (r.racing) r.abort('');
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
     if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
+    if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
 
@@ -905,7 +936,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       editOnMap(id) {
         void r.edit(id).then(() => {
           const st = r.current(id)?.start;
-          if (!nav) return;
+          if (disposed || !nav) return;
           if (!nav.mapOpen) nav.toggleMap();
           if (st) nav.mapScreen?.show(st.x, st.z, 2);
         });
@@ -930,11 +961,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       onRun(e) {
         const physics = physicsOf(effectiveOptions(settings, urlSettings));
-        if (e.type === 'start') {
-          runInfo = { start: e.start, physics, changed: false };
-          showFinished(undefined);
+        if (e.type === 'ready' || e.type === 'go') {
+          // on the line: the run's physics are watched from here (a change while waiting also marks the run)
+          if (e.type === 'ready') {
+            runInfo = { start: e.start, physics, changed: false };
+            showFinished(undefined);
+          }
           const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
-          plugins.events.emit('raceStarted', ev);
+          plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
         const modified = !!runInfo?.changed || !samePhysics(physics, physicsOf(DEFAULT_OPTIONS));
@@ -943,7 +977,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         plugins.events.emit('raceFinished', ev);
         showFinished(ev);
       },
-      promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: r.race(id) })),
+      promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
     // the finished box goes with the run (aborted, left the car, a new run)
@@ -991,8 +1025,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         void designer?.toggle(true);
       },
       testDrive,
-      removeAt: (x, z, mpp) => removals?.mapClick(x, z, mpp),
-      removalPanel: (toolOn) => removals?.designerPanel('map', toolOn),
+      // without the removals feature the designer has no Remove object tool
+      ...(removals ? { removeAt: (x: number, z: number, mpp: number) => removals?.mapClick(x, z, mpp), removalPanel: (toolOn: boolean) => removals?.designerPanel('map', toolOn) } : {}),
       closeMap: () => nav?.mapOpen && nav.toggleMap(),
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
       confirm: askConfirm,
@@ -1000,7 +1034,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       tabs: () => plugins.slots.get('races.tabs'),
       raceButtons: (race) =>
         plugins.slots.get('races.raceActions').flatMap((entry) =>
-          (plugins.call('a races.raceActions entry', () => entry.buttons(race)) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
+          (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
         ),
     });
     void r.load();
@@ -1125,7 +1159,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   function measure(ms = MEASURE_MS): Promise<FrameSummary> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      if (disposed) return reject(new Error('the game was disposed'));
+      // the frames stop with `dispose`: the measurement ends there too
+      signal.addEventListener('abort', () => reject(new Error('the game was disposed')), { once: true });
       hud.setNote(`Measuring ${ms / 1000} s… keep still or walk normally.`);
       measurement = new Measurement(ms, (s) => {
         lastSummary = s;
@@ -1362,6 +1399,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return `Could not load the roads: ${err instanceof Error ? err.message : String(err)}`;
     });
     const d = await drivingLoad;
+    if (disposed) return;
     if (typeof d === 'string') {
       hud.setNote(d);
       return;
@@ -1843,6 +1881,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (slot === 'settings.sections') settingsPage.refreshTabs();
     else if (slot === 'races.tabs' || slot === 'races.raceActions') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
+    else if (slot === 'race.finished' && finishShown) showFinished(finishShown);
     else if (slot === 'hud.corner') renderCorner();
   });
 
@@ -1863,13 +1902,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       game: handle,
       container,
       userStore,
-      settings: { get: () => settings, options: () => effectiveOptions(settings, urlSettings), apply: applySettings },
+      // copies both ways: a plugin changes the engine's settings only through apply
+      settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
       signal,
     });
     alive();
     // a dispose during a beforeStart (a sign-in left open) ends the start quietly instead of waiting for it
-    await Promise.race([beforeStart(), new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]);
+    // (the abort is watched before beforeStart runs: an entry may dispose the game at once)
+    const aborted = new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })));
+    await Promise.race([beforeStart(), aborted]);
     alive();
     await load();
     const origin = scenery?.origin;
@@ -1887,12 +1929,22 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     throw err;
   });
 
-  /** Stops the game for good: the frame loop, the listeners, the sound, the streaming; frees the GPU and empties the container. */
-  async function dispose(): Promise<void> {
-    if (disposed) return;
+  let disposing: Promise<void> | undefined;
+  /** Stops the game for good: the frame loop, the listeners, the sound, the streaming; frees the GPU and empties the container. Every call waits for the same teardown. */
+  function dispose(): Promise<void> {
+    return (disposing ??= teardown());
+  }
+
+  async function teardown(): Promise<void> {
     disposed = true;
+    // an edit not yet written by the draft autosave is kept
+    if (races) await Promise.race([races.flushDraft().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 2000))]);
     plugins.dispose();
     renderer.setAnimationLoop(null);
+    // what waits for frames that no longer come: a walk, a teleport
+    autopilot?.resolve(false);
+    autopilot = undefined;
+    teleporter?.cancel();
     listening.abort();
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);
