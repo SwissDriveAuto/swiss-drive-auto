@@ -16,6 +16,7 @@
  */
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
+import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
@@ -47,7 +48,14 @@ export interface RaceMapHost {
   confirm(question: string, onYes: () => void): void;
   /** The keys (and pad button) of an action, for the panel's hints. */
   keys(id: ActionId): string;
+  /** Extra tabs of the list beside "My races" (plugins' `races.tabs`). */
+  tabs?(): readonly PluginPage[];
+  /** Extra buttons of a race in the list and in a picked flag's box (plugins' `races.raceActions`). */
+  raceButtons?(race: RaceRef): readonly PluginButton[];
 }
+
+/** The list's own tab. */
+const MY_RACES = 'mine';
 
 export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp' | 'remove';
 const TOOLS: { id: Tool; label: string; key: string }[] = [
@@ -163,6 +171,8 @@ export class RaceMap implements MapOverlay {
   /** The race whose start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
   private lastMpp = 6;
+  /** The list's tab: `MY_RACES` or a plugin page's id. */
+  private tab = MY_RACES;
 
   constructor(host: RaceMapHost) {
     this.host = host;
@@ -286,6 +296,7 @@ export class RaceMap implements MapOverlay {
             this.render();
           }),
           button('Duplicate', 'Make a copy of the race', () => void races.duplicate(r.id)),
+          ...this.pluginButtons(r.id, r.name),
           button(confirming ? 'Really delete?' : 'Delete', 'Move the race into the trash folder (not deleted from the disk)', () => {
             if (!confirming) {
               this.confirmDelete = r.id;
@@ -302,7 +313,12 @@ export class RaceMap implements MapOverlay {
     const parts: Node[] = [head];
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
-    if (this.listShown) {
+    const tabs = this.host.tabs?.() ?? [];
+    const page = tabs.find((t) => t.id === this.tab);
+    if (!page) this.tab = MY_RACES;
+    if (this.listShown && tabs.length) parts.push(this.tabBar(tabs));
+    if (this.listShown && page) parts.push(page.content);
+    else if (this.listShown) {
       parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)));
       if (list.length) parts.push(this.search);
       parts.push(el('ul', { className: 'race-list' }, ...rows));
@@ -315,6 +331,34 @@ export class RaceMap implements MapOverlay {
     const focused = document.activeElement === this.search;
     this.panel.replaceChildren(...parts);
     if (focused && this.search.isConnected) this.search.focus();
+  }
+
+  /** "My races" and the plugins' tabs. */
+  private tabBar(tabs: readonly PluginPage[]): HTMLElement {
+    const bar = el('div', { className: 'race-tabs' });
+    bar.setAttribute('role', 'tablist');
+    for (const [id, title] of [[MY_RACES, 'My races'], ...tabs.map((t) => [t.id, t.title] as const)] as const) {
+      const b = button(title, title, () => {
+        this.tab = id;
+        this.render();
+        const page = tabs.find((t) => t.id === id);
+        try {
+          page?.onShow?.();
+        } catch (err) {
+          console.error(`[plugins] onShow of the races tab "${id}" failed`, err);
+        }
+      });
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(id === this.tab));
+      b.classList.toggle('active', id === this.tab);
+      bar.append(b);
+    }
+    return bar;
+  }
+
+  /** The plugins' buttons for a race (`races.raceActions`). */
+  private pluginButtons(id: string, name: string): HTMLButtonElement[] {
+    return (this.host.raceButtons?.({ id, name, race: this.host.races.race(id) }) ?? []).map((b) => button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled));
   }
 
   /** Previous / next page and where in the list this page is. */
@@ -377,6 +421,7 @@ export class RaceMap implements MapOverlay {
           this.picked = undefined;
           void races.edit(r.id);
         }),
+        ...this.pluginButtons(r.id, r.name),
         button('×', 'Close', () => {
           this.picked = undefined;
           this.render();
