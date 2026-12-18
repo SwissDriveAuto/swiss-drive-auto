@@ -41,7 +41,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. |
 | `features` | `{ imagery, removals, xr, addresses }`, all on by default (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing buildings and trees for good, WebXR, the package's address layer (location line, building addresses as map destinations). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
-| `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. |
+| `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. A function returning the point (or undefined) is called once, after the world's manifest has been read: a source that opens on its first read, behind a sign-in, has opened by then, so the host can decide from what it learned. |
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
 | `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
