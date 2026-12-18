@@ -1,0 +1,262 @@
+import { DesignLayer, edit, layouts, markings, selection, surfaces, type Span, type Style } from './road-design.ts';
+import { RibbonDesign } from './road-ribbon.ts';
+import type { NavGraph, Snap } from './route.ts';
+import type { MapOverlay } from './map-screen.ts';
+
+const colours = ['#414852', '#807b72', '#a77145', '#bcb8a9', '#99806b', '#848e99', '#bea994', '#d5c7ad'];
+function button(label: string, action: () => void, disabled = false) {
+  const b = Object.assign(document.createElement('button'), { textContent: label, disabled });
+  b.onclick = action;
+  return b;
+}
+function choice(label: string, names: readonly string[], value: number, change: (v: number) => void) {
+  const row = document.createElement('label');
+  const select = document.createElement('select');
+  names.forEach((name, i) => select.add(new Option(name, String(i), false, value === i)));
+  select.onchange = () => change(select.selectedIndex);
+  row.append(label, select);
+  return row;
+}
+
+export class RoadEditor implements MapOverlay {
+  readonly panel = document.createElement('div');
+  readonly layer: DesignLayer;
+  readonly show: (design?: RibbonDesign) => void;
+  redraw?: () => void;
+  open = false;
+  graph?: NavGraph;
+  private style: Style = { layout: 1, surface: 0, paint: 0 };
+  private points: Snap[] = [];
+  private path: Span[] = [];
+  private via = false;
+  private message = '';
+  private preview?: RibbonDesign;
+  private stale = 0;
+  private saved: Span[] = [];
+  constructor(layer: DesignLayer, show: (design?: RibbonDesign) => void) {
+    this.layer = layer;
+    this.show = show;
+    this.panel.className = 'road-editor';
+    this.render();
+  }
+  setGraph(graph: NavGraph) {
+    this.graph = graph;
+    this.clear();
+  }
+  private clear(message = '') {
+    this.points = [];
+    this.via = false;
+    this.message = message;
+    this.refresh();
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.clear();
+  }
+  private refresh(restyle = false) {
+    const g = this.graph;
+    const previous = this.path;
+    this.path = [];
+    if (g) {
+      const active = this.layer.current(g);
+      this.saved = active;
+      this.stale = this.layer.spans.length - active.length;
+      if (this.points.length >= 2) {
+        const path = restyle && previous.length ? previous.map((p) => ({ ...p, ...this.style })) : selection(g, this.points, this.style);
+        if (path) this.path = path;
+        else {
+          this.message = 'Disconnected or retraced path. Choose another point.';
+          this.points.splice(1);
+        }
+      }
+      const spans = edit(active, this.path);
+      this.preview = spans.length ? new RibbonDesign(g, spans) : undefined;
+      this.show(this.preview);
+    }
+    this.render();
+    this.redraw?.();
+  }
+  pick(x: number, z: number, mpp: number) {
+    if (!this.open || !this.layer.writable) return false;
+    this.message = '';
+    if (!this.graph) {
+      this.render();
+      return true;
+    }
+    const [snap, next] = this.graph.projections(x, z, Math.min(12, Math.max(2, 9 * mpp)));
+    if (!snap || (next && next.distance - snap.distance < Math.max(0.15, mpp * 0.5))) {
+      this.message = snap ? 'Ambiguous. Zoom in and click along one branch.' : 'Click closer to a road.';
+      this.render();
+      return true;
+    }
+    if (this.via) {
+      this.points.splice(1, this.points.length - 2, snap);
+      this.via = false;
+    } else {
+      if (this.points.length >= 2) this.points = [];
+      this.points.push(snap);
+    }
+    this.refresh();
+    return true;
+  }
+  click(x: number, z: number, _ev: PointerEvent, mpp: number) {
+    return this.pick(x, z, mpp);
+  }
+  private commit(next: Span[], action: 'apply' | 'undo' | 'redo' = 'apply') {
+    if (this.layer.save(next, action)) this.clear('Saved on this map.');
+    else {
+      this.message = 'Could not save. Your previous styles are intact.';
+      this.render();
+    }
+  }
+  render() {
+    const panel = this.panel,
+      layer = this.layer;
+    panel.replaceChildren();
+    if (!layer.writable) {
+      panel.textContent = layer.error || (this.stale ? this.stale + ' stale road spans skipped.' : '');
+      panel.hidden = !panel.textContent;
+      return;
+    }
+    const toggle = button(this.open ? 'Close road tool' : 'Road styles', () => {
+      if (this.open) return this.close();
+      this.open = true;
+      this.clear();
+    });
+    panel.append(toggle);
+    if (!this.open) {
+      if (this.stale) toggle.textContent += ' · ' + this.stale + ' stale';
+      return;
+    }
+    const hint = document.createElement('small');
+    hint.textContent = !this.graph
+      ? 'Waiting for the road graph…'
+      : this.via
+        ? 'Click the branch to go through.'
+        : !this.points.length
+          ? 'Click a road to start.'
+          : !this.path.length
+            ? 'Click where the style should end.'
+            : 'Preview · ' + Math.round(this.path.reduce((d, p) => d + p.hi - p.lo, 0)) + ' m · Close the map to inspect in 3D. Reopen to apply.';
+    panel.append(hint);
+    const style = this.style;
+    panel.append(
+      choice(
+        'Layout',
+        layouts.map((l) => l[0]),
+        style.layout,
+        (layout) => {
+          const [, surface, paint] = layouts[layout]!;
+          this.style = { layout, surface, paint };
+          this.refresh(true);
+        },
+      ),
+    );
+    const swatches = document.createElement('div');
+    swatches.className = 'road-swatches';
+    surfaces.forEach((name, i) => {
+      const b = button(name, () => {
+        this.style.surface = i;
+        this.refresh(true);
+      });
+      b.setAttribute('aria-pressed', String(style.surface === i));
+      b.style.setProperty('--surface', colours[i]!);
+      swatches.append(b);
+    });
+    panel.append(
+      swatches,
+      choice('Markings', markings, style.paint, (paint) => {
+        style.paint = paint;
+        this.refresh(true);
+      }),
+    );
+    const actions = document.createElement('div');
+    actions.className = 'map-buttons';
+    const disabled = !this.path.length || this.via;
+    actions.append(
+      button(
+        'Via point',
+        () => {
+          this.via = true;
+          this.render();
+        },
+        disabled,
+      ),
+      button('Apply', () => this.commit(edit(layer.spans, this.path)), disabled),
+      button('Reset to map style', () => this.commit(edit(layer.spans, this.path, true)), disabled),
+      button('Cancel', () => this.clear()),
+      button('Undo', () => this.commit(layer.undo.at(-1)!, 'undo'), !layer.undo.length),
+      button('Redo', () => this.commit(layer.redo.at(-1)!, 'redo'), !layer.redo.length),
+    );
+    panel.append(actions);
+    const warning = document.createElement('small');
+    warning.textContent = [
+      this.message,
+      this.stale ? this.stale + ' stale spans skipped.' : '',
+      this.preview?.skipped ? 'Some ribbons could not be matched.' : '',
+      this.preview?.narrow ? 'Too narrow for standard lane widths. Lines fitted to the road.' : '',
+      'Width checked on loaded roads. Shared junctions and uncertain matches keep the map style.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    panel.append(warning);
+    if (this.stale && this.graph) panel.append(button('Remove stale spans', () => this.commit(layer.current(this.graph!))));
+  }
+  draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number) {
+    const g = this.graph;
+    if (!this.open || !g) return;
+    c.save();
+    c.lineCap = 'butt';
+    c.lineJoin = 'round';
+    const selected = new Set(this.path);
+    for (const s of [...this.saved, ...this.path]) {
+      const pts: number[] = [];
+      g.slice(s.edge, s.lo, s.hi, pts);
+      c.beginPath();
+      c.moveTo(sx(pts[0]!), sy(pts[1]!));
+      for (let i = 3; i < pts.length; i += 3) c.lineTo(sx(pts[i]!), sy(pts[i + 1]!));
+      if (selected.has(s)) {
+        c.strokeStyle = '#00e6ff';
+        c.lineWidth = 11 * k;
+        c.stroke();
+      }
+      c.strokeStyle = colours[s.surface]!;
+      c.lineWidth = 6 * k;
+      c.stroke();
+      if (s.paint) {
+        // Schematic striping at map scale. The shader uses the measured width.
+        if (s.paint >= 2) {
+          c.strokeStyle = '#fff';
+          c.lineWidth = 5 * k;
+          c.stroke();
+          c.strokeStyle = colours[s.surface]!;
+          c.lineWidth = 3.6 * k;
+          c.stroke();
+        }
+        if (s.paint !== 4) {
+          c.strokeStyle = '#fff';
+          c.lineWidth = (s.paint === 6 ? 2.4 : 1) * k;
+          if (s.paint !== 3) c.setLineDash([4 * k, 4 * k]);
+          c.stroke();
+          if (s.paint === 6) {
+            c.strokeStyle = colours[s.surface]!;
+            c.lineWidth = k;
+            c.stroke();
+          }
+          c.setLineDash([]);
+        }
+      }
+    }
+    for (const p of this.points) {
+      c.beginPath();
+      c.arc(sx(p.x), sy(p.z), 5 * k, 0, 2 * Math.PI);
+      c.fillStyle = '#00e6ff';
+      c.fill();
+      c.lineWidth = 1.5 * k;
+      c.strokeStyle = '#142330';
+      c.stroke();
+    }
+    c.restore();
+  }
+}

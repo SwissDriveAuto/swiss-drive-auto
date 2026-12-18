@@ -14,6 +14,7 @@
  * from gate to gate follows the roads (the router), as a guide and for the
  * length; the racer may take any way through the gates.
  */
+import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
 import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
@@ -25,6 +26,7 @@ import { estimateHead, estimateText } from './race-time.ts';
 import { findRoute, type NavGraph, type Route } from './route.ts';
 
 export interface RaceMapHost {
+  roadEditor?: RoadEditor;
   races: Races;
   /** The road graph (loaded with the map). */
   roads(): NavGraph | undefined;
@@ -188,6 +190,10 @@ export class RaceMap implements MapOverlay {
 
   constructor(host: RaceMapHost) {
     this.host = host;
+    if (host.roadEditor) host.roadEditor.redraw = () => {
+      this.render();
+      this.redraw?.();
+    };
     this.panel = el('div', { className: 'map-panel map-races' });
     this.search = el('input', { type: 'search', placeholder: 'Search races by name', className: 'race-search', maxLength: LIMITS.name });
     this.search.addEventListener('input', () => {
@@ -206,6 +212,7 @@ export class RaceMap implements MapOverlay {
       }
     });
     host.races.subscribe(() => {
+      if (host.races.racing || host.races.editor) host.roadEditor?.close();
       this.render();
       this.redraw?.();
     });
@@ -228,6 +235,7 @@ export class RaceMap implements MapOverlay {
 
   /** Shows or hides the race list and the start flags. */
   toggleList(open = !this.listOpen): void {
+    if (open) this.host.roadEditor?.close();
     this.listOpen = open;
     if (!open) this.picked = undefined;
     this.render();
@@ -322,7 +330,9 @@ export class RaceMap implements MapOverlay {
       );
       return li;
     });
-    const parts: Node[] = [head];
+    const roads = this.host.roadEditor;
+    const parts: Node[] = roads?.open && !e && !races.racing ? [] : [head];
+    if (roads && !this.listOpen && !e && !races.racing) parts.push(roads.panel);
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
     const tabs = this.host.tabs?.() ?? [];
@@ -348,7 +358,7 @@ export class RaceMap implements MapOverlay {
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
     if (e) parts.push(this.editPanel(e));
-    this.panel.classList.toggle('collapsed', !this.listOpen && !e && !races.racing);
+    this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
     const focused = document.activeElement === this.search;
     this.panel.replaceChildren(...parts);
     if (focused && this.search.isConnected) this.search.focus();
@@ -738,12 +748,14 @@ export class RaceMap implements MapOverlay {
   }
 
   click(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
+    if (!this.editor && this.host.roadEditor?.pick(x, z, mpp)) return true;
     if (!this.editor) return this.pickFlag(x, z, mpp);
     this.place(x, z, ev.shiftKey, mpp);
     return true;
   }
 
   pick(x: number, z: number, mpp: number): boolean {
+    if (!this.editor && this.host.roadEditor?.pick(x, z, mpp)) return true;
     if (!this.editor) return this.pickFlag(x, z, mpp);
     const s = this.hit(x, z, mpp);
     if (s) this.editor.select(s);
@@ -789,6 +801,7 @@ export class RaceMap implements MapOverlay {
   // ---------------------------------------------------------------- drawing
 
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void {
+    this.host.roadEditor?.draw(c, sx, sy, k);
     this.lastMpp = mpp;
     const races = this.host.races;
     const e = this.editor;

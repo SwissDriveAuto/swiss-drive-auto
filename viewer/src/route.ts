@@ -257,6 +257,34 @@ export class NavGraph {
     return best;
   }
 
+  /** All nearby projections, including disconnected roads and both sides of a fork. */
+  projections(x: number, z: number, radius: number): Snap[] {
+    const result: Snap[] = [];
+    const edges = new Set<number>();
+    for (let i = Math.floor((x - radius) / CELL); i <= Math.floor((x + radius) / CELL); i++)
+      for (let j = Math.floor((z - radius) / CELL); j <= Math.floor((z + radius) / CELL); j++) for (const e of this.grid.get(cellKey(i, j)) ?? []) edges.add(e);
+    for (const edge of edges) {
+      let along = 0;
+      let best: Snap | undefined;
+      for (let i = this.start[edge]! + 1; i < this.start[edge + 1]!; i++) {
+        const ax = this.px[i - 1]!,
+          az = this.pz[i - 1]!;
+        const dx = this.px[i]! - ax,
+          dz = this.pz[i]! - az;
+        const len = Math.hypot(dx, dz);
+        if (!len) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (len * len)));
+        const qx = ax + t * dx,
+          qz = az + t * dz;
+        const distance = Math.hypot(x - qx, z - qz);
+        if (distance <= radius && (!best || distance < best.distance)) best = { edge, x: qx, z: qz, along: along + t * len, distance };
+        along += len;
+      }
+      if (best) result.push(best);
+    }
+    return result.sort((a, b) => a.distance - b.distance);
+  }
+
   /** The point of edge `e` at plan distance `d` along its line: [x, z, y]. */
   pointAt(e: number, d: number): [number, number, number] {
     const s = this.start[e]!;
@@ -266,7 +294,11 @@ export class NavGraph {
       const l = Math.hypot(this.px[i]! - this.px[i - 1]!, this.pz[i]! - this.pz[i - 1]!);
       if (acc + l >= d || i === end - 1) {
         const t = l > 0 ? Math.max(0, Math.min(1, (d - acc) / l)) : 0;
-        return [this.px[i - 1]! + (this.px[i]! - this.px[i - 1]!) * t, this.pz[i - 1]! + (this.pz[i]! - this.pz[i - 1]!) * t, this.py[i - 1]! + (this.py[i]! - this.py[i - 1]!) * t];
+        return [
+          this.px[i - 1]! + (this.px[i]! - this.px[i - 1]!) * t,
+          this.pz[i - 1]! + (this.pz[i]! - this.pz[i - 1]!) * t,
+          this.py[i - 1]! + (this.py[i]! - this.py[i - 1]!) * t,
+        ];
       }
       acc += l;
     }
@@ -382,38 +414,57 @@ export interface Route {
  * as the estimate. Undefined when the two are not connected for this mode.
  */
 export function findRoute(g: NavGraph, start: Snap, end: Snap, mode: TravelMode, dest: { x: number; z: number } = end): Route | undefined {
+  const path = search(g, start, end, mode);
+  if (!path) return undefined;
+  const { pieces, best, settled } = path;
+  return routeFrom(g, pieces, mode, best, { ...dest, gap: Math.hypot(dest.x - end.x, dest.z - end.z) }, settled);
+}
+
+/** Shortest connected geometry, independent of driving direction and access. */
+export function designPath(g: NavGraph, start: Snap, end: Snap, previous: RoutePiece[] = []): RoutePiece[] | undefined {
+  return search(g, start, end, 'car', previous)?.pieces.filter((p) => Math.abs(p.d1 - p.d0) > 0.001);
+}
+
+function search(g: NavGraph, start: Snap, end: Snap, mode: TravelMode, previous?: RoutePiece[]) {
+  const design = !!previous;
+  // Continue through a waypoint. A shortest path back out of the same end
+  // would silently undo the branch the contributor just chose.
+  const used = new Set(previous?.map((p) => p.edge));
+  const last = previous?.at(-1);
+  const allowed = (e: number, forward: boolean) => (design ? !used.has(e) || (e === start.edge && last?.edge === e && forward === last.forward) : g.allowed(e, forward, mode));
+  const weight = (e: number) => (design ? g.planLength[e]! : g.length[e]! * g.costPerMetre(e, mode));
   const cost = new Float64Array(g.nodeCount).fill(Infinity);
   /** The edge a node was reached by (−1: none, −2: the start edge), and the node before it. */
   const via = new Int32Array(g.nodeCount).fill(-1);
   const done = new Uint8Array(g.nodeCount);
   const heap = new Heap();
-  const fastest = mode === 'foot' ? FOOT_COST : FASTEST_CAR;
+  const fastest = design ? 0 : mode === 'foot' ? FOOT_COST : FASTEST_CAR;
   const h = (n: number) => Math.hypot(g.nx[n]! - end.x, g.nz[n]! - end.z) * fastest;
   const frac = (e: number, d: number) => (g.planLength[e]! > 0 ? d / g.planLength[e]! : 0);
   const se = start.edge;
   const fs = frac(se, start.along);
-  const ws = g.length[se]! * g.costPerMetre(se, mode);
-  if (g.allowed(se, true, mode)) {
+  const ws = weight(se);
+  if (allowed(se, true)) {
     cost[g.to[se]!] = (1 - fs) * ws;
     via[g.to[se]!] = -2;
     heap.push(cost[g.to[se]!]! + h(g.to[se]!), g.to[se]!);
   }
-  if (g.allowed(se, false, mode) && fs * ws < cost[g.from[se]!]!) {
+  if (allowed(se, false) && fs * ws < cost[g.from[se]!]!) {
     cost[g.from[se]!] = fs * ws;
     via[g.from[se]!] = -2;
     heap.push(cost[g.from[se]!]! + h(g.from[se]!), g.from[se]!);
   }
   const ee = end.edge;
   const fe = frac(ee, end.along);
-  const we = g.length[ee]! * g.costPerMetre(ee, mode);
+  const we = weight(ee);
   // the best arrival: directly along one edge, or into the end edge from one of its nodes
   let best = Infinity;
   let bestVia: 'direct' | 'from' | 'to' | undefined;
   if (se === ee) {
-    if (end.along >= start.along && g.allowed(se, true, mode)) {
+    if (end.along >= start.along && allowed(se, true)) {
       best = (fe - fs) * ws;
       bestVia = 'direct';
-    } else if (end.along < start.along && g.allowed(se, false, mode)) {
+    } else if (end.along < start.along && allowed(se, false)) {
       best = (fs - fe) * ws;
       bestVia = 'direct';
     }
@@ -426,21 +477,21 @@ export function findRoute(g: NavGraph, start: Snap, end: Snap, mode: TravelMode,
     done[n] = 1;
     settled++;
     const c = cost[n]!;
-    if (n === g.from[ee] && g.allowed(ee, true, mode) && c + fe * we < best) {
+    if (n === g.from[ee] && allowed(ee, true) && c + fe * we < best) {
       best = c + fe * we;
       bestVia = 'from';
     }
-    if (n === g.to[ee] && g.allowed(ee, false, mode) && c + (1 - fe) * we < best) {
+    if (n === g.to[ee] && allowed(ee, false) && c + (1 - fe) * we < best) {
       best = c + (1 - fe) * we;
       bestVia = 'to';
     }
     for (let a = g.adjStart[n]!; a < g.adjStart[n + 1]!; a++) {
       const e = g.adjEdge[a]!;
       const fwd = g.adjFwd[a] === 1;
-      if (!g.allowed(e, fwd, mode)) continue;
+      if (!allowed(e, fwd)) continue;
       const m = fwd ? g.to[e]! : g.from[e]!;
       if (done[m]) continue;
-      const nc = c + g.length[e]! * g.costPerMetre(e, mode);
+      const nc = c + weight(e);
       if (nc < cost[m]!) {
         cost[m] = nc;
         via[m] = e;
@@ -467,7 +518,7 @@ export function findRoute(g: NavGraph, start: Snap, end: Snap, mode: TravelMode,
     pieces.push({ edge: se, forward: leftForward, d0: start.along, d1: leftForward ? g.planLength[se]! : 0 });
     pieces.reverse();
   }
-  return routeFrom(g, pieces, mode, best, { ...dest, gap: Math.hypot(dest.x - end.x, dest.z - end.z) }, settled);
+  return { pieces, best, settled };
 }
 
 /** The route's line, distances and turns from its pieces. */
@@ -615,7 +666,16 @@ export function turnText(m: Maneuver): string {
 }
 
 /** Arrows for the turn hint. */
-export const TURN_ARROWS: Record<TurnKind, string> = { left: '←', right: '→', 'slight-left': '↖', 'slight-right': '↗', 'sharp-left': '↙', 'sharp-right': '↘', uturn: '↶', roundabout: '↻' };
+export const TURN_ARROWS: Record<TurnKind, string> = {
+  left: '←',
+  right: '→',
+  'slight-left': '↖',
+  'slight-right': '↗',
+  'sharp-left': '↙',
+  'sharp-right': '↘',
+  uturn: '↶',
+  roundabout: '↻',
+};
 
 /**
  * Follows the player along a route: where along it they are (the nearest

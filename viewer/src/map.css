@@ -348,3 +348,14 @@
   background: #4b3a52;
   border-color: #ff4fd8;
 }
+
+#map-screen .road-editor {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+#map-screen .road-editor[hidden] { display: none; }
+#map-screen .road-editor label { display: flex; justify-content: space-between; align-items: center; }
+#map-screen .road-swatches { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+#map-screen .road-swatches button { text-align: left; border-left: 20px solid var(--surface); }
+#map-screen .road-swatches button[aria-pressed=true] { outline: 2px solid #00e6ff; }

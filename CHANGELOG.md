@@ -2,6 +2,10 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.7 — 2026-12-18
+
+- Optional `GameOptions.roadStyles` loads a per-user road style layer. Hosts grant editing by supplying a storage writer. Existing hosts keep their current behaviour.
+
 ## 0.1.6 — 2026-12-18
 
 Resolver objects name their block revision. Not breaking: two optional fields.
