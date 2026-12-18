@@ -478,10 +478,12 @@ export class WorldStreamer implements Scenery {
     for (const it of this.items.values()) if (it.kind === 'roads' && it.object) {
       it.object.traverse((o) => {
         const m = o as Mesh;
-        if (m.isMesh && (m.material === this.roadMats.textured || m.material === this.roadMats.designed))
-          m.material = updateRibbon(m, design) ? this.roadMats.designed : this.roadMats.textured;
+        if (!m.isMesh || (m.material !== this.roadMats.textured && m.material !== this.roadMats.designed)) return;
+        m.material = updateRibbon(m, design) ? this.roadMats.designed : this.roadMats.textured;
+        // only the swapped ribbon: adopting the whole tile again would patch the photo
+        // copies of plain roads a second time (a broken shader) and the bridge decks
+        this.opts.graphics.adoptTerrain(m);
       });
-      this.opts.graphics.adoptTerrain(it.object);
     }
   }
   /** Where the package's files come from. */
