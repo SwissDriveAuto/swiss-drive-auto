@@ -46,7 +46,9 @@ export function exposed(a: EdgePoint, b: EdgePoint, blocked: (p: EdgePoint) => b
 export function railPush({ a, b }: Rail, x: number, y: number, z: number, radius: number) {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
-  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+  const lengthSq = dx * dx + dz * dz;
+  if (lengthSq < 1e-12) return;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lengthSq));
   const height = y - (a.y + t * (b.y - a.y));
   if (height < -0.65 || height > RAIL_HEIGHT) return;
   const px = x - a.x - dx * t;
