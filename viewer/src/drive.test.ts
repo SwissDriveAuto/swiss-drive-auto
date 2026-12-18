@@ -5,7 +5,6 @@ import type { Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import { Driving, type DriveWorld } from './drive.ts';
-import { CheckpointRun, formatTime, planRun } from './race.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { CAR, Vehicle, type Surface, type VehicleEnv, type VehicleInput } from './vehicle.ts';
 import { Walker } from './walker.ts';
@@ -246,39 +245,6 @@ describe('road network', () => {
     assert.equal(roads.nearest(5000, 5000), undefined);
   });
 
-  it('plans the same checkpoints for the same seed, on roads, farther and farther out', () => {
-    const bounds = { min: -500, max: 500 };
-    const a = planRun(roads, 7, { x: 10, z: 10 }, { bounds });
-    const b = planRun(roads, 7, { x: 10, z: 10 }, { bounds });
-    assert.deepEqual(a, b);
-    assert.ok(a.length >= 3, `${a.length} points`);
-    assert.notDeepEqual(planRun(roads, 8, { x: 10, z: 10 }, { bounds }), a);
-    const gate = a[0]!;
-    assert.ok(Math.hypot(gate.x - 10, gate.z) < 10, 'the gate is on the road nearest the start');
-    let last = -1;
-    for (const p of a) {
-      assert.notEqual(roads.surfaceAt(p.x, p.z), 'off');
-      const d = Math.hypot(p.x - gate.x, p.z - gate.z);
-      assert.ok(d > last, 'increasing distance');
-      last = d;
-    }
-  });
-
-  it('times a run from the gate to the last checkpoint', () => {
-    const run = new CheckpointRun([
-      { x: 0, z: 0, yaw: 0 },
-      { x: 100, z: 0, yaw: 0 },
-      { x: 200, z: 0, yaw: 0 },
-    ]);
-    assert.equal(run.update(100, 0, 1), undefined, 'the gate comes first');
-    assert.equal(run.update(2, 0, 5), 'start');
-    assert.equal(run.update(98, 3, 9), 'checkpoint');
-    assert.equal(run.elapsed(10), 5);
-    assert.equal(run.update(200, 0, 20.5), 'finish');
-    assert.equal(run.elapsed(99), 15.5);
-    assert.equal(formatTime(75.25), '1:15.3');
-    assert.equal(formatTime(59.96), '1:00.0');
-  });
 });
 
 // ---------------------------------------------------------------- getting in and out
@@ -290,13 +256,12 @@ const ground: CollisionWorld = {
 };
 
 function world(over: Partial<DriveWorld> = {}): DriveWorld {
-  return { roads, terrainHeightAt: flat, obstacles: ground, bounds: { min: -500, max: 500 }, runStart: { x: 0, z: 0 }, ...over };
+  return { roads, terrainHeightAt: flat, obstacles: ground, ...over };
 }
 
 describe('driving mode', () => {
   it('gets in on the nearest road facing along it, and out on foot beside the car', () => {
-    const store = new Map<string, string>();
-    const d = new Driving(world(), { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) });
+    const d = new Driving(world());
     const w = new Walker(ground);
     w.fly = true;
     w.position.set(30, BASE + 40, -60);
@@ -306,11 +271,8 @@ describe('driving mode', () => {
     assert.ok(Math.abs(v.position.x) < 2, `on the road north (x ${v.position.x.toFixed(2)})`);
     assert.equal(v.position.y, BASE);
     assert.ok(Math.abs(v.yaw) < 1e-9, 'facing north, along the road');
-    assert.equal(d.run === undefined, true, 'no checkpoint run until one is asked for');
-    d.newRun(d.seed);
-    assert.ok(d.run && d.run.points.length > 0, 'a run is planned');
     // drive a little
-    for (let i = 0; i < 120; i++) d.update(1 / 60, full, i / 60, w);
+    for (let i = 0; i < 120; i++) d.update(1 / 60, full, w);
     assert.ok(v.speed > 5);
     assert.ok(w.position.distanceTo(v.position) < 1e-9, 'the walker rides along');
     const yaw = d.exit(w);
@@ -329,39 +291,12 @@ describe('driving mode', () => {
     assert.equal(w.position.y, BASE + 1, 'and so does flying');
   });
 
-  it('says so when there is no road near, and keeps the best time of a run', () => {
-    const store = new Map<string, string>();
-    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
-    const d = new Driving(world(), storage);
+  it('says so when there is no road near', () => {
+    const d = new Driving(world());
     const w = new Walker(ground);
     w.position.set(3000, BASE, 3000);
     assert.match(d.enter(w, 0) ?? '', /No road/);
     assert.equal(d.active, false);
-    w.teleport(0, BASE, -10);
-    d.enter(w, 0);
-    d.newRun(d.seed);
-    const run = d.run!;
-    // jump the car through the checkpoints
-    let t = 0;
-    for (const p of run.points) {
-      d.vehicle.place(p.x, p.z, p.yaw);
-      d.update(1 / 60, { throttle: 0, steer: 0, handbrake: false }, (t += 10));
-    }
-    assert.ok(run.done);
-    assert.equal(d.best, (run.points.length - 1) * 10);
-    assert.equal(store.size, 1);
-    const again = new Driving(world(), storage);
-    again.newRun(d.seed);
-    assert.equal(again.best, d.best, 'remembered');
-    assert.ok([...store.keys()][0]!.startsWith('yourmap.drive.best.'));
-    // a best time saved under the old key moves to the new one
-    const [key, value] = [...store][0]!;
-    store.clear();
-    store.set(key.replace('yourmap.drive.best.', 'village-twin.drive.best.'), value);
-    const old = new Driving(world(), storage);
-    old.newRun(d.seed);
-    assert.equal(old.best, d.best, 'read from the old key');
-    assert.deepEqual([...store], [[key, value]], 'moved, not copied');
   });
 
   it('keeps the chase camera behind, above and out of the ground', () => {

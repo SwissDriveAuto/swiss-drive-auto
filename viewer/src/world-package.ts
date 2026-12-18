@@ -1764,7 +1764,6 @@ export class WorldStreamer implements Scenery {
     if (!this.lineTiles.length) return 'This world package has no road centrelines: build them with npm run map:world to drive';
     return {
       roads: this.network,
-      bounds: this.extent,
       around: (x, z) => this.linesAround(x, z),
     };
   }

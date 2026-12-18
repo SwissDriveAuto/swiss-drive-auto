@@ -21,11 +21,6 @@ export interface Extent {
   maxZ: number;
 }
 
-/** Where road samples may lie: a rectangle, or a square given by one range for x and z (a single square). */
-export type Bounds = Extent | { min: number; max: number };
-
-export const extentOf = (b: Bounds): Extent => ('min' in b ? { minX: b.min, maxX: b.max, minZ: b.min, maxZ: b.max } : b);
-
 export interface Segment {
   ax: number;
   ay: number;
@@ -877,23 +872,5 @@ export class RoadNetwork {
       if (Math.abs(diff) > Math.PI / 2) best.yaw = Math.atan2(Math.sin(best.yaw + Math.PI), Math.cos(best.yaw + Math.PI));
     }
     return best;
-  }
-
-  /** Points every `spacing` m along the drivable roads, not on bridges or in tunnels, at least `margin` inside the bounds. */
-  samples(spacing: number, bounds: Bounds, margin = 50): { x: number; z: number; yaw: number }[] {
-    const out: { x: number; z: number; yaw: number }[] = [];
-    const b = extentOf(bounds);
-    for (const s of this.segments) {
-      if (!s || !isDrivable(s) || s.carried || s.tunnel) continue;
-      const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
-      for (let d = spacing / 2; d < len; d += spacing) {
-        const t = d / len;
-        const x = s.ax + (s.bx - s.ax) * t;
-        const z = s.az + (s.bz - s.az) * t;
-        if (x < b.minX + margin || x > b.maxX - margin || z < b.minZ + margin || z > b.maxZ - margin) continue;
-        out.push({ x, z, yaw: yawOf(s.bx - s.ax, s.bz - s.az) });
-      }
-    }
-    return out;
   }
 }

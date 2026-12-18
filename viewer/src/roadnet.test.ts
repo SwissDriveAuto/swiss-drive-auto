@@ -7,7 +7,6 @@ import { roadCentrelines, roadMesh } from '../../tools/map/road-mesh.ts';
 import { buildRoadNetwork } from '../../tools/map/road-network.ts';
 import type { RoadLine } from '../../tools/map/roads.ts';
 import { Driving } from './drive.ts';
-import { planRun } from './race.ts';
 import { createRoadMaterials, prepareRoadMesh, roadTextureData } from './road-material.ts';
 import { ROAD_BLEND, RoadNetwork } from './roadnet.ts';
 
@@ -136,7 +135,7 @@ describe('road driving surface', () => {
 
   it('rides smoothly over a 0.3 m step and short bumps that shake the car on the raw terrain', () => {
     const run = (roads: RoadNetwork) => {
-      const d = new Driving({ roads, terrainHeightAt: terrainWorld, obstacles: { pushOut: () => undefined }, bounds: { min: -250, max: 250 }, runStart: { x: 0, z: 0 } });
+      const d = new Driving({ roads, terrainHeightAt: terrainWorld, obstacles: { pushOut: () => undefined } });
       const v = d.vehicle;
       // on the east road, heading east from just past the junction at about 90 km/h
       v.place(12, 1, -Math.PI / 2, terrainWorld(12, 1) + 0.3);
@@ -272,18 +271,4 @@ describe('road tiles (world packages)', () => {
     assert.deepEqual(tiled.tileIds.sort(), ['e', 'w']);
   });
 
-  it('plans checkpoint runs over the loaded tiles', () => {
-    const tiled = new RoadNetwork();
-    tiled.addTile('w', westFile);
-    tiled.addTile('e', eastFile);
-    const bounds = { minX: -250, maxX: 250, minZ: -250, maxZ: 250 };
-    const run = planRun(tiled, 3, { x: -180, z: 0 }, { bounds, step: 60, count: 4 });
-    assert.ok(run.length >= 4);
-    assert.ok(run.some((p) => p.x > 0) && run.some((p) => p.x < 0), 'checkpoints on both sides of the edge');
-    assert.deepEqual(planRun(tiled, 3, { x: -180, z: 0 }, { bounds, step: 60, count: 4 }), run, 'deterministic');
-    // only the west tile: every checkpoint lies on it
-    const half = new RoadNetwork();
-    half.addTile('w', westFile);
-    assert.ok(planRun(half, 3, { x: -180, z: 0 }, { bounds, step: 60, count: 4 }).every((p) => p.x <= 0.01));
-  });
 });

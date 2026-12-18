@@ -1,7 +1,7 @@
 /**
- * Driving mode: gets in and out of the car, steps it, runs the checkpoint
- * run and places the camera. Rendering-free apart from the scene objects it
- * owns (the car and the checkpoint beacons, see beacon.ts), so it runs under `node:test`.
+ * Driving mode: gets in and out of the car, steps it and places the camera.
+ * Rendering-free apart from the scene objects it owns (the car and the
+ * motorbike), so it runs under `node:test`.
  *
  * Getting in puts the car on the drivable road nearest the walker, facing
  * along it (the way closest to the view). Getting out puts the walker on
@@ -9,16 +9,13 @@
  * there until the next drive.
  */
 import { Vector3 } from 'three';
-import { Beacons } from './beacon.ts';
 import { barView, Bike, BIKE_CHASE } from './bike.ts';
 import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
-import { CheckpointRun, planRun, runId, type RunEvent } from './race.ts';
-import type { Bounds, RoadNetwork } from './roadnet.ts';
+import type { RoadNetwork } from './roadnet.ts';
 import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
-import { BEST_TIME_PREFIX, LEGACY_BEST_TIME_PREFIX, readMigrated, type KeyStorage } from './storage-keys.ts';
 
 export interface DriveWorld {
   roads: RoadNetwork;
@@ -28,14 +25,7 @@ export interface DriveWorld {
   obstacles: Pick<CollisionWorld, 'pushOut'>;
   /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
   cameraObstacles?: Pick<CollisionWorld, 'pushOut'>;
-  /** The map's extent in x and z. */
-  bounds: Bounds;
-  /** Where the checkpoint runs start (the road nearest this point). */
-  runStart: { x: number; z: number };
 }
-
-/** Where best times are kept (localStorage in the browser). */
-export type BestTimes = KeyStorage;
 
 export type CameraView = 'chase' | 'hood';
 
@@ -67,27 +57,17 @@ export class Driving {
   onStep: ((dt: number) => void) | undefined;
   /** A vehicle has been got into (it stays parked where it was left). */
   private placed = false;
-  private readonly beacons = new Beacons();
-  /** Checkpoint beacons: visible only while driving. */
-  readonly markers = this.beacons.group;
   active = false;
   view: CameraView = 'chase';
-  seed = 1;
-  run: CheckpointRun | undefined;
-  best: number | undefined;
-  private readonly storage: BestTimes | undefined;
   /** More ground for the car (a race's ramps): a height at (x, z) for wheels near `nearY`, or undefined. */
   extraGround: ((x: number, z: number, nearY: number) => number | undefined) | undefined;
-  /** A user race is on: the random checkpoint run neither shows nor counts. */
-  private quietRun = false;
   private readonly cam = new Vector3();
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
 
-  constructor(world: DriveWorld, storage?: BestTimes) {
+  constructor(world: DriveWorld) {
     this.world = world;
-    this.storage = storage;
     const env = {
       groundAt: (x: number, z: number, nearY: number) => this.groundAt(x, z, nearY),
       surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
@@ -101,7 +81,6 @@ export class Driving {
     this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw);
     this.model.root.visible = false;
     this.bikeModel.root.visible = false;
-    this.markers.visible = false;
   }
 
   /** The vehicle in use. */
@@ -128,7 +107,6 @@ export class Driving {
       }
     }
     this.showModels();
-    if (this.run) this.loadBest();
     return true;
   }
 
@@ -144,18 +122,6 @@ export class Driving {
     const g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z));
     const extra = this.extraGround?.(x, z, nearY);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
-  }
-
-  /** Hides and stops the random checkpoint run while a user race is on, and shows it again after, from its start (its old clock is not resumed). */
-  set quiet(on: boolean) {
-    const resume = this.quietRun && !on;
-    this.quietRun = on;
-    if (resume && this.run) this.newRun(this.seed);
-    this.markers.visible = this.active && !on;
-  }
-
-  get quiet(): boolean {
-    return this.quietRun;
   }
 
   /** Puts the car at rest at (x, z) facing `yaw`, on the road (a bridge deck if one is there) or the ground. */
@@ -191,8 +157,6 @@ export class Driving {
     this.camReady = false;
     this.placed = true;
     this.showModels();
-    this.markers.visible = !this.quietRun;
-    // the random checkpoint run waits for the new-run key (N): getting in is a free drive
     this.sync(walker);
     return undefined;
   }
@@ -232,9 +196,8 @@ export class Driving {
     const g = this.groundAt(x, z, v.position.y) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
+    // the car stays parked where it was left
     this.active = false;
-    // the car stays parked where it was left; the checkpoints wait for the next drive
-    this.markers.visible = false;
     return v.yaw;
   }
 
@@ -261,64 +224,19 @@ export class Driving {
     return true;
   }
 
-  /** A new checkpoint run for `seed` (the same seed gives the same run). */
-  newRun(seed: number): void {
-    this.seed = seed;
-    const points = planRun(this.world.roads, seed, this.world.runStart, { bounds: this.world.bounds });
-    this.run = new CheckpointRun(points);
-    this.loadBest();
-    this.buildMarkers();
-  }
-
-  private loadBest(): void {
-    const key = this.bestKey();
-    const saved = Number((this.storage && readMigrated(this.storage, key, LEGACY_BEST_TIME_PREFIX + key.slice(BEST_TIME_PREFIX.length))) ?? NaN);
-    this.best = Number.isFinite(saved) && saved > 0 ? saved : undefined;
-  }
-
-  /** Best times of a checkpoint run are kept per vehicle (the car's under the key of old). */
-  private bestKey(): string {
-    return `${BEST_TIME_PREFIX}${runId(this.run?.points ?? [])}${this.kind === 'car' ? '' : `.${this.kind}`}`;
-  }
-
-  private buildMarkers(): void {
-    const run = this.run;
-    this.beacons.setRun(run?.points ?? [], run?.radius ?? 9, (x, z) => {
-      const g = this.world.terrainHeightAt(x, z) ?? 0;
-      return this.groundAt(x, z, g) ?? g;
-    });
-    this.styleMarkers();
-  }
-
-  private styleMarkers(): void {
-    this.beacons.show(this.run?.next ?? 0);
-  }
-
-  /** Pulses and fades the checkpoint beacons for this frame, seen from the camera at (x, z). */
-  animateMarkers(now: number, x: number, z: number): void {
-    if (this.active) this.beacons.animate(now, x, z);
-  }
-
   /**
-   * Steps the car by `dt` seconds of frame time and the run at time `now`
-   * (s). Moves the walker along with the car so the overlay shows where it is.
+   * Steps the car by `dt` seconds of frame time. Moves the walker along with
+   * the car so the overlay shows where it is.
    */
-  update(dt: number, input: VehicleInput, now: number, walker?: Walker): RunEvent | undefined {
-    if (!this.active) return undefined;
+  update(dt: number, input: VehicleInput, walker?: Walker): void {
+    if (!this.active) return;
     this.vehicle.update(dt, input);
     if (walker) this.sync(walker);
-    const event = this.quietRun ? undefined : this.run?.update(this.vehicle.position.x, this.vehicle.position.z, now);
-    if (event === 'finish' && this.run?.finishedIn !== undefined && (this.best === undefined || this.run.finishedIn < this.best)) {
-      this.best = this.run.finishedIn;
-      this.storage?.setItem(this.bestKey(), this.best.toFixed(2));
-    }
-    if (event) this.styleMarkers();
     if (this.kind === 'car') this.model.sync(this.car);
     else {
       this.bikeModel.firstPerson = this.view === 'hood' && !this.bike.crash;
       this.bikeModel.sync(this.bike, dt);
     }
-    return event;
   }
 
   private sync(walker: Walker): void {

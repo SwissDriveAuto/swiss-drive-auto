@@ -1378,13 +1378,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         hud.setNote(driving.reset() ? 'Car put back on the road' : 'No road near to put the car on');
         break;
       case 'drive-run':
-        if (!driving?.active) break;
-        if (races?.racing) {
-          races.restart();
-          break;
-        }
-        driving.newRun(driving.run ? driving.seed + 1 : driving.seed);
-        hud.setNote(`New checkpoint run (number ${driving.seed}): drive to the green start gate`);
+        // restarts a race; driving around, the key does nothing
+        if (driving?.active && races?.racing) races.restart();
         break;
       case 'fly':
         walker.fly = !walker.fly;
@@ -1515,7 +1510,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       hud.setNote('Loading the roads around you…');
       await dr.around(walker.position.x, walker.position.z);
     }
-    const w = walker;
     const d = new Driving(
       {
         roads: dr.roads,
@@ -1523,15 +1517,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
         obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/') || name === 'tunnels'),
         cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
-        bounds: dr.bounds,
-        // runs start where one gets into the car (its road tiles are loaded there)
-        runStart: worldPkg && w ? { get x() { return w.position.x; }, get z() { return w.position.z; } } : { x: 0, z: 0 },
       },
-      settingsStorage,
     );
     graphics.adopt(d.model.root);
     graphics.adopt(d.bikeModel.root);
-    scene.add(d.model.root, d.bikeModel.root, d.markers);
+    scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
       const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', wall: 'into a wall' }[cause];
       hud.setNote(`Crash: ${why}. The bike is put back up in a moment`);
@@ -1609,11 +1599,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       keyLean = rampLean(keyLean, bike ? Math.max(-1, Math.min(1, k.value('lean'))) : 0, dt);
       const lean = Math.max(-1, Math.min(1, keyLean + (bike ? pad.lean : 0)));
       soundInput = { throttle, steer, handbrake: k.held('handbrake') || pad.handbrake, lean };
-      const event = d.update(dt, soundInput, now, walker);
-      if (event === 'start') hud.setNote('Go! The clock is running');
-      else if (event === 'checkpoint') hud.setNote(`Checkpoint ${d.run!.next - 1} of ${d.run!.points.length - 1}`);
-      else if (event === 'finish') hud.setNote(`Finished! ${[gamepad.active ? padText(settings.bindings, 'drive-run', true) : '', keys('drive-run')].filter(Boolean).join(' / ')} starts a new run`);
-      if (event) gamepad.rumble(event === 'finish' ? 0.6 : 0.15, event === 'finish' ? 1 : 0.6, event === 'finish' ? 450 : 140);
+      d.update(dt, soundInput, walker);
       // a knock on the pad when the car runs into something at more than a crawl, as hard as the speed before the hit
       const hit = d.vehicle.hit;
       if (hit && !carWasHit && carSpeed > 1.5) gamepad.rumble(Math.min(1, 0.2 + carSpeed / 15), 0.5, 220);
@@ -1631,7 +1617,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       k.pitch *= back;
     }
     const pose = d.camera(dt, k.yaw, k.pitch);
-    d.animateMarkers(now, pose.x, pose.z);
     camera.position.y = EYE_HEIGHT;
     rig.position.set(pose.x, pose.y - EYE_HEIGHT, pose.z);
     rig.rotation.y = pose.yaw;
@@ -2265,8 +2250,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
           topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
           treeCollisions: worldPkg?.treeCollisions,
-          run: driving.run && { next: driving.run.next, points: driving.run.points, startedAt: driving.run.startedAt, finishedIn: driving.run.finishedIn },
-          best: driving.best,
         };
       },
       /** The nearest drivable road point `ahead` m in front of the car, with its direction (tests steer along it). */

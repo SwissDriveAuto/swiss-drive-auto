@@ -114,7 +114,7 @@ export const ACTIONS = [
   { id: 'drive-view', label: 'Chase / hood camera (motorbike: over the bars)', short: 'camera', group: 'drive', kind: 'button', keys: ['KeyX'], pad: ['b1'] },
   { id: 'vehicle', label: 'Switch vehicle: car / motocross motorbike (also before getting in)', short: 'car / motorbike', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
   { id: 'drive-reset', label: 'Back onto the nearest road', short: 'back on the road', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
-  { id: 'drive-run', label: 'New checkpoint run (in a race: restart it)', short: 'new run / restart', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  { id: 'drive-run', label: 'Restart the race', short: 'restart the race', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
   { id: 'race-start', label: 'At a race start: start it (on foot or flying: get in and start; pad: Y there)', short: 'start the race', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
   { id: 'race-abort', label: 'Abort the race (pad: hold)', short: 'abort the race (hold)', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
   // the race designer in the world (it acts over walking, flying and driving)

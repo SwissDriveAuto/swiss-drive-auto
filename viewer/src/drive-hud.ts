@@ -1,5 +1,5 @@
 /**
- * Driving overlay on the desktop: speed, the checkpoint run or race (timer,
+ * Driving overlay on the desktop: speed, the race (its gates, timer and
  * best time), the guide to the next gate (a chevron with the distance over
  * the gate while it is on screen, else an arrow at the screen edge pointing
  * towards it; see guide.ts) and the minimap close up (minimap.ts). Shown
@@ -8,7 +8,6 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { Driving } from './drive.ts';
 import { newPlace, placeGuide, type GuideFrame } from './guide.ts';
-import { formatTime } from './race.ts';
 import type { Minimap } from './minimap.ts';
 import { toneCss, type GateLook } from './race-model.ts';
 
@@ -23,8 +22,9 @@ export interface GuideTarget {
 /** Metres from the car to the edge of the minimap. */
 export const DRIVE_MAP_RANGE = 260;
 const GUIDE_COLOURS: Readonly<Record<GateLook, string>> = { checkpoint: '#ffd23f', start: '#7cff9a', finish: '#ffffff', warning: toneCss('warning'), danger: toneCss('danger') };
-/** The guide floats this far above the top of the gate's arch, m (above the checkpoint run's beacons: their width is unknown). */
+/** The guide floats this far above the top of the gate's arch, m. */
 const GUIDE_LIFT = 2.5;
+/** The guide's height above a target without a width, m. */
 const BEACON_LIFT = 7;
 /** Space the edge arrow keeps from the screen edges, px: clear of the dashboard and the minimap at the bottom. */
 const GUIDE_MARGIN = { side: 56, top: 64, bottom: 250 };
@@ -46,7 +46,7 @@ export class DriveHud {
   showMap = true;
   /** The route to draw on the minimap: x, z, y per point (route.ts), from the distance `from` on (the part already driven is left out). */
   route: { pts: Float32Array; cum: Float32Array; from: number } | undefined;
-  /** A user race (races.ts `hud()`): its text and gates replace the checkpoint run's; race starts show on the minimap. */
+  /** A user race (races.ts `hud()`): its text and gates; race starts show on the minimap. */
   race: { text: string; target?: GuideTarget; gates: { x: number; z: number }[]; starts: { x: number; z: number }[] } | undefined;
 
   /** The game's container: it carries the `driving` class while the HUD shows (the stylesheet hides other panels then). */
@@ -72,25 +72,10 @@ export class DriveHud {
   update(d: Driving, now: number, camera: PerspectiveCamera): void {
     const v = d.vehicle;
     this.speed.textContent = Math.round(Math.abs(v.speed) * 3.6).toString();
-    const run = d.quiet ? undefined : d.run;
-    const best = d.best !== undefined ? `best ${formatTime(d.best)}` : 'no best time yet';
-    const target: GuideTarget | undefined = this.race?.text ? this.race.target : run && !run.done ? run.points[run.next] : undefined;
-    if (this.race?.text) {
-      this.run.textContent = this.race.text;
-    } else if (!run) {
-      this.run.textContent = d.quiet ? '' : 'N: random checkpoint run';
-    } else if (run.points.length === 0) {
-      this.run.textContent = 'No checkpoint run: no drivable roads';
-    } else if (run.done) {
-      this.run.textContent = `Finished in ${formatTime(run.finishedIn ?? 0)} (${best}). N: new run`;
-    } else {
-      const dist = target ? Math.hypot(target.x - v.position.x, target.z - v.position.z) : 0;
-      const t = run.elapsed(now);
-      const label = run.next === 0 ? 'Drive to the green start gate' : `Checkpoint ${run.next}/${run.points.length - 1}`;
-      this.run.textContent = `${label} · ${dist < 1000 ? `${dist.toFixed(0)} m` : `${(dist / 1000).toFixed(1)} km`}\n${t === undefined ? '–:––.–' : formatTime(t)}  ·  ${best}`;
-    }
+    const target = this.race?.text ? this.race.target : undefined;
+    this.run.textContent = this.race?.text ?? '';
     this.guide.hidden = !target;
-    const look = run && !this.race?.text && run.next === 0 ? 'start' : (target?.look ?? 'checkpoint');
+    const look = target?.look ?? 'checkpoint';
     if (target) this.placeGuide(d, target, look, camera);
     this.minimap.visible = this.showMap;
     if (!this.showMap) return;
@@ -101,7 +86,6 @@ export class DriveHud {
         ...(this.route ? { route: this.route } : {}),
         starts: this.race?.starts ?? [],
         gates: this.race?.gates ?? [],
-        ...(run ? { run } : {}),
         ...(target ? { target: { x: target.x, z: target.z, colour: GUIDE_COLOURS[look] } } : {}),
       },
       now,
