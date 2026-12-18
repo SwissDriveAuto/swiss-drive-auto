@@ -197,12 +197,18 @@ export class Navigation {
     if (this.loading) return this.loading;
     const generation = ++this.loads;
     const loading: Promise<void> = (this.loading = (async () => {
-      const [g, p, overview] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places), this.overview()]);
+      // the overview is read in the background lane: the roads and the loaded area's places never wait for it
+      const overview = this.overview();
+      const [g, p] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places)]);
       // a newer load (the world grew meanwhile) wins
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.host.onGraph?.(this.graph);
-      this.places = new PlaceIndex(checkPlaces(p), overview);
+      const places = checkPlaces(p);
+      this.places = new PlaceIndex(places);
+      void overview.then((o) => {
+        if (o && generation === this.loads) this.places = new PlaceIndex(places, o);
+      });
       if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
       if (this.dest) this.plan();

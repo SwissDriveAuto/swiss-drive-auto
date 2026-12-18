@@ -232,6 +232,21 @@ describe('teleporter', () => {
     assert.match(log.notes.at(-1)!, /could not be loaded/);
   });
 
+  it('a far teleport that replaces a far one still waiting: back where the player was before both', async () => {
+    const { h, me } = farHost('walk');
+    // the host moves the player to where they are held, as the game does
+    h.hold = (x, y, z) => Object.assign(me, { x, y, z });
+    const t = new Teleporter(h);
+    const first = t.go(20000, 0);
+    t.update(0);
+    const second = t.go(30000, 0);
+    assert.equal(await first, false);
+    t.update(1);
+    t.update(TELEPORT.farHoldMs + 2);
+    assert.equal(await second, false);
+    assert.deepEqual([me.x, me.z], [1000, 1000]);
+  });
+
   it('a point beyond what the world can grow to is still kept inside', () => {
     const { h, log } = farHost('fly');
     void new Teleporter(h).go(90000, 0);

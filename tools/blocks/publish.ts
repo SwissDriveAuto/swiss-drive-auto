@@ -522,26 +522,41 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
     if (made && sameRevisions(made, active)) return opts.current;
   }
   const parts: PlaceOverviewPart[] = [];
+  // the revisions the overview counts as made from: those read, and those without places; never one whose read failed
+  const madeFrom: Record<string, string> = {};
   for (const [block, revision] of Object.entries(active).sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const index = checkBlockIndex(await readJson(indexKey(block, revision)));
-    const manifest = (await readJson(fileKey(index.manifest.sha256, 'manifest.json'))) as Partial<WorldManifest>;
-    const placesPath = manifest.map?.places;
-    const entry = placesPath ? index.files[placesPath] : undefined;
-    if (!placesPath || !entry) continue;
+    // a block whose index or places cannot be read is left out of the overview, never a reason to stop publishing; it is
+    // not counted as made from, so the next run reads it again
     let places: PlacesFile | undefined;
+    let origin: { e0: number; n0: number };
+    let placesPath: string | undefined;
     try {
-      places = (await readJson(fileKey(entry.sha256, placesPath))) as PlacesFile;
-    } catch {}
-    // a block whose index cannot be read is left out of the overview, never a reason to stop publishing
+      const index = checkBlockIndex(await readJson(indexKey(block, revision)));
+      origin = index.origin;
+      const manifest = (await readJson(fileKey(index.manifest.sha256, 'manifest.json'))) as Partial<WorldManifest>;
+      placesPath = manifest.map?.places;
+      const entry = placesPath ? index.files[placesPath] : undefined;
+      if (!placesPath || !entry) {
+        madeFrom[block] = revision;
+        continue;
+      }
+      // unreadable or not JSON: reported below as not a places file
+      places = (await readJson(fileKey(entry.sha256, placesPath)).catch(() => undefined)) as PlacesFile | undefined;
+    } catch (err) {
+      // our own reasons in full; a store error by its name only (its message can carry a key id)
+      const why = err instanceof Error ? (err.message.startsWith('place overview:') ? err.message.slice('place overview: '.length) : err.name) : 'error';
+      log(`place overview: ${block}/${revision} could not be read (${why}); block left out`);
+      continue;
+    }
     if (!places || !isFormat(places.format, PLACES_FORMAT) || !Array.isArray(places.places)) {
       log(`place overview: ${block}/${revision}: ${placesPath} is not a places file; block left out`);
       continue;
     }
-    parts.push({ block, revision, places, origin: index.origin });
+    madeFrom[block] = revision;
+    parts.push({ block, revision, places, origin });
   }
   if (!parts.length) return undefined;
-  // made from every active revision, those left out included: the next publish need not read them again
-  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: Object.fromEntries(Object.entries(active).sort(([a], [b]) => (a < b ? -1 : 1))) };
+  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom };
   const bytes = json(overview);
   const file: IndexedFile = { sha256: sha256(bytes), size: bytes.length, type: 'application/json' };
   const key = fileKey(file.sha256, PLACE_OVERVIEW_PATH);

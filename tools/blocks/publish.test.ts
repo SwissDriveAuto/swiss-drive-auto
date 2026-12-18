@@ -10,7 +10,7 @@ import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldManife
 import { legacyFormatId } from '../lib/format-id.ts';
 import { PLACES_FORMAT } from '../map/world/nav-format.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
-import { MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, sanitizeManifest, type PlaceOverview } from './publish.ts';
+import { MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
 
 /** A tiny fictional block (16 km grid, made-up numbers): two terrain tiles and one file per other layer. */
 const BLOCK = '2592-1200';
@@ -396,4 +396,31 @@ test('place overview: a block whose place index cannot be read is left out; plac
   writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
   await publishBlocks({ mapDir, blocks: [BLOCK], store, placeOverview: false });
   assert.equal((await catalogOf(store))!.places, undefined);
+});
+
+test('place overview: a block whose read fails is left out without stopping, and read again the next time', async () => {
+  const { mapDir, store } = setup();
+  writeBlock(mapDir, NEIGHBOUR, 2608000);
+  writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
+  writePlaces(mapDir, NEIGHBOUR, ['Beispielstadt', 'Beispielstadt Bahnhof']);
+  await publishBlocks({ mapDir, blocks: [BLOCK, NEIGHBOUR], store, placeOverview: false });
+  const active = Object.fromEntries(Object.entries((await catalogOf(store))!.blocks).map(([id, b]) => [id, b.active!]));
+  let down = true;
+  const flaky: Pick<ObjectWriter, 'head' | 'put' | 'getBytes'> = {
+    head: (k) => store.head(k),
+    put: (k, b, o) => store.put(k, b, o),
+    getBytes: async (k) => {
+      if (down && k === indexKey(NEIGHBOUR, active[NEIGHBOUR]!)) throw new Error('network down');
+      return store.getBytes(k);
+    },
+  };
+  const lines: string[] = [];
+  const first = (await publishPlaceOverview(flaky, active, { log: (l) => lines.push(l) }))!;
+  assert.ok(lines.some((l) => l.includes(`${NEIGHBOUR}/${active[NEIGHBOUR]} could not be read (Error); block left out`)));
+  const read = async (f: { sha256: string }) => JSON.parse(new TextDecoder().decode(await store.getBytes(fileKey(f.sha256, 'places-overview.json')))) as PlaceOverview;
+  assert.deepEqual(Object.keys((await read(first)).blocks), [BLOCK], 'not counted as made from the block it could not read');
+  down = false;
+  const second = (await publishPlaceOverview(flaky, active, { current: first }))!;
+  assert.notEqual(second.sha256, first.sha256);
+  assert.deepEqual(Object.keys((await read(second)).blocks), [BLOCK, NEIGHBOUR]);
 });

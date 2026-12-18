@@ -262,6 +262,9 @@ export class Teleporter {
     const p = h.player();
     const yaw = opts.yaw ?? p.yaw;
     const label = opts.label ? ` to ${opts.label}` : '';
+    // a teleport that replaces a far one still waiting: the player is held over a point not loaded, so the way back is
+    // where they were before that one
+    const back = this.pending?.far ?? { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode };
     this.pending?.resolve(false);
     this.pending = undefined;
     this.watch = undefined;
@@ -278,7 +281,7 @@ export class Teleporter {
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode } } : {}), resolve };
+      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: back } : {}), resolve };
       h.hold(x, hy, z, yaw);
       if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(`Teleporting${label}: loading the area…`);
     });
