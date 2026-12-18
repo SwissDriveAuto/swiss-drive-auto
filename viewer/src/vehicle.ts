@@ -427,7 +427,7 @@ export function collideBody(
   const p = vehicle.position;
   const fx = -Math.sin(vehicle.yaw);
   const fz = -Math.cos(vehicle.yaw);
-  let railHit = false;
+  let obstacleHit = false;
   let nx = 0;
   let nz = 0;
   for (let iter = 0; iter < 3; iter++) {
@@ -438,9 +438,9 @@ export function collideBody(
       top.set(cx, p.y + body.bodyLow + body.bodyRadius, cz);
       bottom.set(cx, top.y - 0.01, cz);
       const rail = env.railPush?.(cx, p.y, cz, body.bodyRadius, iter === 0 ? p.x - ox : 0, iter === 0 ? p.z - oz : 0);
-      if (rail) railHit = true;
       const push = rail ?? world?.pushOut(bottom, top, body.bodyRadius);
       if (!push) continue;
+      if (!rail) obstacleHit = true;
       p.x += push.x;
       p.z += push.z;
       nx += push.x;
@@ -462,8 +462,9 @@ export function collideBody(
   const speed = Math.hypot(vehicle.vx, vehicle.vz);
   // A sliding tyre can press against the rail for hundreds of substeps.
   // Scale friction with the normal impulse so repeated grazing contacts don't stop it.
+  // Any building, wall or tree contact in the same call keeps the harsher wall friction.
   const incidence = -vn / Math.max(speed, 1e-6);
-  const keep = railHit ? 1 - 0.35 * incidence : Math.max(0, 0.95 - 0.6 * incidence);
+  const keep = obstacleHit ? Math.max(0, 0.95 - 0.6 * incidence) : 1 - 0.35 * incidence;
   vehicle.vx = tx * keep - bounce * vn * nx;
   vehicle.vz = tz * keep - bounce * vn * nz;
   return -vn;
