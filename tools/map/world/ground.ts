@@ -7,8 +7,9 @@
  * later classes over earlier ones; each image pixel then holds the share of
  * each surface among its 16 samples, so thin roads and streams fade instead
  * of breaking up in the coarse tiles. Order (later wins): ground around
- * buildings, special areas, wetland, forest, scree and rock, snow and ice,
- * water areas, streams, tracks and paths, paved roads.
+ * buildings, special areas (with runways, aprons and platforms), wetland,
+ * forest, scree and rock, snow and ice, water areas, streams, tracks and
+ * paths, paved roads.
  */
 import type { Polygon, Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
@@ -35,7 +36,13 @@ export const LAND_COVER: Readonly<Record<string, GroundClass>> = {
   Feuchtgebiet: 'wetland',
 };
 
-/** Areas (`tlm_areale_*`) with a hard or bare surface. */
+/**
+ * Areas (`tlm_areale_*`) and traffic structures (`tlm_bauten_verkehrsbaute_ply`) with a hard or bare
+ * surface, painted in this order (later over earlier). The airport areas themselves (Flughafenareal and
+ * the like) stay grass: they hold the lawns between the runways; their paved runways (Hartbelagpiste) and
+ * taxiways and aprons (Rollfeld Hartbelag) are the traffic structures, as are the railway platforms
+ * (Perron) over the gravel of the track areas. Grass runways and taxiways stay grass.
+ */
 export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>>>> = {
   tlm_areale_verkehrsareal: {
     'Oeffentliches Parkplatzareal': 'asphalt',
@@ -46,6 +53,7 @@ export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>
     Gleisareal: 'gravel',
   },
   tlm_areale_nutzungsareal: { Abbauareal: 'scree', Deponieareal: 'gravel' },
+  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'asphalt', 'Rollfeld Hartbelag': 'asphalt', Perron: 'asphalt' },
 };
 
 /** Paint order of the land-cover classes (later over earlier). */
