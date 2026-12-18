@@ -220,6 +220,11 @@ export class PublishedWorld implements TileSource {
     return [...this.states.values()].map(({ id, state, revision, why }) => ({ id, state, ...(revision ? { revision } : {}), ...(why ? { why } : {}) }));
   }
 
+  /** The open blocks' rectangles, LV95. */
+  loadedAreas(): { minE: number; minN: number; maxE: number; maxN: number }[] {
+    return [...this.sources.keys()].map((id) => blockRect(parseBlockId(id)));
+  }
+
   /**
    * Whether the world has or can grow to (e, n) (LV95): a block open there, or one the world may open (an active block
    * of the catalog, or of the pinned release) that was not left out and is not waiting to be tried again.

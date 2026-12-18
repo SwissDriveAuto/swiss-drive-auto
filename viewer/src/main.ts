@@ -110,6 +110,8 @@ export async function boot(): Promise<GameHandle> {
   const handle = await startGame({
     container: document.getElementById('game')!,
     ...(source ? { source } : {}),
+    // the country outline under the map (also served for the block picker)
+    outline: './ch-overview.json',
     ...(published || packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
     userStore: localServer ? new HttpUserStore() : new MemoryUserStore(),
     settingsStorage: storage,

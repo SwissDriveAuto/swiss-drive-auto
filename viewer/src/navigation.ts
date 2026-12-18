@@ -12,6 +12,7 @@ import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, t
 import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
+import type { OutlineLayer } from './map-overview.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
@@ -76,6 +77,7 @@ export class Navigation {
   private screen: MapScreen | undefined;
   private graph: NavGraph | undefined;
   private places: PlaceIndex | undefined;
+  private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
   private route: Route | undefined;
@@ -152,6 +154,7 @@ export class Navigation {
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
         extent: this.host.extent,
+        outline: () => this.outline,
         ...(this.host.origin ? { origin: this.host.origin } : {}),
         ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
         onClose: () => {
@@ -179,6 +182,12 @@ export class Navigation {
       this.loading = undefined;
       void this.load();
     }
+  }
+
+  /** The country outline under the map (map-overview.ts), once the host has read it. */
+  setOutline(layer: OutlineLayer): void {
+    this.outline = layer;
+    this.screen?.redraw();
   }
 
   /** Loads the road graph and the place index (once, and again after `setWorld`). */

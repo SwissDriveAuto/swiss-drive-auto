@@ -124,6 +124,8 @@ export interface TileSource {
    * engine searches them with the loaded area's own index. Undefined when there are none.
    */
   overviewPlaces?(signal?: AbortSignal): Promise<PlacesFile | undefined>;
+  /** The areas loaded now (LV95 rectangles, a published map's open blocks): the map draws its country outline elsewhere. */
+  loadedAreas?(): { minE: number; minN: number; maxE: number; maxN: number }[];
 }
 
 export interface SourceCredits {

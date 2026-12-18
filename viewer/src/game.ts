@@ -39,6 +39,7 @@ import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
+import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
@@ -160,6 +161,12 @@ export interface GameOptions {
   source?: TileSource;
   /** The house package; undefined: no house. */
   house?: HouseOptions;
+  /**
+   * The country outline for the full-screen map: the URL of an overview map file (`yourmap-overview`, e.g. the
+   * engine's own `ch-overview.json`, package export `./engine/ch-overview.json`). Drawn where the world's map tiles
+   * do not reach, and the map may be panned over all of it; undefined: the map shows the loaded area only.
+   */
+  outline?: string;
   /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
   userStore?: UserStore;
   /** Optional map-specific visual overrides. Omit setItem for read-only access. */
@@ -221,6 +228,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     fetch: (file, own, opts) => options.source!.fetch(file, own ? AbortSignal.any([own, signal]) : signal, opts),
     ...(options.source.watch ? { watch: (fn: (m: WorldManifest) => void) => options.source!.watch!(fn) } : {}),
     ...(options.source.overviewPlaces ? { overviewPlaces: (own?: AbortSignal) => options.source!.overviewPlaces!(own ? AbortSignal.any([own, signal]) : signal) } : {}),
+    ...(options.source.loadedAreas ? { loadedAreas: () => options.source!.loadedAreas!() } : {}),
   };
   container.classList.add('yourmap-game');
   container.innerHTML = GAME_MARKUP;
@@ -811,6 +819,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) nav = makeNavigation(worldPkg);
+    if (nav && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
     if (roadEditor?.layer.spans.length) void nav?.load();
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
@@ -911,6 +920,25 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let worldArea: { size: number; atmosphere: { fogDensity?: number; edgeWidth?: number } } | undefined;
   /** The edge of the world's data, drawn where it ends (world-edge.ts). */
   let worldEdge: WorldEdge | undefined;
+
+  /** Reads the country outline for the map (`options.outline`); the map works without it. */
+  async function loadOutline(n: Navigation, url: string, origin: { e0: number; n0: number }): Promise<void> {
+    try {
+      const res = await fetch(url, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ov = checkOverview(await res.json());
+      // the open blocks of a published map, else the world's extent
+      const covered = (): [number, number, number, number][] => {
+        const areas = worldSource?.loadedAreas?.();
+        if (areas) return areasInFrame(areas, origin);
+        const e = scenery?.extent;
+        return e ? [[e.minX, e.minZ, e.maxX, e.maxZ]] : [];
+      };
+      if (!disposed) n.setOutline(new OutlineLayer(outlineShapes(ov, origin), covered));
+    } catch (err) {
+      if (!disposed) console.warn('[map] the country outline could not be loaded; the map shows the loaded area only', err);
+    }
+  }
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
