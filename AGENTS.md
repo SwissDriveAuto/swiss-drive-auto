@@ -49,6 +49,11 @@ If personal information is found in the history, stop and tell the owner; do not
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. See the spec, §4.1.
 - Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
 
+### Other hosts
+
+- Other apps, including hosted clients, depend on this engine and its tools. Put shared fixes and features in the engine so every host benefits. Expose host choices through public options or hooks (`viewer/ENGINE.md`). Keep private client names and client-specific logic out of this repository.
+- Check compatibility when changing package exports, engine behaviour or published map formats. For engine API changes, update `viewer/ENGINE.md` and follow the versioning rules in `CHANGELOG.md`. Include migration steps for breaking changes.
+
 ## 4. Never delete data
 
 Everything under `data/` is the owner's private input or a long download. It is not in git, so nothing can restore it.
