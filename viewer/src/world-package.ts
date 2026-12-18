@@ -72,6 +72,7 @@ import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
 import { decodeGround, type GroundTile } from '../../tools/map/world/ground-format.ts';
+import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
 import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/map/world/terrain-format.ts';
@@ -116,6 +117,13 @@ export interface TileSource {
   near?(e: number, n: number): void;
   /** ... and hears the grown manifest (same frame, more tiles) each time; returns the way to stop listening. */
   watch?(listener: (manifest: WorldManifest) => void): () => void;
+  /** Whether the world has or can grow to (e, n) (LV95): a teleport there waits for it to load. */
+  reaches?(e: number, n: number): boolean;
+  /**
+   * Places beyond the area loaded now, to search for (a published map's place overview), in the world frame; the
+   * engine searches them with the loaded area's own index. Undefined when there are none.
+   */
+  overviewPlaces?(signal?: AbortSignal): Promise<PlacesFile | undefined>;
 }
 
 export interface SourceCredits {

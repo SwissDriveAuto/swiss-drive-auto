@@ -17,6 +17,9 @@ import { memoryContentCache, memoryRecords } from './content-cache.ts';
 import { baseUrlResolver } from './published-source.ts';
 import { PublishedWorld, type PublishedWorldOptions } from './published-world.ts';
 import { checkGraph, findRoute, NavGraph } from './route.ts';
+import { PlaceIndex } from './places.ts';
+import { OVERVIEW_PLACE_KINDS } from '../../tools/blocks/place-overview.ts';
+import { PLACE_KINDS } from '../../tools/map/world/nav-format.ts';
 import { inlineRunner, runStitchJob, workerRunner, type StitchReply, type StitchRequest, type WorkerLike } from './stitch-jobs.ts';
 import { TileTree } from './tiles.ts';
 import { edgePieces } from './world-edge.ts';
@@ -470,5 +473,50 @@ test('preload: a block that could not be opened is listed as failed; with neighb
     assert.deepEqual(alone.blocks.map((b) => b.id), ['2608-1184']);
   } finally {
     alone.dispose();
+  }
+});
+
+test('the place overview: the whole map is searched before its blocks join, far places drop out as they join', async () => {
+  const w = await openWorld('2608-1184');
+  try {
+    assert.ok(w.catalog?.places, 'the catalog names the overview');
+    // the start block's own square and a published neighbour can be reached; a point off the map cannot
+    assert.equal(w.reaches(CORNER.e + 100, CORNER.n - 100), true);
+    assert.equal(w.reaches(CORNER.e - 100, CORNER.n + 100), true);
+    assert.equal(w.reaches(2800000, 1100000), false);
+    const overview = (await w.overviewPlaces())!;
+    const keep = new Set(OVERVIEW_PLACE_KINDS.map((k) => PLACE_KINDS.indexOf(k)));
+    assert.ok(overview.places.length > 0 && overview.places.every((p) => keep.has(p[1])));
+    const before = new PlaceIndex(await json<PlacesFile>(w, 'nav/places.json'), overview);
+    const farBefore = before.places.filter((p) => p.far);
+    assert.ok(farBefore.length > 0, 'places of the blocks not joined yet');
+    await grow(w);
+    // in the world's frame: exactly the grown world's own places of those kinds
+    const merged = await json<PlacesFile>(w, 'nav/places.json');
+    const key = (p: PlacesFile['places'][number]) => `${p[0]}|${p[1]}|${p[2]}|${p[3]}`;
+    assert.deepEqual(overview.places.map(key).sort(), [...new Set(merged.places.filter((p) => keep.has(p[1])).map(key))].sort());
+    const after = new PlaceIndex(merged, overview);
+    assert.equal(after.places.filter((p) => p.far).length, 0, 'nothing far once every block joined');
+    // a far result is the same place the joined block lists
+    const one = farBefore[0]!;
+    assert.ok(after.search(one.name, 50).some((h) => h.kind === one.kind && h.x === one.x && h.z === one.z));
+  } finally {
+    w.dispose();
+  }
+});
+
+test('the place overview of a pinned release: only the blocks of the release can be reached', async () => {
+  const w0 = await openWorld('2608-1184');
+  const revision = w0.catalog!.blocks['2608-1184']!.active!;
+  w0.dispose();
+  const w = await openWorld('2608-1184', { release: { '2608-1184': { revision } } });
+  try {
+    assert.equal(w.reaches(CORNER.e - 100, CORNER.n + 100), false);
+    const o = w.first.index.origin;
+    const overview = (await w.overviewPlaces())!;
+    assert.ok(overview.places.length > 0);
+    assert.ok(overview.places.every((p) => w.reaches(o.e0 + p[2], o.n0 - p[3])));
+  } finally {
+    w.dispose();
   }
 });

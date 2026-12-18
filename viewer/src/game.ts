@@ -888,6 +888,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
 
+  /** Whether a world that grows can grow to (x, z) (a published map's block not open yet, or one open). */
+  function worldReaches(x: number, z: number): boolean {
+    if (!options.source?.reaches || !scenery) return false;
+    const { e, n } = lv95Of(scenery.origin, x, z);
+    return options.source.reaches(e, n);
+  }
+
   /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
   let lastNear = -Infinity;
   function reportPosition(time: number): void {
@@ -975,6 +982,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       racing: () => !!races?.racing,
       extent: v.extent,
+      ...(options.source?.reaches ? { reaches: worldReaches } : {}),
       ...tw,
       hold(x, y, z, yaw) {
         teleportHold = { x, y, z, yaw };
@@ -1942,6 +1950,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!w.outside(p.x, p.z, 2)) return;
     // a joined block whose ground is still loading: a flyer, or a teleport waiting there, stays (a walker is held out)
     if ((walker!.fly || teleportHold) && w.loadingAt(p.x, p.z)) return;
+    // a teleport waiting over a block of the map that is still opening (teleport.ts holds it, or brings the player back)
+    if (teleportHold && worldReaches(p.x, p.z)) return;
     const q = w.nearestInside(p.x, p.z, 2);
     p.x = q.x;
     p.z = q.z;

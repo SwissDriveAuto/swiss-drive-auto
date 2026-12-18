@@ -369,6 +369,20 @@ export class PublishedSource implements TileSource {
   }
 
   /**
+   * A file the catalog names rather than a block's index (`Catalog.places`): read through the shared queue in the
+   * background lane, checked by its hash and cached like a block's files. The resolver gets it without `block` and
+   * `revision` (it belongs to no block).
+   */
+  async catalogFile(path: string, entry: IndexedFile, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const cached = await this.fetcher.cached(entry.sha256);
+    if (cached && cached.byteLength === entry.size && (await sha256Hex(cached)) === entry.sha256) {
+      this.fetcher.stats.cacheHits++;
+      return cached;
+    }
+    return this.fetcher.download({ key: fileKey(entry.sha256, path), sha256: entry.sha256, size: entry.size }, entry.type, path, signal ?? new AbortController().signal, () => BACKGROUND);
+  }
+
+  /**
    * Reads the catalog and the block's index (checked against the catalog's hash). Without the catalog (offline) the
    * index recorded the last time is used if it is still in the cache; otherwise this throws.
    */

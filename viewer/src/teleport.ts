@@ -20,6 +20,10 @@
  * Walking and driving (and a race start, which needs the roads) hold the
  * player still over the point until what the placement stands on is loaded
  * (at most `TELEPORT.holdMs`); the world streams in meanwhile, nothing blocks.
+ * A point beyond the world's extent that the world can grow to (`reaches`: a
+ * block of a published map not open yet) is not kept inside the extent: the
+ * player, flying too, is held there up to `TELEPORT.farHoldMs` while the block
+ * opens, and put back where they were if it never loads.
  * During a race a teleport is refused. Pure apart from the host: tested
  * under `node:test`.
  */
@@ -39,6 +43,8 @@ export const TELEPORT = {
   topRadius: 4,
   /** At most this long the player is held while the world loads, ms. */
   holdMs: 12000,
+  /** A point beyond the world's extent that it can grow to (a published map's block not open yet): held this long while the block opens and loads, ms. */
+  farHoldMs: 60000,
   /** Flying: the altitude follows the loading tiles for this long, ms. */
   watchMs: 20000,
   /** Flying: the altitude may go down only once the tiles have been ready this long (the trees are planted after them), ms. */
@@ -161,6 +167,8 @@ export interface TeleportHost {
   racing(): boolean;
   /** The area one can be in. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Whether the world can grow to (x, z) beyond `extent` (a published map's block not open yet); absent: it cannot. */
+  reaches?(x: number, z: number): boolean;
   /** Whether what a placement at (x, z) stands on is loaded; `roads`: also the road centrelines around it. */
   ready(x: number, z: number, roads: boolean): boolean;
   /** The terrain height at (x, z) now, if any terrain is loaded there. */
@@ -198,6 +206,8 @@ interface Hold {
   roads: boolean;
   label: string;
   since: number | undefined;
+  /** Beyond the extent when it started: where the player was, to go back to if the area never loads. */
+  far?: { x: number; y: number; z: number; yaw: number; mode: MoveMode; overGround: boolean };
   resolve: (ok: boolean) => void;
 }
 
@@ -242,8 +252,12 @@ export class Teleporter {
     }
     const e = h.extent;
     const m = TELEPORT.edge;
-    x = Math.min(e.maxX - m, Math.max(e.minX + m, x));
-    z = Math.min(e.maxZ - m, Math.max(e.minZ + m, z));
+    const outside = x < e.minX + m || x > e.maxX - m || z < e.minZ + m || z > e.maxZ - m;
+    const far = outside && !!h.reaches?.(x, z);
+    if (!far) {
+      x = Math.min(e.maxX - m, Math.max(e.minX + m, x));
+      z = Math.min(e.maxZ - m, Math.max(e.minZ + m, z));
+    }
     const mode = h.mode();
     const p = h.player();
     const yaw = opts.yaw ?? p.yaw;
@@ -253,7 +267,7 @@ export class Teleporter {
     this.watch = undefined;
     // the safe bound until the tiles there are loaded
     const safe = highest(h.bound(x, z), h.queries.top(x, z), h.ground(x, z));
-    if (mode === 'fly' && !opts.roads) {
+    if (mode === 'fly' && !opts.roads && !far) {
       const y = flyAltitude(p.y, safe);
       h.place({ mode, x, z, yaw, y, how: 'point' });
       this.watch = { x, z, kept: p.y, y, since: undefined, readySince: undefined, last: -Infinity };
@@ -264,7 +278,7 @@ export class Teleporter {
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, resolve };
+      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode, overGround: g !== undefined || safe !== undefined } } : {}), resolve };
       h.hold(x, hy, z, yaw);
       if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(`Teleporting${label}: loading the area…`);
     });
@@ -275,11 +289,26 @@ export class Teleporter {
     const hold = this.pending;
     if (hold) {
       hold.since ??= now;
-      if (!this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < TELEPORT.holdMs) {
+      const limit = hold.far ? TELEPORT.farHoldMs : TELEPORT.holdMs;
+      if (!this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < limit) {
+        // the ground under a far point arrives with its block: held over it from then on
+        if (hold.far && !hold.far.overGround) {
+          const g = this.host.ground(hold.x, hold.z) ?? this.host.bound(hold.x, hold.z);
+          if (g !== undefined) (hold.hy = g + 2), (hold.far.overGround = true);
+        }
         this.host.hold(hold.x, hold.hy, hold.z, hold.yaw);
         return true;
       }
       this.pending = undefined;
+      // a far point whose area never loaded: back where the player was
+      if (hold.far && this.host.ground(hold.x, hold.z) === undefined) {
+        const b = hold.far;
+        this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'point' });
+        this.host.note(`Teleport${hold.label}: the area could not be loaded, back where you were`);
+        hold.resolve(false);
+        this.follow(now);
+        return false;
+      }
       // the way one moves now (one may have got in or out meanwhile)
       const p = placeFor(this.host.mode(), hold, { y: hold.y, yaw: hold.yaw }, this.host.queries);
       this.host.place(p);

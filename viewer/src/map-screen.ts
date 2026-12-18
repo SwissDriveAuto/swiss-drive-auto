@@ -586,9 +586,17 @@ export class MapScreen {
     this.dirty = true;
   }
 
+  /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
   private choose(hit: PlaceHit): void {
     const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
     this.host.setDestination(hit.x, hit.z, name, { named: name });
+    if (hit.far && this.host.teleport) {
+      this.search.value = '';
+      this.showResults([]);
+      this.search.blur();
+      this.host.teleport(hit.x, hit.z, name);
+      return;
+    }
     this.show(hit.x, hit.z, hit.kind === 'street' ? 1.5 : 4);
     this.search.value = hit.name;
     this.showResults([]);
@@ -600,7 +608,7 @@ export class MapScreen {
     this.selected = 0;
     this.results.replaceChildren(
       ...hits.map((h, i) => {
-        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}` }));
+        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}${h.far ? (this.host.teleport ? ' · not loaded yet: teleports' : ' · not loaded yet') : ''}` }));
         li.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           this.choose(h);

@@ -9,7 +9,7 @@
  * tile has loaded: the map panel, the banner and the arrival say the same.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
-import type { MapManifest } from '../../tools/map/world/nav-format.ts';
+import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
@@ -188,12 +188,12 @@ export class Navigation {
     if (this.loading) return this.loading;
     const generation = ++this.loads;
     const loading: Promise<void> = (this.loading = (async () => {
-      const [g, p] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places)]);
+      const [g, p, overview] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places), this.overview()]);
       // a newer load (the world grew meanwhile) wins
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.host.onGraph?.(this.graph);
-      this.places = new PlaceIndex(checkPlaces(p));
+      this.places = new PlaceIndex(checkPlaces(p), overview);
       if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
       if (this.dest) this.plan();
@@ -205,6 +205,17 @@ export class Navigation {
       if (this.loading === loading) this.loading = undefined;
     }));
     return loading;
+  }
+
+  /** The source's place overview (places of the whole map, not loaded yet), if it has one; the search works without it. */
+  private async overview(): Promise<PlacesFile | undefined> {
+    try {
+      const o = await this.host.source.overviewPlaces?.();
+      return o && checkPlaces(o);
+    } catch (err) {
+      console.warn('[map] the place overview could not be loaded; only the loaded area is searched', err);
+      return undefined;
+    }
   }
 
   /** The road graph, once loaded with the map (the race designer snaps to it and draws routes on it). */
