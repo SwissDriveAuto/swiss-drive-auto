@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, it } from 'node:test';
-import { COLLECTIONS, isCollection, playable, validateDoc } from './user-data.ts';
+import { COLLECTIONS, isCollection, playable, RACE_RULES_VERSION, runGates, validateDoc } from './user-data.ts';
 import { HttpUserStore } from './user-store.ts';
 
 describe('user-data entry', () => {
@@ -10,6 +10,11 @@ describe('user-data entry', () => {
     assert.equal(typeof COLLECTIONS.races.check, 'function');
     assert.equal(typeof validateDoc, 'function');
     assert.equal(typeof playable, 'function');
+  });
+
+  it('has the race rules version and the gate list', () => {
+    assert.ok(Number.isInteger(RACE_RULES_VERSION) && RACE_RULES_VERSION >= 1);
+    assert.equal(typeof runGates, 'function');
   });
 
   it('imports no browser modules', () => {

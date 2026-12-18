@@ -2,6 +2,13 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.10 — 2026-12-18
+
+The race rules version, for leaderboards. Not breaking: new exports.
+
+- `RACE_RULES_VERSION` (1): exported from `./engine` and `./user-data`. A change that alters how fast a run can be (physics, the race top speed, tree collision, gate crossing, the race clock) raises it, so a host that keeps leaderboards ranks only times made under the same rules and old times stay on their own board. Version 1 is the rules since 0.1.5.
+- `runGates(race)` is also exported from `./user-data`: a server counts the gate crossings a finished run must report (laps included) without browser code.
+
 ## 0.1.9 — 2026-12-18
 
 Shared races, a hold before a counted run, and the course corridor. Not breaking: everything is new.

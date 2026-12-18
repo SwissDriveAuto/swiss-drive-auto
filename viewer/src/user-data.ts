@@ -4,4 +4,4 @@
  * Node service can import it to accept exactly what the game writes; `./engine` re-exports the browser side.
  */
 export { COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './user-store.ts';
-export { checkRace, checkResult, playable, isSlug, LIMITS, RACE_FORMAT, type RaceDoc, type PackageStamp } from './race-model.ts';
+export { checkRace, checkResult, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp } from './race-model.ts';

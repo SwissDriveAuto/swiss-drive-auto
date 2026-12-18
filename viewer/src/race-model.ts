@@ -26,6 +26,14 @@ import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 export type { Pose };
 
 export const RACE_FORMAT = formatId('race');
+
+/**
+ * The version of the race rules: what makes a time comparable with another. Raising it is a decision for any change that
+ * alters how fast a run can be (vehicle physics, `RACE_TOP_SPEED_KMH`, tree collision, gate crossing, the race clock):
+ * a host that keeps leaderboards ranks only times made under the same version, so old times stay on their own board.
+ * Version 1 is the rules of engine API 0.1.5: both vehicles at 300 km/h, trunks always collide, every building stands.
+ */
+export const RACE_RULES_VERSION = 1;
 export const RACE_VERSION = 1;
 
 /** A checkpoint's colour, a warning to the driver: orange before a hard bend, red before a hairpin or a U-turn; none is the usual yellow. */

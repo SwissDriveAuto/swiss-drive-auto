@@ -6,7 +6,7 @@
  */
 
 /** The version of this API; equal to the package's `version` (a test keeps them in step). */
-export const ENGINE_API_VERSION = '0.1.9';
+export const ENGINE_API_VERSION = '0.1.10';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
@@ -60,5 +60,6 @@ export type { UserStore, Collection, StoredEntry } from './user-store.ts';
 export { DEFAULT_OPTIONS, RACE_TOP_SPEED_KMH, urlOptions } from './settings.ts';
 export type { Options, Settings } from './settings.ts';
 
+export { RACE_RULES_VERSION } from './race-model.ts';
 export type { RaceDoc, PackageStamp } from './race-model.ts';
 export type { VehicleKind } from './vehicle.ts';

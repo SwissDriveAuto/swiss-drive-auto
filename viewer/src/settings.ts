@@ -106,7 +106,7 @@ export const CAR_TOP_SPEED = 120;
 export const VEHICLE_CHOICES = ['car', 'bike'] as const;
 /** The speed the built-in motorbike reaches on paved roads, km/h (as bike.ts BIKE_TOP_SPEED). */
 export const BIKE_TOP_SPEED_KMH = 100;
-/** Both vehicles' top speed on paved roads in races, km/h, whatever the top speed settings say (one class per vehicle, race-model.ts `RaceClass`). */
+/** Both vehicles' top speed on paved roads in races, km/h, whatever the top speed settings say (one class per vehicle, race-model.ts `RaceClass`). Changing it changes the times: raise `RACE_RULES_VERSION` (race-model.ts). */
 export const RACE_TOP_SPEED_KMH = 300;
 /** The fastest flight, km/h, with or without the run key. */
 export const FLY_SPEED_MAX = 2000;
