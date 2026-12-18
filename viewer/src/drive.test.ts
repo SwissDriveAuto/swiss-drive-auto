@@ -306,6 +306,8 @@ describe('driving mode', () => {
     assert.ok(Math.abs(v.position.x) < 2, `on the road north (x ${v.position.x.toFixed(2)})`);
     assert.equal(v.position.y, BASE);
     assert.ok(Math.abs(v.yaw) < 1e-9, 'facing north, along the road');
+    assert.equal(d.run === undefined, true, 'no checkpoint run until one is asked for');
+    d.newRun(d.seed);
     assert.ok(d.run && d.run.points.length > 0, 'a run is planned');
     // drive a little
     for (let i = 0; i < 120; i++) d.update(1 / 60, full, i / 60, w);
@@ -337,6 +339,7 @@ describe('driving mode', () => {
     assert.equal(d.active, false);
     w.teleport(0, BASE, -10);
     d.enter(w, 0);
+    d.newRun(d.seed);
     const run = d.run!;
     // jump the car through the checkpoints
     let t = 0;

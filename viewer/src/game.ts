@@ -1367,7 +1367,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           races.restart();
           break;
         }
-        driving.newRun(driving.seed + 1);
+        driving.newRun(driving.run ? driving.seed + 1 : driving.seed);
         hud.setNote(`New checkpoint run (number ${driving.seed}): drive to the green start gate`);
         break;
       case 'fly':

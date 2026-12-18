@@ -368,6 +368,7 @@ describe('driving mode with the motorbike', () => {
     const w = new Walker(ground);
     w.position.set(5, BASE + 1, 0);
     d.enter(w, 0);
+    d.newRun(d.seed);
     const key = [...store.keys()];
     assert.deepEqual(key, [], 'nothing stored yet');
     const id = (d as unknown as { bestKey(): string }).bestKey();

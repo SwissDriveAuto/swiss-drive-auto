@@ -77,7 +77,9 @@ export class DriveHud {
     const target: GuideTarget | undefined = this.race?.text ? this.race.target : run && !run.done ? run.points[run.next] : undefined;
     if (this.race?.text) {
       this.run.textContent = this.race.text;
-    } else if (!run || run.points.length === 0) {
+    } else if (!run) {
+      this.run.textContent = d.quiet ? '' : 'N: random checkpoint run';
+    } else if (run.points.length === 0) {
       this.run.textContent = 'No checkpoint run: no drivable roads';
     } else if (run.done) {
       this.run.textContent = `Finished in ${formatTime(run.finishedIn ?? 0)} (${best}). N: new run`;

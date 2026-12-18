@@ -192,7 +192,7 @@ export class Driving {
     this.placed = true;
     this.showModels();
     this.markers.visible = !this.quietRun;
-    if (!this.run) this.newRun(this.seed);
+    // the random checkpoint run waits for the new-run key (N): getting in is a free drive
     this.sync(walker);
     return undefined;
   }
