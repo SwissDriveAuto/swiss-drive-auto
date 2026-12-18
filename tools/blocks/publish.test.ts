@@ -8,8 +8,9 @@ import { createLocalStore } from '../storage/local.ts';
 import type { ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldManifest } from '../map/world/types.ts';
 import { legacyFormatId } from '../lib/format-id.ts';
+import { PLACES_FORMAT } from '../map/world/nav-format.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
-import { MANIFEST_FIELDS, planBlock, publishBlocks, sanitizeManifest } from './publish.ts';
+import { MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, sanitizeManifest, type PlaceOverview } from './publish.ts';
 
 /** A tiny fictional block (16 km grid, made-up numbers): two terrain tiles and one file per other layer. */
 const BLOCK = '2592-1200';
@@ -340,4 +341,59 @@ test('an unreadable catalog stops the publish instead of being replaced', { skip
   } finally {
     chmodSync(file, 0o644);
   }
+});
+
+// ------------------------------------------------------------------ place overview
+
+/** A block's place index in its own frame (fictional names): a town, a street and a station. */
+function writePlaces(mapDir: string, id: string, names: [town: string, station: string]): void {
+  const places = { format: PLACES_FORMAT, version: 1, places: [[names[0], 0, 100, -200, 3], ['Hauptstrasse', 6, 0, 0, 900, names[0]], [names[1], 2, -50, 50, 0]] };
+  writeFileSync(path.join(mapDir, id, 'nav/places.json'), JSON.stringify(places));
+}
+
+test('place overview: the active blocks\' settlements and stations in the grid frame, rebuilt only when the active revisions change', async () => {
+  const { mapDir, store } = setup();
+  writeBlock(mapDir, NEIGHBOUR, 2608000);
+  writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
+  writePlaces(mapDir, NEIGHBOUR, ['Beispielstadt', 'Beispielstadt Bahnhof']);
+  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  const cat1 = (await catalogOf(store))!;
+  assert.ok(cat1.places, 'the catalog names the overview');
+  const read = async (c: Catalog) => JSON.parse(new TextDecoder().decode(await store.getBytes(fileKey(c.places!.sha256, 'places-overview.json')))) as PlaceOverview;
+  const o1 = await read(cat1);
+  assert.deepEqual(o1.origin, PLACE_OVERVIEW_ORIGIN);
+  assert.deepEqual(Object.keys(o1.blocks), [BLOCK]);
+  // the town at x 100, z -200 of the block's origin (E 2600000, N 1208000): no streets
+  assert.deepEqual(o1.places.map((p) => p[0]), ['Musterdorf', 'Musterdorf Bahnhof']);
+  const town = o1.places[0]!;
+  assert.equal(town[2] + o1.origin.e0, 2600100);
+  assert.equal(o1.origin.n0 - town[3], 1208200);
+  // into a world frame and back to LV95
+  const world = placesInFrame(o1, { e0: 2616000, n0: 1208000 });
+  assert.equal(world.places[0]![2], 2600100 - 2616000);
+  assert.equal(world.places[0]![3], 1208000 - 1208200);
+
+  // the same active revisions: nothing is read again or written
+  const again = counting(store);
+  await publishBlocks({ mapDir, blocks: [BLOCK], store: again.store });
+  assert.deepEqual(again.keys, []);
+
+  // a neighbour joins: a new overview with both
+  await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store });
+  const cat2 = (await catalogOf(store))!;
+  assert.notEqual(cat2.places!.sha256, cat1.places!.sha256);
+  const o2 = await read(cat2);
+  assert.deepEqual(Object.keys(o2.blocks), [BLOCK, NEIGHBOUR]);
+  assert.deepEqual(o2.places.map((p) => p[0]), ['Beispielstadt', 'Beispielstadt Bahnhof', 'Musterdorf', 'Musterdorf Bahnhof']);
+});
+
+test('place overview: a block whose place index cannot be read is left out; placeOverview false writes none', async () => {
+  const { mapDir, store } = setup();
+  const lines: string[] = [];
+  await publishBlocks({ mapDir, blocks: [BLOCK], store, log: (l) => lines.push(l) });
+  assert.equal((await catalogOf(store))!.places, undefined);
+  assert.ok(lines.some((l) => l.includes('is not a places file; block left out')));
+  writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
+  await publishBlocks({ mapDir, blocks: [BLOCK], store, placeOverview: false });
+  assert.equal((await catalogOf(store))!.places, undefined);
 });

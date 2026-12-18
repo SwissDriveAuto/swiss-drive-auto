@@ -15,7 +15,11 @@ import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
-import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from './publish-format.ts';
+import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from './publish-format.ts';
+import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
+import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type PlaceOverviewPart } from './place-overview.ts';
+
+export { buildPlaceOverview, OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN, PLACE_OVERVIEW_PATH, placesInFrame, type PlaceOverview } from './place-overview.ts';
 
 /** The layers of a world package a publish can include (manifest keys). */
 export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address'] as const;
@@ -291,6 +295,8 @@ export interface PublishOptions {
   dryRun?: boolean;
   /** Make the new revisions active in the catalog (default true). */
   activate?: boolean;
+  /** Write the place overview of the catalog's active blocks (`Catalog.places`) when they changed (default true). */
+  placeOverview?: boolean;
   /** Cache-Control `public` for the immutable objects (a public bucket or web server); default `private`. */
   publicCache?: boolean;
   /** Uploads at once (default 8). */
@@ -467,6 +473,14 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
     }
   }
 
+  // the place overview of the active blocks, before the catalog that names it
+  if (!opts.dryRun && opts.placeOverview !== false) {
+    const active = Object.fromEntries(Object.entries(catalog.blocks).flatMap(([id, b]) => (b.active ? [[id, b.active]] : [])));
+    const entry = await publishPlaceOverview(store, active, { current: catalog.places, cacheControl, log });
+    if (entry) catalog.places = entry;
+    else delete catalog.places;
+  }
+
   // the catalog last, and only when it changed
   const changed = JSON.stringify({ ...catalog, updated: '' }) !== (oldCatalogBytes ? JSON.stringify({ ...checkCatalog(JSON.parse(new TextDecoder().decode(oldCatalogBytes))), updated: '' }) : '');
   let catalogWritten = false;
@@ -479,4 +493,66 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
     log(`catalog.json written (${Object.keys(catalog.blocks).length} blocks)`);
   }
   return { blocks: results, catalog, catalogWritten, dryRun: !!opts.dryRun };
+}
+
+export interface PlaceOverviewOptions {
+  /** The overview the catalog names now: kept as it is when it was made from the same revisions. */
+  current?: IndexedFile;
+  /** Cache-Control of the object (default immutable, `private`). */
+  cacheControl?: string;
+  log?: (line: string) => void;
+}
+
+/**
+ * Writes the place overview of these block revisions (`active`: revision by block id) to the store, made from their
+ * published place indexes (read from the store, so blocks published from another machine count too), and returns the
+ * entry for `Catalog.places`; undefined when no block has a place index. Nothing is read or written when `current`
+ * was made from the same revisions. A block without a map layer, or whose place index cannot be read, is left out.
+ */
+export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'put' | 'getBytes'>, active: Record<string, string>, opts: PlaceOverviewOptions = {}): Promise<IndexedFile | undefined> {
+  const log = opts.log ?? (() => {});
+  const readJson = async (key: string): Promise<unknown> => {
+    const bytes = await store.getBytes(key);
+    if (!bytes) throw new Error(`place overview: ${key} is missing in the store`);
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  };
+  if (opts.current) {
+    const old = (await store.getBytes(fileKey(opts.current.sha256, PLACE_OVERVIEW_PATH))) ?? undefined;
+    const made = old && sha256(old) === opts.current.sha256 ? (JSON.parse(new TextDecoder().decode(old)) as Partial<PlaceOverview>).blocks : undefined;
+    if (made && sameRevisions(made, active)) return opts.current;
+  }
+  const parts: PlaceOverviewPart[] = [];
+  for (const [block, revision] of Object.entries(active).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const index = checkBlockIndex(await readJson(indexKey(block, revision)));
+    const manifest = (await readJson(fileKey(index.manifest.sha256, 'manifest.json'))) as Partial<WorldManifest>;
+    const placesPath = manifest.map?.places;
+    const entry = placesPath ? index.files[placesPath] : undefined;
+    if (!placesPath || !entry) continue;
+    let places: PlacesFile | undefined;
+    try {
+      places = (await readJson(fileKey(entry.sha256, placesPath))) as PlacesFile;
+    } catch {}
+    // a block whose index cannot be read is left out of the overview, never a reason to stop publishing
+    if (!places || !isFormat(places.format, PLACES_FORMAT) || !Array.isArray(places.places)) {
+      log(`place overview: ${block}/${revision}: ${placesPath} is not a places file; block left out`);
+      continue;
+    }
+    parts.push({ block, revision, places, origin: index.origin });
+  }
+  if (!parts.length) return undefined;
+  // made from every active revision, those left out included: the next publish need not read them again
+  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: Object.fromEntries(Object.entries(active).sort(([a], [b]) => (a < b ? -1 : 1))) };
+  const bytes = json(overview);
+  const file: IndexedFile = { sha256: sha256(bytes), size: bytes.length, type: 'application/json' };
+  const key = fileKey(file.sha256, PLACE_OVERVIEW_PATH);
+  const head = await store.head(key);
+  if (!head || head.size !== file.size) await store.put(key, bytes, { contentType: file.type, cacheControl: opts.cacheControl ?? immutableCacheControl(true) });
+  if (!sameBytes(await store.getBytes(key), bytes)) throw new Error(`verify failed for the place overview ${key}`);
+  log(`place overview: ${overview.places.length} places of ${parts.length} blocks, ${(file.size / 1024).toFixed(0)} KB (${key})`);
+  return file;
+}
+
+function sameRevisions(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }
