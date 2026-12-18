@@ -150,7 +150,12 @@ export class PublishedWorld implements TileSource {
     delete (base as Partial<PublishedWorldOptions>).runner;
     const first = await PublishedSource.open({ ...base, ...PublishedWorld.pin(o.release, start) });
     const manifest = await first.worldManifest();
-    return new PublishedWorld(o, base, catalog, first, manifest);
+    const world = new PublishedWorld(o, base, catalog, first, manifest);
+    // the place overview is read now, in the background lane, while URLs a host handed out with the catalog are fresh
+    world.overviewPlaces().catch((err: unknown) => {
+      if (!world.abort.signal.aborted) world.log(`the place overview could not be read (${err instanceof Error ? err.message : String(err)}); the search covers the open blocks`);
+    });
+    return world;
   }
 
   private static pin(release: Release | undefined, id: string): Pick<PublishedSourceOptions, 'revision' | 'indexSha256'> {

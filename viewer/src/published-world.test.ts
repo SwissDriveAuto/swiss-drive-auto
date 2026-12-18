@@ -520,3 +520,29 @@ test('the place overview of a pinned release: only the blocks of the release can
     w.dispose();
   }
 });
+
+test('a resolver that signs per block revision and refuses the overview fails only the overview, never the blocks', async () => {
+  const calls: { blockless: number; mixed: number } = { blockless: 0, mixed: 0 };
+  const base = baseUrlResolver(BASE);
+  const strict: PublishedWorldOptions['resolve'] = async (objects, signal, o) => {
+    const without = objects.filter((x) => !x.block).length;
+    if (without && without < objects.length) calls.mixed++;
+    if (without) {
+      calls.blockless++;
+      throw new Error('no block revision');
+    }
+    return base(objects, signal, o);
+  };
+  const w = await openWorld('2608-1184', { resolve: strict });
+  try {
+    await grow(w);
+    await assert.rejects(w.overviewPlaces(), /no block revision/);
+    // the blocks still load: their places and a tile of each
+    const merged = await json<PlacesFile>(w, 'nav/places.json');
+    assert.ok(merged.places.length > 0);
+    assert.ok(calls.blockless > 0);
+    assert.equal(calls.mixed, 0, 'block objects and the overview are never asked for together');
+  } finally {
+    w.dispose();
+  }
+});

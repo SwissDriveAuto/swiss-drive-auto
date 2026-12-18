@@ -266,10 +266,12 @@ class ObjectFetcher {
       return !r.signal.aborted;
     });
     this.urlQueue = [];
-    for (const renew of [false, true]) {
-      const group = queue.filter((r) => r.renew === renew);
-      for (let i = 0; i < group.length; i += this.batchSize) void this.resolveBatch(group.slice(i, i + this.batchSize), renew);
-    }
+    // a block's objects and the catalog's (no block: the place overview) apart, so a resolver that refuses the one does not fail the other
+    for (const renew of [false, true])
+      for (const ofBlock of [true, false]) {
+        const group = queue.filter((r) => r.renew === renew && !!r.object.block === ofBlock);
+        for (let i = 0; i < group.length; i += this.batchSize) void this.resolveBatch(group.slice(i, i + this.batchSize), renew);
+      }
   }
 
   private async resolveBatch(batch: UrlRequest[], renew: boolean): Promise<void> {
