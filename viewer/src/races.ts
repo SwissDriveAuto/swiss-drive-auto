@@ -167,6 +167,8 @@ export class Races {
   /** The ids in `docs` that are shared races (read-only, not in the store; their results and ghosts are). */
   private readonly sharedIds = new Set<string>();
   private results = new Map<string, ResultDoc>();
+  /** The ids that have a results document in the store (listed at load, added when a result is saved), so a missing one is never asked for. */
+  private resultIds = new Set<string>();
   /** Races with a ghost and with a draft in the store (so only those are fetched). */
   private ghostIds = new Set<string>();
   /** A run is being placed on the line (the race rules apply already). */
@@ -233,6 +235,7 @@ export class Races {
       // listed first, so nothing is asked for that is not there
       const [entries, withResults, ghosts, drafts] = await Promise.all((['races', 'results', 'ghosts', 'drafts'] as const).map(async (c) => new Set((await store.list(c)).map((e) => e.id))));
       this.ghostIds = ghosts!;
+      this.resultIds = withResults!;
       this.draftIds = drafts!;
       const docs = new Map<string, RaceDoc>();
       const results = new Map<string, ResultDoc>();
@@ -346,7 +349,7 @@ export class Races {
     if (this.docs.has(race.id) && !this.sharedIds.has(race.id)) return 'one of your own races has the same id';
     let result: ResultDoc | undefined;
     try {
-      result = await this.host.store.get<ResultDoc>('results', race.id);
+      result = this.resultIds.has(race.id) ? await this.host.store.get<ResultDoc>('results', race.id) : undefined;
     } catch (err) {
       console.warn(`[races] results of ${race.id}:`, err);
     }
@@ -994,6 +997,7 @@ export class Races {
     notice(record);
     try {
       await this.host.store.put('results', a.race.id, doc);
+      this.resultIds.add(a.race.id);
       if (record && a.recorder.samples.length) {
         const ghost = makeGhost(a.race.id, time, a.recorder.samples, this.host.stamp, new Date(), c);
         await this.host.store.put('ghosts', ghost.id, ghost);
