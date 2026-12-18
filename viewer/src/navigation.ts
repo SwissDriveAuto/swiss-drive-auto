@@ -207,7 +207,10 @@ export class Navigation {
       const places = checkPlaces(p);
       this.places = new PlaceIndex(places);
       void overview.then((o) => {
-        if (o && generation === this.loads) this.places = new PlaceIndex(places, o);
+        if (!o || generation !== this.loads) return;
+        this.places = new PlaceIndex(places, o);
+        // the far places' labels on a map open now
+        this.screen?.redraw();
       });
       if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination

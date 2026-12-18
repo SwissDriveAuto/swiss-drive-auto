@@ -506,7 +506,7 @@ export interface PlaceOverviewOptions {
 /**
  * Writes the place overview of these block revisions (`active`: revision by block id) to the store, made from their
  * published place indexes (read from the store, so blocks published from another machine count too), and returns the
- * entry for `Catalog.places`; undefined when no block has a place index. Nothing is read or written when `current`
+ * entry for `Catalog.places`; undefined when no block has a place index (`current` when none could be read). Nothing is read or written when `current`
  * was made from the same revisions. A block without a map layer, or whose place index cannot be read, is left out.
  */
 export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'put' | 'getBytes'>, active: Record<string, string>, opts: PlaceOverviewOptions = {}): Promise<IndexedFile | undefined> {
@@ -555,7 +555,8 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
     madeFrom[block] = revision;
     parts.push({ block, revision, places, origin });
   }
-  if (!parts.length) return undefined;
+  // no block read (the store failing, not a map without places): the overview named now stays
+  if (!parts.length) return Object.keys(madeFrom).length < Object.keys(active).length ? opts.current : undefined;
   const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom };
   const bytes = json(overview);
   const file: IndexedFile = { sha256: sha256(bytes), size: bytes.length, type: 'application/json' };
