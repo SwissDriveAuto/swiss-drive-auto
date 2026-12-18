@@ -2,6 +2,16 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.11 — 2026-12-18
+
+Search the whole published map, and teleport to blocks not open yet. Not breaking: new optional fields and methods.
+
+- Catalog `places` (`./tools/publish-format`): the place overview of the active blocks, an `IndexedFile` (`files/<aa>/<sha256>.json`) holding a places file with an LV95 `origin` (x east, z south of the block grid's north-west corner) and the revisions it was made from (`blocks`). It keeps settlements, localities, stations, boat piers and cable cars, not stops or streets. `publishBlocks` writes it after the blocks when the active revisions changed (`placeOverview: false` skips it), reading the blocks' published place indexes from the store; `publishPlaceOverview(store, active)` does the same for a host that decides the active revisions itself (and keeps its own catalog). `buildPlaceOverview` and `placesInFrame` are exported from `./tools/publish`. A block whose place index cannot be read is left out.
+- `PlacesFile.origin` (optional): the LV95 point a places file's x and z count from; a package's own `nav/places.json` has none.
+- `TileSource.reaches?(e, n)` and `TileSource.overviewPlaces?(signal)`: a world that grows says whether it can grow to a point, and gives places beyond the loaded area in the world frame. `PublishedWorld` implements both from the catalog (`reaches`: an open block, or an active block of the catalog or the pinned release that was not left out and is not waiting to be retried; the overview keeps only such places).
+- The map's search lists the overview's places no joined block lists, marked "not loaded yet"; choosing one teleports there. A teleport to a point the world can reach beyond its extent is no longer kept inside it: the player (flying too) is held there up to `TELEPORT.farHoldMs` (60 s) while the block opens and loads, and put back where they were if it never does.
+- The resolver is asked for the place overview without `block` and `revision` (it belongs to no block). A resolver that signs per block revision must resolve it another way (the hosted catalog can hand out its URL, as with the index URLs); if the resolver leaves it out, the search covers the loaded area only, as before.
+
 ## 0.1.10 — 2026-12-18
 
 The race rules version, for leaderboards. Not breaking: new exports.
