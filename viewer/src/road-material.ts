@@ -9,7 +9,8 @@
  *   in alpha. Sampled in world x/z, so it never stretches in bends and runs
  *   on seamlessly through junctions and chunk edges; a second, turned sample
  *   at another scale and the macro noise hide the tiling (repairs, wear,
- *   colour drift).
+ *   colour drift). A stretched sample along the road adds roller grain
+ *   between junctions, where the wheel paths follow the lanes.
  * - painted markings from the road coordinates of the package (u across,
  *   v along the road in metres; see `ROAD_STYLE_CODES`): centre, lane, edge
  *   and hard-shoulder lines, dashed or solid, slightly worn. They are
@@ -137,23 +138,27 @@ const FRAGMENT_BODY = /* glsl */ `
       shoulder = -1.0;
     } else if (surface < 0.5) {
       shoulder = ${f(ROAD_SHOULDERS.paved)};
-      float grain = mix(fine.r, fine2.r, 0.35);
-      col = vec3(0.145, 0.148, 0.155) * (0.78 + 0.44 * grain);
-      // repairs: darker, newer asphalt in patches; worn, lighter areas elsewhere
-      float repair = smoothstep(0.68, 0.70, mid * 0.7 + macro * 0.3);
-      col = mix(col, vec3(0.095, 0.097, 0.1) * (0.9 + 0.2 * grain), repair * 0.85);
-      col *= 1.0 + 0.12 * smoothstep(0.35, 0.15, mid);
-      // wheel paths: polished bands in each lane, a darker strip between them
-      float lane = hw >= 2.5 ? hw * 0.5 : 0.0;
-      float d = abs(au - lane);
-      if (style == ${f(S.motorway)}) d = min(abs(u - (hw - 0.6 - 1.875)), abs(u - (hw - 0.6 - 5.625)));
-      float wheels = smoothstep(0.45, 0.2, abs(d - 0.8));
-      col *= 1.0 + 0.07 * wheels - 0.05 * smoothstep(0.35, 0.0, d);
-      // markings, slightly worn
+      // Coarse aggregate and finer chips share the world-space mip chain, including across junctions.
+      float grain = mix(fine.r, fine2.r, 0.35) - 0.5;
+      float stone = fine2.g - 0.54;
+      float fleck = 2.0 * grain + 0.23 * stone;
+      // Weathered, dusty binder gives way to cooler resurfaced areas with broken, soft boundaries.
+      float mottling = mix(fine.a, fine2.a, 0.4) - 0.5;
+      float repair = smoothstep(0.42, 0.83, mix(mid, macro, 0.38) + 0.24 * mottling);
+      col = mix(vec3(0.155, 0.152, 0.147), vec3(0.086, 0.092, 0.101), repair);
+      col *= 1.0 + fleck + 0.32 * mottling;
       if (style != ${f(S.junction)}) {
+        // Longitudinal roller grain, broken up by the world-space paving underneath.
+        float roll = texture2D(vtRoadTex, vec2(u * 0.61, vtUv.y * 0.085) + 0.12 * mid).a - 0.5;
+        float lane = hw >= 2.5 ? hw * 0.5 : 0.0;
+        float d = abs(au - lane);
+        if (style == ${f(S.motorway)}) d = min(abs(u - (hw - 0.6 - 1.875)), abs(u - (hw - 0.6 - 5.625)));
+        float wheels = 1.0 - smoothstep(0.04, 0.62, abs(d - 0.8 + 0.22 * (mid - 0.5)));
+        col *= 1.0 + 0.40 * roll + (0.5 - wheels) * (0.22 + 0.18 * mottling);
+        // Keep the box-filtered stripe silhouette, with aggregate showing through the paint.
         float paint = vtPaint(style, u, vtUv.y, hw);
-        float wear = smoothstep(0.25, 0.65, fine2.r * 0.5 + mid * 0.5);
-        paint *= mix(0.55, 0.95, wear) * smoothstep(0.3, 0.42, fine.r);
+        float wear = smoothstep(0.2, 0.7, 0.5 * (fine2.r + mid));
+        paint *= clamp(0.65 + 0.25 * wear + 0.52 * fleck, 0.35, 1.0);
         col = mix(col, vec3(0.72, 0.72, 0.70), paint);
       }
       // On unmarked roads, let loose grit reach onto the asphalt before
