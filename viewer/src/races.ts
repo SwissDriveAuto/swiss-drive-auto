@@ -812,6 +812,8 @@ export class Races {
       } finally {
         this.holding = false;
       }
+      // the hold can be long (a course loading, Retry): a race removed meanwhile (a shared one taken away) is not armed
+      if (!this.docs.has(race.id)) return false;
     }
     const d = await this.host.enterCar();
     if (typeof d === 'string') {
