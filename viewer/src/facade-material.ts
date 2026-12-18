@@ -140,6 +140,8 @@ const WALL_FRAGMENT_BODY = `
     vec3 grain = vec3(1.0);
     bool boards = false;
     if (mat == 0) {
+      // Plaster receives less sky light near the local ground line.
+      base *= mix(0.72, 1.0, smoothstep(0.0, 1.45, v - g));
       grain = vec3(0.95 + 0.1 * tex.g);
     } else if (mat == 1) {
       base = VT_STONE[pick] * foot;
@@ -262,20 +264,51 @@ const WALL_FRAGMENT_BODY = `
         float surround = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.13, 0.5 * ww + 0.13, pw) * vtBox(y, -0.13, wh + 0.13, pw);
         col = mix(col, base * 1.08 + 0.03, surround);
       }
+      // Ambient shade under the projecting sill and inside the top and sides of the reveal.
+      float halfW = 0.5 * ww;
+      float inset = halfW - abs(x);
+      float head = wh - y;
+      float shade = 1.0;
+      if (!band) {
+        float sillShade = vtBox(inset, -0.07, ww, pw) * vtBox(y, -0.22, -0.06, pw);
+        col *= 1.0 - 0.38 * sillShade * smoothstep(-0.22, -0.08, y);
+        float reveal = vtBox(inset, -0.09, ww, pw) * vtBox(y, 0.0, wh + 0.09, pw);
+        col *= 1.0 - reveal * (0.32 + 0.24 * smoothstep(-0.04, 0.04, -head));
+        shade = mix(0.58, 1.0, smoothstep(0.0, 0.26, min(head, inset * 2.0)));
+      }
       col = mix(col, vec3(0.62, 0.60, 0.56), inSill);
-      col = mix(col, frame, inWin);
+      col = mix(col, frame * shade, inWin);
       opening = inWin;
-      // dark glass, now and then a curtain
-      float curtain = step(0.75, vtHash(vec2(j * 1.3 + fkey, k * 2.1))) * vtBox(x, -0.5 * ww, 0.5 * ww, pw) * vtBox(y, wh * 0.35, wh, pw);
-      vec3 glassCol = mix(vec3(0.035, 0.04, 0.045), vec3(0.32, 0.30, 0.27), curtain * 0.6);
-      col = mix(col, glassCol, inGlass);
-      glass = inGlass * (1.0 - curtain * 0.5);
-      if (shutters && !band) {
-        // open shutters beside the window, with slats
-        float sx = abs(x) - 0.5 * ww;
-        float inShutter = vtBox(sx, 0.0, 0.5 * ww, pw) * vtBox(y, 0.0, wh, pw);
-        float slat = mix(1.0, 0.82 + 0.18 * smoothstep(0.0, 0.5, abs(fract(y / 0.07) - 0.5)), 1.0 - smoothstep(0.012, 0.025, pw));
-        col = mix(col, shutterCol * slat, inShutter);
+      // One stable choice per bay and storey. Lowered blinds screen the sky reflection.
+      float state = vtHash(vec2(j * 1.3 + fkey, k * 2.1));
+      float drop = mix(0.22, 0.88, smoothstep(0.67, 1.0, state));
+      float blind = step(0.67, state) * vtBox(head, 0.0, wh * drop, pw);
+      if (band) {
+        // Keep the lighter curtains within each industrial bay.
+        blind = 0.5 * step(0.75, state) * vtBox(x, -halfW, halfW, pw) * vtBox(y, wh * 0.35, wh, pw);
+      }
+      vec3 glassCol = mix(vec3(0.035, 0.04, 0.045), vec3(0.40, 0.37, 0.31), blind);
+      col = mix(col, glassCol * shade, inGlass);
+      glass = inGlass * shade * (1.0 - blind * 0.8);
+      if (shutters) {
+        // Paired leaves either flank the opening or meet over the glass.
+        bool closed = state < 0.22;
+        float sx = closed ? abs(x) : -inset;
+        float panel = vtBox(sx, 0.065, halfW - 0.065, pw) * vtBox(y, 0.08, wh - 0.08, pw);
+        float rail = vtBox(y, wh * 0.46, wh * 0.54, pw);
+        float slat = mix(0.78, 0.63 + 0.30 * smoothstep(0.0, 0.5, abs(fract(y / 0.07) - 0.5)), 1.0 - smoothstep(0.012, 0.025, pw));
+        float finish = mix(1.2, slat, panel * (1.0 - rail));
+        float leaf = vtBox(sx, 0.0, halfW, pw) * vtBox(y, 0.0, wh, pw);
+        if (closed) {
+          leaf = inWin;
+          finish *= 1.0 - 0.55 * vtBox(x, -0.012, 0.012, pw);
+          glass = 0.0;
+        } else {
+          // Soft contact at the outside edge and below the open leaves.
+          float contact = vtBox(sx, 0.0, halfW + 0.045, pw + 0.05) * vtBox(y, -0.075, wh, pw + 0.06);
+          col *= 1.0 - 0.36 * contact;
+        }
+        col = mix(col, shutterCol * finish, leaf);
       }
     }
     if (hasDoor) {
