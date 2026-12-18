@@ -6,7 +6,7 @@
  */
 
 /** The version of this API; equal to the package's `version` (a test keeps them in step). */
-export const ENGINE_API_VERSION = '0.1.8';
+export const ENGINE_API_VERSION = '0.1.9';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
@@ -31,6 +31,9 @@ export type {
   PluginPage,
   PluginButton,
   RaceRef,
+  PluginRaces,
+  BeforeRunEvent,
+  BeforeRunHook,
 } from './plugins.ts';
 
 export { PackageSource } from './world-package.ts';
@@ -46,6 +49,7 @@ export { SavedMaps, SavedMapsError, indexedDbSaved, memorySaved, revisionObjects
 export type { SavedMapsOptions, SavedRevision, SavedRecords, SavedBlock, SavedRevisionStatus, SaveProgress, SaveResult, StorageLike } from './saved-maps.ts';
 export { savedMapsPlugin, SAVED_MAPS_NOTES } from './saved-maps-page.ts';
 export { DEFAULT_PRELOAD_KINDS } from './area-files.ts';
+export { raceCorridor, CORRIDOR_MARGIN } from './race-corridor.ts';
 export type { PreloadArea, PreloadKind } from './area-files.ts';
 export { openContentCache, memoryContentCache, indexedDbRecords, memoryRecords, CONTENT_CACHE_NAME } from './content-cache.ts';
 export type { ContentCache, IndexRecords, IndexRecord } from './content-cache.ts';

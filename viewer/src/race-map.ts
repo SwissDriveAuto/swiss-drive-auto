@@ -225,7 +225,7 @@ export class RaceMap implements MapOverlay {
 
   /** The races the search lets through (all of them with an empty search). */
   private shown(): ReturnType<Races['list']> {
-    return filterRaces(this.host.races.list(), this.search.value);
+    return filterRaces(this.host.races.list().filter((r) => !r.shared), this.search.value);
   }
 
   /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone. */
@@ -258,7 +258,8 @@ export class RaceMap implements MapOverlay {
   render(): void {
     const races = this.host.races;
     const e = this.editor;
-    const list = races.list();
+    // shared races (a plugin added them) are not in "My races" nor flagged on the map: they have their flag in the world and the start panel
+    const list = races.list().filter((r) => !r.shared);
     const shown = this.shown();
     const span = pageOf(shown.length, this.page);
     this.page = span.page;

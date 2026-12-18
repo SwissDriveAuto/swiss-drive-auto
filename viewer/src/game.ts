@@ -76,7 +76,7 @@ import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positio
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
-import { PluginHost, type GamePlugin, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent } from './plugins.ts';
+import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent } from './plugins.ts';
 
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
@@ -1121,6 +1121,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         plugins.events.emit('raceFinished', ev);
         showFinished(ev);
       },
+      beforeRun: (race, how) => plugins.beforeRun({ raceId: race.id, race, start: how === 'teleport' ? 'teleport' : 'normal' }),
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
@@ -2108,6 +2109,23 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     });
   }
 
+  /** What plugins do with races (plugins.ts `PluginRaces`): answers that there are none until the game has a user store and a world. */
+  const pluginRaces: PluginRaces = {
+    addShared: async (race) => (races ? races.addShared(race) : 'races are not available here (no user store, or the world is not loaded yet)'),
+    removeShared: (id) => races?.removeShared(id),
+    async goToStart(id) {
+      const race = races?.race(id);
+      if (!races || !race?.start) return false;
+      if (races.racing) {
+        hud.setNote(`No teleport during a race: abort it first (${keys('race-abort')})`);
+        return false;
+      }
+      if (nav?.mapOpen) nav.toggleMap();
+      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` });
+    },
+    start: (id) => startRace(id),
+  };
+
   /** Plugins, then the world; `worldReady` once it is loaded. */
   async function start(): Promise<void> {
     // the handle exists before the plugins see it
@@ -2116,6 +2134,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       game: handle,
       container,
       userStore,
+      races: pluginRaces,
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),

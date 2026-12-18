@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { EventBus, PluginHost, SlotRegistry, type ContextBase, type GamePlugin, type SettingsChangedEvent, type TeleportedEvent } from './plugins.ts';
 import { defaultSettings, DEFAULT_OPTIONS } from './settings.ts';
+import { newRace } from './race-model.ts';
 
 const TELEPORT: TeleportedEvent = { x: 1, z: 2, e: 2_100_001, n: 1_099_998, label: 'an invented place', mode: 'fly' };
 const SETTINGS: SettingsChangedEvent = { settings: defaultSettings(), options: { ...DEFAULT_OPTIONS } };
@@ -16,6 +17,7 @@ const base = (): ContextBase<string> => ({
   game: 'handle',
   container: {} as HTMLElement,
   userStore: undefined,
+  races: { addShared: async () => '', removeShared() {}, goToStart: async () => false, start: async () => {} },
   settings: { get: defaultSettings, options: () => ({ ...DEFAULT_OPTIONS }), apply: () => true },
   note() {},
   signal: new AbortController().signal,
@@ -296,6 +298,58 @@ describe('PluginHost', () => {
     await gate;
     assert.deepEqual(mounted, ['mount', 'mount', 'remove', 'remove']);
     assert.equal(out.length, 1);
+  });
+
+  it('beforeRun hooks run one after the other, any no stops the run, a throwing one is logged and counts as yes', async () => {
+    const { out, log } = logs();
+    const host = new PluginHost<string>(log);
+    const order: string[] = [];
+    const event = { raceId: 'r', race: newRace('r', { format: 'f', version: 1, data: '' }), start: 'normal' as const };
+    await host.setup(
+      [
+        { name: 'a', setup: (ctx) => void ctx.beforeRun(async (e) => void order.push(`a:${e.raceId}`)) },
+        {
+          name: 'b',
+          setup: (ctx) =>
+            void ctx.beforeRun(() => {
+              order.push('b');
+              throw new Error('boom');
+            }),
+        },
+        { name: 'c', setup: (ctx) => void ctx.beforeRun(async () => (order.push('c'), true)) },
+      ],
+      base(),
+    );
+    assert.equal(await host.beforeRun(event), true);
+    assert.deepEqual(order, ['a:r', 'b', 'c']);
+    assert.equal(out.length, 1);
+    // a no ends it at once
+    await host.setup([{ name: 'd', setup: (ctx) => void ctx.beforeRun(async () => (order.push('d'), false)) }, { name: 'e', setup: (ctx) => void ctx.beforeRun(() => void order.push('e')) }], base());
+    order.length = 0;
+    assert.equal(await host.beforeRun(event), false);
+    assert.deepEqual(order, ['a:r', 'b', 'c', 'd']);
+  });
+
+  it('a hook gets its own copy of the race, and is removed with the plugin', async () => {
+    const host = new PluginHost<string>(logs().log);
+    const event = { raceId: 'r', race: newRace('r', { format: 'f', version: 1, data: '' }), start: 'teleport' as const };
+    let off: (() => void) | undefined;
+    await host.setup(
+      [
+        {
+          name: 'a',
+          setup(ctx) {
+            off = ctx.beforeRun((e) => void (e.race.name = 'changed'));
+          },
+        },
+      ],
+      base(),
+    );
+    await host.beforeRun(event);
+    assert.equal(event.race.name, 'r');
+    host.dispose();
+    off?.();
+    assert.equal(await host.beforeRun(event), true);
   });
 
   it('call returns the result, or undefined after logging a throw', () => {

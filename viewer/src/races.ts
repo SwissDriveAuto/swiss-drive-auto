@@ -24,7 +24,7 @@ import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, formatRaceTime, frameShift, gateWidth, inFrame, newRace, playable, RaceRun, runGateLook, stampDiffers, classKey, classLabel, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, stampDiffers, classKey, classLabel, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
 import { RACE_TOP_SPEED_KMH, VEHICLE_CHOICES } from './settings.ts';
@@ -75,6 +75,11 @@ export interface RacesHost {
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
   promptExtra?(id: string): Node[];
+  /**
+   * Asked before a counted run (not a test drive, not a restart) is put on the line, once the player is in the vehicle's
+   * reach of the start; false: the run is not made (the host says why). Plugins' `beforeRun`.
+   */
+  beforeRun?(race: RaceDoc, how: RunStart): Promise<boolean>;
 }
 
 /** How a run was started (plugins.ts `RaceStartKind`). */
@@ -129,6 +134,8 @@ export interface RaceSummary {
   unsaved: boolean;
   /** Made on another package or other data ('' when not). */
   mismatch: string;
+  /** Another player's race a plugin added (`Races.addShared`): it can be driven, never edited, renamed or deleted. */
+  shared: boolean;
 }
 
 interface ActiveRun {
@@ -157,11 +164,15 @@ export class Races {
   readonly scene: RaceScene;
   private readonly host: RacesHost;
   private docs = new Map<string, RaceDoc>();
+  /** The ids in `docs` that are shared races (read-only, not in the store; their results and ghosts are). */
+  private readonly sharedIds = new Set<string>();
   private results = new Map<string, ResultDoc>();
   /** Races with a ghost and with a draft in the store (so only those are fetched). */
   private ghostIds = new Set<string>();
   /** A run is being placed on the line (the race rules apply already). */
   private arming = false;
+  /** A run waits for the host's `beforeRun` (a second start is refused meanwhile). */
+  private holding = false;
   /** `raceRules` as last told to the host. */
   private rulesOn = false;
   private draftIds = new Set<string>();
@@ -250,6 +261,16 @@ export class Races {
           }
         }),
       );
+      // shared races are not in the store: they stay (the id of an own race that a shared one now shares is theirs: the shared one goes)
+      for (const id of [...this.sharedIds]) {
+        const shared = this.docs.get(id);
+        if (docs.has(id) || !shared) this.sharedIds.delete(id);
+        else {
+          docs.set(id, shared);
+          const res = this.results.get(id);
+          if (res) results.set(id, res);
+        }
+      }
       this.docs = docs;
       this.results = results;
       this.drafts = newer;
@@ -286,6 +307,7 @@ export class Races {
         problem: playable(r),
         unsaved: this.drafts.has(r.id) && this.editor?.race.id !== r.id,
         mismatch: stampDiffers(saved.package, this.host.stamp),
+        shared: this.sharedIds.has(r.id),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -298,6 +320,60 @@ export class Races {
   current(id: string): RaceDoc | undefined {
     if (this.editor?.race.id === id) return this.editor.race;
     return this.drafts.get(id) ?? this.docs.get(id);
+  }
+
+  /** Whether `id` is another player's race added with `addShared`. */
+  isShared(id: string): boolean {
+    return this.sharedIds.has(id);
+  }
+
+  /**
+   * Makes another player's race playable here, read-only: it has a start flag, a start panel and a Start button like the
+   * player's own, but it is not in the store, is never edited, renamed or deleted, and stays out of the "My races" list
+   * (`list()` marks it `shared`). Its best times and ghosts are the player's own and are kept under the race's id, so the
+   * caller gives the race an id that is a valid slug and cannot be one of the player's own races'. Adding it again with
+   * the same id replaces it. Returns why it could not be added, or '' when it was.
+   */
+  async addShared(doc: RaceDoc): Promise<string> {
+    await this.load();
+    let race: RaceDoc;
+    try {
+      race = inFrame(checkRace(structuredClone(doc)), this.host.stamp);
+    } catch (err) {
+      return `not a race: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    if (!isSlug(race.id)) return 'its id is not valid';
+    if (this.docs.has(race.id) && !this.sharedIds.has(race.id)) return 'one of your own races has the same id';
+    let result: ResultDoc | undefined;
+    try {
+      result = await this.host.store.get<ResultDoc>('results', race.id);
+    } catch (err) {
+      console.warn(`[races] results of ${race.id}:`, err);
+    }
+    if (this.active?.race.id === race.id) this.abort('');
+    this.docs.set(race.id, race);
+    this.sharedIds.add(race.id);
+    if (result) this.results.set(race.id, result);
+    this.refreshScene();
+    this.emit();
+    return '';
+  }
+
+  /** Takes a shared race away (its best times and ghosts stay in the store). */
+  removeShared(id: string): void {
+    if (!this.sharedIds.delete(id)) return;
+    if (this.active?.race.id === id) this.abort('');
+    this.docs.delete(id);
+    this.results.delete(id);
+    this.refreshScene();
+    this.emit();
+  }
+
+  /** Says why a shared race cannot be changed; true when `id` is one. */
+  private refuseShared(id: string, what: string): boolean {
+    if (!this.sharedIds.has(id)) return false;
+    this.host.note(`A shared race cannot be ${what}`);
+    return true;
   }
 
   /** A new race (saved at once) and an editing session on it. */
@@ -322,6 +398,7 @@ export class Races {
   }
 
   async rename(id: string, name: string): Promise<void> {
+    if (this.refuseShared(id, 'renamed')) return;
     const r = this.docs.get(id);
     const n = name.trim();
     if (!r || !n) return;
@@ -349,6 +426,7 @@ export class Races {
 
   /** Moves the race (with its draft, best times and ghost) into the store's trash. */
   async remove(id: string): Promise<void> {
+    if (this.refuseShared(id, 'deleted')) return;
     if (this.active?.race.id === id) this.abort('Race deleted');
     if (this.editor?.race.id === id) this.closeEditor(true);
     const s = this.host.store;
@@ -371,6 +449,7 @@ export class Races {
 
   /** Opens an editing session on a race (a newer unsaved draft is taken up). */
   async edit(id: string): Promise<RaceEditor | undefined> {
+    if (this.refuseShared(id, 'edited')) return undefined;
     const saved = this.docs.get(id);
     if (!saved) return undefined;
     if (this.editor?.race.id === id) return this.editor;
@@ -566,7 +645,7 @@ export class Races {
     const trees = this.host.trees();
     const best = classResults(this.results.get(id), { vehicle, trees })?.best?.time;
     const shown = e?.race ?? draft ?? saved;
-    return startPrompt({
+    const prompt = startPrompt({
       name: shown.name,
       kind: shown.kind,
       laps: shown.laps,
@@ -580,6 +659,12 @@ export class Races {
       ...(best !== undefined ? { best } : {}),
       length: this.lengthOf(shown),
     });
+    // a shared race cannot be edited: the reason stays, the remedy goes
+    if (this.sharedIds.has(id) && prompt.action?.id === 'edit') {
+      const { action: _edit, ...withoutAction } = prompt;
+      return withoutAction;
+    }
+    return prompt;
   }
 
   /** The prompt at the start the player is at (tests and main.ts). */
@@ -713,6 +798,17 @@ export class Races {
     if (problem) {
       this.host.note(`${race.name} cannot be driven yet: ${problem}`);
       return false;
+    }
+    // the host may hold a counted run back (a plugin loading the course first); a restart goes straight back to the line
+    const how = runStart(opts);
+    if (this.host.beforeRun && !opts.test && how !== 'restart') {
+      if (this.holding) return false;
+      this.holding = true;
+      try {
+        if (!(await this.host.beforeRun(structuredClone(race), how))) return false;
+      } finally {
+        this.holding = false;
+      }
     }
     const d = await this.host.enterCar();
     if (typeof d === 'string') {

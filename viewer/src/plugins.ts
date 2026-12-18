@@ -252,6 +252,36 @@ export interface PluginSettings {
   apply(s: Settings): boolean;
 }
 
+/** What a `beforeRun` hook is told: a counted run is about to be put on the start line. */
+export interface BeforeRunEvent {
+  raceId: string;
+  /** A copy of the race as it will be driven. */
+  race: RaceDoc;
+  /** `normal` or `teleport` (a test drive and a restart do not ask). */
+  start: RaceStartKind;
+}
+
+/** A hook that may hold a counted run back: resolves `false` to cancel it (and says why itself, with `note`). */
+export type BeforeRunHook = (e: BeforeRunEvent) => Promise<boolean | void> | boolean | void;
+
+/** What a plugin can do with races (`PluginContext.races`); they exist once the game has a user store and its world is loaded. */
+export interface PluginRaces {
+  /**
+   * Makes another player's race playable here, read-only: a start flag, a start panel and a Start button like the
+   * player's own races', but never saved, edited, renamed or deleted, and not in "My races". Its best times and ghosts
+   * are the player's own, kept in the user store under the race's `id`, which the plugin sets: a valid slug that cannot
+   * be one of the player's own race ids (`s-<version>`, for example). Adding the same id again replaces the race.
+   * Resolves with why it could not be added, or '' when it was.
+   */
+  addShared(race: RaceDoc): Promise<string>;
+  /** Takes a shared race away again (its best times and ghosts stay in the store). */
+  removeShared(id: string): void;
+  /** Teleports to the start of race `id` (own or shared) and shows its start panel; false when it did not arrive. */
+  goToStart(id: string): Promise<boolean>;
+  /** What the Start button of the races list does: to the start in the current vehicle, then the run is armed. */
+  start(id: string): Promise<void>;
+}
+
 /** What `setup` gets. */
 export interface PluginContext<Handle = unknown> {
   /** The game's handle (`ready`, `dispose`, `debug`). */
@@ -264,6 +294,14 @@ export interface PluginContext<Handle = unknown> {
   slot<S extends SlotName>(name: S, spec: SlotSpecs[S]): () => void;
   /** The user store the game was started with, if any. */
   readonly userStore: UserStore | undefined;
+  /** Races: shared races and going to a start (answers that there are none when the game has no user store). */
+  readonly races: PluginRaces;
+  /**
+   * Registers a hook that is asked before every counted run is put on the start line (the start panel's action, the
+   * races list's Start, a flag): the run waits for it. For loading what the course needs first. Hooks run one after
+   * the other; one that throws is logged and the run goes on. Returns the removal (done when the game is disposed).
+   */
+  beforeRun(hook: BeforeRunHook): () => void;
   readonly settings: PluginSettings;
   /** Shows a note at the top of the screen (the engine's own notes). */
   note(text: string): void;
@@ -279,7 +317,7 @@ export interface GamePlugin<Handle = unknown> {
 }
 
 /** The base of each plugin's context (the host adds the per-plugin `on` and `slot`). */
-export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot'>;
+export type ContextBase<Handle> = Omit<PluginContext<Handle>, 'on' | 'slot' | 'beforeRun'>;
 
 const defaultLog = (message: string, err: unknown): void => console.error(`[plugins] ${message}`, err);
 
@@ -287,6 +325,7 @@ const defaultLog = (message: string, err: unknown): void => console.error(`[plug
 export class PluginHost<Handle = unknown> {
   readonly events: EventBus;
   readonly slots = new SlotRegistry();
+  private readonly runHooks = new Set<BeforeRunHook>();
   private readonly log: (message: string, err: unknown) => void;
   /** The set-up plugins, in setup order, each with what it registered. */
   private readonly active: { plugin: GamePlugin<Handle>; undo: (() => void)[]; dispose: (() => void) | undefined }[] = [];
@@ -323,6 +362,13 @@ export class PluginHost<Handle = unknown> {
           undo.push(off);
           return off;
         },
+        beforeRun: (hook) => {
+          if (!live) return refused('a beforeRun hook');
+          this.runHooks.add(hook);
+          const off = () => void this.runHooks.delete(hook);
+          undo.push(off);
+          return off;
+        },
       };
       try {
         const result = await plugin.setup(ctx);
@@ -355,6 +401,18 @@ export class PluginHost<Handle = unknown> {
         }
       }),
     );
+  }
+
+  /** Asks the `beforeRun` hooks one after the other; false as soon as one says no (a hook that throws is logged and counts as yes). */
+  async beforeRun(e: BeforeRunEvent): Promise<boolean> {
+    for (const hook of [...this.runHooks]) {
+      try {
+        if ((await hook(structuredClone(e))) === false) return false;
+      } catch (err) {
+        this.log('a beforeRun hook failed; the run goes on', err);
+      }
+    }
+    return true;
   }
 
   /** Calls a plugin callback with the error policy; returns its result, or undefined when it threw. */
