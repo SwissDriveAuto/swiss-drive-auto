@@ -104,8 +104,11 @@ export class HttpUserStore implements UserStore {
   private static async fail(res: Response, what: string): Promise<never> {
     let msg = `HTTP ${res.status}`;
     try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) msg = body.error;
+      // the local server answers { error: "text" }; other hosts often { error: { code, message } }
+      const body = (await res.json()) as { error?: string | { message?: unknown } };
+      const err = body.error;
+      if (typeof err === 'string' && err) msg = err;
+      else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message) msg = err.message;
     } catch {
       // not JSON
     }

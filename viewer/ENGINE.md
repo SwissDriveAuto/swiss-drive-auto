@@ -21,7 +21,9 @@ const handle = await startGame({
 await handle.ready;
 ```
 
-Only what `src/engine.ts` exports is the API; other modules may change at any time. The page also needs:
+A server that stores user data for players (races, drafts, results, ghosts) imports the formats from `your-map-your-rules/user-data` (`src/user-data.ts`: `COLLECTIONS`, `validateDoc`, `checkRace`, `playable`, `isSlug`, `LIMITS`, …): the same validators the game uses, without browser code. `HttpUserStore` reads an error's message from `{ error: "text" }` (the local server) or `{ error: { code, message } }`.
+
+Only what `src/engine.ts` and `src/user-data.ts` export is the API; other modules may change at any time. The page also needs:
 
 - the engine's sounds at `./sounds/` relative to the page (`viewer/public/sounds/`, for Vite as the `publicDir`: see the example's `vite.config.ts`); without them the game is silent;
 - one game per page: the engine's markup uses fixed ids, and its HUD is fixed to the window.
