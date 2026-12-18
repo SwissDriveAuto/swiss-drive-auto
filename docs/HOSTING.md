@@ -16,7 +16,7 @@ Notes on where the game's data lives and how maps reach players. The specificati
 | What | Where | Changed by playing |
 |---|---|---|
 | The world (terrain, buildings, roads, ground cover, map, addresses) | Files of the world package under `data/`, built from the swisstopo downloads | no |
-| Settings and the best times of the random checkpoint run | The browser's `localStorage` | yes, per browser |
+| Settings | The browser's `localStorage` | yes, per browser |
 | Races, their drafts, results (best times) and ghost recordings | JSON files in the user folder (`USER_DIR`, default `data/user`), written through the viewer's dev or preview server | yes |
 | Removed buildings and trees, with the first removal date and a history | JSON files in the user folder (`removals/buildings.json`, `removals/trees.json`), written through the viewer's server | yes |
 | A private house | House package files in the private data folder | no |

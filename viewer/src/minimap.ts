@@ -1,7 +1,7 @@
 /**
  * The heading-up minimap at the bottom right: the roads around the player,
- * the route to the map's destination, race starts and gates, the checkpoint
- * run and a line to the next gate, with N, E, S and W on the rim. Drawn on a
+ * the route to the map's destination, race starts and gates and a line to
+ * the next gate, with N, E, S and W on the rim. Drawn on a
  * 2D canvas while driving (close up) and flying (zoomed out).
  */
 import type { Segment } from './roadnet.ts';
@@ -22,8 +22,6 @@ export interface MinimapLayers {
   starts?: readonly { x: number; z: number }[];
   /** The race's next gates, the next one first (held at the rim when far). */
   gates?: readonly { x: number; z: number }[];
-  /** The checkpoint run: its points and the next one. */
-  run?: { points: readonly { x: number; z: number }[]; next: number };
   /** The next gate: a dashed line to it and a pulsing ring, in `colour`. */
   target?: { x: number; z: number; colour: string };
 }
@@ -169,24 +167,6 @@ export class Minimap {
       } else {
         c.fillStyle = '#ffd23f';
         c.fill();
-      }
-    }
-    const run = layers.run;
-    if (run) {
-      for (let i = run.points.length - 1; i >= run.next; i--) {
-        const next = i === run.next;
-        const p = rim(run.points[i]!.x, run.points[i]!.z);
-        if (p.far && !next) continue;
-        c.beginPath();
-        c.arc(p.x, p.y, (next ? 6 : 4) * u, 0, Math.PI * 2);
-        if (next) {
-          c.fillStyle = i === 0 ? '#7cff9a' : '#ffd23f';
-          c.fill();
-        } else {
-          c.strokeStyle = '#9fd8ff';
-          c.lineWidth = 2;
-          c.stroke();
-        }
       }
     }
     c.restore();

@@ -48,8 +48,6 @@ export function nextGroundLook(look: GroundLookId, looks: readonly GroundLookId[
 /** The road network for driving: all of it (everything loaded), or the tiles around the car (a world). */
 export interface DriveRoads {
   roads: RoadNetwork;
-  /** Where checkpoint runs may lie. */
-  bounds: Extent;
   /** Resolves once the road tiles around (x, z) are loaded (a world package). */
   around?(x: number, z: number): Promise<void>;
 }

@@ -331,11 +331,8 @@ describe('driving mode with the motorbike', () => {
     groundAt: (_x, _z, fromY, depth) => (fromY >= BASE && fromY - depth <= BASE ? BASE : undefined),
     pushOut: () => undefined,
   };
-  const make = (store = new Map<string, string>()) =>
-    new Driving(
-      { roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [0, BASE, 400, 0, BASE, -400] }]), terrainHeightAt: () => BASE, obstacles: ground, bounds: { min: -500, max: 500 }, runStart: { x: 0, z: 0 } },
-      { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) },
-    );
+  const make = () =>
+    new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [0, BASE, 400, 0, BASE, -400] }]), terrainHeightAt: () => BASE, obstacles: ground });
 
   it('swaps the vehicle in place, keeping the speed, and steps races with either', () => {
     const d = make();
@@ -347,7 +344,7 @@ describe('driving mode with the motorbike', () => {
     assert.equal(d.enter(w, 0), undefined);
     assert.equal(d.vehicle, d.bike);
     assert.ok(d.bikeModel.root.visible && !d.model.root.visible, 'the bike is shown');
-    for (let i = 0; i < 120; i++) d.update(1 / 60, input(1), i / 60, w);
+    for (let i = 0; i < 120; i++) d.update(1 / 60, input(1), w);
     assert.ok(steps > 200, 'the bike steps the race');
     const { x, z } = d.bike.position;
     const speed = d.bike.speed;
@@ -358,28 +355,8 @@ describe('driving mode with the motorbike', () => {
     assert.ok(Math.abs(d.car.speed - speed) < 1e-6, 'at the same speed');
     assert.ok(d.model.root.visible && !d.bikeModel.root.visible);
     const before = steps;
-    d.update(1 / 60, input(1), 3, w);
+    d.update(1 / 60, input(1), w);
     assert.ok(steps > before, 'the car steps it too');
-  });
-
-  it('keeps checkpoint-run best times per vehicle, the car under its old key', () => {
-    const store = new Map<string, string>();
-    const d = make(store);
-    const w = new Walker(ground);
-    w.position.set(5, BASE + 1, 0);
-    d.enter(w, 0);
-    d.newRun(d.seed);
-    const key = [...store.keys()];
-    assert.deepEqual(key, [], 'nothing stored yet');
-    const id = (d as unknown as { bestKey(): string }).bestKey();
-    store.set(id, '42.00');
-    store.set(`${id}.bike`, '30.00');
-    d.newRun(d.seed);
-    assert.equal(d.best, 42);
-    d.switchTo('bike');
-    assert.equal(d.best, 30);
-    d.switchTo('car');
-    assert.equal(d.best, 42);
   });
 
   it('puts a crashed bike back upright where it fell', () => {
@@ -388,10 +365,10 @@ describe('driving mode with the motorbike', () => {
     const w = new Walker(ground);
     w.position.set(5, BASE + 1, 0);
     d.enter(w, 0);
-    for (let i = 0; i < 300 && !d.bike.crash; i++) d.update(1 / 60, input(1, 1), i / 60, w);
+    for (let i = 0; i < 300 && !d.bike.crash; i++) d.update(1 / 60, input(1, 1), w);
     assert.equal(d.bike.crash?.cause, 'loop');
     const at = d.bike.position.z;
-    for (let i = 0; i < 200; i++) d.update(1 / 60, input(0), 5 + i / 60, w);
+    for (let i = 0; i < 200; i++) d.update(1 / 60, input(0), w);
     assert.equal(d.bike.crash, undefined);
     assert.equal(d.bike.roll, 0);
     assert.ok(Math.abs(d.bike.position.z - at) < 8 && Math.abs(d.bike.position.x) < 4, 'near where it fell, on the road');

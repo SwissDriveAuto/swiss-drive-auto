@@ -17,10 +17,6 @@ export const KEY_PREFIX = 'yourmap.';
 export const SETTINGS_KEY = `${KEY_PREFIX}settings.v1`;
 export const LEGACY_SETTINGS_KEY = 'vt.settings.v1';
 
-/** Best times of the checkpoint run; the run's id (and the vehicle) follow the prefix, see drive.ts. */
-export const BEST_TIME_PREFIX = `${KEY_PREFIX}drive.best.`;
-export const LEGACY_BEST_TIME_PREFIX = 'village-twin.drive.best.';
-
 /**
  * The value under `key`; when there is none and `legacyKey` has one, that
  * value is copied to `key` and `legacyKey` is removed. Where the copy fails

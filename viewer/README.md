@@ -65,7 +65,7 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 | B; Circle | Toggle crouch while walking | Chase / hood camera |
 | X; Square | Fly / walk | Back onto the nearest road |
 | Y; Triangle | Get into the car; at a race start: get in and start it | Get out; at a race start: start the race |
-| View; Share / Create | The map | New checkpoint run; in a race: restart it (hold: abort) |
+| View; Share / Create | The map | In a race: restart it (hold: abort) |
 | Menu; Options | Help and the pad layout; hold it for the settings | Help and the pad layout; hold it for the settings |
 | D-pad ↑ ↓ | Next / previous level of the house | |
 | D-pad ← → | Roof on / off; walk the stairs | |
@@ -252,16 +252,16 @@ An optional arcade driving mode over the map (desktop only; it needs a world pac
 | Mouse drag | Look around the car; the camera swings back when you let go |
 | X | Chase camera / hood view |
 | U | Back onto the nearest road (stuck, upside down in a field, lost) |
-| N | A new checkpoint run |
+| N | In a race: restart it |
 | V | Get out |
 
-With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analogue), A handbrake, B camera, X back onto the road, View new run, Y get out (see [Gamepad](#gamepad)). R, C, B, O and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown bottom left while driving.
+With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analogue), A handbrake, B camera, X back onto the road, View restarts a race, Y get out (see [Gamepad](#gamepad)). R, C, B, O and H work as usual while driving; F, Space (jump), G and the level keys wait until you are out of the car. The keys are shown bottom left while driving.
 
 - **The car:** an arcade model (`src/vehicle.ts`) stepped at a fixed 120 Hz, so it behaves the same at any frame rate: about 0–100 km/h in 6 s and 123 km/h top speed on paved roads; tracks (up to about 75 km/h) and paths (about 57 km/h) are slower and less grippy, open ground (about 46 km/h) slower still, and leaving the road fast slows the car hard. Steering is a bicycle model with less lock at speed and cornering limited by the grip; the four wheels sample the ground, so the car pitches and rolls with the terrain, slows uphill, and leaves the ground over sharp crests at speed. Bridge decks from the centrelines carry the car (within 1.5 m above its wheels, so roads under a bridge stay under it). **Road surface (spec v0.12):** on a road the car drives on the package's smoothed driving profile (height and cross-fall, the same surface the road meshes are built from, so the wheels stay on the drawn road within a few centimetres), on a junction patch on the patch as drawn, and within 2 m beside a road on a blend into the terrain; where ribbons overlap, on the one drawn on top; where the terrain beside a road is too steep to stand on, the road still carries it. Small terrain errors and the 2–8 m terrain grid no longer shake the car: over a 1.1 km test route at about 67 km/h the vertical acceleration fell from 10 to 1.4 m/s² (95th percentile) and from 36 to 7 m/s² (peak), and the car left the ground for 5 frames instead of 192. Older packages without profiles drive on the terrain as before. Buildings and the house stop it: three spheres (0.9 m radius) along the body against the per-chunk collision geometry, reaching down to 1 m above the wheels, so a building whose top the data puts just above a road on a slope does not block it; a hit removes the speed into the wall and part of the rest, so the car stops or slides along. No damage.
-- **The goal:** a checkpoint run. A green start gate on the road nearest the site centre and six yellow checkpoints at increasing distance from it, chosen from the drivable roads by a seeded random generator (N picks the next seed). Only the next checkpoint is shown, as a translucent light column that fades out upwards and pulses softly, with a ring on the ground marking its 9 m catch radius; the one after it is a faint blue hint. The beacons fade when the camera is close (so they never hide the road) and with distance, and exist only while driving (`src/beacon.ts`). The clock starts at the gate and stops at the last checkpoint; the best time per run is kept in the browser's `localStorage`. A chevron with the distance over the next checkpoint (or, off screen, an arrow at the screen edge) points to it, as in races; the dashboard shows speed, the checkpoint count, the distance, the time and the best time.
-- **Minimap:** heading-up, 260 m to the edge, roads by surface (paved light grey, tracks sand, paths brown), the next checkpoint filled (held at the rim when far) with a dashed line from the car and a pulsing ring, later ones as rings, N on the rim.
+- **Free driving:** getting in is a free drive with no goal; races (below) are the timed game. The random checkpoint run of earlier versions was removed in spec v0.61.
+- **Minimap:** heading-up, 260 m to the edge, roads by surface (paved light grey, tracks sand, paths brown), in a race the next gate with a dashed line from the car, N on the rim.
 - **Camera:** the chase camera follows smoothly behind and above, never closer than 0.8 m to the ground under it and never behind the first building between it and the car; X switches to the view over the bonnet.
-- **Cost:** the car is 24 small meshes and the beacons at most 4 more (a column and a ring for the next checkpoint and the one after); the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
+- **Cost:** the car is 24 small meshes; the minimap is a 2D canvas redrawn each frame from the road grid. Measured on the reference dev machine (headless Chromium on the RTX 3070, 1280 × 720): 60 fps (the display's limit) while driving, about 1.3–1.9 ms of JavaScript per frame including the physics.
 
 ### Motorbike
 

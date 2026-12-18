@@ -85,8 +85,7 @@ describe('bridge edges', () => {
     function drive() {
       const roads = new RoadNetwork([deck([0, 10, -120, 0, 10, 0])]);
       roads.addTile('other', { lines: [deck([0, 10, 0, 0, 10, 120])] });
-      const d = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0,
-        bounds: { min: -200, max: 200 }, runStart: { x: 0, z: 0 } });
+      const d = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0 });
       d.switchTo(kind);
       d.active = true;
       d.vehicle.topSpeedScale = RACE_TOP_SPEED_KMH / (kind === 'car' ? CAR_TOP_SPEED : BIKE_TOP_SPEED_KMH);
@@ -98,7 +97,7 @@ describe('bridge edges', () => {
       d.placeAt(0.45, 0, -Math.PI / 2);
       v.startBoost(2000 / 3.6, 0.001);
       d.onStep = () => assert.ok(Math.abs(v.position.x) < 3.5);
-      d.update(0.25, full, 0.25);
+      d.update(0.25, full);
     });
 
     it(kind + ' drives under the deck and through both open ends', () => {
@@ -106,17 +105,16 @@ describe('bridge edges', () => {
       const v = d.vehicle;
       v.place(-10, 0, -Math.PI / 2, 0);
       v.vx = 30;
-      for (let i = 1; i <= 3; i++) d.update(0.25, full, i / 4);
+      for (let i = 1; i <= 3; i++) d.update(0.25, full);
       assert.ok(v.position.x > 8);
       assert.equal(v.position.y, 0);
       const roads = new RoadNetwork([deck([0, 10, -8, 0, 10, 8])]);
-      const through = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 10,
-        bounds: { min: -200, max: 200 }, runStart: { x: 0, z: 0 } });
+      const through = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 10 });
       through.switchTo(kind);
       through.active = true;
       through.placeAt(1, 13, 0);
       through.vehicle.vz = -30;
-      for (let i = 1; i <= 4; i++) through.update(0.25, full, i / 4);
+      for (let i = 1; i <= 4; i++) through.update(0.25, full);
       assert.ok(through.vehicle.position.z < -12);
       assert.equal(through.vehicle.position.y, 10);
     });
@@ -133,37 +131,34 @@ describe('bridge edges', () => {
             assert.ok(Math.abs(v.position.x) < 3.5);
             assert.ok(Math.abs(v.position.y - 10) < 0.05);
           };
-          for (let i = 1; i <= 4; i++) d.update(0.25, full, i / 4);
+          for (let i = 1; i <= 4; i++) d.update(0.25, full);
           if (angle === 0.06) assert.ok(-v.vz > 55, 'slides along the rail at ' + -v.vz);
         }
       });
-      it(kind + ' crosses a streamed seam in free driving and a timed sprint, direction ' + side, () => {
+      it(kind + ' crosses a streamed seam in a timed sprint, direction ' + side, () => {
         const yaw = side === 1 ? 0 : Math.PI;
         const race = newRace('Crossing', { format: 'yourmap-world', version: 2, origin: { e0: 0, n0: 0 }, data: 'invented' });
         race.start = { x: 0, z: side * 80, yaw };
         race.checkpoints = [{ x: 0, z: 0, yaw }];
         race.finish = { x: 0, z: -side * 80, yaw };
-        for (const racing of [false, true]) {
-          const d = drive();
-          d.quiet = racing;
-          d.placeAt(0, side * 80, yaw);
-          const v = d.vehicle;
-          v.vz = -side * 300 / 3.6;
-          const run = new RaceRun(race, { time: 3, splits: [1.5, 3] });
-          const ghost = new GhostRecorder();
-          let t = 0, z = v.position.z;
-          d.onStep = (dt) => {
-            run.update(0, z, t, v.position.x, v.position.z, t + dt, yaw, v.speed);
-            t += dt;
-            z = v.position.z;
-            ghost.push(t, v.pose());
-          };
-          for (let i = 1; i <= 8; i++) d.update(0.25, full, i / 4);
-          assert.ok(run.finishedIn && Math.abs(run.finishedIn - 1.92) < 0.1);
-          assert.equal(run.splits.length, 2);
-          assert.equal(new GhostPlayer(ghost.samples).at(1)?.y, 10);
-          assert.ok(Math.abs(v.position.x) < 0.01);
-        }
+        const d = drive();
+        d.placeAt(0, side * 80, yaw);
+        const v = d.vehicle;
+        v.vz = -side * 300 / 3.6;
+        const run = new RaceRun(race, { time: 3, splits: [1.5, 3] });
+        const ghost = new GhostRecorder();
+        let t = 0, z = v.position.z;
+        d.onStep = (dt) => {
+          run.update(0, z, t, v.position.x, v.position.z, t + dt, yaw, v.speed);
+          t += dt;
+          z = v.position.z;
+          ghost.push(t, v.pose());
+        };
+        for (let i = 1; i <= 8; i++) d.update(0.25, full);
+        assert.ok(run.finishedIn && Math.abs(run.finishedIn - 1.92) < 0.1);
+        assert.equal(run.splits.length, 2);
+        assert.equal(new GhostPlayer(ghost.samples).at(1)?.y, 10);
+        assert.ok(Math.abs(v.position.x) < 0.01);
       });
     }
   }

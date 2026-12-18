@@ -753,7 +753,6 @@ export class Races {
         : undefined;
     const pose = from?.pose ?? race.start!;
     if (from) run.next = from.next;
-    d.quiet = true;
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
     this.active = { race, run, counts, opts, recorder: new GhostRecorder(), vehicle, trees, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
@@ -804,8 +803,6 @@ export class Races {
     this.active = undefined;
     this.syncRules();
     this.scene.ghost.show(undefined);
-    const d = this.host.driving();
-    if (d) d.quiet = false;
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();

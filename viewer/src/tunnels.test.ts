@@ -63,7 +63,7 @@ describe('road tunnels in the viewer', () => {
 
   it('drives a car through the tunnel and out the other side, under the roof all the way', () => {
     const { roads, tunnels } = setup();
-    const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: tunnels.collision(), cameraObstacles: tunnels.collision(), bounds: { min: -250, max: 250 }, runStart: { x: -150, z: 0 } });
+    const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: tunnels.collision(), cameraObstacles: tunnels.collision() });
     // facing east (yaw −π/2)
     d.placeAt(-160, -1.5, -Math.PI / 2);
     d.active = true;
@@ -72,7 +72,7 @@ describe('road tunnels in the viewer', () => {
     let camHighest = -Infinity;
     let seenInside = false;
     for (let i = 0; i < 60 * 40 && d.vehicle.position.x < 140; i++) {
-      d.update(1 / 60, input, i / 60);
+      d.update(1 / 60, input);
       const p = d.vehicle.position;
       if (Math.abs(p.x) < 90) {
         highest = Math.max(highest, p.y);
@@ -95,7 +95,6 @@ describe('road tunnels in the viewer', () => {
     assert.ok(inside.segment.tunnel, 'in the tunnel: its road');
     const above = roads.nearest(0, -1, 500, undefined, 550)!;
     assert.ok(above && !above.segment.tunnel, 'on the ridge: a road outside');
-    assert.ok(roads.samples(20, { min: -250, max: 250 }, 10).every((s) => Math.abs(s.x) > 99), 'no checkpoints in tunnels');
   });
 
   it('builds the tube with its inside facing in', () => {
