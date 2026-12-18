@@ -126,7 +126,7 @@ describe('ground tile from swissTLM3D', () => {
     db.close();
   };
 
-  it('paints paved runways, taxiways and aprons, and railway platforms, as asphalt; grass runways stay grass', async () => {
+  it('paints paved runways, taxiways and aprons, and railway platforms, as asphalt over the land cover; grass runways stay grass', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {
       const file = path.join(dir, 'tlm.gpkg');
@@ -140,6 +140,8 @@ describe('ground tile from swissTLM3D', () => {
         { objektart: 'Graspiste', e0: 0, n0: 70, e1: 60, n1: 76 },
         { objektart: 'Perron', e0: 84, n0: 84, e1: 96, n1: 96 },
       ]);
+      // a copse reaching over the apron's edge: the apron stays paved
+      writeTable(file, 'tlm_bb_bodenbedeckung', [{ objektart: 'Gehoelzflaeche', e0: 12, n0: 0, e1: 32, n1: 20 }]);
       const { tile } = groundTile(rect, 25, { gpkg: file, buildings: [], trees: false });
       // pixels of 4 m, row 0 at the north; grass is what no channel covers
       const px = (e: number, n: number) => [Math.floor(e / 4), Math.floor((100 - n) / 4)] as const;
@@ -147,6 +149,8 @@ describe('ground tile from swissTLM3D', () => {
       const grass = (e: number, n: number) => 1 - GROUND_CHANNELS.reduce((s, c) => s + share(c, e, n), 0);
       assert.equal(share('asphalt', 50, 50), 1, 'paved runway');
       assert.equal(share('asphalt', 10, 10), 1, 'paved apron');
+      assert.equal(share('asphalt', 18, 10), 1, 'the apron under the copse');
+      assert.ok(share('forest', 26, 10) > 0, 'the copse beside the apron');
       assert.equal(grass(30, 73), 1, 'grass runway');
       assert.equal(grass(50, 30), 1, 'the airport area between the runways');
       assert.equal(share('asphalt', 90, 90), 1, 'platform over the track area');
