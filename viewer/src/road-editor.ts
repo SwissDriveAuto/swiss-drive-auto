@@ -106,7 +106,7 @@ export class RoadEditor implements MapOverlay {
   private commit(next: Span[], action: 'apply' | 'undo' | 'redo' = 'apply') {
     if (this.layer.save(next, action)) this.clear('Saved on this map.');
     else {
-      this.message = 'Could not save. Your previous styles are intact.';
+      this.message = this.layer.conflict ? 'Road styles were changed in another tab. Reload to edit them here.' : 'Could not save. Your previous styles are intact.';
       this.render();
     }
   }

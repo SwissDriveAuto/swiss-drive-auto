@@ -75,11 +75,15 @@ export class DesignLayer {
   undo: Span[][] = [];
   redo: Span[][] = [];
   error = '';
+  /** Another tab or host wrote the layer since it was read: saving would overwrite that. */
+  conflict = false;
+  /** The stored text as last read or written here. */
+  private raw: string | null = null;
   constructor({ mapId, storage }: RoadStorage, origin: { e0: number; n0: number }) {
     this.key = 'yourmap.roads.' + JSON.stringify([mapId, origin.e0, origin.n0]);
     this.storage = storage;
     try {
-      const raw = storage.getItem(this.key);
+      const raw = (this.raw = storage.getItem(this.key));
       if (raw === null) return;
       const doc = JSON.parse(raw);
       if (
@@ -117,11 +121,17 @@ export class DesignLayer {
   }
   save(next: Span[], action: 'apply' | 'undo' | 'redo' = 'apply') {
     if (!this.writable) return false;
+    const text = JSON.stringify({ version: 1, spans: next });
     try {
-      this.storage.setItem!(this.key, JSON.stringify({ version: 1, spans: next }));
+      if (this.storage.getItem(this.key) !== this.raw) {
+        this.conflict = true;
+        return false;
+      }
+      this.storage.setItem!(this.key, text);
     } catch {
       return false;
     }
+    this.raw = text;
     if (action === 'undo') this.undo.pop();
     if (action === 'redo') this.redo.pop();
     if (action === 'apply') this.redo = [];

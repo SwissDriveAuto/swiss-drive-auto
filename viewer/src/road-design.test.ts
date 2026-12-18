@@ -135,6 +135,12 @@ describe('Road design', () => {
     assert.equal(new DesignLayer({ mapId: 'sample', storage: { getItem: storage.getItem } }, origin).save([]), false);
     assert.ok(layer.save([]));
     assert.equal(load().spans.length, 0);
+    // a second tab saved meanwhile: this one refuses to overwrite it
+    const other = load();
+    assert.ok(other.save(path));
+    assert.equal(layer.save(result), false);
+    assert.ok(layer.conflict);
+    assert.deepEqual(load().spans, path);
   });
   it('makes four different filtered paving patterns and reports narrow roads', () => {
     const pixels = pavingData(64);
