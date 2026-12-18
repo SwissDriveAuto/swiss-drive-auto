@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { ClassRaster, clearanceField, nudgeTree, offsetLine, widenRect, type ClearLine } from './ground.ts';
-import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare } from './ground-format.ts';
+import { gpkgPolygon } from '../test-helpers.ts';
+import { ClassRaster, clearanceField, groundTile, nudgeTree, offsetLine, widenRect, type ClearLine } from './ground.ts';
+import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
 
 const E = 2600000;
 const N = 1200000;
@@ -103,6 +108,56 @@ describe('clearance for trees', () => {
     assert.equal(nudgeTree(E + 30, N + 50.2, [road]), undefined);
     // a nudge onto the path is a drop
     assert.equal(nudgeTree(E + 80, N + 51.5, [road, path]), undefined);
+  });
+});
+
+describe('ground tile from swissTLM3D', () => {
+  /** A GeoPackage with one feature table (`objektart` and an R-tree index), as swissTLM3D has them. */
+  const writeTable = (file: string, table: string, rows: readonly { objektart: string; e0: number; n0: number; e1: number; n1: number }[]) => {
+    const db = new DatabaseSync(file);
+    db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT);
+      CREATE VIRTUAL TABLE rtree_${table}_geom USING rtree(id, minx, maxx, miny, maxy);`);
+    const insert = db.prepare(`INSERT INTO ${table} (geom, objektart) VALUES (?, ?)`);
+    const index = db.prepare(`INSERT INTO rtree_${table}_geom VALUES (?, ?, ?, ?, ?)`);
+    for (const r of rows) {
+      const sq: [number, number][] = [[E + r.e0, N + r.n0], [E + r.e1, N + r.n0], [E + r.e1, N + r.n1], [E + r.e0, N + r.n1], [E + r.e0, N + r.n0]];
+      index.run(insert.run(gpkgPolygon([sq]), r.objektart).lastInsertRowid, E + r.e0, E + r.e1, N + r.n0, N + r.n1);
+    }
+    db.close();
+  };
+
+  it('paints paved runways, taxiways and aprons, and railway platforms, as asphalt over the land cover; grass runways stay grass', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      writeTable(file, 'tlm_areale_verkehrsareal', [
+        { objektart: 'Flughafenareal', e0: 0, n0: 0, e1: 100, n1: 100 },
+        { objektart: 'Gleisareal', e0: 80, n0: 80, e1: 100, n1: 100 },
+      ]);
+      writeTable(file, 'tlm_bauten_verkehrsbaute_ply', [
+        { objektart: 'Hartbelagpiste', e0: 0, n0: 40, e1: 100, n1: 60 },
+        { objektart: 'Rollfeld Hartbelag', e0: 0, n0: 0, e1: 20, n1: 20 },
+        { objektart: 'Graspiste', e0: 0, n0: 70, e1: 60, n1: 76 },
+        { objektart: 'Perron', e0: 84, n0: 84, e1: 96, n1: 96 },
+      ]);
+      // a copse reaching over the apron's edge: the apron stays paved
+      writeTable(file, 'tlm_bb_bodenbedeckung', [{ objektart: 'Gehoelzflaeche', e0: 12, n0: 0, e1: 32, n1: 20 }]);
+      const { tile } = groundTile(rect, 25, { gpkg: file, buildings: [], trees: false });
+      // pixels of 4 m, row 0 at the north; grass is what no channel covers
+      const px = (e: number, n: number) => [Math.floor(e / 4), Math.floor((100 - n) / 4)] as const;
+      const share = (channel: GroundChannel, e: number, n: number) => groundShare(tile, channel, ...px(e, n));
+      const grass = (e: number, n: number) => 1 - GROUND_CHANNELS.reduce((s, c) => s + share(c, e, n), 0);
+      assert.equal(share('asphalt', 50, 50), 1, 'paved runway');
+      assert.equal(share('asphalt', 10, 10), 1, 'paved apron');
+      assert.equal(share('asphalt', 18, 10), 1, 'the apron under the copse');
+      assert.ok(share('forest', 26, 10) > 0, 'the copse beside the apron');
+      assert.equal(grass(30, 73), 1, 'grass runway');
+      assert.equal(grass(50, 30), 1, 'the airport area between the runways');
+      assert.equal(share('asphalt', 90, 90), 1, 'platform over the track area');
+      assert.equal(share('gravel', 82, 82), 1, 'track area');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

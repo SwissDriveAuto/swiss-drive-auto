@@ -8,7 +8,8 @@
  * each surface among its 16 samples, so thin roads and streams fade instead
  * of breaking up in the coarse tiles. Order (later wins): ground around
  * buildings, special areas, wetland, forest, scree and rock, snow and ice,
- * water areas, streams, tracks and paths, paved roads.
+ * water areas, paved runways, aprons and platforms, streams, tracks and
+ * paths, paved roads.
  */
 import type { Polygon, Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
@@ -35,7 +36,7 @@ export const LAND_COVER: Readonly<Record<string, GroundClass>> = {
   Feuchtgebiet: 'wetland',
 };
 
-/** Areas (`tlm_areale_*`) with a hard or bare surface. */
+/** Areas (`tlm_areale_*`) with a hard or bare surface, painted before the land cover. */
 export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>>>> = {
   tlm_areale_verkehrsareal: {
     'Oeffentliches Parkplatzareal': 'asphalt',
@@ -46,6 +47,17 @@ export const AREAS: Readonly<Record<string, Readonly<Record<string, GroundClass>
     Gleisareal: 'gravel',
   },
   tlm_areale_nutzungsareal: { Abbauareal: 'scree', Deponieareal: 'gravel' },
+};
+
+/**
+ * Paved traffic structures (`tlm_bauten_verkehrsbaute_ply`), painted after the land cover, so a copse,
+ * wetland or forest polygon reaching over their edge does not put grass or trees on the pavement: the
+ * paved runways (Hartbelagpiste), taxiways and aprons (Rollfeld Hartbelag) of airports and the railway
+ * platforms (Perron). The airport areas themselves (Flughafenareal and the like) stay grass, as they hold
+ * the lawns between the runways, and so do grass runways and taxiways.
+ */
+export const PAVED_STRUCTURES: Readonly<Record<string, Readonly<Record<string, GroundClass>>>> = {
+  tlm_bauten_verkehrsbaute_ply: { Hartbelagpiste: 'asphalt', 'Rollfeld Hartbelag': 'asphalt', Perron: 'asphalt' },
 };
 
 /** Paint order of the land-cover classes (later over earlier). */
@@ -378,16 +390,18 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   if (gpkg) {
     // tables missing from the GeoPackage give no rows
     const rows = (name: string, columns: string[], r: Rect) => featuresInRect(gpkg, name, columns, r, 'geom', { optional: true });
-    for (const [name, classes] of Object.entries(AREAS)) {
-      for (const row of rows(name, ['objektart'], q)) {
-        const cls = classes[row.objektart as string];
-        if (!cls || !(row.geom instanceof Uint8Array)) continue;
-        for (const p of parseGpkg(row.geom).polygons) {
-          raster.fillPolygon(flatRings(p), cls);
-          stats.polygons++;
+    const paintAreas = (tables: typeof AREAS) => {
+      for (const [name, classes] of Object.entries(tables))
+        for (const row of rows(name, ['objektart'], q)) {
+          const cls = classes[row.objektart as string];
+          if (!cls || !(row.geom instanceof Uint8Array)) continue;
+          for (const p of parseGpkg(row.geom).polygons) {
+            raster.fillPolygon(flatRings(p), cls);
+            stats.polygons++;
+          }
         }
-      }
-    }
+    };
+    paintAreas(AREAS);
     {
       const byClass = new Map<GroundClass, Polygon[]>();
       for (const row of rows('tlm_bb_bodenbedeckung', ['objektart'], q)) {
@@ -403,6 +417,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
           stats.polygons++;
         }
     }
+    paintAreas(PAVED_STRUCTURES);
     for (const row of rows('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf'], q)) {
         if (row.objektart !== 'Fliessgewaesser' || (row.verlauf !== 'Oberirdisch' && row.verlauf !== 'Wasserfall') || !(row.geom instanceof Uint8Array)) continue;
         for (const l of parseGpkg(row.geom).lines) {
