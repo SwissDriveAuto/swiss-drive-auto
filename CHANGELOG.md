@@ -2,6 +2,14 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.9 — 2026-12-18
+
+Shared races, a hold before a counted run, and the course corridor. Not breaking: everything is new.
+
+- `PluginContext.races` (`PluginRaces`): `addShared(race)` makes another player's race playable read-only (start flag, start panel and Start like an own race's; never saved, edited, renamed or deleted; not in "My races" and not flagged on the map; its best times and ghosts are the player's own, kept in the user store under the race's `id`, which the plugin sets as a slug that cannot be one of the player's own), `removeShared(id)`, `goToStart(id)` (teleport to a start and show its start panel) and `start(id)` (the Start button's flow). Until the game has a user store and its world, `addShared` answers why not. `RaceSummary.shared` marks them in `Races.list()`.
+- `PluginContext.beforeRun(hook)` (`BeforeRunHook`, `BeforeRunEvent`): hooks asked before every counted run (not a test drive, not a restart) is put on the start line; the run waits, and a hook resolving `false` cancels it. For loading what the course needs first. A hook that throws is logged and the run goes on.
+- `raceCorridor(race, margin = CORRIDOR_MARGIN)`: circles in LV95 covering the course (start, checkpoints, finish; a circuit back to its start) widened by a margin, for `PublishedWorld.preload`.
+
 ## 0.1.8 — 2026-12-18
 
 User data formats for servers. Not breaking: a new package entry and a clearer error message.

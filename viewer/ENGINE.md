@@ -140,6 +140,8 @@ const plugin: GamePlugin<GameHandle> = {
 | `on(event, fn)` | Subscribes to an event; returns the unsubscribe. |
 | `slot(name, spec)` | Mounts content into a slot; returns its removal. |
 | `userStore` | The user store the game runs with (undefined: none). |
+| `races` | Shared races and going to a start, see "Shared races" below. |
+| `beforeRun(hook)` | Registers a hook asked before every counted run is put on the line; returns its removal. See "Shared races". |
 | `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. |
 | `note(text)` | Shows a note at the top of the screen. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
@@ -165,6 +167,15 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 `PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it comes into view (its tab chosen, or the list opened again on it). A races tab may have any `id`, even one of the engine's own tabs. `PluginButton` is `{ label, title?, disabled?, onClick() }`, drawn with the engine's button style. `RaceRef` is `{ id, name, race }` (`race`: a copy of the saved `RaceDoc`, undefined while only a draft exists).
 
 Slots draw again when entries are added or removed. Content takes the engine's CSS where it sits (buttons inside the settings and map panels look like theirs); a plugin brings its own CSS for anything else.
+
+## Shared races and the course corridor
+
+A host that lets players share races (the engine has no server for that) adds the other players' races with `ctx.races`:
+
+- `addShared(race)` makes a `RaceDoc` playable read-only: a start flag in the world, the start panel, Start, like the player's own races, but it is never written to the store, edited, renamed or deleted, and it stays out of the "My races" list and off the map's flags (`Races.list()` marks it `shared`). The player's best times and ghosts for it are saved in the user store like any race's, under `race.id`, so the plugin gives the document an id that is a valid slug and cannot be one of the player's own (for example `s-<version>`). It resolves with why the race could not be added, or `''`.
+- `removeShared(id)`, `goToStart(id)` (teleports to the start and the start panel shows; resolves false when it did not arrive) and `start(id)` (what the Start button of the races list does).
+- `ctx.beforeRun(hook)`: before a counted run (the start panel's action, Start, a flag; not a test drive, not a restart) is put on the start line, the engine asks every hook, one after the other, with `{ raceId, race, start }` and waits. A hook that resolves `false` cancels the run (it tells the player why with `ctx.note`); one that throws is logged and the run goes on. A second start while a hook is waiting is ignored.
+- `raceCorridor(race, margin = CORRIDOR_MARGIN)` gives LV95 circles covering the course widened by the margin (150 m by default), for `PublishedWorld.preload`: a host loads the course before the clock can start so that no collision tile is missing on the way.
 
 ## Events
 
