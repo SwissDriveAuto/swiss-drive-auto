@@ -168,8 +168,12 @@ export interface GameOptions {
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
   features?: Partial<GameFeatures>;
-  /** Where to start; undefined: over the house or the site centre. */
-  start?: StartPoint;
+  /**
+   * Where to start; undefined: over the house or the site centre. A function is called once, when the world's manifest
+   * has been read (a source that opens on its first read has opened by then), so a host can decide from what it learned
+   * while opening; it returns the point, or undefined for the default.
+   */
+  start?: StartPoint | (() => StartPoint | undefined);
   visit?: VisitOptions;
   /** The loading screen to report progress to; undefined: none. */
   loading?: LoadingScreen;
@@ -204,8 +208,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const features: Required<GameFeatures> = { ...DEFAULT_FEATURES, ...Object.fromEntries(Object.entries(options.features ?? {}).filter(([, v]) => v !== undefined)) };
   /** The address layer of a package as this game uses it (none without the feature). */
   const addressLayer = (w: WorldStreamer | undefined) => (features.addresses ? w?.manifest.address : undefined);
-  /** The point `start` asks for (undefined: over the house or the site centre). */
-  const atParam = options.start;
+  /** The point `start` asks for (undefined: over the house or the site centre); a function is asked in `load`. */
+  let atParam: StartPoint | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** Where the house package is served (its files are relative to it). */
   const houseUrl = options.house?.url ?? '';
   /** Aborted by `dispose`: removes every window and document listener the engine added itself. */
@@ -711,6 +715,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldSource ? readOptionalJson(worldSource, 'manifest.json', { fresh: true }) : undefined,
     ]);
     alive();
+    if (typeof options.start === 'function') {
+      try {
+        atParam = options.start();
+      } catch (err) {
+        console.error('[viewer] the start option failed; starting at the default place', err);
+      }
+    }
     if (!houseJson && !mapJson) throw new Error('the server has neither a house nor a map package');
     const houseFiles = houseJson ? packageFiles(houseJson, houseUrl) : undefined;
     const houseManifest = houseJson as Manifest | undefined;
