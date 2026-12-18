@@ -18,6 +18,7 @@ import { checkPlaces, PlaceIndex } from './places.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 
 export interface NavigationHost {
+  onGraph?(graph: NavGraph): void;
   /** The package's map (undefined: a package without one). */
   map: MapManifest | undefined;
   /** Where the package files come from. */
@@ -191,6 +192,7 @@ export class Navigation {
       // a newer load (the world grew meanwhile) wins
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
+      this.host.onGraph?.(this.graph);
       this.places = new PlaceIndex(checkPlaces(p));
       if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination

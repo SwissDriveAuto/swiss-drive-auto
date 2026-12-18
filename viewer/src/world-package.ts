@@ -88,6 +88,7 @@ import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { bridgeMesh } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
+import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
@@ -469,6 +470,22 @@ export class WorldStreamer implements Scenery {
   private readonly facadeMats: FacadeMaterials;
   private readonly farLook = { value: 0 };
   private readonly roadMats;
+  private design?: RibbonDesign;
+
+  setRoadDesign(design?: RibbonDesign): void {
+    if (!this.design && !design) return;
+    this.design = design;
+    for (const it of this.items.values()) if (it.kind === 'roads' && it.object) {
+      it.object.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh || (m.material !== this.roadMats.textured && m.material !== this.roadMats.designed)) return;
+        m.material = updateRibbon(m, design) ? this.roadMats.designed : this.roadMats.textured;
+        // only the swapped ribbon: adopting the whole tile again would patch the photo
+        // copies of plain roads a second time (a broken shader) and the bridge decks
+        this.opts.graphics.adoptTerrain(m);
+      });
+    }
+  }
   /** Where the package's files come from. */
   readonly source: TileSource;
   private readonly fittedLevel: number;
@@ -1467,7 +1484,7 @@ export class WorldStreamer implements Scenery {
       obj.traverse((o) => {
         const m = o as Mesh;
         if (m.isMesh) {
-          prepareRoadMesh(m, this.roadMats);
+          if (prepareRoadMesh(m, this.roadMats) && this.design && updateRibbon(m, this.design)) m.material = this.roadMats.designed;
           it.bytes += m.geometry.getAttribute('position').array.byteLength * 3;
         }
       });
@@ -1714,7 +1731,7 @@ export class WorldStreamer implements Scenery {
       }
       if (it.game) this.setGame(it, undefined);
       it.shown?.dispose();
-      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.plain] : []);
+      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : []);
       for (const m of it.materials ?? []) m.dispose();
     }
     if (it.state === 'ready') this.loadedBytes -= it.bytes;

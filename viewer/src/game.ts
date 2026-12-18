@@ -61,6 +61,8 @@ import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES, type Quality } f
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
+import { DesignLayer, type RoadStorage } from './road-design.ts';
+import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
 import { Designer3d } from './race-design.ts';
 import type { UserStore } from './user-store.ts';
@@ -160,6 +162,8 @@ export interface GameOptions {
   house?: HouseOptions;
   /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
   userStore?: UserStore;
+  /** Optional map-specific visual overrides. Omit setItem for read-only access. */
+  roadStyles?: RoadStorage;
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -334,6 +338,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** User-made races (races.ts), their designer on the map and in the world; made once the scenery is loaded. */
   let races: Races | undefined;
   let raceMap: RaceMap | undefined;
+  let roadEditor: RoadEditor | undefined;
   let designer: Designer3d | undefined;
   /** Removing buildings and trees in the race designers (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
@@ -785,8 +790,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
     if (scenery) teleporter = makeTeleporter(scenery);
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
+    if (worldPkg?.manifest.map && options.roadStyles) {
+      const w = worldPkg;
+      roadEditor = new RoadEditor(new DesignLayer(options.roadStyles, w.origin), (design) => {
+        if (!disposed) w.setRoadDesign(design);
+      });
+      if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
+    }
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) nav = makeNavigation(worldPkg);
+    if (roadEditor?.layer.spans.length) void nav?.load();
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
       const area = worldArea!;
@@ -903,9 +916,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       isMapKey: (code) => settings.bindings.map.keys.includes(code),
       onMapOpen(open) {
         if (open && document.pointerLockElement) document.exitPointerLock();
+        if (open && roadEditor?.open) roadEditor.render();
         desktop.setPaused(open);
       },
-      ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : {}),
+      onGraph: (graph) => roadEditor?.setGraph(graph),
+      ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : roadEditor ? { overlay: roadEditor } : {}),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: (x, z, label) => teleportTo(x, z, label),
@@ -1143,6 +1158,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(removals ? { objects: removals } : {}),
     });
     raceMap = new RaceMap({
+      roadEditor,
       races: r,
       roads: () => nav?.roads,
       player: () => nav ? { ...navPlayer() } : { x: 0, z: 0, yaw: 0 },

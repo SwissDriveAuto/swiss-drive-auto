@@ -29,6 +29,7 @@
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
 import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { LAMP_SPACING } from './tunnel-mesh.ts';
+import { pavingData, pavingShader } from './paving.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture } from './procedural.ts';
 
 /** Side of the road texture, px; RGBA8 with mipmaps is about 1.4 MB of GPU memory. */
@@ -76,15 +77,18 @@ const f = (v: number) => v.toFixed(3);
 
 const VERTEX_HEAD = /* glsl */ `
 attribute vec2 vtRoadUv;
-attribute vec2 vtRoadStyle;
+attribute vec4 vtRoadStyle;
 varying vec2 vtUv;
-varying vec2 vtStyle;
+varying vec4 vtStyle;
 varying vec2 vtXZ;`;
 
 const FRAGMENT_HEAD = /* glsl */ `
 uniform sampler2D vtRoadTex;
+#ifdef ROAD_DESIGN
+uniform sampler2D vtPaving;
+#endif
 varying vec2 vtUv;
-varying vec2 vtStyle;
+varying vec4 vtStyle;
 varying vec2 vtXZ;
 // coverage of the band [a, b] by the pixel's footprint around x (box filter: no shimmer at a distance)
 float vtBand(float x, float a, float b) {
@@ -178,6 +182,7 @@ const FRAGMENT_BODY = /* glsl */ `
       shoulder = ${f(ROAD_SHOULDERS.path)};
       col = vec3(0.30, 0.235, 0.15) * (0.7 + 0.6 * mix(fine.b, fine2.b, 0.3));
     }
+    ${pavingShader}
     col *= 0.9 + 0.2 * macro;
     // in a tunnel: dark, brighter under each lamp
     float lampD = abs(mod(vtUv.y, ${LAMP_SPACING.toFixed(1)}) - ${(LAMP_SPACING / 2).toFixed(1)});
@@ -192,9 +197,10 @@ const FRAGMENT_BODY = /* glsl */ `
     diffuseColor.a *= alpha;
   }`;
 
-/** The two road materials: the textured one, and the plain one for packages without road coordinates. */
+/** The map and edited shaders share asphalt. Legacy packages keep plain colours. */
 export interface RoadMaterials {
   textured: MeshStandardMaterial;
+  designed: MeshStandardMaterial;
   plain: MeshBasicMaterial;
   dispose(): void;
 }
@@ -215,12 +221,24 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT_BODY}`);
   };
   textured.customProgramCacheKey = () => 'vt-road';
+  const designed = textured.clone();
+  designed.defines = { ...designed.defines, ROAD_DESIGN: 1 };
+  const compile = textured.onBeforeCompile;
+  let paving: DataTexture | undefined;
+  designed.onBeforeCompile = (shader, renderer) => {
+    compile.call(designed, shader, renderer);
+    paving ??= tilingTexture(pavingData(512),512,anisotropy);
+    shader.uniforms.vtPaving = { value: paving };
+  };
+  designed.customProgramCacheKey = () => 'vt-road-designed';
   const plain = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, ...offset });
   plain.name = 'road-plain';
   return {
-    textured,
+    textured, designed,
     plain,
     dispose() {
+      paving?.dispose();
+      designed.dispose();
       tex.dispose();
       textured.dispose();
       plain.dispose();

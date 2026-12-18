@@ -35,6 +35,7 @@ Only what `src/engine.ts` exports is the API; other modules may change at any ti
 | `container` | The element the game builds its screen in (it gets the class `yourmap-game` and the state classes `driving`, `gamepad`, `settings-open`, `cursor-idle`). |
 | `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads a package folder over HTTP; `PublishedSource` streams a published block (below). A source with `credits` (`{ attribution, terms? }`) has them shown on the attribution line, with a link to each terms page. Undefined: no map. |
 | `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Undefined: no house. |
+| `roadStyles` | Optional `{ mapId, storage }` for map-specific visual road edits. Use a stable map ID and per-user storage with synchronous `getItem(key)` returning a string or null. Supply `setItem(key, text)` to enable editing. With only a getter the viewer displays saved styles read-only. Omit the option to disable the layer. Independent of `userStore` and settings. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. |
 | `features` | `{ imagery, removals, xr, addresses }`, all on by default (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing buildings and trees for good, WebXR, the package's address layer (location line, building addresses as map destinations). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
@@ -185,3 +186,9 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 ## The example host
 
 [`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+
+## Road styles
+
+For a writable map, pass `roadStyles: { mapId: 'sample', storage: localStorage }` to `startGame`. For read-only use, pass `storage: { getItem: key => localStorage.getItem(key) }`. The local app enables editing on local packages. A published map requires an opting-in host.
+
+The key starts with `yourmap.roads.` and includes the map ID and world origin. Treat the value as private map data. The version 1 JSON document holds graph edge signatures, distances, style choices and pattern direction. A nonempty layer loads the navigation graph at startup. Unreadable layers disable editing, stale spans are skipped, and a failed write leaves the saved state and history intact. Assign separate IDs to different maps sharing a frame. No package changes or migration are required.
