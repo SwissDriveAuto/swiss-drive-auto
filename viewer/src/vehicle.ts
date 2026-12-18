@@ -53,6 +53,8 @@ export interface VehicleEnv {
   /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
   groundAt(x: number, z: number, nearY: number): number | undefined;
   surfaceAt(x: number, z: number): Surface;
+  /** Bridge contact is evaluated at wheel height, below the building probes. */
+  railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
   /** Buildings and other obstacles, as for the walker. */
   obstacles?: Pick<CollisionWorld, 'pushOut'>;
 }
@@ -341,7 +343,7 @@ export class Vehicle implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    this.collide();
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, CAR, BODY_CIRCLES, 0.15);
 
     const g = this.wheelGround(p.y);
     if (!g) {
@@ -411,46 +413,58 @@ export class Vehicle implements DriveVehicle {
     this.pitch += (g.pitch - this.pitch) * k;
     this.roll += (g.roll - this.roll) * k;
   }
+}
 
-  private collide(): void {
-    this.hit = false;
-    const world = this.env.obstacles;
-    if (!world) return;
-    const p = this.position;
-    const fx = -Math.sin(this.yaw);
-    const fz = -Math.cos(this.yaw);
-    let nx = 0;
-    let nz = 0;
-    for (let iter = 0; iter < 3; iter++) {
-      let moved = false;
-      for (const off of BODY_CIRCLES) {
-        const cx = p.x + fx * off;
-        const cz = p.z + fz * off;
-        this.top.set(cx, p.y + CAR.bodyLow + CAR.bodyRadius, cz);
-        this.bottom.set(cx, this.top.y - 0.01, cz);
-        const push = world.pushOut(this.bottom, this.top, CAR.bodyRadius);
-        if (!push) continue;
-        p.x += push.x;
-        p.z += push.z;
-        nx += push.x;
-        nz += push.z;
-        moved = true;
-      }
-      if (!moved) break;
+/** Resolve the vehicle's overlapping body circles each fixed substep, before sampling wheels.
+ * Returns the normal impact speed for the rider's crash check. */
+export function collideBody(
+  vehicle: DriveVehicle, env: VehicleEnv, ox: number, oz: number, bottom: Vector3, top: Vector3,
+  body: { bodyLow: number; bodyRadius: number }, offsets: readonly number[], bounce: number,
+): number {
+  vehicle.hit = false;
+  const world = env.obstacles;
+  if (!world && !env.railPush) return 0;
+  const p = vehicle.position;
+  const fx = -Math.sin(vehicle.yaw);
+  const fz = -Math.cos(vehicle.yaw);
+  let railHit = false;
+  let nx = 0;
+  let nz = 0;
+  for (let iter = 0; iter < 3; iter++) {
+    let moved = false;
+    for (const off of offsets) {
+      const cx = p.x + fx * off;
+      const cz = p.z + fz * off;
+      top.set(cx, p.y + body.bodyLow + body.bodyRadius, cz);
+      bottom.set(cx, top.y - 0.01, cz);
+      const rail = env.railPush?.(cx, p.y, cz, body.bodyRadius, iter === 0 ? p.x - ox : 0, iter === 0 ? p.z - oz : 0);
+      if (rail) railHit = true;
+      const push = rail ?? world?.pushOut(bottom, top, body.bodyRadius);
+      if (!push) continue;
+      p.x += push.x;
+      p.z += push.z;
+      nx += push.x;
+      nz += push.z;
+      moved = true;
     }
-    const len = Math.hypot(nx, nz);
-    if (len < 1e-9) return;
-    this.hit = true;
-    nx /= len;
-    nz /= len;
-    const vn = this.vx * nx + this.vz * nz;
-    if (vn >= 0) return;
-    // remove the speed into the wall (a little bounce) and lose some of the rest with the impact
-    const tx = this.vx - vn * nx;
-    const tz = this.vz - vn * nz;
-    const speed = Math.hypot(this.vx, this.vz);
-    const keep = Math.max(0, 1 - 0.6 * (-vn / Math.max(speed, 1e-6)) - 0.05);
-    this.vx = tx * keep - 0.15 * vn * nx;
-    this.vz = tz * keep - 0.15 * vn * nz;
+    if (!moved) break;
   }
+  const len = Math.hypot(nx, nz);
+  if (len < 1e-9) return 0;
+  vehicle.hit = true;
+  nx /= len;
+  nz /= len;
+  const vn = vehicle.vx * nx + vehicle.vz * nz;
+  if (vn >= 0) return 0;
+  // remove the speed into the wall (a little bounce) and lose some of the rest with the impact
+  const tx = vehicle.vx - vn * nx;
+  const tz = vehicle.vz - vn * nz;
+  const speed = Math.hypot(vehicle.vx, vehicle.vz);
+  // A sliding tyre can press against the rail for hundreds of substeps.
+  // Scale friction with the normal impulse so repeated grazing contacts don't stop it.
+  const incidence = -vn / Math.max(speed, 1e-6);
+  const keep = railHit ? 1 - 0.35 * incidence : Math.max(0, 0.95 - 0.6 * incidence);
+  vehicle.vx = tx * keep - bounce * vn * nx;
+  vehicle.vz = tz * keep - bounce * vn * nz;
+  return -vn;
 }

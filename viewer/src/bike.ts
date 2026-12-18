@@ -32,7 +32,7 @@
  * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
  */
 import { Euler, Vector3 } from 'three';
-import { CAR, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { CAR, collideBody, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -348,7 +348,7 @@ export class Bike implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    const impact = this.collide();
+    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1);
     if (impact > BIKE.crash.wallSpeed) {
       this.startCrash('wall');
       return;
@@ -529,7 +529,7 @@ export class Bike implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    this.collide();
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1);
     const g = this.wheelGround(p.y + 1);
     if (!g) {
       p.x = ox;
@@ -571,49 +571,6 @@ export class Bike implements DriveVehicle {
       if (this.onRecover) this.onRecover();
       else this.place(p.x, p.z, this.yaw, p.y + 0.3);
     }
-  }
-
-  /** Pushes the bike out of obstacles; returns the speed it had into the wall, m/s (0 without a hit). */
-  private collide(): number {
-    this.hit = false;
-    const world = this.env.obstacles;
-    if (!world) return 0;
-    const p = this.position;
-    const fx = -Math.sin(this.yaw);
-    const fz = -Math.cos(this.yaw);
-    let nx = 0;
-    let nz = 0;
-    for (let iter = 0; iter < 3; iter++) {
-      let moved = false;
-      for (const off of BIKE.bodyCircles) {
-        const cx = p.x + fx * off;
-        const cz = p.z + fz * off;
-        this.top.set(cx, p.y + BIKE.bodyLow + BIKE.bodyRadius, cz);
-        this.bottom.set(cx, this.top.y - 0.01, cz);
-        const push = world.pushOut(this.bottom, this.top, BIKE.bodyRadius);
-        if (!push) continue;
-        p.x += push.x;
-        p.z += push.z;
-        nx += push.x;
-        nz += push.z;
-        moved = true;
-      }
-      if (!moved) break;
-    }
-    const len = Math.hypot(nx, nz);
-    if (len < 1e-9) return 0;
-    this.hit = true;
-    nx /= len;
-    nz /= len;
-    const vn = this.vx * nx + this.vz * nz;
-    if (vn >= 0) return 0;
-    const tx = this.vx - vn * nx;
-    const tz = this.vz - vn * nz;
-    const speed = Math.hypot(this.vx, this.vz);
-    const keep = Math.max(0, 1 - 0.6 * (-vn / Math.max(speed, 1e-6)) - 0.05);
-    this.vx = tx * keep - 0.1 * vn * nx;
-    this.vz = tz * keep - 0.1 * vn * nz;
-    return -vn;
   }
 }
 

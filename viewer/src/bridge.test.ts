@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { RoadCentreline } from '../../tools/map/types.ts';
+import { bridgeMesh } from './bridge-mesh.ts';
+import { Driving } from './drive.ts';
+import { GhostPlayer, GhostRecorder } from './ghost.ts';
+import { newRace, RaceRun } from './race-model.ts';
+import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, RACE_TOP_SPEED_KMH } from './settings.ts';
+import { RoadNetwork } from './roadnet.ts';
+
+const deck = (points = [0, 10, -120, 0, 10, 120], width = 7): RoadCentreline =>
+  ({ kind: 'road', surface: 'paved', width, carried: true, points });
+const full = { throttle: 1, steer: 0, handbrake: false };
+
+describe('bridge edges', () => {
+  it('uses the shoulder, crossfall and grade knots, with open approaches and clearance below and above', () => {
+    const roads = new RoadNetwork([{ ...deck(), shoulder: 0.5, profile: [0, 10, 0, 120, 15, 0.05, 240, 10, 0] }]);
+    for (const side of [-1, 1]) {
+      const y = 15 + side * 0.2;
+      assert.equal(roads.groundAt(side * 4, 0, 15, 0), y);
+      assert.ok(roads.railPush(side * 3.8, y, 0, 0.45)!.x * side < 0);
+      assert.equal(roads.railPush(side * 3.8, y + 1, 0, 0.45), undefined);
+      assert.equal(roads.railPush(side * 3.8, 0, 0, 0.45), undefined);
+      assert.equal(roads.railPush(side * 3.8, 10, 121 * side, 0.45), undefined);
+    }
+  });
+
+  it('shares a mitred bend and reopens connecting lanes across streamed tiles', () => {
+    const roads = new RoadNetwork([deck([0, 10, -40, 0, 10, 0, 20, 10, 40])]);
+    const rails = roads.bridgeTile('')!.rails;
+    assert.deepEqual(rails[0]!.b, rails[2]!.a);
+    assert.ok(roads.railPush(3.3, 10, -20, 0.45));
+    roads.addTile('next', { lines: [deck([0, 10, -20, 20, 10, -20])] });
+    assert.equal(roads.railPush(3.3, 10, -20, 0.45), undefined);
+    assert.ok(roads.railPush(-3.3, 10, -20, 0.45));
+    roads.removeTile('next');
+    assert.ok(roads.railPush(3.3, 10, -20, 0.45));
+  });
+
+  it('leaves shared carriageways clear, skips tunnels and ordinary roads and protects an overpass', () => {
+    const roads = new RoadNetwork([deck(), deck([6, 10, -120, 6, 10, 120]),
+      { ...deck([15, 10, -120, 15, 10, 120]), carried: false },
+      { ...deck([25, 10, -120, 25, 10, 120]), tunnel: {} },
+      { ...deck([-30, 0, 0, 30, 0, 0]), carried: false }]);
+    assert.equal(roads.bridgeTile('')!.rails.length, 2);
+    assert.ok(roads.railPush(-3.3, 10, 0, 0.45));
+    assert.equal(roads.railPush(-3.3, 0, 0, 0.45), undefined);
+  });
+
+  it('tapers the wider span into its neighbour and restores the edge when it unloads', () => {
+    const roads = new RoadNetwork([deck([0, 10, -50, 0, 10, 0], 9)]);
+    const before = roads.bridgeTile('')!;
+    roads.addTile('far', { lines: [deck([400, 10, 0, 400, 10, 40])] });
+    assert.equal(roads.bridgeTile(''), before);
+    roads.addTile('next', { lines: [deck([0, 10, 0, 0, 10, 50], 6)] });
+    for (const side of [-1, 1]) {
+      assert.ok(roads.railPush(2.8 * side, 10, 0, 0.45));
+      assert.ok(roads.railPush(3.6 * side, 10, -2.5, 0.45));
+      assert.equal(roads.railPush(0, 10, 0, 0.9), undefined);
+    }
+    roads.removeTile('next');
+    assert.equal(roads.railPush(2.8, 10, 0, 0.45), undefined);
+    assert.ok(roads.railPush(4.3, 10, 0, 0.45));
+  });
+
+  it('uses the same geometry at both detail levels and keeps physics after disposal', () => {
+    const roads = new RoadNetwork([deck()]);
+    const data = roads.bridgeTile('')!;
+    const near = bridgeMesh(data, true);
+    const far = bridgeMesh(data, false);
+    assert.ok(near.geometry.index!.count > far.geometry.index!.count);
+    for (const mesh of [near, far]) {
+      mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox!;
+      assert.equal(box.min.z, -120);
+      assert.equal(box.max.z, 120);
+      assert.ok(box.max.y > 10.9 && box.min.y < 9.3);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    assert.ok(roads.railPush(3.25, 10, 0, 0.45));
+  });
+
+  for (const kind of ['car', 'bike'] as const) {
+    function drive() {
+      const roads = new RoadNetwork([deck([0, 10, -120, 0, 10, 0])]);
+      roads.addTile('other', { lines: [deck([0, 10, 0, 0, 10, 120])] });
+      const d = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0,
+        bounds: { min: -200, max: 200 }, runStart: { x: 0, z: 0 } });
+      d.switchTo(kind);
+      d.active = true;
+      d.vehicle.topSpeedScale = RACE_TOP_SPEED_KMH / (kind === 'car' ? CAR_TOP_SPEED : BIKE_TOP_SPEED_KMH);
+      return d;
+    }
+    it(kind + ' cannot skip a rail when a boost starts inside a slow frame', () => {
+      const d = drive();
+      const v = d.vehicle;
+      d.placeAt(0.45, 0, -Math.PI / 2);
+      v.startBoost(2000 / 3.6, 0.001);
+      d.onStep = () => assert.ok(Math.abs(v.position.x) < 3.5);
+      d.update(0.25, full, 0.25);
+    });
+
+    it(kind + ' drives under the deck and through both open ends', () => {
+      const d = drive();
+      const v = d.vehicle;
+      v.place(-10, 0, -Math.PI / 2, 0);
+      v.vx = 30;
+      for (let i = 1; i <= 3; i++) d.update(0.25, full, i / 4);
+      assert.ok(v.position.x > 8);
+      assert.equal(v.position.y, 0);
+      const roads = new RoadNetwork([deck([0, 10, -8, 0, 10, 8])]);
+      const through = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 10,
+        bounds: { min: -200, max: 200 }, runStart: { x: 0, z: 0 } });
+      through.switchTo(kind);
+      through.active = true;
+      through.placeAt(1, 13, 0);
+      through.vehicle.vz = -30;
+      for (let i = 1; i <= 4; i++) through.update(0.25, full, i / 4);
+      assert.ok(through.vehicle.position.z < -12);
+      assert.equal(through.vehicle.position.y, 10);
+    });
+
+    for (const side of [-1, 1]) {
+      it(kind + ' stays on the deck at 300 km/h and 4 fps on side ' + side, () => {
+        for (const angle of [0.06, 0.5, Math.PI / 2]) {
+          const d = drive();
+          const v = d.vehicle;
+          d.placeAt(0, 0, -angle * side);
+          v.vx = side * Math.sin(angle) * 300 / 3.6;
+          v.vz = -Math.cos(angle) * 300 / 3.6;
+          d.onStep = () => {
+            assert.ok(Math.abs(v.position.x) < 3.5);
+            assert.ok(Math.abs(v.position.y - 10) < 0.05);
+          };
+          for (let i = 1; i <= 4; i++) d.update(0.25, full, i / 4);
+          if (angle === 0.06) assert.ok(-v.vz > 55, 'slides along the rail at ' + -v.vz);
+        }
+      });
+      it(kind + ' crosses a streamed seam in free driving and a timed sprint, direction ' + side, () => {
+        const yaw = side === 1 ? 0 : Math.PI;
+        const race = newRace('Crossing', { format: 'yourmap-world', version: 2, origin: { e0: 0, n0: 0 }, data: 'invented' });
+        race.start = { x: 0, z: side * 80, yaw };
+        race.checkpoints = [{ x: 0, z: 0, yaw }];
+        race.finish = { x: 0, z: -side * 80, yaw };
+        for (const racing of [false, true]) {
+          const d = drive();
+          d.quiet = racing;
+          d.placeAt(0, side * 80, yaw);
+          const v = d.vehicle;
+          v.vz = -side * 300 / 3.6;
+          const run = new RaceRun(race, { time: 3, splits: [1.5, 3] });
+          const ghost = new GhostRecorder();
+          let t = 0, z = v.position.z;
+          d.onStep = (dt) => {
+            run.update(0, z, t, v.position.x, v.position.z, t + dt, yaw, v.speed);
+            t += dt;
+            z = v.position.z;
+            ghost.push(t, v.pose());
+          };
+          for (let i = 1; i <= 8; i++) d.update(0.25, full, i / 4);
+          assert.ok(run.finishedIn && Math.abs(run.finishedIn - 1.92) < 0.1);
+          assert.equal(run.splits.length, 2);
+          assert.equal(new GhostPlayer(ghost.samples).at(1)?.y, 10);
+          assert.ok(Math.abs(v.position.x) < 0.01);
+        }
+      });
+    }
+  }
+});

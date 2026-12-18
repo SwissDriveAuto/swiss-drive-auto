@@ -70,7 +70,8 @@ Built blocks published to static or S3-compatible storage and streamed by the vi
 - [x] Driving: ghost car of the best run (user-made races, v0.23)
 - [x] Driving: a motocross motorbike as a second vehicle, with wheelies, jumps with air control, crashes, best times and ghosts per vehicle (v0.26)
 - [x] Obstacles besides buildings, trees: the game look's tree trunks stop the walker and the car (spatial hash, switch on the settings page)
-- [ ] Obstacles besides buildings: walls, fences, bridge railings
+- [x] Bridge railings protect cars and motorbikes in free driving and races (v0.56)
+- [ ] Obstacles besides buildings: walls and fences
 - [ ] Real junctions and measured road widths
 - [x] Road tunnels (v0.27): tunnel lines at their own smoothed heights in the world packages and on the national roads, a tube with walls, arch and lamps, collars and head walls, the terrain opened at the portals, the car, the walker, the chase camera and flying following the tunnel, routes through. Left: galleries (open on one side) as their own structure, caverns where roads meet inside a tunnel, the tube's rock showing above shallow tunnels
 - [ ] Gotthard road tunnel as it looks: the swissTLM3D line gives it the generic tube, which is far too small at the Göschenen portal; model its real cross-section, portal buildings and lighting from reference footage

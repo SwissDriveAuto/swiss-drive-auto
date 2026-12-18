@@ -92,6 +92,7 @@ export class Driving {
       groundAt: (x: number, z: number, nearY: number) => this.groundAt(x, z, nearY),
       surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
       obstacles: world.obstacles,
+      railPush: world.roads.railPush.bind(world.roads),
     };
     this.car = new Vehicle(env);
     this.bike = new Bike(env);

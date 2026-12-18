@@ -86,6 +86,8 @@ import type { Graphics } from './lighting.ts';
 import { LOWEST_VIEW, type Quality } from './graphics.ts';
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
+import { bridgeMesh } from './bridge-mesh.ts';
+import type { Bridge } from './bridge.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
@@ -265,6 +267,7 @@ interface Item {
   /** Far: the hide mask uniform. */
   hide?: { value: number[] };
   lines?: RoadLinesFile;
+  bridge?: { data: Bridge; detail: boolean; mesh: Mesh };
   /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
   materials?: Material[];
   /** Terrain: whether it was loaded with its aerial image. */
@@ -1646,6 +1649,19 @@ export class WorldStreamer implements Scenery {
           }
         }
       it.object.visible = ok;
+      if (!ok) continue;
+      const data = this.network.bridgeTile(it.id);
+      const detail = boxDistanceXz(it.box, p.x, p.z) < 300;
+      if (it.bridge && (it.bridge.data !== data || it.bridge.detail !== detail)) {
+        it.object.remove(it.bridge.mesh);
+        disposeObject(it.bridge.mesh);
+        delete it.bridge;
+      }
+      if (!it.bridge && data?.slabs.length) {
+        const mesh = bridgeMesh(data, detail);
+        it.object.add(mesh);
+        it.bridge = { data, detail, mesh };
+      }
     }
   }
 

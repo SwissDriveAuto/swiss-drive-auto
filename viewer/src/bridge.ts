@@ -1,0 +1,57 @@
+/** Shared deck geometry in the world frame. The normal includes the mitre at a bend. */
+export interface EdgePoint {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+}
+export interface Rail {
+  a: EdgePoint;
+  b: EdgePoint;
+}
+export interface Bridge {
+  slabs: [EdgePoint, EdgePoint, EdgePoint, EdgePoint][];
+  rails: Rail[];
+}
+
+export const RAIL_HEIGHT = 0.94;
+
+export function between(a: EdgePoint, b: EdgePoint, t: number): EdgePoint {
+  if (t === 0) return a;
+  if (t === 1) return b;
+  return {
+    x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t,
+    nx: a.nx + (b.nx - a.nx) * t, nz: a.nz + (b.nz - a.nz) * t,
+  };
+}
+
+/** Clip both the mesh and the contact line where a road or junction meets this edge.
+ * Keep long exposed runs as single segments, including on old sparse centrelines. */
+export function exposed(a: EdgePoint, b: EdgePoint, blocked: (p: EdgePoint) => boolean): Rail[] {
+  const length = Math.hypot(b.x - a.x, b.z - a.z);
+  const n = Math.ceil(length / 0.45);
+  const runs: Rail[] = [];
+  let start = 0;
+  for (let i = 0; i <= n; i++) {
+    if (i < n && !blocked(between(a, b, (i + 0.5) / n))) continue;
+    if (i > start) runs.push({ a: between(a, b, start / n), b: between(a, b, i / n) });
+    start = i + 1;
+  }
+  return runs;
+}
+
+/** Finite line against the vehicle's body circles on every physics substep.
+ * Only lateral correction, even on a bank. The height is measured at the wheels. */
+export function railPush({ a, b }: Rail, x: number, y: number, z: number, radius: number) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+  const height = y - (a.y + t * (b.y - a.y));
+  if (height < -0.65 || height > RAIL_HEIGHT) return;
+  const px = x - a.x - dx * t;
+  const pz = z - a.z - dz * t;
+  const d = Math.hypot(px, pz);
+  if (d >= radius || d < 1e-9) return;
+  return { x: px * (radius / d - 1), z: pz * (radius / d - 1) };
+}
