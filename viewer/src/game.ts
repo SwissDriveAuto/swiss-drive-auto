@@ -220,6 +220,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const worldSource: TileSource | undefined = options.source && {
     fetch: (file, own, opts) => options.source!.fetch(file, own ? AbortSignal.any([own, signal]) : signal, opts),
     ...(options.source.watch ? { watch: (fn: (m: WorldManifest) => void) => options.source!.watch!(fn) } : {}),
+    ...(options.source.overviewPlaces ? { overviewPlaces: (own?: AbortSignal) => options.source!.overviewPlaces!(own ? AbortSignal.any([own, signal]) : signal) } : {}),
   };
   container.classList.add('yourmap-game');
   container.innerHTML = GAME_MARKUP;

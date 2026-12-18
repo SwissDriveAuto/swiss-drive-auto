@@ -207,7 +207,7 @@ interface Hold {
   label: string;
   since: number | undefined;
   /** Beyond the extent when it started: where the player was, to go back to if the area never loads. */
-  far?: { x: number; y: number; z: number; yaw: number; mode: MoveMode; overGround: boolean };
+  far?: { x: number; y: number; z: number; yaw: number; mode: MoveMode };
   resolve: (ok: boolean) => void;
 }
 
@@ -278,7 +278,7 @@ export class Teleporter {
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode, overGround: g !== undefined || safe !== undefined } } : {}), resolve };
+      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode } } : {}), resolve };
       h.hold(x, hy, z, yaw);
       if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(`Teleporting${label}: loading the area…`);
     });
@@ -291,10 +291,11 @@ export class Teleporter {
       hold.since ??= now;
       const limit = hold.far ? TELEPORT.farHoldMs : TELEPORT.holdMs;
       if (!this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < limit) {
-        // the ground under a far point arrives with its block: held over it from then on
-        if (hold.far && !hold.far.overGround) {
+        // the ground under a far point arrives with its block, coarse first: held just over it (the camera there makes the
+        // fine tiles load; nothing known before the block joined counts)
+        if (hold.far) {
           const g = this.host.ground(hold.x, hold.z) ?? this.host.bound(hold.x, hold.z);
-          if (g !== undefined) (hold.hy = g + 2), (hold.far.overGround = true);
+          if (g !== undefined) hold.hy = g + 2;
         }
         this.host.hold(hold.x, hold.hy, hold.z, hold.yaw);
         return true;

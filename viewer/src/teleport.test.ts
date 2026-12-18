@@ -201,6 +201,10 @@ describe('teleporter', () => {
 
   it('a point the world can grow to is not kept inside: held there (flying too) until its block loads', async () => {
     const { h, log, state } = farHost('fly');
+    const held: number[] = [];
+    h.hold = (_x, y) => void held.push(y);
+    // before the block joined something answers a height there (the altitude): not trusted
+    h.queries = { ...h.queries, top: () => 2000 };
     const t = new Teleporter(h);
     const done = t.go(20000, 0, { label: 'Beispielstadt' });
     assert.equal(log.placed.length, 0, 'not placed at once, flying too');
@@ -208,6 +212,9 @@ describe('teleporter', () => {
     // past the usual hold the far one still waits
     assert.equal(t.update(TELEPORT.holdMs + 1), true);
     state.joined = true;
+    // held just over the ground that arrived (the camera there loads the fine tiles), not at the old altitude
+    assert.equal(t.update(TELEPORT.holdMs + 200), true);
+    assert.equal(held.at(-1), 102);
     state.loaded = true;
     assert.equal(t.update(TELEPORT.holdMs + 500), false);
     assert.equal(await done, true);
