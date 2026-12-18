@@ -2,6 +2,12 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.6 — 2026-12-18
+
+Resolver objects name their block revision. Not breaking: two optional fields.
+
+- `PublishedObject.block` and `PublishedObject.revision`: the block revision whose index lists the object the resolver is asked for. A hosted service that signs URLs per revision needs them, because a world of several blocks shares one resolver and a file's key does not say which block it belongs to. `baseUrlResolver` ignores them.
+
 ## 0.1.5 — 2026-12-17
 
 Race classes. Not breaking: a new payload field, and the existing fields keep their types.

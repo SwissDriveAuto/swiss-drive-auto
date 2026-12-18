@@ -135,15 +135,17 @@ function setup(extra: Partial<PublishedSourceOptions> = {}) {
   const pub = publish();
   const srv = server(pub.objects);
   const calls: { keys: string[]; renew: boolean }[] = [];
+  const seen = new Map<string, { block: string | undefined; revision: string | undefined }>();
   const base = baseUrlResolver(BASE);
   const resolve: Resolver = (objects, signal, opts) => {
     calls.push({ keys: objects.map((o) => o.key), renew: !!opts?.renew });
+    for (const o of objects) seen.set(o.key, { block: o.block, revision: o.revision });
     return base(objects, signal, opts);
   };
   const cache = memoryContentCache();
   const records = memoryRecords();
   const options: PublishedSourceOptions = { catalog: `${BASE}${CATALOG_KEY}`, block: BLOCK, resolve, cache, records, fetch: srv.fetch, log: () => {}, ...extra };
-  return { ...pub, srv, calls, cache, records, options, open: (o: Partial<PublishedSourceOptions> = {}) => PublishedSource.open({ ...options, ...o }) };
+  return { ...pub, srv, calls, seen, cache, records, options, open: (o: Partial<PublishedSourceOptions> = {}) => PublishedSource.open({ ...options, ...o }) };
 }
 
 test('open: the active revision, its index checked against the catalog; credits from the index', async () => {
@@ -163,6 +165,15 @@ test('open: the active revision, its index checked against the catalog; credits 
   const odd = setup();
   odd.catalog.blocks[BLOCK]!.revisions.push('../../catalog');
   await assert.rejects(odd.open({ catalog: odd.catalog, revision: '../../catalog' }), /not a revision id/);
+});
+
+test('the resolver is told the block revision of every object, the index included', async () => {
+  const s = setup();
+  const src = await s.open();
+  await src.fetch('terrain/0/0_0.bin');
+  await src.fetch('manifest.json', undefined, { fresh: true });
+  assert.ok(s.seen.size >= 3);
+  for (const [key, who] of s.seen) assert.deepEqual(who, { block: BLOCK, revision: s.index.revision }, key);
 });
 
 test('fetch: index paths only; the manifest; bytes checked; a second read comes from the cache', async () => {

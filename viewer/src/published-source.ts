@@ -25,11 +25,20 @@ import { indexedDbRecords, openContentCache, type ContentCache, type IndexRecord
 import { sha256Hex } from './sha256.ts';
 import { checkWorld, type FetchOptions, type TileSource } from './world-package.ts';
 
-/** An object the resolver is asked for: its key in the store, its SHA-256 (empty when not known) and size. */
+/**
+ * An object the resolver is asked for: its key in the store, its SHA-256 (empty when not known) and size, and the
+ * block revision whose index lists it. A resolver that signs per revision (a hosted service that checks each object
+ * belongs to the revision asked for) needs `block` and `revision`: a world of several blocks shares one resolver, and
+ * a file's key does not say which block it is of.
+ */
 export interface PublishedObject {
   key: string;
   sha256: string;
   size: number;
+  /** The block whose index lists the object (the object is that block's index itself for an index key). */
+  block?: string;
+  /** The revision of `block` that was asked for. */
+  revision?: string;
 }
 
 export interface ResolveOptions {
@@ -412,7 +421,7 @@ export class PublishedSource implements TileSource {
     let bytes = sha ? await cache?.get(sha) : undefined;
     if (bytes && (await sha256Hex(bytes)) !== sha) bytes = undefined;
     if (bytes) fetcher.stats.cacheHits++;
-    else bytes = await fetcher.download({ key, sha256: sha ?? '', size: 0 }, 'application/json', key, o.signal ?? new AbortController().signal, () => (o.background ? BACKGROUND : FOREGROUND));
+    else bytes = await fetcher.download({ key, sha256: sha ?? '', size: 0, block: o.block, revision }, 'application/json', key, o.signal ?? new AbortController().signal, () => (o.background ? BACKGROUND : FOREGROUND));
     const index = checkBlockIndex(JSON.parse(new TextDecoder().decode(bytes)));
     if (index.block !== o.block || index.revision !== revision) throw new PublishedError(`${key}: the index is of ${index.block} ${index.revision}`);
     const indexSha = sha ?? (await sha256Hex(bytes));
@@ -501,7 +510,7 @@ export class PublishedSource implements TileSource {
     if (!cache) return false;
     if (await this.cachedOk({ sha256: this.indexSha256, size: -1, type: 'application/json' }, true, signal)) return true;
     const key = indexKey(this.block, this.revision);
-    await this.fetcher.download({ key, sha256: this.indexSha256, size: 0 }, 'application/json', key, signal ?? new AbortController().signal, () => BACKGROUND);
+    await this.fetcher.download({ key, sha256: this.indexSha256, size: 0, block: this.block, revision: this.revision }, 'application/json', key, signal ?? new AbortController().signal, () => BACKGROUND);
     return this.fetcher.stored(this.indexSha256);
   }
 
@@ -591,7 +600,7 @@ export class PublishedSource implements TileSource {
         stats.cacheHits++;
         return cached;
       }
-      return await this.fetcher.download({ key: fileKey(entry.sha256, path), sha256: entry.sha256, size: entry.size }, entry.type, path, signal, lane);
+      return await this.fetcher.download({ key: fileKey(entry.sha256, path), sha256: entry.sha256, size: entry.size, block: this.block, revision: this.revision }, entry.type, path, signal, lane);
     } catch (err) {
       if (!signal.aborted) stats.failures++;
       throw err;
