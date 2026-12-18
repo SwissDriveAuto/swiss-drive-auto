@@ -1,11 +1,11 @@
 # Recorded engine sounds
 
-The viewer has built-in engines made in code (`src/engine-sound.ts`). Recorded engines can be added here and are then offered on the settings page (Driving and sound → Car engine / Motorbike engine, marked "recorded"); the built-in engines stay as the fallback.
+The engines on the settings page (Driving and sound → Car engine / Motorbike engine, marked "recorded") are the recorded packs listed here, in the order of `packs.json`; the first of each vehicle is its default. Each vehicle also has one engine made in code (`src/engine-sound.ts`): it gives the recorded engines their gearbox and is heard while their loops load, or where no packs are shipped; it is offered only then.
 
 A recorded engine is a few seamless loops of the engine held at a steady speed (for example at 1000, 2500, 4000, 5500 and 7000 rpm, under load). The viewer plays the two loops nearest to the engine's speed, crossfaded, each faster or slower to match it, and keeps the built-in gearbox, tyres, wind and landings.
 
 1. Put the loops in a folder here, for example `sounds/v8-sports/1000.ogg` … `7000.ogg` (Ogg, MP3 or WAV; mono is enough).
-2. List the engine in `packs.json` (the first car pack is the default car engine; recorded engines are offered before the built-in ones):
+2. List the engine in `packs.json` (the first car pack is the default car engine, the first bike pack the default motorbike engine):
 
 ```json
 [

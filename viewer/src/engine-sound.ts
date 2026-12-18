@@ -1,7 +1,9 @@
 /**
  * Driving sounds, made in the browser with Web Audio: the engine, the tyres
- * and the wind of the car and the motorbike. The engines are built in (no
- * sound files) or recorded loops the owner adds (`SoundPack`).
+ * and the wind of the car and the motorbike. The engines are recorded loops
+ * (`SoundPack`, listed in `sounds/packs.json`); one engine per vehicle is
+ * built in (no sound files): it gives the recorded engines their gearbox and
+ * plays while their loops load, or where a host ships no recordings.
  *
  * `SoundModel` (pure, tested) reads the vehicle and the controls each frame
  * and gives what is heard: the engine's speed through a simple gearbox (it
@@ -46,26 +48,12 @@ export interface EngineVoice {
 const CAR_GEARS = [0.2, 0.34, 0.5, 0.66, 0.84, 1.04];
 const even = (n: number) => Array.from({ length: n }, (_, i) => (720 / n) * i);
 
-/** The car's engines, the first is the default. */
-export const CAR_VOICES: readonly EngineVoice[] = [
-  { name: 'V8 sports car (flat-plane, screams)', idle: 1000, redline: 8500, pulses: 4, firing: even(8), pipes: [190, 420, 960], ring: 0.006, rough: 0.25, drive: 3, gears: CAR_GEARS, shiftTime: 0.12 },
-  { name: 'V12 supercar (smooth, high)', idle: 1000, redline: 9000, pulses: 6, firing: even(12), pipes: [240, 520, 1300], ring: 0.004, rough: 0.18, drive: 2.5, gears: CAR_GEARS, shiftTime: 0.1 },
-  { name: 'V8 muscle car (cross-plane, burbles)', idle: 750, redline: 6500, pulses: 4, firing: even(8), accents: [1, 0.62, 1.15, 0.78, 0.9, 1.25, 0.7, 1.05], pipes: [110, 260, 640], ring: 0.009, rough: 0.35, drive: 4, gears: CAR_GEARS, shiftTime: 0.2 },
-  { name: 'Flat-six sports car', idle: 900, redline: 9000, pulses: 3, firing: even(6), accents: [1, 0.85, 1.05, 0.9, 1, 0.8], pipes: [170, 390, 1100], ring: 0.006, rough: 0.28, drive: 3.5, gears: CAR_GEARS, shiftTime: 0.12 },
-  { name: 'Four-cylinder hatchback', idle: 850, redline: 7000, pulses: 2, firing: even(4), pipes: [150, 340, 800], ring: 0.007, rough: 0.3, drive: 2.5, gears: CAR_GEARS, shiftTime: 0.18 },
-];
+/** The built-in car engine: the gearbox of the recorded car engines, and the car's sound without them. */
+export const CAR_VOICE: EngineVoice = { name: 'V8 sports car (built in)', idle: 1000, redline: 8500, pulses: 4, firing: even(8), pipes: [190, 420, 960], ring: 0.006, rough: 0.25, drive: 3, gears: CAR_GEARS, shiftTime: 0.12 };
 
 const BIKE_GEARS = [0.24, 0.42, 0.6, 0.8, 1.04];
-/** The motorbike's engines, the first is the default. */
-export const BIKE_VOICES: readonly EngineVoice[] = [
-  { name: 'Motocross single (blats)', idle: 1600, redline: 11500, pulses: 0.5, firing: [0], pipes: [130, 330, 900], ring: 0.012, rough: 0.45, drive: 6, gears: BIKE_GEARS, shiftTime: 0.08 },
-  { name: 'Sport bike, four cylinders (shrieks)', idle: 1300, redline: 14000, pulses: 2, firing: even(4), pipes: [260, 640, 1500], ring: 0.004, rough: 0.25, drive: 3, gears: BIKE_GEARS, shiftTime: 0.06 },
-  { name: 'V-twin cruiser (potato-potato)', idle: 900, redline: 7500, pulses: 1, firing: [0, 315], accents: [1, 0.8], pipes: [90, 210, 520], ring: 0.016, rough: 0.4, drive: 5, gears: BIKE_GEARS, shiftTime: 0.12 },
-];
-
-/** The default car and motorbike engines. */
-export const CAR_VOICE = CAR_VOICES[0]!;
-export const BIKE_VOICE = BIKE_VOICES[0]!;
+/** The built-in motorbike engine: the gearbox of the recorded motorbike engines, and the motorbike's sound without them. */
+export const BIKE_VOICE: EngineVoice = { name: 'Motocross single (built in)', idle: 1600, redline: 11500, pulses: 0.5, firing: [0], pipes: [130, 330, 900], ring: 0.012, rough: 0.45, drive: 6, gears: BIKE_GEARS, shiftTime: 0.08 };
 
 /** The engine speed the pulse loops are made for, rpm (they are played faster or slower). */
 export const LOOP_RPM = 3000;
@@ -132,18 +120,16 @@ export interface SoundPack {
   redline?: number;
 }
 
-/** The engine choices of one vehicle: the recorded packs first (the first is the default), then the built-in engines. */
+/** The engine choices of one vehicle: its recorded packs in `packs.json` order (the first is the default), or the built-in engine where there are none. */
 export function engineChoices(kind: 'car' | 'bike', packs: readonly SoundPack[]): string[] {
-  return [...packs.filter((p) => p.vehicle === kind).map((p) => `${p.name} (recorded)`), ...(kind === 'car' ? CAR_VOICES : BIKE_VOICES).map((v) => v.name)];
+  const own = packs.filter((p) => p.vehicle === kind);
+  return own.length ? own.map((p) => `${p.name} (recorded)`) : [(kind === 'car' ? CAR_VOICE : BIKE_VOICE).name];
 }
 
-/** The engine at `choice` in `engineChoices`: a recorded pack (on the gearbox of the first built-in engine) or a built-in engine. */
+/** The engine at `choice` in `engineChoices`, on the built-in engine's gearbox; a choice past the end (a saved setting from a longer list) is the default. */
 export function engineAt(kind: 'car' | 'bike', packs: readonly SoundPack[], choice: number): { pack?: SoundPack; voice: EngineVoice } {
   const own = packs.filter((p) => p.vehicle === kind);
-  const voices = kind === 'car' ? CAR_VOICES : BIKE_VOICES;
-  const pack = own[choice];
-  if (pack) return { pack, voice: voices[0]! };
-  return { voice: voices[Math.max(0, Math.min(choice - own.length, voices.length - 1))]! };
+  return { pack: own[choice] ?? own[0], voice: kind === 'car' ? CAR_VOICE : BIKE_VOICE };
 }
 
 /** What is heard in one frame. */
@@ -340,7 +326,7 @@ export class EngineSound {
       this.packs = Array.isArray(list) ? list.filter((p) => p && (p.vehicle === 'car' || p.vehicle === 'bike') && Array.isArray(p.loops) && p.loops.length) : [];
       this.onPacks?.();
     } catch {
-      // no packs: the built-in engines only
+      // no packs: the built-in engine of each vehicle
     }
   }
 
