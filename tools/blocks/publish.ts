@@ -306,6 +306,10 @@ export interface BlockResult {
   revision: string;
   files: number;
   bytes: number;
+  /** Key of the index object (`indexes/<block>/<revision>.json`), its SHA-256 and the manifest object's SHA-256: what a host registers. */
+  indexKey: string;
+  indexSha256: string;
+  manifestSha256: string;
   /** Objects uploaded (or, in a dry run, that would be) and their bytes. */
   uploaded: number;
   uploadedBytes: number;
@@ -407,6 +411,9 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
       revision: plan.revision,
       files: plan.files.length,
       bytes: plan.files.reduce((a, f) => a + f.size, 0),
+      indexKey: iKey,
+      indexSha256: sha256(plan.indexBytes),
+      manifestSha256: plan.index.manifest.sha256,
       uploaded: newObjects.length + (manifestNew ? 1 : 0) + (indexNew ? 1 : 0),
       uploadedBytes: newObjects.reduce((a, o) => a + o.size, 0) + (manifestNew ? plan.manifestBytes.length : 0) + (indexNew ? plan.indexBytes.length : 0),
       present: objects.size - newObjects.length,

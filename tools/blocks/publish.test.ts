@@ -179,6 +179,12 @@ test('publish, re-publish uploads nothing, one changed tile uploads that file + 
   const plan = await planBlock(mapDir, BLOCK);
   for (const f of plan.files) assert.ok(await store.head(fileKey(f.sha256, f.path)), f.path);
   assert.ok(await store.head(indexKey(BLOCK, rev)));
+  // the result carries what a host registers: the index object's key and hashes
+  const result = first.blocks[0]!;
+  assert.equal(result.indexKey, indexKey(BLOCK, rev));
+  assert.equal(result.indexSha256, cat.blocks[BLOCK]!.indexSha256);
+  assert.equal(result.manifestSha256, plan.index.manifest.sha256);
+  assert.equal(result.indexSha256, createHash('sha256').update(plan.indexBytes).digest('hex'));
 
   const again = counting(store);
   const r2 = await publishBlocks({ mapDir, blocks: [BLOCK], store: again.store });

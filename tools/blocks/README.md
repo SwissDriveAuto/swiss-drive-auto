@@ -34,7 +34,7 @@ npm run blocks -- publish --blocks 2592-1200 --to dir:/srv/map --yes    # publis
 npm run blocks -- publish --blocks 2592-1200 --to s3 --yes              # publish to the bucket in .env (tools/storage/README.md)
 ```
 
-Options: `--layers <a,b>` (default `terrain,ground,buildings,buildingsFar,roads,roadLines,map,tunnels`; `imagery` and `address` are left out unless named, check their terms first), `--no-activate` (upload and index, keep the catalog's active revision), `--public` (`Cache-Control: public` for a public bucket or web server; default `private`), `--dry-run` (also the default without `--yes`). Library: `publishBlocks(options)` and `planBlock(mapDir, id, layers)`, package export `./tools/publish`; the formats below are typed in `./tools/publish-format` (browser-safe).
+Options: `--layers <a,b>` (default `terrain,ground,buildings,buildingsFar,roads,roadLines,map,tunnels`; `imagery` and `address` are left out unless named, check their terms first), `--no-activate` (upload and index, keep the catalog's active revision), `--public` (`Cache-Control: public` for a public bucket or web server; default `private`), `--dry-run` (also the default without `--yes`). Library: `publishBlocks(options)` and `planBlock(mapDir, id, layers)`, package export `./tools/publish` (each block's result also names its index object, `indexKey`, with the SHA-256 of the index and of the manifest, for a host that keeps its own database of revisions); the formats below are typed in `./tools/publish-format` (browser-safe).
 
 What leaves the machine:
 
