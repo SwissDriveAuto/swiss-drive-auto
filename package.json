@@ -1,6 +1,6 @@
 {
   "name": "your-map-your-rules",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,7 @@
     "./engine": "./viewer/src/engine.ts",
     "./engine/style.css": "./viewer/src/style.css",
     "./engine/map.css": "./viewer/src/map.css",
+    "./engine/ch-overview.json": "./viewer/public/ch-overview.json",
     "./tools/publish": "./tools/blocks/publish.ts",
     "./tools/publish-format": "./tools/blocks/publish-format.ts",
     "./user-data": "./viewer/src/user-data.ts",

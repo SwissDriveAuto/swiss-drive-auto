@@ -71,6 +71,12 @@ export interface Catalog {
   version: typeof CATALOG_VERSION;
   updated: string;
   blocks: Record<string, CatalogBlock>;
+  /**
+   * The place overview of the active blocks (`files/<aa>/<sha256>.json`, a places file with an LV95 `origin`, see
+   * place-overview.ts): their settlements, stations, piers and cable cars, so a client can search the whole map before
+   * it opens the blocks. Absent in a catalog written before it existed.
+   */
+  places?: IndexedFile;
 }
 
 /** Key of a file's object: `files/<aa>/<sha256>.<ext>`. */
@@ -108,5 +114,6 @@ export function checkCatalog(doc: unknown): Catalog {
   for (const [id, b] of Object.entries(doc.blocks)) {
     if (!isObject(b) || !Array.isArray(b.revisions) || (b.active !== undefined && !b.revisions.includes(b.active))) throw new Error(`catalog: block ${id} is malformed`);
   }
+  if (doc.places !== undefined) checkFile(doc.places, 'catalog places');
   return doc as unknown as Catalog;
 }

@@ -78,9 +78,12 @@ A file already in storage with the same size is not uploaded again, so a publish
 ```json
 {
   "format": "yourmap-catalog", "version": 1, "updated": "2026-12-17T09:00:00.000Z",
-  "blocks": { "2592-1200": { "active": "20260102-a1b2c3d4e5f6", "revisions": ["20260102-a1b2c3d4e5f6"], "indexSha256": "…" } }
+  "blocks": { "2592-1200": { "active": "20260102-a1b2c3d4e5f6", "revisions": ["20260102-a1b2c3d4e5f6"], "indexSha256": "…" } },
+  "places": { "sha256": "…", "size": 1234, "type": "application/json" }
 }
 ```
+
+`places` (optional) names the place overview, `files/<aa>/<sha256>.json`: the settlements, localities, stations, boat piers and cable cars of every active block (no stops or streets) in one places file with an LV95 `origin` (x east and z south of the block grid's north-west corner) and the revisions it was made from (`blocks`), so a client can search the whole map before it opens the blocks. The publisher writes it after the blocks, from their published place indexes in the store, only when the active revisions changed (`placeOverview: false` in the library skips it); a block whose place index cannot be read is left out. A host that keeps its own catalog makes the same file with `publishPlaceOverview(store, { [block]: revision })`.
 
 `revisions` lists every revision published, oldest first; `active` is the one clients stream and `indexSha256` the SHA-256 of its index file (absent until a revision of the block is activated, with `--no-activate`). A client reads the catalog, then the active index, checks the index against `indexSha256`, then fetches files by their hashes. A hosted service may keep its own catalog and ignore this one.
 

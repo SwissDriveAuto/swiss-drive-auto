@@ -188,4 +188,68 @@ describe('teleporter', () => {
     void new Teleporter(h).go(9000, -9000);
     assert.deepEqual([log.placed[0]!.x, log.placed[0]!.z], [5000 - TELEPORT.edge, -5000 + TELEPORT.edge]);
   });
+
+  /** A world that can grow to x > 5000: its ground there arrives when `joined`. */
+  function farHost(mode: MoveMode) {
+    const state = { joined: false, loaded: false };
+    const made = host(mode, { loaded: () => state.loaded });
+    made.h.reaches = (x) => x > 5000 && x < 40000;
+    made.h.ground = (x) => (x <= 5000 || state.joined ? 100 : undefined);
+    made.h.bound = () => undefined;
+    return { ...made, state };
+  }
+
+  it('a point the world can grow to is not kept inside: held there (flying too) until its block loads', async () => {
+    const { h, log, state } = farHost('fly');
+    const held: number[] = [];
+    h.hold = (_x, y) => void held.push(y);
+    // before the block joined something answers a height there (the altitude): not trusted
+    h.queries = { ...h.queries, top: () => 2000 };
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0, { label: 'Beispielstadt' });
+    assert.equal(log.placed.length, 0, 'not placed at once, flying too');
+    assert.equal(t.update(0), true);
+    // past the usual hold the far one still waits
+    assert.equal(t.update(TELEPORT.holdMs + 1), true);
+    state.joined = true;
+    // held just over the ground that arrived (the camera there loads the fine tiles), not at the old altitude
+    assert.equal(t.update(TELEPORT.holdMs + 200), true);
+    assert.equal(held.at(-1), 102);
+    state.loaded = true;
+    assert.equal(t.update(TELEPORT.holdMs + 500), false);
+    assert.equal(await done, true);
+    assert.deepEqual([log.placed[0]!.x, log.placed[0]!.z], [20000, 0]);
+  });
+
+  it('a far point whose block never loads: back where the player was', async () => {
+    const { h, log, me } = farHost('walk');
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0);
+    t.update(0);
+    t.update(TELEPORT.farHoldMs + 1);
+    assert.equal(await done, false);
+    assert.deepEqual([me.x, me.z], [1000, 1000]);
+    assert.match(log.notes.at(-1)!, /could not be loaded/);
+  });
+
+  it('a far teleport that replaces a far one still waiting: back where the player was before both', async () => {
+    const { h, me } = farHost('walk');
+    // the host moves the player to where they are held, as the game does
+    h.hold = (x, y, z) => Object.assign(me, { x, y, z });
+    const t = new Teleporter(h);
+    const first = t.go(20000, 0);
+    t.update(0);
+    const second = t.go(30000, 0);
+    assert.equal(await first, false);
+    t.update(1);
+    t.update(TELEPORT.farHoldMs + 2);
+    assert.equal(await second, false);
+    assert.deepEqual([me.x, me.z], [1000, 1000]);
+  });
+
+  it('a point beyond what the world can grow to is still kept inside', () => {
+    const { h, log } = farHost('fly');
+    void new Teleporter(h).go(90000, 0);
+    assert.equal(log.placed[0]!.x, 5000 - TELEPORT.edge);
+  });
 });

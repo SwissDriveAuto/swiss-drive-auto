@@ -11,6 +11,7 @@
 import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
 import { POINT_LABEL, type LabelKind } from './place-label.ts';
+import type { OutlineLayer } from './map-overview.ts';
 import { KIND_LABELS, type PlaceHit, type PlaceIndex } from './places.ts';
 import { copyWithFeedback, lv95Of, positionText } from './location.ts';
 import { formatDistance, formatDuration, type Route } from './route.ts';
@@ -39,6 +40,8 @@ export interface MapScreenHost {
   attribution: string;
   /** The map's extent (world frame), to keep the view near it. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** The country outline drawn outside the loaded area (map-overview.ts); with it the view may cover its whole extent. */
+  outline?(): OutlineLayer | undefined;
   /** The package origin: with it the panel shows the LV95 coordinates of the player and the destination with Copy buttons. */
   origin?: { e0: number; n0: number };
   /** The player's height and height above the ground, for the copied position. */
@@ -219,6 +222,11 @@ export class MapScreen {
     return this.host.data;
   }
 
+  /** Draws the map again at the next frame (something drawn on it changed). */
+  redraw(): void {
+    this.dirty = true;
+  }
+
   /** The map's tiles of a world that grew: painted again from them, the view, search and destination kept. */
   setData(data: MapData): void {
     this.host.data = data;
@@ -309,6 +317,7 @@ export class MapScreen {
   private draw(now: number): void {
     this.lastDraw = now;
     this.dirty = !this.painter.draw(this.ctx, this.view, 12);
+    this.host.outline?.()?.draw(this.ctx, this.view);
     const c = this.ctx;
     const v = this.view;
     const k = v.dpr;
@@ -474,7 +483,7 @@ export class MapScreen {
       let prio = 0;
       if (p.kind === 'town') {
         // bigger places from farther out
-        const shown = p.rank >= 5 ? 80 : p.rank >= 4 ? 40 : p.rank >= 3 ? 18 : p.rank >= 1 ? 7 : 3.5;
+        const shown = p.rank >= 7 ? 400 : p.rank >= 6 ? 200 : p.rank >= 5 ? 80 : p.rank >= 4 ? 40 : p.rank >= 3 ? 18 : p.rank >= 1 ? 7 : 3.5;
         if (v.mpp > shown) continue;
         size = 12 + Math.min(6, p.rank);
         prio = 10 + p.rank;
@@ -540,7 +549,7 @@ export class MapScreen {
   /** Zooms by `factor` (> 1 zooms out) keeping the world point under (px, py) (CSS pixels from the canvas' top left) in place. */
   zoom(factor: number, px = this.view.width / 2, py = this.view.height / 2): void {
     const v = this.view;
-    const max = this.host.data.manifest.levels[0]!.size > 8000 ? MAX_MPP_COUNTRY : MAX_MPP;
+    const max = this.host.outline?.() || this.host.data.manifest.levels[0]!.size > 8000 ? MAX_MPP_COUNTRY : MAX_MPP;
     const mpp = Math.min(max, Math.max(MIN_MPP, v.mpp * factor));
     const wx = v.cx + (px - v.width / 2) * v.mpp;
     const wz = v.cz + (py - v.height / 2) * v.mpp;
@@ -559,7 +568,7 @@ export class MapScreen {
   }
 
   private clampView(): void {
-    const e = this.host.extent;
+    const e = this.host.outline?.()?.shapes.extent ?? this.host.extent;
     this.view.cx = Math.min(e.maxX, Math.max(e.minX, this.view.cx));
     this.view.cz = Math.min(e.maxZ, Math.max(e.minZ, this.view.cz));
   }
@@ -586,9 +595,17 @@ export class MapScreen {
     this.dirty = true;
   }
 
+  /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
   private choose(hit: PlaceHit): void {
     const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
     this.host.setDestination(hit.x, hit.z, name, { named: name });
+    if (hit.far && this.host.teleport) {
+      this.search.value = '';
+      this.showResults([]);
+      this.search.blur();
+      this.host.teleport(hit.x, hit.z, name);
+      return;
+    }
     this.show(hit.x, hit.z, hit.kind === 'street' ? 1.5 : 4);
     this.search.value = hit.name;
     this.showResults([]);
@@ -600,7 +617,7 @@ export class MapScreen {
     this.selected = 0;
     this.results.replaceChildren(
       ...hits.map((h, i) => {
-        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}` }));
+        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}${h.far ? (this.host.teleport ? ' · not loaded yet: teleports' : ' · not loaded yet') : ''}` }));
         li.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           this.choose(h);

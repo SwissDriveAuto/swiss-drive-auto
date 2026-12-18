@@ -82,6 +82,8 @@ export type Place = [name: string, kind: number, x: number, z: number, rank: num
 export interface PlacesFile {
   format: typeof PLACES_FORMAT;
   version: 1;
+  /** The LV95 point (m) the places' x (east) and z (south) count from; absent in a package's own index (the package's origin). */
+  origin?: { e0: number; n0: number };
   places: Place[];
 }
 

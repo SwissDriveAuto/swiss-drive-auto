@@ -9,9 +9,10 @@
  * tile has loaded: the map panel, the banner and the arrival say the same.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Object3D } from 'three';
-import type { MapManifest } from '../../tools/map/world/nav-format.ts';
+import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
+import type { OutlineLayer } from './map-overview.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
@@ -76,6 +77,7 @@ export class Navigation {
   private screen: MapScreen | undefined;
   private graph: NavGraph | undefined;
   private places: PlaceIndex | undefined;
+  private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
   private route: Route | undefined;
@@ -152,6 +154,7 @@ export class Navigation {
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
         extent: this.host.extent,
+        outline: () => this.outline,
         ...(this.host.origin ? { origin: this.host.origin } : {}),
         ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
         onClose: () => {
@@ -181,6 +184,12 @@ export class Navigation {
     }
   }
 
+  /** The country outline under the map (map-overview.ts), once the host has read it. */
+  setOutline(layer: OutlineLayer): void {
+    this.outline = layer;
+    this.screen?.redraw();
+  }
+
   /** Loads the road graph and the place index (once, and again after `setWorld`). */
   load(): Promise<void> {
     const map = this.host.map;
@@ -188,12 +197,21 @@ export class Navigation {
     if (this.loading) return this.loading;
     const generation = ++this.loads;
     const loading: Promise<void> = (this.loading = (async () => {
+      // the overview is read in the background lane: the roads and the loaded area's places never wait for it
+      const overview = this.overview();
       const [g, p] = await Promise.all([readJson(this.host.source, map.graph), readJson(this.host.source, map.places)]);
       // a newer load (the world grew meanwhile) wins
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.host.onGraph?.(this.graph);
-      this.places = new PlaceIndex(checkPlaces(p));
+      const places = checkPlaces(p);
+      this.places = new PlaceIndex(places);
+      void overview.then((o) => {
+        if (!o || generation !== this.loads) return;
+        this.places = new PlaceIndex(places, o);
+        // the far places' labels on a map open now
+        this.screen?.redraw();
+      });
       if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
       if (this.dest) this.plan();
@@ -205,6 +223,17 @@ export class Navigation {
       if (this.loading === loading) this.loading = undefined;
     }));
     return loading;
+  }
+
+  /** The source's place overview (places of the whole map, not loaded yet), if it has one; the search works without it. */
+  private async overview(): Promise<PlacesFile | undefined> {
+    try {
+      const o = await this.host.source.overviewPlaces?.();
+      return o && checkPlaces(o);
+    } catch (err) {
+      console.warn('[map] the place overview could not be loaded; only the loaded area is searched', err);
+      return undefined;
+    }
   }
 
   /** The road graph, once loaded with the map (the race designer snaps to it and draws routes on it). */

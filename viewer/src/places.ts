@@ -14,7 +14,12 @@ export interface PlaceHit {
   z: number;
   rank: number;
   area?: string;
+  /** From the map's place overview, in an area not loaded yet (choosing it teleports there, the area loads then). */
+  far?: boolean;
 }
+
+/** An overview place this close (m, each axis) to one of the same name and kind in the loaded index is that one (rounding). */
+const SAME_PLACE = 2;
 
 /** Kinds first in the results when the match is equally good. */
 const KIND_ORDER: Readonly<Record<PlaceKind, number>> = { town: 0, station: 1, locality: 2, pier: 3, lift: 4, stop: 5, street: 6 };
@@ -30,8 +35,26 @@ export class PlaceIndex {
   readonly places: PlaceHit[];
   private readonly folded: string[];
 
-  constructor(file: PlacesFile) {
-    this.places = file.places.map(([name, kind, x, z, rank, area]) => ({ name, kind: PLACE_KINDS[kind] ?? 'stop', x, z, rank, ...(area ? { area } : {}) }));
+  /**
+   * The loaded area's index, and optionally the map's place overview (in the same frame): its places the loaded index
+   * does not list (same name and kind within `SAME_PLACE` m) are added as `far`.
+   */
+  constructor(file: PlacesFile, overview?: PlacesFile) {
+    const hit = ([name, kind, x, z, rank, area]: PlacesFile['places'][number], far: boolean): PlaceHit => ({ name, kind: PLACE_KINDS[kind] ?? 'stop', x, z, rank, ...(area ? { area } : {}), ...(far ? { far } : {}) });
+    this.places = file.places.map((p) => hit(p, false));
+    if (overview) {
+      const near = new Map<string, { x: number; z: number }[]>();
+      for (const p of file.places) {
+        const k = `${p[0]}|${p[1]}`;
+        const l = near.get(k);
+        if (l) l.push({ x: p[2], z: p[3] });
+        else near.set(k, [{ x: p[2], z: p[3] }]);
+      }
+      for (const p of overview.places) {
+        if (near.get(`${p[0]}|${p[1]}`)?.some((q) => Math.abs(q.x - p[2]) <= SAME_PLACE && Math.abs(q.z - p[3]) <= SAME_PLACE)) continue;
+        this.places.push(hit(p, true));
+      }
+    }
     this.folded = this.places.map((p) => foldName(p.name));
   }
 

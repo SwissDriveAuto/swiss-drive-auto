@@ -158,6 +158,35 @@ function writeTable(db: DatabaseSync, table: string, rows: readonly { geom: Uint
   for (const r of rows) index.run(insert.run(r.geom, r.objektart).lastInsertRowid, ...r.box);
 }
 
+/** Fictional names of the fixture's places, one per 1 km cell (west to east, south to north). */
+export const FIXTURE_PLACE_NAMES = ['Eckdorf', 'Nordeck', 'Ostweiler', 'Kantenhof'] as const;
+
+/**
+ * Places of the fixture (`writeFixture({ places: true })`): in the middle of each of its four 1 km cells a settlement
+ * (`FIXTURE_PLACE_NAMES`) and, 100 m east of it, its railway station ("<name> Bahnhof").
+ */
+export function writePlacesGpkg(file: string, offset: FixtureOffset = NO_OFFSET): void {
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE tlm_namen_siedlungsname_zentrum (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, name TEXT, einwohnerkategorie TEXT);
+    CREATE VIRTUAL TABLE rtree_tlm_namen_siedlungsname_zentrum_geom USING rtree(id, minx, maxx, miny, maxy);
+    CREATE TABLE tlm_oev_haltestelle (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, name TEXT);
+    CREATE VIRTUAL TABLE rtree_tlm_oev_haltestelle_geom USING rtree(id, minx, maxx, miny, maxy);`);
+  const town = db.prepare('INSERT INTO tlm_namen_siedlungsname_zentrum (geom, objektart, name, einwohnerkategorie) VALUES (?, ?, ?, ?)');
+  const stop = db.prepare('INSERT INTO tlm_oev_haltestelle (geom, objektart, name) VALUES (?, ?, ?)');
+  const townIndex = db.prepare('INSERT INTO rtree_tlm_namen_siedlungsname_zentrum_geom VALUES (?, ?, ?, ?, ?)');
+  const stopIndex = db.prepare('INSERT INTO rtree_tlm_oev_haltestelle_geom VALUES (?, ?, ?, ?, ?)');
+  let i = 0;
+  for (const ek of [2600, 2601])
+    for (const nk of [1200, 1201]) {
+      const name = FIXTURE_PLACE_NAMES[i++]!;
+      const e = ek * 1000 + offset.e + 500;
+      const n = nk * 1000 + offset.n + 500;
+      townIndex.run(town.run(gpkgPoint(e, n, 0), 'Ort', name, '100 bis 999').lastInsertRowid, e, e, n, n);
+      stopIndex.run(stop.run(gpkgPoint(e + 100, n, 0), 'Haltestelle Bahn', `${name} Bahnhof`).lastInsertRowid, e + 100, e + 100, n, n);
+    }
+  db.close();
+}
+
 /** Land cover of the fixture: a forest square with a clearing north-east of the centre, a lake to the south-west, and two single trees. */
 export function writeLandCover(file: string, offset: FixtureOffset = NO_OFFSET): void {
   const c = fixtureCentre(offset);
@@ -240,10 +269,10 @@ export interface Fixture {
  * tiles around FIXTURE_CENTRE, one building sheet (building A (EGID 9000001)
  * near the centre, B without EGID, C outside the 1 km square), the land cover
  * of `writeLandCover` and the roads of
- * `fixtureRoads`. With `offset` (whole kilometres) everything, heights
+ * `fixtureRoads` (and with `places` those of `writePlacesGpkg`). With `offset` (whole kilometres) everything, heights
  * included, is moved by it; the default writes exactly the unmoved fixture.
  */
-export async function writeFixture(opts: { offset?: FixtureOffset } = {}): Promise<Fixture> {
+export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean } = {}): Promise<Fixture> {
   const offset = opts.offset ?? NO_OFFSET;
   const height = shiftedHeight(offset);
   const c = fixtureCentre(offset);
@@ -275,6 +304,7 @@ export async function writeFixture(opts: { offset?: FixtureOffset } = {}): Promi
   const gpkg = path.join(dataDir, 'roads.gpkg');
   writeRoadsGpkg(gpkg, fixtureRoads(offset));
   writeLandCover(gpkg, offset);
+  if (opts.places) writePlacesGpkg(gpkg, offset);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');
   await rm(gpkg);
   await writeFile(path.join(swisstopoDir, 'manifest.json'), JSON.stringify({ source: 'fixture', updated: '2020-01-01T00:00:00Z', entries }, null, 2));

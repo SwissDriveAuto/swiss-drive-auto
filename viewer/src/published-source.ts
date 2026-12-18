@@ -266,10 +266,12 @@ class ObjectFetcher {
       return !r.signal.aborted;
     });
     this.urlQueue = [];
-    for (const renew of [false, true]) {
-      const group = queue.filter((r) => r.renew === renew);
-      for (let i = 0; i < group.length; i += this.batchSize) void this.resolveBatch(group.slice(i, i + this.batchSize), renew);
-    }
+    // a block's objects and the catalog's (no block: the place overview) apart, so a resolver that refuses the one does not fail the other
+    for (const renew of [false, true])
+      for (const ofBlock of [true, false]) {
+        const group = queue.filter((r) => r.renew === renew && !!r.object.block === ofBlock);
+        for (let i = 0; i < group.length; i += this.batchSize) void this.resolveBatch(group.slice(i, i + this.batchSize), renew);
+      }
   }
 
   private async resolveBatch(batch: UrlRequest[], renew: boolean): Promise<void> {
@@ -366,6 +368,20 @@ export class PublishedSource implements TileSource {
   /** Counters since `open` (the catalog and index reads included). */
   get stats(): Readonly<PublishedStats> {
     return this.fetcher.stats;
+  }
+
+  /**
+   * A file the catalog names rather than a block's index (`Catalog.places`): read through the shared queue in the
+   * background lane, checked by its hash and cached like a block's files. The resolver gets it without `block` and
+   * `revision` (it belongs to no block).
+   */
+  async catalogFile(path: string, entry: IndexedFile, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const cached = await this.fetcher.cached(entry.sha256);
+    if (cached && cached.byteLength === entry.size && (await sha256Hex(cached)) === entry.sha256) {
+      this.fetcher.stats.cacheHits++;
+      return cached;
+    }
+    return this.fetcher.download({ key: fileKey(entry.sha256, path), sha256: entry.sha256, size: entry.size }, entry.type, path, signal ?? new AbortController().signal, () => BACKGROUND);
   }
 
   /**

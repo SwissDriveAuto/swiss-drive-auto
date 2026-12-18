@@ -4,7 +4,8 @@
  * of `tools/map/test-helpers.ts` is moved by 7 km east and 1 km south, so its
  * four 1 km cells are E 2607-2608 km × N 1199-1200 km: one cell in each of
  * the blocks 2592-1184, 2592-1200, 2608-1184 and 2608-1200, which meet at
- * E 2608 km / N 1200 km. Its main road crosses both boundary lines.
+ * E 2608 km / N 1200 km. Its main road crosses both boundary lines; each cell
+ * has a fictional settlement and station (`writePlacesGpkg`).
  */
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,7 +37,7 @@ export interface CornerBlocks {
 /** Builds the four corner blocks into `<outDir>/ch` and, with `publish`, publishes them into `<outDir>/published`. */
 export async function buildCornerBlocks(outDir: string, opts: { publish?: boolean; jobs?: number; log?: (line: string) => void } = {}): Promise<CornerBlocks> {
   const log = opts.log ?? (() => {});
-  const fx = await writeFixture({ offset: CORNER_OFFSET });
+  const fx = await writeFixture({ offset: CORNER_OFFSET, places: true });
   try {
     const mapDir = path.join(outDir, 'ch');
     await mkdir(mapDir, { recursive: true });

@@ -17,8 +17,11 @@
  *   revisions it was made on), whatever the catalog's active ones are; blocks outside it are not added. A world plays
  *   one release: to play another, the host disposes the game and starts it again with a world opened on that release.
  */
-import { blockRect, parseBlockId, blocksAround } from '../../tools/lib/blocks.ts';
+import { blockOf, blockRect, parseBlockId, blocksAround } from '../../tools/lib/blocks.ts';
 import { checkCatalog, type Catalog, type Credits } from '../../tools/blocks/publish-format.ts';
+import { PLACE_OVERVIEW_PATH, placesInFrame } from '../../tools/blocks/place-overview.ts';
+import { isFormat } from '../../tools/lib/format-id.ts';
+import { PLACES_FORMAT, type PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { PreloadArea, PreloadKind } from './area-files.ts';
 import { Stitch } from './block-stitch.ts';
@@ -103,6 +106,8 @@ export class PublishedWorld implements TileSource {
   /** Counts the blocks that joined (the merged graph and places are made again after one). */
   private version = 0;
   private readonly nav = new Map<'graph' | 'places', { version: number; promise: Promise<ArrayBuffer> }>();
+  /** The catalog's place overview in the world frame, read once. */
+  private overview: Promise<PlacesFile | undefined> | undefined;
 
   private constructor(o: PublishedWorldOptions, openOptions: PublishedSourceOptions, catalog: Catalog | undefined, first: PublishedSource, manifest: WorldManifest) {
     this.openOptions = openOptions;
@@ -145,7 +150,12 @@ export class PublishedWorld implements TileSource {
     delete (base as Partial<PublishedWorldOptions>).runner;
     const first = await PublishedSource.open({ ...base, ...PublishedWorld.pin(o.release, start) });
     const manifest = await first.worldManifest();
-    return new PublishedWorld(o, base, catalog, first, manifest);
+    const world = new PublishedWorld(o, base, catalog, first, manifest);
+    // the place overview is read now, in the background lane, while URLs a host handed out with the catalog are fresh
+    world.overviewPlaces().catch((err: unknown) => {
+      if (!world.abort.signal.aborted) world.log(`the place overview could not be read (${err instanceof Error ? err.message : String(err)}); the search covers the open blocks`);
+    });
+    return world;
   }
 
   private static pin(release: Release | undefined, id: string): Pick<PublishedSourceOptions, 'revision' | 'indexSha256'> {
@@ -208,6 +218,53 @@ export class PublishedWorld implements TileSource {
   /** The blocks tried so far: open, being opened, unavailable or left out (another grid). */
   get blocks(): WorldBlock[] {
     return [...this.states.values()].map(({ id, state, revision, why }) => ({ id, state, ...(revision ? { revision } : {}), ...(why ? { why } : {}) }));
+  }
+
+  /** The open blocks' rectangles, LV95. */
+  loadedAreas(): { minE: number; minN: number; maxE: number; maxN: number }[] {
+    return [...this.sources.keys()].map((id) => blockRect(parseBlockId(id)));
+  }
+
+  /**
+   * Whether the world has or can grow to (e, n) (LV95): a block open there, or one the world may open (an active block
+   * of the catalog, or of the pinned release) that was not left out and is not waiting to be tried again.
+   */
+  reaches(e: number, n: number): boolean {
+    let id: string;
+    try {
+      id = blockOf(e, n).id;
+    } catch {
+      return false;
+    }
+    if (this.sources.has(id)) return true;
+    if (!this.neighbours || this.abort.signal.aborted) return false;
+    const s = this.states.get(id);
+    if (s?.state === 'left out' || (s?.state === 'unavailable' && (s.retryAt ?? Infinity) > Date.now())) return false;
+    return this.release ? Object.hasOwn(this.release, id) : !!this.catalog_?.blocks[id]?.active;
+  }
+
+  /**
+   * The catalog's place overview (`Catalog.places`: the settlements, stations, piers and cable cars of every published
+   * block) in the world's frame, only the places of blocks the world can open (`reaches`); undefined when the catalog
+   * names none or could not be read (offline), or when neighbours do not join. Read once, in the background lane.
+   */
+  overviewPlaces(signal?: AbortSignal): Promise<PlacesFile | undefined> {
+    const entry = this.catalog_?.places;
+    if (!entry || !this.neighbours) return Promise.resolve(undefined);
+    this.overview ??= (async () => {
+      const bytes = await this.first.catalogFile(PLACE_OVERVIEW_PATH, entry, this.abort.signal);
+      const file = JSON.parse(new TextDecoder().decode(bytes)) as PlacesFile;
+      if (!isFormat(file.format, PLACES_FORMAT) || !Array.isArray(file.places) || !file.origin) throw new PublishedError('the place overview is not a places file with an origin');
+      return placesInFrame(file, this.first.index.origin);
+    })();
+    // a failed read is tried again by the next caller
+    const p = this.overview;
+    p.catch(() => this.overview === p && (this.overview = undefined));
+    return abortable(p, signal).then((f) => {
+      if (!f) return f;
+      const o = this.first.index.origin;
+      return { ...f, places: f.places.filter((pl) => this.reaches(o.e0 + pl[2], o.n0 - pl[3])) };
+    });
   }
 
   /** Hears the grown manifest each time a block joins; returns the way to stop. */
