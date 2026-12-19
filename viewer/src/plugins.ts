@@ -8,6 +8,7 @@
  * and the plugin is dropped (whatever it registered before the error is removed); a listener, slot callback,
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
+import type { Locale } from './i18n.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
 import type { Options, Settings } from './settings.ts';
 import type { UserStore } from './user-store.ts';
@@ -305,6 +306,8 @@ export interface PluginContext<Handle = unknown> {
   readonly settings: PluginSettings;
   /** Shows a note at the top of the screen (the engine's own notes). */
   note(text: string): void;
+  /** The language of the game's texts (fixed for the game's life: a change on the settings page reloads the page). */
+  readonly locale: Locale;
   /** Aborted when the game is disposed (for the plugin's own listeners and requests). */
   readonly signal: AbortSignal;
 }

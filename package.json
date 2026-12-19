@@ -13,6 +13,7 @@
     "./tools/publish": "./tools/blocks/publish.ts",
     "./tools/publish-format": "./tools/blocks/publish-format.ts",
     "./user-data": "./viewer/src/user-data.ts",
+    "./i18n": "./viewer/src/i18n.ts",
     "./tools/storage": "./tools/storage/index.ts",
     "./package.json": "./package.json"
   },

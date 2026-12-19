@@ -79,6 +79,8 @@ import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positio
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
+import { gameLocale, saveLanguage, storedLanguage, useLocale } from './locale.ts';
+import type { Locale } from './i18n.ts';
 import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent } from './plugins.ts';
 
 const EYE_HEIGHT = 1.6;
@@ -195,6 +197,11 @@ export interface GameOptions {
   loading?: LoadingScreen;
   /** Plugins (plugins.ts, viewer/ENGINE.md), set up in this order before the world loads. */
   plugins?: readonly GamePlugin<GameHandle>[];
+  /**
+   * The language of the game's texts (i18n.ts `LOCALES`); undefined: the player's choice on the settings page, else
+   * the browser's first supported language, else English (`gameLocale(settingsStorage)`).
+   */
+  locale?: Locale;
 }
 
 export interface GameHandle {
@@ -239,6 +246,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     ...(options.source.overviewPlaces ? { overviewPlaces: (own?: AbortSignal) => options.source!.overviewPlaces!(own ? AbortSignal.any([own, signal]) : signal) } : {}),
     ...(options.source.loadedAreas ? { loadedAreas: () => options.source!.loadedAreas!() } : {}),
   };
+  // the language before any text is built (a catalog other than English is loaded first)
+  const locale = await useLocale(options.locale ?? gameLocale(settingsStorage));
   container.classList.add('yourmap-game');
   container.innerHTML = GAME_MARKUP;
   /** An element of the game's markup, by id. */
@@ -525,6 +534,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
+    ...(settingsStorage
+      ? {
+          language: {
+            active: locale,
+            stored: () => storedLanguage(settingsStorage),
+            choose: (l: Locale | undefined) => {
+              if (saveLanguage(settingsStorage, l)) location.reload();
+            },
+          },
+        }
+      : {}),
     layout: () => keyLayout,
     apply: applySettings,
     pages: () => plugins.slots.get('settings.sections'),
@@ -2216,6 +2236,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
+      locale,
       signal,
     });
     alive();

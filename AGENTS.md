@@ -51,6 +51,12 @@ If personal information is found in the history, stop and tell the owner; do not
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. See the spec, §4.1.
 - Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
 
+### Texts and languages
+
+- The game speaks every language in `LOCALES` (`viewer/src/i18n.ts`). Never hard-code a player-visible text, in English or any other language: add a key to the English catalog (`viewer/src/i18n/en/<namespace>.ts`) and the translated key to **every** other language in the same change, using the terms of `viewer/src/i18n/GLOSSARY.md`. `catalogs.test.ts` fails when a language misses a key or a placeholder.
+- Write whole sentences with placeholders and plural forms, never sentences glued from pieces. The rules are in `viewer/src/i18n/README.md`, which also says how to add a language.
+- Console and log messages, developer errors, units, place names and data credits stay as they are.
+
 ### Other hosts
 
 - Other apps, including hosted clients, depend on this engine and its tools. Put shared fixes and features in the engine so every host benefits. Expose host choices through public options or hooks (`viewer/ENGINE.md`). Keep private client names and client-specific logic out of this repository.

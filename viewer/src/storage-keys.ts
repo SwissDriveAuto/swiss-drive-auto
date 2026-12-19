@@ -17,6 +17,9 @@ export const KEY_PREFIX = 'yourmap.';
 export const SETTINGS_KEY = `${KEY_PREFIX}settings.v1`;
 export const LEGACY_SETTINGS_KEY = 'vt.settings.v1';
 
+/** The language the player chose (a `Locale` of i18n.ts); none: the browser's. Read by hosts too, before the game starts. */
+export const LANGUAGE_KEY = `${KEY_PREFIX}language`;
+
 /**
  * The value under `key`; when there is none and `legacyKey` has one, that
  * value is copied to `key` and `legacyKey` is removed. Where the copy fails

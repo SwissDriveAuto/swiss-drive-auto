@@ -31,6 +31,8 @@ import {
   type Slot,
 } from './bindings.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
+import { LOCALE_NAMES, LOCALES, matchLocale, type Locale } from './i18n.ts';
+import { t } from './locale.ts';
 import type { PluginPage } from './plugins.ts';
 import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
@@ -56,6 +58,8 @@ export interface SettingsHost {
   hidden?: ReadonlySet<keyof Options>;
   /** Actions of features the game runs without (removing trees everywhere without removals): not shown. */
   hiddenActions?: ReadonlySet<ActionId>;
+  /** The language picker: the active language, the stored choice (undefined: the browser's) and choosing one (saves it and reloads the page); undefined: no picker (no storage). */
+  language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): void };
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
 }
@@ -514,8 +518,26 @@ export class SettingsPage {
     return [el('h3', {}, 'Vehicles'), this.optionsTable(s, VEHICLE_OPTIONS), el('h3', {}, 'Races'), this.optionsTable(s, RACE_OPTIONS), el('h3', {}, 'Sound'), this.optionsTable(s, SOUND_OPTIONS)];
   }
 
+  /** The language picker (first on the world tab): automatic (the browser's) or a language; a change reloads the page. */
+  private languagePicker(): Node[] {
+    const lang = this.host.language;
+    if (!lang) return [];
+    const browser = typeof navigator === 'undefined' ? undefined : matchLocale(navigator.languages ?? [navigator.language]);
+    const select = el('select', { id: 'opt-language' });
+    select.append(el('option', { value: '', selected: !lang.stored() }, t('settings.language.auto', { name: LOCALE_NAMES[browser ?? 'en'] })));
+    for (const l of LOCALES) select.append(el('option', { value: l, selected: lang.stored() === l, lang: l }, LOCALE_NAMES[l]));
+    select.addEventListener('change', () => lang.choose((select.value || undefined) as Locale | undefined));
+    const table = el('table', { className: 'settings-table options' });
+    const tr = table.insertRow();
+    const labelCell = tr.insertCell();
+    labelCell.append(el('label', { htmlFor: 'opt-language' }, t('settings.language')), el('div', { className: 'small' }, t('settings.language.note')));
+    tr.insertCell().append(select);
+    return [el('h3', {}, t('settings.language')), table];
+  }
+
   private worldTab(s: Settings): Node[] {
     return [
+      ...this.languagePicker(),
       el('h3', {}, 'Graphics'),
       this.optionsTable(s, GRAPHICS_OPTIONS),
       el('p', { className: 'small' }, 'For a slow computer: quality lowest, resolution 50 %, trees and distant buildings off. The frame-rate box (top left) shows the effect.'),

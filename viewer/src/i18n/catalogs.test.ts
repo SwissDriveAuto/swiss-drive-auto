@@ -1,0 +1,57 @@
+/**
+ * Every language has every key of the English catalog, no more, with the same placeholders, and every key sits in the
+ * namespace its file names (`races.*` in races.ts), so two namespaces never overwrite each other's keys.
+ */
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { LOCALES, type Catalog, type Message } from '../i18n.ts';
+
+const dir = import.meta.dirname;
+const namespaces = readdirSync(path.join(dir, 'en'))
+  .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
+  .map((f) => f.slice(0, -3));
+
+async function load(locale: string, ns: string): Promise<Catalog> {
+  const mod = (await import(`./${locale}/${ns}.ts`)) as Record<string, Catalog>;
+  return mod[ns]!;
+}
+/** The placeholders of a message (all forms of a plural); `count` may be left out of a form ("one gate"). */
+function placeholders(m: Message): string[] {
+  const texts = typeof m === 'string' ? [m] : Object.values(m);
+  return [...new Set(texts.flatMap((t) => [...(t ?? '').matchAll(/\{(\w+)\}/g)].map((x) => x[1]!)))].filter((p) => p !== 'count').sort();
+}
+
+describe('engine catalogs', () => {
+  it('keep every key in its namespace, and the namespaces apart', async () => {
+    const { messages } = await import('./en/index.ts');
+    let total = 0;
+    for (const ns of namespaces) {
+      const en = await load('en', ns);
+      for (const key of Object.keys(en)) assert.ok(key.startsWith(`${ns}.`), `${key} is in ${ns}.ts`);
+      total += Object.keys(en).length;
+    }
+    assert.equal(Object.keys(messages).length, total);
+  });
+
+  for (const locale of LOCALES.filter((l) => l !== 'en')) {
+    it(`${locale}: has every English key with the same placeholders`, async () => {
+      for (const ns of namespaces) {
+        const en = await load('en', ns);
+        const tr = await load(locale, ns);
+        assert.deepEqual(Object.keys(tr).sort(), Object.keys(en).sort(), `${locale}/${ns}.ts keys`);
+        for (const [key, m] of Object.entries(en)) {
+          const t = tr[key]!;
+          assert.equal(typeof t, typeof m, `${locale} ${key}: string or plural like English`);
+          if (typeof t !== 'string') assert.ok(t.other, `${locale} ${key}: a plural has other`);
+          for (const text of typeof t === 'string' ? [t] : Object.values(t)) assert.ok(text?.trim(), `${locale} ${key}: not empty`);
+          assert.deepEqual(placeholders(t), placeholders(m), `${locale} ${key}: placeholders`);
+        }
+      }
+      const { messages } = (await import(`./${locale}/index.ts`)) as { messages: Catalog };
+      const { messages: en } = await import('./en/index.ts');
+      assert.equal(Object.keys(messages).length, Object.keys(en).length);
+    });
+  }
+});

@@ -1,0 +1,48 @@
+# Glossary
+
+The game's terms in every language. Use these words in every namespace so the same thing has the same name everywhere. Address the player informally (Italian *tu*, French *tu*, German *du*, Spanish *tú*, Portuguese *tu*, Russian *ты*, Serbian *ti*, Lithuanian *tu*, Turkish *sen*, Romanian *tu*, Albanian *ti*, Romansh *ti*). Buttons are short verbs or nouns, as in English.
+
+| en | it | fr | de | es | pt | ro | rm | ru | sq | sr-Latn | lt | tr |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| race | gara | course | Rennen | carrera | corrida | cursă | cursa | гонка | garë | trka | lenktynės | yarış |
+| checkpoint | checkpoint | point de passage | Checkpoint | punto de control | ponto de controlo | punct de control | punct da controlla | контрольная точка | pikë kontrolli | kontrolna tačka | kontrolinis taškas | kontrol noktası |
+| gate | porta | porte | Tor | puerta | porta | poartă | porta | ворота | portë | kapija | vartai | kapı |
+| start (of a race) | partenza | départ | Start | salida | partida | start | partenza | старт | nisje | start | startas | başlangıç |
+| finish | arrivo | arrivée | Ziel | meta | meta | sosire | finala | финиш | mbërritje | cilj | finišas | bitiş |
+| ramp | rampa | tremplin | Rampe | rampa | rampa | rampă | rampa | трамплин | rampë | rampa | tramplinas | rampa |
+| lap | giro | tour | Runde | vuelta | volta | tur | rundella | круг | xhiro | krug | ratas | tur |
+| circuit (laps) | circuito | circuit | Rundkurs | circuito | circuito | circuit | circuit | кольцевая трасса | qark | kružna staza | žiedinė trasa | pist (turlu) |
+| point to point | da punto a punto | point à point | von A nach B | de punto a punto | de ponto a ponto | de la punct la punct | da punct a punct | из точки в точку | nga pika në pikë | od tačke do tačke | iš taško į tašką | noktadan noktaya |
+| best time | miglior tempo | meilleur temps | Bestzeit | mejor tiempo | melhor tempo | cel mai bun timp | il meglier temp | лучшее время | koha më e mirë | najbolje vreme | geriausias laikas | en iyi süre |
+| ghost car | auto fantasma | voiture fantôme | Geisterauto | coche fantasma | carro fantasma | mașină fantomă | auto fantom | машина-призрак | makinë fantazmë | auto-duh | vaiduoklis automobilis | hayalet araba |
+| test drive | prova | essai | Testfahrt | prueba | teste | test | prova | тестовый заезд | provë | probna vožnja | bandomasis važiavimas | test sürüşü |
+| leaderboard | classifica | classement | Rangliste | clasificación | classificação | clasament | classament | таблица лидеров | renditje | rang-lista | lyderių lentelė | sıralama |
+| map | mappa | carte | Karte | mapa | mapa | hartă | charta | карта | hartë | mapa | žemėlapis | harita |
+| minimap | minimappa | mini-carte | Minikarte | minimapa | minimapa | minihartă | minicharta | мини-карта | minihartë | mini-mapa | mini žemėlapis | mini harita |
+| destination | destinazione | destination | Ziel | destino | destino | destinație | destinaziun | пункт назначения | destinacion | odredište | tikslas | hedef |
+| route | percorso | itinéraire | Route | ruta | percurso | traseu | itinerari | маршрут | itinerar | ruta | maršrutas | rota |
+| teleport (verb) | teletrasportarsi | se téléporter | teleportieren | teletransportarse | teletransportar-se | teleportare | teleportar | телепортироваться | teleportohu | teleportuj se | teleportuotis | ışınlan |
+| walk | camminare | marcher | gehen | caminar | caminhar | mers pe jos | ir a pe | идти пешком | ec në këmbë | hodaj | eiti pėsčiomis | yürü |
+| fly | volare | voler | fliegen | volar | voar | zbor | sgular | летать | fluturo | leti | skristi | uç |
+| drive | guidare | conduire | fahren | conducir | conduzir | condus | manischar | ехать / вести | ngas | vozi | vairuoti | sür |
+| car | auto | voiture | Auto | coche | carro | mașină | auto | машина | makinë | auto | automobilis | araba |
+| motorbike | moto | moto | Motorrad | moto | mota | motocicletă | moto | мотоцикл | motor | motor | motociklas | motosiklet |
+| handbrake | freno a mano | frein à main | Handbremse | freno de mano | travão de mão | frână de mână | frain a maun | ручной тормоз | frena e dorës | ručna kočnica | rankinis stabdys | el freni |
+| throttle | acceleratore | accélérateur | Gas | acelerador | acelerador | accelerație | gas | газ | gaz | gas | greitis (dujos) | gaz |
+| settings | impostazioni | réglages | Einstellungen | ajustes | definições | setări | parameters | настройки | cilësimet | podešavanja | nustatymai | ayarlar |
+| help | aiuto | aide | Hilfe | ayuda | ajuda | ajutor | agid | справка | ndihmë | pomoć | pagalba | yardım |
+| note (message at the top) | nota | note | Hinweis | nota | nota | notă | nota | подсказка | shënim | napomena | pastaba | not |
+| key (keyboard) | tasto | touche | Taste | tecla | tecla | tastă | tasta | клавиша | tast | taster | klavišas | tuş |
+| gamepad | gamepad | manette | Gamepad | mando | comando | gamepad | gamepad | геймпад | levë loje | gejmped | žaidimų pultas | oyun kumandası |
+| graphics quality | qualità grafica | qualité graphique | Grafikqualität | calidad gráfica | qualidade gráfica | calitate grafică | qualitad grafica | качество графики | cilësia grafike | kvalitet grafike | grafikos kokybė | grafik kalitesi |
+| frame rate | frame rate | images par seconde | Bildrate | fotogramas por segundo | taxa de fotogramas | cadre pe secundă | maletgs per secunda | частота кадров | kuadro për sekondë | broj frejmova | kadrų dažnis | kare hızı |
+| building | edificio | bâtiment | Gebäude | edificio | edifício | clădire | edifizi | здание | ndërtesë | zgrada | pastatas | bina |
+| tree | albero | arbre | Baum | árbol | árvore | copac | planta | дерево | pemë | drvo | medis | ağaç |
+| roof | tetto | toit | Dach | tejado | telhado | acoperiș | tetg | крыша | çati | krov | stogas | çatı |
+| level (floor) | piano | étage | Stockwerk | planta | piso | etaj | plaun | этаж | kat | sprat | aukštas | kat |
+| block (map block) | blocco | bloc | Block | bloque | bloco | bloc | bloc | блок | bllok | blok | blokas | blok |
+| revision | revisione | révision | Revision | revisión | revisão | revizie | revisiun | ревизия | rishikim | revizija | versija | revizyon |
+| save | salva | enregistrer | speichern | guardar | guardar | salvează | memorisar | сохранить | ruaj | sačuvaj | išsaugoti | kaydet |
+| delete | elimina | supprimer | löschen | eliminar | eliminar | șterge | stizzar | удалить | fshi | obriši | ištrinti | sil |
+| share / publish | pubblica | publier | veröffentlichen | publicar | publicar | publică | publitgar | опубликовать | publiko | objavi | paskelbti | yayınla |
+| sign in | accedi | se connecter | anmelden | iniciar sesión | iniciar sessão | conectare | s'annunziar | войти | hyr | prijavi se | prisijungti | giriş yap |

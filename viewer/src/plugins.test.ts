@@ -20,6 +20,7 @@ const base = (): ContextBase<string> => ({
   races: { addShared: async () => '', removeShared() {}, goToStart: async () => false, start: async () => {} },
   settings: { get: defaultSettings, options: () => ({ ...DEFAULT_OPTIONS }), apply: () => true },
   note() {},
+  locale: 'en',
   signal: new AbortController().signal,
 });
 
