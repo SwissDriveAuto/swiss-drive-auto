@@ -24,6 +24,8 @@ Early development: the project is defined by its [specification](docs/PROJECT_SP
 MAP_DIR=data/world-ti HOUSE_DIR=data/personal/house npm run viewer:dev
 ```
 
+Or, without a house and in any shell, by a part of the map's name: `npm run play -- world-ti` (it opens the browser; without a name it lists your maps).
+
 `MAP_DIR` is the built world package and `HOUSE_DIR` your house package; leave out `HOUSE_DIR=…` for the world without the house. Then open `https://localhost:5173/`.
 
 ### 1. Prerequisites
