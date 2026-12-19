@@ -426,7 +426,8 @@ export class RaceMap implements MapOverlay {
 
   private tabEntry(tab: TabRace): Entry {
     const races = this.host.races;
-    const d = tab.doc;
+    // flags, routes and estimates in this map's frame (the race may come from another block of the map)
+    const d = races.toFrame(tab.doc);
     const est = d.start ? races.estimateFor(d) : undefined;
     const results = races.resultsOf(d.id);
     const race = { id: d.id, name: d.name, kind: d.kind, laps: d.laps, gates: d.checkpoints.length, ramps: d.ramps.length };
@@ -576,8 +577,13 @@ export class RaceMap implements MapOverlay {
     const own = r.own;
     const editing = !!own && e?.race.id === r.id;
     const row = r.row;
-    const title = el('div', { className: 'race-title race-link', textContent: r.name, title: t('races.list.showRace') });
+    const title = el('div', { className: 'race-title race-link', textContent: r.name, title: t('races.list.showRace'), tabIndex: 0, role: 'button' });
     title.addEventListener('click', () => this.showRace(r.id));
+    title.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      ev.preventDefault();
+      this.showRace(r.id);
+    });
     const notes = own ? [...(own.problem ? [t('races.info.problem', { problem: own.problem })] : []), ...(own.unsaved ? [t('races.info.unsaved')] : []), ...(own.mismatch ? [own.mismatch] : [])] : [];
     // the actions as small icons on the right; the rest (and delete) are in the race's box
     const actions = el(

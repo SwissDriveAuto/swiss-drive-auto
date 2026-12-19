@@ -483,17 +483,20 @@ export class Races {
     const s = this.host.store;
     if (!(await this.safely('races.note.deleteFailed', () => s.remove('races', id)))) return;
     if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
-    await this.dropTimes(id);
+    await this.dropTimes(id).catch((err) => console.warn(`[races] results of ${id} not removed:`, err));
     this.docs.delete(id);
     this.drafts.delete(id);
     this.refreshScene();
     this.emit();
   }
 
-  /** Moves race `id`'s best times and ghosts into the store's trash. */
+  /**
+   * Moves race `id`'s best times and ghosts into the store's trash. Throws when the best times could not be removed
+   * (they stay, in memory too); a ghost that cannot be removed is only logged.
+   */
   private async dropTimes(id: string): Promise<void> {
     const s = this.host.store;
-    if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id).catch(() => undefined);
+    if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id);
     this.results.delete(id);
     this.resultIds.delete(id);
     for (const vehicle of VEHICLE_CHOICES)
@@ -513,14 +516,20 @@ export class Races {
     const id = after.id;
     if (!before || (!this.results.has(id) && !this.resultIds.has(id))) return false;
     if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
+    // a run of the old course (finished and waiting for a restart, too) would record its time on the new one
+    if (this.active?.race.id === id) this.abort(t('races.run.courseChanged'));
     await this.dropTimes(id);
     return true;
   }
 
   /** The note after a save: the times started again when the course changed (`resetTimesIfOtherCourse`). */
   private async noteSaved(before: RaceDoc | undefined, doc: RaceDoc): Promise<void> {
-    const reset = await this.resetTimesIfOtherCourse(before, doc);
-    this.host.note(t(reset ? 'races.note.savedTimesReset' : 'races.note.saved', { name: doc.name }));
+    try {
+      const reset = await this.resetTimesIfOtherCourse(before, doc);
+      this.host.note(t(reset ? 'races.note.savedTimesReset' : 'races.note.saved', { name: doc.name }));
+    } catch (err) {
+      this.host.note(t('races.note.timesNotReset', { name: doc.name, error: err instanceof Error ? err.message : String(err) }));
+    }
   }
 
   // ---------------------------------------------------------------- editing
@@ -777,6 +786,11 @@ export class Races {
   }
 
   /** The estimate of a race that is not in the store (a plugin's tab of the list), routed like the player's own. */
+  /** `race` moved into this map's frame (race-model.ts `inFrame`): a race made from another block of the map, as `addShared` stores it. */
+  toFrame(race: RaceDoc): RaceDoc {
+    return inFrame(race, this.host.stamp);
+  }
+
   estimateFor(r: RaceDoc): RaceEstimate | undefined {
     return this.estimateOf(r);
   }

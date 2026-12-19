@@ -237,6 +237,9 @@ describe('the start faces the gate after it', () => {
     assert.ok(Math.abs(Math.abs(yawOf(e)) - Math.PI) < 0.01);
     e.rotate(0, { kind: 'start' });
     assert.equal(yawOf(e), 0);
+    // a rename keeps the heading set by hand (a road may leave northwards and bend round to the gate)
+    e.rename('Renamed');
+    assert.equal(yawOf(e), 0);
   });
   it('a sprint without checkpoints looks at its finish; a gate on the start says nothing', () => {
     const r = editor().race;

@@ -230,6 +230,8 @@ describe('race files', () => {
     assert.equal(stampDiffers(made, { ...STAMP, data: 'swissALTI3D 2022, SWISSIMAGE 2023, swissTLM3D 2026' }), '');
     // a dataset the race was not made with does not count
     assert.equal(stampDiffers(made, { ...STAMP, data: 'swissALTI3D 2022, swissTLM3D 2026, swissBUILDINGS3D 3.0 Beta 2024' }), '');
+    // a dataset without years in the loaded blocks (no imagery there) is no new data
+    assert.equal(stampDiffers({ ...STAMP, data: 'swissALTI3D 2021/2022, SWISSIMAGE ' }, { ...STAMP, data: 'swissALTI3D 2022, SWISSIMAGE ' }), '');
     // the roads rebuilt from a newer release
     assert.equal(stampDiffers(made, { ...STAMP, data: 'swissALTI3D 2022, swissTLM3D 2027' }), 'data');
   });
