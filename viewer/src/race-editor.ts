@@ -20,6 +20,21 @@ const round = (v: number, step: number) => Math.round(v / step) * step;
 /** Positions are kept to the centimetre, angles to a thousandth of a radian. */
 const tidyPose = <T extends Pose>(p: T): T => ({ ...p, x: round(p.x, 0.01), z: round(p.z, 0.01), yaw: round(Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw)), 0.001) });
 
+/**
+ * Turns the start round (180°, so it stays along its street) when it faces away from the gate after it: the first
+ * checkpoint, else a sprint's finish. A start clicked on a road takes one of the road's two directions; this picks the
+ * one towards the course. Forward is (−sin yaw, −cos yaw). Gates closer than a metre say nothing about the way.
+ */
+export function faceNextGate(r: RaceDoc): void {
+  const s = r.start;
+  const g = r.checkpoints[0] ?? (r.kind === 'sprint' ? r.finish : undefined);
+  if (!s || !g) return;
+  const dx = g.x - s.x;
+  const dz = g.z - s.z;
+  if (Math.hypot(dx, dz) < 1) return;
+  if (-Math.sin(s.yaw) * dx - Math.cos(s.yaw) * dz < 0) Object.assign(s, tidyPose({ ...s, yaw: s.yaw + Math.PI }));
+}
+
 interface Snapshot {
   race: string;
   selection: Selection | undefined;
@@ -73,9 +88,10 @@ export class RaceEditor {
   }
 
   /** Runs one edit as an undo step. */
-  private edit(fn: (r: RaceDoc) => void): void {
+  private edit(fn: (r: RaceDoc) => void, opts: { turn?: boolean } = {}): void {
     const before = this.snapshot();
     fn(this.race);
+    if (!opts.turn) faceNextGate(this.race);
     if (JSON.stringify(this.race) === before.race && before.lastCreated === this.lastCreated) {
       this.changed();
       return;
@@ -278,10 +294,16 @@ export class RaceEditor {
   /** Moves the selection (or `s`) to (x, z), keeping its heading unless `yaw` is given. */
   move(x: number, z: number, yaw?: number, s: Selection | undefined = this.selection): void {
     if (!s || !this.exists(s)) return;
-    this.edit(() => {
-      const p = this.pose(s)!;
-      Object.assign(p, tidyPose({ ...p, x, z, yaw: yaw ?? p.yaw }));
-    });
+    const p0 = this.pose(s)!;
+    // only turned on the spot (rotate, the turn keys): the player's heading stays, even facing away from the next gate
+    const turn = round(x, 0.01) === p0.x && round(z, 0.01) === p0.z;
+    this.edit(
+      () => {
+        const p = this.pose(s)!;
+        Object.assign(p, tidyPose({ ...p, x, z, yaw: yaw ?? p.yaw }));
+      },
+      { turn },
+    );
   }
 
   /** Moves by (dx, dz) and turns by `dyaw`. */
