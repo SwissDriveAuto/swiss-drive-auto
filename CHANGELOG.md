@@ -2,6 +2,12 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.7 — 2026-12-19
+
+Not breaking.
+
+- The `race.finished` box hides itself while it is empty, so an entry may remove its element after rendering (for example once it knows it has nothing to say) without leaving an empty box on screen.
+
 ## 0.2.6 — 2026-12-19
 
 Races list polish. Not breaking.
