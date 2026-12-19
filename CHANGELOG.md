@@ -2,6 +2,14 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.1.12 — 2026-12-19
+
+The whole country's towns in the map's search and on the map. Not breaking: a new option and fields.
+
+- `startGame({ countryPlaces })`: the URL of a places file with an LV95 `origin`; the engine's own `ch-places.json` (package export `./engine/ch-places.json`, written by `npm run blocks -- overview`) holds every municipality as a town ranked by its population, the settlements and localities of at least 20 inhabitants, stations, boat piers and cable cars of Switzerland (about 13,000 places, 172 KB gzip). The search finds the places neither the loaded area nor the place overview lists (by name, within 1.5 km): where the world can reach them (`TileSource.reaches`, or inside its extent) choosing one teleports there; elsewhere the hit is `noMap`, listed as "no map yet", and choosing it shows the place on the map's outline with a message, without a destination. Their names are drawn on the map like the loaded area's (the biggest towns from the farthest zoom). The local app passes its `ch-places.json`.
+- A teleport more than `TELEPORT.noMapBeyond` (1 km) beyond the extent of a world that says what it reaches, to a point it cannot reach, is refused with "No map there yet" instead of being kept at the edge.
+- `readStops` (tools): the public transport stops of a GeoPackage, split out of `readPlaces`.
+
 ## 0.1.11 — 2026-12-18
 
 Search the whole published map, see the whole country on the map, and teleport to blocks not open yet. Not breaking: new optional fields, options and methods.
