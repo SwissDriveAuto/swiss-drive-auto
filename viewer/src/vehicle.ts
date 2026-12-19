@@ -12,7 +12,8 @@
  * - Vertical: the four wheels sample the ground; the body takes their mean
  *   height, pitch and roll. Where the ground falls away faster than the
  *   suspension can follow (a crest at speed) the car leaves it and falls
- *   with gravity until it lands.
+ *   with gravity until it lands. In the air steering turns the car and its
+ *   flight together (arcade, as the motorbike).
  * - Collision: three spheres along the body against the obstacle
  *   world (buildings and the house); a hit removes the speed into the wall
  *   and some of the rest, so the car stops or slides along. Steps of
@@ -164,6 +165,8 @@ export const CAR = {
   gravity: 9.81,
   /** Extra downward acceleration the suspension can follow before the car leaves the ground, m/s². */
   suspension: 8,
+  /** Yaw rate at full steer in the air, rad/s: the car turns with its flight, as the motorbike does (arcade). */
+  airYaw: 1.1,
   /**
    * Collision spheres: radius, and the lowest point they reach above the
    * wheels' contact, m. Building parts lower than that (where the data puts a
@@ -321,6 +324,8 @@ export class Vehicle implements DriveVehicle {
       const k = Math.exp(-CAR.drag * Math.hypot(vf, vr) * dt);
       vf *= k;
       vr *= k;
+      // steering turns the car and its flight together (the velocity below is rebuilt along the new heading)
+      this.yaw -= Math.max(-1, Math.min(1, input.steer)) * CAR.airYaw * dt;
       this.wheelSpin += (vf / CAR.wheelRadius) * dt;
     }
 

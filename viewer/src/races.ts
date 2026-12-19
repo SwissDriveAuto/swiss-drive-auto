@@ -26,7 +26,7 @@ import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, stampDiffers, classKey, classLabel, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
-import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
+import { BOOST_TIME, boostLabel, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
 import { RACE_TOP_SPEED_KMH, VEHICLE_CHOICES } from './settings.ts';
 import type { UserStore } from './user-store.ts';
 import type { VehicleKind } from './vehicle.ts';
@@ -191,6 +191,7 @@ export class Races {
   private estimatesRetried = 0;
   private active: ActiveRun | undefined;
   private readonly boosts = new BoostTracker();
+  private readonly launches = new LaunchTracker();
   private attached: Driving | undefined;
   /** The race being edited (both designers). */
   editor: RaceEditor | undefined;
@@ -550,6 +551,7 @@ export class Races {
     for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
     for (const [id, r] of want) this.scene.setRamps(id, r.ramps);
     this.boosts.reset();
+    this.launches.reset();
     // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
     this.scene.setStartMarkers(
       [...this.docs.keys()]
@@ -859,6 +861,7 @@ export class Races {
     const p = d.vehicle.position;
     this.active = { race, run, counts, opts, recorder: new GhostRecorder(), vehicle, trees, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
+    this.launches.reset();
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
@@ -936,6 +939,15 @@ export class Races {
         this.host.rumble(0.3, 0.8, 250);
         this.message(`Boost ${boostLabel(ramps[hit.ramp]!.ramp.boost)}: ${Math.round(hit.target * 3.6)} km/h`);
       }
+    }
+    // off a ramp's top edge: launched at the ramp's angle
+    const p0 = v.position;
+    const launch = this.launches.update(ramps, { x: p0.x, y: p0.y, z: p0.z, vx: v.vx, vz: v.vz, grounded: v.grounded, ...(v.boost ? { boost: v.boost.target } : {}) });
+    if (launch) {
+      v.vx = launch.vx;
+      v.vz = launch.vz;
+      v.vy = launch.vy;
+      v.boost = undefined;
     }
     const a = this.active;
     if (!a) return;
