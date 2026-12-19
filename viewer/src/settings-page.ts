@@ -7,6 +7,9 @@
  * applies at once and is saved through the host.
  */
 import {
+  actionLabel,
+  actionNeg,
+  actionPos,
   actionSpec,
   buttonName,
   assign,
@@ -15,6 +18,7 @@ import {
   findConflicts,
   formatPad,
   GROUPS,
+  groupLabel,
   hasRoom,
   invertSource,
   keyName,
@@ -31,8 +35,8 @@ import {
   type Slot,
 } from './bindings.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
-import { LOCALE_NAMES, LOCALES, matchLocale, type Locale } from './i18n.ts';
-import { t } from './locale.ts';
+import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
+import { activeLocale, t, type EngineKey } from './locale.ts';
 import type { PluginPage } from './plugins.ts';
 import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
@@ -73,52 +77,55 @@ const CAPTURE_MS = 6000;
 /** An axis counts as moved when it is this far from where it rested when the capture began. */
 const AXIS_CAPTURE = 0.6;
 
-const OPTION_LABELS: Record<keyof Options, { label: string; percent?: boolean; note?: string; choices?: readonly string[] }> = {
-  mouseLook: { label: 'Mouse look speed', percent: true },
-  invertMouseY: { label: 'Invert mouse up / down' },
-  padLook: { label: 'Right stick: look speed (turn and up / down)', percent: true, note: 'lower turns more slowly' },
-  padMove: { label: 'Left stick: walking and flying speed', percent: true },
-  padSteer: { label: 'Left stick: steering sensitivity', percent: true, note: 'lower is gentler around the centre; full stick still steers fully' },
-  deadZone: { label: 'Stick dead zone', percent: true, note: 'raise it if the view drifts with the stick let go' },
-  moveCurve: { label: 'Left stick response curve', note: '1 is linear; higher is finer near the centre' },
-  lookCurve: { label: 'Right stick response curve', note: '1 is linear; higher is finer near the centre' },
-  invertY: { label: 'Invert right stick up / down' },
-  groundLook: {
-    label: 'Ground of world packages',
-    note: 'Y cycles it; the imagery is a reference layer: low is about 2 m per pixel everywhere, high the finest downloaded (low where there is none)',
-    choices: ['Game look: textures and trees', 'Aerial imagery, low', 'Aerial imagery, high'],
-  },
-  buildingLook: { label: 'Buildings of world packages', note: 'B cycles it', choices: ['Facades: windows, walls and roof tiles', 'Coloured: roofs from the imagery, plaster walls', 'Plain: one wall and one roof colour'] },
-  showStats: { label: 'Frame-rate box (top left)', note: 'also its ×' },
-  helpLevel: { label: 'Key help on screen', note: 'H steps through it: while driving full, driving keys only, none', choices: ['None', 'Driving keys only', 'Full help'] },
-  notes: { label: 'Notes at the top (what happened, key hints)', note: 'key hints: at the start, getting in and out of the car, a gamepad connected', choices: ['All notes', 'No key hints', 'None'] },
-  showCoords: { label: 'Coordinates: latitude and longitude, LV95 east and north, height above sea level' },
-  showAddress: { label: 'Location line: address, street, motorway and exit, or locality', note: 'world packages with the address layer' },
-  minimap: { label: 'Minimap (bottom right): roads, route and race gates', note: 'while driving close up, while flying zoomed out' },
-  compass: { label: 'Compass (top) while flying' },
-  treeCollisions: { label: 'Tree collisions: trunks stop the walker and the car', note: 'game look of world packages; flying never collides; races always collide with them' },
-  ghostCar: { label: 'Ghost car: replay the best run of a race', note: 'a translucent car, no collision' },
-  raceStarts: { label: 'Race starts in the world and on the minimap', note: 'the full map shows them with its race list', choices: ['Only near them', 'Everywhere'] },
-  raceStartsRange: { label: 'Race starts: shown within, m', note: 'with “Only near them”: how near a start must be to show' },
-  carTopSpeed: { label: 'Car: top speed on paved roads, km/h', note: `120 is the built-in car; high speeds outrun the loading of the world; races always use ${RACE_TOP_SPEED_KMH}` },
-  bikeTopSpeed: { label: 'Motorbike: top speed on paved roads, km/h', note: `100 is the built-in motocross bike; it is quicker off the road than the car; races always use ${RACE_TOP_SPEED_KMH}` },
-  vehicle: { label: 'Vehicle to drive', note: 'the switch-vehicle key changes it, also while driving', choices: ['Car', 'Motocross motorbike'] },
-  sound: { label: 'Driving sound: engine, tyres and wind', note: 'the browser starts it after a key press or a click on the page' },
-  soundVolume: { label: 'Volume', percent: true },
-  carSound: { label: 'Car engine', choices: [] },
-  bikeSound: { label: 'Motorbike engine', choices: [], note: 'recorded engines are added as files: see viewer/public/sounds/README.md' },
-  flySpeed: { label: 'Flying speed over the map, km/h', note: 'also the faster / slower flying keys; the run key flies five times faster, up to 2000 km/h' },
-  quality: {
-    label: 'Graphics quality',
-    note: 'O cycles it; lowest and low have no shadows and a plain sky, lowest also the shortest view and the fewest trees (for old integrated graphics)',
-    choices: ['Lowest: shortest view, fewest trees', 'Low: plain look, no shadows', 'Medium: sun shadows, sky and haze', 'High: sharper, longer shadows'],
-  },
-  resolution: { label: 'Render resolution', percent: true, note: 'of the screen’s; lower draws fewer pixels and is much faster on high-resolution screens, at the cost of a softer picture' },
-  trees: { label: 'Trees', note: 'the game look’s 3D trees and the tree cards beyond them; races without trees keep their own best times and ghosts' },
-  farBuildings: { label: 'Distant buildings', note: 'simple boxes beyond the detailed buildings' },
-  shadows: { label: 'Sun shadows', note: 'medium and high only' },
-  antialias: { label: 'Smooth edges (antialiasing)', note: 'takes effect the next time the game starts (reload the page)' },
+/**
+ * How each option is shown: a percentage, a note under its label, named choices. The texts are in the `settings`
+ * catalog: `settings.option.<key>.label`, `.note` (`note` true, or the note's placeholder values) and
+ * `.choice.<name>` (an empty list: choices the host gives at run time).
+ */
+const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() => Params); choices?: readonly string[] }> = {
+  mouseLook: { percent: true },
+  invertMouseY: {},
+  padLook: { percent: true, note: true },
+  padMove: { percent: true },
+  padSteer: { percent: true, note: true },
+  deadZone: { percent: true, note: true },
+  moveCurve: { note: true },
+  lookCurve: { note: true },
+  invertY: {},
+  groundLook: { note: true, choices: ['game', 'imageryLow', 'imageryHigh'] },
+  buildingLook: { note: true, choices: ['facades', 'coloured', 'plain'] },
+  showStats: { note: true },
+  helpLevel: { note: true, choices: ['none', 'driving', 'full'] },
+  notes: { note: true, choices: ['all', 'noKeyHints', 'none'] },
+  showCoords: {},
+  showAddress: { note: true },
+  minimap: { note: true },
+  compass: {},
+  treeCollisions: { note: true },
+  ghostCar: { note: true },
+  raceStarts: { note: true, choices: ['near', 'everywhere'] },
+  raceStartsRange: { note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
+  carTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
+  bikeTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
+  vehicle: { note: true, choices: ['car', 'motorbike'] },
+  sound: { note: true },
+  soundVolume: { percent: true },
+  carSound: { choices: [] },
+  bikeSound: { choices: [], note: () => ({ path: 'viewer/public/sounds/README.md' }) },
+  flySpeed: { note: true },
+  quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
+  resolution: { percent: true, note: true },
+  trees: { note: true },
+  farBuildings: { note: true },
+  shadows: { note: true },
+  antialias: { note: true },
 };
+const optionLabel = (key: keyof Options): string => t(`settings.option.${key}.label` as EngineKey);
+function optionNote(key: keyof Options): string | undefined {
+  const note = OPTION_META[key].note;
+  return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
+}
+const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
@@ -188,11 +195,11 @@ export class SettingsPage {
     tabBar.setAttribute('role', 'tablist');
     this.refreshTabs();
     this.body = el('div', { className: 'settings-body' });
-    const close = button('Close', () => this.close(), 'settings-close', 'Close (Esc or the comma key; gamepad B or Menu)');
+    const close = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
     this.panel = el(
       'div',
       { className: 'settings-panel' },
-      el('div', { className: 'settings-head' }, el('h2', {}, 'Settings'), tabBar, close),
+      el('div', { className: 'settings-head' }, el('h2', {}, t('settings.title')), tabBar, close),
       this.body,
       el(
         'div',
@@ -201,19 +208,25 @@ export class SettingsPage {
         el(
           'div',
           { className: 'settings-foot small' },
-        el('span', {}, 'Every change applies at once and is saved in this browser. Gamepad: d-pad to move, A to choose, B back, LB / RB for the pages.'),
-          el('span', { className: 'settings-actions' }, button('Export', () => this.exportFile(), '', 'Save the settings to a file'), button('Import', () => this.importFile(), '', 'Load settings from a file'), button('Reset all', () => this.confirmReset('all'), '', 'Everything back to the defaults')),
+          el('span', {}, t('settings.foot.help')),
+          el(
+            'span',
+            { className: 'settings-actions' },
+            button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
+            button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+            button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
+          ),
         ),
       ),
     );
     this.root = el('div', { id: 'settings', hidden: true }, this.panel);
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
-    this.root.setAttribute('aria-label', 'Settings');
+    this.root.setAttribute('aria-label', t('settings.title'));
     // clicks on the dimmed background close the page
     this.root.addEventListener('pointerdown', (e) => e.target === this.root && !this.dialog && !this.capture && this.close());
     window.addEventListener('keydown', (e) => this.onKey(e), { capture: true, signal: this.listening.signal });
-    if (!host.storage) this.setStatus('This browser does not let the page store settings (private mode?): changes last until the page is reloaded.', true);
+    if (!host.storage) this.setStatus(t('settings.status.noStorage'), true);
   }
 
   /** Stops listening to the keyboard and takes the page off the screen. */
@@ -227,11 +240,11 @@ export class SettingsPage {
     this.tabs.clear();
     const pages = this.host.pages?.() ?? [];
     const list: [Tab, string][] = [
-      ['driving', 'Driving and sound'],
-      ['world', 'World and display'],
-      ['keys', 'Keyboard and mouse'],
-      ['pad', 'Gamepad'],
-      ...(this.host.removed ? ([['removed', 'Removed objects']] as [Tab, string][]) : []),
+      ['driving', t('settings.tab.driving')],
+      ['world', t('settings.tab.world')],
+      ['keys', t('settings.tab.keys')],
+      ['pad', t('settings.tab.pad')],
+      ...(this.host.removed ? ([['removed', t('settings.tab.removed')]] as [Tab, string][]) : []),
       ...pages.map((p): [Tab, string] => [`plugin:${p.id}`, p.title]),
     ];
     this.tabBar.replaceChildren(
@@ -291,7 +304,7 @@ export class SettingsPage {
     this.updatePadView(pad);
     if (this.capture) {
       if (now > this.capture.until) {
-        this.cancelCapture('No input within 6 s: nothing changed.');
+        this.cancelCapture(t('settings.status.noInput', { seconds: CAPTURE_MS / 1000 }));
         return;
       }
       this.capture.message.textContent = this.capturePrompt(this.capture, Math.ceil((this.capture.until - now) / 1000));
@@ -330,7 +343,7 @@ export class SettingsPage {
     const s = this.host.settings();
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
-    else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, 'Removed buildings and trees'), this.host.removed);
+    else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.host.removed);
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
     else this.body.replaceChildren(...this.drivingTab(s));
@@ -338,9 +351,11 @@ export class SettingsPage {
     if (focusKey) (this.body.querySelector(`[data-key="${CSS.escape(focusKey)}"]`) as HTMLElement | null)?.focus();
   }
 
-  private save(s: Settings, message = 'Saved.'): void {
+  /** Applies and saves `s`; `message` (what changed) is followed by whether it was saved. */
+  private save(s: Settings, message?: string): void {
     const ok = this.host.apply(s);
-    this.setStatus(ok ? message : `${message.replace(/ ?Saved\.$/, '')} Applied, but not saved: the browser does not let the page store settings.`, !ok);
+    const status = ok ? (message ? t('settings.status.savedAfter', { message }) : t('settings.status.saved')) : message ? t('settings.status.notSavedAfter', { message }) : t('settings.status.notSaved');
+    this.setStatus(status, !ok);
     this.render();
   }
 
@@ -362,22 +377,22 @@ export class SettingsPage {
 
   private keyboardTab(s: Settings): Node[] {
     const b = s.bindings;
-    const out: Node[] = [el('h3', {}, 'Mouse'), this.optionsTable(s, MOUSE_OPTIONS), el('h3', {}, 'Keys')];
+    const out: Node[] = [el('h3', {}, t('settings.heading.mouse')), this.optionsTable(s, MOUSE_OPTIONS), el('h3', {}, t('settings.heading.keys'))];
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
       for (const a of SPECS) {
         if (a.group !== group || a.only === 'pad' || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         const id = a.id as ActionId;
         if (a.kind === 'axis') {
-          this.keyRow(table, a, `${a.label}: ${a.pos}`, { id, field: 'keys', index: 0 }, b);
-          this.keyRow(table, a, `${a.label}: ${a.neg}`, { id, field: 'neg', index: 0 }, b);
-        } else this.keyRow(table, a, a.label, { id, field: 'keys', index: 0 }, b);
+          this.keyRow(table, a, t('settings.binding.axis', { action: actionLabel(a), direction: actionPos(a) }), { id, field: 'keys', index: 0 }, b);
+          this.keyRow(table, a, t('settings.binding.axis', { action: actionLabel(a), direction: actionNeg(a) }), { id, field: 'neg', index: 0 }, b);
+        } else this.keyRow(table, a, actionLabel(a), { id, field: 'keys', index: 0 }, b);
       }
-      out.push(this.fold(`keys:${group}`, GROUPS[group].label, table));
+      out.push(this.fold(`keys:${group}`, groupLabel(group), table));
     }
     out.push(
-      el('p', { className: 'small' }, 'Up to two keys per action; actions without a key can get one here. The same key may do one thing on foot and another in the car. Esc, Tab, F5, F11, F12, Ctrl, Alt and the system key stay the browser’s.'),
-      el('div', { className: 'settings-actions' }, button('Reset keyboard to defaults', () => this.confirmReset('keys'))),
+      el('p', { className: 'small' }, t('settings.keys.note')),
+      el('div', { className: 'settings-actions' }, button(t('settings.keys.reset'), () => this.confirmReset('keys'))),
     );
     return out;
   }
@@ -392,17 +407,17 @@ export class SettingsPage {
       const slot: Slot = { ...base, index: i };
       const k = `k:${base.id}:${base.field}:${i}`;
       if (a.fixed) {
-        cell.append(el('span', { className: 'binding fixed', title: 'Fixed, so the settings are always reachable' }, code ? `${keyName(code, this.host.layout())} (fixed)` : ''));
+        cell.append(el('span', { className: 'binding fixed', title: t('settings.binding.fixed.title') }, code ? t('settings.binding.fixed', { key: keyName(code, this.host.layout()) }) : ''));
         continue;
       }
       if (code === undefined && i > keys.length) continue;
-      const bind = button(code ? keyName(code, this.host.layout()) : i === keys.length ? 'add' : '', () => this.startCapture(slot, 'keys', false), code ? 'binding' : 'binding empty', 'Choose to press a new key');
+      const bind = button(code ? keyName(code, this.host.layout()) : i === keys.length ? t('settings.binding.add') : '', () => this.startCapture(slot, 'keys', false), code ? 'binding' : 'binding empty', t('settings.binding.chooseKey'));
       bind.dataset.key = k;
       cell.append(bind);
       if (code) {
-        const clear = button('×', () => this.save({ ...this.host.settings(), bindings: clearSlot(this.host.settings().bindings, slot) }, `${keyName(code)} removed from “${label}”. Saved.`), 'clear', `Remove ${keyName(code)}`);
+        const clear = button('×', () => this.save({ ...this.host.settings(), bindings: clearSlot(this.host.settings().bindings, slot) }, t('settings.binding.removed', { key: keyName(code), action: label })), 'clear', t('settings.binding.removeKey', { key: keyName(code) }));
         clear.dataset.key = `${k}:x`;
-        clear.setAttribute('aria-label', `Remove ${keyName(code)} from ${label}`);
+        clear.setAttribute('aria-label', t('settings.binding.removeFrom', { key: keyName(code), action: label }));
         cell.append(clear);
       }
     }
@@ -418,12 +433,12 @@ export class SettingsPage {
     const preview = el('p', { className: 'small pad-preview' });
     this.padView = { name, buttons, axes, preview };
     const out: Node[] = [
-      el('h3', {}, 'Sticks'),
+      el('h3', {}, t('settings.heading.sticks')),
       this.optionsTable(s, PAD_OPTIONS),
-      el('p', { className: 'small' }, 'Try it: move the sticks now; the line below shows what reaches the viewer with these values (100 % is the built-in behaviour).'),
+      el('p', { className: 'small' }, t('settings.pad.tryIt')),
       preview,
-      this.fold('pad:live', 'Connected gamepad (live view)', name, el('p', { className: 'small' }, 'What the browser reports: lit buttons are pressed, bars show the axes. Pads without the standard mapping use other numbers; bind them here by pressing them.'), buttons, axes),
-      el('h3', {}, 'Buttons'),
+      this.fold('pad:live', t('settings.heading.liveView'), name, el('p', { className: 'small' }, t('settings.pad.liveNote')), buttons, axes),
+      el('h3', {}, t('settings.heading.buttons')),
     ];
     for (const group of Object.keys(GROUPS) as GroupId[]) {
       const table = el('table', { className: 'settings-table' });
@@ -431,11 +446,11 @@ export class SettingsPage {
         if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad)) || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         this.padRow(table, a, b);
       }
-      out.push(this.fold(`pad:${group}`, GROUPS[group].label, table));
+      out.push(this.fold(`pad:${group}`, groupLabel(group), table));
     }
     out.push(
-      el('p', { className: 'small' }, 'Axes (moving, looking, throttle, steering) take up to four sources: a stick axis or a trigger, each with ⇅ to invert it; they add up. Buttons take one button, or a stick pushed one way. The same button may do one thing on foot and another in the car. VR controllers (Quest) keep their own layout and are not re-mapped here.'),
-      el('div', { className: 'settings-actions' }, button('Reset gamepad to defaults', () => this.confirmReset('pad'))),
+      el('p', { className: 'small' }, t('settings.pad.note')),
+      el('div', { className: 'settings-actions' }, button(t('settings.pad.reset'), () => this.confirmReset('pad'))),
     );
     return out;
   }
@@ -443,12 +458,13 @@ export class SettingsPage {
   private padRow(table: HTMLTableElement, a: ActionSpec, b: Bindings): void {
     const id = a.id as ActionId;
     const tr = table.insertRow();
-    tr.insertCell().textContent = a.label;
+    const label = actionLabel(a);
+    tr.insertCell().textContent = label;
     const cell = tr.insertCell();
     cell.className = 'pad-cell';
     const list = b[id].pad;
     if (a.fixed) {
-      cell.append(el('span', { className: 'binding fixed', title: 'Fixed, so the settings are always reachable' }, `${list.map((s) => padName(parsePad(a.kind, s)!)).join(', ')} (hold, fixed)`));
+      cell.append(el('span', { className: 'binding fixed', title: t('settings.binding.fixed.title') }, t('settings.binding.fixedHold', { buttons: formatList(activeLocale(), list.map((s) => padName(parsePad(a.kind, s)!))) })));
       return;
     }
     list.forEach((s, index) => {
@@ -457,30 +473,31 @@ export class SettingsPage {
       const slot: Slot = { id, field: 'pad', index };
       const k = `p:${id}:${index}`;
       const sign = a.kind === 'axis' ? (r.invert ? '−' : '+') : '';
-      const chip = button(`${sign}${padName(r)}${a.kind === 'axis' && r.type === 'axis' && r.invert ? ' (inverted)' : ''}`, () => this.startCapture(slot, 'pad', r.type === 'button' && !!r.invert), 'binding', 'Choose to press a new button or move a stick');
+      const text = a.kind === 'axis' && r.type === 'axis' && r.invert ? t('settings.binding.inverted', { name: padName(r) }) : padName(r);
+      const chip = button(`${sign}${text}`, () => this.startCapture(slot, 'pad', r.type === 'button' && !!r.invert), 'binding', t('settings.binding.choosePad'));
       chip.dataset.key = k;
       cell.append(chip);
       if (a.kind === 'axis') {
-        const inv = button('⇅', () => this.save({ ...this.host.settings(), bindings: invertSource(this.host.settings().bindings, slot) }), 'clear', 'Invert this source');
+        const inv = button('⇅', () => this.save({ ...this.host.settings(), bindings: invertSource(this.host.settings().bindings, slot) }), 'clear', t('settings.binding.invert'));
         inv.dataset.key = `${k}:i`;
-        inv.setAttribute('aria-label', `Invert ${padName(r)}`);
+        inv.setAttribute('aria-label', t('settings.binding.invertName', { name: padName(r) }));
         cell.append(inv);
       }
-      const clear = button('×', () => this.save({ ...this.host.settings(), bindings: clearSlot(this.host.settings().bindings, slot) }, `${padName(r)} removed from “${a.label}”. Saved.`), 'clear', 'Remove');
+      const clear = button('×', () => this.save({ ...this.host.settings(), bindings: clearSlot(this.host.settings().bindings, slot) }, t('settings.binding.removed', { key: padName(r), action: label })), 'clear', t('settings.binding.remove'));
       clear.dataset.key = `${k}:x`;
-      clear.setAttribute('aria-label', `Remove ${padName(r)} from ${a.label}`);
+      clear.setAttribute('aria-label', t('settings.binding.removeFrom', { key: padName(r), action: label }));
       cell.append(clear);
     });
     if (hasRoom({ id, field: 'pad' }, b)) {
       const slot: Slot = { id, field: 'pad', index: list.length };
       if (a.kind === 'axis') {
         for (const negative of [false, true]) {
-          const add = button(`add: ${negative ? a.neg : a.pos}`, () => this.startCapture(slot, 'pad', negative), 'binding empty');
+          const add = button(t('settings.binding.addDirection', { direction: negative ? actionNeg(a) : actionPos(a) }), () => this.startCapture(slot, 'pad', negative), 'binding empty');
           add.dataset.key = `p:${id}:add${negative ? '-' : '+'}`;
           cell.append(add);
         }
       } else {
-        const add = button('add', () => this.startCapture(slot, 'pad', false), 'binding empty');
+        const add = button(t('settings.binding.add'), () => this.startCapture(slot, 'pad', false), 'binding empty');
         add.dataset.key = `p:${id}:add`;
         cell.append(add);
       }
@@ -490,10 +507,10 @@ export class SettingsPage {
   private updatePadView(pad: Pad | undefined): void {
     const v = this.padView;
     if (!v) return;
-    const name = pad ? `${pad.id ?? 'Gamepad'}${pad.mapping === 'standard' ? ' (standard mapping)' : ' (no standard mapping: button numbers may differ)'}` : 'No gamepad seen yet: connect one and press a button on it (browsers show a pad to the page only after a press).';
+    const name = pad ? t(pad.mapping === 'standard' ? 'settings.pad.standard' : 'settings.pad.nonStandard', { name: pad.id ?? t('settings.pad.gamepad') }) : t('settings.pad.none');
     if (v.name.textContent !== name) v.name.textContent = name;
     const n = pad?.buttons.length ?? 0;
-    if (v.buttons.childElementCount !== n) v.buttons.replaceChildren(...Array.from({ length: n }, (_, i) => el('span', { className: 'pad-button', title: `button ${i}` }, pad?.mapping === 'standard' ? buttonName(i) : String(i))));
+    if (v.buttons.childElementCount !== n) v.buttons.replaceChildren(...Array.from({ length: n }, (_, i) => el('span', { className: 'pad-button', title: t('bindings.pad.button', { n: i }) }, pad?.mapping === 'standard' ? buttonName(i) : String(i))));
     pad?.buttons.forEach((b, i) => {
       const e = v.buttons.children[i] as HTMLElement;
       e.style.setProperty('--v', String(b.pressed ? Math.max(b.value, 0.6) : b.value));
@@ -515,7 +532,14 @@ export class SettingsPage {
   // ---------------------------------------------------------------- general tab
 
   private drivingTab(s: Settings): Node[] {
-    return [el('h3', {}, 'Vehicles'), this.optionsTable(s, VEHICLE_OPTIONS), el('h3', {}, 'Races'), this.optionsTable(s, RACE_OPTIONS), el('h3', {}, 'Sound'), this.optionsTable(s, SOUND_OPTIONS)];
+    return [
+      el('h3', {}, t('settings.heading.vehicles')),
+      this.optionsTable(s, VEHICLE_OPTIONS),
+      el('h3', {}, t('settings.heading.races')),
+      this.optionsTable(s, RACE_OPTIONS),
+      el('h3', {}, t('settings.heading.sound')),
+      this.optionsTable(s, SOUND_OPTIONS),
+    ];
   }
 
   /** The language picker (first on the world tab): automatic (the browser's) or a language; a change reloads the page. */
@@ -538,16 +562,23 @@ export class SettingsPage {
   private worldTab(s: Settings): Node[] {
     return [
       ...this.languagePicker(),
-      el('h3', {}, 'Graphics'),
+      el('h3', {}, t('settings.heading.graphics')),
       this.optionsTable(s, GRAPHICS_OPTIONS),
-      el('p', { className: 'small' }, 'For a slow computer: quality lowest, resolution 50 %, trees and distant buildings off. The frame-rate box (top left) shows the effect.'),
-      el('h3', {}, 'What is shown'),
+      el('p', { className: 'small' }, t('settings.world.slowComputer')),
+      el('h3', {}, t('settings.heading.shown')),
       this.optionsTable(s, VIEW_OPTIONS),
-      el('h3', {}, 'Walking and flying'),
+      el('h3', {}, t('settings.heading.moving')),
       this.optionsTable(s, MOVING_OPTIONS),
-      el('p', { className: 'small' }, `Saved in this browser only (localStorage, key “${SETTINGS_KEY}”), as the differences from the defaults. Address options (${Object.values(URL_OPTIONS)
-        .map((p) => `?${p}=`)
-        .join(', ')}) override the saved values for one visit.`),
+      el(
+        'p',
+        { className: 'small' },
+        t('settings.world.storage', {
+          key: SETTINGS_KEY,
+          params: Object.values(URL_OPTIONS)
+            .map((p) => `?${p}=`)
+            .join(', '),
+        }),
+      ),
     ];
   }
 
@@ -555,8 +586,10 @@ export class SettingsPage {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
       if (this.host.hidden?.has(key)) continue;
-      const meta = OPTION_LABELS[key];
-      const choices = this.host.choices?.(key) ?? meta.choices;
+      const meta = OPTION_META[key];
+      const label = optionLabel(key);
+      const note = optionNote(key);
+      const choices = this.host.choices?.(key) ?? optionChoices(key);
       const range = OPTION_RANGES[key];
       // the sound's own settings rest while the sound is off
       const off = key !== 'sound' && SOUND_OPTIONS.includes(key) && !({ ...s.options, ...this.host.url }).sound;
@@ -565,17 +598,17 @@ export class SettingsPage {
       const tr = table.insertRow();
       const labelCell = tr.insertCell();
       const id = `opt-${key}`;
-      labelCell.append(el('label', { htmlFor: id }, meta.label));
-      if (meta.note) labelCell.append(el('div', { className: 'small' }, meta.note));
-      if (fromUrl) labelCell.append(el('div', { className: 'small warn' }, `Set by ?${URL_OPTIONS[key]}= in the address for this visit.`));
+      labelCell.append(el('label', { htmlFor: id }, label));
+      if (note) labelCell.append(el('div', { className: 'small' }, note));
+      if (fromUrl) labelCell.append(el('div', { className: 'small warn' }, t('settings.option.fromUrl', { param: URL_OPTIONS[key] ?? key })));
       const cell = tr.insertCell();
       const commit = (v: number | boolean) => {
         const next = cloneSettings(this.host.settings());
         (next.options as unknown as Record<string, number | boolean>)[key] = v;
         this.host.apply(next);
-        this.setStatus(`${meta.label}: ${format(v)}. Saved.`);
+        this.setStatus(t('settings.status.optionSaved', { label, value: format(v) }));
       };
-      const format = (v: number | boolean) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : choices ? (choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
+      const format = (v: number | boolean) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : choices ? (choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
       if (choices) {
         const select = el('select', { id, disabled: fromUrl || off });
         select.dataset.key = id;
@@ -599,10 +632,10 @@ export class SettingsPage {
           out.textContent = format(Number(slider.value));
           commit(Number(slider.value));
         });
-        const reset = button('default', () => {
+        const reset = button(t('settings.option.default'), () => {
           commit(DEFAULT_OPTIONS[key] as number);
           this.render();
-        }, 'clear', `Back to ${format(DEFAULT_OPTIONS[key])}`);
+        }, 'clear', t('settings.option.default.title', { value: format(DEFAULT_OPTIONS[key]) }));
         reset.dataset.key = `${id}:d`;
         reset.disabled = fromUrl || off;
         cell.append(slider, out, reset);
@@ -615,7 +648,7 @@ export class SettingsPage {
     const p = this.padView?.preview;
     if (!p) return;
     if (!pad) {
-      p.textContent = 'No gamepad seen yet.';
+      p.textContent = t('settings.pad.noneShort');
       return;
     }
     const o = { ...this.host.settings().options, ...this.host.url };
@@ -624,7 +657,7 @@ export class SettingsPage {
     const move = shapeStick(ax(0), ax(1), o.deadZone, o.moveCurve);
     const steer = shapeStick(ax(0), ax(1), o.deadZone, o.moveCurve / o.padSteer);
     const pct = (v: number) => `${Math.round(v * 100)} %`;
-    p.textContent = `Turn rate ${pct(Math.abs(look.x) * o.padLook)}, tilt rate ${pct(Math.abs(look.y) * o.padLook)} of the built-in full speed · walking ${pct(Math.hypot(move.x, move.y) * o.padMove)} · steering ${pct(Math.abs(steer.x))} of full lock`;
+    p.textContent = t('settings.pad.preview', { turn: pct(Math.abs(look.x) * o.padLook), tilt: pct(Math.abs(look.y) * o.padLook), walk: pct(Math.hypot(move.x, move.y) * o.padMove), steer: pct(Math.abs(steer.x)) });
   }
 
   // ---------------------------------------------------------------- export, import, reset
@@ -632,12 +665,13 @@ export class SettingsPage {
   private exportFile(): void {
     const json = `${JSON.stringify({ ...toStored(this.host.settings()), exported: new Date().toISOString() }, null, 2)}\n`;
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = el('a', { href: url, download: 'your-map-your-rules-settings.json' });
+    const file = 'your-map-your-rules-settings.json';
+    const a = el('a', { href: url, download: file });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    this.setStatus('Exported to your-map-your-rules-settings.json (your downloads folder).');
+    this.setStatus(t('settings.status.exported', { file }));
   }
 
   private importFile(): void {
@@ -649,29 +683,31 @@ export class SettingsPage {
       try {
         raw = JSON.parse(await file.text());
       } catch {
-        this.setStatus(`${file.name} is not a JSON file: nothing changed.`, true);
+        this.setStatus(t('settings.status.notJson', { file: file.name }), true);
         return;
       }
       const { settings, warnings } = fromStored(raw);
+      // the warnings are diagnostics for the console; the page says how many there were
+      if (warnings.length) console.warn(`[viewer] imported settings ${file.name}: ${warnings.join('; ')}`);
       if (warnings.some((w) => w.includes('unknown version') || w.includes('not an object'))) {
-        this.setStatus(`${file.name}: ${warnings.join('; ')}. Nothing changed.`, true);
+        this.setStatus(t('settings.status.notSettings', { file: file.name }), true);
         return;
       }
-      this.save(settings, `Imported ${file.name}${warnings.length ? ` (ignored: ${warnings.join('; ')})` : ''}. Saved.`);
+      this.save(settings, warnings.length ? t('settings.status.importedIgnored', { file: file.name, count: warnings.length }) : t('settings.status.imported', { file: file.name }));
     });
     input.click();
   }
 
   private confirmReset(what: 'keys' | 'pad' | 'all'): void {
-    const text = { keys: 'Reset all keyboard bindings to the defaults?', pad: 'Reset all gamepad bindings to the defaults?', all: 'Reset everything (keyboard, gamepad and options) to the defaults?' }[what];
+    const text = t(({ keys: 'settings.reset.keys', pad: 'settings.reset.pad', all: 'settings.reset.all' } as const)[what]);
     this.ask(text, [
-      ['Reset', () => {
+      [t('settings.reset.confirm'), () => {
         const s = cloneSettings(this.host.settings());
         s.bindings = resetBindings(s.bindings, what);
         if (what === 'all') s.options = { ...DEFAULT_OPTIONS };
-        this.save(s, `${what === 'keys' ? 'Keyboard' : what === 'pad' ? 'Gamepad' : 'Everything'} reset to the defaults. Saved.`);
+        this.save(s, t(({ keys: 'settings.reset.doneKeys', pad: 'settings.reset.donePad', all: 'settings.reset.doneAll' } as const)[what]));
       }],
-      ['Cancel', () => undefined],
+      [t('settings.cancel'), () => undefined],
     ]);
   }
 
@@ -684,7 +720,7 @@ export class SettingsPage {
     const capture: Capture = { slot, device, negative, until: performance.now() + CAPTURE_MS, rest: [...(pad?.axes ?? [])], spent: new Set(this.padDown(pad)), message };
     this.capture = capture;
     message.textContent = this.capturePrompt(capture, CAPTURE_MS / 1000);
-    const cancel = button('Cancel (Esc)', () => this.cancelCapture('Cancelled: nothing changed.'));
+    const cancel = button(t('settings.capture.cancel'), () => this.cancelCapture(t('settings.status.cancelled')));
     const root = el('div', { className: 'settings-dialog capture' }, el('div', { className: 'panel-box' }, message, cancel));
     this.panel.append(root);
     this.dialog = { root, cancel: () => this.cancelCapture() };
@@ -693,9 +729,10 @@ export class SettingsPage {
 
   private capturePrompt(c: Capture, seconds: number): string {
     const a = actionSpec(c.slot.id);
-    const what = a.kind === 'axis' ? `${a.label}: ${c.slot.field === 'neg' || c.negative ? a.neg : a.pos}` : a.label;
-    const how = c.device === 'keys' ? 'Press a key' : a.kind === 'axis' ? `Move a stick or pull a trigger the way that should mean “${c.negative ? a.neg : a.pos}”` : 'Press a button on the gamepad (or push a stick one way)';
-    return `${how} for “${what}”… (${seconds} s; Esc cancels)`;
+    const action = a.kind === 'axis' ? t('settings.binding.axis', { action: actionLabel(a), direction: c.slot.field === 'neg' || c.negative ? actionNeg(a) : actionPos(a) }) : actionLabel(a);
+    if (c.device === 'keys') return t('settings.capture.key', { action, seconds });
+    if (a.kind === 'axis') return t('settings.capture.padAxis', { action, seconds, direction: c.negative ? actionNeg(a) : actionPos(a) });
+    return t('settings.capture.padButton', { action, seconds });
   }
 
   private cancelCapture(message?: string): void {
@@ -736,18 +773,18 @@ export class SettingsPage {
     const b = this.host.settings().bindings;
     const conflicts = findConflicts(b, slot, input).filter((x) => !(x.id === slot.id && x.field === slot.field));
     const name = c.device === 'keys' ? keyName(input, this.host.layout()) : padName(parsePad(actionSpec(slot.id).kind, input)!);
-    const target = actionSpec(slot.id).label;
-    const apply = (resolve: 'replace' | 'swap') => this.save({ ...this.host.settings(), bindings: assign(this.host.settings().bindings, slot, input, resolve) }, `${name} now: ${target}. Saved.`);
+    const target = actionLabel(actionSpec(slot.id));
+    const apply = (resolve: 'replace' | 'swap') => this.save({ ...this.host.settings(), bindings: assign(this.host.settings().bindings, slot, input, resolve) }, t('settings.binding.now', { key: name, action: target }));
     if (!conflicts.length) {
       apply('replace');
       return;
     }
-    const users = [...new Set(conflicts.map((x) => `${actionSpec(x.id).label} (${GROUPS[actionSpec(x.id).group].label})`))].join(', ');
+    const users = formatList(activeLocale(), [...new Set(conflicts.map((x) => t('settings.conflict.user', { action: actionLabel(actionSpec(x.id)), group: groupLabel(actionSpec(x.id).group) })))]);
     const previous = b[slot.id][slot.field][slot.index];
     const choices: [string, () => void][] = [];
-    if (previous !== undefined) choices.push([`Swap: they get ${c.device === 'keys' ? keyName(previous, this.host.layout()) : padName(parsePad(actionSpec(slot.id).kind, previous)!)}`, () => apply('swap')]);
-    choices.push(['Replace: take it from them', () => apply('replace')], ['Cancel', () => this.setStatus('Cancelled: nothing changed.')]);
-    this.ask(`${name} is already used for: ${users}.`, choices);
+    if (previous !== undefined) choices.push([t('settings.conflict.swap', { key: c.device === 'keys' ? keyName(previous, this.host.layout()) : padName(parsePad(actionSpec(slot.id).kind, previous)!) }), () => apply('swap')]);
+    choices.push([t('settings.conflict.replace'), () => apply('replace')], [t('settings.cancel'), () => this.setStatus(t('settings.status.cancelled'))]);
+    this.ask(t('settings.conflict.text', { key: name, actions: users }), choices);
   }
 
   /** A small in-page question with buttons; Esc or B picks the last (cancel). */
@@ -777,12 +814,12 @@ export class SettingsPage {
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (e.code === 'Escape') return this.cancelCapture('Cancelled: nothing changed.');
+      if (e.code === 'Escape') return this.cancelCapture(t('settings.status.cancelled'));
       if (c.device !== 'keys') return;
       const reason = refuseKey(this.host.settings().bindings, e.code, { ctrl: e.ctrlKey && e.code !== 'ControlLeft' && e.code !== 'ControlRight', alt: e.altKey && !e.code.startsWith('Alt'), meta: e.metaKey && !e.code.startsWith('Meta') });
       if (reason) {
         c.until = performance.now() + CAPTURE_MS;
-        this.setStatus(`${keyName(e.code, this.host.layout())} cannot be used: ${reason}. Press another key.`, true);
+        this.setStatus(t('settings.status.refused', { key: keyName(e.code, this.host.layout()), reason }), true);
         return;
       }
       this.finishCapture(c, e.code);

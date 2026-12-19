@@ -16,7 +16,13 @@
  * the other (for buttons and held actions), and an axis action's sources are
  * `a0` (an axis, −1…1), `b7` (an analogue button or trigger, 0…1), each
  * with a leading `-` when inverted.
+ *
+ * The texts (an action's label, its few words, an axis's directions, the
+ * names of keys and pad buttons) are in the `bindings` catalog
+ * (i18n/<locale>/bindings.ts), looked up when shown: `actionLabel`,
+ * `actionShort`, `actionPos`, `actionNeg`, `groupLabel`.
  */
+import { t, type EngineKey } from './locale.ts';
 
 /**
  * What the viewer is doing: which actions act depends on it. `design` is
@@ -32,13 +38,15 @@ export const MODES: readonly Mode[] = ['walk', 'fly', 'drive'];
 export const ALL_MODES: readonly Mode[] = [...MODES, 'design'];
 
 export type GroupId = 'foot' | 'drive' | 'design' | 'map' | 'general';
-export const GROUPS: Readonly<Record<GroupId, { label: string; modes: readonly Mode[] }>> = {
-  foot: { label: 'On foot and flying', modes: ['walk', 'fly'] },
-  drive: { label: 'Driving', modes: ['drive'] },
-  design: { label: 'Race designer (3D)', modes: ['design'] },
-  map: { label: 'Map (M)', modes: ['map'] },
-  general: { label: 'General', modes: ALL_MODES },
+export const GROUPS: Readonly<Record<GroupId, { modes: readonly Mode[] }>> = {
+  foot: { modes: ['walk', 'fly'] },
+  drive: { modes: ['drive'] },
+  design: { modes: ['design'] },
+  map: { modes: ['map'] },
+  general: { modes: ALL_MODES },
 };
+/** A group's heading (settings page, help). */
+export const groupLabel = (group: GroupId): string => t(`bindings.group.${group}`);
 
 /** `button`: acts once per press. `held`: on while down. `axis`: a value −1…1 (keys: one set each way). */
 export type ActionKind = 'button' | 'held' | 'axis';
@@ -47,15 +55,10 @@ export type StickCurve = 'move' | 'look' | 'steer';
 
 export interface ActionSpec {
   readonly id: string;
-  /** Settings page and help table. */
-  readonly label: string;
-  /** A few words for the pad layout, the driving hints and notes. */
-  readonly short: string;
   readonly group: GroupId;
   readonly kind: ActionKind;
-  /** Axis: what the positive and the negative direction do. */
-  readonly pos?: string;
-  readonly neg?: string;
+  /** Axis: its keys are shown negative first ("A D": left before right); otherwise the positive way first ("W S"). */
+  readonly leftFirst?: boolean;
   /** Where it acts; default: its group's modes. */
   readonly modes?: readonly Mode[];
   /** Where the gamepad binding acts, when not in `modes` (the right stick also looks around the car). */
@@ -84,79 +87,79 @@ export interface ActionSpec {
 type LevelId = `level-${0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
 const LEVELS = Array.from(
   { length: 9 },
-  (_, i): ActionSpec & { id: LevelId } => ({ id: `level-${i}` as LevelId, label: `Level ${i + 1}`, short: `level ${i + 1}`, group: 'foot', kind: 'button', keys: [`Digit${i + 1}`], helpRow: 'levels' }),
+  (_, i): ActionSpec & { id: LevelId } => ({ id: `level-${i}` as LevelId, group: 'foot', kind: 'button', keys: [`Digit${i + 1}`], helpRow: 'levels' }),
 );
 
 /** Every bindable action with its defaults. The order is the order on the settings page and in the help. */
 export const ACTIONS = [
   // on foot and flying
-  { id: 'forward', label: 'Walk forward and back', short: 'walk', group: 'foot', kind: 'axis', pos: 'forward', neg: 'back', keys: ['KeyW', 'ArrowUp'], negKeys: ['KeyS', 'ArrowDown'], pad: ['-a1'], curve: 'move' },
-  { id: 'turn', label: 'Turn left and right', short: 'turn', group: 'foot', kind: 'axis', pos: 'right', neg: 'left', keys: ['KeyD', 'ArrowRight'], negKeys: ['KeyA', 'ArrowLeft'], pad: ['a2'], padModes: MODES, curve: 'look' },
-  { id: 'look', label: 'Look up and down', short: 'look up / down', group: 'foot', kind: 'axis', pos: 'up', neg: 'down', keys: ['KeyI'], negKeys: ['KeyK'], pad: ['-a3'], padModes: MODES, curve: 'look' },
-  { id: 'strafe', label: 'Step sideways', short: 'step sideways', group: 'foot', kind: 'axis', pos: 'right', neg: 'left', keys: ['KeyE'], negKeys: ['KeyQ'], pad: ['a0'], curve: 'move' },
-  { id: 'run', label: 'Run (flying: five times faster)', short: 'run', group: 'foot', kind: 'held', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b7'], padModes: ['walk'], helpWith: 'forward' },
-  { id: 'sprint', label: 'Run until you let go of the stick (flying: faster on / off)', short: 'run till you let go; flying: faster on / off', group: 'foot', kind: 'button', pad: ['b10'], only: 'pad' },
-  { id: 'jump', label: 'Jump', short: 'jump', group: 'foot', kind: 'button', modes: ['walk'], keys: ['Space'], pad: ['b0'], helpWith: 'forward' },
-  { id: 'crouch', label: 'Crouch / stand', short: 'crouch / stand', group: 'foot', kind: 'button', modes: ['walk'], keys: ['KeyC'], pad: ['b1'] },
-  { id: 'fly', label: 'Fly / no-clip (forward follows the view)', short: 'fly / walk', group: 'foot', kind: 'button', keys: ['KeyF'], pad: ['b2'] },
-  { id: 'fly-faster', label: 'Flying: faster', short: 'flying: faster', group: 'foot', kind: 'button', modes: ['fly'], keys: ['Equal'] },
-  { id: 'fly-slower', label: 'Flying: slower', short: 'flying: slower', group: 'foot', kind: 'button', modes: ['fly'], keys: ['Minus'] },
-  { id: 'climb', label: 'Flying: up and down', short: 'flying: up / down', group: 'foot', kind: 'axis', modes: ['fly'], pos: 'flying up', neg: 'flying down', keys: ['Space'], negKeys: ['KeyZ'], pad: ['b7', '-b6', 'b5', '-b4'], helpWith: 'fly' },
+  { id: 'forward', group: 'foot', kind: 'axis', keys: ['KeyW', 'ArrowUp'], negKeys: ['KeyS', 'ArrowDown'], pad: ['-a1'], curve: 'move' },
+  { id: 'turn', group: 'foot', kind: 'axis', leftFirst: true, keys: ['KeyD', 'ArrowRight'], negKeys: ['KeyA', 'ArrowLeft'], pad: ['a2'], padModes: MODES, curve: 'look' },
+  { id: 'look', group: 'foot', kind: 'axis', keys: ['KeyI'], negKeys: ['KeyK'], pad: ['-a3'], padModes: MODES, curve: 'look' },
+  { id: 'strafe', group: 'foot', kind: 'axis', leftFirst: true, keys: ['KeyE'], negKeys: ['KeyQ'], pad: ['a0'], curve: 'move' },
+  { id: 'run', group: 'foot', kind: 'held', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b7'], padModes: ['walk'], helpWith: 'forward' },
+  { id: 'sprint', group: 'foot', kind: 'button', pad: ['b10'], only: 'pad' },
+  { id: 'jump', group: 'foot', kind: 'button', modes: ['walk'], keys: ['Space'], pad: ['b0'], helpWith: 'forward' },
+  { id: 'crouch', group: 'foot', kind: 'button', modes: ['walk'], keys: ['KeyC'], pad: ['b1'] },
+  { id: 'fly', group: 'foot', kind: 'button', keys: ['KeyF'], pad: ['b2'] },
+  { id: 'fly-faster', group: 'foot', kind: 'button', modes: ['fly'], keys: ['Equal'] },
+  { id: 'fly-slower', group: 'foot', kind: 'button', modes: ['fly'], keys: ['Minus'] },
+  { id: 'climb', group: 'foot', kind: 'axis', modes: ['fly'], keys: ['Space'], negKeys: ['KeyZ'], pad: ['b7', '-b6', 'b5', '-b4'], helpWith: 'fly' },
   ...LEVELS,
-  { id: 'level-up', label: 'Next level', short: 'next level', group: 'foot', kind: 'button', keys: ['PageUp'], pad: ['b12'], helpRow: 'levels' },
-  { id: 'level-down', label: 'Previous level', short: 'previous level', group: 'foot', kind: 'button', keys: ['PageDown'], pad: ['b13'], helpRow: 'levels' },
-  { id: 'stairs', label: 'Walk the stairs from this level automatically', short: 'walk the stairs', group: 'foot', kind: 'button', keys: ['KeyG'], pad: ['b15'] },
+  { id: 'level-up', group: 'foot', kind: 'button', keys: ['PageUp'], pad: ['b12'], helpRow: 'levels' },
+  { id: 'level-down', group: 'foot', kind: 'button', keys: ['PageDown'], pad: ['b13'], helpRow: 'levels' },
+  { id: 'stairs', group: 'foot', kind: 'button', keys: ['KeyG'], pad: ['b15'] },
   // driving
-  { id: 'throttle', label: 'Throttle, brake and reverse', short: 'throttle / brake', group: 'drive', kind: 'axis', pos: 'throttle', neg: 'brake, reverse', keys: ['KeyW', 'ArrowUp'], negKeys: ['KeyS', 'ArrowDown'], pad: ['b7', '-b6'] },
-  { id: 'steer', label: 'Steer', short: 'steer', group: 'drive', kind: 'axis', pos: 'right', neg: 'left', keys: ['KeyD', 'ArrowRight'], negKeys: ['KeyA', 'ArrowLeft'], pad: ['a0'], curve: 'steer' },
-  { id: 'handbrake', label: 'Handbrake', short: 'handbrake', group: 'drive', kind: 'held', keys: ['Space'], pad: ['b0'] },
-  { id: 'lean', label: 'Motorbike: lean back (wheelie; in the air nose up) and forward (with the brake a stoppie; in the air nose down). Pad: the right stick up / down', short: 'lean back / forward', group: 'drive', kind: 'axis', pos: 'lean back, wheelie', neg: 'lean forward', keys: ['KeyQ'], negKeys: ['KeyE'], only: 'keys' },
-  { id: 'drive-view', label: 'Chase / hood camera (motorbike: over the bars)', short: 'camera', group: 'drive', kind: 'button', keys: ['KeyX'], pad: ['b1'] },
-  { id: 'vehicle', label: 'Switch vehicle: car / motocross motorbike (also before getting in)', short: 'car / motorbike', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
-  { id: 'drive-reset', label: 'Back onto the nearest road', short: 'back on the road', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
-  { id: 'drive-run', label: 'Restart the race', short: 'restart the race', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
-  { id: 'race-start', label: 'At a race start: start it (on foot or flying: get in and start; pad: Y there)', short: 'start the race', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
-  { id: 'race-abort', label: 'Abort the race (pad: hold)', short: 'abort the race (hold)', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
+  { id: 'throttle', group: 'drive', kind: 'axis', keys: ['KeyW', 'ArrowUp'], negKeys: ['KeyS', 'ArrowDown'], pad: ['b7', '-b6'] },
+  { id: 'steer', group: 'drive', kind: 'axis', leftFirst: true, keys: ['KeyD', 'ArrowRight'], negKeys: ['KeyA', 'ArrowLeft'], pad: ['a0'], curve: 'steer' },
+  { id: 'handbrake', group: 'drive', kind: 'held', keys: ['Space'], pad: ['b0'] },
+  { id: 'lean', group: 'drive', kind: 'axis', keys: ['KeyQ'], negKeys: ['KeyE'], only: 'keys' },
+  { id: 'drive-view', group: 'drive', kind: 'button', keys: ['KeyX'], pad: ['b1'] },
+  { id: 'vehicle', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
+  { id: 'drive-reset', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
+  { id: 'drive-run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
+  { id: 'race-start', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
+  { id: 'race-abort', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
   // the race designer in the world (it acts over walking, flying and driving)
-  { id: 'design-add', label: 'Add a checkpoint here (where and how you stand or the car stands)', short: 'add checkpoint here', group: 'design', kind: 'button', keys: ['Insert'], pad: ['b11'] },
-  { id: 'design-add-ramp', label: 'Add a ramp here', short: 'add ramp here', group: 'design', kind: 'button', keys: ['Home'] },
-  { id: 'design-prev', label: 'Select the previous gate or ramp', short: 'select previous', group: 'design', kind: 'button', keys: ['BracketLeft'], pad: ['b14'] },
-  { id: 'design-next', label: 'Select the next gate or ramp', short: 'select next', group: 'design', kind: 'button', keys: ['BracketRight'], pad: ['b15'] },
-  { id: 'design-nearest', label: 'Select the nearest gate or ramp', short: 'select nearest', group: 'design', kind: 'button', keys: ['Slash'] },
-  { id: 'design-narrower', label: 'Selection narrower (0.5 m)', short: 'narrower', group: 'design', kind: 'button', keys: ['Semicolon'], pad: ['b13'] },
-  { id: 'design-wider', label: 'Selection wider (0.5 m)', short: 'wider', group: 'design', kind: 'button', keys: ['Quote'], pad: ['b12'] },
-  { id: 'design-default-width', label: 'Selection back to the race default width', short: 'race default width', group: 'design', kind: 'button', keys: ['Backslash'] },
-  { id: 'design-move-here', label: 'Move the selection here (position and heading)', short: 'move here', group: 'design', kind: 'button', keys: ['Period'] },
-  { id: 'design-nudge-forward', label: 'Nudge the selection 0.5 m forward (as you look)', short: 'nudge forward', group: 'design', kind: 'button', keys: ['Numpad8'] },
-  { id: 'design-nudge-back', label: 'Nudge the selection 0.5 m back', short: 'nudge back', group: 'design', kind: 'button', keys: ['Numpad2'] },
-  { id: 'design-nudge-left', label: 'Nudge the selection 0.5 m left', short: 'nudge left', group: 'design', kind: 'button', keys: ['Numpad4'] },
-  { id: 'design-nudge-right', label: 'Nudge the selection 0.5 m right', short: 'nudge right', group: 'design', kind: 'button', keys: ['Numpad6'] },
-  { id: 'design-turn-left', label: 'Turn the selection 5° left', short: 'turn left', group: 'design', kind: 'button', keys: ['Numpad7'] },
-  { id: 'design-turn-right', label: 'Turn the selection 5° right', short: 'turn right', group: 'design', kind: 'button', keys: ['Numpad9'] },
-  { id: 'design-delete', label: 'Delete the selection: a gate, ramp, tree or building clicked, else the one in the middle of the view (asks; press again to confirm; a tree goes in the races; pad: hold)', short: 'delete (asks)', group: 'design', kind: 'button', keys: ['Delete', 'F4'], pad: ['b10'], longPress: true },
-  { id: 'design-remove-map', label: 'Asked about a tree: remove it everywhere (from the map, also on walks) instead of in the races (pad: hold)', short: 'tree: everywhere', group: 'design', kind: 'button', keys: ['F8', 'NumpadDecimal'], pad: ['b11'], longPress: true },
-  { id: 'design-save', label: 'Save the race', short: 'save', group: 'design', kind: 'button', keys: ['End'], pad: ['b8'] },
-  { id: 'design-test', label: 'Test-drive from the selected checkpoint', short: 'test-drive from here', group: 'design', kind: 'button', keys: ['F9'] },
+  { id: 'design-add', group: 'design', kind: 'button', keys: ['Insert'], pad: ['b11'] },
+  { id: 'design-add-ramp', group: 'design', kind: 'button', keys: ['Home'] },
+  { id: 'design-prev', group: 'design', kind: 'button', keys: ['BracketLeft'], pad: ['b14'] },
+  { id: 'design-next', group: 'design', kind: 'button', keys: ['BracketRight'], pad: ['b15'] },
+  { id: 'design-nearest', group: 'design', kind: 'button', keys: ['Slash'] },
+  { id: 'design-narrower', group: 'design', kind: 'button', keys: ['Semicolon'], pad: ['b13'] },
+  { id: 'design-wider', group: 'design', kind: 'button', keys: ['Quote'], pad: ['b12'] },
+  { id: 'design-default-width', group: 'design', kind: 'button', keys: ['Backslash'] },
+  { id: 'design-move-here', group: 'design', kind: 'button', keys: ['Period'] },
+  { id: 'design-nudge-forward', group: 'design', kind: 'button', keys: ['Numpad8'] },
+  { id: 'design-nudge-back', group: 'design', kind: 'button', keys: ['Numpad2'] },
+  { id: 'design-nudge-left', group: 'design', kind: 'button', keys: ['Numpad4'] },
+  { id: 'design-nudge-right', group: 'design', kind: 'button', keys: ['Numpad6'] },
+  { id: 'design-turn-left', group: 'design', kind: 'button', keys: ['Numpad7'] },
+  { id: 'design-turn-right', group: 'design', kind: 'button', keys: ['Numpad9'] },
+  { id: 'design-delete', group: 'design', kind: 'button', keys: ['Delete', 'F4'], pad: ['b10'], longPress: true },
+  { id: 'design-remove-map', group: 'design', kind: 'button', keys: ['F8', 'NumpadDecimal'], pad: ['b11'], longPress: true },
+  { id: 'design-save', group: 'design', kind: 'button', keys: ['End'], pad: ['b8'] },
+  { id: 'design-test', group: 'design', kind: 'button', keys: ['F9'] },
   // the map
-  { id: 'map-teleport', label: 'Teleport to the chosen point (the destination)', short: 'teleport here', group: 'map', kind: 'button', keys: ['KeyT'], pad: ['b5'] },
+  { id: 'map-teleport', group: 'map', kind: 'button', keys: ['KeyT'], pad: ['b5'] },
   // general
-  { id: 'drive', label: 'Get into a car on the nearest road / out again (pad: at a race start, starts the race)', short: 'get into the car / out', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
-  { id: 'design', label: 'Race designer in the world on / off (the race chosen on the map)', short: 'race designer', group: 'general', kind: 'button', keys: ['F2'] },
-  { id: 'map', label: 'Map: places, destination and route (M or Esc closes it)', short: 'map', group: 'general', kind: 'button', keys: ['KeyM'], pad: ['b8'], padModes: ['walk', 'fly'] },
-  { id: 'roof', label: 'Hide / show the roof', short: 'roof on / off', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
-  { id: 'colours', label: 'Colours: by surface kind / plan finishes', short: 'colours', group: 'general', kind: 'button' },
-  { id: 'roads', label: 'Map: show / hide roads and paths', short: 'roads', group: 'general', kind: 'button' },
-  { id: 'buildings', label: 'Buildings: facades / coloured / plain', short: 'building look', group: 'general', kind: 'button', keys: ['KeyB'] },
-  { id: 'ground', label: 'Ground: game textures / aerial imagery low / high', short: 'ground look', group: 'general', kind: 'button', keys: ['KeyY'] },
-  { id: 'quality', label: 'Graphics quality: lowest / low / medium / high (saved)', short: 'graphics quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },
-  { id: 'measure', label: 'Measure the frame rate for 30 s', short: 'measure', group: 'general', kind: 'button' },
-  { id: 'stats', label: 'Show / hide the frame-rate box', short: 'frame-rate box', group: 'general', kind: 'button' },
-  { id: 'coords', label: 'Show / hide the coordinates', short: 'coordinates', group: 'general', kind: 'button' },
-  { id: 'address', label: 'Show / hide the location line (address, street, motorway exit)', short: 'location line', group: 'general', kind: 'button' },
-  { id: 'tree-collisions', label: 'Tree collisions on / off (trunks stop the walker and the car)', short: 'tree collisions', group: 'general', kind: 'button' },
-  { id: 'mouse-lock', label: 'Lock the mouse for looking (Esc releases it)', short: 'lock the mouse', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },
-  { id: 'help', label: 'Help: full, driving keys only, none (steps through them; remembered)', short: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
-  { id: 'settings', label: 'Settings: re-map keys and gamepad', short: 'settings (hold)', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },
+  { id: 'drive', group: 'general', kind: 'button', keys: ['KeyV'], pad: ['b3'] },
+  { id: 'design', group: 'general', kind: 'button', keys: ['F2'] },
+  { id: 'map', group: 'general', kind: 'button', keys: ['KeyM'], pad: ['b8'], padModes: ['walk', 'fly'] },
+  { id: 'roof', group: 'general', kind: 'button', keys: ['KeyR'], pad: ['b14'], padModes: ['walk', 'fly'] },
+  { id: 'colours', group: 'general', kind: 'button' },
+  { id: 'roads', group: 'general', kind: 'button' },
+  { id: 'buildings', group: 'general', kind: 'button', keys: ['KeyB'] },
+  { id: 'ground', group: 'general', kind: 'button', keys: ['KeyY'] },
+  { id: 'quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },
+  { id: 'measure', group: 'general', kind: 'button' },
+  { id: 'stats', group: 'general', kind: 'button' },
+  { id: 'coords', group: 'general', kind: 'button' },
+  { id: 'address', group: 'general', kind: 'button' },
+  { id: 'tree-collisions', group: 'general', kind: 'button' },
+  { id: 'mouse-lock', group: 'general', kind: 'button', keys: ['KeyL'], only: 'keys' },
+  { id: 'help', group: 'general', kind: 'button', keys: ['KeyH'], pad: ['b9'] },
+  { id: 'settings', group: 'general', kind: 'button', keys: ['Comma'], pad: ['b9'], longPress: true, fixed: true },
 ] as const satisfies readonly ActionSpec[];
 
 export type ActionId = (typeof ACTIONS)[number]['id'];
@@ -168,6 +171,21 @@ export const SPECS: readonly ActionSpec[] = ACTIONS;
 const BY_ID = new Map<string, ActionSpec>(SPECS.map((a) => [a.id, a]));
 export const actionSpec = (id: ActionId): ActionSpec => BY_ID.get(id)!;
 export const isActionId = (id: string): id is ActionId => BY_ID.has(id);
+
+/** The catalog key of one of an action's texts: `bindings.action.<id in camelCase>.<part>` (the levels share one). */
+function actionKey(a: ActionSpec, part: 'label' | 'short' | 'pos' | 'neg'): EngineKey {
+  const id = /^level-\d$/.test(a.id) ? 'level' : a.id.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+  return `bindings.action.${id}.${part}` as EngineKey;
+}
+const levelOf = (a: ActionSpec) => (/^level-(\d)$/.exec(a.id) ? { n: Number(a.id.slice(6)) + 1 } : undefined);
+/** An action's name: the settings page and the help table. */
+export const actionLabel = (a: ActionSpec): string => t(actionKey(a, 'label'), levelOf(a));
+/** A few words for an action: the pad layout, the driving hints and notes. */
+export const actionShort = (a: ActionSpec): string => t(actionKey(a, 'short'), levelOf(a));
+/** What an axis does in its positive direction ("forward"); other actions: their few words. */
+export const actionPos = (a: ActionSpec): string => (a.kind === 'axis' ? t(actionKey(a, 'pos')) : actionShort(a));
+/** What an axis does in its negative direction ("back"); other actions: their few words. */
+export const actionNeg = (a: ActionSpec): string => (a.kind === 'axis' ? t(actionKey(a, 'neg')) : actionShort(a));
 
 /** How long a pad button is held for a long-press action, ms. */
 export const LONG_PRESS_MS = 800;
@@ -232,45 +250,57 @@ export function keyActions(b: Bindings, code: string, mode: Mode, design = false
   return (here.length ? here : bound.filter((a) => design || a.group !== 'design')).map((a) => a.id as ActionId);
 }
 
-/** Keys that cannot be bound, with the reason. */
+/** Keys that cannot be bound, with the reason (a key of `bindings.refuse.*`). */
 export const RESERVED_KEYS: Readonly<Record<string, string>> = {
-  Escape: 'Esc releases the mouse and cancels; the browser keeps it',
-  Tab: 'Tab moves between buttons and fields',
-  F5: 'the browser reloads the page with F5',
-  F11: 'the browser uses F11 for full screen',
-  F12: 'the browser opens its developer tools with F12',
-  MetaLeft: 'the system uses this key',
-  MetaRight: 'the system uses this key',
-  OSLeft: 'the system uses this key',
-  OSRight: 'the system uses this key',
-  ContextMenu: 'the system uses this key',
-  ControlLeft: 'Ctrl with W, T, N or R closes, opens or reloads browser tabs',
-  ControlRight: 'Ctrl with W, T, N or R closes, opens or reloads browser tabs',
-  AltLeft: 'Alt opens browser menus',
-  AltRight: 'Alt opens browser menus',
+  Escape: 'escape',
+  Tab: 'tab',
+  F5: 'f5',
+  F11: 'f11',
+  F12: 'f12',
+  MetaLeft: 'system',
+  MetaRight: 'system',
+  OSLeft: 'system',
+  OSRight: 'system',
+  ContextMenu: 'system',
+  ControlLeft: 'ctrl',
+  ControlRight: 'ctrl',
+  AltLeft: 'alt',
+  AltRight: 'alt',
 };
 
 /** Why a key cannot be bound (undefined when it can). */
 export function refuseKey(b: Bindings, code: string, mods: { ctrl?: boolean; alt?: boolean; meta?: boolean } = {}): string | undefined {
-  if (!code || code === 'Unidentified') return 'the browser does not tell which key this is';
+  if (!code || code === 'Unidentified') return t('bindings.refuse.unknown');
   const reserved = RESERVED_KEYS[code];
-  if (reserved) return reserved;
-  if (mods.ctrl || mods.alt || mods.meta) return 'combinations with Ctrl, Alt or the system key cannot be bound (the browser uses many of them, such as Ctrl+W)';
+  if (reserved) return t(`bindings.refuse.${reserved}` as EngineKey);
+  if (mods.ctrl || mods.alt || mods.meta) return t('bindings.refuse.combination');
   const fixed = SPECS.find((a) => a.fixed && b[a.id as ActionId].keys.includes(code));
-  if (fixed) return `${keyName(code)} is kept for: ${fixed.label}`;
+  if (fixed) return t('bindings.refuse.fixed', { key: keyName(code), action: actionLabel(fixed) });
   return undefined;
 }
 
+/** Keys named by a word (`bindings.key.*`), looked up when shown. */
+const KEY_WORDS: Readonly<Record<string, string>> = {
+  Space: 'space',
+  ShiftLeft: 'shiftLeft',
+  ShiftRight: 'shiftRight',
+  Enter: 'enter',
+  PageUp: 'pageUp',
+  PageDown: 'pageDown',
+  Home: 'home',
+  End: 'end',
+  Backspace: 'backspace',
+  Delete: 'delete',
+  Insert: 'insert',
+  CapsLock: 'capsLock',
+  NumpadEnter: 'numpadEnter',
+};
+/** Keys named by a symbol. */
 const KEY_NAMES: Record<string, string> = {
   ArrowUp: '↑',
   ArrowDown: '↓',
   ArrowLeft: '←',
   ArrowRight: '→',
-  Space: 'Space',
-  ShiftLeft: 'Left Shift',
-  ShiftRight: 'Right Shift',
-  PageUp: 'PgUp',
-  PageDown: 'PgDn',
   Comma: ',',
   Period: '.',
   Slash: '/',
@@ -283,11 +313,6 @@ const KEY_NAMES: Record<string, string> = {
   Minus: '-',
   Equal: '=',
   Backquote: '`',
-  Backspace: 'Backspace',
-  Delete: 'Del',
-  Insert: 'Ins',
-  CapsLock: 'Caps Lock',
-  NumpadEnter: 'Num Enter',
 };
 
 /**
@@ -296,15 +321,17 @@ const KEY_NAMES: Record<string, string> = {
  * `short` merges left and right Shift ("Shift").
  */
 export function keyName(code: string, layout?: ReadonlyMap<string, string>, short = false): string {
-  if (short && (code === 'ShiftLeft' || code === 'ShiftRight')) return 'Shift';
+  if (short && (code === 'ShiftLeft' || code === 'ShiftRight')) return t('bindings.key.shift');
   const printable = /^(Key[A-Z]|Digit\d|Comma|Period|Slash|Semicolon|Quote|BracketLeft|BracketRight|Backslash|IntlBackslash|Minus|Equal|Backquote)$/.test(code);
   const local = printable ? layout?.get(code)?.trim() : undefined;
   if (local) return local.toUpperCase();
+  const word = KEY_WORDS[code];
+  if (word) return t(`bindings.key.${word}` as EngineKey);
   const known = KEY_NAMES[code];
   if (known) return known;
   const m = /^(?:Key([A-Z])|Digit(\d))$/.exec(code);
   if (m) return (m[1] ?? m[2])!;
-  return code.replace(/^Numpad/, 'Num ');
+  return code.startsWith('Numpad') ? t('bindings.key.numpad', { key: code.slice(6) }) : code;
 }
 
 /** The keys of an action as display groups: an axis gives one pair per slot ("W S", "A D"), others one name per key (merged names once). */
@@ -314,7 +341,7 @@ export function keyChips(b: Bindings, id: ActionId, layout?: ReadonlyMap<string,
   const spec = actionSpec(id);
   if (spec.kind === 'axis') {
     // left before right ("A D"), otherwise the positive way first ("W S", "I K")
-    const leftFirst = spec.pos === 'right';
+    const leftFirst = !!spec.leftFirst;
     const slots: string[][] = [];
     for (let i = 0; i < Math.max(keys.length, neg.length); i++) slots.push((leftFirst ? [neg[i], keys[i]] : [keys[i], neg[i]]).filter((k): k is string => !!k).map(name));
     return slots;
@@ -372,37 +399,41 @@ export function padOverlap(x: PadRef, y: PadRef): boolean {
   return x.type === 'button' || x.dir === undefined || y.dir === undefined || x.dir === y.dir;
 }
 
+/** A name as printed on the pad (kept as it is), or a catalog text looked up when shown. */
+type PadLabel = string | (() => string);
+const dpad = (dir: string) => () => t('bindings.pad.dpad', { dir });
 /** Standard-mapping names: Xbox, then PlayStation. */
-const BUTTON_NAMES: readonly (readonly [string, string])[] = [
-  ['A', 'Cross'],
-  ['B', 'Circle'],
-  ['X', 'Square'],
-  ['Y', 'Triangle'],
+const BUTTON_NAMES: readonly (readonly [PadLabel, PadLabel])[] = [
+  ['A', () => t('bindings.pad.cross')],
+  ['B', () => t('bindings.pad.circle')],
+  ['X', () => t('bindings.pad.square')],
+  ['Y', () => t('bindings.pad.triangle')],
   ['LB', 'L1'],
   ['RB', 'R1'],
   ['LT', 'L2'],
   ['RT', 'R2'],
   ['View', 'Share / Create'],
   ['Menu', 'Options'],
-  ['Left stick click', 'L3'],
-  ['Right stick click', 'R3'],
-  ['D-pad ↑', 'D-pad ↑'],
-  ['D-pad ↓', 'D-pad ↓'],
-  ['D-pad ←', 'D-pad ←'],
-  ['D-pad →', 'D-pad →'],
-  ['Home', 'PS'],
+  [() => t('bindings.pad.leftStickClick'), 'L3'],
+  [() => t('bindings.pad.rightStickClick'), 'R3'],
+  [dpad('↑'), dpad('↑')],
+  [dpad('↓'), dpad('↓')],
+  [dpad('←'), dpad('←')],
+  [dpad('→'), dpad('→')],
+  [() => t('bindings.pad.home'), 'PS'],
 ];
-const AXIS_NAMES = ['Left stick X', 'Left stick Y', 'Right stick X', 'Right stick Y'];
-const HALF_NAMES = [
-  ['Left stick ←', 'Left stick →'],
-  ['Left stick ↑', 'Left stick ↓'],
-  ['Right stick ←', 'Right stick →'],
-  ['Right stick ↑', 'Right stick ↓'],
-];
+/** The first four axes: the two sticks' X and Y, and their halves (negative, positive). */
+const AXIS_PARTS = [
+  ['X', '←', '→'],
+  ['Y', '↑', '↓'],
+  ['X', '←', '→'],
+  ['Y', '↑', '↓'],
+] as const;
+const stickPart = (index: number, part: string) => t(index < 2 ? 'bindings.pad.leftStickPart' : 'bindings.pad.rightStickPart', { part });
 
 export function buttonName(index: number, playStation = false): string {
-  const n = BUTTON_NAMES[index];
-  return n ? n[playStation ? 1 : 0] : `Button ${index}`;
+  const n = BUTTON_NAMES[index]?.[playStation ? 1 : 0];
+  return n === undefined ? t('bindings.pad.button', { n: index }) : typeof n === 'string' ? n : n();
 }
 
 /** A display name for a pad input or source: "RT", "Left stick ↑", "Right stick Y (inverted)". `both` adds the PlayStation name ("A / Cross"). */
@@ -412,8 +443,9 @@ export function padName(r: PadRef, both = false): string {
     const ps = buttonName(r.index, true);
     return both && ps !== x ? `${x} / ${ps}` : x;
   }
-  if (r.dir) return HALF_NAMES[r.index]?.[r.dir > 0 ? 1 : 0] ?? `Axis ${r.index} ${r.dir > 0 ? '+' : '−'}`;
-  return AXIS_NAMES[r.index] ?? `Axis ${r.index}`;
+  const parts = AXIS_PARTS[r.index];
+  if (r.dir) return parts ? stickPart(r.index, parts[r.dir > 0 ? 2 : 1]) : t('bindings.pad.axisDir', { n: r.index, dir: r.dir > 0 ? '+' : '−' });
+  return parts ? stickPart(r.index, parts[0]) : t('bindings.pad.axis', { n: r.index });
 }
 
 /** The pad binding of an action as text: "RT", "RT − LT", "Left stick Y"; "" when unbound. */

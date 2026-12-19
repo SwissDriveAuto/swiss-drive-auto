@@ -4,7 +4,8 @@
  * do now, not the defaults. The row builders are pure (tested); `render*`
  * fill the page's elements.
  */
-import { actionSpec, canBind, GROUPS, keyChips, keyText, padModesOf, padName, padText, parsePad, SPECS, type ActionId, type ActionSpec, type Bindings, type GroupId } from './bindings.ts';
+import { actionLabel, actionNeg, actionPos, actionShort, actionSpec, canBind, groupLabel, keyChips, keyText, padModesOf, padName, padText, parsePad, SPECS, type ActionId, type ActionSpec, type Bindings, type GroupId } from './bindings.ts';
+import { activeLocale, t, type EngineKey } from './locale.ts';
 
 export interface HelpRow {
   /** Key groups: each is shown as adjacent keys, groups separated by " / ". */
@@ -14,7 +15,8 @@ export interface HelpRow {
   with?: { chips: string[][]; label: string }[];
 }
 
-const ROW_LABELS: Record<string, string> = { levels: 'Jump to a level of the house (lands you in it)' };
+/** The labels of help rows shared by several actions (catalog keys). */
+const ROW_LABELS: Record<string, EngineKey> = { levels: 'bindings.help.levels' };
 
 /** Collapses single-digit keys in a row of three or more ("1 2 … 9" → "1…9"). */
 function compressDigits(chips: string[][]): string[][] {
@@ -45,7 +47,7 @@ export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<st
     const row = byKey.get(key);
     if (row) row.chips.push(...chips);
     else {
-      const fresh: HelpRow = { chips: [...chips], label: (a.helpRow && ROW_LABELS[a.helpRow]) || a.label };
+      const fresh: HelpRow = { chips: [...chips], label: a.helpRow && ROW_LABELS[a.helpRow] ? t(ROW_LABELS[a.helpRow]!) : actionLabel(a) };
       byKey.set(key, fresh);
       rows.push(fresh);
     }
@@ -53,7 +55,7 @@ export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<st
   for (const a of SPECS) {
     const row = a.group === group && a.helpWith ? byKey.get(a.helpWith) : undefined;
     const chips = keyChips(b, a.id as ActionId, layout);
-    if (row && chips.length) (row.with ??= []).push({ chips, label: a.short });
+    if (row && chips.length) (row.with ??= []).push({ chips, label: actionShort(a) });
   }
   for (const r of rows) r.chips = compressDigits(r.chips);
   return rows;
@@ -70,22 +72,21 @@ export interface PadRow {
 /** What a pad source does, in a few words: a trigger of an axis says its direction ("throttle", "brake, reverse"). */
 function sourceLabel(a: ActionSpec, source: string): string {
   const r = parsePad(a.kind, source);
-  if (a.kind === 'axis' && r?.type === 'button') return (r.invert ? a.neg : a.pos) ?? a.short;
-  return a.short;
+  if (a.kind === 'axis' && r?.type === 'button') return r.invert ? actionNeg(a) : actionPos(a);
+  return actionShort(a);
 }
 
 /** Where a pad input is listed: the two axes of a stick share a row. */
 function rowName(a: ActionSpec, source: string): { name: string; order: number } {
   const r = parsePad(a.kind, source)!;
-  if (r.type === 'axis' && !r.dir && r.index < 4) return { name: r.index < 2 ? 'Left stick' : 'Right stick', order: r.index < 2 ? 0 : 1 };
+  if (r.type === 'axis' && !r.dir && r.index < 4) return { name: t(r.index < 2 ? 'bindings.pad.leftStick' : 'bindings.pad.rightStick'), order: r.index < 2 ? 0 : 1 };
   return { name: padName(r, true), order: r.type === 'button' ? 10 + r.index : 100 + r.index * 2 + (r.dir! > 0 ? 1 : 0) };
 }
-
-const BIKE_LEAN = 'motorbike: lean (down: wheelie)';
 
 /** The gamepad layout: one row per input, with what it does on foot / flying and driving. */
 export function padLayoutRows(b: Bindings, hide: readonly ActionId[] = []): PadRow[] {
   const rows = new Map<string, PadRow & { order: number }>();
+  const bikeLean = t('bindings.help.bikeLean');
   for (const a of SPECS) {
     if ((!canBind(a, 'pad') && !a.fixed) || hide.includes(a.id as ActionId)) continue;
     const modes = padModesOf(a);
@@ -99,7 +100,7 @@ export function padLayoutRows(b: Bindings, hide: readonly ActionId[] = []): PadR
       if (modes.includes('drive')) row.drive.includes(label) || row.drive.push(label);
       if (a.group === 'design') row.design.includes(label) || row.design.push(label);
       // on the motorbike the stick that looks up and down leans instead (src/gamepad.ts)
-      if (a.id === 'look') row.drive.includes(BIKE_LEAN) || row.drive.push(BIKE_LEAN);
+      if (a.id === 'look') row.drive.includes(bikeLean) || row.drive.push(bikeLean);
     }
   }
   return [...rows.values()].sort((x, y) => x.order - y.order).map(({ input, foot, drive, design }) => ({ input, foot, drive, design }));
@@ -107,7 +108,7 @@ export function padLayoutRows(b: Bindings, hide: readonly ActionId[] = []): PadR
 
 /** The driving hints: "W S / ↑ ↓ throttle / brake", one per driving action with keys, and getting out. */
 const DRIVE_IDS: readonly ActionId[] = [...SPECS.filter((a) => a.group === 'drive').map((a) => a.id as ActionId), 'drive'];
-const driveLabel = (id: ActionId) => (id === 'drive' ? 'get out' : actionSpec(id).short);
+const driveLabel = (id: ActionId) => (id === 'drive' ? t('bindings.help.getOut') : actionShort(actionSpec(id)));
 
 export function driveKeyHints(b: Bindings, layout?: ReadonlyMap<string, string>): { id: ActionId; chips: string[][]; label: string }[] {
   return DRIVE_IDS.map((id) => ({ id, chips: keyChips(b, id, layout), label: driveLabel(id) })).filter((h) => h.chips.length);
@@ -126,13 +127,34 @@ function kbd(text: string): HTMLElement {
   return k;
 }
 
-/** Appends key chips: keys of a group side by side, groups separated by " / ". */
-function appendChips(parent: HTMLElement, chips: string[][]): void {
-  chips.forEach((group, i) => {
-    if (i) parent.append(' / ');
-    for (const k of group) parent.append(kbd(k));
+/**
+ * Appends a catalog text whose placeholders stand for elements (key chips): `{keys} locks the mouse` with
+ * `{ keys: node }`; the words around them stay in the language's order.
+ */
+export function appendText(parent: HTMLElement, text: string, parts: Readonly<Record<string, Node | Node[]>>): void {
+  text.split(/(\{\w+\})/).forEach((piece) => {
+    const part = /^\{(\w+)\}$/.exec(piece)?.[1];
+    const node = part === undefined ? undefined : parts[part];
+    if (node) parent.append(...(Array.isArray(node) ? node : [node]));
+    else if (piece) parent.append(piece);
   });
 }
+
+/** Key chips in a fragment: keys of a group side by side, groups separated by " / ". */
+function chipsNode(chips: string[][]): DocumentFragment {
+  const f = document.createDocumentFragment();
+  chips.forEach((group, i) => {
+    if (i) f.append(' / ');
+    for (const k of group) f.append(kbd(k));
+  });
+  return f;
+}
+
+/** A label lowercased at its start to go on in a sentence; German keeps the capital of its nouns. */
+const inSentence = (text: string): string => (activeLocale() === 'de' ? text : text.charAt(0).toLocaleLowerCase(activeLocale()) + text.slice(1));
+
+/** Appends key chips: keys of a group side by side, groups separated by " / ". */
+const appendChips = (parent: HTMLElement, chips: string[][]): void => parent.append(chipsNode(chips));
 
 /** Fills the help table (on foot and flying, then general) and the driving paragraph. */
 /** `hide`: actions of features the game runs without (not listed). */
@@ -143,7 +165,7 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
       const tr = table.insertRow();
       const th = tr.appendChild(document.createElement('th'));
       th.colSpan = 2;
-      th.textContent = group === 'map' ? `${GROUPS.map.label}, while it is open` : `${GROUPS.design.label}, while it is on`;
+      th.textContent = t(group === 'map' ? 'bindings.help.whileOpen' : 'bindings.help.whileOn', { group: groupLabel(group) });
     }
     for (const row of keyHelpRows(b, group, layout, ['mouse-lock', ...hide])) {
       const tr = table.insertRow();
@@ -158,29 +180,25 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
       if (row.with?.length) cell.append(')');
     }
   }
-  drive.replaceChildren('Driving (');
-  appendChips(drive, keyChips(b, 'drive', layout));
-  drive.append('): ');
+  drive.replaceChildren();
+  appendText(drive, t('bindings.help.drivingLead'), { keys: chipsNode(keyChips(b, 'drive', layout)) });
+  drive.append(' ');
   for (const h of driveKeyHints(b, layout)) {
     if (h.id === 'drive') continue;
-    appendChips(drive, h.chips);
-    drive.append(` ${actionSpec(h.id).label.toLowerCase()}; `);
+    appendText(drive, t('bindings.help.hint', { action: inSentence(actionLabel(actionSpec(h.id))) }), { keys: chipsNode(h.chips) });
+    drive.append('; ');
   }
-  drive.append('drag the mouse to look around the car. Drive through the green gate, then the yellow checkpoints.');
+  drive.append(t('bindings.help.drivingTail'));
   lock.replaceChildren();
   const lockKeys = keyChips(b, 'mouse-lock', layout);
-  if (lockKeys.length) {
-    appendChips(lock, lockKeys);
-    lock.append(' locks the mouse so it looks without holding a button (');
-    lock.append(kbd('Esc'), ' releases it).');
-  }
+  if (lockKeys.length) appendText(lock, t('bindings.help.mouseLock'), { keys: chipsNode(lockKeys), esc: kbd('Esc') });
 }
 
 /** Fills the gamepad layout table. */
 export function renderPadLayout(table: HTMLTableElement, b: Bindings, hide: readonly ActionId[] = []): void {
   table.replaceChildren();
   const head = table.createTHead().insertRow();
-  for (const t of ['', 'On foot and flying', 'Driving', 'Race designer']) head.appendChild(document.createElement('th')).textContent = t;
+  for (const text of ['', groupLabel('foot'), groupLabel('drive'), t('bindings.help.padColumnDesign')]) head.appendChild(document.createElement('th')).textContent = text;
   const body = table.createTBody();
   for (const row of padLayoutRows(b, hide)) {
     const tr = body.insertRow();
@@ -196,18 +214,17 @@ export function renderDriveKeys(el: HTMLElement, b: Bindings, layout?: ReadonlyM
   el.replaceChildren();
   driveKeyHints(b, layout).forEach((h, i) => {
     if (i) el.append(' · ');
-    appendChips(el, h.chips);
-    el.append(` ${h.label}`);
+    appendText(el, t('bindings.help.hint', { action: h.label }), { keys: chipsNode(h.chips) });
   });
   const pad = document.createElement('span');
   pad.className = 'pad-only';
-  pad.append(document.createElement('br'), 'Pad: ');
+  pad.append(document.createElement('br'), t('bindings.help.pad'), ' ');
   drivePadHints(b).forEach((h, i) => {
     if (i) pad.append(' · ');
-    pad.append(kbd(h.text), ` ${h.label}`);
+    appendText(pad, t('bindings.help.hint', { action: h.label }), { keys: kbd(h.text) });
   });
   el.append(pad);
 }
 
 /** Keys of an action for a note ("F", "W/S"), or "(not bound)". */
-export const noteKeys = (b: Bindings, id: ActionId, layout?: ReadonlyMap<string, string>): string => keyText(b, id, layout) || '(not bound)';
+export const noteKeys = (b: Bindings, id: ActionId, layout?: ReadonlyMap<string, string>): string => keyText(b, id, layout) || t('bindings.notBound');
