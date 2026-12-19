@@ -18,6 +18,13 @@ import type { Route } from './route.ts';
 import { t } from './locale.ts';
 import { iconButton } from './ui-buttons.ts';
 
+/** The terms of use pages as links (http and https only), each after a middle dot. */
+function termsLinks(urls: readonly string[] | undefined): (Node | string)[] {
+  return (urls ?? [])
+    .filter((url) => /^https?:\/\//.test(url))
+    .flatMap((url) => [' · ', Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: t('game.credits.terms') })]);
+}
+
 export interface MapScreenHost {
   data: MapData;
   places(): PlaceIndex | undefined;
@@ -39,7 +46,10 @@ export interface MapScreenHost {
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
   /** The keys that toggle the map (the `map` binding). */
   isMapKey(code: string): boolean;
+  /** The data's credits, shown at the bottom right of the map (the game shows them only there while a map exists). */
   attribution: string;
+  /** Links to the data's terms of use, after the credits. */
+  terms?: readonly string[];
   /** The map's extent (world frame), to keep the view near it. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The country outline drawn outside the loaded area (map-overview.ts); with it the view may cover its whole extent. */
@@ -207,7 +217,7 @@ export class MapScreen {
       el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       this.scale,
-      el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),
+      el('div', { className: 'map-panel map-attribution' }, host.attribution, ...termsLinks(host.terms)),
     );
     if (host.overlay) {
       this.root.appendChild(host.overlay.panel);

@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'point à point',
   'races.info.circuit': { one: 'circuit, {count} tour', other: 'circuit, {count} tours' },
-  'races.info.gates': { one: '{count} porte', other: '{count} portes' },
+  'races.info.gates': { one: '{count} point de passage', other: '{count} points de passage' },
   'races.info.ramps': { one: '{count} tremplin', other: '{count} tremplins' },
   'races.info.problem': 'non praticable : {problem}',
   'races.info.unsaved': 'modifications non enregistrées dans un brouillon',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Moto · sans arbres',
   'races.table.race': 'Course',
   'races.table.kind': 'Type',
-  'races.table.gates': 'Portes',
+  'races.table.gates': 'Points de passage',
   'races.table.time': 'Temps',
   'races.table.best': 'Mon meilleur',
   'races.table.boardBest': 'Meilleur',

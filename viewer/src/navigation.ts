@@ -28,6 +28,8 @@ export interface NavigationHost {
   /** The element the route panel and the map screen are added to (the game's container). */
   parent: HTMLElement;
   attribution: string;
+  /** Links to the data's terms of use, after the attribution (the map's credits line). */
+  terms?: readonly string[];
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
   origin?: { e0: number; n0: number };
@@ -157,6 +159,7 @@ export class Navigation {
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
+        ...(this.host.terms ? { terms: this.host.terms } : {}),
         extent: this.host.extent,
         outline: () => this.outline,
         ...(this.host.origin ? { origin: this.host.origin } : {}),

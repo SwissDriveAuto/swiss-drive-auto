@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'de la punct la punct',
   'races.info.circuit': { one: 'circuit, {count} tur', few: 'circuit, {count} tururi', other: 'circuit, {count} de tururi' },
-  'races.info.gates': { one: '{count} poartă', few: '{count} porți', other: '{count} de porți' },
+  'races.info.gates': { one: '{count} punct de control', few: '{count} puncte de control', other: '{count} de puncte de control' },
   'races.info.ramps': { one: '{count} rampă', few: '{count} rampe', other: '{count} de rampe' },
   'races.info.problem': 'nu poate fi parcursă: {problem}',
   'races.info.unsaved': 'modificări nesalvate într-o ciornă',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Motocicletă · fără copaci',
   'races.table.race': 'Cursă',
   'races.table.kind': 'Tip',
-  'races.table.gates': 'Porți',
+  'races.table.gates': 'Puncte de control',
   'races.table.time': 'Timp',
   'races.table.best': 'Cel mai bun al meu',
   'races.table.boardBest': 'Cel mai bun',

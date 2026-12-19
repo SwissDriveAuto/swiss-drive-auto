@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'из точки в точку',
   'races.info.circuit': { one: 'кольцевая трасса, {count} круг', few: 'кольцевая трасса, {count} круга', many: 'кольцевая трасса, {count} кругов', other: 'кольцевая трасса, {count} круга' },
-  'races.info.gates': { one: 'ворота: {count}', few: 'ворота: {count}', many: 'ворота: {count}', other: 'ворота: {count}' },
+  'races.info.gates': { one: '{count} контрольная точка', few: '{count} контрольные точки', many: '{count} контрольных точек', other: '{count} контрольной точки' },
   'races.info.ramps': { one: '{count} трамплин', few: '{count} трамплина', many: '{count} трамплинов', other: '{count} трамплина' },
   'races.info.problem': 'нельзя проехать: {problem}',
   'races.info.unsaved': 'несохранённые изменения в черновике',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Мотоцикл · без деревьев',
   'races.table.race': 'Гонка',
   'races.table.kind': 'Тип',
-  'races.table.gates': 'Ворота',
+  'races.table.gates': 'Контрольные точки',
   'races.table.time': 'Время',
   'races.table.best': 'Моё лучшее',
   'races.table.boardBest': 'Лучшее',

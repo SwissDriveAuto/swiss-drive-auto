@@ -209,9 +209,15 @@
   left: 14px;
   width: min(380px, calc(100vw - 320px));
   max-height: calc(100vh - 150px);
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 8px 10px;
   font-size: 13px;
+}
+/* thin, dark scrollbars in the map's panels (the browser's default is a wide light bar) */
+#map-screen .map-panel {
+  scrollbar-width: thin;
+  scrollbar-color: #3d4a52 transparent;
 }
 #map-screen .map-races input,
 #map-screen .map-races select {
@@ -254,7 +260,7 @@
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
-  width: min(720px, calc(100vw - 320px));
+  width: min(880px, calc(100vw - 320px));
 }
 #map-screen .race-table {
   width: 100%;
@@ -273,8 +279,7 @@
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   vertical-align: top;
 }
-#map-screen .race-table td.rc-kind,
-#map-screen .race-table td.rc-gates,
+/* times stay on one line; kind and checkpoints may wrap when the panel is narrow */
 #map-screen .race-table td.rc-time,
 #map-screen .race-table td.rc-best {
   white-space: nowrap;
@@ -286,9 +291,9 @@
 #map-screen .race-table td.rc-actions {
   text-align: right;
 }
-/* the actions stay on one line */
+/* the actions stay on one line while the panel is wide enough, else they wrap (never a sideways scrollbar) */
 #map-screen .race-table .race-actions {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 #map-screen .race-table tr.editing td {
   background: rgba(255, 210, 26, 0.08);
@@ -555,4 +560,7 @@
 }
 #map-screen .panel-close {
   padding: 0 7px;
+}
+#map-screen .map-attribution a {
+  color: #b8c7cf;
 }
