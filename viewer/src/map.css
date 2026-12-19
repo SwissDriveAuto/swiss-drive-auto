@@ -228,8 +228,22 @@
   gap: 6px;
   margin: 6px 0;
 }
-#map-screen .race-new .race-name {
+/* the edited race's name: a click on it changes it in place (race-map.ts `nameHead`) */
+#map-screen .race-name-head {
+  cursor: text;
+}
+#map-screen .race-name-head:hover {
+  text-decoration: underline dotted;
+}
+#map-screen .race-name-edit {
+  display: flex;
   flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+#map-screen .race-name-edit .race-name {
+  flex: 1;
+  min-width: 0;
 }
 #map-screen .race-list {
   list-style: none;

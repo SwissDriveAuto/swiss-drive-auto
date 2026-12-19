@@ -77,7 +77,7 @@ import { stackOverlays } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
 import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText } from './location.ts';
-import { resolvePlaceLabel } from './place-label.ts';
+import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
@@ -1160,6 +1160,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const r = new Races({
       store,
       parent: container,
+      // the town a new race is named after (the address layer as it is now)
+      async locality(x, z) {
+        const address = addressTiles;
+        return address ? townNear(await address.load(x, z, TOWN_REACH), x, z) : '';
+      },
       stamp,
       scene,
       world,

@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Mussar la glista da cursas e las bandieras da partenza sin la charta',
   'races.list.hide': 'Zuppentar cursas',
   'races.list.hideTip': 'Zuppentar la glista da cursas e las bandieras da partenza',
-  'races.list.newName': 'Num da la nova cursa',
-  'races.list.defaultName': 'Cursa {n}',
   'races.list.newRace': 'Nova cursa',
   'races.list.copyName': '{name} (copia)',
   'races.list.search': 'Tschertgar cursas tenor num',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Itinerari fin a sia partenza',
   'races.button.teleportThere': 'Teleportar là',
   'races.button.teleportTip': 'Serrar la charta e teleportar a sia partenza',
-  'races.button.rename': 'Renumnar',
-  'races.button.renameTip': 'Renumnar la cursa',
   'races.button.duplicate': 'Duplitgar',
   'races.button.duplicateTip': 'Far ina copia da la cursa',
   'races.button.delete': 'Stizzar',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Modifitgar: {name}',
+  'races.edit.renameTip': 'Clicca per renumnar la cursa',
+  'races.edit.renameSave': 'Tegnair il nov num (Enter)',
+  'races.edit.renameCancel': 'Tegnair il vegl num (Esc)',
   'races.kind.sprint': 'Da punct a punct',
   'races.kind.circuit': 'Circuit (rundellas)',
   'races.field.laps': 'Rundellas',

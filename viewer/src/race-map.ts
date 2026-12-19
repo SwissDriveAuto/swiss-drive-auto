@@ -226,7 +226,8 @@ export class RaceMap implements MapOverlay {
   /** The list's search field (kept, so it keeps the focus while the list is drawn again). */
   private readonly search: HTMLInputElement;
   private page = 0;
-  private renaming: string | undefined;
+  /** The edited race's name is being changed in its heading (the field, kept so it keeps its text and focus while the panel is drawn again). */
+  private nameField: HTMLInputElement | undefined;
   /** The race whose start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
   private lastMpp = 6;
@@ -321,12 +322,8 @@ export class RaceMap implements MapOverlay {
       el('strong', { textContent: t('races.panel.title') }),
       ...(e ? [] : [button(this.listOpen ? t('races.list.hide') : list.length ? t('races.list.showCount', { count: list.length }) : t('races.list.show'), t(this.listOpen ? 'races.list.hideTip' : 'races.list.showTip'), () => this.toggleList())]),
     );
-    const name = el('input', { type: 'text', placeholder: t('races.list.newName'), className: 'race-name', maxLength: LIMITS.name });
-    const create = () => void races.create(name.value || t('races.list.defaultName', { n: list.length + 1 }));
-    name.addEventListener('keydown', (ev) => {
-      ev.stopPropagation();
-      if (ev.key === 'Enter') create();
-    });
+    const create = () => void races.create();
+    if (!e) this.nameField = undefined;
     const picked = !e && this.listOpen && this.picked ? list.find((r) => r.id === this.picked) : undefined;
     const rows = shown.slice(span.from, span.to).map((r) => {
       const editing = e?.race.id === r.id;
@@ -341,28 +338,12 @@ export class RaceMap implements MapOverlay {
       ];
       const info = facts.join(' · ') + (!r.trees && (r.best !== undefined || r.bikeBest !== undefined) ? ` ${t('races.info.withoutTrees')}` : '');
       const li = el('li', { className: editing ? 'editing' : '' });
-      if (this.renaming === r.id) {
-        const input = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name });
-        input.addEventListener('keydown', (ev) => {
-          ev.stopPropagation();
-          if (ev.key === 'Enter') {
-            this.renaming = undefined;
-            void races.rename(r.id, input.value);
-          } else if (ev.key === 'Escape') {
-            this.renaming = undefined;
-            this.render();
-          }
-        });
-        li.append(input);
-        queueMicrotask(() => input.focus());
-      } else {
-        const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? t('races.list.showStart') : '' });
-        if (r.start) {
-          title.classList.add('race-link');
-          title.addEventListener('click', () => this.showRace(r.id));
-        }
-        li.append(title);
+      const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? t('races.list.showStart') : '' });
+      if (r.start) {
+        title.classList.add('race-link');
+        title.addEventListener('click', () => this.showRace(r.id));
       }
+      li.append(title);
       li.append(el('small', { textContent: [info, ...(r.problem ? [t('races.info.problem', { problem: r.problem })] : []), ...(r.unsaved ? [t('races.info.unsaved')] : []), ...(r.mismatch ? [r.mismatch] : [])].join(' · ') }));
       const confirming = this.confirmDelete === r.id;
       li.append(
@@ -372,10 +353,6 @@ export class RaceMap implements MapOverlay {
           ...(r.startable ? [this.startButton(r.id, r.name)] : []),
           button(t(editing ? 'races.button.editing' : 'races.button.edit'), t('races.button.editTip'), () => void races.edit(r.id), editing),
           button(t('races.button.route'), t('races.button.routeTip'), () => r.start && this.host.setDestination(r.start.x, r.start.z, t('races.dest.start', { name: r.name })), !r.start),
-          button(t('races.button.rename'), t('races.button.renameTip'), () => {
-            this.renaming = r.id;
-            this.render();
-          }),
           button(t('races.button.duplicate'), t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
           ...this.pluginButtons(r.id, r.name),
           button(t(confirming ? 'races.button.reallyDelete' : 'races.button.delete'), t('races.button.deleteTip'), () => {
@@ -411,7 +388,7 @@ export class RaceMap implements MapOverlay {
     this.pageShown = visible;
     if (visible) parts.push(visible.content);
     else if (this.listShown) {
-      parts.push(el('div', { className: 'race-new' }, name, button(t('races.button.new'), t('races.button.newTip'), create)));
+      parts.push(el('div', { className: 'race-new' }, button(t('races.button.new'), t('races.button.newTip'), create)));
       if (list.length) parts.push(this.search);
       parts.push(el('ul', { className: 'race-list' }, ...rows));
       if (!list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
@@ -421,8 +398,10 @@ export class RaceMap implements MapOverlay {
     if (e) parts.push(this.editPanel(e));
     this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
     const focused = document.activeElement === this.search;
+    const naming = !!this.nameField && document.activeElement === this.nameField;
     this.panel.replaceChildren(...parts);
     if (focused && this.search.isConnected) this.search.focus();
+    if (naming && this.nameField?.isConnected) this.nameField.focus();
   }
 
   /** "My races" and the plugins' tabs. */
@@ -552,8 +531,12 @@ export class RaceMap implements MapOverlay {
 
   private editPanel(e: RaceEditor): HTMLElement {
     const r = e.race;
+    // another race opened: its name is not being changed
+    if (this.editedId !== r.id) this.nameField = undefined;
     const box = el('div', { className: 'race-edit' });
-    box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}` }), closeButton(t('races.button.stopEditingTip'), () => this.host.races.closeEditor())));
+    // while the name is changed, its own × cancels: the editor's × waits
+    const head = this.nameHead(e);
+    box.append(el('div', { className: 'race-head' }, head, ...(this.nameField ? [] : [closeButton(t('races.button.stopEditingTip'), () => this.host.races.closeEditor())])));
     const est = estimateBox(this.host.races, r);
     if (est) box.append(est);
     // race settings
@@ -661,6 +644,42 @@ export class RaceMap implements MapOverlay {
     );
     box.append(el('small', { className: 'race-keys', textContent: mapKeys(!!this.host.removeAt) }));
     return box;
+  }
+
+  /** The edited race's name: a click on it changes it in place (✓ or Enter keeps the new name, × or Escape the old one). */
+  private nameHead(e: RaceEditor): HTMLElement {
+    const r = e.race;
+    const field = this.nameField;
+    if (!field) {
+      const head = el('strong', { className: 'race-name-head', textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}`, title: t('races.edit.renameTip') });
+      head.addEventListener('click', () => {
+        this.nameField = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name, placeholder: r.name });
+        this.nameField.setAttribute('aria-label', t('races.edit.renameTip'));
+        this.render();
+        queueMicrotask(() => {
+          this.nameField?.focus();
+          this.nameField?.select();
+        });
+      });
+      return head;
+    }
+    const done = (keep: boolean) => {
+      const value = field.value.trim();
+      this.nameField = undefined;
+      if (keep && value && value !== r.name) void this.host.races.rename(r.id, value);
+      else this.render();
+    };
+    field.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') done(true);
+      else if (ev.key === 'Escape') done(false);
+    };
+    const ok = button('✓', t('races.edit.renameSave'), () => done(true));
+    const cancel = button('×', t('races.edit.renameCancel'), () => done(false));
+    ok.setAttribute('aria-label', t('races.edit.renameSave'));
+    cancel.setAttribute('aria-label', t('races.edit.renameCancel'));
+    ok.classList.add('race-name-ok');
+    return el('div', { className: 'race-name-edit' }, field, ok, cancel);
   }
 
   /** "Test from here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
@@ -872,6 +891,11 @@ export class RaceMap implements MapOverlay {
     const e = this.editor;
     // Escape closes the box on top (the editor, a picked flag's box, the roads panel) before the map
     if (ev.code === 'Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+      if (e && this.nameField) {
+        // the name being changed is the box on top: Escape keeps the old name
+        this.nameField = undefined;
+        return this.render(), true;
+      }
       if (e) return this.host.races.closeEditor(), true;
       if (this.picked && this.listShown) return this.closePicked(), true;
       if (this.host.roadEditor?.open && !this.host.races.racing) return this.host.roadEditor.close(), true;

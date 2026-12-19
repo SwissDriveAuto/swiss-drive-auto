@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Shfaq listën e garave dhe flamujt e nisjes në hartë',
   'races.list.hide': 'Fshih garat',
   'races.list.hideTip': 'Fshih listën e garave dhe flamujt e nisjes',
-  'races.list.newName': 'Emri i garës së re',
-  'races.list.defaultName': 'Gara {n}',
   'races.list.newRace': 'Garë e re',
   'races.list.copyName': '{name} (kopje)',
   'races.list.search': 'Kërko gara sipas emrit',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Itinerar deri te nisja',
   'races.button.teleportThere': 'Teleportohu atje',
   'races.button.teleportTip': 'Mbyll hartën dhe teleportohu te nisja',
-  'races.button.rename': 'Riemërto',
-  'races.button.renameTip': 'Riemërto garën',
   'races.button.duplicate': 'Dyfisho',
   'races.button.duplicateTip': 'Bëj një kopje të garës',
   'races.button.delete': 'Fshi',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Redaktim: {name}',
+  'races.edit.renameTip': 'Kliko për ta riemërtuar garën',
+  'races.edit.renameSave': 'Mbaj emrin e ri (Enter)',
+  'races.edit.renameCancel': 'Mbaj emrin e vjetër (Esc)',
   'races.kind.sprint': 'Nga pika në pikë',
   'races.kind.circuit': 'Qark (xhiro)',
   'races.field.laps': 'Xhiro',

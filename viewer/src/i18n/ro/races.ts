@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Arată lista curselor și steagurile de start pe hartă',
   'races.list.hide': 'Ascunde cursele',
   'races.list.hideTip': 'Ascunde lista curselor și steagurile de start',
-  'races.list.newName': 'Numele cursei noi',
-  'races.list.defaultName': 'Cursa {n}',
   'races.list.newRace': 'Cursă nouă',
   'races.list.copyName': '{name} (copie)',
   'races.list.search': 'Caută curse după nume',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Traseu până la start',
   'races.button.teleportThere': 'Teleportează-te acolo',
   'races.button.teleportTip': 'Închide harta și teleportează-te la start',
-  'races.button.rename': 'Redenumește',
-  'races.button.renameTip': 'Redenumește cursa',
   'races.button.duplicate': 'Duplică',
   'races.button.duplicateTip': 'Fă o copie a cursei',
   'races.button.delete': 'Șterge',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Editare: {name}',
+  'races.edit.renameTip': 'Fă clic pentru a redenumi cursa',
+  'races.edit.renameSave': 'Păstrează numele nou (Enter)',
+  'races.edit.renameCancel': 'Păstrează numele vechi (Esc)',
   'races.kind.sprint': 'De la punct la punct',
   'races.kind.circuit': 'Circuit (tururi)',
   'races.field.laps': 'Tururi',
