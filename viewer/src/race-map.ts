@@ -384,8 +384,8 @@ export class RaceMap implements MapOverlay {
     this.pageShown = visible;
     if (visible) parts.push(visible.content);
     else if (this.listShown) {
-      parts.push(el('div', { className: 'race-new' }, button(t('races.button.new'), t('races.button.newTip'), create)));
-      if (list.length) parts.push(this.search);
+      // the search and New on one line, New on the right
+      parts.push(el('div', { className: 'race-new' }, ...(list.length ? [this.search] : []), button(t('races.button.new'), t('races.button.newTip'), create)));
       parts.push(el('ul', { className: 'race-list' }, ...rows));
       if (!list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (!shown.length) parts.push(el('p', { className: 'small', textContent: t('races.list.noMatch', { query: this.search.value.trim() }) }));

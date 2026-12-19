@@ -225,8 +225,15 @@
 }
 #map-screen .race-new {
   display: flex;
+  justify-content: flex-end;
+  align-items: center;
   gap: 6px;
   margin: 6px 0;
+}
+#map-screen .race-new .race-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 /* the edited race's name: a click on it changes it in place (race-map.ts `nameHead`) */
 #map-screen .race-name-head {
