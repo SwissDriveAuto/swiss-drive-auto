@@ -260,7 +260,9 @@
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
-  width: min(880px, calc(100vw - 320px));
+  width: min(960px, calc(100vw - 320px));
+  /* never narrower than the table at its narrowest (names and kinds wrapped, the actions on one line) */
+  min-width: min-content;
 }
 #map-screen .race-table {
   width: 100%;
@@ -288,12 +290,14 @@
   overflow-wrap: anywhere;
   min-width: 8em;
 }
+/* the actions: always one line, as wide as their icons; the other columns give way (wrap) */
 #map-screen .race-table td.rc-actions {
   text-align: right;
+  width: 1%;
+  white-space: nowrap;
 }
-/* the actions stay on one line while the panel is wide enough, else they wrap (never a sideways scrollbar) */
 #map-screen .race-table .race-actions {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 #map-screen .race-table tr.editing td {
   background: rgba(255, 210, 26, 0.08);
