@@ -2,6 +2,18 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.0 — 2026-12-19
+
+The game in thirteen languages. Breaking: one export renamed (below).
+
+- Every player-visible text comes from a catalog in English (`en`, the default and the fallback), Italian, French, German, Spanish, European Portuguese, Romanian, Romansh, Russian, Albanian, Serbian in Latin script (`sr-Latn`), Lithuanian and Turkish; `viewer/src/i18n/README.md` says how texts are written and a language is added, `GLOSSARY.md` holds the terms.
+- `startGame({ locale })`: the language of the game's texts; undefined: the player's choice, else the browser's first supported language, else English. The settings page has a language picker (with a `settingsStorage`): the choice is stored under `LANGUAGE_KEY` (`yourmap.language`) and the page reloads. English is bundled; another language loads as one chunk when chosen.
+- `PluginContext.locale`: the language a plugin shows its own texts in.
+- New exports from `./engine`: `LOCALES`, `LOCALE_NAMES`, `DEFAULT_LOCALE`, `isLocale`, `gameLocale`, `storedLanguage`, `saveLanguage`, `activeLocale`, `LANGUAGE_KEY`, and for a host's own catalogs `translator`, `format`, `formatList`, `matchLocale`, `acceptLanguages` with the types `Locale`, `Messages`, `Plural`, `Message`, `Catalog`, `Params`, `Translate`. The pure ones are also the package export `./i18n` (no DOM), for a server.
+- **Breaking:** `SAVED_MAPS_NOTES` (a string array) is now `savedMapsNotes()`, returning the notes in the active language. Migration: call the function where the constant was read.
+- `SavedMapsError.message` and `SaveProgress.error` are player texts in the active language (the English wording is unchanged).
+- Distances use the language's decimal mark ("4,3 km"); units stay.
+
 ## 0.1.12 — 2026-12-19
 
 The whole country's towns in the map's search and on the map. Not breaking: a new option and fields.
