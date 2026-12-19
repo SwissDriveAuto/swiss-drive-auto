@@ -20,11 +20,12 @@
  */
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
-import { button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
-import { editorUndoInField, sameSelection, selectionLabel, type Selection } from './race-editor.ts';
+import { boostModeText, button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
+import { editorUndoInField, sameSelection, selectionLabel, selectionName, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type BoostMode } from './ramp.ts';
+import { t } from './locale.ts';
 
 export interface Designer3dHost {
   races: Races;
@@ -120,7 +121,7 @@ export class Designer3d {
         .filter((r) => r.start && Math.hypot(r.start.x - p.x, r.start.z - p.z) < 500)
         .sort((a, b) => Math.hypot(a.start!.x - p.x, a.start!.z - p.z) - Math.hypot(b.start!.x - p.x, b.start!.z - p.z))[0];
       if (!near) {
-        this.host.note('No race to edit here: open the map (M), make or choose a race under Races, then Edit in 3D');
+        this.host.note(t('races.design.noRace'));
         return;
       }
       await races.edit(near.id);
@@ -128,7 +129,8 @@ export class Designer3d {
     races.design3d = on && !!races.editor;
     if (!races.design3d) this.forget();
     this.render();
-    if (races.design3d) this.host.note(`Race designer: ${this.host.keys('design-add')} adds a checkpoint here, ${this.host.keys('design-prev')} ${this.host.keys('design-next')} select, ${this.host.keys('design-narrower')} ${this.host.keys('design-wider')} width, ${this.host.keys('design-save')} saves, ${this.host.keys('design')} ends`);
+    const k = (id: ActionId) => this.host.keys(id);
+    if (races.design3d) this.host.note(t('races.design.on', { add: k('design-add'), prev: k('design-prev'), next: k('design-next'), narrower: k('design-narrower'), wider: k('design-wider'), save: k('design-save'), toggle: k('design') }));
   }
 
   /** Handles a designer action; false when it is not one or the designer is off. */
@@ -136,7 +138,7 @@ export class Designer3d {
     if (!a.startsWith('design-')) return false;
     const e = this.host.races.editor;
     if (!this.on || !e) {
-      this.host.note(`The race designer is off (${this.host.keys('design')} turns it on)`);
+      this.host.note(t('races.design.off', { keys: this.host.keys('design') }));
       return true;
     }
     const p = this.host.pose();
@@ -150,13 +152,13 @@ export class Designer3d {
     switch (a) {
       case 'design-add': {
         e.addCheckpointHere(here());
-        this.host.note(`${selectionLabel(e.selection)} added (${e.widthOf()} m)`);
+        this.host.note(t('races.design.added', { item: selectionLabel(e.selection), width: e.widthOf() ?? '' }));
         break;
       }
       case 'design-add-ramp': {
         const h = here();
         e.addRamp({ x: h.x - Math.sin(h.yaw) * RAMP_AHEAD, z: h.z - Math.cos(h.yaw) * RAMP_AHEAD, yaw: h.yaw });
-        this.host.note(`${selectionLabel(e.selection)} added ${RAMP_AHEAD} m ahead`);
+        this.host.note(t('races.design.rampAdded', { item: selectionLabel(e.selection), distance: RAMP_AHEAD }));
         break;
       }
       case 'design-prev':
@@ -169,7 +171,7 @@ export class Designer3d {
       case 'design-narrower':
       case 'design-wider':
         e.widen(a === 'design-wider' ? STEP : -STEP);
-        if (sel) this.host.note(`${selectionLabel(sel)}: ${e.widthOf()} m`);
+        if (sel) this.host.note(t('races.design.width', { item: selectionLabel(sel), width: e.widthOf() ?? '' }));
         break;
       case 'design-default-width':
         e.useDefaultWidth();
@@ -202,7 +204,7 @@ export class Designer3d {
         break;
       case 'design-remove-map':
         // without removals in this game the key does nothing
-        if (this.host.objects && !this.host.objects.removeEverywhere()) this.host.note(`${this.host.keys('design-remove-map')} removes a tree everywhere once it is asked about: select the tree (click it, or aim at it), press ${this.host.keys('design-delete')}, then ${this.host.keys('design-remove-map')}`);
+        if (this.host.objects && !this.host.objects.removeEverywhere()) this.host.note(t('races.design.removeMapHint', { removeMap: this.host.keys('design-remove-map'), delete: this.host.keys('design-delete') }));
         break;
       default:
         return false;
@@ -219,8 +221,8 @@ export class Designer3d {
     if (!this.on) return false;
     this.disarm();
     const hit = this.pointAt(at);
-    if (hit) this.host.note(`${hit} selected: ${this.host.keys('design-delete')} or the Delete button deletes it`);
-    else this.host.note('Nothing to select there: click a gate, a ramp, a tree or a building');
+    if (hit) this.host.note(t('races.design.selected', { item: hit, delete: this.host.keys('design-delete') }));
+    else this.host.note(t('races.design.nothingThere'));
     this.render();
     return true;
   }
@@ -243,7 +245,7 @@ export class Designer3d {
     if (obj && (!item || obj.distance < item.distance)) {
       obj.select();
       this.raceChosen = false;
-      return this.host.objects?.selected3d?.label ?? 'Object';
+      return this.host.objects?.selected3d?.label ?? t('races.design.object');
     }
     this.host.objects?.cancel();
     if (!item) return undefined;
@@ -263,20 +265,20 @@ export class Designer3d {
       this.disarm();
       e.remove(c.sel);
       this.raceChosen = false;
-      this.host.note(`${selectionLabel(c.sel)} deleted (Ctrl+Z brings it back)`);
+      this.host.note(t('races.design.deleted', { item: selectionLabel(c.sel) }));
       return;
     }
     this.disarm();
     if (!objects?.selected3d && !this.raceChosen) this.pointAt();
     if (objects?.selected3d) return objects.removeSelected();
     const sel = e.selection;
-    if (!sel) return this.host.note('Nothing selected: click a gate, a ramp, a tree or a building (or aim at it), then Delete');
+    if (!sel) return this.host.note(t('races.design.nothingSelected'));
     this.confirming = { sel, at: performance.now() / 1000 };
     this.confirmTimer = setTimeout(() => {
       this.confirming = undefined;
       this.render();
     }, DELETE_CONFIRM_S * 1000);
-    this.host.note(`Delete ${selectionLabel(sel)}? Press ${k} again (or Delete in the panel)`);
+    this.host.note(t('races.design.ask', { item: selectionName(sel), key: k }));
     this.render();
   }
 
@@ -319,49 +321,53 @@ export class Designer3d {
     const s = e.selection;
     const p = e.pose(s);
     const k = (id: ActionId) => this.host.keys(id);
-    const parts: (Node | string)[] = [el('div', { className: 'race-head' }, el('strong', { textContent: `Race designer: ${r.name}${e.dirty ? ' *' : ''}` })), el('div', { className: 'race-title', textContent: `${selectionLabel(s)} · ${r.checkpoints.length} checkpoints · ${r.ramps.length} ramps` }), el('small', { textContent: `${k('design-add')} adds ${e.insertText}` })];
+    const parts: (Node | string)[] = [
+      el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.design.title', { name: r.name })}${e.dirty ? ' *' : ''}` })),
+      el('div', { className: 'race-title', textContent: [selectionLabel(s), t('races.design.checkpoints', { count: r.checkpoints.length }), t('races.info.ramps', { count: r.ramps.length })].join(' · ') }),
+      el('small', { textContent: t('races.design.adds', { key: k('design-add'), what: e.insertText }) }),
+    ];
     const est = estimateBox(this.host.races, r);
     if (est) parts.splice(1, 0, est);
     if (s && p) {
       const w = e.widthOf(s);
       if (w !== undefined && s.kind !== 'ramp') {
-        parts.push(numberField('Width', w, { ...LIMITS.gateWidth, step: STEP, unit: 'm' }, (v) => e.setWidth(v)));
-        if (s.kind !== 'start') parts.push(button('Use race default', `Back to the race default (${r.gateWidth} m) (${k('design-default-width')})`, () => e.useDefaultWidth()));
+        parts.push(numberField(t('races.field.width'), w, { ...LIMITS.gateWidth, step: STEP, unit: 'm' }, (v) => e.setWidth(v)));
+        if (s.kind !== 'start') parts.push(button(t('races.button.useDefault'), t('races.design.useDefaultTip', { width: r.gateWidth, key: k('design-default-width') }), () => e.useDefaultWidth()));
       }
-      parts.push(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '°' }, (v) => e.rotate(yawOfHeading(v))));
+      parts.push(numberField(t('races.field.heading'), heading(p.yaw), { min: 0, max: 359, step: 5, unit: '°' }, (v) => e.rotate(yawOfHeading(v))));
       if (s.kind === 'checkpoint') parts.push(orderField(e, s.index), toneField(e, s.index));
       if (s.kind === 'ramp') {
         const ramp = r.ramps[s.index]!;
-        parts.push(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
-        parts.push(numberField('Width', ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
-        parts.push(numberField('Steepness', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '° (higher is steeper; 0 is a flat boost pad)' }, (v) => e.setRamp(s.index, { angle: v })));
-        const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: { off: 'No boost', percent: 'Boost: % more', target: 'Boost: to a speed', add: 'Boost: add a speed' }[m], selected: ramp.boost.mode === m })));
+        parts.push(numberField(t('races.field.length'), ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
+        parts.push(numberField(t('races.field.width'), ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
+        parts.push(numberField(t('races.field.steepness'), ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: t('races.field.steepnessUnit') }, (v) => e.setRamp(s.index, { angle: v })));
+        const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: boostModeText(m), selected: ramp.boost.mode === m })));
         mode.addEventListener('change', () => {
           const m = mode.value as BoostMode;
           e.setRamp(s.index, { boost: { mode: m, value: m === 'off' ? ramp.boost.value : BOOST_DEFAULTS[m] } });
         });
         parts.push(mode);
-        if (ramp.boost.mode !== 'off') parts.push(numberField('Boost', ramp.boost.value, { ...RAMP_LIMITS.boost[ramp.boost.mode], step: 5, unit: ramp.boost.mode === 'percent' ? '%' : 'km/h' }, (v) => e.setRamp(s.index, { boost: { mode: ramp.boost.mode, value: v } })));
+        if (ramp.boost.mode !== 'off') parts.push(numberField(t('races.field.boost'), ramp.boost.value, { ...RAMP_LIMITS.boost[ramp.boost.mode], step: 5, unit: ramp.boost.mode === 'percent' ? '%' : 'km/h' }, (v) => e.setRamp(s.index, { boost: { mode: ramp.boost.mode, value: v } })));
       }
     }
     const obj = this.host.objects?.selected3d;
     const c = this.confirming;
-    const deleteText = obj ? `Delete ${obj.kind}` : s ? `Delete ${selectionLabel(s).toLowerCase()}` : 'Delete';
-    const deleteTip = obj ? `Remove ${obj.label} (${k('design-delete')}; it asks first)` : `Delete ${selectionLabel(s).toLowerCase()} from the race (${k('design-delete')}; it asks first)`;
+    const deleteText = obj ? t(obj.kind === 'tree' ? 'races.design.deleteTree' : 'races.design.deleteBuilding') : s ? t('races.design.deleteItem', { item: selectionName(s) }) : t('races.design.delete');
+    const deleteTip = obj ? t('races.design.removeTip', { label: obj.label, key: k('design-delete') }) : t('races.design.deleteTip', { item: selectionName(s), key: k('design-delete') });
     parts.push(
       el(
         'div',
         { className: 'map-buttons' },
-        button('Add here', `A checkpoint where you stand (${k('design-add')})`, () => this.action('design-add')),
-        button('Add ramp', `A ramp ahead (${k('design-add-ramp')})`, () => this.action('design-add-ramp')),
-        button('Move here', `The selection to where you stand (${k('design-move-here')})`, () => this.action('design-move-here'), !s),
+        button(t('races.design.addHere'), t('races.design.addHereTip', { key: k('design-add') }), () => this.action('design-add')),
+        button(t('races.design.addRamp'), t('races.design.addRampTip', { key: k('design-add-ramp') }), () => this.action('design-add-ramp')),
+        button(t('races.design.moveHere'), t('races.design.moveHereTip', { key: k('design-move-here') }), () => this.action('design-move-here'), !s),
         button(deleteText, deleteTip, () => this.action('design-delete'), !s && !obj),
-        button('Undo', 'Ctrl+Z', () => e.undo(), !e.canUndo),
-        button('Redo', 'Ctrl+Y', () => e.redo(), !e.canRedo),
-        button(e.dirty ? 'Save *' : 'Saved', `Save (${k('design-save')})`, () => void this.host.races.save(), !e.dirty),
-        button('Test drive', `From a little before the selected checkpoint or finish, else from the start (${k('design-test')})`, () => this.action('design-test')),
-        button('Map', 'The map with the race designer', () => this.host.openMap()),
-        button('Close', `Designer off (${k('design')})`, () => void this.toggle(false)),
+        button(t('races.button.undo'), 'Ctrl+Z', () => e.undo(), !e.canUndo),
+        button(t('races.button.redo'), 'Ctrl+Y', () => e.redo(), !e.canRedo),
+        button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.design.saveTip', { key: k('design-save') }), () => void this.host.races.save(), !e.dirty),
+        button(t('races.button.testDrive'), t('races.design.testTip', { key: k('design-test') }), () => this.action('design-test')),
+        button(t('races.design.map'), t('races.design.mapTip'), () => this.host.openMap()),
+        button(t('races.button.close'), t('races.design.closeTip', { key: k('design') }), () => void this.toggle(false)),
       ),
     );
     if (c && !obj)
@@ -369,15 +375,16 @@ export class Designer3d {
         el(
           'div',
           { className: 'race-selection removal-ask' },
-          el('div', { className: 'race-title', textContent: `Delete ${selectionLabel(c.sel).toLowerCase()} from the race?` }),
-          el('small', { textContent: `${k('design-delete')} again or Delete confirms; Ctrl+Z brings it back.` }),
-          el('div', { className: 'map-buttons' }, button('Delete', `Delete ${selectionLabel(c.sel).toLowerCase()}`, () => this.action('design-delete')), button('Cancel', 'Keep it', () => this.disarm())),
+          el('div', { className: 'race-title', textContent: t('races.design.askTitle', { item: selectionName(c.sel) }) }),
+          el('small', { textContent: t('races.design.askHint', { key: k('design-delete') }) }),
+          el('div', { className: 'map-buttons' }, button(t('races.design.delete'), t('races.design.deleteItem', { item: selectionName(c.sel) }), () => this.action('design-delete')), button(t('races.design.cancel'), t('races.design.cancelTip'), () => this.disarm())),
         ),
       );
     const removal = this.host.objects?.designPanel();
     if (removal) parts.push(removal);
     const objects = !!this.host.objects;
-    parts.push(el('small', { className: 'race-keys', textContent: `Click a gate${objects ? ', ramp, tree or building' : ' or ramp'} to select it · ${k('design-delete')} delete the selection (asks${objects ? `; a tree: ${k('design-remove-map')} everywhere` : ''}) · ${k('design-add')} add · ${k('design-add-ramp')} ramp · ${k('design-prev')} ${k('design-next')} select (${k('design-nearest')} nearest) · ${k('design-narrower')} ${k('design-wider')} width · ${k('design-default-width')} default · ${k('design-move-here')} move here · ${k('design-nudge-forward')} ${k('design-nudge-back')} ${k('design-nudge-left')} ${k('design-nudge-right')} nudge · ${k('design-turn-left')} ${k('design-turn-right')} turn · ${k('design-save')} save · ${k('design-test')} test. Pad: R3 add, d-pad ← → select, ↑ ↓ width, hold L3 delete what you aim at (asks; hold L3 again confirms${objects ? ', hold R3: a tree everywhere' : ''}), L3 click fast flight, View save.` }));
+    const keys = { delete: k('design-delete'), add: k('design-add'), ramp: k('design-add-ramp'), prev: k('design-prev'), next: k('design-next'), nearest: k('design-nearest'), narrower: k('design-narrower'), wider: k('design-wider'), default: k('design-default-width'), moveHere: k('design-move-here'), forward: k('design-nudge-forward'), back: k('design-nudge-back'), left: k('design-nudge-left'), right: k('design-nudge-right'), turnLeft: k('design-turn-left'), turnRight: k('design-turn-right'), save: k('design-save'), test: k('design-test') };
+    parts.push(el('small', { className: 'race-keys', textContent: objects ? t('races.design.keysObjects', { ...keys, removeMap: k('design-remove-map') }) : t('races.design.keys', keys) }));
     this.panel.replaceChildren(...parts);
   }
 }

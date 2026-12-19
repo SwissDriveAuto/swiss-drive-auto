@@ -6,6 +6,7 @@
  */
 import { foldName, PLACE_KINDS, PLACES_FORMAT, type PlaceKind, type PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import { t, type EngineKey } from './locale.ts';
 
 export interface PlaceHit {
   name: string;
@@ -34,7 +35,9 @@ export interface CountryPlaces {
 
 /** Kinds first in the results when the match is equally good. */
 const KIND_ORDER: Readonly<Record<PlaceKind, number>> = { town: 0, station: 1, locality: 2, pier: 3, lift: 4, stop: 5, street: 6 };
-export const KIND_LABELS: Readonly<Record<PlaceKind, string>> = { town: 'place', locality: 'locality', station: 'station', stop: 'stop', pier: 'boat pier', lift: 'cable car', street: 'street' };
+const KIND_KEYS: Readonly<Record<PlaceKind, EngineKey>> = { town: 'map.kind.town', locality: 'map.kind.locality', station: 'map.kind.station', stop: 'map.kind.stop', pier: 'map.kind.pier', lift: 'map.kind.lift', street: 'map.kind.street' };
+/** What a place is, as the search results say it ("station", "cable car"), in the active language. */
+export const kindLabel = (kind: PlaceKind): string => t(KIND_KEYS[kind]);
 
 export function checkPlaces(json: unknown): PlacesFile {
   const p = json as Partial<PlacesFile> | undefined;

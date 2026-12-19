@@ -5,7 +5,7 @@ import { buildAddressTiles, type AddressInput } from '../../tools/map/world/addr
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { AddressTiles, decodeAddressTile, type AddressTile } from './location.ts';
 import { jsonBytes } from './test-source.ts';
-import { localityAt, namedLabel, pointLabel, POINT_LABEL, resolvePlaceLabel } from './place-label.ts';
+import { localityAt, namedLabel, pointFallback, pointLabel, resolvePlaceLabel } from './place-label.ts';
 
 const E = 2600000;
 const N = 1200000;
@@ -50,7 +50,7 @@ describe('destination label of a clicked point', () => {
   });
 
   it('nothing known: a neutral text, never coordinates', () => {
-    assert.equal(at(E + 500, N + 200), POINT_LABEL);
+    assert.equal(at(E + 500, N + 200), pointFallback());
     assert.equal(at(E + 500, N + 200, 'Near Somewhere'), 'Near Somewhere');
     assert.equal(pointLabel([], 0, 0), 'Point on the map');
   });
@@ -79,7 +79,7 @@ describe('named places', () => {
     });
     const p = w(E + 262, N + 518);
     assert.equal(loader.near(p.x, p.z, 100).length, 0, 'not loaded yet');
-    assert.equal(await resolvePlaceLabel(loader, p.x, p.z, { point: POINT_LABEL }), 'Invented Lane 5, 9999 Testville');
+    assert.equal(await resolvePlaceLabel(loader, p.x, p.z, { point: pointFallback() }), 'Invented Lane 5, 9999 Testville');
     assert.equal(await resolvePlaceLabel(loader, p.x, p.z, { named: 'Old Mill' }), 'Old Mill, Testville');
     assert.equal(fetches, 1);
   });

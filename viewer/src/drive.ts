@@ -16,6 +16,7 @@ import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork } from './roadnet.ts';
 import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
+import { t } from './locale.ts';
 
 export interface DriveWorld {
   roads: RoadNetwork;
@@ -163,7 +164,7 @@ export class Driving {
    */
   enter(walker: Walker, yaw: number): string | undefined {
     const p = walker.position;
-    if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return `No road within ${ROAD_REACH} m: get closer to a road first`;
+    if (!this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;

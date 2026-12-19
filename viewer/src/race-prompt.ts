@@ -11,6 +11,7 @@
 import { formatRaceTime, type RaceKind } from './race-model.ts';
 import { formatDistance } from './route.ts';
 import type { VehicleKind } from './vehicle.ts';
+import { t } from './locale.ts';
 
 /** The panel shows within this of a start (horizontally), m. */
 export const PROMPT_REACH = 25;
@@ -53,29 +54,36 @@ export interface Prompt {
   action?: { id: PromptActionId; label: string };
 }
 
-const VEHICLE_WORD: Record<VehicleKind, string> = { car: 'car', bike: 'motorbike' };
+/** The best time with the vehicle, with or without trees, or that there is none yet. */
+function bestText(vehicle: VehicleKind, trees: boolean, best: number | undefined): string {
+  const bike = vehicle === 'bike';
+  if (best !== undefined) {
+    const time = formatRaceTime(best);
+    return trees ? t(bike ? 'races.prompt.bestBike' : 'races.prompt.bestCar', { time }) : t(bike ? 'races.prompt.bestBikeNoTrees' : 'races.prompt.bestCarNoTrees', { time });
+  }
+  return trees ? t(bike ? 'races.prompt.noBestBike' : 'races.prompt.noBestCar') : t(bike ? 'races.prompt.noBestBikeNoTrees' : 'races.prompt.noBestCarNoTrees');
+}
 
 /** What the start panel says and offers (see the module comment). */
 export function startPrompt(i: PromptInput): Prompt {
-  const kind = i.kind === 'circuit' ? `Circuit · ${i.laps} ${i.laps === 1 ? 'lap' : 'laps'}` : 'Sprint';
-  const what = `${VEHICLE_WORD[i.vehicle]}${i.trees === false ? ' without trees' : ''}`;
-  const best = i.best !== undefined ? `best ${what} ${formatRaceTime(i.best)}` : `no best time with the ${what} yet`;
+  const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
+  const best = bestText(i.vehicle, i.trees !== false, i.best);
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', best].filter(Boolean).join(' · ');
   const base = { title: i.name, facts };
-  if (!i.canDrive) return { ...base, state: 'no-roads', reason: 'Races need roads to drive on: this package has none' };
+  if (!i.canDrive) return { ...base, state: 'no-roads', reason: t('races.prompt.noRoads') };
   if (i.editing) {
-    if (i.editing.problem) return { ...base, state: 'editor', reason: `Still open in the editor, and not drivable yet: ${i.editing.problem}` };
-    if (i.editing.dirty) return { ...base, state: 'editor', reason: 'Still open in the editor, with unsaved changes: save and close it, or use Test drive', action: { id: 'save-start', label: 'Save, close editor and start' } };
-    return { ...base, state: 'editor', reason: 'Still open in the editor: close the editor or use Test drive', action: { id: 'close-editor-start', label: 'Close editor and start' } };
+    if (i.editing.problem) return { ...base, state: 'editor', reason: t('races.prompt.editorProblem', { problem: i.editing.problem }) };
+    if (i.editing.dirty) return { ...base, state: 'editor', reason: t('races.prompt.editorDirty'), action: { id: 'save-start', label: t('races.prompt.saveCloseStart') } };
+    return { ...base, state: 'editor', reason: t('races.prompt.editorClean'), action: { id: 'close-editor-start', label: t('races.prompt.closeStart') } };
   }
   if (i.draft && i.problem) {
-    if (i.draft.problem) return { ...base, state: 'not-drivable', reason: `Not drivable: ${i.draft.problem} (in the unsaved draft)`, action: { id: 'edit', label: 'Edit on the map' } };
-    return { ...base, state: 'unsaved', reason: 'Unsaved: its start and gates are only in a draft', action: { id: 'save-start', label: 'Save and start' } };
+    if (i.draft.problem) return { ...base, state: 'not-drivable', reason: t('races.prompt.draftProblem', { problem: i.draft.problem }), action: { id: 'edit', label: t('races.prompt.editOnMap') } };
+    return { ...base, state: 'unsaved', reason: t('races.prompt.unsaved'), action: { id: 'save-start', label: t('races.prompt.saveStart') } };
   }
-  if (i.problem) return { ...base, state: 'not-drivable', reason: `Not drivable: ${i.problem}`, action: { id: 'edit', label: 'Edit on the map' } };
-  const remark = i.draft ? 'Unsaved changes in a draft are not driven: the saved race is' : '';
-  if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: 'Start' } };
-  return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: `Get in and start (${VEHICLE_WORD[i.vehicle]})` } };
+  if (i.problem) return { ...base, state: 'not-drivable', reason: t('races.prompt.notDrivable', { problem: i.problem }), action: { id: 'edit', label: t('races.prompt.editOnMap') } };
+  const remark = i.draft ? t('races.prompt.draftRemark') : '';
+  if (i.moving === 'drive') return { ...base, state: 'ready', reason: remark, action: { id: 'start', label: t('races.prompt.start') } };
+  return { ...base, state: 'get-in', reason: remark, action: { id: 'get-in-start', label: t(i.vehicle === 'bike' ? 'races.prompt.getInBike' : 'races.prompt.getInCar') } };
 }
 
 // ---------------------------------------------------------------- the panel
@@ -121,7 +129,7 @@ export class RacePromptPanel {
       const id = p.action.id;
       const caps: Node[] = [];
       if (keys.key) caps.push(el('kbd', { className: 'keycap', textContent: keys.key }));
-      if (keys.pad) caps.push(el('span', { className: `padcap pad-${keys.pad.toLowerCase().replace(/[^a-z]/g, '')}`, textContent: keys.pad.split(' / ')[0]!, title: `Gamepad ${keys.pad}` }));
+      if (keys.pad) caps.push(el('span', { className: `padcap pad-${keys.pad.toLowerCase().replace(/[^a-z]/g, '')}`, textContent: keys.pad.split(' / ')[0]!, title: t('races.prompt.gamepad', { button: keys.pad }) }));
       const b = el('button', { type: 'button', className: 'race-prompt-action' }, ...caps, el('span', { textContent: p.action.label }));
       b.addEventListener('click', () => this.onAction?.(id));
       parts.push(b);

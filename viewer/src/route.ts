@@ -9,6 +9,7 @@
  */
 import { CAR_SPEED_KMH, EDGE_FIELDS, FOOT_SPEED_KMH, NAV_CLASSES, NAV_FLAG, NAV_FORMAT, type NavGraphFile } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import { activeLocale, t, type EngineKey } from './locale.ts';
 
 export type TravelMode = 'car' | 'foot';
 
@@ -635,11 +636,21 @@ function maneuvers(g: NavGraph, r: Route, pieceStart: number[]): Maneuver[] {
   return out;
 }
 
-/** A rounded distance for the hints: 10 m steps below 100 m, 50 m below 1 km, then 0.1 km. */
+/** A rounded distance for the hints: 10 m steps below 100 m, 50 m below 1 km, then 0.1 km (the language's decimal mark). */
 export function formatDistance(m: number): string {
   if (m < 100) return `${Math.max(10, Math.round(m / 10) * 10)} m`;
   if (m < 1000) return `${Math.round(m / 50) * 50} m`;
-  return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+  const digits = m < 10000 ? 1 : 0;
+  return `${decimal(m / 1000, digits)} km`;
+}
+
+/** A number with a fixed count of decimals in the active language ("4.3", "4,3"); plain digits where the runtime lacks the language. */
+function decimal(v: number, digits: number): string {
+  try {
+    return new Intl.NumberFormat(activeLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(v);
+  } catch {
+    return v.toFixed(digits);
+  }
 }
 
 export function formatDuration(s: number): string {
@@ -647,22 +658,23 @@ export function formatDuration(s: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`;
 }
 
-const TURN_WORDS: Record<TurnKind, string> = {
-  left: 'turn left',
-  right: 'turn right',
-  'slight-left': 'bear left',
-  'slight-right': 'bear right',
-  'sharp-left': 'turn sharp left',
-  'sharp-right': 'turn sharp right',
-  uturn: 'turn round',
-  roundabout: 'at the roundabout',
+const TURN_KEYS: Record<Exclude<TurnKind, 'roundabout'>, EngineKey> = {
+  left: 'map.turn.left',
+  right: 'map.turn.right',
+  'slight-left': 'map.turn.slightLeft',
+  'slight-right': 'map.turn.slightRight',
+  'sharp-left': 'map.turn.sharpLeft',
+  'sharp-right': 'map.turn.sharpRight',
+  uturn: 'map.turn.uturn',
 };
-const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+/** The roundabout's first to sixth exit, each a whole sentence (ordinals agree with "exit" differently by language). */
+const ROUNDABOUT_KEYS: readonly EngineKey[] = ['map.turn.roundabout.first', 'map.turn.roundabout.second', 'map.turn.roundabout.third', 'map.turn.roundabout.fourth', 'map.turn.roundabout.fifth', 'map.turn.roundabout.sixth'];
 
-/** What to do at a turn: "turn left onto Example Road", "at the roundabout take the second exit". */
+/** What to do at a turn: "turn left onto Example Road", "at the roundabout take the second exit", in the active language. */
 export function turnText(m: Maneuver): string {
-  const base = m.kind === 'roundabout' ? `${TURN_WORDS.roundabout} take the ${ORDINALS[(m.exit ?? 1) - 1] ?? `${m.exit}th`} exit` : TURN_WORDS[m.kind];
-  return m.name ? `${base} onto ${m.name}` : base;
+  const exit = m.exit ?? 1;
+  const turn = m.kind === 'roundabout' ? (ROUNDABOUT_KEYS[exit - 1] ? t(ROUNDABOUT_KEYS[exit - 1]!) : t('map.turn.roundabout.other', { exit })) : t(TURN_KEYS[m.kind]);
+  return m.name ? t('map.turn.onto', { turn, street: m.name }) : turn;
 }
 
 /** Arrows for the turn hint. */

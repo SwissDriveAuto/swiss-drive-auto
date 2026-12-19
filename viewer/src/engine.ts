@@ -6,10 +6,16 @@
  */
 
 /** The version of this API; equal to the package's `version` (a test keeps them in step). */
-export const ENGINE_API_VERSION = '0.1.12';
+export const ENGINE_API_VERSION = '0.2.0';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
+
+export { LOCALES, LOCALE_NAMES, DEFAULT_LOCALE, isLocale, matchLocale, acceptLanguages, format, formatList, translator } from './i18n.ts';
+export type { Locale, Plural, Message, Catalog, Messages, Params, Translate } from './i18n.ts';
+export { gameLocale, storedLanguage, saveLanguage, activeLocale } from './locale.ts';
+export { problemText as raceProblemText } from './races.ts';
+export { LANGUAGE_KEY } from './storage-keys.ts';
 
 export { SLOT_NAMES } from './plugins.ts';
 export type {
@@ -47,7 +53,7 @@ export { defaultRunner, inlineRunner, workerRunner } from './stitch-jobs.ts';
 export type { StitchRunner, StitchJob } from './stitch-jobs.ts';
 export { SavedMaps, SavedMapsError, indexedDbSaved, memorySaved, revisionObjects, unreferenced, formatBytes } from './saved-maps.ts';
 export type { SavedMapsOptions, SavedRevision, SavedRecords, SavedBlock, SavedRevisionStatus, SaveProgress, SaveResult, StorageLike } from './saved-maps.ts';
-export { savedMapsPlugin, SAVED_MAPS_NOTES } from './saved-maps-page.ts';
+export { savedMapsPlugin, savedMapsNotes } from './saved-maps-page.ts';
 export { DEFAULT_PRELOAD_KINDS } from './area-files.ts';
 export { raceCorridor, CORRIDOR_MARGIN } from './race-corridor.ts';
 export type { PreloadArea, PreloadKind } from './area-files.ts';

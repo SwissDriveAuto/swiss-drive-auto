@@ -36,7 +36,8 @@ import type { MapOverlay } from './map-screen.ts';
 import type { WorldObjects } from './race-design.ts';
 import { button, el } from './race-map.ts';
 import type { Races } from './races.ts';
-import { appliesTo, isActive, KIND_LABELS, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
+import { activeLocale, t } from './locale.ts';
+import { appliesTo, isActive, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
 import { CROWN_RADIUS, TREE_HEIGHT, TREE_SPACING, type Box2, type PickedTree, type TreeRemoval } from './trees.ts';
 import type { PickedBuilding, WorldStreamer } from './world-package.ts';
 
@@ -98,8 +99,16 @@ function buildingTarget(b: PickedBuilding): Target {
   return { kind: 'building', ...planBox(b.hull), ref: b.ref, ring: b.hull, min: b.min, max: b.max };
 }
 
-const fmtTime = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString() : '');
-const speciesName = (t: PickedTree | RemovalRecord['tree']) => (t?.species === 'conifer' ? 'Conifer' : 'Broadleaf tree');
+/** A kind's name for the player (an unknown kind as it is written). */
+const kindLabel = (kind: string): string => (kind === 'building' ? t('edit.removal.kind.building') : kind === 'tree' ? t('edit.removal.kind.tree') : kind);
+/** The removals' last read or save error, for the player ('' none). */
+function bookError(book: RemovalBook): string {
+  const e = book.error;
+  if (!e) return '';
+  return e.action === 'read' ? t('edit.removal.notRead', { doc: e.doc, error: e.detail }) : t('edit.removal.notSaved', { error: e.detail });
+}
+const fmtTime = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString(activeLocale()) : '');
+const speciesName = (tree: PickedTree | RemovalRecord['tree']) => (tree?.species === 'conifer' ? t('edit.tree.conifer') : t('edit.tree.broadleaf'));
 
 /** Whether (x, z) is inside a ring (any orientation). */
 function insideRing(ring: readonly Vec2[], x: number, z: number): boolean {
@@ -228,12 +237,12 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   // ---------------------------------------------------------------- asking and removing
 
   private setAsk(target: Target, where: Ask['where'], asking = true): void {
-    const fallback = target.kind === 'tree' ? speciesName(target.tree) : `Building ${Math.round(target.w)} × ${Math.round(target.d)} m`;
+    const fallback = target.kind === 'tree' ? speciesName(target.tree) : t('edit.removal.buildingSize', { w: Math.round(target.w), d: Math.round(target.d) });
     const ask: Ask = { target, where, asking, at: this.now(), label: fallback, labelled: Promise.resolve(fallback) };
     ask.labelled = this.host
       .label(target.kind, target.x, target.z)
       .then((l) => {
-        const text = target.kind === 'tree' ? `${speciesName(target.tree)}${l ? `, ${l}` : ''}` : l || fallback;
+        const text = target.kind === 'tree' ? (l ? t('edit.removal.treePlace', { tree: speciesName(target.tree), place: l }) : speciesName(target.tree)) : l || fallback;
         ask.label = text;
         if (this.ask === ask) this.renderAll();
         return text;
@@ -304,8 +313,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     this.showHighlight(a.target);
     this.renderAll();
     const k = (id: ActionId) => this.host.keys(id);
-    if (a.target.kind === 'tree') this.host.note(`Remove this tree? ${k('design-delete')} again: in the races (all races) · ${k('design-remove-map')}: everywhere (also on walks)`);
-    else this.host.note(`Remove this building from the map (for every race and walk)? Press ${k('design-delete')} again`);
+    if (a.target.kind === 'tree') this.host.note(t('edit.removal.askTree', { deleteKey: k('design-delete'), mapKey: k('design-remove-map') }));
+    else this.host.note(t('edit.removal.askBuilding', { deleteKey: k('design-delete') }));
   }
 
   /** Removes the tree asked about in 3D from the map; false when no tree is asked about. */
@@ -328,11 +337,11 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       return;
     }
     const w = this.host.world;
-    const t = w.pickTree(new Vector3(x, 9000, z), new Vector3(0, -1, 0), 20000);
-    if (t && Math.hypot(t.x - x, t.z - z) <= Math.max(3, 8 * mpp)) return this.setAsk({ kind: 'tree', x: t.x, y: t.y, z: t.z, tree: t }, 'map');
+    const tree = w.pickTree(new Vector3(x, 9000, z), new Vector3(0, -1, 0), 20000);
+    if (tree && Math.hypot(tree.x - x, tree.z - z) <= Math.max(3, 8 * mpp)) return this.setAsk({ kind: 'tree', x: tree.x, y: tree.y, z: tree.z, tree }, 'map');
     this.cancel();
-    if (w.buildingAt(x, z) || (this.host.mapBuildingAt(x, z)?.length ?? 0) >= 3) return this.host.note('Buildings cannot be removed: in races every building stands');
-    this.host.note('No tree there. Trees can be picked on the map only near you (where they are planted); elsewhere remove them in 3D');
+    if (w.buildingAt(x, z) || (this.host.mapBuildingAt(x, z)?.length ?? 0) >= 3) return this.host.note(t('edit.removal.noBuildings'));
+    this.host.note(t('edit.removal.noTree'));
   }
 
   private targetHit(t: Target, x: number, z: number, mpp: number): boolean {
@@ -346,31 +355,31 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     if (!a) return;
     this.ask = undefined;
     this.highlight.visible = false;
-    const t = a.target;
+    const target = a.target;
     const race = this.race();
     if (scope === 'race' && !race) scope = 'map';
     const label = await Promise.race([a.labelled, new Promise<string>((r) => setTimeout(() => r(a.label), 800))]);
     const o = this.origin;
     const lv = (x: number, z: number): [number, number] => [Math.round((x + o.e0) * 100) / 100, Math.round((o.n0 - z) * 100) / 100];
-    const [e, n] = lv(t.x, t.z);
+    const [e, n] = lv(target.x, target.z);
     let input: RemovalInput;
-    if (t.kind === 'building') {
-      let ring = convexHull(t.ring);
+    if (target.kind === 'building') {
+      let ring = convexHull(target.ring);
       if (ring.length > LIMITS.ring) ring = ring.filter((_, i) => i % Math.ceil(ring.length / LIMITS.ring) === 0);
-      input = { kind: 'building', scope: 'map', e, n, label, building: { w: Math.round(t.w * 100) / 100, d: Math.round(t.d * 100) / 100, ring: ring.map(([x, z]) => lv(x, z)) }, ...(t.ref !== undefined ? { ref: t.ref } : {}) };
+      input = { kind: 'building', scope: 'map', e, n, label, building: { w: Math.round(target.w * 100) / 100, d: Math.round(target.d * 100) / 100, ring: ring.map(([x, z]) => lv(x, z)) }, ...(target.ref !== undefined ? { ref: target.ref } : {}) };
     } else {
-      const p = t.tree;
+      const p = target.tree;
       input = { kind: 'tree', scope, ...(scope === 'race' ? { race: race! } : {}), e, n, label, tree: { species: p.species, scale: Math.round(p.scale * 1000) / 1000, rank: p.rank, grid: [Math.floor(p.x / TREE_SPACING), Math.floor(p.z / TREE_SPACING)] } };
     }
     try {
       const res = await this.host.book.remove(input);
-      if (!res) this.host.note(`${label}: removed already`);
+      if (!res) this.host.note(t('edit.removal.already', { label }));
       else {
         this.lastUndo = { undo: res.undo, label, until: this.now() + UNDO_S };
-        this.host.note(`Removed ${label}${t.kind === 'tree' ? (scope === 'race' ? ' in the races' : ' everywhere') : ''}. Undo: the button in the panel`);
+        this.host.note(t(target.kind === 'tree' ? (scope === 'race' ? 'edit.removal.removedRaces' : 'edit.removal.removedEverywhere') : 'edit.removal.removedBuilding', { label }));
       }
     } catch (err) {
-      this.host.note(`Could not save the removal: ${err instanceof Error ? err.message : String(err)}`);
+      this.host.note(t('edit.removal.saveFailed', { error: err instanceof Error ? err.message : String(err) }));
     }
     this.renderAll();
   }
@@ -381,9 +390,9 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     this.lastUndo = undefined;
     try {
       await this.host.book.undo(u.undo);
-      this.host.note(`${u.label}: back`);
+      this.host.note(t('edit.removal.back', { label: u.label }));
     } catch (err) {
-      this.host.note(`Could not undo: ${err instanceof Error ? err.message : String(err)}`);
+      this.host.note(t('edit.removal.undoFailed', { error: err instanceof Error ? err.message : String(err) }));
     }
     this.renderAll();
   }
@@ -403,26 +412,29 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const parts: (Node | string)[] = [];
     const a = this.ask;
     if (a && a.where === where && !a.asking) {
-      parts.push(el('div', { className: 'race-title', textContent: `Selected: ${a.label}` }));
-      parts.push(el('small', { textContent: `${this.host.keys('design-delete')} or Delete removes it (it asks first).` }));
+      parts.push(el('div', { className: 'race-title', textContent: t('edit.removal.selected', { label: a.label }) }));
+      parts.push(el('small', { textContent: t('edit.removal.selectedHint', { deleteKey: this.host.keys('design-delete') }) }));
     } else if (a && a.where === where) {
       const tree = a.target.kind === 'tree';
-      const again = where === '3d' ? this.host.keys('design-delete') : 'click it again';
-      parts.push(el('div', { className: 'race-title', textContent: `Remove ${a.label}?` }));
-      parts.push(el('small', { textContent: tree ? 'In the races: gone in every race (edited, test-driven or raced), still there on walks. Everywhere: gone from the map.' : 'A building goes from the map: for every race and walk. It can be restored on the settings page or the map.' }));
+      const again = where === '3d' ? this.host.keys('design-delete') : t('edit.removal.clickAgain');
+      parts.push(el('div', { className: 'race-title', textContent: t('edit.removal.ask', { label: a.label }) }));
+      parts.push(el('small', { textContent: tree ? t('edit.removal.askTreeHelp') : t('edit.removal.askBuildingHelp') }));
       parts.push(
         el(
           'div',
           { className: 'map-buttons' },
           ...(tree
-            ? [button('In the races', `Remove it in every race (${again})`, () => void this.commit('race')), button('Everywhere', `Remove it from the map, also for walks${where === '3d' ? ` (${this.host.keys('design-remove-map')})` : ''}`, () => void this.commit('map'))]
-            : [button('Remove', `Remove it from the map (${again})`, () => void this.commit('map'))]),
-          button('Cancel', 'Keep it', () => this.cancel()),
+            ? [
+                button(t('edit.removal.inRaces'), t('edit.removal.inRacesTitle', { again }), () => void this.commit('race')),
+                button(t('edit.removal.everywhere'), where === '3d' ? t('edit.removal.everywhereTitleKey', { mapKey: this.host.keys('design-remove-map') }) : t('edit.removal.everywhereTitle'), () => void this.commit('map')),
+              ]
+            : [button(t('edit.removal.remove'), t('edit.removal.removeTitle', { again }), () => void this.commit('map'))]),
+          button(t('edit.removal.cancel'), t('edit.removal.cancelTitle'), () => this.cancel()),
         ),
       );
-    } else if (where === 'map' && toolOn) parts.push(el('small', { textContent: 'Remove object: click a building, then click it again (or Remove) to remove it from the map. Trees: only those near you can be picked here (they are planted near you); elsewhere remove trees in 3D.' }));
-    if (this.lastUndo) parts.push(el('div', { className: 'map-buttons' }, button('Undo removal', `Bring back ${this.lastUndo.label}`, () => void this.undoLast())));
-    if (this.host.book.error) parts.push(el('small', { className: 'warn', textContent: this.host.book.error }));
+    } else if (where === 'map' && toolOn) parts.push(el('small', { textContent: t('edit.removal.toolHint') }));
+    if (this.lastUndo) parts.push(el('div', { className: 'map-buttons' }, button(t('edit.removal.undo'), t('edit.removal.undoTitle', { label: this.lastUndo.label }), () => void this.undoLast())));
+    if (this.host.book.error) parts.push(el('small', { className: 'warn', textContent: bookError(this.host.book) }));
     return parts.length ? el('div', { className: 'race-selection removal-ask' }, ...parts) : undefined;
   }
 
@@ -445,9 +457,9 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   }
 
   private scopeText(r: RemovalRecord): string {
-    if (r.scope === 'map') return 'everywhere';
+    if (r.scope === 'map') return t('edit.removal.scope.map');
     const name = this.host.races.list().find((x) => x.id === r.race)?.name;
-    return `in the races${name ? ` (removed while editing ${name})` : ''}`;
+    return name ? t('edit.removal.scope.racesNamed', { race: name }) : t('edit.removal.scope.races');
   }
 
   private renderPanel(): void {
@@ -464,7 +476,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       this.redraw?.();
     });
     const n = this.host.book.records().filter(isActive).length;
-    const parts: Node[] = [el('label', { className: 'race-field' }, box, el('span', { textContent: `Removed objects (${n})` })), el('label', { className: 'race-field' }, restored, el('span', { textContent: 'Also the restored ones' }))];
+    const parts: Node[] = [el('label', { className: 'race-field' }, box, el('span', { textContent: t('edit.removal.markers', { count: n }) })), el('label', { className: 'race-field' }, restored, el('span', { textContent: t('edit.removal.showRestored') }))];
     const r = this.selected ? this.host.book.get(this.selected) : undefined;
     if (r && on) parts.push(this.details(r, false));
     this.panel.replaceChildren(...parts);
@@ -476,16 +488,16 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     return el(
       'div',
       { className: `removal-row${active ? '' : ' restored'}` },
-      el('div', { className: 'race-title', textContent: `${KIND_LABELS[r.kind] ?? r.kind}: ${r.label}` }),
-      el('small', { textContent: `${this.scopeText(r)} · removed ${fmtTime(r.deletedAt)}${r.restoredAt ? ` · restored ${fmtTime(r.restoredAt)}` : ''}` }),
+      el('div', { className: 'race-title', textContent: t('edit.removal.recordTitle', { kind: kindLabel(r.kind), label: r.label }) }),
+      el('small', { textContent: [this.scopeText(r), t('edit.removal.removedOn', { date: fmtTime(r.deletedAt) }), ...(r.restoredAt ? [t('edit.removal.restoredOn', { date: fmtTime(r.restoredAt) })] : [])].join(' · ') }),
       el(
         'div',
         { className: 'map-buttons' },
-        button('Restore', 'Bring it back (undelete); the record stays, with its dates', () => void this.restore(r.id), !active),
-        button('Remove again', 'Remove it again (keeps the first removal date)', () => void this.redo(r.id), active),
+        button(t('edit.removal.restore'), t('edit.removal.restoreTitle'), () => void this.restore(r.id), !active),
+        button(t('edit.removal.removeAgain'), t('edit.removal.removeAgainTitle'), () => void this.redo(r.id), active),
         ...(mapButton
           ? [
-              button('Show on map', 'Open the map there', () => {
+              button(t('edit.removal.showOnMap'), t('edit.removal.showOnMapTitle'), () => {
                 const p = this.toWorld(r);
                 this.selected = r.id;
                 this.markers = true;
@@ -497,7 +509,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
           : []),
         ...(!mapButton && this.host.teleport
           ? [
-              button('Teleport there', 'Close the map and teleport to where it stood', () => {
+              button(t('edit.removal.teleport'), t('edit.removal.teleportTitle'), () => {
                 const p = this.toWorld(r);
                 this.host.teleport!(p.x, p.z, r.label);
               }),
@@ -604,7 +616,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const f = this.filter;
     const rows = all.filter((r) => (f.kind === 'all' || r.kind === f.kind) && (f.state === 'all' || (f.state === 'removed') === isActive(r)));
     const select = (value: string, options: [string, string][], set: (v: string) => void) => {
-      const s = el('select', {}, ...options.map(([v, t]) => el('option', { value: v, textContent: t, selected: v === value })));
+      const s = el('select', {}, ...options.map(([v, text]) => el('option', { value: v, textContent: text, selected: v === value })));
       s.addEventListener('change', () => {
         set(s.value);
         f.shown = PAGE;
@@ -612,18 +624,18 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       });
       return s;
     };
-    const kinds: [string, string][] = [['all', 'All types'], ['building', 'Buildings'], ['tree', 'Trees']];
-    const states: [string, string][] = [['all', 'Removed and restored'], ['removed', 'Removed'], ['restored', 'Restored']];
+    const kinds: [string, string][] = [['all', t('edit.removal.filter.allKinds')], ['building', t('edit.removal.filter.buildings')], ['tree', t('edit.removal.filter.trees')]];
+    const states: [string, string][] = [['all', t('edit.removal.filter.allStates')], ['removed', t('edit.removal.filter.removed')], ['restored', t('edit.removal.filter.restored')]];
     const head = el(
       'div',
       { className: 'settings-actions' },
       select(f.kind, kinds, (v) => (f.kind = v)),
       select(f.state, states, (v) => (f.state = v)),
-      el('span', { className: 'small', textContent: `${rows.length} of ${all.length}` }),
+      el('span', { className: 'small', textContent: t('edit.removal.shownOf', { shown: rows.length, total: all.length }) }),
     );
     const list = el('ul', { className: 'removal-list' }, ...rows.slice(0, f.shown).map((r) => el('li', {}, this.details(r, true))));
     const parts: Node[] = [
-      el('p', { className: 'small' }, 'Buildings and trees removed in the race designers (in 3D: click it, then Delete; on the map: the Remove object tool). Restore brings one back; the record stays with its first removal date, so Remove again is one click. Saved as JSON in the user folder (removals/buildings.json, removals/trees.json).'),
+      el('p', { className: 'small' }, t('edit.removal.listIntro', { files: 'removals/buildings.json, removals/trees.json' })),
       head,
       list,
     ];
@@ -632,14 +644,14 @@ export class RemovalTool implements MapOverlay, WorldObjects {
         el(
           'div',
           { className: 'settings-actions' },
-          button(`Show ${Math.min(PAGE, rows.length - f.shown)} more`, '', () => {
+          button(t('edit.removal.showMore', { count: Math.min(PAGE, rows.length - f.shown) }), '', () => {
             f.shown += PAGE;
             this.renderList();
           }),
         ),
       );
-    if (!all.length) parts.push(el('p', { className: 'small', textContent: 'Nothing removed yet.' }));
-    if (book.error) parts.push(el('p', { className: 'small warn', textContent: book.error }));
+    if (!all.length) parts.push(el('p', { className: 'small', textContent: t('edit.removal.empty') }));
+    if (book.error) parts.push(el('p', { className: 'small warn', textContent: bookError(book) }));
     this.list.replaceChildren(...parts);
   }
 }

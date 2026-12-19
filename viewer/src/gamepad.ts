@@ -12,6 +12,7 @@
  * in viewer/README.md; the settings page re-maps it.
  */
 import { ACTIONS, defaultBindings, LONG_PRESS_MS, padModesOf, parsePad, type Action, type ActionId, type Bindings, type Mode, type StickCurve } from './bindings.ts';
+import { t } from './locale.ts';
 
 /** The parts of a `Gamepad` the mapper reads (a real `Gamepad` fits). */
 export interface PadState {
@@ -349,7 +350,7 @@ export class GamepadInput {
     this.pad = choosePad(pads as readonly ((PadState & { mapping?: string; id?: string }) | null)[]);
     const frame = this.mapper.update(this.pad, mode, performance.now(), silent, design);
     this.intent = frame.intent;
-    this.name = this.mapper.active ? (this.pad?.id ?? 'gamepad') : '';
+    this.name = this.mapper.active ? (this.pad?.id ?? t('bindings.pad.gamepad')) : '';
     for (const a of frame.actions) this.onAction(a);
     return frame;
   }

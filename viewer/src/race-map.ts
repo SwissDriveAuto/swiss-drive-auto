@@ -21,9 +21,10 @@ import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
-import { BOOST_DEFAULTS, boostLabel, RAMP_LIMITS, type BoostMode } from './ramp.ts';
+import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateHead, estimateText } from './race-time.ts';
 import { findRoute, type NavGraph, type Route } from './route.ts';
+import { t, type EngineKey } from './locale.ts';
 
 export interface RaceMapHost {
   roadEditor?: RoadEditor;
@@ -62,20 +63,18 @@ const MY_RACES = 'mine';
 const pageTab = (id: string): string => `plugin:${id}`;
 
 export type Tool = 'select' | 'checkpoint' | 'start' | 'finish' | 'ramp' | 'remove';
-const TOOLS: { id: Tool; label: string; key: string }[] = [
-  { id: 'select', label: 'Select / move', key: '0' },
-  { id: 'checkpoint', label: 'Checkpoint', key: '1' },
-  { id: 'start', label: 'Start', key: '2' },
-  { id: 'finish', label: 'Finish', key: '3' },
-  { id: 'ramp', label: 'Ramp', key: '4' },
-  { id: 'remove', label: 'Remove object', key: '5' },
+/** The designer's tools: their button's text and tooltip (keys, looked up when shown) and their key. */
+const TOOLS: { id: Tool; label: EngineKey; tip: EngineKey; key: string }[] = [
+  { id: 'select', label: 'races.tool.select', tip: 'races.tool.selectTip', key: '0' },
+  { id: 'checkpoint', label: 'races.tool.checkpoint', tip: 'races.tool.checkpointTip', key: '1' },
+  { id: 'start', label: 'races.tool.start', tip: 'races.tool.startTip', key: '2' },
+  { id: 'finish', label: 'races.tool.finish', tip: 'races.tool.finishTip', key: '3' },
+  { id: 'ramp', label: 'races.tool.ramp', tip: 'races.tool.rampTip', key: '4' },
+  { id: 'remove', label: 'races.tool.remove', tip: 'races.tool.removeTip', key: '5' },
 ];
 
 /** The designer's keys; `removals` false: without the 5 remove tool. */
-export const mapKeys = (removals: boolean): string => (removals ? KEYS : KEYS.replace(', 5 remove buildings and trees', ''));
-
-export const KEYS =
-  'Click an item: select it · drag it: move · drag the round handle at its arrow tip: turn · click the empty map: add the chosen tool\'s item (with Select / move: nothing is added) · Shift+click: place freely, drag sets the heading · Del delete · [ ] previous / next · ; \' width · \\ race default · Shift+wheel width · Ctrl+Z undo · Ctrl+Y or Ctrl+Shift+Z redo · Ctrl+S save · 0 select / move, 1–4 add tools, 5 remove buildings and trees';
+export const mapKeys = (removals: boolean): string => t('races.map.keys', { tools: t(removals ? 'races.map.keysToolsRemove' : 'races.map.keysTools') });
 
 /** Races per page of the list. */
 export const PAGE_SIZE = 20;
@@ -107,8 +106,8 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 export function estimateBox(races: Races, r: RaceDoc): HTMLElement | undefined {
   const e = races.estimate(r.id);
   if (!e) return undefined;
-  const t = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.carTopSpeed);
-  return el('div', { className: 'race-estimate', title: 'A draft: full throttle on the straights, braking for every bend; ramps, boosts and slopes are left out' }, el('strong', { textContent: t.head }), el('small', { textContent: t.detail }));
+  const text = estimateText(e, r.kind === 'circuit' ? r.laps : 1, races.carTopSpeed);
+  return el('div', { className: 'race-estimate', title: t('races.estimate.tip') }, el('strong', { textContent: text.head }), el('small', { textContent: text.detail }));
 }
 
 export const button = (text: string, title: string, onClick: () => void, disabled = false) => {
@@ -141,15 +140,15 @@ export function numberField(label: string, value: number, opts: { min: number; m
 /** The colour of checkpoint `index`: the usual yellow, a warning (orange) or a danger (red). */
 export function toneField(e: RaceEditor, index: number): HTMLElement {
   const tone = e.race.checkpoints[index]?.tone;
-  const names: Record<GateTone | 'normal', string> = { normal: 'Colour: normal (yellow)', warning: 'Colour: warning (orange), a hard bend', danger: 'Colour: danger (red), a hairpin or U-turn' };
-  const select = el('select', { className: 'race-select', title: 'Warns the driver of what comes after this checkpoint' }, ...(['normal', ...GATE_TONES] as const).map((t) => el('option', { value: t, textContent: names[t], selected: (tone ?? 'normal') === t })));
+  const names: Record<GateTone | 'normal', EngineKey> = { normal: 'races.tone.normal', warning: 'races.tone.warning', danger: 'races.tone.danger' };
+  const select = el('select', { className: 'race-select', title: t('races.tone.tip') }, ...(['normal', ...GATE_TONES] as const).map((v) => el('option', { value: v, textContent: t(names[v]), selected: (tone ?? 'normal') === v })));
   select.addEventListener('change', () => e.setTone(index, select.value === 'normal' ? undefined : (select.value as GateTone)));
   return select;
 }
 
 export function orderField(e: RaceEditor, index: number): HTMLElement {
   const n = e.race.checkpoints.length;
-  return numberField('Number', index + 1, { min: 1, max: n, step: 1, unit: `of ${n} · type a number to move it there` }, (v) => e.reorder(index, Math.min(n, Math.max(1, Math.round(v))) - 1));
+  return numberField(t('races.field.number'), index + 1, { min: 1, max: n, step: 1, unit: t('races.field.numberUnit', { total: n }) }, (v) => e.reorder(index, Math.min(n, Math.max(1, Math.round(v))) - 1));
 }
 
 const deg = (rad: number) => Math.round(((((rad * 180) / Math.PI) % 360) + 360) % 360);
@@ -158,6 +157,19 @@ const fromDeg = (d: number) => (d * Math.PI) / 180;
 export const heading = (yaw: number) => (360 - deg(yaw)) % 360;
 export const yawOfHeading = (h: number) => fromDeg(-h);
 const yawTo = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
+
+/** A race's kind in the list and a picked flag's box: "sprint", "circuit, 3 laps". */
+const kindText = (r: { kind: RaceDoc['kind']; laps: number }): string => (r.kind === 'circuit' ? t('races.info.circuit', { count: r.laps }) : t('races.info.sprint'));
+
+/** A short text for a ramp's boost ("+50 %", "to 100 km/h", "+50 km/h", "no boost"). */
+export function boostLabel(b: Boost): string {
+  return b.mode === 'percent' ? `+${b.value} %` : b.mode === 'target' ? t('races.boost.labelTarget', { speed: b.value }) : b.mode === 'add' ? `+${b.value} km/h` : t('races.boost.labelOff');
+}
+
+/** A boost mode's name in the ramp's list (both designers). */
+export function boostModeText(m: BoostMode): string {
+  return t(({ off: 'races.boost.off', percent: 'races.boost.percent', target: 'races.boost.target', add: 'races.boost.add' } as const)[m]);
+}
 
 type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz: number } | { kind: 'rotate'; sel: Selection; yaw: number };
 
@@ -185,7 +197,7 @@ export class RaceMap implements MapOverlay {
 
   /** The designer's tools; Remove object only where the host can remove things. */
   private tools(): typeof TOOLS {
-    return this.host.removeAt ? TOOLS : TOOLS.filter((t) => t.id !== 'remove');
+    return this.host.removeAt ? TOOLS : TOOLS.filter((tool) => tool.id !== 'remove');
   }
 
   constructor(host: RaceMapHost) {
@@ -195,7 +207,7 @@ export class RaceMap implements MapOverlay {
       this.redraw?.();
     };
     this.panel = el('div', { className: 'map-panel map-races' });
-    this.search = el('input', { type: 'search', placeholder: 'Search races by name', className: 'race-search', maxLength: LIMITS.name });
+    this.search = el('input', { type: 'search', placeholder: t('races.list.search'), className: 'race-search', maxLength: LIMITS.name });
     this.search.addEventListener('input', () => {
       this.page = 0;
       this.picked = undefined;
@@ -266,11 +278,11 @@ export class RaceMap implements MapOverlay {
     const head = el(
       'div',
       { className: 'race-head' },
-      el('strong', { textContent: 'Races' }),
-      ...(e ? [] : [button(this.listOpen ? 'Hide races' : `Show races${list.length ? ` (${list.length})` : ''}`, this.listOpen ? 'Hide the race list and the start flags' : 'Show the race list and the start flags on the map', () => this.toggleList())]),
+      el('strong', { textContent: t('races.panel.title') }),
+      ...(e ? [] : [button(this.listOpen ? t('races.list.hide') : list.length ? t('races.list.showCount', { count: list.length }) : t('races.list.show'), t(this.listOpen ? 'races.list.hideTip' : 'races.list.showTip'), () => this.toggleList())]),
     );
-    const name = el('input', { type: 'text', placeholder: 'New race name', className: 'race-name', maxLength: LIMITS.name });
-    const create = () => void races.create(name.value || `Race ${list.length + 1}`);
+    const name = el('input', { type: 'text', placeholder: t('races.list.newName'), className: 'race-name', maxLength: LIMITS.name });
+    const create = () => void races.create(name.value || t('races.list.defaultName', { n: list.length + 1 }));
     name.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
       if (ev.key === 'Enter') create();
@@ -279,7 +291,15 @@ export class RaceMap implements MapOverlay {
     const rows = shown.slice(span.from, span.to).map((r) => {
       const editing = e?.race.id === r.id;
       const est = races.estimate(r.id);
-      const info = `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'}${est ? ` · ${estimateHead(est)}` : ''} · ${r.gates} gates${r.ramps ? ` · ${r.ramps} ramps` : ''}${r.best !== undefined ? ` · best car ${formatRaceTime(r.best)}` : ''}${r.bikeBest !== undefined ? ` · best motorbike ${formatRaceTime(r.bikeBest)}` : ''}${!r.trees && (r.best !== undefined || r.bikeBest !== undefined) ? ' (without trees)' : ''}`;
+      const facts = [
+        kindText(r),
+        ...(est ? [estimateHead(est)] : []),
+        t('races.info.gates', { count: r.gates }),
+        ...(r.ramps ? [t('races.info.ramps', { count: r.ramps })] : []),
+        ...(r.best !== undefined ? [t('races.info.bestCar', { time: formatRaceTime(r.best) })] : []),
+        ...(r.bikeBest !== undefined ? [t('races.info.bestBike', { time: formatRaceTime(r.bikeBest) })] : []),
+      ];
+      const info = facts.join(' · ') + (!r.trees && (r.best !== undefined || r.bikeBest !== undefined) ? ` ${t('races.info.withoutTrees')}` : '');
       const li = el('li', { className: editing ? 'editing' : '' });
       if (this.renaming === r.id) {
         const input = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name });
@@ -296,29 +316,29 @@ export class RaceMap implements MapOverlay {
         li.append(input);
         queueMicrotask(() => input.focus());
       } else {
-        const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? 'Show its start on the map' : '' });
+        const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? t('races.list.showStart') : '' });
         if (r.start) {
           title.classList.add('race-link');
           title.addEventListener('click', () => this.showRace(r.id));
         }
         li.append(title);
       }
-      li.append(el('small', { textContent: info + (r.problem ? ` · not drivable: ${r.problem}` : '') + (r.unsaved ? ' · unsaved changes in a draft' : '') + (r.mismatch ? ` · ${r.mismatch}` : '') }));
+      li.append(el('small', { textContent: [info, ...(r.problem ? [t('races.info.problem', { problem: r.problem })] : []), ...(r.unsaved ? [t('races.info.unsaved')] : []), ...(r.mismatch ? [r.mismatch] : [])].join(' · ') }));
       const confirming = this.confirmDelete === r.id;
       li.append(
         el(
           'div',
           { className: 'map-buttons' },
           ...(r.startable ? [this.startButton(r.id, r.name)] : []),
-          button(editing ? 'Editing' : 'Edit', 'Edit this race on the map', () => void races.edit(r.id), editing),
-          button('Route', 'Route to its start', () => r.start && this.host.setDestination(r.start.x, r.start.z, `Start of ${r.name}`), !r.start),
-          button('Rename', 'Rename the race', () => {
+          button(t(editing ? 'races.button.editing' : 'races.button.edit'), t('races.button.editTip'), () => void races.edit(r.id), editing),
+          button(t('races.button.route'), t('races.button.routeTip'), () => r.start && this.host.setDestination(r.start.x, r.start.z, t('races.dest.start', { name: r.name })), !r.start),
+          button(t('races.button.rename'), t('races.button.renameTip'), () => {
             this.renaming = r.id;
             this.render();
           }),
-          button('Duplicate', 'Make a copy of the race', () => void races.duplicate(r.id)),
+          button(t('races.button.duplicate'), t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
           ...this.pluginButtons(r.id, r.name),
-          button(confirming ? 'Really delete?' : 'Delete', 'Move the race into the trash folder (not deleted from the disk)', () => {
+          button(t(confirming ? 'races.button.reallyDelete' : 'races.button.delete'), t('races.button.deleteTip'), () => {
             if (!confirming) {
               this.confirmDelete = r.id;
               this.render();
@@ -337,7 +357,7 @@ export class RaceMap implements MapOverlay {
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
     const tabs = this.host.tabs?.() ?? [];
-    const page = tabs.find((t) => pageTab(t.id) === this.tab);
+    const page = tabs.find((tab) => pageTab(tab.id) === this.tab);
     if (!page) this.tab = MY_RACES;
     if (this.listShown && tabs.length) parts.push(this.tabBar(tabs));
     const visible = this.listShown ? page : undefined;
@@ -351,11 +371,11 @@ export class RaceMap implements MapOverlay {
     this.pageShown = visible;
     if (visible) parts.push(visible.content);
     else if (this.listShown) {
-      parts.push(el('div', { className: 'race-new' }, name, button('New', 'Make a new race and edit it', create)));
+      parts.push(el('div', { className: 'race-new' }, name, button(t('races.button.new'), t('races.button.newTip'), create)));
       if (list.length) parts.push(this.search);
       parts.push(el('ul', { className: 'race-list' }, ...rows));
-      if (!list.length) parts.push(el('p', { className: 'small', textContent: 'No races yet: name one and press New, then click on the map to add its start and checkpoints.' }));
-      else if (!shown.length) parts.push(el('p', { className: 'small', textContent: `No race name holds “${this.search.value.trim()}”.` }));
+      if (!list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
+      else if (!shown.length) parts.push(el('p', { className: 'small', textContent: t('races.list.noMatch', { query: this.search.value.trim() }) }));
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
     if (e) parts.push(this.editPanel(e));
@@ -369,7 +389,7 @@ export class RaceMap implements MapOverlay {
   private tabBar(tabs: readonly PluginPage[]): HTMLElement {
     const bar = el('div', { className: 'race-tabs' });
     bar.setAttribute('role', 'tablist');
-    for (const [id, title] of [[MY_RACES, 'My races'], ...tabs.map((t) => [pageTab(t.id), t.title] as const)] as const) {
+    for (const [id, title] of [[MY_RACES, t('races.tab.mine')], ...tabs.map((tab) => [pageTab(tab.id), tab.title] as const)] as const) {
       const b = button(title, title, () => {
         this.tab = id;
         // a click on the open page shows it again (its onShow refreshes it)
@@ -399,31 +419,31 @@ export class RaceMap implements MapOverlay {
     return el(
       'div',
       { className: 'race-pager' },
-      button('‹ Previous', 'The previous page', () => go(span.page - 1), span.page === 0),
-      el('small', { textContent: `${span.from + 1}–${span.to} of ${total} · page ${span.page + 1} of ${span.pages}` }),
-      button('Next ›', 'The next page', () => go(span.page + 1), span.page >= span.pages - 1),
+      button(t('races.pager.previous'), t('races.pager.previousTip'), () => go(span.page - 1), span.page === 0),
+      el('small', { textContent: t('races.pager.where', { from: span.from + 1, to: span.to, total, page: span.page + 1, pages: span.pages }) }),
+      button(t('races.pager.next'), t('races.pager.nextTip'), () => go(span.page + 1), span.page >= span.pages - 1),
     );
   }
 
   /** While a race is on: its name and "End race", which asks first in a dialog. */
   private runBox(): HTMLElement {
     const run = this.host.races.run!;
-    const what = run.counts ? 'Racing' : 'Test-driving';
+    const name = run.race.name;
     const end = () =>
-      this.host.confirm(`End ${run.counts ? 'the race' : 'the test drive'} “${run.race.name}”? Are you sure? The time is not counted.`, () => {
-        if (this.host.races.racing) this.host.races.abort('Race ended');
+      this.host.confirm(t(run.counts ? 'races.run.endRaceAsk' : 'races.run.endTestAsk', { name }), () => {
+        if (this.host.races.racing) this.host.races.abort(t('races.run.ended'));
       });
     return el(
       'div',
       { className: 'race-picked race-running' },
-      el('div', { className: 'race-title', textContent: `${what}: ${run.race.name}` }),
-      el('small', { textContent: `Also without the map: ${this.host.keys('race-abort')}.` }),
-      el('div', { className: 'map-buttons' }, button('End race', 'End the race (asks first)', end)),
+      el('div', { className: 'race-title', textContent: t(run.counts ? 'races.run.racing' : 'races.run.testing', { name }) }),
+      el('small', { textContent: t('races.run.alsoKeys', { keys: this.host.keys('race-abort') }) }),
+      el('div', { className: 'map-buttons' }, button(t('races.run.end'), t('races.run.endTip'), end)),
     );
   }
 
   private startButton(id: string, name: string): HTMLButtonElement {
-    const b = button('Start', `Close the map, go to the start of ${name} in your vehicle (getting in when on foot) and start it: the clock starts when you drive off`, () => this.host.startRace(id));
+    const b = button(t('races.button.start'), t('races.button.startTip', { name }), () => this.host.startRace(id));
     b.classList.add('race-start-button');
     return b;
   }
@@ -431,27 +451,27 @@ export class RaceMap implements MapOverlay {
   /** The race whose start flag was clicked: name, best times, Start, Route there, Teleport there, Edit. */
   private pickedBox(r: ReturnType<Races['list']>[number]): HTMLElement {
     const races = this.host.races;
-    const best = [r.best !== undefined ? `car ${formatRaceTime(r.best)}` : '', r.bikeBest !== undefined ? `motorbike ${formatRaceTime(r.bikeBest)}` : ''].filter(Boolean).join(' · ');
-    const bestText = best ? `best ${best}${r.trees ? '' : ' (without trees)'}` : `no best time${r.trees ? '' : ' without trees'} yet`;
+    const best = [r.best !== undefined ? t('races.picked.car', { time: formatRaceTime(r.best) }) : '', r.bikeBest !== undefined ? t('races.picked.bike', { time: formatRaceTime(r.bikeBest) }) : ''].filter(Boolean).join(' · ');
+    const bestText = best ? t(r.trees ? 'races.picked.best' : 'races.picked.bestNoTrees', { times: best }) : t(r.trees ? 'races.picked.noBest' : 'races.picked.noBestNoTrees');
     const why = r.startable ? '' : (races.promptFor(r.id, 'drive')?.reason ?? '');
     const start = r.start!;
     return el(
       'div',
       { className: 'race-picked' },
       el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }),
-      el('small', { textContent: `${r.kind === 'circuit' ? `circuit, ${r.laps} laps` : 'sprint'} · ${bestText}${why ? ` · ${why}` : ''}` }),
+      el('small', { textContent: [kindText(r), bestText, ...(why ? [why] : [])].join(' · ') }),
       el(
         'div',
         { className: 'map-buttons' },
         ...(r.startable ? [this.startButton(r.id, r.name)] : []),
-        button('Route there', 'Route to its start', () => this.host.setDestination(start.x, start.z, `Start of ${r.name}`)),
-        ...(this.host.teleport ? [button('Teleport there', 'Close the map and teleport to its start', () => this.host.teleport!(start.x, start.z, `the start of ${r.name}`))] : []),
-        button('Edit', 'Edit this race on the map', () => {
+        button(t('races.button.routeThere'), t('races.button.routeTip'), () => this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name }))),
+        ...(this.host.teleport ? [button(t('races.button.teleportThere'), t('races.button.teleportTip'), () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name })))] : []),
+        button(t('races.button.edit'), t('races.button.editTip'), () => {
           this.picked = undefined;
           void races.edit(r.id);
         }),
         ...this.pluginButtons(r.id, r.name),
-        button('×', 'Close', () => {
+        button('×', t('races.button.close'), () => {
           this.picked = undefined;
           this.render();
         }),
@@ -490,28 +510,28 @@ export class RaceMap implements MapOverlay {
   private editPanel(e: RaceEditor): HTMLElement {
     const r = e.race;
     const box = el('div', { className: 'race-edit' });
-    box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `Editing: ${r.name}${e.dirty ? ' *' : ''}` })));
+    box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}` })));
     const est = estimateBox(this.host.races, r);
     if (est) box.append(est);
     // race settings
-    const kind = el('select', { className: 'race-select' }, el('option', { value: 'sprint', textContent: 'Point to point', selected: r.kind === 'sprint' }), el('option', { value: 'circuit', textContent: 'Circuit (laps)', selected: r.kind === 'circuit' }));
+    const kind = el('select', { className: 'race-select' }, el('option', { value: 'sprint', textContent: t('races.kind.sprint'), selected: r.kind === 'sprint' }), el('option', { value: 'circuit', textContent: t('races.kind.circuit'), selected: r.kind === 'circuit' }));
     kind.addEventListener('change', () => e.setKind(kind.value === 'circuit' ? 'circuit' : 'sprint'));
-    box.append(el('div', { className: 'race-row' }, kind, r.kind === 'circuit' ? numberField('Laps', r.laps, { min: 1, max: LIMITS.laps.max, step: 1 }, (v) => e.setLaps(v)) : ''));
-    box.append(numberField('Default gate width', r.gateWidth, { ...LIMITS.gateWidth, step: 0.5, unit: 'm' }, (v) => e.setDefaultWidth(v)));
+    box.append(el('div', { className: 'race-row' }, kind, r.kind === 'circuit' ? numberField(t('races.field.laps'), r.laps, { min: 1, max: LIMITS.laps.max, step: 1 }, (v) => e.setLaps(v)) : ''));
+    box.append(numberField(t('races.field.defaultWidth'), r.gateWidth, { ...LIMITS.gateWidth, step: 0.5, unit: 'm' }, (v) => e.setDefaultWidth(v)));
     const show = el('input', { type: 'checkbox', checked: r.showRamps });
     show.addEventListener('change', () => e.setShowRamps(show.checked));
-    box.append(el('label', { className: 'race-field' }, show, el('span', { textContent: 'Always show its ramps in the world' })));
+    box.append(el('label', { className: 'race-field' }, show, el('span', { textContent: t('races.field.showRamps') })));
     // tools
     box.append(
       el(
         'div',
         { className: 'race-tools' },
-        ...this.tools().map((t) => {
-          const b = button(t.label, t.id === 'select' ? `Clicks only select, move and turn items; nothing is added (key ${t.key})` : t.id === 'remove' ? `A click on a building or a tree near you asks to remove it (key ${t.key})` : `A click on the empty map adds: ${t.label.toLowerCase()} (key ${t.key})`, () => {
-            this.tool = t.id;
+        ...this.tools().map((tool) => {
+          const b = button(t(tool.label), t(tool.tip, { key: tool.key }), () => {
+            this.tool = tool.id;
             this.render();
           });
-          if (this.tool === t.id) b.classList.add('active');
+          if (this.tool === tool.id) b.classList.add('active');
           return b;
         }),
       ),
@@ -523,22 +543,22 @@ export class RaceMap implements MapOverlay {
     const p = e.pose(s);
     const sel = el('div', { className: 'race-selection' }, el('div', { className: 'race-title', textContent: selectionLabel(s) }));
     if (s && p) {
-      sel.append(el('small', { textContent: 'Drag it on the map to move it; drag the round handle at the tip of its arrow to turn it, or type the heading.' }));
+      sel.append(el('small', { textContent: t('races.select.dragHint') }));
       const width = e.widthOf(s);
       if (s.kind !== 'ramp' && width !== undefined) {
-        const own = s.kind === 'start' ? 'the start line uses the race default' : (s.kind === 'finish' ? r.finish?.width : r.checkpoints[s.index]?.width) !== undefined ? 'custom width' : 'race default';
-        sel.append(numberField('Width', width, { ...LIMITS.gateWidth, step: 0.5, unit: `m · ${own}` }, (v) => e.setWidth(v)));
-        if (s.kind !== 'start') sel.append(button('Use race default', `Back to the race default width (${r.gateWidth} m); later new checkpoints follow it again`, () => e.useDefaultWidth()));
+        const own = t(s.kind === 'start' ? 'races.width.start' : (s.kind === 'finish' ? r.finish?.width : r.checkpoints[s.index]?.width) !== undefined ? 'races.width.custom' : 'races.width.default');
+        sel.append(numberField(t('races.field.width'), width, { ...LIMITS.gateWidth, step: 0.5, unit: `m · ${own}` }, (v) => e.setWidth(v)));
+        if (s.kind !== 'start') sel.append(button(t('races.button.useDefault'), t('races.button.useDefaultTip', { width: r.gateWidth }), () => e.useDefaultWidth()));
       }
-      sel.append(numberField('Heading', heading(p.yaw), { min: 0, max: 359, step: 5, unit: '° from north' }, (v) => e.rotate(yawOfHeading(v))));
+      sel.append(numberField(t('races.field.heading'), heading(p.yaw), { min: 0, max: 359, step: 5, unit: t('races.field.headingUnit') }, (v) => e.rotate(yawOfHeading(v))));
       if (s.kind === 'checkpoint') sel.append(orderField(e, s.index), toneField(e, s.index));
       if (s.kind === 'ramp') {
         const ramp = r.ramps[s.index]!;
-        sel.append(numberField('Length', ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
-        sel.append(numberField('Width', ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
-        sel.append(numberField('Steepness', ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: '° (higher is steeper; 0 is a flat boost pad)' }, (v) => e.setRamp(s.index, { angle: v })));
-        sel.append(el('small', { textContent: `Its top edge is ${(ramp.length * Math.tan((ramp.angle * Math.PI) / 180)).toFixed(1)} m above the ground. Steeper: raise the steepness. Higher at the same steepness: raise the length.` }));
-        const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: { off: 'No boost', percent: 'Boost: % more speed', target: 'Boost: to a speed', add: 'Boost: add a speed' }[m], selected: ramp.boost.mode === m })));
+        sel.append(numberField(t('races.field.length'), ramp.length, { ...RAMP_LIMITS.length, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { length: v })));
+        sel.append(numberField(t('races.field.width'), ramp.width, { ...RAMP_LIMITS.width, step: 0.5, unit: 'm' }, (v) => e.setRamp(s.index, { width: v })));
+        sel.append(numberField(t('races.field.steepness'), ramp.angle, { ...RAMP_LIMITS.angle, step: 0.5, unit: t('races.field.steepnessUnit') }, (v) => e.setRamp(s.index, { angle: v })));
+        sel.append(el('small', { textContent: t('races.ramp.top', { height: (ramp.length * Math.tan((ramp.angle * Math.PI) / 180)).toFixed(1) }) }));
+        const mode = el('select', { className: 'race-select' }, ...(['off', 'percent', 'target', 'add'] as BoostMode[]).map((m) => el('option', { value: m, textContent: boostModeText(m), selected: ramp.boost.mode === m })));
         mode.addEventListener('change', () => {
           const m = mode.value as BoostMode;
           e.setRamp(s.index, { boost: { mode: m, value: m === 'off' ? ramp.boost.value : ramp.boost.mode === m ? ramp.boost.value : BOOST_DEFAULTS[m] } });
@@ -546,37 +566,41 @@ export class RaceMap implements MapOverlay {
         sel.append(mode);
         if (ramp.boost.mode !== 'off') {
           const lim = RAMP_LIMITS.boost[ramp.boost.mode];
-          sel.append(numberField('Boost', ramp.boost.value, { ...lim, step: ramp.boost.mode === 'percent' ? 5 : 5, unit: ramp.boost.mode === 'percent' ? '%' : 'km/h' }, (v) => e.setRamp(s.index, { boost: { mode: ramp.boost.mode, value: v } })));
+          sel.append(numberField(t('races.field.boost'), ramp.boost.value, { ...lim, step: ramp.boost.mode === 'percent' ? 5 : 5, unit: ramp.boost.mode === 'percent' ? '%' : 'km/h' }, (v) => e.setRamp(s.index, { boost: { mode: ramp.boost.mode, value: v } })));
         }
         sel.append(el('small', { textContent: boostLabel(ramp.boost) }));
       }
       const buttons: HTMLElement[] = [];
       if (s.kind === 'checkpoint') {
         buttons.push(
-          button('Test from here', 'Close the map and drive the race from a little before this checkpoint (not counted)', () => this.host.testDrive(s.index)),
-          button('Insert after', 'A new checkpoint between this one and the next', () => e.insertAfter(s.index)),
+          button(t('races.button.testFromHere'), t('races.button.testFromCheckpointTip'), () => this.host.testDrive(s.index)),
+          button(t('races.button.insertAfter'), t('races.button.insertAfterTip'), () => e.insertAfter(s.index)),
         );
-      } else if (s.kind === 'finish') buttons.push(button('Test from here', 'Close the map and drive from a little before the finish (not counted)', () => this.host.testDrive(r.checkpoints.length)));
-      buttons.push(button('Delete', 'Delete the selection (Del)', () => e.remove()));
+      } else if (s.kind === 'finish') buttons.push(button(t('races.button.testFromHere'), t('races.button.testFromFinishTip'), () => this.host.testDrive(r.checkpoints.length)));
+      buttons.push(button(t('races.button.delete'), t('races.button.deleteSelectionTip'), () => e.remove()));
       sel.append(el('div', { className: 'map-buttons' }, ...buttons));
       if (s.kind === 'checkpoint') {
         sel.append(
           el(
             'div',
             { className: 'map-buttons' },
-            button('← Earlier', 'Move it one place earlier in the order (it takes the number before)', () => e.reorder(s.index, s.index - 1), s.index === 0),
-            button('Later →', 'Move it one place later in the order (it takes the number after)', () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
+            button(t('races.button.earlier'), t('races.button.earlierTip'), () => e.reorder(s.index, s.index - 1), s.index === 0),
+            button(t('races.button.later'), t('races.button.laterTip'), () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
           ),
         );
       }
-      if (this.tool === 'checkpoint') sel.append(el('small', { className: 'race-insert', textContent: `A click on the empty map adds ${e.insertText}.` }));
-    } else sel.append(el('small', { textContent: `${this.tool === 'select' ? 'Click an item to select it, then drag it to move it.' : this.tool === 'remove' ? 'Click an item to select it.' : `Click on the empty map to add a ${this.tool === 'checkpoint' ? e.insertText : this.tool}; click an item to select it.`} New checkpoints get the width of the one made before (${e.inheritedWidth ?? r.gateWidth} m${e.inheritedWidth !== undefined ? ', custom' : ''}).` }));
+      if (this.tool === 'checkpoint') sel.append(el('small', { className: 'race-insert', textContent: t('races.select.insert', { what: e.insertText }) }));
+    } else {
+      const hint = { select: 'races.select.hintSelect', remove: 'races.select.hintRemove', checkpoint: 'races.select.hintCheckpoint', start: 'races.select.hintStart', finish: 'races.select.hintFinish', ramp: 'races.select.hintRamp' } as const satisfies Record<Tool, EngineKey>;
+      const inherit = t(e.inheritedWidth !== undefined ? 'races.select.inheritCustom' : 'races.select.inherit', { width: e.inheritedWidth ?? r.gateWidth });
+      sel.append(el('small', { textContent: `${t(hint[this.tool], { what: e.insertText })} ${inherit}` }));
+    }
     sel.append(
       el(
         'div',
         { className: 'map-buttons' },
-        button('← Previous', 'Select the previous item in the race order and centre the map on it ([)', () => this.stepTo(-1), !e.items().length),
-        button('Next →', 'Select the next item in the race order and centre the map on it (])', () => this.stepTo(1), !e.items().length),
+        button(t('races.button.previousItem'), t('races.button.previousItemTip'), () => this.stepTo(-1), !e.items().length),
+        button(t('races.button.nextItem'), t('races.button.nextItemTip'), () => this.stepTo(1), !e.items().length),
       ),
     );
     box.append(sel);
@@ -584,12 +608,12 @@ export class RaceMap implements MapOverlay {
       el(
         'div',
         { className: 'map-buttons' },
-        button('Undo', 'Undo (Ctrl+Z)', () => e.undo(), !e.canUndo),
-        button('Redo', 'Redo (Ctrl+Y or Ctrl+Shift+Z)', () => e.redo(), !e.canRedo),
-        button(e.dirty ? 'Save *' : 'Saved', 'Save the race (Ctrl+S); drafts are kept automatically', () => void this.host.races.save(), !e.dirty),
-        button('Edit in 3D', 'Close the map and edit this race in the world', () => this.host.design3d()),
-        button('Test drive', 'Close the map and drive it from the start (not counted)', () => this.host.testDrive()),
-        button('Close', 'Stop editing (unsaved changes stay in a draft)', () => this.host.races.closeEditor()),
+        button(t('races.button.undo'), t('races.button.undoTip'), () => e.undo(), !e.canUndo),
+        button(t('races.button.redo'), t('races.button.redoTip'), () => e.redo(), !e.canRedo),
+        button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.button.saveTip'), () => void this.host.races.save(), !e.dirty),
+        button(t('races.button.edit3d'), t('races.button.edit3dTip'), () => this.host.design3d()),
+        button(t('races.button.testDrive'), t('races.button.testDriveTip'), () => this.host.testDrive()),
+        button(t('races.button.close'), t('races.button.stopEditingTip'), () => this.host.races.closeEditor()),
       ),
     );
     box.append(el('small', { className: 'race-keys', textContent: mapKeys(!!this.host.removeAt) }));
@@ -786,7 +810,7 @@ export class RaceMap implements MapOverlay {
       return false;
     }
     if (ev.altKey) return false;
-    const tool = this.tools().find((t) => `Digit${t.key}` === k);
+    const tool = this.tools().find((x) => `Digit${x.key}` === k);
     if (tool) {
       this.tool = tool.id;
       this.render();
@@ -905,7 +929,7 @@ export class RaceMap implements MapOverlay {
       c.lineWidth = 2 * k;
       c.fill();
       c.stroke();
-      this.label(c, sx(p.x), sy(p.z), `R${index + 1}`, k, selected ? '#4fe3ff' : '#ffc420', ramp.boost.mode !== 'off' ? '#ff6b6b' : '#1a1300');
+      this.label(c, sx(p.x), sy(p.z), t('races.map.rampMark', { n: index + 1 }), k, selected ? '#4fe3ff' : '#ffc420', ramp.boost.mode !== 'off' ? '#ff6b6b' : '#1a1300');
       this.arrow(c, sx(p.x), sy(p.z), p.yaw, Math.max(14, ramp.length / mpp) * k, selected ? '#4fe3ff' : '#ffc420', k);
     });
     // gates: a bar across, an arrow along, a number
@@ -932,7 +956,7 @@ export class RaceMap implements MapOverlay {
       c.setLineDash([]);
       this.arrow(c, sx(p.x), sy(p.z), p.yaw, (selected ? 34 : 18) * k, colour, k);
       const custom = s.kind === 'checkpoint' ? r.checkpoints[s.index]!.width !== undefined : s.kind === 'finish' ? r.finish?.width !== undefined : false;
-      const text = s.kind === 'start' ? 'S' : s.kind === 'finish' ? 'F' : String(s.index + 1);
+      const text = s.kind === 'start' ? t('races.map.startMark') : s.kind === 'finish' ? t('races.map.finishMark') : String(s.index + 1);
       this.label(c, sx(p.x + rx * (half + 8 * mpp)), sy(p.z + rz * (half + 8 * mpp)), selected ? `${text} · ${w} m${custom ? '*' : ''}` : text, k, colour, '#0b1014');
     }
     // a translucent toxic-green ring round the selection, so it stands out among the gates

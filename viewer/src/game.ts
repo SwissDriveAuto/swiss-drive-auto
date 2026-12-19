@@ -38,14 +38,14 @@ import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
-import { actionSpec, padText, type ActionId } from './bindings.ts';
+import { actionSpec, keyText, padText, type ActionId } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
-import { SettingsPage } from './settings-page.ts';
+import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
@@ -69,7 +69,7 @@ import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
 import { Designer3d } from './race-design.ts';
 import type { UserStore } from './user-store.ts';
-import { GAME_MARKUP } from './game-markup.ts';
+import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays } from './map-screen.ts';
@@ -79,6 +79,8 @@ import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positio
 import { resolvePlaceLabel } from './place-label.ts';
 import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
+import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
+import type { Locale } from './i18n.ts';
 import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent } from './plugins.ts';
 
 const EYE_HEIGHT = 1.6;
@@ -195,6 +197,11 @@ export interface GameOptions {
   loading?: LoadingScreen;
   /** Plugins (plugins.ts, viewer/ENGINE.md), set up in this order before the world loads. */
   plugins?: readonly GamePlugin<GameHandle>[];
+  /**
+   * The language of the game's texts (i18n.ts `LOCALES`); undefined: the player's choice on the settings page, else
+   * the browser's first supported language, else English (`gameLocale(settingsStorage)`).
+   */
+  locale?: Locale;
 }
 
 export interface GameHandle {
@@ -239,8 +246,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     ...(options.source.overviewPlaces ? { overviewPlaces: (own?: AbortSignal) => options.source!.overviewPlaces!(own ? AbortSignal.any([own, signal]) : signal) } : {}),
     ...(options.source.loadedAreas ? { loadedAreas: () => options.source!.loadedAreas!() } : {}),
   };
+  // the language before any text is built (a catalog other than English is loaded first)
+  const locale = await useLocale(options.locale ?? gameLocale(settingsStorage));
   container.classList.add('yourmap-game');
-  container.innerHTML = GAME_MARKUP;
+  container.innerHTML = gameMarkup();
   /** An element of the game's markup, by id. */
   const $ = <T extends HTMLElement = HTMLElement>(id: string): T => container.querySelector<T>(`#${id}`)!;
   const app = $('app');
@@ -365,7 +374,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Removing buildings and trees in the race designers (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
   /** The settings page's "Removed objects" tab (filled once a world package is loaded). */
-  const removedTab = Object.assign(document.createElement('div'), { textContent: 'Buildings and trees can be removed in the race designers of a world package; none is loaded.' });
+  const removedTab = Object.assign(document.createElement('div'), { textContent: t('game.removed.none') });
   /** The plugins: their events and slots (plugins.ts). */
   const plugins = new PluginHost<GameHandle>();
   /** The run now, for the plugin events: how it began and the physics options at its start (undefined: none). */
@@ -407,6 +416,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Key names of the keyboard layout, where the browser tells them (Chromium). */
   let keyLayout: ReadonlyMap<string, string> | undefined;
   const keys = (id: ActionId) => noteKeys(settings.bindings, id, keyLayout);
+  /** The keys of an action, '' when none is bound (for hints that leave it out). */
+  const boundKeys = (id: ActionId) => keyText(settings.bindings, id, keyLayout);
   const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
 
   const desktop = new DesktopInput(renderer.domElement, onAction);
@@ -525,6 +536,22 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
+    // the player chooses the language where the host leaves it open (no `locale` option) and it can be stored
+    ...(settingsStorage && options.locale === undefined
+      ? {
+          language: {
+            active: locale,
+            stored: () => storedLanguage(settingsStorage),
+            choose: async (l: Locale | undefined): Promise<LanguageChange> => {
+              // an edit the draft autosave has not written yet would be lost by the reload
+              if (races && !(await races.flushDraft())) return 'draft-failed';
+              if (!saveLanguage(settingsStorage, l)) return 'not-saved';
+              location.reload();
+              return 'reloading';
+            },
+          },
+        }
+      : {}),
     layout: () => keyLayout,
     apply: applySettings,
     pages: () => plugins.slots.get('settings.sections'),
@@ -579,14 +606,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (d.switchTo(chosenVehicle(o)) && races?.racing) races.restart();
   }
 
-  const VEHICLE_NAMES = { car: 'car', bike: 'motocross motorbike' } as const;
-
   /** The switch-vehicle key: the other vehicle, remembered in the settings; while driving it takes the place of the one in use. */
   function switchVehicle(): void {
     const next = { ...settings, options: { ...settings.options, vehicle: (settings.options.vehicle + 1) % VEHICLE_CHOICES.length } };
     applySettings(next);
     const kind = chosenVehicle(next.options);
-    hud.setNote(driving?.active ? `Now on the ${VEHICLE_NAMES[kind]}` : `Vehicle: ${VEHICLE_NAMES[kind]}${settings.options.notes === 0 ? ` (${keys('drive')} gets on)` : ''}`);
+    hud.setNote(driving?.active ? t(`game.vehicle.now.${kind}`) : settings.options.notes === 0 ? t(`game.vehicle.chosenKeys.${kind}`, { keys: keys('drive') }) : t(`game.vehicle.chosen.${kind}`));
   }
   const snap = new SnapTurn(30);
   let xrRecentre = false;
@@ -715,7 +740,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       a.href = url;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      a.textContent = 'terms of use';
+      a.textContent = t('game.credits.terms');
       attributionEl.append(' · ', a);
     }
     attributionEl.hidden = false;
@@ -727,7 +752,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   async function load(): Promise<void> {
-    splash.step('Reading the packages…', 0, 0.05);
+    splash.step(t('game.loading.packages'), 0, 0.05);
     const [houseJson, mapJson] = await Promise.all([
       options.house ? fetchOptionalJson(`${houseUrl}manifest.json`) : undefined,
       worldSource ? readOptionalJson(worldSource, 'manifest.json', { fresh: true }) : undefined,
@@ -783,10 +808,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the tiles under the house (or the site centre) first: the house stands on them
       const start = atParam ? { x: atParam.e - w.origin.e0, z: w.origin.n0 - atParam.n } : houseManifest ? anchorWorld(houseManifest, w.origin) : { x: 0, z: 0 };
       rig.position.set(start.x, (w.groundBelow(start.x, start.z) ?? 0) + 20, start.z);
-      statusEl.textContent = 'Loading the environment tiles…';
-      await w.settled(30000, (done, total) => splash.step(`Loading the environment tiles… ${done}/${total}`, 0.05, 0.6, total ? done / total : 0));
+      statusEl.textContent = t('game.loading.tiles');
+      await w.settled(30000, (done, total) => splash.step(t('game.loading.tilesCount', { done, total }), 0.05, 0.6, total ? done / total : 0));
       alive();
-      info.push(`world ${((e.maxX - e.minX) / 1000).toFixed(0)} × ${((e.maxZ - e.minZ) / 1000).toFixed(0)} km, ${m.terrain.tiles.length} terrain tiles in ${m.levels.length} levels, first tiles in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      info.push(t('game.status.world', { width: ((e.maxX - e.minX) / 1000).toFixed(0), height: ((e.maxZ - e.minZ) / 1000).toFixed(0), tiles: m.terrain.tiles.length, levels: m.levels.length, seconds: ((performance.now() - t0) / 1000).toFixed(1) }));
       if (houseManifest) {
         placement = placeHouse(houseManifest, m.origin, (x, z) => w.terrainHeightAt(x, z), footprint);
         if (footprint) {
@@ -797,7 +822,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
             }),
           );
           // the tiles under the house load again with the cut
-          await w.settled(30000, (done, total) => splash.step('Shaping the ground under the house…', 0.6, 0.7, total ? done / total : 0));
+          await w.settled(30000, (done, total) => splash.step(t('game.loading.ground'), 0.6, 0.7, total ? done / total : 0));
           alive();
         }
       }
@@ -805,10 +830,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       throw new Error('the map package is not a world package (the single-square package of earlier versions is no longer read): build one with npm run map:world');
     }
     if (houseFiles && plan) {
-      splash.step('Building the house…', 0.7, 0.8);
+      splash.step(t('game.loading.house'), 0.7, 0.8);
       const surfaces = await loadHouse(houseFiles, plan, loader, !!options.house?.interior);
       alive();
-      info.push(`${floors.length} floor(s)${roof ? ' + roof' : ''}, ${surfaces} surfaces`);
+      info.push(t(roof ? 'game.status.houseRoof' : 'game.status.house', { floors: floors.length, surfaces }));
     }
 
     if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source);
@@ -872,7 +897,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      showHint(`Flying: ${keys('fly')} to land and walk, ${keys('level-0')}…${keys('level-8')} to enter the house`);
+      showHint(t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }));
     } else {
       const start = spawns[0]!;
       walker.respawnTo.set(start.x, start.y, start.z);
@@ -880,11 +905,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (worldPkg) {
       // the opening view looks over a wider area than the tiles under the house: let it fill in behind the splash
-      await worldPkg.settled(15000, (done, total) => splash.step('Preparing the view…', 0.8, 1, total ? done / total : 0));
+      await worldPkg.settled(15000, (done, total) => splash.step(t('game.loading.view'), 0.8, 1, total ? done / total : 0));
       alive();
     }
     splash.done();
-    statusEl.textContent = `Loaded: ${info.join('; ')}.`;
+    statusEl.textContent = t('game.status.loaded', { info: info.join('; ') });
     console.info(`[viewer] loaded ${info.join('; ')}`);
   }
 
@@ -1002,7 +1027,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
-        return { keys: b.keys, pad: pad ? Number(pad[1]) : undefined, text: `${keys('map-teleport').replace('(not bound)', '')} | ${padText(settings.bindings, 'map-teleport')}` };
+        return { keys: b.keys, pad: pad ? Number(pad[1]) : undefined, text: `${boundKeys('map-teleport')} | ${padText(settings.bindings, 'map-teleport')}` };
       },
     });
   }
@@ -1086,7 +1111,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function teleportTo(x: number, z: number, label: string): void {
     if (!teleporter) return;
     if (races?.racing) {
-      hud.setNote(`No teleport during a race: abort it first (${keys('race-abort')})`);
+      hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
       return;
     }
     if (nav?.mapOpen) nav.toggleMap();
@@ -1111,7 +1136,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const r = races;
     if (!r || !teleporter) return;
     const action = r.promptFor(id, 'drive')?.action?.id;
-    if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? 'This race cannot be started');
+    if (!action || action === 'edit') return hud.setNote(r.promptFor(id, 'drive')?.reason ?? t('game.race.cannotStart'));
     if (nav?.mapOpen) nav.toggleMap();
     const race = await r.prepare(id, action);
     if (disposed || !race?.start) return;
@@ -1119,7 +1144,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
-    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` }))) return;
+    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
@@ -1141,7 +1166,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       groundAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
-        return driving?.active ? driving : 'Get into the car first: no road near';
+        return driving?.active ? driving : t('game.race.noRoad');
       },
       leaveCar,
       driving: () => driving,
@@ -1152,7 +1177,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
       },
       vehicle: () => (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))),
-      startKeys: () => ({ key: keys('race-start').split(' / ')[0]!.replace('(not bound)', ''), pad: padText(settings.bindings, 'drive') }),
+      startKeys: () => ({ key: boundKeys('race-start').split(' / ')[0]!, pad: padText(settings.bindings, 'drive') }),
       editOnMap(id) {
         void r.edit(id).then(() => {
           const st = r.current(id)?.start;
@@ -1165,8 +1190,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       hint(id) {
         const b = settings.bindings;
         // at a start the pad's get-in button (Y) starts the race
-        const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padText(b, id) + (actionSpec(id).longPress ? ' (hold)' : '') : '';
-        return [pad, keys(id).split(' / ')[0]].filter((x) => x && x !== '(not bound)').join(' / ');
+        const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? (actionSpec(id).longPress && padText(b, id) ? t('game.hint.hold', { keys: padText(b, id) }) : padText(b, id)) : '';
+        return [pad, boundKeys(id).split(' / ')[0]].filter((x) => x).join(' / ');
       },
       rumble: (strong, weak, ms) => gamepad.rumble(strong, weak, ms),
       ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
@@ -1302,7 +1327,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     removedTab.replaceChildren(tool.list);
     void book.load().catch((err: unknown) => {
       console.error('[removals] could not load', err);
-      hud.setNote(`Removed objects could not be loaded: ${err instanceof Error ? err.message : String(err)}`);
+      hud.setNote(t('game.removed.loadFailed', { message: err instanceof Error ? err.message : String(err) }));
     });
   }
 
@@ -1346,7 +1371,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // over the map, jumping to a level means landing in the house
     if (scenery && walker) walker.fly = false;
     teleport(s.x, s.y, s.z, s.yaw);
-    hud.setNote(`Level ${floors[i]!.name}`);
+    hud.setNote(t('game.level', { name: floors[i]!.name }));
   }
 
   /** Walks the walker along `points` with normal collision; resolves with whether it arrived. */
@@ -1365,7 +1390,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const down = (plan.stairs ?? []).find((s) => s.toLevel === level);
     const stair = up ?? down;
     if (!stair) {
-      hud.setNote(`No stair on level ${level}`);
+      hud.setNote(t('game.stairs.none', { level }));
       return Promise.resolve(false);
     }
     const path = stairPath(stair).map(([x, z]): Vec2 => {
@@ -1373,10 +1398,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return [p.x, p.z];
     });
     if (!up) path.reverse();
-    hud.setNote(`Autopilot: stair ${stair.id} ${up ? 'up' : 'down'}`);
+    hud.setNote(t(up ? 'game.stairs.up' : 'game.stairs.down', { id: stair.id }));
     return walk([[walker!.position.x, walker!.position.z], ...path]).then((ok) => {
       const p = walker!.position;
-      hud.setNote(`Autopilot ${ok ? 'arrived' : 'stuck'} at x ${p.x.toFixed(2)}, y ${p.y.toFixed(2)}, z ${p.z.toFixed(2)}`);
+      hud.setNote(t(ok ? 'game.stairs.arrived' : 'game.stairs.stuck', { x: p.x.toFixed(2), y: p.y.toFixed(2), z: p.z.toFixed(2) }));
       return ok;
     });
   }
@@ -1386,11 +1411,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (disposed) return reject(new Error('the game was disposed'));
       // the frames stop with `dispose`: the measurement ends there too
       signal.addEventListener('abort', () => reject(new Error('the game was disposed')), { once: true });
-      hud.setNote(`Measuring ${ms / 1000} s… keep still or walk normally.`);
+      hud.setNote(t('game.measure.start', { seconds: ms / 1000 }));
       measurement = new Measurement(ms, (s) => {
         lastSummary = s;
         const presenting = renderer.xr.isPresenting;
-        const text = `${presenting ? 'VR' : 'Desktop'} ${formatSummary(s)}; ${lastRender.calls} draw calls, ${lastRender.triangles} triangles${presenting ? ' (both eyes)' : ''}`;
+        const text = t(presenting ? 'game.measure.vr' : 'game.measure.desktop', { summary: formatSummary(s), calls: lastRender.calls, triangles: lastRender.triangles });
         console.info(`[viewer] frame-rate measurement: ${text}`, { ...s, ...lastRender, presenting });
         hud.setNote(text);
         measurement = undefined;
@@ -1403,12 +1428,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
     if (a === 'map') {
-      if (renderer.xr.isPresenting) return hud.setNote('The map is on the desktop only');
-      return nav ? nav.toggleMap() : hud.setNote('No map without a world package');
+      if (renderer.xr.isPresenting) return hud.setNote(t('game.map.desktopOnly'));
+      return nav ? nav.toggleMap() : hud.setNote(t('game.map.none'));
     }
     if (driving?.active && (a === 'fly' || a === 'jump' || a === 'crouch' || a === 'stairs' || a.startsWith('level-'))) {
       // Space is the handbrake while driving; moving the walker waits until one is out of the car
-      if (a !== 'jump') hud.setNote(`Leave the car first (${keys('drive')})`);
+      if (a !== 'jump') hud.setNote(t('game.leaveCar', { keys: keys('drive') }));
       return;
     }
     if (a.startsWith('level-') && /\d$/.test(a)) return setLevel(Number(a.slice('level-'.length)));
@@ -1423,8 +1448,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         else void toggleDriving();
         break;
       case 'race-start':
-        if (races?.racing) hud.setNote('A race is on');
-        else if (!races?.prompt) hud.setNote('No race start here: go to a start flag (magenta, also on the map), or Start in the Races list (M)');
+        if (races?.racing) hud.setNote(t('game.race.on'));
+        else if (!races?.prompt) hud.setNote(t('game.race.noStart'));
         else if (!races.prompt.action) hud.setNote(races.prompt.reason);
         else void races.act();
         break;
@@ -1432,11 +1457,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         // outside the map: to the destination chosen on it
         const d = nav?.state.destination;
         if (d) teleportTo(d.x, d.z, d.label);
-        else hud.setNote(`Teleport: open the map (${keys('map')}), choose a point, then Teleport here`);
+        else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
         break;
       }
       case 'race-abort':
-        if (races?.racing) askConfirm(`End ${races.run?.counts ? 'the race' : 'the test drive'}? Are you sure? The time is not counted.`, () => races?.racing && races.abort());
+        if (races?.racing) askConfirm(t(races.run?.counts ? 'game.race.abortRace' : 'game.race.abortTest'), () => races?.racing && races.abort());
         else races?.abort();
         break;
       case 'design':
@@ -1452,7 +1477,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         break;
       case 'drive-reset':
         if (!driving?.active) break;
-        hud.setNote(driving.reset() ? 'Car put back on the road' : 'No road near to put the car on');
+        hud.setNote(driving.reset() ? t('game.drive.reset') : t('game.drive.noReset'));
         break;
       case 'drive-run':
         // restarts a race; driving around, the key does nothing
@@ -1460,7 +1485,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         break;
       case 'fly':
         walker.fly = !walker.fly;
-        hud.setNote(walker.fly ? 'Fly / no-clip on' : 'Fly off: walking');
+        hud.setNote(walker.fly ? t('game.fly.on') : t('game.fly.off'));
         break;
       case 'roof':
         if (roof) roof.visible = !roof.visible;
@@ -1468,29 +1493,29 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       case 'colours':
         colourMode = colourMode === 'kind' ? 'finish' : 'kind';
         if (house) setColourMode(house, colourMode);
-        hud.setNote(colourMode === 'kind' ? 'Colours by surface kind' : 'Colours from the plan finishes');
+        hud.setNote(colourMode === 'kind' ? t('game.colours.kind') : t('game.colours.finish'));
         break;
       case 'roads':
         if (!scenery) break;
         showRoads = !showRoads;
         scenery.roads.visible = showRoads;
-        hud.setNote(scenery.hasRoads ? (showRoads ? 'Roads and paths on' : 'Roads and paths off: plain aerial imagery') : 'This map package has no roads');
+        hud.setNote(scenery.hasRoads ? (showRoads ? t('game.roads.on') : t('game.roads.off')) : t('game.roads.none'));
         break;
       case 'buildings':
         if (!scenery) break;
         if (!scenery.hasBuildingColours) {
-          hud.setNote('This map package has no building colours (rebuild it with npm run map:world)');
+          hud.setNote(t('game.buildings.noColours'));
           break;
         }
         buildingStyle = scenery.setBuildingStyle(nextBuildingStyle(buildingStyle, scenery.hasFacades));
         hud.setNote(
           buildingStyle === 'facades'
             ? worldPkg && worldPkg.facadeTiles === 0 && worldPkg.buildings > 0
-              ? 'Buildings: facades on the roofs only (rebuild the buildings layer with npm run map:world for windows)'
-              : 'Buildings: facades (windows, wall materials, roof tiles)'
+              ? t('game.buildings.facadesRoofs')
+              : t('game.buildings.facades')
             : buildingStyle === 'coloured'
-              ? 'Buildings coloured: roofs from the aerial imagery, plaster walls'
-              : 'Buildings plain: one wall and one roof colour',
+              ? t('game.buildings.coloured')
+              : t('game.buildings.plain'),
         );
         {
           const next = { ...settings, options: { ...settings.options, buildingLook: BUILDING_LOOKS.indexOf(buildingStyle) } };
@@ -1504,16 +1529,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (!measurement) void measure();
         break;
       case 'stats':
-        toggleOption('showStats', 'Frame-rate box');
+        toggleOption('showStats', 'game.toggle.stats');
         break;
       case 'coords':
-        toggleOption('showCoords', 'Coordinates');
+        toggleOption('showCoords', 'game.toggle.coords');
         break;
       case 'address':
-        toggleOption('showAddress', locationHud.hasAddresses ? 'Location line' : features.addresses ? 'Location line (this package has no address layer: npm run map:world -- --layers address)' : 'Location line (no addresses in this game: road tunnel names only)');
+        toggleOption('showAddress', locationHud.hasAddresses ? 'game.toggle.address' : features.addresses ? 'game.toggle.addressNoLayer' : 'game.toggle.addressOff');
         break;
       case 'tree-collisions':
-        toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'Tree collisions' : 'Tree collisions (trees are drawn in the game look only, Y)');
+        toggleOption('treeCollisions', worldPkg?.look === 'game' ? 'game.toggle.trees' : 'game.toggle.treesNotShown');
         break;
       case 'fly-faster':
       case 'fly-slower':
@@ -1522,7 +1547,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       case 'quality':
         if (renderer.xr.isPresenting) break;
         graphics.setQuality(nextQuality(graphics.quality));
-        hud.setNote(`Graphics ${graphics.quality}: ${QUALITY_NOTES[graphics.quality]}`);
+        hud.setNote(t(`game.quality.note.${graphics.quality}`));
         // remembered in the settings, like the ground look (not while the address sets it for the visit)
         if ('quality' in urlSettings) break;
         storedQuality = QUALITIES.indexOf(graphics.quality);
@@ -1546,7 +1571,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       case 'crouch':
         if (!walker.fly) {
           const changed = walker.toggleCrouch();
-          hud.setNote(changed ? (walker.crouched ? 'Crouching' : 'Standing') : 'Too low to stand here');
+          hud.setNote(changed ? (walker.crouched ? t('game.crouch.on') : t('game.crouch.off')) : t('game.crouch.tooLow'));
         }
         break;
       case 'jump':
@@ -1579,12 +1604,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Loads the road centrelines and makes the driving mode, or says why it cannot. */
   async function makeDriving(): Promise<Driving | string> {
-    if (!scenery) return 'Driving needs a map: start the viewer with MAP_DIR';
+    if (!scenery) return t('game.drive.needsMap');
     const dr = await scenery.driveRoads();
     if (typeof dr === 'string') return dr;
     // a world package: wait for the road tiles around the player
     if (dr.around && walker) {
-      hud.setNote('Loading the roads around you…');
+      hud.setNote(t('game.drive.loadingRoads'));
       await dr.around(walker.position.x, walker.position.z);
     }
     const d = new Driving(
@@ -1601,12 +1626,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.adopt(d.bikeModel.root);
     scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
-      const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', fast: 'landed too fast', wall: 'into a wall' }[cause];
-      hud.setNote(`Crash: ${why}. The bike is put back up in a moment`);
+      hud.setNote(t(`game.crash.${cause}`));
       gamepad.rumble(1, 0.8, 450);
     };
     d.car.onCrash = () => {
-      hud.setNote('Crash: landed too fast. Brake in the air to land at a speed the car can hold');
+      hud.setNote(t('game.crash.carFast'));
       gamepad.rumble(1, 0.8, 450);
     };
     races?.attach(d);
@@ -1621,7 +1645,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     autopilot = undefined;
     drivingLoad ??= makeDriving().catch((err: unknown) => {
       drivingLoad = undefined;
-      return `Could not load the roads: ${err instanceof Error ? err.message : String(err)}`;
+      return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
     });
     const d = await drivingLoad;
     if (disposed) return;
@@ -1643,16 +1667,24 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     desktop.yaw = desktop.pitch = 0;
     driveHud.visible = true;
     const b = settings.bindings;
-    const hint = (id: ActionId, what: string) => {
-      const k = gamepad.active ? padText(b, id, true) : keys(id);
-      return k && k !== '(not bound)' ? `${k} ${what}` : '';
+    const hint = (id: ActionId, text: EngineKey) => {
+      const k = gamepad.active ? padText(b, id, true) : boundKeys(id);
+      return k ? t(text, { keys: k }) : '';
     };
     const bike = d.kind === 'bike';
-    showHint(
-      `${bike ? 'Motorbike' : 'Driving'}: ${[hint('throttle', 'throttle and brake'), hint('steer', 'steers'), bike ? (gamepad.active ? 'Right stick ↓ ↑ leans back / forward (wheelie)' : hint('lean', 'lean back / forward (wheelie)')) : '', hint('handbrake', bike ? 'rear brake' : 'handbrake'), hint('drive-view', 'camera'), hint('vehicle', bike ? 'car' : 'motorbike'), hint('drive-reset', 'back on the road'), hint('drive', 'get out')]
-        .filter(Boolean)
-        .join(', ')}`,
-    );
+    const list = [
+      hint('throttle', 'game.drive.hint.throttle'),
+      hint('steer', 'game.drive.hint.steer'),
+      bike ? (gamepad.active ? t('game.drive.hint.leanPad') : hint('lean', 'game.drive.hint.lean')) : '',
+      hint('handbrake', bike ? 'game.drive.hint.rearBrake' : 'game.drive.hint.handbrake'),
+      hint('drive-view', 'game.drive.hint.camera'),
+      hint('vehicle', bike ? 'game.drive.hint.toCar' : 'game.drive.hint.toBike'),
+      hint('drive-reset', 'game.drive.hint.reset'),
+      hint('drive', 'game.drive.hint.exit'),
+    ]
+      .filter(Boolean)
+      .join(', ');
+    showHint(t(bike ? 'game.drive.hint.bike' : 'game.drive.hint.car', { list }));
   }
 
   function leaveCar(): void {
@@ -1664,7 +1696,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rig.position.copy(walker.position);
     rig.rotation.y = yaw;
     camera.rotation.set(0, 0, 0);
-    showHint(`On foot: walking (${keys('fly')} to fly, ${keys('drive')} to drive again)`);
+    showHint(t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
   }
 
   /** A frame of driving: the vehicle (unless `hold`: it waits for the map data under it, `waitForData`), then the camera, which follows it either way (the streaming loads around the camera). */
@@ -1841,12 +1873,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (change.activated) {
       container.classList.add('gamepad');
       const help = padText(settings.bindings, 'help', true);
-      const name = gamepad.name.replace(/\s*\(.*$/, '') || 'gamepad';
-      if (settings.options.notes > 0) hud.setNote(`Gamepad active (${name})`);
-      else hud.setNote(`Gamepad active (${name}): left stick moves, right stick looks${help ? `; ${help} shows the layout` : ''}; hold ${padText(settings.bindings, 'settings', true)} for the settings`);
+      const name = gamepad.name.replace(/\s*\(.*$/, '') || t('game.pad.fallbackName');
+      const settingsButton = padText(settings.bindings, 'settings', true);
+      if (settings.options.notes > 0) hud.setNote(t('game.pad.active', { name }));
+      else hud.setNote(help ? t('game.pad.activeHelp', { name, help, settings: settingsButton }) : t('game.pad.activeNoHelp', { name, settings: settingsButton }));
     } else if (change.lost) {
       container.classList.remove('gamepad');
-      hud.setNote('Gamepad disconnected: keyboard and mouse as before');
+      hud.setNote(t('game.pad.lost'));
     }
   }
 
@@ -1861,7 +1894,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const kmh = stepFlySpeed(settings.options.flySpeed, dir);
     const next = { ...settings, options: { ...settings.options, flySpeed: kmh } };
     applySettings(next);
-    hud.setNote(`Flying speed ${kmh} km/h (with the run key up to ${Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX))} km/h)`);
+    hud.setNote(t('game.fly.speed', { kmh, max: Math.min(kmh * FAST_FLY, Math.max(kmh, FLY_SPEED_MAX)) }));
   }
 
   /** The help key: the next help level, kept in the settings (see nextHelpLevel). */
@@ -1876,21 +1909,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   $('stats-close').addEventListener('click', () => {
-    if (settings.options.showStats) toggleOption('showStats', 'Frame-rate box');
+    if (settings.options.showStats) toggleOption('showStats', 'game.toggle.stats');
   });
 
   /** Switches a display option on or off and remembers it in the settings. */
-  function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: string): void {
+  function toggleOption(key: 'showStats' | 'showCoords' | 'showAddress' | 'treeCollisions', label: EngineKey): void {
     const next = { ...settings, options: { ...settings.options, [key]: !settings.options[key] } };
     applySettings(next);
-    hud.setNote(`${label} ${next.options[key] ? 'on' : 'off'}`);
+    hud.setNote(t(next.options[key] ? 'game.toggle.on' : 'game.toggle.off', { label: t(label) }));
   }
 
-  const GROUND_NOTES: Record<GroundLookId, string> = {
-    game: 'Ground: game textures and trees',
-    low: 'Ground: aerial imagery, low (about 2 m per pixel)',
-    high: 'Ground: aerial imagery, high (the finest downloaded)',
-  };
+  /** The note of a ground look. */
+  const groundNote = (look: GroundLookId): string => t(`game.ground.${look}`);
 
   /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
   function showGround(look: GroundLookId, remember: boolean): void {
@@ -1898,8 +1928,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const before = worldPkg.treesStand;
     const shown = worldPkg.setLook(look);
     if (worldPkg.treesStand !== before) races?.treesChanged();
-    const missing = !worldPkg.hasGround ? ' (this package has no land cover for the game look: npm run map:world -- --layers ground)' : !worldPkg.looks.includes('low') ? ' (this package has one imagery set; rebuild it for low and high)' : '';
-    hud.setNote(GROUND_NOTES[shown] + missing);
+    const note = groundNote(shown);
+    hud.setNote(!worldPkg.hasGround ? t('game.ground.noLandCover', { note }) : !worldPkg.looks.includes('low') ? t('game.ground.oneImagery', { note }) : note);
     if (!remember) return;
     const next = { ...settings, options: { ...settings.options, groundLook: GROUND_LOOKS.indexOf(shown) } };
     applySettings(next);
@@ -1908,22 +1938,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Y: the ground in the game look (land cover and trees), or the aerial imagery low or high; remembered in the settings. */
   function toggleGround(): void {
     if (!features.imagery) {
-      hud.setNote(`${GROUND_NOTES.game} (no aerial imagery in this game)`);
+      hud.setNote(t('game.ground.noImagery', { note: groundNote('game') }));
       return;
     }
     if (!worldPkg) {
-      hud.setNote(scenery ? 'The game look of the ground needs a world package (npm run map:world)' : 'No world package loaded');
+      hud.setNote(scenery ? t('game.ground.needsWorld') : t('game.ground.noWorld'));
       return;
     }
     showGround(nextGroundLook(worldPkg.look, worldPkg.looks), true);
   }
 
-  const QUALITY_NOTES = {
-    lowest: 'the plain look, shortest view, fewest trees',
-    low: 'the plain look, no shadows (as in VR)',
-    medium: 'sun shadows, sky and haze',
-    high: 'sharper, longer sun shadows',
-  } as const;
   const camPos = new Vector3();
 
   /** Camera height above the ground, for how far the sun shadows reach: near the ground on foot and driving; flying, over the lowest ground of the chunk below (cheap, no terrain query). */
@@ -1965,7 +1989,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // the frame-rate box's Copy button: the position with a link that opens the viewer there
   hud.copyText = () => {
     const p = playerPosition();
-    if (!p || !scenery) return 'no position yet';
+    if (!p || !scenery) return t('game.stats.noPosition');
     return positionText(scenery.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
   };
 
@@ -2021,7 +2045,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rig.position.z = p.z;
     if (time - lastEdgeNote > 4000) {
       lastEdgeNote = time;
-      hud.setNote('Edge of the map: there is no map data beyond');
+      hud.setNote(t('game.map.edge'));
     }
   }
 
@@ -2051,7 +2075,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     dataWait ??= { since: now, shown: '' };
     if (now - dataWait.since >= DATA_WAIT_SHOW_MS) {
-      const text = state.failed ? 'The map data here could not be loaded (connection lost?). The vehicle waits; loading is tried again by itself.' : 'Loading the map data here… the vehicle waits.';
+      const text = t(state.failed ? 'game.dataWait.failed' : 'game.dataWait.loading');
       if (dataWait.shown !== text) {
         dataWait.shown = text;
         dataWaitText.textContent = text;
@@ -2158,16 +2182,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const s = frames.summary();
       const p = walker?.position;
       hud.setStats([
-        `${s.avgFps.toFixed(0)} fps  ${s.avgFrameMs.toFixed(1)} ms  (cpu ${cpuMs.toFixed(1)} ms)`,
-        `${lastRender.calls} draws  ${(lastRender.triangles / 1000).toFixed(1)}k tris${renderer.xr.isPresenting ? ' (2 eyes)' : ''}  gfx ${graphics.quality}`,
-        p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? '  FLY' : ''}${driving?.active ? '  DRIVE' : ''}` : 'loading…',
+        t('game.stats.frame', { fps: s.avgFps.toFixed(0), ms: s.avgFrameMs.toFixed(1), cpu: cpuMs.toFixed(1) }),
+        t(renderer.xr.isPresenting ? 'game.stats.renderVr' : 'game.stats.render', { draws: lastRender.calls, tris: (lastRender.triangles / 1000).toFixed(1), quality: t(`game.quality.${graphics.quality}`) }),
+        p ? `${levelLabel(p)}  ${scenery ? `x ${p.x.toFixed(0)} z ${p.z.toFixed(0)} ` : ''}y ${p.y.toFixed(2)}${walker!.fly ? `  ${t('game.stats.fly')}` : ''}${driving?.active ? `  ${t('game.stats.drive')}` : ''}` : t('game.stats.loading'),
         ...(scenery && playerPosition() ? [(() => {
           const q = playerPosition()!;
           const { e, n } = lv95Of(scenery.origin, q.x, q.z);
-          return `E ${e} N ${n}  ${Math.round(q.y)} m  heading ${headingOf(q.yaw)}°`;
+          return t('game.stats.position', { e, n, height: Math.round(q.y), heading: headingOf(q.yaw) });
         })()] : []),
         ...(scenery?.stats?.() ?? []),
-        measurement ? `measuring ${(measurement.progress * 100).toFixed(0)} %` : lastSummary ? `last: ${lastSummary.avgFps.toFixed(1)} avg, ${lastSummary.low1Fps.toFixed(1)} 1% low` : '',
+        measurement ? t('game.stats.measuring', { percent: (measurement.progress * 100).toFixed(0) }) : lastSummary ? t('game.stats.last', { avg: lastSummary.avgFps.toFixed(1), low: lastSummary.low1Fps.toFixed(1) }) : '',
       ]);
     }
   });
@@ -2194,17 +2218,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** What plugins do with races (plugins.ts `PluginRaces`): answers that there are none until the game has a user store and a world. */
   const pluginRaces: PluginRaces = {
-    addShared: async (race) => (races ? races.addShared(race) : 'races are not available here (no user store, or the world is not loaded yet)'),
+    addShared: async (race) => (races ? races.addShared(race) : t('game.race.unavailable')),
     removeShared: (id) => races?.removeShared(id),
     async goToStart(id) {
       const race = races?.race(id);
       if (!races || !race?.start) return false;
       if (races.racing) {
-        hud.setNote(`No teleport during a race: abort it first (${keys('race-abort')})`);
+        hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
         return false;
       }
       if (nav?.mapOpen) nav.toggleMap();
-      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: `the start of ${race.name}` });
+      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) });
     },
     start: (id) => startRace(id),
   };
@@ -2221,6 +2245,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
+      locale,
       signal,
     });
     alive();
@@ -2239,7 +2264,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // a load that `dispose` overtook ends quietly
     if (disposed) return;
     const msg = err instanceof Error ? err.message : String(err);
-    statusEl.textContent = `Could not load: ${msg}`;
+    statusEl.textContent = t('game.loadFailed', { message: msg });
     statusEl.className = 'error';
     splash.fail(msg);
     console.error('[viewer]', err);
@@ -2255,7 +2280,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   async function teardown(): Promise<void> {
     disposed = true;
     // an edit not yet written by the draft autosave is kept
-    if (races) await Promise.race([races.flushDraft().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    if (races) await Promise.race([races.flushDraft().catch(() => false), new Promise((resolve) => setTimeout(resolve, 2000))]);
     plugins.dispose();
     renderer.setAnimationLoop(null);
     // what waits for frames that no longer come: a walk, a teleport

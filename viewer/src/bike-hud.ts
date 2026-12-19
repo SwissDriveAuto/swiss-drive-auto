@@ -5,6 +5,7 @@
  * one and the best of the session (time and distance). Shown only on the bike.
  */
 import { BIKE, type Bike } from './bike.ts';
+import { t } from './locale.ts';
 
 /** The bar's fill (0…1 of the loop-out angle) and its look for a wheelie angle (rad; negative: a stoppie, shown as none). */
 export function wheelieGauge(angle: number): { fill: number; zone: 'flat' | 'ok' | 'over' } {
@@ -13,14 +14,14 @@ export function wheelieGauge(angle: number): { fill: number; zone: 'flat' | 'ok'
   return { fill, zone: angle <= W.counts ? 'flat' : angle < W.balance ? 'ok' : 'over' };
 }
 
-const fmt = (r: { time: number; distance: number }) => `${r.time.toFixed(1)} s · ${r.distance.toFixed(0)} m`;
+const run = (r: { time: number; distance: number }) => ({ time: r.time.toFixed(1), distance: r.distance.toFixed(0) });
 
 /** The counter's text: the wheelie in progress, else the last and the best. */
 export function wheelieText(b: Pick<Bike, 'wheelieRun' | 'lastWheelie' | 'bestWheelie' | 'crash'>): string {
-  if (b.crash) return 'Crashed: back up in a moment';
-  if (b.wheelieRun.time > 0) return `Wheelie ${fmt(b.wheelieRun)}`;
-  if (b.lastWheelie) return `Last wheelie ${fmt(b.lastWheelie)}${b.bestWheelie && b.bestWheelie !== b.lastWheelie ? ` · best ${b.bestWheelie.distance.toFixed(0)} m` : ''}`;
-  return 'Lean back with throttle to wheelie';
+  if (b.crash) return t('game.wheelie.crashed');
+  if (b.wheelieRun.time > 0) return t('game.wheelie.run', run(b.wheelieRun));
+  if (b.lastWheelie) return b.bestWheelie && b.bestWheelie !== b.lastWheelie ? t('game.wheelie.lastBest', { ...run(b.lastWheelie), best: b.bestWheelie.distance.toFixed(0) }) : t('game.wheelie.last', run(b.lastWheelie));
+  return t('game.wheelie.howTo');
 }
 
 export class WheelieMeter {
@@ -40,7 +41,7 @@ export class WheelieMeter {
     const mark = document.createElement('div');
     mark.className = 'wheelie-balance';
     mark.style.left = `${(BIKE.wheelie.balance / BIKE.wheelie.loopOut) * 100}%`;
-    mark.title = 'balance point: past it the bike loops out';
+    mark.title = t('game.wheelie.balance');
     bar.append(this.fill, mark);
     this.text = document.createElement('div');
     this.text.className = 'wheelie-text';

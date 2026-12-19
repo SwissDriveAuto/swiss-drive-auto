@@ -5,6 +5,7 @@
  * 2D canvas while driving (close up) and flying (zoomed out).
  */
 import type { Segment } from './roadnet.ts';
+import { t, type EngineKey } from './locale.ts';
 
 /** Where the minimap is centred, which way is up (the yaw: 0 faces north, −z) and how far its edge is, m. */
 export interface MinimapView {
@@ -32,11 +33,11 @@ const PATH_RANGE = 600;
 const DASH: number[] = [6, 5];
 const NO_DASH: number[] = [];
 const COMPASS = [
-  { label: 'N', x: 0, z: -1, colour: '#ff8a80' },
-  { label: 'E', x: 1, z: 0, colour: '#e8eef4' },
-  { label: 'S', x: 0, z: 1, colour: '#e8eef4' },
-  { label: 'W', x: -1, z: 0, colour: '#e8eef4' },
-] as const;
+  { label: 'map.compass.n', x: 0, z: -1, colour: '#ff8a80' },
+  { label: 'map.compass.e', x: 1, z: 0, colour: '#e8eef4' },
+  { label: 'map.compass.s', x: 0, z: 1, colour: '#e8eef4' },
+  { label: 'map.compass.w', x: -1, z: 0, colour: '#e8eef4' },
+] as const satisfies readonly { label: EngineKey; x: number; z: number; colour: string }[];
 
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
@@ -180,9 +181,10 @@ export class Minimap {
     for (const d of COMPASS) {
       const ox = (d.x * rx + d.z * rz) * k;
       const oy = -(d.x * fx + d.z * fz) * k;
-      c.strokeText(d.label, half + ox, half + oy);
+      const label = t(d.label);
+      c.strokeText(label, half + ox, half + oy);
       c.fillStyle = d.colour;
-      c.fillText(d.label, half + ox, half + oy);
+      c.fillText(label, half + ox, half + oy);
     }
     // the player
     c.beginPath();
