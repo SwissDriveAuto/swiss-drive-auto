@@ -187,6 +187,12 @@ export function facadeOf(t: Tags, area: number, eave: number, urban: number, see
  * greenery … 1 for an old town.
  */
 export function urbanity(outlines: Iterable<Polygon>): (e: number, n: number) => number {
+  const share = builtShare(outlines);
+  return (e, n) => Math.min(1, Math.max(0, (share(e, n) - 0.22) / 0.16));
+}
+
+/** The share of the land around a point (about 150 m) that is built over. */
+export function builtShare(outlines: Iterable<Polygon>): (e: number, n: number) => number {
   const CELL = 100;
   const built = new Map<string, number>();
   const key = (e: number, n: number): string => `${Math.floor(e / CELL)},${Math.floor(n / CELL)}`;
@@ -197,7 +203,7 @@ export function urbanity(outlines: Iterable<Polygon>): (e: number, n: number) =>
   return (e, n) => {
     let sum = 0;
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) sum += built.get(key(e + x * CELL, n + y * CELL)) ?? 0;
-    return Math.min(1, Math.max(0, (sum / (9 * CELL * CELL) - 0.22) / 0.16));
+    return sum / (9 * CELL * CELL);
   };
 }
 
@@ -293,6 +299,54 @@ export function courtyardRoof(outer: readonly P2[], holes: readonly P2[][], z: n
   return [...slopes(outer, best.ring), ...yards.flatMap((y, i) => slopes(y, best!.yards[i]!)), [up(best.ring, top), ...best.yards.map((y) => up(y, top))]];
 }
 
+/** A box standing on a roof: its walls from `z0` to `z1` and its top, `w` wide along the unit vector (dx, dy) and `d` deep. */
+function roofBox([x, y]: P2, [dx, dy]: P2, w: number, d: number, z0: number, z1: number): { walls: P3[][]; roof: P3[]; plan: P2[] } {
+  const at = (a: number, b: number): P2 => [x + dx * a - dy * b, y + dy * a + dx * b];
+  const plan = [at(-w / 2, -d / 2), at(w / 2, -d / 2), at(w / 2, d / 2), at(-w / 2, d / 2)];
+  return { plan, roof: up(plan, z1), walls: plan.map((a, i): P3[] => [[...a, z0], [...plan[(i + 1) % 4]!, z0], [...plan[(i + 1) % 4]!, z1], [...a, z1]]) };
+}
+
+/** The distance between the stairwells of a block, m. */
+const STAIRWELLS = 19;
+
+/**
+ * What stands on the roofs: a chimney beside the ridge of most houses, and
+ * over the stairwells of flat-roofed blocks the little houses of the lifts
+ * and the way to the roof. `top` is the flat roof's height.
+ */
+export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pitched: boolean, eave: number, top: number, seed: number): { walls: P3[][]; roofs: P3[][] } {
+  const out: { walls: P3[][]; roofs: P3[][] } = { walls: [], roofs: [] };
+  if (pitched) {
+    if (seed % 5 === 0) return out;
+    const points = roofs.flat();
+    const high = Math.max(...points.map((p) => p[2]));
+    const ridge = points.filter((p) => p[2] > high - 0.01);
+    const a = ridge[0];
+    const b = ridge.find((p) => a && Math.hypot(p[0] - a[0], p[1] - a[1]) > 1.5);
+    if (!a || !b) return out;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const along: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const t = 0.2 + 0.6 * ((seed >>> 4) % 16) / 15;
+    const box = roofBox([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along, 0.7, 0.5, high - 0.7, high + 0.9);
+    return { walls: box.walls, roofs: [box.roof] };
+  }
+  if (eave < 11) return out;
+  // along the longest side, a little way in
+  const sides = outer.map((a, i) => ({ a, b: outer[(i + 1) % outer.length]! })).map((s) => ({ ...s, l: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }));
+  const s = sides.reduce((m, x) => (x.l > m.l ? x : m));
+  const n = Math.max(1, Math.round(s.l / STAIRWELLS));
+  const along: P2 = [(s.b[0] - s.a[0]) / s.l, (s.b[1] - s.a[1]) / s.l];
+  for (let i = 0; i < n; i++) {
+    const d = ((i + 0.5) * s.l) / n;
+    const box = roofBox([s.a[0] + along[0] * d - along[1] * 4.6, s.a[1] + along[1] * d + along[0] * 4.6], along, 3.4, 4.2, top, top + 2.5);
+    // clear of the edge all round
+    if (!roofBox([s.a[0] + along[0] * d - along[1] * 4.6, s.a[1] + along[1] * d + along[0] * 4.6], along, 5, 6, 0, 0).plan.every((p) => inRing(p, outer))) continue;
+    out.walls.push(...box.walls);
+    out.roofs.push(box.roof);
+  }
+  return out;
+}
+
 /** How far the walls go into the ground, m. */
 const FOOT = 0.35;
 
@@ -333,11 +387,15 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
   if (yards) return { id, walls, roofs: yards, roofColour: roofColour(t, true, seed), ...look, estimated };
   const pitched = wanted && !holes.length;
   const colour = roofColour(t, pitched, seed);
-  if (!pitched) return { id, walls, roofs: [[up(outer, z), ...holes.map((h) => up([...h].reverse(), z))]], roofColour: colour, ...look, estimated };
+  if (!pitched) {
+    const on = holes.length || open ? undefined : roofStructures(outer, [], false, eave, z, seed);
+    return { id, walls: [...walls, ...(on?.walls ?? [])], roofs: [[up(outer, z), ...holes.map((h) => up([...h].reverse(), z))], ...(on?.roofs ?? []).map((r) => [r])], roofColour: colour, ...look, estimated };
+  }
   const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
   // two in five of the houses without a mapped shape are hipped
   const roof = pitchedRoof(outer, z, t['roof:shape'] ?? (!sacred && (seed >>> 5) % 5 < 2 ? 'hipped' : 'gabled'), sacred ? 1.5 : 1);
-  return { id, walls: [...walls, ...roof.gables], roofs: roof.roofs.map((r) => [r]), roofColour: colour, ...look, estimated };
+  const on = sacred || area < 45 ? { walls: [], roofs: [] } : roofStructures(outer, roof.roofs, true, eave, z, seed);
+  return { id, walls: [...walls, ...roof.gables, ...on.walls], roofs: [...roof.roofs, ...on.roofs].map((r) => [r]), roofColour: colour, ...look, estimated };
 }
 
 /** Every building of the map; a building drawn in parts by its parts. */

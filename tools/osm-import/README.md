@@ -5,10 +5,10 @@ Builds a world **outside Switzerland**. The map build (`tools/map`) reads swisst
 ```sh
 npm run osm:import -- --osm data/osm/<country>-latest.osm.pbf --center <lat,lon> --size 16 --out data/osm-<name>
 npm run map:world -- --data-dir data/osm-<name> --area data/osm-<name>/area.json
-MAP_DIR=data/osm-<name>/world npm run viewer:dev
+npm run play -- osm-<name>
 ```
 
-In PowerShell the last line is `$env:MAP_DIR="data/osm-<name>/world"; npm run viewer:dev`.
+The last line starts the game in the new map and opens the browser (the same as `MAP_DIR=data/osm-<name>/world npm run viewer:dev`).
 
 `--osm` is an OpenStreetMap extract that holds the area, for example a country from [download.geofabrik.de](https://download.geofabrik.de). The other data is read over the network, only the part around the square (a few MB). Everything is written below `data/`, which is git-ignored: a world shows a place, so it stays private like every package.
 
@@ -27,6 +27,6 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 
 - **Coordinates:** a transverse Mercator centred on the square, whose centre is E 5 500 000, N 5 200 000. The viewer shows the right latitude and longitude from it (`crs.projection` in the manifest) and leaves out the Swiss outline and places. `?at=E,N` takes these coordinates.
 - **Terrain:** GLO-30 is a surface model, with roofs and tree tops in it. Where buildings stand the ground is taken from the lower pixels around (`bareGround`). Under closed forest the tree tops stay. There is no finer relief than 30 m: no kerbs, embankments or ditches.
-- **Building heights:** `height` or `building:levels` where mapped, else an estimate from the kind and size of the building. Roofs follow `roof:shape` and `roof:colour`, else small and low buildings get a pitched tile roof and the others a flat one.
-- **Roads:** width from the class and the number of lanes. OpenStreetMap has no heights, so bridges are raised over the roads and railways they cross and tunnels lowered, with ramps of at most 6 %. Footway underpasses and tunnels of service roads are left out, as are sidewalks mapped beside a road.
+- **Building heights:** `height` or `building:levels` where mapped, else an estimate from the kind and size of the building. Roofs follow `roof:shape` and `roof:colour`, else small and low buildings get a pitched tile roof and the others a flat one. Chimneys on houses and lift houses on flat-roofed blocks are invented.
+- **Roads:** width from the class and the number of lanes. OpenStreetMap has no heights, so bridges are raised over the roads and railways they cross and tunnels lowered, with ramps of at most 6 %. Footway underpasses and tunnels of service roads are left out, as are sidewalks mapped beside a road: instead every paved street gets a pavement on both sides where at least 7 % of the land around is built over.
 - **Aerial look:** at 10 m per pixel it is blurred from near the ground. The game look (the default) does not use it.

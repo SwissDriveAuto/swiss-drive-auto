@@ -11,12 +11,12 @@ import { strToU8, zipSync } from 'fflate';
 import type { Rect } from '../lib/geometry.ts';
 import { localToWgs84, type LocalFrame } from '../lib/tmerc.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
-import { buildings, cityGml, type BuildingModel } from './buildings.ts';
+import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
 import { addresses, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage } from './package.ts';
 import { readExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, findScene, frameBbox, sampleRaster, sentinelColours, treeCover } from './rasters.ts';
-import { roadTables } from './roads.ts';
+import { pavements, roadTables } from './roads.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
 
@@ -100,6 +100,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const municipality = municipalities(land);
   const roads = roadTables(map, ground, municipality);
   const volumes = buildings(map, ground);
+  const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
+  land.tlm_areale_verkehrsareal!.unshift(...paved);
   const trees = await treeCover(frame, wide);
   const wooded: Row[] = [];
   for (let e = area.minE; e < area.maxE; e += KM)
@@ -151,7 +153,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   await writeFile(areaFile, `${JSON.stringify({ aoi: { center_lv95_e: ORIGIN.e0, center_lv95_n: ORIGIN.n0, size_m: half * 2 } }, null, 2)}\n`);
   const show = (p: string): string => path.relative(process.cwd(), p).replaceAll('\\', '/') || '.';
   log(`\nBuild it:  npm run map:world -- --data-dir ${show(out)} --area ${show(areaFile)}`);
-  log(`Play it:   MAP_DIR=${show(path.join(out, 'world'))} npm run viewer:dev`);
+  log(`Play it:   npm run play -- ${path.basename(out)}`);
   return 0;
 }
 

@@ -10,12 +10,12 @@ import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { readRoads } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
-import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, storeys, urbanity } from './buildings.ts';
-import { joinRings, LocalMap, maskPolygons, maskRings, signedArea } from './features.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
+import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, type Raster } from './rasters.ts';
-import { crossing, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
+import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
 const FRAME: LocalFrame = { kind: 'tmerc', lat0: 40, lon0: -30, e0: 5_500_000, n0: 5_200_000 };
@@ -150,12 +150,37 @@ test('a building survives the way through CityGML with its roof colour', () => {
   assert.equal(b.floor, 130);
 });
 
+test('chimneys stand on houses and lift houses on blocks, inside the outline', () => {
+  const l: [number, number][] = [[0, 0], [60, 0], [60, 12], [0, 12]];
+  const block = roofStructures(l, [], false, 14, 114, 1);
+  assert.equal(block.roofs.length, 3);
+  assert.equal(block.walls.length, 12);
+  for (const [e, n, z] of block.walls.flat()) assert.ok(e > 0 && e < 60 && n > 0 && n < 12 && z >= 114 && z <= 116.5);
+  assert.equal(roofStructures(l, [], false, 6, 106, 1).roofs.length, 0, 'not on low halls');
+  const roof = pitchedRoof(square(12, 8), 100, 'gabled').roofs;
+  const high = Math.max(...roof.flat().map((p) => p[2]));
+  const house = roofStructures(square(12, 8), roof, true, 4, 100, 1);
+  assert.equal(house.roofs.length, 1);
+  assert.ok(Math.abs(house.roofs[0]![0]![2] - high - 0.9) < 1e-9);
+  for (const [a, b, c] of [...block.roofs, ...house.roofs]) assert.ok((b![0] - a![0]) * (c![1] - a![1]) - (b![1] - a![1]) * (c![0] - a![0]) > 0, 'faces up');
+});
+
+test('pavements run along the paved streets of a town', () => {
+  const road = (objektart: string, belagsart = 'Hart'): Row => ({ values: { objektart, belagsart, kunstbaute: 'Keine', verkehrsbeschraenkung: 'Keine', richtungsgetrennt: 'Falsch' }, line: [0, 0, 5, 40, 0, 5, 400, 0, 5] });
+  const town = (e: number): number => (e < 100 ? 0.2 : 0);
+  const p = pavements([road('4m Strasse'), road('4m Strasse', 'Natur'), road('Autobahn'), road('1m Weg')], town);
+  assert.equal(p.length, 1, 'only the first stretch of the street, inside the town');
+  const north = Math.max(...p[0]!.polygons![0]![0]!.map(([, n]) => n));
+  assert.ok(north > 4 && north < 6, `${north}`);
+});
+
 test('on a slope the ground floor stands above most of the ground and the walls reach below it everywhere', () => {
   // a block of 60 m on ground that rises 1.2 m along it, with a dip of half a metre in the middle
   const ground = (e: number): number => 130 + (e / 60) * 1.2 - (e > 25 && e < 35 ? 0.5 : 0);
   const model = buildingModel('osm-w2', { building: 'apartments', 'building:levels': '4' }, [square(60, 12)], ground)!;
   assert.ok(model.floor! > 130.6 && model.floor! <= 131.2, `floor at ${model.floor}`);
-  for (const [a, b] of model.walls)
+  // (the four outer walls; the rest stand on the roof)
+  for (const [a, b] of model.walls.slice(0, 4))
     for (let k = 0; k <= 20; k++) {
       const t = k / 20;
       const foot = a![2] + (b![2] - a![2]) * t;
