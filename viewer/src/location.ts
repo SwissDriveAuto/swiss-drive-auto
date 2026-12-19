@@ -9,6 +9,7 @@
  * candidates; the road one is on is kept while it is nearly as near as another.
  */
 import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
+import { localToWgs84, type LocalFrame } from '../../tools/lib/tmerc.ts';
 import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIELDS, type AddressManifest, type AddressTileFile } from '../../tools/map/world/address-format.ts';
 import { deltaDecode, foldName, NAV_CLASSES, type NavClass } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
@@ -23,12 +24,13 @@ const swiss = (v: number) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\
 /**
  * The position in the world frame (spec §4.1) as WGS84 latitude and longitude
  * (swisstopo's approximate formulas, about 1 m; 5 decimals) and LV95 east and
- * north with the height above sea level (LN02).
+ * north with the height above sea level (LN02). In a world outside Switzerland
+ * (`projection`) the latitude and longitude come from its own local frame.
  */
-export function formatCoordinates(origin: { e0: number; n0: number }, x: number, y: number, z: number): string {
+export function formatCoordinates(origin: { e0: number; n0: number }, x: number, y: number, z: number, projection?: LocalFrame): string {
   const e = origin.e0 + x;
   const n = origin.n0 - z;
-  const w = lv95ToWgs84({ e, n });
+  const w = projection ? localToWgs84(projection, { e, n }) : lv95ToWgs84({ e, n });
   const lat = `${Math.abs(w.lat).toFixed(5)}° ${w.lat >= 0 ? 'N' : 'S'}`;
   const lon = `${Math.abs(w.lon).toFixed(5)}° ${w.lon >= 0 ? 'E' : 'W'}`;
   return `${lat}  ${lon}  ·  E ${swiss(e)}  N ${swiss(n)}  ·  ${Math.round(y)} m`;

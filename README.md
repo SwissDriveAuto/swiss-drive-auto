@@ -125,13 +125,15 @@ Everything else, including the gamepad, races, VR on the Quest 2 (open the `Netw
 | Path | Contents |
 |---|---|
 | `docs/` | [Specification](docs/PROJECT_SPEC.md) (the source of truth), [roadmap](docs/ROADMAP.md), [house schema](docs/house-schema.md), hosting and game notes |
-| `tools/` | Command-line tools in TypeScript: [`setup`](tools/setup/main.ts), [`swisstopo-download`](tools/swisstopo-download/README.md), `house` (import, validate, build), [`map`](tools/map/README.md) (world packages), `blocks` (the 16 km block grid) |
+| `tools/` | Command-line tools in TypeScript: [`setup`](tools/setup/main.ts), [`swisstopo-download`](tools/swisstopo-download/README.md), `house` (import, validate, build), [`map`](tools/map/README.md) (world packages), `blocks` (the 16 km block grid), [`osm-import`](tools/osm-import/README.md) (a map outside Switzerland from OpenStreetMap and Copernicus data) |
 | `viewer/` | Web viewer (three.js, WebXR, Vite), see [`viewer/README.md`](viewer/README.md) |
 | `examples/sample-house/` | Fictional sample house: documentation example and test fixture |
 | `AGENTS.md` | Rules for contributors and their coding agents (`CLAUDE.md` points to it) |
 | `data/` | Git-ignored: `personal/` for your private inputs, `swisstopo/` for the downloads, `world-*/` for built packages, `user/` for your races and results |
 
 For step-by-step control of the download and the build (single datasets, rebuilding single layers), see [`tools/swisstopo-download`](tools/swisstopo-download/README.md) and [`tools/map`](tools/map/README.md).
+
+**A place outside Switzerland (experimental).** `npm run osm:import` makes a square anywhere in the world from OpenStreetMap, Copernicus and ESA data in the formats the map build reads. Most building heights are estimated there and the terrain is coarser; see [`tools/osm-import`](tools/osm-import/README.md) for the steps, the limits and the licences.
 
 ## Contributing
 

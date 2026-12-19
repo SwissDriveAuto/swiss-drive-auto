@@ -2,6 +2,14 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## Unreleased
+
+Maps outside Switzerland and a livelier picture. Not breaking: new optional manifest fields, and a new look at medium and high.
+
+- A world manifest's `crs` can be a local frame with its `projection` (a transverse Mercator: `lat0`, `lon0`, `e0`, `n0`): the location line and links then show the right latitude and longitude, and the Swiss outline and the national places are left out. Packages in LV95 are read as before. The credits come from the manifest's own datasets.
+- Facade materials `block` (code 6) and `town` (code 7) in `_FACADE_SHAPE`. An older engine does not know them, so a package that uses them needs this version; packages built from swisstopo data do not use them.
+- Medium and high quality: drifting clouds and their shadows, a haze with the sun's glow, moving water with glints, leaves on the 3D trees and a little wind. Low and lowest keep their trees, sky and light; the game ground's grass is a little less saturated everywhere.
+
 ## 0.2.10 — 2026-12-19
 
 Review fixes. Not breaking.

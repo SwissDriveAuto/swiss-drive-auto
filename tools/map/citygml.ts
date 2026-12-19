@@ -9,6 +9,7 @@
  * surfaces are used. The EGID is a generic attribute `EGID`.
  */
 import { createReadStream } from 'node:fs';
+import { FACADE_MATERIALS, type FacadeMaterial } from './facade-style.ts';
 import type { Readable } from 'node:stream';
 import type { Rect } from '../lib/geometry.ts';
 import { firstZipEntryStream } from './zip.ts';
@@ -25,6 +26,12 @@ export interface CityBuilding {
   id: string;
   egids: number[];
   surfaces: Surface[];
+  /** The roof and wall colours (`#rrggbb`) and the wall material, where the source says them (generic attributes `ROOF_COLOUR`, `WALL_COLOUR`, `FACADE`). */
+  roofColour?: string;
+  wallColour?: string;
+  facade?: FacadeMaterial;
+  /** Height of the ground floor above the sea, m, where the source says it (generic attribute `FLOOR`). */
+  floor?: number;
 }
 
 const SURFACE_TYPES: Record<string, SurfaceType> = {
@@ -104,7 +111,14 @@ export function parseMember(xml: string): CityBuilding | undefined {
     const polygons = parsePolygons(xml);
     if (polygons.length) surfaces.push({ type: 'other', polygons });
   }
-  return { id: head[1]!, egids, surfaces };
+  const text = (name: string): string | undefined => new RegExp(`name="${name}">\\s*<gen:value>\\s*([^<]*?)\\s*<`).exec(xml)?.[1];
+  const hex = (name: string): string | undefined => /^#[\da-f]{6}$/i.exec(text(name) ?? '')?.[0];
+  const roofColour = hex('ROOF_COLOUR');
+  const wallColour = hex('WALL_COLOUR');
+  const facade = FACADE_MATERIALS.find((m) => m === text('FACADE'));
+  const level = text('FLOOR');
+  const floor = level && Number.isFinite(Number(level)) ? Number(level) : undefined;
+  return { id: head[1]!, egids, surfaces, ...(floor !== undefined ? { floor } : {}), ...(roofColour ? { roofColour } : {}), ...(wallColour ? { wallColour } : {}), ...(facade ? { facade } : {}) };
 }
 
 /** Horizontal bounding rectangle of a building's geometry. */

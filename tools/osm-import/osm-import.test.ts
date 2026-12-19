@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { fromArrayBuffer } from 'geotiff';
+import { localToWgs84, utmNorth, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import { parseMember } from '../map/citygml.ts';
+import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
+import { readRoads } from '../map/roads.ts';
+import { tubeSection } from '../map/tunnels.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, storeys, urbanity } from './buildings.ts';
+import { joinRings, LocalMap, maskPolygons, maskRings, signedArea } from './features.ts';
+import { heightTiff, writeGeoPackage } from './package.ts';
+import { readExtract, type OsmExtract, type Tags } from './pbf.ts';
+import { bareGround, type Raster } from './rasters.ts';
+import { crossing, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
+
+/** A fictional square in the Atlantic. */
+const FRAME: LocalFrame = { kind: 'tmerc', lat0: 40, lon0: -30, e0: 5_500_000, n0: 5_200_000 };
+
+/** An extract from nodes given in metres from the frame's centre. */
+function extract(nodes: Record<number, [number, number]>, ways: { id: number; refs: number[]; tags: Tags }[]): OsmExtract {
+  const positions = new Map<number, [number, number]>();
+  for (const [id, [x, y]] of Object.entries(nodes)) {
+    const g = localToWgs84(FRAME, { e: FRAME.e0 + x, n: FRAME.n0 + y });
+    positions.set(Number(id), [g.lon, g.lat]);
+  }
+  return { positions, nodes: [], ways: new Map(ways.map((w) => [w.id, w])), relations: [] };
+}
+
+test('the local frame goes there and back, and matches UTM', () => {
+  for (const [e, n] of [[5_500_000, 5_200_000], [5_530_000, 5_170_000]] as const) {
+    const p = wgs84ToLocal(FRAME, localToWgs84(FRAME, { e, n }));
+    assert.ok(Math.hypot(p.e - e, p.n - n) < 1e-3);
+  }
+  // the CN Tower, a published example: zone 17, 630084 E, 4833438 N
+  const t = wgs84ToLocal(utmNorth(17), { lat: 43.642567, lon: -79.387139 });
+  assert.ok(Math.abs(t.e - 630084) < 1 && Math.abs(t.n - 4833438) < 1, JSON.stringify(t));
+});
+
+// ---- a tiny .osm.pbf
+
+const varint = (v: number): number[] => {
+  const out: number[] = [];
+  for (; v >= 128; v = Math.floor(v / 128)) out.push((v % 128) | 128);
+  return [...out, v];
+};
+const zigzag = (v: number): number[] => varint(v < 0 ? -v * 2 - 1 : v * 2);
+const bytes = (no: number, b: readonly number[]): number[] => [...varint(no * 8 + 2), ...varint(b.length), ...b];
+const text = (s: string): number[] => [...Buffer.from(s)];
+const deltas = (v: readonly number[]): number[] => v.flatMap((x, i) => zigzag(x - (i ? v[i - 1]! : 0)));
+const blob = (type: string, data: readonly number[]): Buffer => {
+  const body = [...varint(2 * 8), ...varint(data.length), ...bytes(3, [...deflateSync(Uint8Array.from(data))])];
+  const head = [...bytes(1, text(type)), ...varint(3 * 8), ...varint(body.length)];
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(head.length);
+  return Buffer.concat([size, Buffer.from(head), Buffer.from(body)]);
+};
+
+test('an extract keeps the ways that touch the box whole, and the tagged nodes inside', async () => {
+  const strings = ['', 'highway', 'residential', 'natural', 'tree'];
+  const dense = [...bytes(1, deltas([10, 11, 12, 13])), ...bytes(8, deltas([400000000, 400000000, 400100000, 450000000])), ...bytes(9, deltas([-300000000, -299990000, -299000000, -250000000])), ...bytes(10, [3, 4, 0, 0, 0, 0])];
+  const way = (id: number, refs: number[]): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, [1]), ...bytes(3, [2]), ...bytes(8, deltas(refs))]);
+  const block = [...bytes(1, strings.flatMap((s) => bytes(1, text(s)))), ...bytes(2, bytes(2, dense)), ...bytes(2, [...way(7, [11, 12]), ...way(8, [12, 13])])];
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
+  try {
+    const file = path.join(dir, 'tiny.osm.pbf');
+    await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', block)]));
+    const x = await readExtract(file, [-30.01, 39.99, -29.99, 40.01]);
+    assert.deepEqual([...x.ways.values()], [{ id: 7, refs: [11, 12], tags: { highway: 'residential' } }]);
+    // node 12 lies outside the box but belongs to way 7; node 13 is not used
+    assert.deepEqual([...x.positions.keys()].sort(), [10, 11, 12]);
+    assert.ok(Math.abs(x.positions.get(12)![0] + 29.9) < 1e-9);
+    assert.deepEqual(x.nodes.map((n) => [n.id, n.tags]), [[10, { natural: 'tree' }]]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+// ---- areas
+
+test('ways join into rings whichever way they run; open ones are left out', () => {
+  assert.deepEqual(joinRings([[1, 2, 3], [1, 4, 3]]).map((r) => r.length), [5]);
+  assert.deepEqual(joinRings([[1, 2, 3], [3, 4]]), []);
+});
+
+test('mask outlines enclose the mask, holes included', () => {
+  const size = 6;
+  const mask = new Uint8Array(size * size);
+  for (let r = 1; r < 5; r++) for (let c = 1; c < 5; c++) mask[r * size + c] = 1;
+  mask[2 * size + 2] = 0;
+  const rings = maskRings(mask, size, { minE: 0, minN: 0, maxE: 60, maxN: 60 });
+  assert.equal(rings.length, 2);
+  const [big, hole] = rings.map((r) => signedArea(r)).sort((a, b) => Math.abs(b) - Math.abs(a));
+  // four corners cut off by half a pixel each
+  assert.equal(Math.abs(big!), 1600 - 4 * 12.5);
+  assert.ok(Math.sign(big!) === -Math.sign(hole!));
+  assert.deepEqual(maskPolygons(rings).map((p) => p.length), [2]);
+  // two separate woods are two polygons
+  const two = new Uint8Array(size * size);
+  two[7] = two[28] = 1;
+  assert.deepEqual(maskPolygons(maskRings(two, size, { minE: 0, minN: 0, maxE: 60, maxN: 60 })).map((p) => p.length), [1, 1]);
+});
+
+// ---- buildings
+
+const square = (w: number, d: number): [number, number][] => [[0, 0], [w, 0], [w, d], [0, d], [0, 0]];
+
+test('storeys and heights come from the tags, else from the kind and size', () => {
+  assert.equal(storeys('P+4'), 5);
+  assert.equal(storeys('3'), 3);
+  assert.deepEqual(eaveHeight({ building: 'yes', height: '12.5 m' }, 200, 1), { eave: 12.5, estimated: false });
+  assert.equal(eaveHeight({ building: 'apartments', 'building:levels': '10' }, 400, 1).eave, 30.6);
+  // a storey count in the height field
+  assert.equal(eaveHeight({ building: 'apartments', height: '4' }, 400, 1).eave, 12.6);
+  assert.equal(eaveHeight({ building: 'garage' }, 20, 1).estimated, true);
+});
+
+test('outlines lose doubled and straight points and run counter-clockwise', () => {
+  const r = cleanRing([[0, 0], [0, 8], [10, 8], [10, 0], [5, 0], [5, 0.01], [0, 0]]);
+  assert.equal(r.length, 4);
+  assert.ok(signedArea(r) > 0);
+  assert.equal(signedArea(inset(r, 1)!), 48);
+  assert.equal(inset(r, 4.5), undefined);
+});
+
+test('a pitched roof covers the outline and faces up', () => {
+  const l: [number, number][] = [[0, 0], [12, 0], [12, 6], [6, 6], [6, 14], [0, 14]];
+  for (const [outline, shape] of [[square(12, 8).slice(0, 4), 'gabled'], [square(12, 8).slice(0, 4), 'hipped'], [l, undefined]] as const) {
+    const { roofs } = pitchedRoof(outline, 100, shape);
+    const plan = roofs.map((f) => signedArea(f.map(([e, n]) => [e, n] as const)));
+    assert.ok(plan.every((a) => a > 0), `${shape}: ${plan}`);
+    assert.ok(Math.abs(plan.reduce((s, a) => s + a, 0) - signedArea(outline)) < 1e-6);
+  }
+});
+
+test('a building survives the way through CityGML with its roof colour', () => {
+  const model = buildingModel('osm-w1', { building: 'house', 'roof:colour': 'red' }, [square(12, 8)], () => 130)!;
+  const xml = cityGml([model]);
+  const b = parseMember(xml.slice(xml.indexOf('<core:cityObjectMember')))!;
+  assert.equal(b.id, 'osm-w1');
+  assert.equal(b.roofColour, '#a4453a');
+  assert.equal(b.wallColour, model.wallColour);
+  assert.equal(b.facade, model.facade);
+  const heights = b.surfaces.flatMap((s) => s.polygons.flat(2)).filter((_, i) => i % 3 === 2);
+  assert.equal(Math.min(...heights), 129.65);
+  assert.ok(Math.max(...heights) > 133);
+  assert.equal(b.floor, 130);
+});
+
+test('on a slope the ground floor stands above most of the ground and the walls reach below it everywhere', () => {
+  // a block of 60 m on ground that rises 1.2 m along it, with a dip of half a metre in the middle
+  const ground = (e: number): number => 130 + (e / 60) * 1.2 - (e > 25 && e < 35 ? 0.5 : 0);
+  const model = buildingModel('osm-w2', { building: 'apartments', 'building:levels': '4' }, [square(60, 12)], ground)!;
+  assert.ok(model.floor! > 130.6 && model.floor! <= 131.2, `floor at ${model.floor}`);
+  for (const [a, b] of model.walls)
+    for (let k = 0; k <= 20; k++) {
+      const t = k / 20;
+      const foot = a![2] + (b![2] - a![2]) * t;
+      assert.ok(foot < ground(a![0] + (b![0] - a![0]) * t), 'no gap under the wall');
+    }
+});
+
+test('a roof round a courtyard leaves the yard open', () => {
+  const outer = square(30, 24).slice(0, 4);
+  const yard: [number, number][] = [[10, 9], [20, 9], [20, 15], [10, 15]];
+  const faces = courtyardRoof(outer, [yard], 100)!;
+  const plan = faces.flatMap((f) => f.map((r) => signedArea(r.map(([e, n]) => [e, n] as const))));
+  assert.ok(Math.abs(plan.reduce((s, a) => s + a, 0) - (30 * 24 - 60)) < 1e-6, String(plan));
+  assert.ok(Math.max(...faces.flat(2).map((p) => p[2])) > 102);
+  // wings too narrow for two slopes
+  assert.equal(courtyardRoof(outer, [[[0.5, 0.5], [29.5, 0.5], [29.5, 23.5], [0.5, 23.5]]], 100), undefined);
+});
+
+test('closed streets get town houses, blocks their own facade', () => {
+  const blocks = Array.from({ length: 81 }, (_, i): [number, number][][] => [square(60, 80).map(([e, n]) => [e + (i % 9) * 100, n + Math.floor(i / 9) * 100])]);
+  const urban = urbanity(blocks);
+  assert.equal(urban(450, 450), 1);
+  assert.equal(urban(5000, 5000), 0);
+  assert.ok([1, 400, 800].map((seed) => eaveHeight({ building: 'yes' }, 200, seed, 1).eave).every((e, i, all) => e >= 3 && e >= (all[i - 1] ?? 0)));
+  assert.equal(facadeOf({ building: 'yes' }, 200, 6.6, 1, 7).facade, 'town');
+  assert.equal(facadeOf({ building: 'apartments' }, 400, 12.6, 0, 7).facade, 'block');
+  assert.equal(facadeOf({ building: 'apartments', 'building:colour': '#AABBCC' }, 400, 12.6, 0, 7).wallColour, '#aabbcc');
+  assert.deepEqual(facadeOf({ building: 'garage' }, 20, 2.6, 1, 7), {});
+});
+
+// ---- roads
+
+test('road classes', () => {
+  assert.equal(roadClass({ highway: 'primary' })!.objektart, '8m Strasse');
+  assert.equal(roadClass({ highway: 'primary', oneway: 'yes', lanes: '3' })!.objektart, '10m Strasse');
+  assert.equal(roadClass({ highway: 'footway', footway: 'sidewalk' }), undefined);
+  assert.equal(roadClass({ highway: 'construction' }), undefined);
+  assert.equal(crossing([0, 0], [10, 0], [4, -1], [4, 1]), 0.4);
+  assert.equal(crossing([0, 0], [10, 0], [14, -1], [14, 1]), undefined);
+});
+
+test('a tunnel lies deep enough for the build to leave the ground above it closed', () => {
+  const osm = extract({ 1: [-320, 0], 2: [-40, 0], 3: [40, 0], 4: [320, 0] }, [
+    { id: 1, refs: [1, 2], tags: { highway: 'secondary' } },
+    { id: 2, refs: [2, 3], tags: { highway: 'secondary', tunnel: 'yes', layer: '-1' } },
+    { id: 3, refs: [3, 4], tags: { highway: 'secondary' } },
+  ]);
+  const { tables, stats } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  assert.equal(stats.tunnels, 1);
+  const tunnel = tables.tlm_strassen_strasse!.find((r) => r.values.kunstbaute === 'Tunnel')!;
+  const heights = (tunnel as { line: number[] }).line.filter((_, i) => i % 3 === 2);
+  // tunnel-portals.ts: covered where the ground is more than 2 m above the roof
+  assert.ok(heights.every((h) => Math.abs(h - (100 - TUNNEL_DEPTH)) < 1e-6 && 100 > h + tubeSection(7, 0.45).height + 2), String(heights));
+});
+
+test('a bridge clears the road below, its ramps come down to the ground, and the map build reads the lines', async () => {
+  // a bridge from x = −20 to 20 over a road along y, with 300 m of road on both sides
+  const osm = extract({ 1: [-320, 0], 2: [-20, 0], 3: [20, 0], 4: [320, 0], 5: [0, -200], 6: [0, 200] }, [
+    { id: 1, refs: [1, 2], tags: { highway: 'secondary', name: 'High Road' } },
+    { id: 2, refs: [2, 3], tags: { highway: 'secondary', bridge: 'yes', layer: '1', name: 'High Road' } },
+    { id: 3, refs: [3, 4], tags: { highway: 'secondary', name: 'High Road' } },
+    { id: 4, refs: [5, 6], tags: { highway: 'residential' } },
+  ]);
+  const { tables, stats } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  assert.deepEqual(stats, { segments: 4, bridges: 1, raised: 2, tunnels: 0 });
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
+  try {
+    const file = path.join(dir, 'roads.gpkg');
+    writeGeoPackage(file, { ...tables, tlm_bb_bodenbedeckung: [{ values: { objektart: 'Wald' }, polygons: [[square(10, 10)]] }], empty_table: [] });
+    const rect = { minE: FRAME.e0 - 500, minN: FRAME.n0 - 500, maxE: FRAME.e0 + 500, maxN: FRAME.n0 + 500 };
+    const { lines } = readRoads(file, rect, { tunnels: true });
+    assert.equal(lines.length, 4);
+    const z = (l: (typeof lines)[number]): number[] => l.points.filter((_, i) => i % 3 === 2);
+    const [west, bridge, , under] = lines as [(typeof lines)[number], (typeof lines)[number], (typeof lines)[number], (typeof lines)[number]];
+    assert.ok(bridge.carried && west.carried && !under.carried);
+    assert.ok(z(bridge).every((h) => Math.abs(h - 105.5) < 1e-6));
+    assert.ok(z(under).every((h) => h === 100));
+    assert.equal(z(west)[0], 100);
+    assert.deepEqual(parseGpkg(featuresInRect(file, 'tlm_bb_bodenbedeckung', ['objektart'], { minE: -1, minN: -1, maxE: 11, maxN: 11 })[0]!.geom as Uint8Array).polygons, [[square(10, 10)]]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+// ---- terrain
+
+test('the bare ground loses a block of buildings but keeps a slope', () => {
+  const n = 30;
+  const slope = (c: number, r: number): number => 100 + c * 2 + r;
+  const roof = (c: number, r: number): number => (c >= 13 && c <= 15 && r >= 13 && r <= 15 ? 15 : 0);
+  const data = Float32Array.from({ length: n * n }, (_, i) => slope(i % n, Math.floor(i / n)) + roof(i % n, Math.floor(i / n)));
+  const r: Raster = { x0: 0, y0: 0, dx: 1, dy: 1, width: n, height: n, bands: 1, data };
+  const g = bareGround(r, (c, w) => (c >= 11 && c <= 17 && w >= 11 && w <= 17 ? 1 : 0));
+  assert.ok(Math.abs(g.data[14 * n + 14]! - slope(14, 14)) < 4, String(g.data[14 * n + 14]));
+  assert.ok(Math.abs(g.data[5 * n + 5]! - slope(5, 5)) < 0.01);
+});
+
+test('height tiles say where they lie', async () => {
+  const bytes = heightTiff(5_500_000, 5_201_000, 10, 100, (e, n) => (e - 5_500_000) / 10 + (n - 5_200_000) / 1000);
+  const image = await (await fromArrayBuffer(bytes.slice().buffer)).getImage();
+  assert.deepEqual(image.getBoundingBox(), [5_500_000, 5_200_000, 5_501_000, 5_201_000]);
+  const [data] = (await image.readRasters()) as unknown as [Float32Array];
+  assert.ok(Math.abs(data[0]! - 1.495) < 1e-3);
+});

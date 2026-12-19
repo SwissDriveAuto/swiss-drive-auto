@@ -71,7 +71,7 @@ ${palette('VT_MODERN', FACADE_PALETTES.modern)}
 ${palette('VT_SHED', FACADE_PALETTES.shed)}
 ${palette('VT_SHUTTER', SHUTTER_COLOURS)}
 const vec3 VT_WINDOW_AVG = ${vec3(WINDOW_AVERAGE)};
-const float VT_SHARE[6] = float[6](${[WINDOW_SHARE.plaster, WINDOW_SHARE.stone, WINDOW_SHARE.wood, WINDOW_SHARE.industrial, WINDOW_SHARE.modern, WINDOW_SHARE.shed].map(f).join(', ')});
+const float VT_SHARE[8] = float[8](${[WINDOW_SHARE.plaster, WINDOW_SHARE.stone, WINDOW_SHARE.wood, WINDOW_SHARE.industrial, WINDOW_SHARE.modern, WINDOW_SHARE.shed, WINDOW_SHARE.block, WINDOW_SHARE.town].map(f).join(', ')});
 `;
 
 const COMMON = `
@@ -139,7 +139,7 @@ const WALL_FRAGMENT_BODY = `
     vec3 base = diffuseColor.rgb;
     vec3 grain = vec3(1.0);
     bool boards = false;
-    if (mat == 0) {
+    if (mat == 0 || mat >= 6) {
       // Plaster receives less sky light near the local ground line.
       base *= mix(0.72, 1.0, smoothstep(0.0, 1.45, v - g));
       grain = vec3(0.95 + 0.1 * tex.g);
@@ -196,6 +196,13 @@ const WALL_FRAGMENT_BODY = `
     } else if (mat == 4) {
       ww = 1.6 + 0.8 * h1; wh = 1.7 + 0.4 * h2; sill = 0.5; bay = ww + 0.8 + 0.6 * rnd;
       frame = vec3(0.16, 0.16, 0.17);
+    } else if (mat == 6) {
+      ww = 1.45 + 0.25 * h1; wh = 1.4; bay = ww + 1.35 + 0.5 * rnd; doorP = 0.8; dw = 1.5;
+      frame = vec3(0.80, 0.81, 0.82);
+    } else if (mat == 7) {
+      ww = 0.95 + 0.25 * h1; wh = E > 5.5 ? 1.75 + 0.2 * h2 : 1.4; bay = ww + 1.15 + 0.7 * rnd; sill = E > 5.5 ? 0.75 : 0.85;
+      doorP = 0.8; dw = E > 5.5 ? 1.5 : 1.0; dh = E > 5.5 ? 2.5 : 2.1;
+      frame = mix(vec3(0.82), vec3(0.28, 0.19, 0.12), step(0.7, h2));
     } else {
       doorP = 0.7; dw = L > 3.5 && pick > 1 ? 2.4 : 0.9; dh = dw > 2.0 ? 2.2 : 1.95;
     }
@@ -220,6 +227,14 @@ const WALL_FRAGMENT_BODY = `
     float j = floor((u - c0) / bay + 0.5);
     float cu = c0 + j * bay;
     float x = u - cu;
+    // town houses of two storeys and more: shops or a rusticated ground floor
+    bool shop = mat == 7 && E > 5.5 && k < 0.5 && h1 > 0.45;
+    if (shop) {
+      ww = bay - 0.55; wh = 2.1;
+      wb = floorY + 0.45; wt = wb + wh;
+      side = ww * 0.5;
+      frame = vec3(0.17, 0.16, 0.15);
+    }
     float fkey = floor(L * 3.0) + floor(E * 7.0) * 0.37 + seed * 0.13;
     // the ground at a point along the wall
     float gAt0 = g + slope * (cu - side - u);
@@ -243,6 +258,26 @@ const WALL_FRAGMENT_BODY = `
     if (hasDoor && mat != 3 && abs(cu - dc) < 0.01 && k == dk) win = false;
 
     vec3 col = wall;
+    if (mat == 7 && E > 5.5) {
+      // string courses at the floors, a cornice under the eaves, joints in the ground floor's render
+      vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.65);
+      float course = k > 0.5 ? vtBox(v - floorY, -0.14, 0.12, pw) : 0.0;
+      float edge = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
+      col = mix(col, trim, max(course, vtBox(edge, 0.0, 0.42, pw)));
+      col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pw) * step(0.5, k), vtBox(edge, 0.42, 0.56, pw));
+      if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pw / 0.42);
+    }
+    // blocks: columns of loggias, the parapets and the strip around them in a second colour, joints between the panels
+    bool loggia = false;
+    if (mat == 6 && L > 6.0 && n > 2.5) {
+      vec3 tints[4] = vec3[4](vec3(1.02, 0.80, 0.56), vec3(0.72, 0.84, 0.94), vec3(0.78, 0.92, 0.74), vec3(0.98, 0.70, 0.58));
+      vec3 accent = base * tints[int(mod(floor(seed / 4.0), 4.0))];
+      float period = h2 > 0.5 ? 3.0 : 4.0;
+      loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= E + 0.1;
+      bool strip = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5;
+      if (strip) col = mix(col, accent * grain, 0.75);
+      col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pw), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pw));
+    }
     float glass = 0.0;
     float opening = 0.0;
     if (win) {
@@ -260,9 +295,9 @@ const WALL_FRAGMENT_BODY = `
       }
       // the sill below, a lighter surround on old houses
       float inSill = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.06, 0.5 * ww + 0.06, pw) * vtBox(y, -0.08, 0.0, pw);
-      if (mat == 0 && h2 > 0.55 && !band) {
+      if (((mat == 0 && h2 > 0.55) || (mat == 7 && E > 5.5 && !shop)) && !band) {
         float surround = (1.0 - inWin) * vtBox(x, -0.5 * ww - 0.13, 0.5 * ww + 0.13, pw) * vtBox(y, -0.13, wh + 0.13, pw);
-        col = mix(col, base * 1.08 + 0.03, surround);
+        col = mix(col, mat == 7 ? mix(base, vec3(0.86, 0.84, 0.79), 0.65) : base * 1.08 + 0.03, surround);
       }
       // Ambient shade under the projecting sill and inside the top and sides of the reveal.
       float halfW = 0.5 * ww;
@@ -310,6 +345,30 @@ const WALL_FRAGMENT_BODY = `
         }
         col = mix(col, shutterCol * finish, leaf);
       }
+    }
+    if (loggia) {
+      // half of them are glazed in, the others open with a shaded back wall
+      float y = v - floorY;
+      float half0 = 0.5 * bay - 0.12;
+      float inside = vtBox(x, -half0, half0, pw);
+      float upper = inside * vtBox(y, 1.0, storey - 0.22, pw);
+      bool glazed = vtHash(vec2(j * 2.3 + fkey, k * 3.7)) > 0.5;
+      if (glazed) {
+        float bars = max(vtBox(abs(fract(x / 0.75 + 0.5) - 0.5) * 0.75, -1.0, 0.035, pw), vtBox(abs(y - storey + 0.75), -1.0, 0.03, pw));
+        float curtain = 0.35 * step(0.6, vtHash(vec2(floor(x / 0.75 + 0.5) + j, k)));
+        col = mix(col, mix(mix(vec3(0.05, 0.06, 0.065), vec3(0.45, 0.43, 0.38), curtain), vec3(0.78), bars), upper);
+        glass = mix(glass, (1.0 - bars) * (1.0 - curtain), upper);
+      } else {
+        float deep = smoothstep(0.0, 0.9, storey - 0.22 - y);
+        col = mix(col, col * mix(0.3, 0.62, deep), upper);
+        glass *= 1.0 - 0.6 * upper;
+      }
+      float parapet = inside * vtBox(y, 0.0, 1.0, pw);
+      vec3 pc = base * mix(vec3(1.06), vec3(0.8), step(0.6, h2)) * (0.94 + 0.1 * tex.g);
+      pc *= 1.0 - 0.25 * vtBox(y, 0.93, 1.0, pw);
+      col = mix(col, pc, parapet);
+      glass *= 1.0 - parapet;
+      col *= 1.0 - 0.35 * inside * vtBox(y, -0.14, 0.0, pw);
     }
     if (hasDoor) {
       float inDoor = vtBox(u - dc, -0.5 * dw, 0.5 * dw, pw) * vtBox(v, dg0 - 1.0, dTop, pw);

@@ -70,6 +70,7 @@ import {
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
+import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
 import { decodeGround, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
@@ -229,6 +230,9 @@ const ROADS_FITTED_LEVEL_DEFAULT = 3;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export const isWorldManifest = (v: unknown): boolean => isObject(v) && isFormat(v.format, WORLD_FORMAT);
+
+/** The projection of a world with its own frame (outside Switzerland); undefined where the coordinates are LV95. */
+export const projectionOf = (m: WorldManifest): LocalFrame | undefined => (m.crs?.horizontal === 'local' ? m.crs.projection : undefined);
 
 export function checkWorld(manifest: unknown): WorldManifest {
   if (!isObject(manifest) || !isFormat(manifest.format, WORLD_FORMAT)) throw new Error('world: not a world manifest');

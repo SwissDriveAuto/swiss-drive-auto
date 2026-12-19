@@ -9,7 +9,7 @@ This is not legal advice. It explains, in plain words, which licence applies to 
 | The code: engine, tools, formats, default app, documentation | [MIT](LICENSE) |
 | Community map data: improvements people contribute to the map | [Open Database Licence (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/), with the contents under the [Database Contents Licence (DbCL) 1.0](https://opendatacommons.org/licenses/dbcl/1-0/) |
 | swisstopo open government data (terrain, imagery, buildings, roads, addresses) | swisstopo's [terms of use for free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices); credit "© swisstopo" |
-| OpenStreetMap data, if a map ever includes it | Its own licence, the ODbL, with the credit "© OpenStreetMap contributors" |
+| OpenStreetMap data, in maps made with `tools/osm-import` | Its own licence, the ODbL, with the credit "© OpenStreetMap contributors" |
 
 `LICENSE` (MIT) is unchanged and covers code only.
 

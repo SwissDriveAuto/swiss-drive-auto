@@ -10,6 +10,7 @@ import type { SourceDataset } from '../types.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
 import { formatId } from '../../lib/format-id.ts';
+import type { LocalFrame } from '../../lib/tmerc.ts';
 
 export const WORLD_FORMAT = formatId('world');
 /**
@@ -127,7 +128,7 @@ export interface WorldManifest {
   created: string;
   /** Site origin (E0, N0) in LV95 metres; heights are LN02. The house and the start view are around it. */
   origin: { e0: number; n0: number };
-  crs: { horizontal: 'EPSG:2056'; vertical: 'LN02'; frame: string };
+  crs: { horizontal: 'EPSG:2056'; vertical: 'LN02'; frame: string } | { horizontal: 'local'; vertical: 'EGM2008'; frame: string; projection: LocalFrame };
   /** The area the package covers (the extent square), world frame. Nothing is built outside it; the viewer keeps the player inside. */
   area: { minX: number; maxX: number; minZ: number; maxZ: number };
   grid: WorldGrid;

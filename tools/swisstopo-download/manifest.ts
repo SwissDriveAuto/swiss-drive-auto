@@ -1,5 +1,6 @@
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { LocalFrame } from '../lib/tmerc.ts';
 import type { PlannedFile } from './plan.ts';
 
 export interface ManifestEntry {
@@ -16,9 +17,20 @@ export interface ManifestEntry {
   href: string;
 }
 
+/** Says that the files are not swisstopo's but made from other open data in the same formats (tools/osm-import). */
+export interface OpenDataInfo {
+  /** The metric frame of the files' coordinates (instead of LV95). */
+  frame: LocalFrame;
+  /** The credit the viewer shows. */
+  attribution: string;
+  /** Per collection, the name of the dataset really used. */
+  datasets: Record<string, string>;
+}
+
 export interface Manifest {
   source: string;
   updated: string;
+  open?: OpenDataInfo;
   entries: ManifestEntry[];
 }
 

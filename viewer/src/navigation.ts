@@ -30,6 +30,8 @@ export interface NavigationHost {
   attribution: string;
   /** Links to the data's terms of use, after the attribution (the map's credits line). */
   terms?: readonly string[];
+  /** What the map, roads and names come from, for the map's credit (default swissTLM3D). */
+  mapSource?: string;
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
   origin?: { e0: number; n0: number };
@@ -158,7 +160,7 @@ export class Navigation {
         ...(this.host.teleport ? { teleport: this.host.teleport } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
-        attribution: `${this.host.attribution}; map, roads and names swissTLM3D`,
+        attribution: `${this.host.attribution}; map, roads and names ${this.host.mapSource ?? 'swissTLM3D'}`,
         ...(this.host.terms ? { terms: this.host.terms } : {}),
         extent: this.host.extent,
         outline: () => this.outline,

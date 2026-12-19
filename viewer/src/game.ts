@@ -29,7 +29,7 @@ import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from 
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside } from './terrain-cut.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
-import { checkWorld, disposeObject, isWorldManifest, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
+import { checkWorld, disposeObject, isWorldManifest, projectionOf, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
@@ -837,7 +837,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       info.push(t(roof ? 'game.status.houseRoof' : 'game.status.house', { floors: floors.length, surfaces }));
     }
 
-    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source);
+    if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source, projectionOf(worldPkg.manifest));
     const tunnels = worldPkg?.tunnels;
     locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
     walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
@@ -858,8 +858,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // with a map the credits are on the map (M), not over the 3D view
       attributionEl.hidden = !!worldPkg.manifest.map;
     }
-    if (nav && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
-    if (nav && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
+    // the country's outline and places are in LV95: a world with its own frame lies elsewhere
+    const swiss = !worldPkg || !projectionOf(worldPkg.manifest);
+    if (nav && swiss && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
+    if (nav && swiss && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
     if (roadEditor?.layer.spans.length) void nav?.load();
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
@@ -932,7 +934,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.setArea(area.size, w.extent, area.atmosphere);
     worldEdge?.update(w);
     const layer = addressLayer(w);
-    locationHud.setPackage(w.manifest.origin, layer, w.source);
+    locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
     nav?.setWorld(w.manifest.map);
     attributionEl.hidden = !!w.manifest.map;
@@ -1007,6 +1009,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       source: v.source,
       attribution: attributionText,
       ...(options.source?.credits?.terms ? { terms: options.source.credits.terms } : {}),
+      ...(projectionOf(v.manifest) ? { mapSource: 'OpenStreetMap' } : {}),
       extent: v.extent,
       scene,
       player: () => {

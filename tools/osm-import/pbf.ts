@@ -1,0 +1,358 @@
+/**
+ * Reads the part of an OpenStreetMap extract (`.osm.pbf`, e.g. a country from
+ * Geofabrik) around a bounding box: every way that touches it, whole, the
+ * multipolygon relations those ways belong to, and the tagged nodes inside.
+ *
+ * The file is read block by block: first the nodes in the box, the ways that
+ * use them and the relations that use those; then the relations' other ways;
+ * then the nodes still missing. Only what is kept is held in memory.
+ */
+import { open, type FileHandle } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
+import type { BboxWgs84 } from '../lib/geometry.ts';
+
+export type Tags = Record<string, string>;
+
+export interface OsmWay {
+  id: number;
+  tags: Tags;
+  /** Node ids. */
+  refs: number[];
+}
+
+export interface OsmRelation {
+  id: number;
+  tags: Tags;
+  members: { type: 'node' | 'way' | 'relation'; ref: number; role: string }[];
+}
+
+export interface OsmNode {
+  id: number;
+  tags: Tags;
+  lon: number;
+  lat: number;
+}
+
+export interface OsmExtract {
+  /** The extract's own date (ISO), when the file says. */
+  date?: string;
+  /** Positions of every node used, [lon, lat]. */
+  positions: Map<number, [number, number]>;
+  /** The tagged nodes in the box. */
+  nodes: OsmNode[];
+  ways: Map<number, OsmWay>;
+  relations: OsmRelation[];
+}
+
+/** A protobuf message reader over a byte range. */
+export class Pbf {
+  pos: number;
+  readonly end: number;
+  readonly buf: Uint8Array;
+
+  constructor(buf: Uint8Array, pos = 0, end = buf.length) {
+    this.buf = buf;
+    this.pos = pos;
+    this.end = end;
+  }
+
+  /** An unsigned varint (exact up to 2^53; OSM ids are far below). */
+  varint(): number {
+    let result = 0;
+    let scale = 1;
+    for (;;) {
+      const b = this.buf[this.pos++]!;
+      result += (b & 0x7f) * scale;
+      if (b < 0x80) return result;
+      scale *= 128;
+    }
+  }
+
+  signed(): number {
+    const v = this.varint();
+    return v % 2 ? -(v + 1) / 2 : v / 2;
+  }
+
+  /** The next field's number and wire type, or undefined at the end. */
+  field(): { no: number; wire: number } | undefined {
+    if (this.pos >= this.end) return undefined;
+    const key = this.varint();
+    return { no: key >>> 3, wire: key & 7 };
+  }
+
+  message(): Pbf {
+    const l = this.varint();
+    const m = new Pbf(this.buf, this.pos, this.pos + l);
+    this.pos += l;
+    return m;
+  }
+
+  bytes(): Uint8Array {
+    const m = this.message();
+    return this.buf.subarray(m.pos, m.end);
+  }
+
+  string(): string {
+    return Buffer.from(this.bytes()).toString('utf8');
+  }
+
+  skip(wire: number): void {
+    if (wire === 0) this.varint();
+    else if (wire === 1) this.pos += 8;
+    else if (wire === 2) this.pos = this.message().end;
+    else if (wire === 5) this.pos += 4;
+    else throw new Error(`pbf: unsupported wire type ${wire}`);
+  }
+
+  list(read: () => number): number[] {
+    const m = this.message();
+    const save = this.pos;
+    this.pos = m.pos;
+    const out: number[] = [];
+    while (this.pos < m.end) out.push(read());
+    this.pos = save;
+    return out;
+  }
+}
+
+interface BlobRef {
+  type: string;
+  offset: number;
+  size: number;
+}
+
+async function listBlobs(fh: FileHandle): Promise<BlobRef[]> {
+  const { size } = await fh.stat();
+  const out: BlobRef[] = [];
+  const head = Buffer.alloc(4);
+  for (let at = 0; at < size; ) {
+    await fh.read(head, 0, 4, at);
+    const headerSize = head.readUInt32BE(0);
+    if (headerSize > 65536) throw new Error('not an OpenStreetMap .osm.pbf file');
+    const header = Buffer.alloc(headerSize);
+    await fh.read(header, 0, headerSize, at + 4);
+    const p = new Pbf(header);
+    let type = '';
+    let dataSize = 0;
+    for (let f = p.field(); f; f = p.field()) {
+      if (f.no === 1) type = p.string();
+      else if (f.no === 3) dataSize = p.varint();
+      else p.skip(f.wire);
+    }
+    out.push({ type, offset: at + 4 + headerSize, size: dataSize });
+    at += 4 + headerSize + dataSize;
+  }
+  return out;
+}
+
+async function readBlob(fh: FileHandle, b: BlobRef): Promise<Uint8Array> {
+  const raw = Buffer.alloc(b.size);
+  await fh.read(raw, 0, b.size, b.offset);
+  const p = new Pbf(raw);
+  for (let f = p.field(); f; f = p.field()) {
+    if (f.no === 1) return p.bytes();
+    if (f.no === 3) return inflateSync(p.bytes());
+    if (f.no >= 4 && f.no <= 7) throw new Error('pbf: unsupported blob compression (only zlib)');
+    p.skip(f.wire);
+  }
+  throw new Error('pbf: empty blob');
+}
+
+interface BlockVisitor {
+  node?: (id: number, lon: number, lat: number, tags: () => Tags | undefined) => void;
+  way?: (id: number, refs: () => number[], tags: () => Tags) => void;
+  relation?: (r: () => OsmRelation, id: number) => void;
+}
+
+/** The kinds of element in a block, as a bit set (1 nodes, 2 ways, 4 relations). */
+function visitBlock(data: Uint8Array, v: BlockVisitor): number {
+  const strings: Uint8Array[] = [];
+  const groups: Pbf[] = [];
+  let granularity = 100;
+  let latOffset = 0;
+  let lonOffset = 0;
+  const p = new Pbf(data);
+  for (let f = p.field(); f; f = p.field()) {
+    if (f.no === 1) {
+      const t = p.message();
+      p.pos = t.end;
+      for (let g = t.field(); g; g = t.field()) g.no === 1 ? strings.push(t.bytes()) : t.skip(g.wire);
+    } else if (f.no === 2) {
+      const g = p.message();
+      p.pos = g.end;
+      groups.push(g);
+    } else if (f.no === 17) granularity = p.varint();
+    else if (f.no === 19) latOffset = p.varint();
+    else if (f.no === 20) lonOffset = p.varint();
+    else p.skip(f.wire);
+  }
+  const text: string[] = [];
+  const str = (i: number): string => (text[i] ??= Buffer.from(strings[i]!).toString('utf8'));
+  const tagsOf = (keys: number[], vals: number[]): Tags => Object.fromEntries(keys.map((k, i) => [str(k), str(vals[i]!)]));
+  const deg = (x: number, offset: number): number => (offset + granularity * x) * 1e-9;
+  let kinds = 0;
+  for (const g of groups)
+    for (let f = g.field(); f; f = g.field()) {
+      if (f.no === 1 || f.no === 2) {
+        kinds |= 1;
+        if (!v.node) {
+          g.skip(f.wire);
+          continue;
+        }
+        const m = g.message();
+        g.pos = m.end;
+        if (f.no === 1) {
+          let [id, lat, lon] = [0, 0, 0];
+          let keys: number[] = [];
+          let vals: number[] = [];
+          for (let q = m.field(); q; q = m.field()) {
+            if (q.no === 1) id = m.signed();
+            else if (q.no === 2) keys = m.list(() => m.varint());
+            else if (q.no === 3) vals = m.list(() => m.varint());
+            else if (q.no === 8) lat = m.signed();
+            else if (q.no === 9) lon = m.signed();
+            else m.skip(q.wire);
+          }
+          v.node(id, deg(lon, lonOffset), deg(lat, latOffset), () => (keys.length ? tagsOf(keys, vals) : undefined));
+          continue;
+        }
+        let [ids, lats, lons, kv]: number[][] = [[], [], [], []];
+        for (let q = m.field(); q; q = m.field()) {
+          if (q.no === 1) ids = m.list(() => m.signed());
+          else if (q.no === 8) lats = m.list(() => m.signed());
+          else if (q.no === 9) lons = m.list(() => m.signed());
+          else if (q.no === 10) kv = m.list(() => m.varint());
+          else m.skip(q.wire);
+        }
+        let [id, lat, lon, k] = [0, 0, 0, 0];
+        for (let i = 0; i < ids!.length; i++) {
+          id += ids![i]!;
+          lat += lats![i]!;
+          lon += lons![i]!;
+          const k0 = k;
+          while (k < kv!.length && kv![k] !== 0) k += 2;
+          const k1 = k++;
+          v.node(id, deg(lon, lonOffset), deg(lat, latOffset), () => {
+            if (k1 <= k0) return undefined;
+            const t: Tags = {};
+            for (let j = k0; j < k1; j += 2) t[str(kv![j]!)] = str(kv![j + 1]!);
+            return t;
+          });
+        }
+      } else if (f.no === 3) {
+        kinds |= 2;
+        if (!v.way) {
+          g.skip(f.wire);
+          continue;
+        }
+        const m = g.message();
+        g.pos = m.end;
+        let id = 0;
+        let keys: number[] = [];
+        let vals: number[] = [];
+        let deltas: number[] = [];
+        for (let q = m.field(); q; q = m.field()) {
+          if (q.no === 1) id = m.varint();
+          else if (q.no === 2) keys = m.list(() => m.varint());
+          else if (q.no === 3) vals = m.list(() => m.varint());
+          else if (q.no === 8) deltas = m.list(() => m.signed());
+          else m.skip(q.wire);
+        }
+        v.way(id, () => {
+          let at = 0;
+          return deltas.map((d) => (at += d));
+        }, () => tagsOf(keys, vals));
+      } else if (f.no === 4) {
+        kinds |= 4;
+        if (!v.relation) {
+          g.skip(f.wire);
+          continue;
+        }
+        const m = g.message();
+        g.pos = m.end;
+        let id = 0;
+        let [keys, vals, roles, refs, types]: number[][] = [[], [], [], [], []];
+        for (let q = m.field(); q; q = m.field()) {
+          if (q.no === 1) id = m.varint();
+          else if (q.no === 2) keys = m.list(() => m.varint());
+          else if (q.no === 3) vals = m.list(() => m.varint());
+          else if (q.no === 8) roles = m.list(() => m.varint());
+          else if (q.no === 9) refs = m.list(() => m.signed());
+          else if (q.no === 10) types = m.list(() => m.varint());
+          else m.skip(q.wire);
+        }
+        v.relation(() => {
+          let at = 0;
+          return { id, tags: tagsOf(keys!, vals!), members: refs!.map((d, i) => ({ type: (['node', 'way', 'relation'] as const)[types![i]!]!, ref: (at += d), role: str(roles![i]!) })) };
+        }, id);
+      } else g.skip(f.wire);
+    }
+  return kinds;
+}
+
+/** Whether a relation is an area (its ways are completed). */
+const isArea = (t: Tags): boolean => t.type === 'multipolygon' || t.type === 'boundary';
+
+export async function readExtract(file: string, bbox: BboxWgs84, log: (line: string) => void = () => {}): Promise<OsmExtract> {
+  const [w, s, e, n] = bbox;
+  const fh = await open(file, 'r');
+  try {
+    const blobs = await listBlobs(fh);
+    const out: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [] };
+    const kinds: number[] = [];
+    for (const b of blobs) {
+      if (b.type === 'OSMHeader') {
+        const p = new Pbf(await readBlob(fh, b));
+        for (let f = p.field(); f; f = p.field()) f.no === 32 ? (out.date = new Date(p.varint() * 1000).toISOString()) : p.skip(f.wire);
+        kinds.push(0);
+        continue;
+      }
+      if (b.type !== 'OSMData') {
+        kinds.push(0);
+        continue;
+      }
+      kinds.push(
+        visitBlock(await readBlob(fh, b), {
+          node: (id, lon, lat, tags) => {
+            if (lon < w || lon > e || lat < s || lat > n) return;
+            out.positions.set(id, [lon, lat]);
+            const t = tags();
+            if (t) out.nodes.push({ id, tags: t, lon, lat });
+          },
+          way: (id, refs, tags) => {
+            const r = refs();
+            if (r.some((x) => out.positions.has(x))) out.ways.set(id, { id, refs: r, tags: tags() });
+          },
+          relation: (read) => {
+            const r = read();
+            if (isArea(r.tags) && r.members.some((m) => m.type === 'way' && out.ways.has(m.ref))) out.relations.push(r);
+          },
+        }),
+      );
+    }
+    log(`osm: ${out.positions.size} nodes, ${out.ways.size} ways, ${out.relations.length} area relations around the box`);
+    const missingWays = new Set(out.relations.flatMap((r) => r.members.filter((m) => m.type === 'way' && !out.ways.has(m.ref)).map((m) => m.ref)));
+    if (missingWays.size)
+      for (const [i, b] of blobs.entries())
+        if (kinds[i]! & 2)
+          visitBlock(await readBlob(fh, b), {
+            way: (id, refs, tags) => {
+              if (missingWays.has(id)) out.ways.set(id, { id, refs: refs(), tags: tags() });
+            },
+          });
+    const missing = new Set<number>();
+    for (const x of out.ways.values()) for (const r of x.refs) if (!out.positions.has(r)) missing.add(r);
+    if (missing.size)
+      for (const [i, b] of blobs.entries())
+        if (kinds[i]! & 1)
+          visitBlock(await readBlob(fh, b), {
+            node: (id, lon, lat) => {
+              if (missing.has(id)) out.positions.set(id, [lon, lat]);
+            },
+          });
+    log(`osm: completed with ${missingWays.size} ways and ${missing.size} nodes from outside the box`);
+    return out;
+  } finally {
+    await fh.close();
+  }
+}

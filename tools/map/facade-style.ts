@@ -23,13 +23,18 @@ export type Rgb = [number, number, number];
 /** Metres per unit of the int16 facade attributes (2 cm: ±655 m). */
 export const FACADE_UNIT = 0.02;
 
-/** The wall materials, in the order of their code (3 bits). */
-export const FACADE_MATERIALS = ['plaster', 'stone', 'wood', 'industrial', 'modern', 'shed'] as const;
+/**
+ * The wall materials, in the order of their code (3 bits). `block` (an
+ * apartment block with loggias) and `town` (a town house: tall windows, string
+ * courses, no shutters) are only used where the source names them
+ * (`FACADE` in citygml.ts).
+ */
+export const FACADE_MATERIALS = ['plaster', 'stone', 'wood', 'industrial', 'modern', 'shed', 'block', 'town'] as const;
 export type FacadeMaterial = (typeof FACADE_MATERIALS)[number];
 export const materialCode = (m: FacadeMaterial): number => FACADE_MATERIALS.indexOf(m);
 
 /** Wall colours (sRGB) of the materials that do not use the building's plaster colour, picked by the building's seed. */
-export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster'>, readonly Rgb[]>> = {
+export const FACADE_PALETTES: Readonly<Record<Exclude<FacadeMaterial, 'plaster' | 'block' | 'town'>, readonly Rgb[]>> = {
   stone: [
     [146, 140, 130],
     [128, 122, 113],
@@ -76,7 +81,7 @@ export const SHUTTER_COLOURS: readonly Rgb[] = [
 export const WINDOW_AVERAGE: Rgb = [70, 78, 86];
 
 /** The share of the wall that is window, per material, as the shader draws it on average (for the distance fade and the far boxes). */
-export const WINDOW_SHARE: Readonly<Record<FacadeMaterial, number>> = { plaster: 0.14, stone: 0.06, wood: 0.05, industrial: 0.1, modern: 0.24, shed: 0 };
+export const WINDOW_SHARE: Readonly<Record<FacadeMaterial, number>> = { plaster: 0.14, stone: 0.06, wood: 0.05, industrial: 0.1, modern: 0.24, shed: 0, block: 0.24, town: 0.17 };
 
 /** Darkening of the roof colour by the roof pattern on average (joints and shading). */
 export const ROOF_PATTERN_AVERAGE = 0.93;
@@ -151,9 +156,9 @@ const toLinear = (v: number): number => {
 };
 const toSrgb = (c: number): number => 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
-/** The base wall colour of a style (sRGB): the plaster colour for plaster, else the material's palette by seed. */
+/** The base wall colour of a style (sRGB): the building's own colour for plaster, blocks and town houses, else the material's palette by seed. */
 export function baseColour(material: FacadeMaterial, seed: number, plaster: Rgb): Rgb {
-  if (material === 'plaster') return plaster;
+  if (material === 'plaster' || material === 'block' || material === 'town') return plaster;
   const p = FACADE_PALETTES[material];
   return p[seed % p.length]!;
 }

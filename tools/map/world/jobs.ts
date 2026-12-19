@@ -822,7 +822,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   // roof colours from the imagery at about 25 cm
   const roofImage = await roofReader.read(pad(def.rect, 30), 0.25);
   let coloured = 0;
-  for (const x of built) if (colourBuilding(x.node, origin, roofImage.grid)) coloured++;
+  for (const x of built) if (colourBuilding(x.node, origin, roofImage.grid, x.b)) coloured++;
   await roofReader.close();
   // facades: windows and wall materials (attributes for the viewer's shader), and their tone for the far boxes
   const tones = new Map<SceneNode, Rgb>();
@@ -831,7 +831,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     const part = (kind: string) => x.node.children?.find((c) => c.extras?.kind === kind)?.mesh;
     const w = part('building-wall');
     if (!w || !be.colours) continue;
-    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined).tone);
+    tones.set(x.node, addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor).tone);
   }
   built.sort((a, b) => a.group - b.group);
   const walls = new Mesh();

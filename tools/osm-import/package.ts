@@ -1,0 +1,152 @@
+/**
+ * Writes source files in the formats the map build reads (those of the
+ * swisstopo downloads): a zipped GeoPackage, zipped CityGML sheets, 1 km
+ * GeoTIFFs and the zipped address CSV, with the manifest that lists them.
+ */
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { zipSync } from 'fflate';
+import { writeArrayBuffer } from 'geotiff';
+import type { Polygon } from '../lib/geometry.ts';
+import type { Manifest, ManifestEntry } from '../swisstopo-download/manifest.ts';
+import type { Address, Row, Tables } from './features.ts';
+
+/** The WKB geometry of a row behind a GeoPackage header (no envelope: the R-tree has the box), and its box. */
+export function geometryBlob(row: Row): { blob: Uint8Array; box: [number, number, number, number] } | undefined {
+  const box: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
+  const grow = (e: number, n: number): void => {
+    box[0] = Math.min(box[0], e);
+    box[1] = Math.max(box[1], e);
+    box[2] = Math.min(box[2], n);
+    box[3] = Math.max(box[3], n);
+  };
+  const polygonSize = (p: Polygon): number => 9 + p.reduce((s, r) => s + 4 + r.length * 16, 0);
+  const size = row.polygons ? 9 + row.polygons.reduce((s, p) => s + polygonSize(p), 0) : row.line ? 9 + row.line.length * 8 : row.point ? 21 : 0;
+  if (!size) return undefined;
+  const blob = new Uint8Array(8 + size);
+  const dv = new DataView(blob.buffer);
+  blob.set([0x47, 0x50, 0, 1]);
+  let o = 8;
+  const head = (type: number, count?: number): void => {
+    blob[o] = 1;
+    dv.setUint32(o + 1, type, true);
+    o += 5;
+    if (count !== undefined) {
+      dv.setUint32(o, count, true);
+      o += 4;
+    }
+  };
+  const float = (v: number): void => {
+    dv.setFloat64(o, v, true);
+    o += 8;
+  };
+  if (row.polygons) {
+    head(6, row.polygons.length);
+    for (const p of row.polygons) {
+      head(3, p.length);
+      for (const r of p) {
+        dv.setUint32(o, r.length, true);
+        o += 4;
+        for (const [e, n] of r) {
+          grow(e, n);
+          float(e);
+          float(n);
+        }
+      }
+    }
+  } else if (row.line) {
+    head(1002, row.line.length / 3);
+    for (let i = 0; i < row.line.length; i += 3) grow(row.line[i]!, row.line[i + 1]!);
+    row.line.forEach(float);
+  } else if (row.point) {
+    head(1);
+    grow(...row.point);
+    row.point.forEach(float);
+  }
+  return { blob, box };
+}
+
+/** Writes the tables with their R-tree indexes. A table without rows is left out (the build takes it as missing). */
+export function writeGeoPackage(file: string, tables: Tables): void {
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN');
+    for (const [name, rows] of Object.entries(tables)) {
+      if (!rows.length) continue;
+      const columns = Object.keys(rows[0]!.values);
+      const spatial = !!(rows[0]!.polygons ?? rows[0]!.line ?? rows[0]!.point);
+      db.exec(`CREATE TABLE ${name} (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL${spatial ? ', geom BLOB' : ''}${columns.map((c) => `, ${c} TEXT`).join('')})`);
+      if (spatial) db.exec(`CREATE VIRTUAL TABLE rtree_${name}_geom USING rtree(id, minx, maxx, miny, maxy)`);
+      const all = [...(spatial ? ['geom'] : []), ...columns];
+      const insert = db.prepare(`INSERT INTO ${name} (${all.join(', ')}) VALUES (${all.map(() => '?').join(', ')})`);
+      const index = spatial ? db.prepare(`INSERT INTO rtree_${name}_geom VALUES (?, ?, ?, ?, ?)`) : undefined;
+      for (const row of rows) {
+        const g = spatial ? geometryBlob(row) : undefined;
+        if (spatial && !g) continue;
+        const { lastInsertRowid } = insert.run(...(g ? [g.blob] : []), ...columns.map((c) => row.values[c] ?? null));
+        if (g) index!.run(lastInsertRowid, ...g.box);
+      }
+    }
+    db.exec('COMMIT');
+  } finally {
+    db.close();
+  }
+}
+
+/** GeoTIFF's code for a projection without an EPSG number; without any code geotiff.js takes the image for a map of the whole globe. */
+const USER_DEFINED = 32767;
+
+const geo = (minE: number, maxN: number, gsd: number, size: number) => ({ width: size, height: size, ModelPixelScale: [gsd, gsd, 0], ModelTiepoint: [0, 0, 0, minE, maxN, 0], ProjectedCSTypeGeoKey: USER_DEFINED, GTModelTypeGeoKey: 1, GTRasterTypeGeoKey: 1 });
+
+export function heightTiff(minE: number, maxN: number, gsd: number, size: number, height: (e: number, n: number) => number): Uint8Array {
+  const data = new Float32Array(size * size);
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) data[r * size + c] = height(minE + (c + 0.5) * gsd, maxN - (r + 0.5) * gsd);
+  return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size), SampleFormat: [3], BitsPerSample: [32], GDAL_NODATA: '-9999' }));
+}
+
+export function rgbTiff(minE: number, maxN: number, gsd: number, size: number, colour: (e: number, n: number) => [number, number, number]): Uint8Array {
+  const data = new Uint8Array(size * size * 3);
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) data.set(colour(minE + (c + 0.5) * gsd, maxN - (r + 0.5) * gsd), (r * size + c) * 3);
+  return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size), SamplesPerPixel: 3, PhotometricInterpretation: 2, BitsPerSample: [8, 8, 8] }));
+}
+
+/** The addresses in the columns of the official directory (tools/map/world/address.ts). */
+export function addressCsv(list: readonly Address[]): string {
+  const q = (s: string): string => `"${s.replaceAll('"', '""')}"`;
+  return ['STN_LABEL;ADR_NUMBER;ZIP_LABEL;ADR_STATUS;ADR_EASTING;ADR_NORTHING', ...list.map((a) => [q(a.street), q(a.number), q(a.place), 'real', a.e.toFixed(1), a.n.toFixed(1)].join(';'))].join('\n');
+}
+
+/** Collects source files in a folder and writes their manifest. */
+export class SourcePackage {
+  readonly dir: string;
+  private readonly entries: ManifestEntry[] = [];
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  async add(collection: string, dataset: string, asset: string, bytes: Uint8Array, date: string): Promise<void> {
+    await mkdir(path.join(this.dir, collection), { recursive: true });
+    await writeFile(path.join(this.dir, collection, asset), bytes);
+    this.entries.push({ dataset, collection, item: asset.replace(/\..*$/, ''), itemDate: date, asset, size: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), path: `${collection}/${asset}`, href: '' });
+  }
+
+  /** Adds a GeoPackage, named after its contents: the build unpacks it once per name. */
+  async addTables(collection: string, dataset: string, tables: Tables, date: string): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+    const tmp = path.join(this.dir, 'tables.tmp.gpkg');
+    await rm(tmp, { force: true });
+    writeGeoPackage(tmp, tables);
+    const bytes = new Uint8Array(await readFile(tmp));
+    await rm(tmp);
+    const id = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+    await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipSync({ [`osm_${id}.gpkg`]: bytes }, { level: 6 }), date);
+  }
+
+  async finish(info: Pick<Manifest, 'source' | 'open'>): Promise<void> {
+    const manifest: Manifest = { ...info, updated: new Date().toISOString(), entries: this.entries };
+    await writeFile(path.join(this.dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  }
+}

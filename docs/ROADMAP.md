@@ -175,6 +175,7 @@ Player contributions that define the ground, vegetation, walls and roads, so the
 - [ ] Sharing house packages privately with family and friends
 - [ ] Historic and fictional themes
 - [ ] Community contributions to the map: edits as records, review, history, and a licence for contributed data (ODbL or CC BY 4.0, open, spec §13)
-- [ ] OpenStreetMap as a further data source
+- [x] OpenStreetMap as a further data source: a square outside Switzerland (`tools/osm-import`, experimental)
+- [ ] OpenStreetMap: streaming several squares as one world, finer terrain where a country publishes it
 - [ ] 3D Tiles export of the world for other engines (for example Cesium for Unreal or Unity)
 - [ ] Public release, after the privacy and legal review
