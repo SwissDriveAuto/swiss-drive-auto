@@ -1102,3 +1102,18 @@ kbd {
   color: #a9b3c4;
   padding-left: 18px;
 }
+
+/* the × that closes a panel or box, at its top right (race-map.ts `closeButton`) */
+.panel-close {
+  flex: none;
+  min-width: 28px;
+  padding: 0 7px;
+  font-size: 18px;
+  line-height: 24px;
+}
+#race-design .race-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}

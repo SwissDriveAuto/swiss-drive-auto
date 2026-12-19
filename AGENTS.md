@@ -57,6 +57,12 @@ If personal information is found in the history, stop and tell the owner; do not
 - Write whole sentences with placeholders and plural forms, never sentences glued from pieces. The rules are in `viewer/src/i18n/README.md`, which also says how to add a language.
 - Console and log messages, developer errors, units, place names and data credits stay as they are.
 
+### User interface
+
+- Keep buttons to a minimum: no button for what a key, a click on the item itself or an existing button already does. When you fix or change a part of the UI, apply these rules to it.
+- A panel, dialog or box that can be closed has a **×** at its top right (`closeButton` in `viewer/src/race-map.ts`), with a tooltip and `aria-label` saying what it closes; never a "Close" text button.
+- **Escape** closes the topmost open dialog or box first (an editor, a picked item's box), and only then what is under it (for example the map).
+
 ### Other hosts
 
 - Other apps, including hosted clients, depend on this engine and its tools. Put shared fixes and features in the engine so every host benefits. Expose host choices through public options or hooks (`viewer/ENGINE.md`). Keep private client names and client-specific logic out of this repository.

@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Șterge',
   'races.button.reallyDelete': 'Sigur ștergi?',
   'races.button.deleteTip': 'Mută cursa în dosarul coșului de gunoi (nu e ștearsă de pe disc)',
-  'races.button.close': 'Închide',
+  'races.button.closeBox': 'Închide această casetă',
   'races.button.useDefault': 'Valoarea cursei',
   'races.button.useDefaultTip': 'Înapoi la lățimea implicită a cursei ({width} m); punctele de control noi o vor urma din nou',
   'races.button.testFromHere': 'Testează de aici',

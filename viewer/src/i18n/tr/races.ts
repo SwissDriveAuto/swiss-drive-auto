@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Sil',
   'races.button.reallyDelete': 'Gerçekten silinsin mi?',
   'races.button.deleteTip': 'Yarışı çöp klasörüne taşı (diskten silinmez)',
-  'races.button.close': 'Kapat',
+  'races.button.closeBox': 'Bu kutuyu kapat',
   'races.button.useDefault': 'Yarış varsayılanı',
   'races.button.useDefaultTip': 'Yarışın varsayılan genişliğine dön ({width} m); sonraki yeni kontrol noktaları yine onu izler',
   'races.button.testFromHere': 'Buradan test et',

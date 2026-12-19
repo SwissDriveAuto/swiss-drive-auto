@@ -11,7 +11,6 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Tscherna l’emprim in punct: clicca sin la charta u tschertga',
   'map.button.centre': 'Centrar sin mai',
   'map.button.centre.title': 'Centrar sin tia posiziun (C; gamepad Y)',
-  'map.button.close': 'Serrar',
   'map.button.close.title': 'Serrar la charta (M u Esc; gamepad B)',
   'map.button.copy': 'Copiar',
   'map.binding.keyPad': '{key}; gamepad {pad}',

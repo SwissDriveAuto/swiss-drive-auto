@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Supprimer',
   'races.button.reallyDelete': 'Vraiment supprimer ?',
   'races.button.deleteTip': 'Déplacer la course dans la corbeille (elle n’est pas effacée du disque)',
-  'races.button.close': 'Fermer',
+  'races.button.closeBox': 'Fermer ce cadre',
   'races.button.useDefault': 'Largeur de la course',
   'races.button.useDefaultTip': 'Revenir à la largeur par défaut de la course ({width} m) ; les nouveaux points de passage la suivront à nouveau',
   'races.button.testFromHere': 'Essai d’ici',

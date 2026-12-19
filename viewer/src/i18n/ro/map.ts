@@ -11,7 +11,6 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Alege mai întâi un punct: dă clic pe hartă sau caută',
   'map.button.centre': 'Centrează pe mine',
   'map.button.centre.title': 'Centrează pe poziția ta (C; gamepad Y)',
-  'map.button.close': 'Închide',
   'map.button.close.title': 'Închide harta (M sau Esc; gamepad B)',
   'map.button.copy': 'Copiază',
   'map.binding.keyPad': '{key}; gamepad {pad}',

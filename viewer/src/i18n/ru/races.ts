@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Удалить',
   'races.button.reallyDelete': 'Точно удалить?',
   'races.button.deleteTip': 'Переместить гонку в папку корзины (с диска она не удаляется)',
-  'races.button.close': 'Закрыть',
+  'races.button.closeBox': 'Закрыть это окно',
   'races.button.useDefault': 'Ширина по умолчанию',
   'races.button.useDefaultTip': 'Вернуть ширину гонки по умолчанию ({width} m); новые контрольные точки снова будут её использовать',
   'races.button.testFromHere': 'Тест отсюда',

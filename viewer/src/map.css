@@ -75,6 +75,16 @@
   width: 260px;
   padding: 10px 12px;
 }
+/* the map's ×, at the top right of the side panel */
+#map-screen .map-side .map-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+#map-screen .map-side .map-here,
+#map-screen .map-side .map-here:empty + .map-coords {
+  padding-right: 30px;
+}
 #map-screen .map-here {
   font-weight: 600;
   margin-bottom: 4px;

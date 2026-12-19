@@ -20,7 +20,7 @@
  */
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
-import { boostModeText, button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
+import { boostModeText, button, closeButton, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
 import { editorUndoInField, sameSelection, selectionLabel, selectionName, testTip, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
@@ -324,7 +324,7 @@ export class Designer3d {
     const p = e.pose(s);
     const k = (id: ActionId) => this.host.keys(id);
     const parts: (Node | string)[] = [
-      el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.design.title', { name: r.name })}${e.dirty ? ' *' : ''}` })),
+      el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.design.title', { name: r.name })}${e.dirty ? ' *' : ''}` }), closeButton(t('races.design.closeTip', { key: k('design') }), () => void this.toggle(false))),
       el('div', { className: 'race-title', textContent: [selectionLabel(s), t('races.design.checkpoints', { count: r.checkpoints.length }), t('races.info.ramps', { count: r.ramps.length })].join(' · ') }),
       el('small', { textContent: t('races.design.adds', { key: k('design-add'), what: e.insertText }) }),
     ];
@@ -369,7 +369,6 @@ export class Designer3d {
         button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.design.saveTip', { key: k('design-save') }), () => void this.host.races.save(), !e.dirty),
         this.testButton(e.race, s, k('design-test')),
         button(t('races.design.map'), t('races.design.mapTip'), () => this.host.openMap()),
-        button(t('races.button.close'), t('races.design.closeTip', { key: k('design') }), () => void this.toggle(false)),
       ),
     );
     if (c && !obj)

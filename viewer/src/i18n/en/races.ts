@@ -61,7 +61,7 @@ export const races = {
   'races.button.delete': 'Delete',
   'races.button.reallyDelete': 'Really delete?',
   'races.button.deleteTip': 'Move the race into the trash folder (not deleted from the disk)',
-  'races.button.close': 'Close',
+  'races.button.closeBox': 'Close this box',
   'races.button.useDefault': 'Use race default',
   'races.button.useDefaultTip': 'Back to the race default width ({width} m); later new checkpoints follow it again',
   'races.button.testFromHere': 'Test from here',
