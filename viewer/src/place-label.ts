@@ -9,15 +9,17 @@
  * on demand: `resolvePlaceLabel` waits for them.
  */
 import { addressText, describeLocation, type AddressTile, type AddressTiles } from './location.ts';
+import { t } from './locale.ts';
 
 /** The address of the building clicked: the nearest within this, m. */
 export const POINT_ADDRESS_REACH = 30;
 /** Tiles are read within this of the point, m (the location line's street number reach). */
 const READ_RADIUS = 100;
-export const POINT_LABEL = 'Point on the map';
+/** The label of a point with nothing named near it, in the active language. */
+export const pointFallback = (): string => t('map.point');
 
 /** A clicked point: the address there, else the location line there, else `fallback`. */
-export function pointLabel(tiles: readonly AddressTile[], x: number, z: number, fallback: string = POINT_LABEL): string {
+export function pointLabel(tiles: readonly AddressTile[], x: number, z: number, fallback: string = pointFallback()): string {
   const address = addressText(tiles, x, z, POINT_ADDRESS_REACH);
   if (address) return address;
   return describeLocation(tiles, { x, z, driving: false, aboveGround: 0 }).text || fallback;
