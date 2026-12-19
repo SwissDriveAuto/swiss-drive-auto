@@ -98,6 +98,19 @@ export function toolState(race: Pick<RaceDoc, 'start' | 'finish' | 'kind'>, tool
   return 'ok';
 }
 
+/**
+ * Makes `parent`'s children be `nodes`, in order, without moving a node that already stands in its place: a focused field
+ * that is removed and added again loses its focus (and an input method's composition).
+ */
+export function syncChildren(parent: HTMLElement, nodes: readonly Node[]): void {
+  const keep = new Set<Node>(nodes);
+  for (const child of [...parent.childNodes]) if (!keep.has(child)) child.remove();
+  nodes.forEach((node, i) => {
+    const at = parent.childNodes[i];
+    if (at !== node) parent.insertBefore(node, at ?? null);
+  });
+}
+
 /** The tool to use when `tool` cannot be: the Start tool without a start, Checkpoint once the start is placed, Select once the finish is. */
 export function usableTool(race: Pick<RaceDoc, 'start' | 'finish' | 'kind'>, tool: Tool): Tool {
   const state = toolState(race, tool);
@@ -317,6 +330,9 @@ export class RaceMap implements MapOverlay {
   private listOpen = false;
   /** The list's search field and filters (kept, so they keep the focus while the list is drawn again). */
   private readonly search: HTMLInputElement;
+  /** The search and New on one line; it stays mounted between renders, so typing in the search is never interrupted. */
+  private readonly searchRow = el('div', { className: 'race-new' });
+  private newButton: HTMLElement | undefined;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
   private page = 0;
@@ -550,7 +566,7 @@ export class RaceMap implements MapOverlay {
     if (table) {
       // the search and (on "My races") New on one line, New on the right
       const mine = !page;
-      if (all.length || mine) parts.push(el('div', { className: 'race-new' }, ...(all.length ? [this.search] : []), ...(mine ? [button(t('races.button.new'), t('races.button.newTip'), () => void races.create())] : [])));
+      if (all.length || mine) parts.push(this.updateSearchRow(all.length > 0, mine));
       if (rows.length) parts.push(raceTable(rows, boardColumn));
       if (mine && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (all.length && !shown.length) {
@@ -566,9 +582,20 @@ export class RaceMap implements MapOverlay {
     this.panel.classList.toggle('with-table', table && rows.length > 0);
     const focused = active === this.search || active === this.timeFilter || active === this.lapFilter ? active : undefined;
     const naming = !!this.nameField && active === this.nameField;
-    this.panel.replaceChildren(...parts);
+    syncChildren(this.panel, parts);
     if (focused?.isConnected) (focused as HTMLElement).focus();
     if (naming && this.nameField?.isConnected) this.nameField.focus();
+  }
+
+  /** The search row with the search (when there are races) and New (on "My races"); the search itself is never moved. */
+  private updateSearchRow(withSearch: boolean, withNew: boolean): HTMLElement {
+    const row = this.searchRow;
+    if (withSearch && this.search.parentNode !== row) row.prepend(this.search);
+    else if (!withSearch) this.search.remove();
+    this.newButton?.remove();
+    this.newButton = withNew ? button(t('races.button.new'), t('races.button.newTip'), () => void this.host.races.create()) : undefined;
+    if (this.newButton) row.append(this.newButton);
+    return row;
   }
 
   /** A race's row of the table: name (a click shows its box), kind, gates, time, best times and the actions used most. */
