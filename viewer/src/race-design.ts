@@ -21,7 +21,7 @@
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
 import { boostModeText, button, closeButton, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
-import { editorUndoInField, sameSelection, selectionLabel, selectionName, testTip, type Selection } from './race-editor.ts';
+import { editorUndoInField, sameSelection, selectionLabel, selectionName, shortcutLetter, testTip, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type BoostMode } from './ramp.ts';
@@ -94,8 +94,9 @@ export class Designer3d {
       if (!this.on || !(e.ctrlKey || e.metaKey) || (e.target instanceof HTMLInputElement && !editorUndoInField(e))) return;
       const ed = host.races.editor;
       if (!ed) return;
-      if (e.code === 'KeyZ' && !e.shiftKey) ed.undo();
-      else if (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey)) ed.redo();
+      const letter = shortcutLetter(e);
+      if (letter === 'z' && !e.shiftKey) ed.undo();
+      else if (letter === 'y' || (letter === 'z' && e.shiftKey)) ed.redo();
       else return;
       e.preventDefault();
     }, { signal: this.listening.signal });

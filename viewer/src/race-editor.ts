@@ -392,9 +392,22 @@ export class RaceEditor {
  * editor's undo / redo takes them (text fields such as names keep theirs).
  */
 export function editorUndoInField(e: KeyboardEvent): boolean {
-  if (!(e.ctrlKey || e.metaKey) || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return false;
+  const letter = shortcutLetter(e);
+  if (!(e.ctrlKey || e.metaKey) || (letter !== 'z' && letter !== 'y')) return false;
   const t = e.target;
   return (t instanceof HTMLInputElement && t.type === 'number') || t instanceof HTMLSelectElement;
+}
+
+/**
+ * The letter of a Ctrl / Cmd shortcut as the keyboard layout prints it (Ctrl+Z
+ * is undo on a QWERTZ keyboard too, where Z sits where QWERTY has Y); the
+ * key's position for layouts without Latin letters (Cyrillic). Game controls
+ * keep using positions (bindings.ts); only shortcuts named by a letter use this.
+ */
+export function shortcutLetter(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
+  const m = /^Key([A-Z])$/.exec(e.code);
+  return m ? m[1]!.toLowerCase() : '';
 }
 
 export const sameSelection = (a: Selection | undefined, b: Selection | undefined): boolean =>
