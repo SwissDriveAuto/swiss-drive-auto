@@ -9,6 +9,7 @@
  */
 import { runGates, type Pose, type RaceDoc } from './race-model.ts';
 import { formatDistance } from './route.ts';
+import { t } from './locale.ts';
 import { CAR_TOP_SPEED } from './settings.ts';
 import { CAR, SURFACES } from './vehicle.ts';
 
@@ -157,11 +158,11 @@ export function estimateRace(r: RaceDoc, topKmh: number, leg: (a: Pose, b: Pose)
 /** An estimated time to show: "about 3:05" (rounded to 5 s), "about 45 s" under a minute. */
 export function formatEstimate(s: number): string {
   const r = Math.max(5, Math.round(s / 5) * 5);
-  if (r < 60) return `about ${r} s`;
+  if (r < 60) return t('races.estimate.seconds', { seconds: r });
   const h = Math.floor(r / 3600);
   const m = Math.floor((r % 3600) / 60);
   const sec = String(r % 60).padStart(2, '0');
-  return h ? `about ${h}:${String(m).padStart(2, '0')}:${sec}` : `about ${m}:${sec}`;
+  return t('races.estimate.time', { time: h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}` });
 }
 
 /** The estimate's headline: "12.4 km · about 3:05". */
@@ -169,9 +170,9 @@ export const estimateHead = (e: RaceEstimate): string => `${formatDistance(e.len
 
 /** The estimate's headline and its fine print (how it was measured, the laps). */
 export function estimateText(e: RaceEstimate & { routed: boolean }, laps: number, topKmh: number): { head: string; detail: string } {
-  const lap = laps > 1 ? `${laps} laps of ${formatDistance(e.length / laps)}, ` : '';
+  const how = t(e.routed ? 'races.estimate.roads' : 'races.estimate.straight');
   return {
     head: estimateHead(e),
-    detail: `${lap}${e.routed ? 'along the roads' : 'partly straight lines, where the roads give no direct route'}; estimated time with the car at up to ${topKmh} km/h, braking for the bends`,
+    detail: laps > 1 ? t('races.estimate.detailLaps', { count: laps, length: formatDistance(e.length / laps), how, speed: topKmh }) : t('races.estimate.detail', { how, speed: topKmh }),
   };
 }

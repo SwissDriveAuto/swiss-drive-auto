@@ -10,6 +10,7 @@
  */
 import { GATE_TONES, LIMITS, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
+import { t } from './locale.ts';
 
 export type Selection = { kind: 'start' } | { kind: 'finish' } | { kind: 'checkpoint'; index: number } | { kind: 'ramp'; index: number };
 
@@ -214,7 +215,8 @@ export class RaceEditor {
   get insertText(): string {
     const i = this.insertIndex;
     const n = this.race.checkpoints.length;
-    return `checkpoint ${i + 1}, ${i === n ? (n ? `at the end (after checkpoint ${n})` : 'the first') : i === 0 ? 'right after the start' : `after checkpoint ${i}`}`;
+    if (i === n) return n ? t('races.insert.end', { n: i + 1, last: n }) : t('races.insert.first', { n: i + 1 });
+    return i === 0 ? t('races.insert.afterStart', { n: i + 1 }) : t('races.insert.after', { n: i + 1, prev: i });
   }
 
   /** The gate a new checkpoint follows (the one before it in the order, else the start). */
@@ -399,8 +401,16 @@ export const sameSelection = (a: Selection | undefined, b: Selection | undefined
 
 /** A label for a selection: "Start", "Checkpoint 3", "Finish", "Ramp 2". */
 export function selectionLabel(s: Selection | undefined): string {
-  if (!s) return 'Nothing selected';
-  if (s.kind === 'start') return 'Start';
-  if (s.kind === 'finish') return 'Finish';
-  return `${s.kind === 'ramp' ? 'Ramp' : 'Checkpoint'} ${s.index + 1}`;
+  if (!s) return t('races.sel.none');
+  if (s.kind === 'start') return t('races.sel.start');
+  if (s.kind === 'finish') return t('races.sel.finish');
+  return t(s.kind === 'ramp' ? 'races.sel.ramp' : 'races.sel.checkpoint', { n: s.index + 1 });
+}
+
+/** A selection named inside a sentence: "checkpoint 3" in English (languages that capitalise nouns keep them). */
+export function selectionName(s: Selection | undefined): string {
+  if (!s) return t('races.selInline.none');
+  if (s.kind === 'start') return t('races.selInline.start');
+  if (s.kind === 'finish') return t('races.selInline.finish');
+  return t(s.kind === 'ramp' ? 'races.selInline.ramp' : 'races.selInline.checkpoint', { n: s.index + 1 });
 }

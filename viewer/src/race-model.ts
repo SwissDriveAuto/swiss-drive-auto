@@ -22,6 +22,7 @@ import type { Checkpoint as Pose } from './race.ts';
 import { checkRamp, type Ramp } from './ramp.ts';
 import type { VehicleKind } from './vehicle.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
+import { t } from './locale.ts';
 
 export type { Pose };
 
@@ -232,8 +233,8 @@ export function inFrame(race: RaceDoc, now: PackageStamp): RaceDoc {
 
 /** Whether `doc` was made on a package with the same origin and data as `stamp` ('' when it was; else what differs). */
 export function stampDiffers(made: PackageStamp, now: PackageStamp): string {
-  if (made.origin && now.origin && (Math.abs(made.origin.e0 - now.origin.e0) > 0.5 || Math.abs(made.origin.n0 - now.origin.n0) > 0.5)) return 'made on a package with another origin: positions will not fit';
-  if (made.data !== now.data) return 'made on other data (the package was rebuilt since): check the gates';
+  if (made.origin && now.origin && (Math.abs(made.origin.e0 - now.origin.e0) > 0.5 || Math.abs(made.origin.n0 - now.origin.n0) > 0.5)) return t('races.mismatch.origin');
+  if (made.data !== now.data) return t('races.mismatch.data');
   return '';
 }
 
@@ -255,9 +256,9 @@ export interface RunGate extends Pose {
 
 /** Whether a race can be driven: a start and at least one gate to pass. */
 export function playable(race: RaceDoc): string {
-  if (!race.start) return 'it has no start';
-  if (race.kind === 'circuit' && race.checkpoints.length < 1) return 'a circuit needs at least one checkpoint';
-  if (race.kind === 'sprint' && race.checkpoints.length < 1 && !race.finish) return 'it has no checkpoints and no finish';
+  if (!race.start) return t('races.problem.noStart');
+  if (race.kind === 'circuit' && race.checkpoints.length < 1) return t('races.problem.circuitCheckpoint');
+  if (race.kind === 'sprint' && race.checkpoints.length < 1 && !race.finish) return t('races.problem.noGates');
   return '';
 }
 
@@ -470,8 +471,9 @@ export const classKey = (c: RaceClass): string => `${c.vehicle}${c.trees ? '' : 
 
 /** How a class is named after a time ("on the motorbike, without trees"; nothing for the default class). */
 export function classLabel(c: RaceClass): string {
-  const parts = [...(c.vehicle === 'bike' ? ['on the motorbike'] : []), ...(c.trees ? [] : ['without trees'])];
-  return parts.join(', ');
+  const bike = c.vehicle === 'bike';
+  if (bike) return t(c.trees ? 'races.class.bike' : 'races.class.bikeNoTrees');
+  return c.trees ? '' : t('races.class.noTrees');
 }
 
 /** The keys a class may have in a result file's `classes`. */
