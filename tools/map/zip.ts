@@ -6,6 +6,7 @@
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { threadId } from 'node:worker_threads';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createInflateRaw } from 'node:zlib';
@@ -45,20 +46,23 @@ export async function firstZipEntryStream(file: string): Promise<Readable> {
  * Extracts the first file of `zipFile` next to it (or into `dir`), once:
  * returns its path, extracting only when it is not there yet (through a
  * `.part` file, so an interrupted extraction is never taken for a complete one).
+ * Workers may extract the same archive at once: each has its own `.part` file
+ * and the first one to finish wins.
  */
 export async function extractFirstEntry(zipFile: string, log: (line: string) => void = () => {}, dir = path.dirname(zipFile)): Promise<string> {
   const { name } = await firstZipEntry(zipFile);
   await mkdir(dir, { recursive: true });
   const target = path.join(dir, path.basename(name));
   if (existsSync(target)) return target;
-  const part = `${target}.part`;
+  const part = `${target}.${process.pid}-${threadId}.part`;
   log(`extracting ${path.basename(name)} from ${path.basename(zipFile)} (once)…`);
   try {
     await pipeline(await firstZipEntryStream(zipFile), createWriteStream(part));
     await rename(part, target);
   } catch (err) {
     await rm(part, { force: true });
-    throw err;
+    // Windows refuses to replace a file another worker has open already
+    if (!existsSync(target)) throw err;
   }
   return target;
 }
