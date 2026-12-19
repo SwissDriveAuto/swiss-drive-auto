@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BoostTracker, boostTarget, checkRamp, isPad, MAX_BOOST_SPEED, rampGround, rampRise, rampSurface, type Ramp } from './ramp.ts';
+import { BoostTracker, boostTarget, checkRamp, isPad, MAX_BOOST_SPEED, rampGround, rampPush, rampRise, rampSurface, type Ramp } from './ramp.ts';
 import { Problems } from './race-model.ts';
 
 /** An invented ramp: foot at (0, 0), rising northwards (−z) over 10 m at 15°. */
@@ -28,6 +28,32 @@ describe('ramps', () => {
     assert.ok(rampGround(ramp, flat, 0, -1, 100) !== undefined, 'at the foot from the road');
     assert.ok(rampGround(ramp, flat, 0, -9, atTop - 0.3) !== undefined, 'on it near the top');
     assert.equal(rampGround(ramp, flat, 0, -9.9, 100), undefined, 'the high back from the road: a wall, not a step');
+  });
+
+  it('are walls for vehicles only where the surface is out of reach above the wheels', () => {
+    const steep: Ramp = { ...ramp, angle: 45 };
+    const top = 100 + rampRise(steep);
+    // beyond the high back, on the road: pushed away from it (north, −z)
+    const back = rampPush(steep, flat, 0, 100, -10.5, 0.9);
+    assert.ok(back && back.z < -0.3 && Math.abs(back.x) < 1e-9, 'the back is a wall');
+    // beside the high part: pushed out sideways (east, +x)
+    const side = rampPush(steep, flat, 2.5, 100, -8, 0.9);
+    assert.ok(side && side.x > 0.3 && Math.abs(side.z) < 1e-9, 'the high side is a wall');
+    // driving up it, at the lip with the body past the top edge, and beside the low part near the foot
+    assert.equal(rampPush(steep, flat, 0, 100, 0.5, 0.9), undefined, 'at the foot');
+    assert.equal(rampPush(steep, flat, 0, 100 + 5, -5, 0.9), undefined, 'on it');
+    assert.equal(rampPush(steep, flat, 0, top - 0.2, -10.4, 0.9), undefined, 'leaving the top edge');
+    assert.equal(rampPush(steep, flat, 2.5, 100, -1, 0.9), undefined, 'beside the low part (it can be driven onto)');
+    // fallen inside the high part: out through the nearest edge (here the east side)
+    const inside = rampPush(steep, flat, 1.8, 100, -8, 0.9);
+    assert.ok(inside && inside.x > 0.9, 'out of the wedge');
+    // under it (a road below), far from it, and a flat pad: nothing
+    assert.equal(rampPush(steep, flat, 0, 90, -10.5, 0.9), undefined, 'under it');
+    assert.equal(rampPush(steep, flat, 5, 100, -8, 0.9), undefined, 'clear of it');
+    assert.equal(rampPush({ ...steep, angle: 0 }, flat, 0, 100, -5, 0.9), undefined, 'a pad');
+    // turned: the push turns with it
+    const turned = rampPush({ ...steep, yaw: Math.PI / 2 }, flat, -10.5, 100, 0, 0.9);
+    assert.ok(turned && turned.x < -0.3 && Math.abs(turned.z) < 1e-9, 'a ramp rising west pushes a car beyond its back further west');
   });
 
   it('boost by a percentage, to a target speed or by an added speed', () => {

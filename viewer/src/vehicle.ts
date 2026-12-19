@@ -53,7 +53,7 @@ export interface VehicleEnv {
   /** Ground height under (x, z) for a car whose wheels are near height `nearY`; undefined where there is no ground (outside the map). */
   groundAt(x: number, z: number, nearY: number): number | undefined;
   surfaceAt(x: number, z: number): Surface;
-  /** Bridge contact is evaluated at wheel height, below the building probes. */
+  /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
   /** Buildings and other obstacles, as for the walker. */
   obstacles?: Pick<CollisionWorld, 'pushOut'>;

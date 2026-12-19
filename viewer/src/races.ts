@@ -591,6 +591,7 @@ export class Races {
     if (this.attached === d) return;
     this.attached = d;
     d.extraGround = (x, z, nearY) => this.scene.rampGroundAt(x, z, nearY);
+    d.extraWalls = (x, y, z, radius) => this.scene.rampPushAt(x, y, z, radius);
     d.onStep = (dt) => this.step(d, dt);
   }
 

@@ -5,6 +5,7 @@ import type { Vector3 } from 'three';
 import { BIKE, Bike, rampLean } from './bike.ts';
 import type { CollisionWorld } from './collider.ts';
 import { Driving } from './drive.ts';
+import { rampGround, rampPush, type Ramp } from './ramp.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { Vehicle, type DriveVehicle, type Surface, type VehicleEnv, type VehicleInput } from './vehicle.ts';
 import { Walker } from './walker.ts';
@@ -228,6 +229,43 @@ describe('motorbike', () => {
     const car = distance(new Vehicle(env(wedge(15))));
     const bike = distance(new Bike(env(wedge(15))));
     assert.ok(car > 5 && bike > car * 1.1, `bike ${bike.toFixed(1)} m, car ${car.toFixed(1)} m`);
+  });
+
+  it('rides up a race ramp of any angle and flies off it, car and bike, but stops at its back', () => {
+    /** A race ramp on flat ground, rising north from z = 0, as the driving mode sees it (ground and walls from the ramp). */
+    const rampEnv = (r: Ramp): VehicleEnv => {
+      const base = { foot: BASE, top: BASE };
+      return {
+        groundAt: (x, z, nearY) => Math.max(BASE, rampGround(r, base, x, z, nearY) ?? BASE),
+        surfaceAt: () => 'paved',
+        railPush: (x, y, z, radius) => rampPush(r, base, x, y, z, radius),
+      };
+    };
+    for (const angle of [20, 35, 45])
+      for (const make of [(e: VehicleEnv) => new Vehicle(e), (e: VehicleEnv) => new Bike(e)]) {
+        const r: Ramp = { x: 0, z: 0, yaw: 0, length: 6, width: 4, angle, boost: { mode: 'off', value: 50 } };
+        const v = make(rampEnv(r));
+        launch(v, 20, 14);
+        let hit = false;
+        let peak = 0;
+        let landed = false;
+        ride(v, 12, input(0.5), () => {
+          hit ||= v.hit;
+          peak = Math.max(peak, v.position.y - BASE);
+          landed = v.position.z < -6 && v.grounded;
+          return landed;
+        });
+        const what = `${v.kind} at ${angle}°`;
+        assert.ok(!hit, `${what}: never caught on the ramp`);
+        assert.ok(peak > 6 * Math.tan((angle * Math.PI) / 180) + 1, `${what}: flies over its top edge (${peak.toFixed(1)} m)`);
+        assert.ok(landed && !(v instanceof Bike && v.crash), `${what}: lands beyond it`);
+      }
+    // into the high back from beyond it, driving south: a wall
+    const r: Ramp = { x: 0, z: 0, yaw: 0, length: 6, width: 4, angle: 35, boost: { mode: 'off', value: 50 } };
+    const car = new Vehicle(rampEnv(r));
+    car.place(0, -20, Math.PI);
+    ride(car, 4, input(1));
+    assert.ok(car.position.z < -6 && car.position.y - BASE < 0.1, `the car stays behind the back (z ${car.position.z.toFixed(1)})`);
   });
 
   it('flies off a small hump and off the top of a steep bank, but is not launched by a vertical step', () => {

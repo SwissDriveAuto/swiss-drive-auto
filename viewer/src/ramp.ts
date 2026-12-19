@@ -106,6 +106,51 @@ export function rampGround(r: Ramp, base: RampBase, x: number, z: number, nearY:
   return h !== undefined && h <= nearY + RAMP_REACH ? h : undefined;
 }
 
+/** How far below the ground under a ramp a vehicle no longer meets its walls (it passes under it, e.g. on a road below a bridge), m. */
+const UNDER = 2;
+
+/**
+ * How far to push a vehicle's body circle (centre (x, z), radius `radius`, wheels at height `y`) out of a
+ * ramp's sides and back: they are walls only where the surface is out of reach above the wheels (the rule
+ * of `rampGround`), so a vehicle driving on the ramp, or onto it at its foot or its low sides, never meets
+ * them and leaves the top edge cleanly. Undefined when there is nothing to push; a flat pad has no walls.
+ */
+export function rampPush(r: Ramp, base: RampBase, x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {
+  if (isPad(r)) return undefined;
+  const { u, v } = rampLocal(r, x, z);
+  const hw = r.width / 2;
+  const cu = Math.max(0, Math.min(r.length, u));
+  const cv = Math.max(-hw, Math.min(hw, v));
+  const du = u - cu;
+  const dv = v - cv;
+  const d = Math.hypot(du, dv);
+  if (d >= radius) return undefined;
+  const k = cu / r.length;
+  const ground = base.foot + (base.top - base.foot) * k;
+  if (ground + rampRise(r) * k <= y + RAMP_REACH || y < ground - UNDER) return undefined;
+  let pu: number;
+  let pv: number;
+  if (d > 1e-9) {
+    pu = (du / d) * (radius - d);
+    pv = (dv / d) * (radius - d);
+  } else {
+    // the centre is inside the wedge: out through the nearest edge
+    const edges = [
+      { dist: u, pu: -1, pv: 0 },
+      { dist: r.length - u, pu: 1, pv: 0 },
+      { dist: v + hw, pu: 0, pv: -1 },
+      { dist: hw - v, pu: 0, pv: 1 },
+    ];
+    const e = edges.reduce((a, b) => (b.dist < a.dist ? b : a));
+    pu = e.pu * (e.dist + radius);
+    pv = e.pv * (e.dist + radius);
+  }
+  // back to world: u along the heading (−sin yaw, −cos yaw), v to its right (cos yaw, −sin yaw)
+  const s = Math.sin(r.yaw);
+  const c = Math.cos(r.yaw);
+  return { x: -s * pu + c * pv, z: -c * pu - s * pv };
+}
+
 /** The speed a boost aims at for a car going `speed` m/s up the ramp (never slower, at most MAX_BOOST_SPEED; and never above the boost when the car is already faster than the cap). */
 export function boostTarget(b: Boost, speed: number): number {
   if (b.mode === 'off' || speed <= 0) return speed;

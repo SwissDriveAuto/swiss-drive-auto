@@ -61,6 +61,8 @@ export class Driving {
   view: CameraView = 'chase';
   /** More ground for the car (a race's ramps): a height at (x, z) for wheels near `nearY`, or undefined. */
   extraGround: ((x: number, z: number, nearY: number) => number | undefined) | undefined;
+  /** More soft walls for the car (a race's ramps): the push out for a body circle at (x, z) with its wheels at `y`, or undefined. */
+  extraWalls: ((x: number, y: number, z: number, radius: number) => { x: number; z: number } | undefined) | undefined;
   private readonly cam = new Vector3();
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
@@ -72,7 +74,7 @@ export class Driving {
       groundAt: (x: number, z: number, nearY: number) => this.groundAt(x, z, nearY),
       surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
       obstacles: world.obstacles,
-      railPush: world.roads.railPush.bind(world.roads),
+      railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius),
     };
     this.car = new Vehicle(env);
     this.bike = new Bike(env);
