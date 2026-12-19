@@ -13,8 +13,9 @@ export function uniqueName(name: string, taken: Iterable<string>): string {
   const n = name.trim().slice(0, LIMITS.name);
   const used = new Set([...taken].map(key));
   if (!used.has(key(n))) return n;
-  // "X 1" taken: the next is "X 2", not "X 1 1"
-  const base = n.replace(/ \d+$/, '');
+  // "X 1" taken while "X" is too: the next is "X 2", not "X 1 1"; a number of the name's own ("Route 66") stays
+  const stripped = n.replace(/ \d+$/, '');
+  const base = stripped !== n && used.has(key(stripped)) ? stripped : n;
   for (let i = 1; ; i++) {
     const suffix = ` ${i}`;
     const candidate = base.slice(0, LIMITS.name - suffix.length) + suffix;
@@ -30,7 +31,8 @@ export function autoRaceName(startTown: string, finishTown = ''): string {
   return b && key(b) !== key(a) ? `${a} – ${b}` : a;
 }
 
-/** Whether `name` is the placeholder of a race not named yet ("New race", "New race 2"). */
-export function isPlaceholderName(name: string, placeholder: string): boolean {
-  return key(name.replace(/ \d+$/, '')) === key(placeholder);
+/** Whether `name` is the placeholder of a race not named yet ("New race", "New race 2"), in any of the `placeholders` (the active language's and English). */
+export function isPlaceholderName(name: string, ...placeholders: string[]): boolean {
+  const k = key(name.replace(/ \d+$/, ''));
+  return placeholders.some((p) => key(p) === k);
 }

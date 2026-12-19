@@ -17,6 +17,10 @@ describe('race names', () => {
     assert.equal(uniqueName('Loop 1', ['Loop', 'Loop 1']), 'Loop 2');
   });
 
+  it("a number of the name's own stays", () => {
+    assert.equal(uniqueName('Route 66', ['Route 66']), 'Route 66 1');
+  });
+
   it('the number fits within the name limit', () => {
     const long = 'x'.repeat(LIMITS.name);
     const n = uniqueName(long, [long]);
@@ -35,5 +39,6 @@ describe('race names', () => {
     assert.ok(isPlaceholderName('New race', 'New race'));
     assert.ok(isPlaceholderName('new race 3', 'New race'));
     assert.ok(!isPlaceholderName('New race track', 'New race'));
+    assert.ok(isPlaceholderName('New race 2', 'Neues Rennen', 'New race'));
   });
 });

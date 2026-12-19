@@ -391,9 +391,10 @@ export class Races {
   }
 
   /** A new race (saved at once) and an editing session on it. */
-  /** The names of the player's own races (not shared ones), but race `except`'s. */
+  /** The names of the player's own races (not shared ones), unsaved ones as edited or in a draft too, but race `except`'s. */
   private names(except?: string): string[] {
-    return [...this.docs.values()].filter((r) => r.id !== except && !this.sharedIds.has(r.id)).map((r) => r.name);
+    const own = (r: RaceDoc) => r.id !== except && !this.sharedIds.has(r.id);
+    return [...this.docs.values(), ...this.drafts.values(), ...(this.editor ? [this.editor.race] : [])].filter(own).map((r) => r.name);
   }
 
   /** Makes a race and opens it in the editor; without a name it is "New race" until its start names it (race-naming.ts). */
@@ -421,8 +422,12 @@ export class Races {
         if (this.editor !== e || !e.autoName || this.autoNameKey !== k) return;
         const name = autoRaceName(a, b);
         if (name) e.setAutoName(uniqueName(name, this.names(r.id)));
+        // no town yet (the addresses still loading): asked again at the next change
+        else this.autoNameKey = '';
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (this.autoNameKey === k) this.autoNameKey = '';
+      });
   }
 
   /** Runs a store call; on failure says so (`what`: the note's key) and returns false. */
@@ -508,7 +513,8 @@ export class Races {
     this.drafts.delete(id);
     const e = new RaceEditor(doc);
     if (doc !== saved) e.dirty = true;
-    e.autoName = isPlaceholderName(doc.name, t('races.list.newRace'));
+    // the placeholder in the active language or English (a race started in another language keeps its name until renamed)
+    e.autoName = isPlaceholderName(doc.name, t('races.list.newRace'), 'New race');
     e.onChange = () => {
       this.autoName(e);
       this.sceneDirty = true;

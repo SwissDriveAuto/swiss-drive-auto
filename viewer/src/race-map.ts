@@ -656,7 +656,10 @@ export class RaceMap implements MapOverlay {
         this.nameField = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name, placeholder: r.name });
         this.nameField.setAttribute('aria-label', t('races.edit.renameTip'));
         this.render();
-        queueMicrotask(() => this.nameField?.select());
+        queueMicrotask(() => {
+          this.nameField?.focus();
+          this.nameField?.select();
+        });
       });
       return head;
     }
@@ -888,6 +891,11 @@ export class RaceMap implements MapOverlay {
     const e = this.editor;
     // Escape closes the box on top (the editor, a picked flag's box, the roads panel) before the map
     if (ev.code === 'Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+      if (e && this.nameField) {
+        // the name being changed is the box on top: Escape keeps the old name
+        this.nameField = undefined;
+        return this.render(), true;
+      }
       if (e) return this.host.races.closeEditor(), true;
       if (this.picked && this.listShown) return this.closePicked(), true;
       if (this.host.roadEditor?.open && !this.host.races.racing) return this.host.roadEditor.close(), true;
