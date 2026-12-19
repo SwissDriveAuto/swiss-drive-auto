@@ -262,6 +262,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Не удалось сохранить гонку',
   'races.note.saveFailed': 'Не удалось сохранить: {error}',
   'races.note.saved': 'Сохранено: {name}',
+  'races.note.savedTimesReset': 'Сохранено: {name}. Гонка изменилась, поэтому твоё лучшее время начинается заново.',
   'races.note.draftTaken': '{name}: восстановлены несохранённые изменения от {date} (сохрани, чтобы их оставить)',
   'races.note.notDrivable': 'Гонку {name} пока нельзя проехать: {problem}',
   'races.note.resultFailed': 'Результат не сохранён: {error}',

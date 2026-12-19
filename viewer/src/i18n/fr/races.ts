@@ -257,6 +257,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Impossible d’enregistrer la course',
   'races.note.saveFailed': 'Impossible d’enregistrer : {error}',
   'races.note.saved': 'Enregistrée : {name}',
+  'races.note.savedTimesReset': 'Enregistrée : {name}. La course a changé, tes meilleurs temps repartent de zéro.',
   'races.note.draftTaken': '{name} : modifications non enregistrées du {date} reprises (enregistre pour les garder)',
   'races.note.notDrivable': '{name} n’est pas encore praticable : {problem}',
   'races.note.resultFailed': 'Résultat non enregistré : {error}',

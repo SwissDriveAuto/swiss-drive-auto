@@ -257,6 +257,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Rennen konnte nicht gespeichert werden',
   'races.note.saveFailed': 'Speichern fehlgeschlagen: {error}',
   'races.note.saved': 'Gespeichert: {name}',
+  'races.note.savedTimesReset': 'Gespeichert: {name}. Das Rennen hat sich geändert, deine Bestzeiten beginnen von vorn.',
   'races.note.draftTaken': '{name}: ungespeicherte Änderungen vom {date} übernommen (speichere, um sie zu behalten)',
   'races.note.notDrivable': '{name} kann noch nicht gefahren werden: {problem}',
   'races.note.resultFailed': 'Ergebnis nicht gespeichert: {error}',

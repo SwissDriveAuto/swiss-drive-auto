@@ -255,6 +255,7 @@ export const races = {
   'races.note.saveRaceFailed': 'Could not save the race',
   'races.note.saveFailed': 'Could not save: {error}',
   'races.note.saved': 'Saved: {name}',
+  'races.note.savedTimesReset': 'Saved: {name}. The race changed, so your best times start again.',
   'races.note.draftTaken': '{name}: unsaved changes of {date} taken up (save to keep them)',
   'races.note.notDrivable': '{name} cannot be driven yet: {problem}',
   'races.note.resultFailed': 'Result not saved: {error}',

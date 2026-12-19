@@ -257,6 +257,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Impussibel da memorisar la cursa',
   'races.note.saveFailed': 'Impussibel da memorisar: {error}',
   'races.note.saved': 'Memorisà: {name}',
+  'races.note.savedTimesReset': 'Memorisà: {name}. La cursa è sa midada, tes megliers temps cumenzan da nov.',
   'races.note.draftTaken': '{name}: midadas betg memorisadas dal {date} reprendidas (memorisescha per las tegnair)',
   'races.note.notDrivable': '{name} na po anc betg vegnir manischada: {problem}',
   'races.note.resultFailed': 'Resultat betg memorisà: {error}',

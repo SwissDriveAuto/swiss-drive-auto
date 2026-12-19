@@ -261,6 +261,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Trka nije mogla da se sačuva',
   'races.note.saveFailed': 'Čuvanje nije uspelo: {error}',
   'races.note.saved': 'Sačuvano: {name}',
+  'races.note.savedTimesReset': 'Sačuvano: {name}. Trka se promenila, pa tvoja najbolja vremena počinju iznova.',
   'races.note.draftTaken': '{name}: preuzete nesačuvane izmene od {date} (sačuvaj da ih zadržiš)',
   'races.note.notDrivable': '{name} još ne može da se vozi: {problem}',
   'races.note.resultFailed': 'Rezultat nije sačuvan: {error}',

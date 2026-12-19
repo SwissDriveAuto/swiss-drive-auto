@@ -257,6 +257,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Impossibile salvare la gara',
   'races.note.saveFailed': 'Impossibile salvare: {error}',
   'races.note.saved': 'Salvata: {name}',
+  'races.note.savedTimesReset': 'Salvata: {name}. La gara è cambiata, quindi i tuoi migliori tempi ripartono da zero.',
   'races.note.draftTaken': '{name}: ripristinate le modifiche non salvate del {date} (salva per conservarle)',
   'races.note.notDrivable': '{name} non è ancora percorribile: {problem}',
   'races.note.resultFailed': 'Risultato non salvato: {error}',

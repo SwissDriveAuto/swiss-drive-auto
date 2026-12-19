@@ -260,6 +260,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Yarış kaydedilemedi',
   'races.note.saveFailed': 'Kaydedilemedi: {error}',
   'races.note.saved': 'Kaydedildi: {name}',
+  'races.note.savedTimesReset': 'Kaydedildi: {name}. Yarış değişti, bu yüzden en iyi sürelerin sıfırdan başlıyor.',
   'races.note.draftTaken': '{name}: {date} tarihli kaydedilmemiş değişiklikler geri yüklendi (saklamak için kaydet)',
   'races.note.notDrivable': '{name} henüz sürülemez: {problem}',
   'races.note.resultFailed': 'Sonuç kaydedilmedi: {error}',

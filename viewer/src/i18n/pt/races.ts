@@ -257,6 +257,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Não foi possível guardar a corrida',
   'races.note.saveFailed': 'Não foi possível guardar: {error}',
   'races.note.saved': 'Guardada: {name}',
+  'races.note.savedTimesReset': 'Guardada: {name}. A corrida mudou, por isso os teus melhores tempos recomeçam.',
   'races.note.draftTaken': '{name}: alterações por guardar de {date} recuperadas (guarda para as manteres)',
   'races.note.notDrivable': '{name} ainda não pode ser conduzida: {problem}',
   'races.note.resultFailed': 'Resultado não guardado: {error}',
