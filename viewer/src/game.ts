@@ -1591,8 +1591,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       {
         roads: dr.roads,
         terrainHeightAt: scenery.terrainHeightAt,
-        // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall
-        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name.startsWith('ramps/') || name === 'tunnels'),
+        // buildings, the house and tree trunks stop the car; the terrain is its ground, not a wall;
+        // a race's ramps are the car's ground and walls through the race (races.ts `attach`), not this mesh
+        obstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'trees' || name === 'tunnels'),
         cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       },
     );
@@ -1600,8 +1601,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.adopt(d.bikeModel.root);
     scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
-      const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', wall: 'into a wall' }[cause];
+      const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', fast: 'landed too fast', wall: 'into a wall' }[cause];
       hud.setNote(`Crash: ${why}. The bike is put back up in a moment`);
+      gamepad.rumble(1, 0.8, 450);
+    };
+    d.car.onCrash = () => {
+      hud.setNote('Crash: landed too fast. Brake in the air to land at a speed the car can hold');
       gamepad.rumble(1, 0.8, 450);
     };
     races?.attach(d);
@@ -1686,9 +1691,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // the right stick looks around the car (on the motorbike its up / down leans instead)
     const lookY = bike ? 0 : pad.look.y;
     k.yaw -= pad.look.x * PAD_TURN * dt;
-    k.pitch = Math.max(-1.2, Math.min(1.2, k.pitch + lookY * PAD_PITCH * dt));
-    // the camera swings back behind the car once the mouse and the stick are let go
-    if (!k.dragging && !pad.look.x && !lookY) {
+    k.pitch = Math.max(-1.5, Math.min(1.5, k.pitch + lookY * PAD_PITCH * dt));
+    // the camera swings back behind the car once the mouse and the stick are let go (in a jump it stays where it was looking until the landing)
+    if (!k.dragging && !pad.look.x && !lookY && d.vehicle.grounded) {
       const back = Math.exp(-2 * dt);
       k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
       k.pitch *= back;

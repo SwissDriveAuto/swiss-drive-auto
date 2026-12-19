@@ -20,8 +20,9 @@
  *   it fall back; braking brings it down. Steering on one wheel is weak.
  *   Leaning forward while braking hard lifts the rear (a stoppie).
  * - Air: leaning back or forward pitches the bike, steering turns and leans
- *   it a little. Landing too nose-down, too far back, sideways or leaned over
- *   is a crash; a good landing keeps the speed (on the rear wheel it lands in
+ *   it a little, braking slows it and the throttle speeds it up under its top
+ *   speed (vehicle.ts `AIR`). Landing too nose-down, too far back, sideways or leaned over,
+ *   or a jump far over the top speed, is a crash; a good landing keeps the speed (on the rear wheel it lands in
  *   a wheelie).
  * - Crash (loop-out, stoppie over the bars, bad landing, a wall at speed): the
  *   rider is thrown, the bike slides and falls on its side; after
@@ -32,7 +33,7 @@
  * (−sin yaw, −cos yaw); pitch nose up positive; roll left side up positive.
  */
 import { Euler, Vector3 } from 'three';
-import { CAR, collideBody, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { airSpeed, CAR, collideBody, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -125,7 +126,7 @@ export const BIKE = {
 /** The bike's built-in top speed on paved roads, km/h (`topSpeedScale` 1). */
 export { BIKE_TOP_SPEED_KMH as BIKE_TOP_SPEED } from './settings.ts';
 
-export type CrashCause = 'loop' | 'endo' | 'landing' | 'wall';
+export type CrashCause = 'loop' | 'endo' | 'landing' | 'fast' | 'wall';
 
 export interface BikeCrash {
   /** Seconds since the crash. */
@@ -164,6 +165,8 @@ export class Bike implements DriveVehicle {
   braking = false;
   surface: Surface = 'paved';
   hit = false;
+  /** Seconds in the air so far (0 on the ground). */
+  airTime = 0;
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale = 1;
@@ -275,6 +278,7 @@ export class Bike implements DriveVehicle {
     const top = s.topSpeed * this.topSpeedScale;
     this.braking = input.handbrake || (throttle < 0 && vf > 0.5) || (throttle > 0 && vf < -0.5);
     this.compress = Math.max(0, this.compress - dt * 2.5);
+    this.airTime = this.grounded ? 0 : this.airTime + dt;
 
     if (this.grounded) {
       // steering: the lock shrinks with speed, and almost goes on one wheel
@@ -328,6 +332,7 @@ export class Bike implements DriveVehicle {
       // the velocity in the bike's frame before it turns: it turns with the bike
       vf = wx * -Math.sin(this.yaw) + wz * -Math.cos(this.yaw);
       vr = wx * Math.cos(this.yaw) - wz * Math.sin(this.yaw);
+      vf = airSpeed(vf, throttle, BIKE.engine, BIKE_SURFACES.paved.topSpeed * this.topSpeedScale, dt);
       this.yaw -= steerIn * A.yaw * dt;
       this.roll += (steerIn * 0.35 - this.roll) * Math.min(1, dt * 3);
       this.steer += (0 - this.steer) * Math.min(1, dt * 4);
@@ -475,9 +480,9 @@ export class Bike implements DriveVehicle {
     const ok = rel > -L.noseDown && rel < L.tail && sideways < L.side && Math.abs(this.roll) < L.roll;
     this.lastLanding = { rel, ok };
     this.groundPitch = g.pitch;
-    if (!ok) {
+    if (!ok || landsTooFast(this.airTime, this.vx, this.vz, BIKE_SURFACES.paved.topSpeed * this.topSpeedScale)) {
       this.wheelie = 0;
-      this.startCrash('landing');
+      this.startCrash(ok ? 'fast' : 'landing');
       return;
     }
     this.compress = Math.max(this.compress, Math.min(1, impact / 8));
