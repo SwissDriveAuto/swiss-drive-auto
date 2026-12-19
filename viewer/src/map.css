@@ -252,27 +252,129 @@
   flex: 1;
   min-width: 0;
 }
-#map-screen .race-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
+#map-screen .map-races.with-table {
+  width: min(640px, calc(100vw - 320px));
 }
-#map-screen .race-list li {
+#map-screen .race-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+#map-screen .race-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: #93a3ad;
+  padding: 2px 4px 4px;
+  white-space: nowrap;
+}
+#map-screen .race-table td {
   padding: 6px 4px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
+  vertical-align: top;
 }
-#map-screen .race-list li.editing {
+#map-screen .race-table td.rc-kind,
+#map-screen .race-table td.rc-gates,
+#map-screen .race-table td.rc-time,
+#map-screen .race-table td.rc-best {
+  white-space: nowrap;
+}
+#map-screen .race-table td.rc-name {
+  overflow-wrap: anywhere;
+  min-width: 8em;
+}
+#map-screen .race-table td.rc-actions {
+  text-align: right;
+}
+#map-screen .race-table tr.editing td {
   background: rgba(255, 210, 26, 0.08);
 }
-#map-screen .race-list li small {
+#map-screen .race-table small {
+  display: block;
   color: #93a3ad;
 }
-#map-screen .race-list .map-buttons {
-  margin-top: 4px;
-}
-#map-screen .race-list button {
+#map-screen .race-table button {
   padding: 3px 7px;
   font-size: 12px;
+}
+/* the estimate, before the first run: its own colour */
+#map-screen .race-estimate-time {
+  color: #8fd3ff;
+  font-style: italic;
+}
+#map-screen .race-no-time {
+  color: #5d6c75;
+}
+#map-screen .race-marker {
+  font-size: 12px;
+}
+#map-screen .visually-hidden-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#map-screen .race-picked-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+@media (max-width: 700px) {
+  #map-screen .map-races,
+  #map-screen .map-races.with-table {
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+  #map-screen .race-table thead {
+    display: none;
+  }
+  /* name, time and actions on the first line; kind, gates and best on the second */
+  #map-screen .race-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 6px 2px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  #map-screen .race-table tr::after {
+    content: '';
+    flex-basis: 100%;
+    order: 1;
+  }
+  #map-screen .race-table tr.editing {
+    background: rgba(255, 210, 26, 0.08);
+  }
+  #map-screen .race-table td {
+    padding: 0;
+    border: 0;
+    background: none !important;
+  }
+  #map-screen .race-table td.rc-name {
+    flex: 1 1 0;
+    min-width: 6em;
+  }
+  #map-screen .race-table td.rc-kind,
+  #map-screen .race-table td.rc-gates,
+  #map-screen .race-table td.rc-best {
+    order: 2;
+    color: #93a3ad;
+    font-size: 12px;
+  }
+  #map-screen .race-table td.rc-kind div,
+  #map-screen .race-table td.rc-gates div,
+  #map-screen .race-table td.rc-best > div > div {
+    display: inline;
+  }
+  #map-screen .race-table td.rc-kind div + div::before,
+  #map-screen .race-table td.rc-gates div + div::before,
+  #map-screen .race-table td.rc-best > div > div + div::before {
+    content: ' · ';
+  }
 }
 #map-screen .race-edit {
   margin-top: 8px;

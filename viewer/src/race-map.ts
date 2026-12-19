@@ -22,8 +22,9 @@ import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testT
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
-import { estimateHead, estimateText } from './race-time.ts';
-import { findRoute, type NavGraph, type Route } from './route.ts';
+import { estimateText, formatEstimate } from './race-time.ts';
+import { raceRow, TYPICAL_RUNS, type RaceRow } from './race-rows.ts';
+import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
 import { t, type EngineKey } from './locale.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 
@@ -50,6 +51,8 @@ export interface RaceMapHost {
   closeMap(): void;
   /** Centres the map on a point. */
   centre?(x: number, z: number): void;
+  /** Shows a box of the map whole (the start flags of the list's page); `cover`: where the races panel ends on the left (viewport x). map-screen.ts `fit`. */
+  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, cover?: number): void;
   /** Asks a yes / no question in a dialog; `onYes` runs on yes. */
   confirm(question: string, onYes: () => void): void;
   /** The keys (and pad button) of an action, for the panel's hints. */
@@ -202,6 +205,49 @@ export function boostModeText(m: BoostMode): string {
   return t(({ off: 'races.boost.off', percent: 'races.boost.percent', target: 'races.boost.target', add: 'races.boost.add' } as const)[m]);
 }
 
+/** Short texts one under the other in a table cell. */
+const lines = (texts: readonly string[]): HTMLElement[] => texts.map((text) => el('div', { textContent: text }));
+
+/** A class marker (race-rows.ts `classMarker`) read out by its label. */
+function markerOf(m: RaceRow['classes'][number]['marker']): HTMLElement {
+  const span = el('span', { className: 'race-marker', textContent: m.text, title: m.label });
+  span.setAttribute('role', 'img');
+  span.setAttribute('aria-label', m.label);
+  return span;
+}
+
+/** The time column of a race: the player's typical time (with its class) or, before the first run, the estimate in its own colour. */
+export function timeCell(row: RaceRow): HTMLElement {
+  const time = row.time;
+  if (!time) return el('span', { className: 'race-no-time', textContent: '–' });
+  if (time.kind === 'estimate') {
+    const text = formatEstimate(time.seconds);
+    return el('span', { className: 'race-estimate-time', textContent: text, title: t('races.time.estimateTip', { time: text, length: formatDistance(time.length) }) });
+  }
+  const tip = t('races.time.typicalTip', { count: time.runs, kept: TYPICAL_RUNS, time: formatRaceTime(time.seconds), category: time.class.marker.label });
+  return el('span', { className: 'race-typical-time', title: tip }, markerOf(time.class.marker), ` ${formatRaceTime(time.seconds)}`);
+}
+
+/** The player's best per class (one line each, with its marker); '–' without any. */
+export function bestCell(row: RaceRow): HTMLElement {
+  const bests = row.classes.filter((c) => c.best !== undefined);
+  if (!bests.length) return el('span', { className: 'race-no-time', textContent: '–' });
+  return el('div', {}, ...bests.map((c) => el('div', { title: t('races.time.bestTip', { category: c.marker.label, time: formatRaceTime(c.best!) }) }, markerOf(c.marker), ` ${formatRaceTime(c.best!)}`)));
+}
+
+/** The races list as a table: name, kind, gates, time, own best, actions (on a phone the second line holds kind, gates and best; map.css). */
+function raceTable(rows: readonly HTMLTableRowElement[]): HTMLTableElement {
+  const th = (className: string, text: string) => el('th', { className, scope: 'col', textContent: text });
+  const actions = th('rc-actions', t('races.table.actions'));
+  actions.classList.add('visually-hidden-text');
+  return el(
+    'table',
+    { className: 'race-table' },
+    el('thead', {}, el('tr', {}, th('rc-name', t('races.table.race')), th('rc-kind', t('races.table.kind')), th('rc-gates', t('races.table.gates')), th('rc-time', t('races.table.time')), th('rc-best', t('races.table.best')), actions)),
+    el('tbody', {}, ...rows),
+  );
+}
+
 type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz: number } | { kind: 'rotate'; sel: Selection; yaw: number };
 
 export class RaceMap implements MapOverlay {
@@ -248,6 +294,7 @@ export class RaceMap implements MapOverlay {
       this.page = 0;
       this.picked = undefined;
       this.render();
+      this.fitPage();
       this.redraw?.();
     });
     this.search.addEventListener('keydown', (ev) => {
@@ -276,6 +323,32 @@ export class RaceMap implements MapOverlay {
     return filterRaces(this.host.races.list().filter((r) => !r.shared), this.search.value);
   }
 
+  /** The races of the list's current page (their start flags show while the list does). */
+  private pageRaces(): ReturnType<Races['list']> {
+    const shown = this.shown();
+    const span = pageOf(shown.length, this.page);
+    return shown.slice(span.from, span.to);
+  }
+
+  /** Shows the start flags of the list's page on the map: all of them in view, one centred. */
+  private fitPage(): void {
+    if (!this.listShown || !this.host.fit) return;
+    const starts = this.pageRaces().flatMap((r) => (r.start ? [r.start] : []));
+    if (!starts.length) return;
+    const xs = starts.map((p) => p.x);
+    const zs = starts.map((p) => p.z);
+    // the cloth and the name stand to the right of and above the foot: a little room for them is in the map's margin
+    this.host.fit({ minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) }, this.panel.isConnected && this.panel.offsetWidth ? this.panel.getBoundingClientRect().right : undefined);
+    this.redraw?.();
+  }
+
+  /** A race's row of the table (race-rows.ts). */
+  private rowOf(r: ReturnType<Races['list']>[number]): RaceRow {
+    const races = this.host.races;
+    const est = races.estimate(r.id);
+    return raceRow({ race: r, ...(races.resultsOf(r.id) ? { results: races.resultsOf(r.id) } : {}), ...(est ? { estimate: est } : {}) });
+  }
+
   /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone. */
   private get listShown(): boolean {
     return this.listOpen && !this.editor;
@@ -287,6 +360,7 @@ export class RaceMap implements MapOverlay {
     this.listOpen = open;
     if (!open) this.picked = undefined;
     this.render();
+    if (open) this.fitPage();
     this.redraw?.();
     if (open) queueMicrotask(() => this.search.focus());
   }
@@ -323,23 +397,13 @@ export class RaceMap implements MapOverlay {
     const picked = !e && this.listOpen && this.picked ? list.find((r) => r.id === this.picked) : undefined;
     const rows = shown.slice(span.from, span.to).map((r) => {
       const editing = e?.race.id === r.id;
-      const est = races.estimate(r.id);
-      const facts = [
-        kindText(r),
-        ...(est ? [estimateHead(est)] : []),
-        t('races.info.gates', { count: r.gates }),
-        ...(r.ramps ? [t('races.info.ramps', { count: r.ramps })] : []),
-        ...(r.best !== undefined ? [t('races.info.bestCar', { time: formatRaceTime(r.best) })] : []),
-        ...(r.bikeBest !== undefined ? [t('races.info.bestBike', { time: formatRaceTime(r.bikeBest) })] : []),
-      ];
-      const info = facts.join(' · ') + (!r.trees && (r.best !== undefined || r.bikeBest !== undefined) ? ` ${t('races.info.withoutTrees')}` : '');
-      const li = el('li', { className: editing ? 'editing' : '' });
+      const row = this.rowOf(r);
       const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? t('races.list.showStart') : '' });
       if (r.start) {
         title.classList.add('race-link');
         title.addEventListener('click', () => this.showRace(r.id));
       }
-      li.append(el('small', { textContent: [info, ...(r.problem ? [t('races.info.problem', { problem: r.problem })] : []), ...(r.unsaved ? [t('races.info.unsaved')] : []), ...(r.mismatch ? [r.mismatch] : [])].join(' · ') }));
+      const notes = [...(r.problem ? [t('races.info.problem', { problem: r.problem })] : []), ...(r.unsaved ? [t('races.info.unsaved')] : []), ...(r.mismatch ? [r.mismatch] : [])];
       const confirming = this.confirmDelete === r.id;
       const remove = () => {
         if (!confirming) {
@@ -350,7 +414,7 @@ export class RaceMap implements MapOverlay {
         this.confirmDelete = undefined;
         void races.remove(r.id);
       };
-      // the name on the left, the actions as small icons on the right (delete asks once more, in words)
+      // the actions as small icons on the right (delete asks once more, in words)
       const actions = el(
         'div',
         { className: 'race-actions' },
@@ -361,8 +425,17 @@ export class RaceMap implements MapOverlay {
         iconButton('edit', t(editing ? 'races.button.editing' : 'races.button.editTip'), () => void races.edit(r.id), editing),
         confirming ? button(t('races.button.reallyDelete'), t('races.button.deleteTip'), remove) : iconButton('delete', t('races.button.deleteTip'), remove),
       );
-      li.prepend(el('div', { className: 'race-row' }, title, actions));
-      return li;
+      const cell = (className: string, ...children: (Node | string)[]) => el('td', { className }, ...children);
+      return el(
+        'tr',
+        { className: editing ? 'editing' : '' },
+        cell('rc-name', title, ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])),
+        cell('rc-kind', ...lines([kindText(r), ...(row.length !== undefined ? [formatDistance(row.length)] : [])])),
+        cell('rc-gates', ...lines([t('races.info.gates', { count: r.gates }), ...(r.ramps ? [t('races.info.ramps', { count: r.ramps })] : [])])),
+        cell('rc-time', timeCell(row)),
+        cell('rc-best', bestCell(row)),
+        cell('rc-actions', actions),
+      );
     });
     const roads = this.host.roadEditor;
     const parts: Node[] = roads?.open && !e && !races.racing ? [] : [head];
@@ -386,13 +459,14 @@ export class RaceMap implements MapOverlay {
     else if (this.listShown) {
       // the search and New on one line, New on the right
       parts.push(el('div', { className: 'race-new' }, ...(list.length ? [this.search] : []), button(t('races.button.new'), t('races.button.newTip'), create)));
-      parts.push(el('ul', { className: 'race-list' }, ...rows));
+      if (rows.length) parts.push(raceTable(rows));
       if (!list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (!shown.length) parts.push(el('p', { className: 'small', textContent: t('races.list.noMatch', { query: this.search.value.trim() }) }));
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
     if (e) parts.push(this.editPanel(e));
     this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
+    this.panel.classList.toggle('with-table', this.listShown && !visible && rows.length > 0);
     const focused = document.activeElement === this.search;
     const naming = !!this.nameField && document.activeElement === this.nameField;
     this.panel.replaceChildren(...parts);
@@ -428,8 +502,10 @@ export class RaceMap implements MapOverlay {
   private pager(span: ReturnType<typeof pageOf>, total: number): HTMLElement {
     const go = (p: number) => {
       this.page = p;
+      this.picked = undefined;
       this.render();
-      this.panel.querySelector('.race-list')?.scrollIntoView({ block: 'start' });
+      this.fitPage();
+      this.panel.querySelector('.race-table')?.scrollIntoView({ block: 'start' });
     };
     return el(
       'div',
@@ -466,15 +542,15 @@ export class RaceMap implements MapOverlay {
   /** The race whose start flag was clicked: name, best times, Start, Route there, Teleport there, Edit. */
   private pickedBox(r: ReturnType<Races['list']>[number]): HTMLElement {
     const races = this.host.races;
-    const best = [r.best !== undefined ? t('races.picked.car', { time: formatRaceTime(r.best) }) : '', r.bikeBest !== undefined ? t('races.picked.bike', { time: formatRaceTime(r.bikeBest) }) : ''].filter(Boolean).join(' · ');
-    const bestText = best ? t(r.trees ? 'races.picked.best' : 'races.picked.bestNoTrees', { times: best }) : t(r.trees ? 'races.picked.noBest' : 'races.picked.noBestNoTrees');
+    const row = this.rowOf(r);
     const why = r.startable ? '' : (races.promptFor(r.id, 'drive')?.reason ?? '');
     const start = r.start!;
     return el(
       'div',
       { className: 'race-picked' },
       titleRow(el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }), closeButton(t('races.button.closeBox'), () => this.closePicked()), 'race-head'),
-      el('small', { textContent: [kindText(r), bestText, ...(why ? [why] : [])].join(' · ') }),
+      el('div', { className: 'race-picked-facts' }, el('small', { textContent: [kindText(r), ...(row.length !== undefined ? [formatDistance(row.length)] : [])].join(' · ') }), timeCell(row), bestCell(row)),
+      ...(why ? [el('small', { textContent: why })] : []),
       el(
         'div',
         { className: 'race-actions' },
@@ -502,7 +578,7 @@ export class RaceMap implements MapOverlay {
     let best: string | undefined;
     let bestD = 16 * mpp;
     if (!this.listShown) return undefined;
-    for (const r of this.shown()) {
+    for (const r of this.pageRaces()) {
       if (!r.start || r.id === this.editor?.race.id) continue;
       // the flag stands above its foot: the foot and the cloth count
       const d = Math.min(Math.hypot(r.start.x - x, r.start.z - z), Math.hypot(r.start.x + 7 * mpp - x, r.start.z - 17 * mpp - z));
@@ -924,11 +1000,11 @@ export class RaceMap implements MapOverlay {
     this.lastMpp = mpp;
     const races = this.host.races;
     const e = this.editor;
-    // starts of the other races while the list shows (those the search lets through): a magenta flag, the name when close enough
+    // starts of the other races while the list shows (those of the list's page: search and paging): a magenta flag, the name when close enough
     c.save();
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    for (const r of this.listShown ? this.shown() : []) {
+    for (const r of this.listShown ? this.pageRaces() : []) {
       if (!r.start || r.id === e?.race.id) continue;
       const x = sx(r.start.x);
       const y = sy(r.start.z);

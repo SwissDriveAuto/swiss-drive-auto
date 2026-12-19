@@ -330,6 +330,11 @@ export class Races {
     return this.docs.get(id);
   }
 
+  /** The player's own results of a race (best and last runs per class; race-rows.ts `raceRow`), undefined before the first finish. */
+  resultsOf(id: string): Readonly<ResultDoc> | undefined {
+    return this.results.get(id);
+  }
+
   /** The race as it is now: the edited version, else a newer unsaved draft, else the saved one. */
   current(id: string): RaceDoc | undefined {
     if (this.editor?.race.id === id) return this.editor.race;
