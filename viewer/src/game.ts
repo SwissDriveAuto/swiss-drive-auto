@@ -2238,6 +2238,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) });
     },
     start: (id) => startRace(id),
+    async courseLength(race) {
+      if (!races) return undefined;
+      await nav?.load();
+      return races.courseLength(race);
+    },
   };
 
   /** Plugins, then the world; `worldReady` once it is loaded. */

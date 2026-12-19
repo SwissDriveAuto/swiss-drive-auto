@@ -20,6 +20,7 @@ import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
 import { approachPose, rampApproach, type ApproachDeps } from './race-approach.ts';
+import { courseLength } from './race-course.ts';
 import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
@@ -786,6 +787,14 @@ export class Races {
       changed ||= now?.length !== had.estimate?.length;
     }
     if (changed) this.emit();
+  }
+
+  /**
+   * The road length of `race`'s course on this map (race-course.ts `courseLength`), the race moved into the map's frame
+   * first: undefined while the road graph is not loaded, or when a leg has no road route.
+   */
+  courseLength(race: RaceDoc): number | undefined {
+    return courseLength(inFrame(race, this.host.stamp), (a, b) => this.host.route?.(a, b)?.length);
   }
 
   /** The road route's line from one gate to the next (cached; a missing one is tried again after a while); no line for a detour the driver would not take. */

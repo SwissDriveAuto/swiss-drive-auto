@@ -201,6 +201,15 @@ A host that lets players share races (the engine has no server for that) adds th
 - `ctx.beforeRun(hook)`: before a counted run (the start panel's action, Start, a flag; not a test drive, not a restart) is put on the start line, the engine asks every hook, one after the other, with `{ raceId, race, start }` and waits. A hook that resolves `false` cancels the run (it tells the player why with `ctx.note`); one that throws is logged and the run goes on. A second start while a hook is waiting is ignored.
 - `raceCorridor(race, margin = CORRIDOR_MARGIN)` gives LV95 circles covering the course widened by the margin (150 m by default), for `PublishedWorld.preload`: a host loads the course before the clock can start so that no collision tile is missing on the way.
 
+## Course, presentation and layouts
+
+A host that keeps leaderboards for races players can change needs to tell a rename from a new course. The functions are pure and exported by both `./engine` and `./user-data` (a server can run them):
+
+- **Course** is what changes a time: the kind, the laps, the start, the finish, the checkpoints in order with their widths, the ramps with their geometry and boost. **Presentation** is the name, the checkpoints' and the finish's tones (colours) and `showRamps`. `courseOf(race)` gives the course in a canonical form (positions in LV95, so a race moved into another frame keeps its course; rounded to 1 cm; widths resolved; ramps in a fixed order), `courseKey(race)` the same as a stable string: two races with the same key race the same.
+- `withPresentation(published, saved)`: `published` with the name, tones and `showRamps` of `saved`, or undefined when their courses differ.
+- `courseLength(race, leg)`: the road length of the course (start, every gate, all laps) from a leg-length function; `ctx.races.courseLength(race)` measures it on the loaded map once its road graph is there (undefined when a leg has no road route). Detours count at their full length.
+- `sameLayout(before, after, { before, after })` with the two courses' lengths, measured on the same map: `{ same: true }` when the changed course still races like the old one, so their times can share a leaderboard, else `{ same: false, reason }` (`kind`, `laps`, `ramps`, `start`, `finish`, `length`, `no-length`). Equal courses are always the same layout. Otherwise the kind, laps and ramps must be equal, the start may move at most `LAYOUT_MOVE_TOLERANCE` (10 m) and turn at most `LAYOUT_TURN_TOLERANCE` (45°), a sprint's end (its finish, else its last checkpoint) may move at most 10 m, and the lengths must be known and within `LAYOUT_LENGTH_TOLERANCE` (10 m). Checkpoints may be moved, inserted, removed and widened: the length decides (a checkpoint moved onto another road changes it). Whether a new map release starts a new board is the host's choice.
+
 ## Events
 
 Each listener (and each `race.finished` entry) gets its own copy of the payload: what one changes, the others and the engine never see.
