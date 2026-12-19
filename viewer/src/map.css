@@ -254,7 +254,7 @@
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
-  width: min(640px, calc(100vw - 320px));
+  width: min(720px, calc(100vw - 320px));
 }
 #map-screen .race-table {
   width: 100%;
@@ -285,6 +285,10 @@
 }
 #map-screen .race-table td.rc-actions {
   text-align: right;
+}
+/* the actions stay on one line */
+#map-screen .race-table .race-actions {
+  flex-wrap: nowrap;
 }
 #map-screen .race-table tr.editing td {
   background: rgba(255, 210, 26, 0.08);
