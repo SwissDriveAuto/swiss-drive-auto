@@ -37,7 +37,7 @@ import type { WorldObjects } from './race-design.ts';
 import { button, el } from './race-map.ts';
 import type { Races } from './races.ts';
 import { activeLocale, t } from './locale.ts';
-import { appliesTo, isActive, kindLabel, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
+import { appliesTo, isActive, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
 import { CROWN_RADIUS, TREE_HEIGHT, TREE_SPACING, type Box2, type PickedTree, type TreeRemoval } from './trees.ts';
 import type { PickedBuilding, WorldStreamer } from './world-package.ts';
 
@@ -99,6 +99,14 @@ function buildingTarget(b: PickedBuilding): Target {
   return { kind: 'building', ...planBox(b.hull), ref: b.ref, ring: b.hull, min: b.min, max: b.max };
 }
 
+/** A kind's name for the player (an unknown kind as it is written). */
+const kindLabel = (kind: string): string => (kind === 'building' ? t('edit.removal.kind.building') : kind === 'tree' ? t('edit.removal.kind.tree') : kind);
+/** The removals' last read or save error, for the player ('' none). */
+function bookError(book: RemovalBook): string {
+  const e = book.error;
+  if (!e) return '';
+  return e.action === 'read' ? t('edit.removal.notRead', { doc: e.doc, error: e.detail }) : t('edit.removal.notSaved', { error: e.detail });
+}
 const fmtTime = (iso: string | undefined) => (iso ? new Date(iso).toLocaleString(activeLocale()) : '');
 const speciesName = (tree: PickedTree | RemovalRecord['tree']) => (tree?.species === 'conifer' ? t('edit.tree.conifer') : t('edit.tree.broadleaf'));
 
@@ -426,7 +434,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       );
     } else if (where === 'map' && toolOn) parts.push(el('small', { textContent: t('edit.removal.toolHint') }));
     if (this.lastUndo) parts.push(el('div', { className: 'map-buttons' }, button(t('edit.removal.undo'), t('edit.removal.undoTitle', { label: this.lastUndo.label }), () => void this.undoLast())));
-    if (this.host.book.error) parts.push(el('small', { className: 'warn', textContent: this.host.book.error }));
+    if (this.host.book.error) parts.push(el('small', { className: 'warn', textContent: bookError(this.host.book) }));
     return parts.length ? el('div', { className: 'race-selection removal-ask' }, ...parts) : undefined;
   }
 
@@ -643,7 +651,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
         ),
       );
     if (!all.length) parts.push(el('p', { className: 'small', textContent: t('edit.removal.empty') }));
-    if (book.error) parts.push(el('p', { className: 'small warn', textContent: book.error }));
+    if (book.error) parts.push(el('p', { className: 'small warn', textContent: bookError(book) }));
     this.list.replaceChildren(...parts);
   }
 }

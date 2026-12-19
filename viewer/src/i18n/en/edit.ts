@@ -19,6 +19,7 @@ export const edit = {
   'edit.removal.back': '{label}: back',
   'edit.removal.undoFailed': 'Could not undo: {error}',
   'edit.removal.notSaved': 'Removed objects could not be saved: {error}',
+  'edit.removal.notRead': 'Removed objects ({doc}) could not be read: {error}',
   'edit.removal.selected': 'Selected: {label}',
   'edit.removal.selectedHint': '{deleteKey} or the Delete button removes it (it asks first).',
   'edit.removal.clickAgain': 'click it again',

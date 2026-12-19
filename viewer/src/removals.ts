@@ -23,15 +23,12 @@ import { isIso, isNum, isObj, isSlug, Problems } from './race-model.ts';
 import type { Species } from './trees.ts';
 import type { UserStore } from './user-store.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
-import { t } from './locale.ts';
 
 export const REMOVALS_FORMAT = formatId('removals');
 export const REMOVALS_VERSION = 1;
 
-/** What was removed. Open: a new kind needs a label in `kindLabel`, a tolerance in `MATCH_TOLERANCE` and the code that hides it. */
+/** What was removed. Open: a new kind needs a label (`edit.removal.kind.<kind>`, removal-tool.ts), a tolerance in `MATCH_TOLERANCE` and the code that hides it. */
 export type RemovalKind = 'building' | 'tree' | (string & {});
-/** A kind's name for the player (an unknown kind as it is written). */
-export const kindLabel = (kind: RemovalKind): string => (kind === 'building' ? t('edit.removal.kind.building') : kind === 'tree' ? t('edit.removal.kind.tree') : kind);
 /** Kinds this viewer can remove and hide. */
 export const KNOWN_KINDS = ['building', 'tree'] as const;
 
@@ -299,8 +296,8 @@ export class RemovalBook {
   private readonly listeners = new Set<() => void>();
   private readonly saving = new Map<string, Promise<void>>();
   private loaded: Promise<void> | undefined;
-  /** The last save error ('' none). */
-  error = '';
+  /** The last error reading a document or saving one (undefined: none); the tool words it for the player. */
+  error: { action: 'read' | 'save'; doc: string; detail: string } | undefined;
 
   constructor(store: UserStore, now: () => Date = () => new Date()) {
     this.store = store;
@@ -328,7 +325,7 @@ export class RemovalBook {
           if (d) docs.set(d.kind, checkRemovals(d));
         } catch (err) {
           console.warn(`[removals] ${id}:`, err);
-          this.error = `removals/${id} could not be read: ${err instanceof Error ? err.message : String(err)}`;
+          this.error = { action: 'read', doc: `removals/${id}`, detail: err instanceof Error ? err.message : String(err) };
         }
       }
       this.docs = docs;
@@ -377,9 +374,9 @@ export class RemovalBook {
       if (!doc) return;
       try {
         await this.store.put('removals', doc.id, doc);
-        this.error = '';
+        this.error = undefined;
       } catch (err) {
-        this.error = t('edit.removal.notSaved', { error: err instanceof Error ? err.message : String(err) });
+        this.error = { action: 'save', doc: `removals/${doc.id}`, detail: err instanceof Error ? err.message : String(err) };
         console.error('[removals]', err);
         this.emit();
         throw err;
