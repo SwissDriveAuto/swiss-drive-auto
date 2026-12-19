@@ -1601,8 +1601,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     graphics.adopt(d.bikeModel.root);
     scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
-      const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', wall: 'into a wall' }[cause];
+      const why = { loop: 'looped out of the wheelie', endo: 'over the bars', landing: 'bad landing', fast: 'landed too fast', wall: 'into a wall' }[cause];
       hud.setNote(`Crash: ${why}. The bike is put back up in a moment`);
+      gamepad.rumble(1, 0.8, 450);
+    };
+    d.car.onCrash = () => {
+      hud.setNote('Crash: landed too fast. Brake in the air to land at a speed the car can hold');
       gamepad.rumble(1, 0.8, 450);
     };
     races?.attach(d);

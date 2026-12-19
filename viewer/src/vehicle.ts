@@ -13,7 +13,9 @@
  *   height, pitch and roll. Where the ground falls away faster than the
  *   suspension can follow (a crest at speed) the car leaves it and falls
  *   with gravity until it lands. In the air steering turns the car and its
- *   flight together (arcade, as the motorbike).
+ *   flight together, braking slows it and the throttle speeds it up under
+ *   its top speed (arcade, as the motorbike, `AIR`); landing a jump far too
+ *   fast stops it dead.
  * - Collision: three spheres along the body against the obstacle
  *   world (buildings and the house); a hit removes the speed into the wall
  *   and some of the rest, so the car stops or slides along. Steps of
@@ -101,6 +103,24 @@ export function groundFollow(rise: number, dt: number, speed: number, vy: number
 }
 
 export const VEHICLE_KINDS: readonly VehicleKind[] = ['car', 'bike'];
+
+/**
+ * Control in the air (arcade, both vehicles): braking sheds forward speed at any speed (a fixed part and a
+ * part growing with the speed, so even a 1000 km/h boost comes down within a few seconds); the throttle adds
+ * speed with the engine's ground curve, so only under the top speed. Landing a real jump (`crashAfter` s in
+ * the air or more) faster than `landing` × the top speed is a crash.
+ */
+export const AIR = { brake: 4, brakeRate: 0.35, landing: 1.2, crashAfter: 1 } as const;
+
+/** The forward speed after `dt` s in the air with `throttle` (−1 full brake … 1 full throttle), m/s. */
+export function airSpeed(vf: number, throttle: number, engine: number, top: number, dt: number): number {
+  if (throttle > 0 && vf >= 0) return vf + engine * throttle * Math.max(0, 1 - (vf / top) ** 2) * dt;
+  if (throttle < 0 && vf > 0) return Math.max(0, vf - (AIR.brake + AIR.brakeRate * vf) * -throttle * dt);
+  return vf;
+}
+
+/** Whether landing after `airTime` s in the air at ground speed (vx, vz) is too fast for a vehicle whose top speed is `top` m/s. */
+export const landsTooFast = (airTime: number, vx: number, vz: number, top: number): boolean => airTime >= AIR.crashAfter && Math.hypot(vx, vz) > top * AIR.landing;
 
 /** Where a vehicle's model stands: its root's position and rotation (also what a race's ghost records). */
 export interface VehiclePose {
@@ -201,6 +221,10 @@ export class Vehicle implements DriveVehicle {
   surface: Surface = 'paved';
   /** Set when the last step touched an obstacle. */
   hit = false;
+  /** Seconds in the air so far (0 on the ground). */
+  airTime = 0;
+  /** Called when the car lands a jump too fast (`landsTooFast`): it stops dead. */
+  onCrash: (() => void) | undefined;
   /** Called after every physics step with its length, s (a race checks its gates and ramps per step). */
   onStep: ((dt: number) => void) | undefined;
   /** A boost in progress: the speed to reach (m/s), how fast (m/s²) and the time left (s). */
@@ -277,6 +301,7 @@ export class Vehicle implements DriveVehicle {
     const surface = (this.surface = this.env.surfaceAt(p.x, p.z));
     const s = SURFACES[surface];
     const throttle = Math.max(-1, Math.min(1, input.throttle));
+    this.airTime = this.grounded ? 0 : this.airTime + dt;
 
     // steering: the lock shrinks with speed; the wheels turn at a limited rate
     const lock = CAR.maxSteer / (1 + Math.abs(vf) / CAR.steerFade);
@@ -324,6 +349,7 @@ export class Vehicle implements DriveVehicle {
       const k = Math.exp(-CAR.drag * Math.hypot(vf, vr) * dt);
       vf *= k;
       vr *= k;
+      vf = airSpeed(vf, throttle, CAR.engine, SURFACES.paved.topSpeed * this.topSpeedScale, dt);
       // steering turns the car and its flight together (the velocity below is rebuilt along the new heading)
       this.yaw -= Math.max(-1, Math.min(1, input.steer)) * CAR.airYaw * dt;
       this.wheelSpin += (vf / CAR.wheelRadius) * dt;
@@ -407,6 +433,11 @@ export class Vehicle implements DriveVehicle {
       this.vy = 0;
       this.grounded = true;
       this.settle(dt, g, 25);
+      if (landsTooFast(this.airTime, this.vx, this.vz, SURFACES.paved.topSpeed * this.topSpeedScale)) {
+        this.vx = this.vz = 0;
+        this.boost = undefined;
+        this.onCrash?.();
+      }
     } else {
       // in the air the nose drops slowly
       this.pitch += (-0.15 - this.pitch) * Math.min(1, dt * 0.8);
