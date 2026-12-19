@@ -31,7 +31,7 @@ Every text a player sees comes from a catalog here, in every language of `LOCALE
 - Never write a player-visible text in code. Add a key to the English namespace and the same key, translated, to **every** other language in the same change. Use it with `t('races.list.empty')` (`locale.ts`).
 - Keys: `<namespace>.<area>.<name>`, lowercase words, camelCase inside a part (`races.start.button`, `settings.option.mouseLook.label`).
 - Whole sentences with placeholders, never sentences glued from pieces: `'Teleported to {place}'`, not `'Teleported to ' + place`. Word order differs between languages.
-- Plurals: give `count` and a plural message. English has `{ one, other }`; each language gives the forms its rules use (`Intl.PluralRules`): Russian, Serbian and Lithuanian `one`, `few`, `many`, `other`; Romanian `one`, `few`, `other`; most others `one`, `other`. A form may leave out `{count}` ("one gate").
+- Plurals: give `count` and a plural message. English has `{ one, other }`; each language gives the forms its rules use (`Intl.PluralRules`): Russian and Lithuanian `one`, `few`, `many`, `other`; Serbian and Romanian `one`, `few`, `other`; most others `one`, `other`. A form may leave out `{count}` ("one gate").
 - Look texts up when they are shown, never at module load: a constant holding text becomes a function or holds a key.
 - Lists: `formatList(activeLocale(), items)`.
 - Keep as they are: units (`km/h`, `m`), key codes the browser names, place and street names, data credits (`© swisstopo`), console and log messages, errors meant for developers.
