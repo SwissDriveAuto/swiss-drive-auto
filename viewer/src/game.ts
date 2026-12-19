@@ -856,7 +856,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) {
       nav = makeNavigation(worldPkg);
       // with a map the credits are on the map (M), not over the 3D view
-      attributionEl.hidden = true;
+      attributionEl.hidden = !!worldPkg.manifest.map;
     }
     if (nav && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
     if (nav && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
@@ -935,6 +935,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     locationHud.setPackage(w.manifest.origin, layer, w.source);
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
     nav?.setWorld(w.manifest.map);
+    attributionEl.hidden = !!w.manifest.map;
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
 

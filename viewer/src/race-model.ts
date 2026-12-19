@@ -255,8 +255,16 @@ export function stampDiffers(made: PackageStamp, now: PackageStamp): '' | 'origi
 function dataYears(data: string): Map<string, Set<string>> | undefined {
   const out = new Map<string, Set<string>>();
   for (const part of data.split(', ')) {
-    const m = /^(.+) (\S+)$/.exec(part.trim());
-    if (!m) return undefined;
+    const p = part.trim();
+    const m = /^(.+) (\S+)$/.exec(p);
+    if (!m) {
+      // a dataset without years (none of it in the loaded blocks)
+      if (p && !/\s\d/.test(p)) {
+        out.set(p, new Set());
+        continue;
+      }
+      return undefined;
+    }
     out.set(m[1]!, new Set(m[2]!.split('/')));
   }
   return out.size ? out : undefined;

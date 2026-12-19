@@ -25,6 +25,12 @@ const tidyPose = <T extends Pose>(p: T): T => ({ ...p, x: round(p.x, 0.01), z: r
  * checkpoint, else a sprint's finish. A start clicked on a road takes one of the road's two directions; this picks the
  * one towards the course. Forward is (−sin yaw, −cos yaw). Gates closer than a metre say nothing about the way.
  */
+/** Where the start and the gate after it are (`faceNextGate`), as a key that changes when either is placed or moved. */
+function startAndNext(r: RaceDoc): string {
+  const g = r.checkpoints[0] ?? (r.kind === 'sprint' ? r.finish : undefined);
+  return JSON.stringify([r.start?.x, r.start?.z, g?.x, g?.z]);
+}
+
 export function faceNextGate(r: RaceDoc): void {
   const s = r.start;
   const g = r.checkpoints[0] ?? (r.kind === 'sprint' ? r.finish : undefined);
@@ -90,8 +96,10 @@ export class RaceEditor {
   /** Runs one edit as an undo step. */
   private edit(fn: (r: RaceDoc) => void, opts: { turn?: boolean } = {}): void {
     const before = this.snapshot();
+    const ends = startAndNext(this.race);
     fn(this.race);
-    if (!opts.turn) faceNextGate(this.race);
+    // only when the start or the gate after it is placed or moved: a rename or a colour keeps a heading set by hand
+    if (!opts.turn && startAndNext(this.race) !== ends) faceNextGate(this.race);
     if (JSON.stringify(this.race) === before.race && before.lastCreated === this.lastCreated) {
       this.changed();
       return;

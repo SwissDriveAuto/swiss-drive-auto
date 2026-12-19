@@ -2,6 +2,17 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.10 — 2026-12-19
+
+Review fixes. Not breaking.
+
+- A plugin tab's races (`races.tabs` `races()`) are moved into the map's frame before their flags, routes and estimates are drawn, as `addShared` stores them: a race made from another block of the map no longer shows its flag kilometres away.
+- The start turns round by itself only when the start or the gate after it is placed or moved; a rename or a colour keeps a heading set by hand.
+- Saving a race whose course changed ends a run of the old course, and says so when its old best times could not be removed instead of saying they restarted.
+- A race's name in the races list is reachable with the keyboard (Tab, then Enter or Space opens its box).
+- A world without a map layer keeps the data credits over the 3D view.
+- `stampDiffers` accepts a dataset listed without years.
+
 ## 0.2.9 — 2026-12-19
 
 Not breaking.
