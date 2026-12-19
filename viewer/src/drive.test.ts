@@ -317,4 +317,33 @@ describe('driving mode', () => {
     const h = d.camera(1 / 60);
     assert.ok(h.z < d.vehicle.position.z && h.y > BASE + 1);
   });
+
+  it('opens the chase camera up in a jump: it looks down along the fall, pulls back and can look straight down', () => {
+    for (const kind of ['car', 'bike'] as const) {
+      const d = new Driving(world());
+      d.switchTo(kind);
+      const w = new Walker(ground);
+      w.position.set(0, BASE, -50);
+      d.enter(w, 0);
+      const v = d.vehicle;
+      const dist = (c: { x: number; y: number; z: number }) => Math.hypot(c.x - v.position.x, c.y - v.position.y, c.z - v.position.z);
+      const grounded = d.camera(1 / 60);
+      const groundDist = dist(grounded);
+      let lookDown = d.camera(1 / 60, 0, -1.5);
+      for (let i = 0; i < 300; i++) lookDown = d.camera(1 / 60, 0, -1.5);
+      // 60 m up, falling steeply, a second into the jump; the camera settles over a few seconds
+      v.position.y = BASE + 60;
+      v.vz = -20;
+      v.vy = -30;
+      v.grounded = false;
+      v.airTime = 1;
+      let air = d.camera(1 / 60);
+      for (let i = 0; i < 300; i++) air = d.camera(1 / 60);
+      assert.ok(air.pitch < grounded.pitch - 0.4, `${kind}: looks down along the fall (${air.pitch.toFixed(2)} rad, ${grounded.pitch.toFixed(2)} on the ground)`);
+      assert.ok(dist(air) > groundDist * 1.4, `${kind}: pulled back with the height`);
+      let down = d.camera(1 / 60, 0, -1.5);
+      for (let i = 0; i < 300; i++) down = d.camera(1 / 60, 0, -1.5);
+      assert.ok(down.pitch < -1.35 && down.pitch < lookDown.pitch - 0.1, `${kind}: can look almost straight down (${down.pitch.toFixed(2)} rad, ${lookDown.pitch.toFixed(2)} on the ground)`);
+    }
+  });
 });

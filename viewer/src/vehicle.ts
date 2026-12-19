@@ -148,6 +148,8 @@ export interface DriveVehicle {
   braking: boolean;
   surface: Surface;
   hit: boolean;
+  /** Seconds in the air so far (0 on the ground). */
+  airTime: number;
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;

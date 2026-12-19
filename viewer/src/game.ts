@@ -1691,9 +1691,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // the right stick looks around the car (on the motorbike its up / down leans instead)
     const lookY = bike ? 0 : pad.look.y;
     k.yaw -= pad.look.x * PAD_TURN * dt;
-    k.pitch = Math.max(-1.2, Math.min(1.2, k.pitch + lookY * PAD_PITCH * dt));
-    // the camera swings back behind the car once the mouse and the stick are let go
-    if (!k.dragging && !pad.look.x && !lookY) {
+    k.pitch = Math.max(-1.5, Math.min(1.5, k.pitch + lookY * PAD_PITCH * dt));
+    // the camera swings back behind the car once the mouse and the stick are let go (in a jump it stays where it was looking until the landing)
+    if (!k.dragging && !pad.look.x && !lookY && d.vehicle.grounded) {
       const back = Math.exp(-2 * dt);
       k.yaw = Math.atan2(Math.sin(k.yaw), Math.cos(k.yaw)) * back;
       k.pitch *= back;

@@ -44,6 +44,15 @@ export const ROAD_REACH = 500;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Points tested for buildings between the car and the chase camera. */
 const CAMERA_PROBES = 6;
+/**
+ * The chase camera in a jump (after `after` s in the air, so crests at speed do not move it): it may look
+ * down to `elevMax` rad over the vehicle (`CHASE_ELEV_MAX` on the ground), rises by `follow` × how steeply
+ * the flight falls so it looks down along it to where the vehicle will land, and pulls back by up to
+ * `pullBack` × its distance as the height over the ground grows to `fullHeight` m. `blendIn`/`blendOut` (1/s): how fast it opens and closes again.
+ */
+export const AIR_CAMERA = { after: 0.3, elevMax: 1.45, follow: 0.8, pullBack: 0.6, fullHeight: 40, blendIn: 2, blendOut: 4 } as const;
+/** How far the chase camera looks down over the vehicle on the ground, rad. */
+const CHASE_ELEV_MAX = 1.2;
 
 export class Driving {
   readonly world: DriveWorld;
@@ -67,6 +76,8 @@ export class Driving {
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
+  /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
+  private airLook = 0;
 
   constructor(world: DriveWorld) {
     this.world = world;
@@ -265,11 +276,21 @@ export class Driving {
     }
     const CHASE = bike ? BIKE_CHASE : CAR_CHASE;
     const yaw = v.yaw + orbitYaw;
-    const elev = Math.max(-0.1, Math.min(1.2, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch));
+    // in a jump the camera opens up: it may look straight down, looks down along a falling flight and pulls back with the height
+    const A = AIR_CAMERA;
+    const jumping = !v.grounded && v.airTime >= A.after;
+    this.airLook += ((jumping ? 1 : 0) - this.airLook) * (1 - Math.exp(-(jumping ? A.blendIn : A.blendOut) * dt));
+    const air = this.airLook;
+    const fall = Math.max(0, -Math.atan2(v.vy, Math.max(1, Math.hypot(v.vx, v.vz))));
+    const under = air > 0 ? this.groundAt(p.x, p.z, p.y) : undefined;
+    const height = under === undefined ? 0 : Math.max(0, p.y - under);
+    const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, height / A.fullHeight));
+    const elevMax = CHASE_ELEV_MAX + air * (A.elevMax - CHASE_ELEV_MAX);
+    const elev = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
     const tx = p.x;
     const ty = p.y + CHASE.lookHeight;
     const tz = p.z;
-    const want = new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * CHASE.distance, ty + Math.sin(elev) * CHASE.distance, tz + Math.cos(yaw) * Math.cos(elev) * CHASE.distance);
+    const want = new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * distance, ty + Math.sin(elev) * distance, tz + Math.cos(yaw) * Math.cos(elev) * distance);
     if (!this.camReady) {
       this.cam.copy(want);
       this.camReady = true;
@@ -277,7 +298,7 @@ export class Driving {
       this.cam.lerp(want, 1 - Math.exp(-CHASE.follow * dt));
       // keep the distance to the car within bounds, so it never lags far behind at speed
       const d = this.cam.distanceTo(new Vector3(tx, ty, tz));
-      if (d > CHASE.distance * 1.6) this.cam.lerp(want, 1 - (CHASE.distance * 1.6) / d);
+      if (d > distance * 1.6) this.cam.lerp(want, 1 - (distance * 1.6) / d);
     }
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
