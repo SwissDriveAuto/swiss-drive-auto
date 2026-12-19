@@ -338,8 +338,13 @@ export class RaceMap implements MapOverlay {
     const xs = starts.map((p) => p.x);
     const zs = starts.map((p) => p.z);
     // the cloth and the name stand to the right of and above the foot: a little room for them is in the map's margin
-    this.host.fit({ minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) }, this.panel.isConnected && this.panel.offsetWidth ? this.panel.getBoundingClientRect().right : undefined);
+    this.host.fit({ minX: Math.min(...xs), minZ: Math.min(...zs), maxX: Math.max(...xs), maxZ: Math.max(...zs) }, this.panelEdge());
     this.redraw?.();
+  }
+
+  /** Where the races panel ends on the left of the map (viewport x), while it shows. */
+  private panelEdge(): number | undefined {
+    return this.panel.isConnected && this.panel.offsetWidth ? this.panel.getBoundingClientRect().right : undefined;
   }
 
   /** A race's row of the table (race-rows.ts). */
@@ -365,13 +370,16 @@ export class RaceMap implements MapOverlay {
     if (open) queueMicrotask(() => this.search.focus());
   }
 
-  /** Centres the map on a race's start and shows it on top of the panel. */
+  /** Shows a race's start on the map beside the panel and shows it on top of the panel. */
   private showRace(id: string): void {
     const r = this.host.races.list().find((x) => x.id === id);
     if (!r?.start) return;
     this.picked = id;
-    this.host.centre?.(r.start.x, r.start.z);
     this.render();
+    // beside the races panel, which is wide while the table shows; without fit: centred
+    const { x, z } = r.start;
+    if (this.host.fit) this.host.fit({ minX: x, minZ: z, maxX: x, maxZ: z }, this.panelEdge());
+    else this.host.centre?.(x, z);
     this.redraw?.();
   }
 
