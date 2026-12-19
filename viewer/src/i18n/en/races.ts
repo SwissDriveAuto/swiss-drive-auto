@@ -7,8 +7,6 @@ export const races = {
   'races.list.showTip': 'Show the race list and the start flags on the map',
   'races.list.hide': 'Hide races',
   'races.list.hideTip': 'Hide the race list and the start flags',
-  'races.list.newName': 'New race name',
-  'races.list.defaultName': 'Race {n}',
   'races.list.newRace': 'New race',
   'races.list.copyName': '{name} (copy)',
   'races.list.search': 'Search races by name',
@@ -54,8 +52,6 @@ export const races = {
   'races.button.routeTip': 'Route to its start',
   'races.button.teleportThere': 'Teleport there',
   'races.button.teleportTip': 'Close the map and teleport to its start',
-  'races.button.rename': 'Rename',
-  'races.button.renameTip': 'Rename the race',
   'races.button.duplicate': 'Duplicate',
   'races.button.duplicateTip': 'Make a copy of the race',
   'races.button.delete': 'Delete',
@@ -104,6 +100,9 @@ export const races = {
 
   // the map's race editor
   'races.edit.title': 'Editing: {name}',
+  'races.edit.renameTip': 'Click to rename the race',
+  'races.edit.renameSave': 'Keep the new name (Enter)',
+  'races.edit.renameCancel': 'Keep the old name (Esc)',
   'races.kind.sprint': 'Point to point',
   'races.kind.circuit': 'Circuit (laps)',
   'races.field.laps': 'Laps',

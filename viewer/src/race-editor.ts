@@ -35,6 +35,8 @@ export class RaceEditor {
   lastCreated: number | undefined;
   /** Edited since the last `markSaved`. */
   dirty = false;
+  /** The race has no name of the player's yet: it takes the automatic one (race-naming.ts) as its start and finish are placed. */
+  autoName = false;
   /** Called after every change (an edit, undo, redo, a new selection). */
   onChange: (() => void) | undefined;
   private readonly undoStack: Snapshot[] = [];
@@ -161,7 +163,18 @@ export class RaceEditor {
 
   rename(name: string): void {
     const n = name.trim().slice(0, LIMITS.name);
-    if (n) this.edit((r) => (r.name = n));
+    if (!n) return;
+    this.autoName = false;
+    this.edit((r) => (r.name = n));
+  }
+
+  /** The automatic name: changed without an undo step (undoing the start brings the old name back with it). */
+  setAutoName(name: string): void {
+    const n = name.trim().slice(0, LIMITS.name);
+    if (!n || n === this.race.name) return;
+    this.race.name = n;
+    this.dirty = true;
+    this.changed();
   }
 
   setKind(kind: RaceKind): void {

@@ -23,6 +23,7 @@ import { approachPose, rampApproach, type ApproachDeps } from './race-approach.t
 import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
+import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
 import { problemText, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 
 export { problemText };
@@ -58,6 +59,8 @@ export interface RacesHost {
   /** The vehicle in use, or the one chosen to get into. */
   vehicle(): VehicleKind;
   note(text: string): void;
+  /** The town at (x, z) (the address layer's locality), '' when none: a new race is named after it. */
+  locality?(x: number, z: number): Promise<string>;
   /** How to trigger an action, for prompts ("Y / Enter"). */
   hint(id: 'race-start' | 'drive' | 'race-abort' | 'drive-run' | 'design'): string;
   /** The start panel's key cap and pad button ('' when unbound). */
@@ -388,12 +391,38 @@ export class Races {
   }
 
   /** A new race (saved at once) and an editing session on it. */
-  async create(name: string): Promise<RaceDoc | undefined> {
-    const r = newRace(name.trim() || t('races.list.newRace'), this.host.stamp);
+  /** The names of the player's own races (not shared ones), but race `except`'s. */
+  private names(except?: string): string[] {
+    return [...this.docs.values()].filter((r) => r.id !== except && !this.sharedIds.has(r.id)).map((r) => r.name);
+  }
+
+  /** Makes a race and opens it in the editor; without a name it is "New race" until its start names it (race-naming.ts). */
+  async create(name = ''): Promise<RaceDoc | undefined> {
+    const r = newRace(uniqueName(name.trim() || t('races.list.newRace'), this.names()), this.host.stamp);
     if (!(await this.safely('races.note.makeFailed', () => this.host.store.put('races', r.id, r)))) return undefined;
     this.docs.set(r.id, r);
-    await this.edit(r.id);
+    const e = await this.edit(r.id);
+    if (e) e.autoName = !name.trim();
     return r;
+  }
+
+  /** While the edited race has no name of the player's: the town of its start (and of a sprint's finish) once placed. */
+  private autoNameKey = '';
+  private autoName(e: RaceEditor): void {
+    const r = e.race;
+    const locality = this.host.locality;
+    if (!e.autoName || !r.start || !locality) return;
+    const fin = r.kind === 'sprint' ? r.finish : undefined;
+    const k = `${r.id}|${r.start.x},${r.start.z}|${fin ? `${fin.x},${fin.z}` : ''}`;
+    if (k === this.autoNameKey) return;
+    this.autoNameKey = k;
+    void Promise.all([locality(r.start.x, r.start.z), fin ? locality(fin.x, fin.z) : Promise.resolve('')])
+      .then(([a, b]) => {
+        if (this.editor !== e || !e.autoName || this.autoNameKey !== k) return;
+        const name = autoRaceName(a, b);
+        if (name) e.setAutoName(uniqueName(name, this.names(r.id)));
+      })
+      .catch(() => undefined);
   }
 
   /** Runs a store call; on failure says so (`what`: the note's key) and returns false. */
@@ -411,7 +440,7 @@ export class Races {
   async rename(id: string, name: string): Promise<void> {
     if (this.refuseShared(id, 'races.note.sharedRename')) return;
     const r = this.docs.get(id);
-    const n = name.trim();
+    const n = uniqueName(name, this.names(id));
     if (!r || !n) return;
     if (this.editor?.race.id === id) {
       this.editor.rename(n);
@@ -427,7 +456,7 @@ export class Races {
   async duplicate(id: string): Promise<RaceDoc | undefined> {
     const r = this.docs.get(id);
     if (!r) return undefined;
-    const copy = newRace(t('races.list.copyName', { name: r.name }).slice(0, 80), this.host.stamp);
+    const copy = newRace(uniqueName(t('races.list.copyName', { name: r.name }), this.names()), this.host.stamp);
     const next: RaceDoc = { ...structuredClone(r), id: copy.id, name: copy.name, created: copy.created, updated: copy.updated };
     if (!(await this.safely('races.note.copyFailed', () => this.host.store.put('races', next.id, next)))) return undefined;
     this.docs.set(next.id, next);
@@ -479,7 +508,9 @@ export class Races {
     this.drafts.delete(id);
     const e = new RaceEditor(doc);
     if (doc !== saved) e.dirty = true;
+    e.autoName = isPlaceholderName(doc.name, t('races.list.newRace'));
     e.onChange = () => {
+      this.autoName(e);
       this.sceneDirty = true;
       this.lastEdit = this.now;
       if (e.dirty) this.draftSaved = false;

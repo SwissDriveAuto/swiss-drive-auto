@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Prikaži listu trka i startne zastavice na mapi',
   'races.list.hide': 'Sakrij trke',
   'races.list.hideTip': 'Sakrij listu trka i startne zastavice',
-  'races.list.newName': 'Ime nove trke',
-  'races.list.defaultName': 'Trka {n}',
   'races.list.newRace': 'Nova trka',
   'races.list.copyName': '{name} (kopija)',
   'races.list.search': 'Pretraži trke po imenu',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Ruta do njenog starta',
   'races.button.teleportThere': 'Teleportuj se tamo',
   'races.button.teleportTip': 'Zatvori mapu i teleportuj se na njen start',
-  'races.button.rename': 'Preimenuj',
-  'races.button.renameTip': 'Preimenuj trku',
   'races.button.duplicate': 'Dupliraj',
   'races.button.duplicateTip': 'Napravi kopiju trke',
   'races.button.delete': 'Obriši',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Uređivanje: {name}',
+  'races.edit.renameTip': 'Klikni da preimenuješ trku',
+  'races.edit.renameSave': 'Zadrži novo ime (Enter)',
+  'races.edit.renameCancel': 'Zadrži staro ime (Esc)',
   'races.kind.sprint': 'Od tačke do tačke',
   'races.kind.circuit': 'Kružna staza (krugovi)',
   'races.field.laps': 'Krugovi',

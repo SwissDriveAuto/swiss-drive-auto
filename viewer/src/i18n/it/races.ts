@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Mostra l’elenco delle gare e le bandiere di partenza sulla mappa',
   'races.list.hide': 'Nascondi gare',
   'races.list.hideTip': 'Nascondi l’elenco delle gare e le bandiere di partenza',
-  'races.list.newName': 'Nome della nuova gara',
-  'races.list.defaultName': 'Gara {n}',
   'races.list.newRace': 'Nuova gara',
   'races.list.copyName': '{name} (copia)',
   'races.list.search': 'Cerca gare per nome',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Percorso fino alla partenza',
   'races.button.teleportThere': 'Teletrasportati lì',
   'races.button.teleportTip': 'Chiudi la mappa e teletrasportati alla partenza',
-  'races.button.rename': 'Rinomina',
-  'races.button.renameTip': 'Rinomina la gara',
   'races.button.duplicate': 'Duplica',
   'races.button.duplicateTip': 'Crea una copia della gara',
   'races.button.delete': 'Elimina',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Modifica: {name}',
+  'races.edit.renameTip': 'Clicca per rinominare la gara',
+  'races.edit.renameSave': 'Tieni il nuovo nome (Invio)',
+  'races.edit.renameCancel': 'Tieni il vecchio nome (Esc)',
   'races.kind.sprint': 'Da punto a punto',
   'races.kind.circuit': 'Circuito (giri)',
   'races.field.laps': 'Giri',

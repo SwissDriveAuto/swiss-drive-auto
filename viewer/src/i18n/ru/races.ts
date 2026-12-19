@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Показать список гонок и стартовые флажки на карте',
   'races.list.hide': 'Скрыть гонки',
   'races.list.hideTip': 'Скрыть список гонок и стартовые флажки',
-  'races.list.newName': 'Название новой гонки',
-  'races.list.defaultName': 'Гонка {n}',
   'races.list.newRace': 'Новая гонка',
   'races.list.copyName': '{name} (копия)',
   'races.list.search': 'Искать гонки по названию',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Проложить маршрут к её старту',
   'races.button.teleportThere': 'Телепорт туда',
   'races.button.teleportTip': 'Закрыть карту и телепортироваться к её старту',
-  'races.button.rename': 'Переименовать',
-  'races.button.renameTip': 'Переименовать гонку',
   'races.button.duplicate': 'Дублировать',
   'races.button.duplicateTip': 'Создать копию гонки',
   'races.button.delete': 'Удалить',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Редактирование: {name}',
+  'races.edit.renameTip': 'Нажми, чтобы переименовать гонку',
+  'races.edit.renameSave': 'Оставить новое название (Enter)',
+  'races.edit.renameCancel': 'Оставить старое название (Esc)',
   'races.kind.sprint': 'Из точки в точку',
   'races.kind.circuit': 'Кольцевая трасса (круги)',
   'races.field.laps': 'Круги',

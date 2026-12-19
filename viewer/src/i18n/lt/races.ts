@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Rodyti lenktynių sąrašą ir starto vėliavėles žemėlapyje',
   'races.list.hide': 'Slėpti lenktynes',
   'races.list.hideTip': 'Slėpti lenktynių sąrašą ir starto vėliavėles',
-  'races.list.newName': 'Naujų lenktynių pavadinimas',
-  'races.list.defaultName': 'Lenktynės {n}',
   'races.list.newRace': 'Naujos lenktynės',
   'races.list.copyName': '{name} (kopija)',
   'races.list.search': 'Ieškoti lenktynių pagal pavadinimą',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Maršrutas iki jų starto',
   'races.button.teleportThere': 'Teleportuotis ten',
   'races.button.teleportTip': 'Uždaryti žemėlapį ir teleportuotis į jų startą',
-  'races.button.rename': 'Pervadinti',
-  'races.button.renameTip': 'Pervadinti lenktynes',
   'races.button.duplicate': 'Dublikuoti',
   'races.button.duplicateTip': 'Sukurti lenktynių kopiją',
   'races.button.delete': 'Ištrinti',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Redaguojama: {name}',
+  'races.edit.renameTip': 'Spustelėk, kad pervadintum lenktynes',
+  'races.edit.renameSave': 'Palikti naują pavadinimą (Enter)',
+  'races.edit.renameCancel': 'Palikti seną pavadinimą (Esc)',
   'races.kind.sprint': 'Iš taško į tašką',
   'races.kind.circuit': 'Žiedinė trasa (ratai)',
   'races.field.laps': 'Ratai',

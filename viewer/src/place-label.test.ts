@@ -5,7 +5,7 @@ import { buildAddressTiles, type AddressInput } from '../../tools/map/world/addr
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { AddressTiles, decodeAddressTile, type AddressTile } from './location.ts';
 import { jsonBytes } from './test-source.ts';
-import { localityAt, namedLabel, pointFallback, pointLabel, resolvePlaceLabel } from './place-label.ts';
+import { localityAt, namedLabel, pointFallback, pointLabel, resolvePlaceLabel, townNear } from './place-label.ts';
 
 const E = 2600000;
 const N = 1200000;
@@ -82,5 +82,18 @@ describe('named places', () => {
     assert.equal(await resolvePlaceLabel(loader, p.x, p.z, { point: pointFallback() }), 'Invented Lane 5, 9999 Testville');
     assert.equal(await resolvePlaceLabel(loader, p.x, p.z, { named: 'Old Mill' }), 'Old Mill, Testville');
     assert.equal(fetches, 1);
+  });
+});
+
+describe('the town a race is named after', () => {
+  it('the settlement the point is in', () => {
+    const p = w(E + 600, N + 700);
+    assert.equal(townNear(tiles, p.x, p.z), 'Testville');
+  });
+
+  it('else the nearest settlement within reach', () => {
+    const p = w(E + 500, N + 200);
+    assert.equal(townNear(tiles, p.x, p.z), 'Testville');
+    assert.equal(townNear(tiles, p.x, p.z, 100), '');
   });
 });

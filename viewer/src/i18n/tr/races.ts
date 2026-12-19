@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Yarış listesini ve haritadaki başlangıç bayraklarını göster',
   'races.list.hide': 'Yarışları gizle',
   'races.list.hideTip': 'Yarış listesini ve başlangıç bayraklarını gizle',
-  'races.list.newName': 'Yeni yarışın adı',
-  'races.list.defaultName': 'Yarış {n}',
   'races.list.newRace': 'Yeni yarış',
   'races.list.copyName': '{name} (kopya)',
   'races.list.search': 'Yarışları ada göre ara',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Başlangıcına rota',
   'races.button.teleportThere': 'Oraya ışınlan',
   'races.button.teleportTip': 'Haritayı kapat ve başlangıcına ışınlan',
-  'races.button.rename': 'Yeniden adlandır',
-  'races.button.renameTip': 'Yarışı yeniden adlandır',
   'races.button.duplicate': 'Çoğalt',
   'races.button.duplicateTip': 'Yarışın bir kopyasını oluştur',
   'races.button.delete': 'Sil',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'Düzenleniyor: {name}',
+  'races.edit.renameTip': 'Yarışı yeniden adlandırmak için tıkla',
+  'races.edit.renameSave': 'Yeni adı koru (Enter)',
+  'races.edit.renameCancel': 'Eski adı koru (Esc)',
   'races.kind.sprint': 'Noktadan noktaya',
   'races.kind.circuit': 'Pist (turlu)',
   'races.field.laps': 'Tur',

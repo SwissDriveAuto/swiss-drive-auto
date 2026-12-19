@@ -9,8 +9,6 @@ export const races: Messages<typeof en> = {
   'races.list.showTip': 'Mostrar a lista de corridas e as bandeiras de partida no mapa',
   'races.list.hide': 'Ocultar corridas',
   'races.list.hideTip': 'Ocultar a lista de corridas e as bandeiras de partida',
-  'races.list.newName': 'Nome da nova corrida',
-  'races.list.defaultName': 'Corrida {n}',
   'races.list.newRace': 'Nova corrida',
   'races.list.copyName': '{name} (cópia)',
   'races.list.search': 'Pesquisar corridas pelo nome',
@@ -56,8 +54,6 @@ export const races: Messages<typeof en> = {
   'races.button.routeTip': 'Percurso até à partida',
   'races.button.teleportThere': 'Teletransportar para lá',
   'races.button.teleportTip': 'Fechar o mapa e teletransportar para a partida',
-  'races.button.rename': 'Mudar o nome',
-  'races.button.renameTip': 'Mudar o nome da corrida',
   'races.button.duplicate': 'Duplicar',
   'races.button.duplicateTip': 'Fazer uma cópia da corrida',
   'races.button.delete': 'Eliminar',
@@ -106,6 +102,9 @@ export const races: Messages<typeof en> = {
 
   // the map's race editor
   'races.edit.title': 'A editar: {name}',
+  'races.edit.renameTip': 'Clica para mudar o nome da corrida',
+  'races.edit.renameSave': 'Manter o novo nome (Enter)',
+  'races.edit.renameCancel': 'Manter o nome antigo (Esc)',
   'races.kind.sprint': 'De ponto a ponto',
   'races.kind.circuit': 'Circuito (voltas)',
   'races.field.laps': 'Voltas',
