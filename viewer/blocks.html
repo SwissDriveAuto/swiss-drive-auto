@@ -14,68 +14,68 @@
   </head>
   <body>
     <header>
-      <h1>Map blocks</h1>
-      <p>Switzerland in blocks of 16 km (motorways orange, main roads grey). Click blocks to select them, or pick cantons. Drag to move the map, wheel to zoom.</p>
-      <a href="./">Back to the world</a>
+      <h1 data-i18n="world.blocks.pageTitle">Map blocks</h1>
+      <p data-i18n="world.blocks.intro">Switzerland in blocks of 16 km (motorways orange, main roads grey). Click blocks to select them, or pick cantons. Drag to move the map, wheel to zoom.</p>
+      <a href="./" data-i18n="world.blocks.back">Back to the world</a>
     </header>
     <main>
       <section id="map-wrap">
-        <svg id="map" role="img" aria-label="Map of Switzerland with canton borders, lakes, roads and the block grid"></svg>
+        <svg id="map" role="img" aria-label="Map of Switzerland with canton borders, lakes, roads and the block grid" data-i18n-aria="world.blocks.mapLabel"></svg>
         <div id="zoom">
-          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
-          <button type="button" id="zoom-reset" aria-label="Show all of Switzerland">⤢</button>
+          <button type="button" id="zoom-in" aria-label="Zoom in" data-i18n-aria="world.blocks.zoomIn">+</button>
+          <button type="button" id="zoom-out" aria-label="Zoom out" data-i18n-aria="world.blocks.zoomOut">−</button>
+          <button type="button" id="zoom-reset" aria-label="Show all of Switzerland" data-i18n-aria="world.blocks.zoomReset">⤢</button>
         </div>
         <div id="tip" hidden></div>
         <div id="legend">
-          <span><i class="sw built"></i>Built</span>
-          <span><i class="sw aerial"></i>Built with aerial view</span>
-          <span><i class="sw full"></i>Downloaded</span>
-          <span><i class="sw part"></i>Partly downloaded</span>
-          <span><i class="sw high"></i>Has 10 cm imagery</span>
-          <span><i class="sw sel"></i>Selected</span>
+          <span><i class="sw built"></i><span data-i18n="world.blocks.legend.built">Built</span></span>
+          <span><i class="sw aerial"></i><span data-i18n="world.blocks.legend.aerial">Built with aerial view</span></span>
+          <span><i class="sw full"></i><span data-i18n="world.blocks.legend.full">Downloaded</span></span>
+          <span><i class="sw part"></i><span data-i18n="world.blocks.legend.part">Partly downloaded</span></span>
+          <span><i class="sw high"></i><span data-i18n="world.blocks.legend.high">Has 10 cm imagery</span></span>
+          <span><i class="sw sel"></i><span data-i18n="world.blocks.legend.selected">Selected</span></span>
         </div>
       </section>
       <aside>
         <fieldset id="layers">
-          <legend>Show</legend>
-          <label><input type="checkbox" data-layer="lakes" checked /> Lakes</label>
-          <label><input type="checkbox" data-layer="motorways" checked /> Motorways</label>
-          <label><input type="checkbox" data-layer="main" checked /> Main roads</label>
-          <label><input type="checkbox" data-layer="names" checked /> Canton names</label>
+          <legend data-i18n="world.blocks.layers">Show</legend>
+          <label><input type="checkbox" data-layer="lakes" checked /> <span data-i18n="world.blocks.layer.lakes">Lakes</span></label>
+          <label><input type="checkbox" data-layer="motorways" checked /> <span data-i18n="world.blocks.layer.motorways">Motorways</span></label>
+          <label><input type="checkbox" data-layer="main" checked /> <span data-i18n="world.blocks.layer.main">Main roads</span></label>
+          <label><input type="checkbox" data-layer="names" checked /> <span data-i18n="world.blocks.layer.names">Canton names</span></label>
         </fieldset>
         <div>
-          <p class="lab">Cantons (adds or removes all their blocks)</p>
+          <p class="lab" data-i18n="world.blocks.cantons">Cantons (adds or removes all their blocks)</p>
           <div id="chips"></div>
         </div>
         <div class="row">
-          <button type="button" id="clear">Clear selection</button>
+          <button type="button" id="clear" data-i18n="world.blocks.clear">Clear selection</button>
         </div>
         <div id="summary"></div>
         <div class="actions">
-          <button type="button" class="act" data-act="download">Download base</button>
-          <button type="button" class="act" data-act="download-high">Download 10 cm imagery</button>
-          <button type="button" class="act" data-act="build">Build</button>
-          <button type="button" class="act" data-act="build-aerial">Build with aerial view</button>
+          <button type="button" class="act" data-act="download" data-i18n="world.blocks.act.download">Download base</button>
+          <button type="button" class="act" data-act="download-high" data-i18n="world.blocks.act.downloadHigh">Download 10 cm imagery</button>
+          <button type="button" class="act" data-act="build" data-i18n="world.blocks.act.build">Build</button>
+          <button type="button" class="act" data-act="build-aerial" data-i18n="world.blocks.act.buildAerial">Build with aerial view</button>
         </div>
         <div id="confirm" hidden>
           <p id="confirm-text"></p>
           <div class="row">
-            <button type="button" id="confirm-yes">Start</button>
-            <button type="button" id="confirm-no">Cancel</button>
+            <button type="button" id="confirm-yes" data-i18n="world.blocks.confirm.yes">Start</button>
+            <button type="button" id="confirm-no" data-i18n="world.blocks.confirm.no">Cancel</button>
           </div>
         </div>
         <div>
-          <p class="lab">Same as a command</p>
+          <p class="lab" data-i18n="world.blocks.command">Same as a command</p>
           <pre id="command"></pre>
-          <button type="button" id="copy">Copy</button>
+          <button type="button" id="copy" data-i18n="world.blocks.copy">Copy</button>
         </div>
         <div id="job" hidden>
           <p class="lab" id="job-title"></p>
           <pre id="job-log"></pre>
         </div>
-        <p class="note">Sizes are rough, scaled per km² from one canton build. Removing extras from blocks comes later.</p>
-        <p class="note">Map: © swisstopo (swissBOUNDARIES3D, swissTLM3D), simplified.</p>
+        <p class="note" data-i18n="world.blocks.sizesNote">Sizes are rough, scaled per km² from one canton build. Removing extras from blocks comes later.</p>
+        <p class="note" id="credits">Map: © swisstopo (swissBOUNDARIES3D, swissTLM3D), simplified.</p>
       </aside>
     </main>
     <script type="module" src="./src/blocks-page.ts"></script>

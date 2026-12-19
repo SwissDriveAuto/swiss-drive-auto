@@ -8,6 +8,8 @@
 import { BLOCK_SIZE, GRID_ANCHOR, GRID_EXTENT, blockAt } from '../../tools/lib/blocks.ts';
 import { decodeLine, OVERVIEW_FORMAT, type Overview } from '../../tools/blocks/overview-format.ts';
 import type { BlockDownloads, BlocksStatus, JobInfo } from '../blocks-server.ts';
+import { activeLocale, gameLocale, t, useLocale, type EngineKey } from './locale.ts';
+import { messages as english } from './i18n/en/index.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 /** Rough sizes per km² of Swiss land, MB (measured on one canton build). */
@@ -40,7 +42,29 @@ let view = { x: 0, y: 0, w: 0, h: 0 };
 
 void start();
 
+/** The browser's storage, or undefined where the page may not use it. */
+function localStorageOrNone(): Storage | undefined {
+  try {
+    return localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+const isKey = (key: string | undefined): key is EngineKey => key !== undefined && Object.hasOwn(english, key);
+
+/** The page's fixed texts (`data-i18n`: the text, `data-i18n-aria`: the label) in the game's language. */
+function translatePage(): void {
+  for (const e of document.querySelectorAll<HTMLElement>('[data-i18n]')) if (isKey(e.dataset.i18n)) e.textContent = t(e.dataset.i18n);
+  for (const e of document.querySelectorAll<HTMLElement | SVGElement>('[data-i18n-aria]')) if (isKey(e.dataset.i18nAria)) e.setAttribute('aria-label', t(e.dataset.i18nAria));
+  document.title = `${t('world.blocks.pageTitle')} · Your Map, Your Rules`;
+  $<HTMLParagraphElement>('credits').textContent = t('world.blocks.credits', { credits: '© swisstopo (swissBOUNDARIES3D, swissTLM3D)' });
+}
+
 async function start(): Promise<void> {
+  // the game's language (the player's choice in the game, else the browser's) before anything is drawn
+  await useLocale(gameLocale(localStorageOrNone()));
+  translatePage();
   const res = await fetch('./ch-overview.json');
   ov = (await res.json()) as Overview;
   if (ov.format !== OVERVIEW_FORMAT) throw new Error('not an overview map');
@@ -238,27 +262,27 @@ function summary(): void {
   const built = list.filter((b) => status.built[b.id]);
   const builtBytes = built.reduce((s, b) => s + (status.built[b.id]!.bytes ?? 0), 0);
   const rows: [string, string][] = [
-    ['Swiss land', `${land.toLocaleString('en')} km²`],
-    ['Downloaded (heights, imagery)', fmtBytes(onDisk)],
-    ['Base still to download', `about ${fmtMB(baseMissing * MB.base)}`],
-    ['10 cm imagery to download', `about ${fmtMB(highMissing * MB.high)}`],
-    ['Built', `${built.length} of ${list.length} blocks${builtBytes ? `, ${fmtBytes(builtBytes)}` : ''}`],
-    ['Package after a build', `about ${fmtMB(land * MB.package)} (+${fmtMB(land * MB.aerial)} with aerial view)`],
+    [t('world.blocks.summary.land'), `${land.toLocaleString(activeLocale())} km²`],
+    [t('world.blocks.summary.downloaded'), fmtBytes(onDisk)],
+    [t('world.blocks.summary.baseMissing'), t('world.blocks.about', { size: fmtMB(baseMissing * MB.base) })],
+    [t('world.blocks.summary.highMissing'), t('world.blocks.about', { size: fmtMB(highMissing * MB.high) })],
+    [t('world.blocks.summary.built'), builtBytes ? t('world.blocks.summary.builtOfSize', { built: built.length, count: list.length, size: fmtBytes(builtBytes) }) : t('world.blocks.summary.builtOf', { built: built.length, count: list.length })],
+    [t('world.blocks.summary.package'), t('world.blocks.summary.packageSize', { size: fmtMB(land * MB.package), aerial: fmtMB(land * MB.aerial) })],
   ];
   const box = $<HTMLDivElement>('summary');
   box.replaceChildren();
   const big = document.createElement('div');
   big.className = 'big';
-  big.textContent = `${list.length} blocks selected`;
+  big.textContent = t('world.blocks.selected', { count: list.length });
   box.appendChild(big);
-  const t = document.createElement('table');
+  const table = document.createElement('table');
   for (const [k, v] of rows) {
-    const tr = t.insertRow();
+    const tr = table.insertRow();
     tr.insertCell().textContent = k;
     tr.insertCell().textContent = v;
   }
-  box.appendChild(t);
-  $<HTMLPreElement>('command').textContent = list.length ? `npm run blocks -- download --blocks ${list.map((b) => b.id).join(',')} --yes\nnpm run blocks -- build --blocks ${list.map((b) => b.id).join(',')} --yes` : 'Select blocks first.';
+  box.appendChild(table);
+  $<HTMLPreElement>('command').textContent = list.length ? `npm run blocks -- download --blocks ${list.map((b) => b.id).join(',')} --yes\nnpm run blocks -- build --blocks ${list.map((b) => b.id).join(',')} --yes` : t('world.blocks.selectFirst');
   const busy = !!status.job?.running;
   for (const b of document.querySelectorAll<HTMLButtonElement>('.act')) b.disabled = busy || !list.length;
 }
@@ -304,7 +328,8 @@ async function showJob(): Promise<void> {
     return;
   }
   box.hidden = false;
-  $<HTMLParagraphElement>('job-title').textContent = `${job.running ? 'Running' : job.code === 0 ? 'Finished' : `Stopped (code ${job.code})`}: blocks ${job.args[0]}, started ${new Date(job.started).toLocaleTimeString()}`;
+  const params = { command: job.args[0] ?? '', time: new Date(job.started).toLocaleTimeString(activeLocale()), code: String(job.code) };
+  $<HTMLParagraphElement>('job-title').textContent = t(job.running ? 'world.blocks.job.running' : job.code === 0 ? 'world.blocks.job.finished' : 'world.blocks.job.stopped', params);
   const log = $<HTMLPreElement>('job-log');
   log.textContent = (job.lines ?? []).slice(-60).join('\n');
   log.scrollTop = log.scrollHeight;
@@ -314,19 +339,19 @@ async function showJob(): Promise<void> {
 const ACTIONS: Record<string, { body: (ids: string[]) => object; text: (l: GridBlock[]) => string }> = {
   download: {
     body: (ids) => ({ command: 'download', blocks: ids, imagery: 'low' }),
-    text: (l) => `Download the base of ${l.length} blocks: about ${fmtMB(l.reduce((s, b) => s + missing(b, status.downloads[b.id], 'terrain'), 0) * MB.base)} still missing. Files already on disk are skipped.`,
+    text: (l) => t('world.blocks.ask.download', { count: l.length, size: fmtMB(l.reduce((s, b) => s + missing(b, status.downloads[b.id], 'terrain'), 0) * MB.base) }),
   },
   'download-high': {
     body: (ids) => ({ command: 'download', blocks: ids, imagery: 'high' }),
-    text: (l) => `Download the 10 cm imagery of ${l.length} blocks: about ${fmtMB(l.reduce((s, b) => s + missing(b, status.downloads[b.id], 'imageryHigh'), 0) * MB.high)}. It helps the aerial view at low height and the colours of small roofs.`,
+    text: (l) => t('world.blocks.ask.downloadHigh', { count: l.length, size: fmtMB(l.reduce((s, b) => s + missing(b, status.downloads[b.id], 'imageryHigh'), 0) * MB.high) }),
   },
   build: {
     body: (ids) => ({ command: 'build', blocks: ids }),
-    text: (l) => `Build ${l.length} blocks without the aerial view: a few minutes per block, about ${fmtMB(l.reduce((s, b) => s + b.land, 0) * MB.package)} of packages.`,
+    text: (l) => t('world.blocks.ask.build', { count: l.length, size: fmtMB(l.reduce((s, b) => s + b.land, 0) * MB.package) }),
   },
   'build-aerial': {
     body: (ids) => ({ command: 'build', blocks: ids, aerial: true }),
-    text: (l) => `Build ${l.length} blocks with the aerial view (Y key): about ${fmtMB(l.reduce((s, b) => s + b.land, 0) * (MB.package + MB.aerial))} of packages.`,
+    text: (l) => t('world.blocks.ask.buildAerial', { count: l.length, size: fmtMB(l.reduce((s, b) => s + b.land, 0) * (MB.package + MB.aerial)) }),
   },
 };
 
@@ -345,7 +370,7 @@ async function run(): Promise<void> {
   const res = await fetch('./api/blocks/job', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ACTIONS[act]!.body(chosen().map((b) => b.id))) });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
-    $<HTMLParagraphElement>('job-title').textContent = `Not started: ${err.error ?? res.statusText}`;
+    $<HTMLParagraphElement>('job-title').textContent = t('world.blocks.job.notStarted', { error: err.error ?? res.statusText });
     $<HTMLDivElement>('job').hidden = false;
     return;
   }
@@ -392,9 +417,9 @@ function bind(): void {
     const built = status.built[id];
     const lines = [
       `${id} · ${b.cantons.join(', ')}`,
-      `${b.land} km² of Swiss land`,
-      d ? `heights ${d.tiles.terrain}/${b.land}, imagery 2 m ${d.tiles.imagery}, 10 cm ${d.tiles.imageryHigh} km² · ${d.years.join(', ')}` : 'nothing downloaded',
-      built ? `built: ${built.cells.length} cells${built.aerial ? ', aerial view' : ''}${built.built ? `, ${new Date(built.built).toLocaleDateString()}` : ''}` : 'not built',
+      t('world.blocks.tip.land', { area: b.land }),
+      d ? t('world.blocks.tip.downloads', { terrain: d.tiles.terrain, land: b.land, low: d.tiles.imagery, high: d.tiles.imageryHigh, years: d.years.join(', ') }) : t('world.blocks.tip.nothing'),
+      built ? [t('world.blocks.tip.built', { count: built.cells.length }), ...(built.aerial ? [t('world.blocks.tip.aerial')] : []), ...(built.built ? [new Date(built.built).toLocaleDateString(activeLocale())] : [])].join(', ') : t('world.blocks.tip.notBuilt'),
     ];
     tip.textContent = lines.join('\n');
     tip.style.whiteSpace = 'pre-line';
