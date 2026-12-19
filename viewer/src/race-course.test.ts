@@ -61,6 +61,17 @@ describe('courseOf', () => {
     assert.notEqual(courseKey(changed((r) => (r.ramps = [r1]))), courseKey(changed((r) => (r.ramps = [r2]))));
   });
 
+  it('counts a circuit’s lap line width (the race default) as course', () => {
+    const loop = (w: number) =>
+      changed((r) => {
+        r.kind = 'circuit';
+        delete r.finish;
+        r.checkpoints = r.checkpoints.map((g) => ({ ...g, width: 12 }));
+        r.gateWidth = w;
+      });
+    assert.notEqual(courseKey(loop(60)), courseKey(loop(2)));
+  });
+
   it('treats a heading a full turn apart as the same', () => {
     assert.equal(courseKey(changed((r) => (r.start!.yaw = 2 * Math.PI))), courseKey(sprint()));
   });
@@ -75,6 +86,10 @@ describe('courseLength', () => {
     c.start = { x: 0, z: 0, yaw: NORTH };
     c.checkpoints = [{ x: 0, z: -100, yaw: NORTH }, { x: 100, z: -100, yaw: Math.PI / 2 }];
     assert.equal(courseLength(c, grid), 3 * (100 + 100 + 200));
+    // the laps repeat the legs: each is routed once
+    let calls = 0;
+    assert.equal(courseLength(c, (a, b) => (calls++, grid(a, b))), 1200);
+    assert.equal(calls, 3);
   });
 
   it('draws a leg from the gate along the route to the next gate, never shorter than the straight line', () => {

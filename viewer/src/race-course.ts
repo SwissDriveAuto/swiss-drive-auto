@@ -44,7 +44,8 @@ export interface CourseRamp extends CoursePose {
 export interface Course {
   kind: RaceKind;
   laps: number;
-  start: CoursePose | null;
+  /** A circuit's start is also its lap line, judged at the race's default width. */
+  start: CoursePose | (CoursePose & { width: number }) | null;
   finish: CourseGate | null;
   checkpoints: CourseGate[];
   ramps: CourseRamp[];
@@ -74,7 +75,7 @@ export function courseOf(race: RaceDoc): Course {
   return {
     kind: race.kind,
     laps: race.kind === 'circuit' ? race.laps : 1,
-    start: race.start ? pose(race.start) : null,
+    start: race.start ? { ...pose(race.start), ...(race.kind === 'circuit' ? { width: cm(race.gateWidth) } : {}) } : null,
     finish: race.kind === 'sprint' && race.finish ? gate(race.finish) : null,
     checkpoints: race.checkpoints.map(gate),
     ramps,
@@ -128,16 +129,24 @@ export function drawnLength(a: Pose, pts: ArrayLike<number>, b: Pose): number {
  * The course's road length, m: the road routes from the start through every
  * gate to the finish, all laps (the legs the designer draws and the estimate
  * drives, `drawnLength`), at their full length, a detour included. Undefined without a start
- * or a gate, or when a leg has no road route.
+ * or a gate, or when a leg has no road route. Each leg is routed once (a circuit's laps repeat
+ * the same legs). Two lengths can only be compared when they were measured on the same road
+ * graph: measure both courses in one go, never against a length stored earlier.
  */
 export function courseLength(race: RaceDoc, leg: LegLength): number | undefined {
   if (!race.start) return undefined;
   const gates = runGates(race);
   if (!gates.length) return undefined;
+  const legs = new Map<string, number | undefined>();
+  const once = (a: Pose, b: Pose): number | undefined => {
+    const key = `${a.x},${a.z},${a.yaw}|${b.x},${b.z},${b.yaw}`;
+    if (!legs.has(key)) legs.set(key, leg(a, b));
+    return legs.get(key);
+  };
   let prev: Pose = race.start;
   let total = 0;
   for (const g of gates) {
-    const l = leg(prev, g);
+    const l = once(prev, g);
     if (l === undefined || !Number.isFinite(l)) return undefined;
     total += l;
     prev = g;
