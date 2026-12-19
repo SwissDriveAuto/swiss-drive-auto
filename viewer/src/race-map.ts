@@ -722,11 +722,12 @@ export class RaceMap implements MapOverlay {
 
   private place(x: number, z: number, free: boolean, mpp: number): void {
     const e = this.editor!;
+    // a tool the race no longer offers (placed meanwhile by the 3D designer, redo, a circuit) gives way first
+    this.tool = usableTool(e.race, this.tool);
+    this.toolNote = undefined;
     // the select tool never adds: a click on the empty map clears the selection
     if (this.tool === 'select') return e.select(undefined);
     if (this.tool === 'remove') return this.host.removeAt?.(x, z, mpp);
-    this.tool = usableTool(e.race, this.tool);
-    this.toolNote = undefined;
     const yaw = this.wayAt(x, z, this.tool);
     const p = free ? { x, z, yaw } : this.snap(x, z, yaw, Math.min(60, Math.max(6, 25 * mpp)));
     if (this.tool === 'start') e.setStart(p);

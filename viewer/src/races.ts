@@ -866,6 +866,11 @@ export class Races {
       },
     };
     const from = opts.ramp !== undefined ? rampApproach(race, opts.ramp, deps) : opts.from !== undefined ? approachPose(race, opts.from, deps) : undefined;
+    if (opts.ramp !== undefined && !from) {
+      // a ramp past the last gate: nothing to drive to
+      this.host.note(t('races.button.testRampAfterTip', { n: opts.ramp + 1 }));
+      return false;
+    }
     const pose = from?.pose ?? race.start!;
     if (from) run.next = from.next;
     d.placeClear(pose.x, pose.z, pose.yaw);
@@ -883,7 +888,7 @@ export class Races {
       from
         ? opts.ramp !== undefined
           ? t('races.run.readyTestRamp', { ...keys, n: opts.ramp + 1 })
-          : run.gates[from.next]?.ref === -2 || (race.kind === 'circuit' && from.next === run.gates.length - 1)
+          : (run.gates[from.next]?.ref ?? 0) < 0
             ? t('races.run.readyTestFinish', keys)
             : t('races.run.readyTestCheckpoint', { ...keys, n: opts.from! + 1 })
         : race.kind === 'circuit'

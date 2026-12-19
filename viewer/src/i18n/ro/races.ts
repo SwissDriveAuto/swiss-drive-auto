@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Închide harta și condu de puțin înainte de sosire (nu contează)',
   'races.button.testFromRampTip': 'Închide harta și condu de puțin în spatele rampei {n}, cu fața spre ea (nu contează)',
   'races.button.testNotYetTip': 'Nu se poate parcurge încă: {problem}',
+  'races.button.testRampAfterTip': 'Rampa {n} este după ultimul punct de control: nu mai rămâne nimic de atins',
   'races.button.insertAfter': 'Inserează după',
   'races.button.insertAfterTip': 'Un punct de control nou între acesta și următorul',
   'races.button.deleteSelectionTip': 'Șterge selecția (Del)',

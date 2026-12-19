@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Chiudi la mappa e guida partendo poco prima dell’arrivo (non conta)',
   'races.button.testFromRampTip': 'Chiudi la mappa e guida partendo poco dietro la rampa {n}, rivolto verso di essa (non conta)',
   'races.button.testNotYetTip': 'Non ancora percorribile: {problem}',
+  'races.button.testRampAfterTip': 'La rampa {n} è dopo l’ultimo checkpoint: non resta più niente da raggiungere',
   'races.button.insertAfter': 'Inserisci dopo',
   'races.button.insertAfterTip': 'Un nuovo checkpoint tra questo e il successivo',
   'races.button.deleteSelectionTip': 'Elimina la selezione (Del)',

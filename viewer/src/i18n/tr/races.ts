@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Haritayı kapat ve bitişin biraz öncesinden sür (sayılmaz)',
   'races.button.testFromRampTip': 'Haritayı kapat ve {n}. rampanın biraz gerisinden, rampaya dönük olarak sür (sayılmaz)',
   'races.button.testNotYetTip': 'Henüz sürülemez: {problem}',
+  'races.button.testRampAfterTip': 'Rampa {n} son kontrol noktasından sonra: gidilecek bir yer kalmadı',
   'races.button.insertAfter': 'Arkasına ekle',
   'races.button.insertAfterTip': 'Bununla bir sonraki arasına yeni bir kontrol noktası',
   'races.button.deleteSelectionTip': 'Seçimi sil (Del)',

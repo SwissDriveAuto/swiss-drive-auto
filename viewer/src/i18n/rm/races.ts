@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Serrar la charta e manischar a partir dad in pau avant la finala (betg quintà)',
   'races.button.testFromRampTip': 'Serrar la charta e manischar a partir dad in pau davostiers la rampa {n}, cun la fatscha vers ella (betg quintà)',
   'races.button.testNotYetTip': 'Anc betg pussaivel da manischar: {problem}',
+  'races.button.testRampAfterTip': 'La rampa {n} è suenter l’ultim punct da controlla: i na resta nagut pli da cuntanscher',
   'races.button.insertAfter': 'Inserir suenter',
   'races.button.insertAfterTip': 'In nov punct da controlla tranter quest ed il proxim',
   'races.button.deleteSelectionTip': 'Stizzar la selecziun (Del)',

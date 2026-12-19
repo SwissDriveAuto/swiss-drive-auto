@@ -53,8 +53,8 @@ const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b),
  * The pose faces the way the race goes at `gate`: its heading within 45° of
  * the gate's, the car behind the gate's line, and the gate in front of it.
  */
-export function facesGate(p: Pose, gate: Pose): boolean {
-  if (angleDiff(p.yaw, gate.yaw) > FACE_GATE) return false;
+export function facesGate(p: Pose, gate: Pose, limit = FACE_GATE): boolean {
+  if (angleDiff(p.yaw, gate.yaw) > limit) return false;
   const dx = gate.x - p.x;
   const dz = gate.z - p.z;
   const alongGate = dx * -Math.sin(gate.yaw) + dz * -Math.cos(gate.yaw);
@@ -83,37 +83,42 @@ function behind(p: Pose, back: number, deps: ApproachDeps, reach = SNAP_REACH): 
   return { x, z, yaw: p.yaw };
 }
 
-/** The approach poses to try, best first (lazily: the route is asked for only when needed). */
-function* candidates(race: RaceDoc, from: number, gate: Pose, deps: ApproachDeps, back: number): Generator<Pose> {
+/** Fractions of the usual distance tried along a road route, so the car can stand after a bend just before the gate. */
+const ROUTE_BACKS = [1, 0.75, 0.5, 0.3];
+
+/** The approach poses to try, best first, each with the angle it may be off the gate's heading (lazily: the route is asked for only when needed). */
+function* candidates(race: RaceDoc, from: number, gate: Pose, deps: ApproachDeps, back: number): Generator<{ pose: Pose; limit: number }> {
   const prev: Pose = from === 0 ? race.start! : runGates(race)[from - 1]!;
   const dx = gate.x - prev.x;
   const dz = gate.z - prev.z;
   const gap = Math.hypot(dx, dz);
   if (gap < back + APPROACH_ROOM) {
-    // little room: on the start line itself, or just after the gate before
-    if (from === 0) yield { ...race.start! };
+    // little room: on the start line itself, or just after the gate before (a bend between them is fine, the wrong way is not)
+    if (from === 0) yield { pose: { ...race.start! }, limit: Math.PI / 2 };
     else {
       const s = Math.min(AFTER_PREV, gap * 0.3);
       const ux = gap > 1e-6 ? dx / gap : -Math.sin(gate.yaw);
       const uz = gap > 1e-6 ? dz / gap : -Math.cos(gate.yaw);
       const p = onRoad(prev.x + ux * s, prev.z + uz * s, yawOf(ux, uz), gate, deps);
-      yield { x: p.x, z: p.z, yaw: p.yaw };
+      yield { pose: { x: p.x, z: p.z, yaw: p.yaw }, limit: Math.PI / 2 };
     }
     return;
   }
   // along the road route from the gate before (unless it is a long detour)
   const route = deps.route?.(prev, gate);
   if (route && route.length > back && route.length < gap * 3) {
-    const [x, z] = route.at(route.length - back);
-    const [x2, z2] = route.at(route.length - back + 5);
-    const along = Math.hypot(x2 - x, z2 - z) > 0.5 ? yawOf(x2 - x, z2 - z) : yawOf(gate.x - x, gate.z - z);
-    yield facing({ x, z, yaw: along }, gate);
+    for (const f of ROUTE_BACKS) {
+      const [x, z] = route.at(route.length - back * f);
+      const [x2, z2] = route.at(route.length - back * f + 5);
+      const along = Math.hypot(x2 - x, z2 - z) > 0.5 ? yawOf(x2 - x, z2 - z) : yawOf(gate.x - x, gate.z - z);
+      yield { pose: facing({ x, z, yaw: along }, gate), limit: FACE_GATE };
+    }
   }
   // straight back towards the gate before, on the road
   const ux = dx / gap;
   const uz = dz / gap;
   const line = onRoad(gate.x - ux * back, gate.z - uz * back, yawOf(ux, uz), gate, deps);
-  if (line.snapped || !deps.snap) yield { x: line.x, z: line.z, yaw: line.yaw };
+  if (line.snapped || !deps.snap) yield { pose: { x: line.x, z: line.z, yaw: line.yaw }, limit: FACE_GATE };
 }
 
 /**
@@ -125,7 +130,7 @@ function* candidates(race: RaceDoc, from: number, gate: Pose, deps: ApproachDeps
 export function approachPose(race: RaceDoc, from: number, deps: ApproachDeps = {}, back = APPROACH_BACK): Approach | undefined {
   const gate = runGates(race)[from];
   if (!gate || !race.start || from < 0) return undefined;
-  for (const p of candidates(race, from, gate, deps, back)) if (facesGate(p, gate)) return { pose: p, next: from };
+  for (const c of candidates(race, from, gate, deps, back)) if (facesGate(c.pose, gate, c.limit)) return { pose: c.pose, next: from };
   // straight back along the gate's own heading: always faces the way the race goes
   return { pose: behind(gate, back, deps), next: from };
 }
@@ -151,7 +156,8 @@ function distToLine(x: number, z: number, pts: ArrayLike<number>): number {
  * The run gate a ramp comes before: the end of the leg (start or gate i−1 to
  * gate i) whose road route, or straight line without one, passes nearest the
  * ramp's middle; the earliest such leg on a tie (a circuit's later laps run
- * the same legs again). Undefined without a start or gates.
+ * the same legs again). Undefined without a start or gates, and for a ramp
+ * past the last gate of a sprint (nothing left to drive to).
  */
 export function rampLeg(race: RaceDoc, index: number, deps: Pick<ApproachDeps, 'route'> = {}): number | undefined {
   const ramp = race.ramps[index];
@@ -163,6 +169,7 @@ export function rampLeg(race: RaceDoc, index: number, deps: Pick<ApproachDeps, '
   const n = race.kind === 'circuit' ? Math.ceil(gates.length / Math.max(1, race.laps)) : gates.length;
   let next = 0;
   let bestD = Infinity;
+  let last: ArrayLike<number> = [];
   for (let i = 0; i < n; i++) {
     const a: Pose = i === 0 ? race.start : gates[i - 1]!;
     const b = gates[i]!;
@@ -172,7 +179,17 @@ export function rampLeg(race: RaceDoc, index: number, deps: Pick<ApproachDeps, '
     if (d < bestD - 1e-6) {
       bestD = d;
       next = i;
+      last = pts;
     }
+  }
+  if (race.kind === 'sprint' && next === n - 1) {
+    // past the end of the last leg (beyond its gate, the way the leg arrives): no gate follows the ramp
+    const k = Math.floor(last.length / 3) - 1;
+    const ex = last[k * 3]!;
+    const ez = last[k * 3 + 1]!;
+    const ux = ex - last[(k - 1) * 3]!;
+    const uz = ez - last[(k - 1) * 3 + 1]!;
+    if ((mx - ex) * ux + (mz - ez) * uz > 0) return undefined;
   }
   return next;
 }

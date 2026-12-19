@@ -70,6 +70,7 @@ export const races = {
   'races.button.testFromFinishTip': 'Close the map and drive from a little before the finish (not counted)',
   'races.button.testFromRampTip': 'Close the map and drive from a little behind ramp {n}, facing up it (not counted)',
   'races.button.testNotYetTip': 'Cannot be driven yet: {problem}',
+  'races.button.testRampAfterTip': 'Ramp {n} lies after the last checkpoint: there is nothing left to drive to',
   'races.button.insertAfter': 'Insert after',
   'races.button.insertAfterTip': 'A new checkpoint between this one and the next',
   'races.button.deleteSelectionTip': 'Delete the selection (Del)',

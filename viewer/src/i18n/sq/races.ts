@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Mbyll hartën dhe ngas nga pak para mbërritjes (nuk llogaritet)',
   'races.button.testFromRampTip': 'Mbyll hartën dhe ngas nga pak pas rampës {n}, me fytyrë nga ajo (nuk llogaritet)',
   'races.button.testNotYetTip': 'Ende nuk ngasej dot: {problem}',
+  'races.button.testRampAfterTip': 'Rampa {n} është pas pikës së fundit të kontrollit: nuk ka më ku të ngasësh',
   'races.button.insertAfter': 'Fut pas',
   'races.button.insertAfterTip': 'Një pikë e re kontrolli mes kësaj dhe tjetrës',
   'races.button.deleteSelectionTip': 'Fshi përzgjedhjen (Del)',

@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Karte schliessen und ab kurz vor dem Ziel fahren (zählt nicht)',
   'races.button.testFromRampTip': 'Karte schliessen und ab kurz hinter Rampe {n} fahren, mit Blick die Rampe hinauf (zählt nicht)',
   'races.button.testNotYetTip': 'Noch nicht fahrbar: {problem}',
+  'races.button.testRampAfterTip': 'Rampe {n} liegt nach dem letzten Checkpoint: Es bleibt nichts mehr anzufahren',
   'races.button.insertAfter': 'Danach einfügen',
   'races.button.insertAfterTip': 'Ein neuer Checkpoint zwischen diesem und dem nächsten',
   'races.button.deleteSelectionTip': 'Auswahl löschen (Del)',

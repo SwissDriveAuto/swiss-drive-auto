@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Zatvori mapu i vozi od malo pre cilja (ne računa se)',
   'races.button.testFromRampTip': 'Zatvori mapu i vozi od malo iza rampe {n}, okrenut ka njoj (ne računa se)',
   'races.button.testNotYetTip': 'Još se ne može voziti: {problem}',
+  'races.button.testRampAfterTip': 'Rampa {n} je posle poslednje kontrolne tačke: nema više kuda da se vozi',
   'races.button.insertAfter': 'Umetni posle',
   'races.button.insertAfterTip': 'Nova kontrolna tačka između ove i sledeće',
   'races.button.deleteSelectionTip': 'Obriši izabrano (Del)',

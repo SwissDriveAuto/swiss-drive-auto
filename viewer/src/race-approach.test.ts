@@ -230,3 +230,39 @@ describe('test drive from a ramp', () => {
     assert.equal(rampApproach(r, 0), undefined);
   });
 });
+
+describe('test drive approach: review cases', () => {
+  it('a checkpoint just after a sharp corner: a nearer point on the route, after the bend', () => {
+    // the route runs east along z = −100, turns north at x = 0 and reaches the gate 20 m later
+    const r = sprint();
+    r.checkpoints[0] = { x: -200, z: -100, yaw: -Math.PI / 2 };
+    r.checkpoints[1] = { x: 0, z: -120, yaw: 0 };
+    const at = (s: number): [number, number] => (s <= 200 ? [-200 + s, -100] : [0, -100 - (s - 200)]);
+    const a = facing(r, 1, { route: () => ({ length: 220, at }), snap: roadX0 });
+    // on the route at or after the corner, not 32 m straight back through the block (x 0, z −88)
+    assert.ok(Math.abs(a.pose.x) <= 5 && a.pose.z <= -100 && a.pose.z > -120, `on the road at the bend: ${JSON.stringify(a.pose)}`);
+  });
+
+  it('checkpoint 1 close to the start round a bend starts on the start line', () => {
+    const r = sprint();
+    r.checkpoints[0] = { x: 10, z: -20, yaw: -Math.PI / 3 };
+    assert.deepEqual(approachPose(r, 0)!.pose, r.start);
+  });
+
+  it('the start line facing away from checkpoint 1 is not used', () => {
+    const r = sprint();
+    r.start = { x: 0, z: 0, yaw: Math.PI };
+    r.checkpoints[0] = { x: 0, z: -20, yaw: 0 };
+    facing(r, 0);
+  });
+
+  it('a ramp past the last checkpoint of a sprint without a finish has no gate to drive to', () => {
+    const r = sprint();
+    delete r.finish;
+    r.ramps = [{ x: 0, z: -350, yaw: 0, ...structuredClone(DEFAULT_RAMP) } as Ramp];
+    assert.equal(rampLeg(r, 0), undefined);
+    assert.equal(rampApproach(r, 0), undefined);
+    r.ramps[0]!.z = -250;
+    assert.equal(rampLeg(r, 0), 2);
+  });
+});

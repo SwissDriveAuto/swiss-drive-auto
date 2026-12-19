@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Закрыть карту и проехать с места чуть раньше финиша (не засчитывается)',
   'races.button.testFromRampTip': 'Закрыть карту и проехать с места чуть позади трамплина {n}, лицом к нему (не засчитывается)',
   'races.button.testNotYetTip': 'Пока нельзя проехать: {problem}',
+  'races.button.testRampAfterTip': 'Трамплин {n} стоит после последней контрольной точки: дальше ехать некуда',
   'races.button.insertAfter': 'Вставить после',
   'races.button.insertAfterTip': 'Новая контрольная точка между этой и следующей',
   'races.button.deleteSelectionTip': 'Удалить выбранное (Del)',

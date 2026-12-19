@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Uždaryti žemėlapį ir važiuoti nuo vietos šiek tiek prieš finišą (neįskaitoma)',
   'races.button.testFromRampTip': 'Uždaryti žemėlapį ir važiuoti nuo vietos šiek tiek už tramplino {n}, atsukus į jį (neįskaitoma)',
   'races.button.testNotYetTip': 'Dar negalima važiuoti: {problem}',
+  'races.button.testRampAfterTip': 'Tramplinas {n} yra po paskutinio kontrolinio taško: nebėra kur važiuoti',
   'races.button.insertAfter': 'Įterpti po',
   'races.button.insertAfterTip': 'Naujas kontrolinis taškas tarp šio ir kito',
   'races.button.deleteSelectionTip': 'Ištrinti pasirinktą (Del)',

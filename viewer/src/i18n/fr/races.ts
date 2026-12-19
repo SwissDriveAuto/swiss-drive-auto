@@ -72,6 +72,7 @@ export const races: Messages<typeof en> = {
   'races.button.testFromFinishTip': 'Fermer la carte et rouler depuis un peu avant l’arrivée (non compté)',
   'races.button.testFromRampTip': 'Fermer la carte et rouler depuis un peu derrière le tremplin {n}, face à lui (non compté)',
   'races.button.testNotYetTip': 'Pas encore praticable : {problem}',
+  'races.button.testRampAfterTip': 'Le tremplin {n} est après le dernier point de passage : il ne reste plus rien à rejoindre',
   'races.button.insertAfter': 'Insérer après',
   'races.button.insertAfterTip': 'Un nouveau point de passage entre celui-ci et le suivant',
   'races.button.deleteSelectionTip': 'Supprimer la sélection (Del)',
