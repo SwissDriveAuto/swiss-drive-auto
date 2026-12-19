@@ -20,7 +20,8 @@
  */
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
-import { boostModeText, button, closeButton, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
+import { boostModeText, button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
+import { closeButton } from './ui-buttons.ts';
 import { editorUndoInField, sameSelection, selectionLabel, selectionName, shortcutLetter, testTip, type Selection } from './race-editor.ts';
 import { LIMITS, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';

@@ -448,8 +448,8 @@ export class Races {
     const n = uniqueName(name, this.names(id));
     if (!r || !n) return;
     if (this.editor?.race.id === id) {
+      // an edit like the others (undo, the draft, Save): the race's other unsaved changes are not saved with it
       this.editor.rename(n);
-      await this.save();
       return;
     }
     const next = { ...r, name: n.slice(0, 80), updated: new Date().toISOString() };

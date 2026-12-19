@@ -41,6 +41,11 @@ export interface ApproachDeps {
   snap?(x: number, z: number, yaw: number, reach: number): Pose | undefined;
 }
 
+/** What `rampLeg` needs: the road route's line between two gates (x, z, y per point), when the road graph is loaded. */
+export interface LegDeps {
+  route?(a: Pose, b: Pose): { pts?: ArrayLike<number> } | undefined;
+}
+
 /** Where a test drive starts and the run gate it continues with (the gates before it count as passed). */
 export interface Approach {
   pose: Pose;
@@ -159,7 +164,7 @@ function distToLine(x: number, z: number, pts: ArrayLike<number>): number {
  * the same legs again). Undefined without a start or gates, and for a ramp
  * past the last gate of a sprint (nothing left to drive to).
  */
-export function rampLeg(race: RaceDoc, index: number, deps: Pick<ApproachDeps, 'route'> = {}): number | undefined {
+export function rampLeg(race: RaceDoc, index: number, deps: LegDeps = {}): number | undefined {
   const ramp = race.ramps[index];
   const gates = runGates(race);
   if (!ramp || !race.start || !gates.length) return undefined;

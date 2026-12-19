@@ -2,6 +2,13 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.2 — 2026-12-19
+
+The races list's actions as icons. Not breaking: a new optional field.
+
+- `PluginButton.icon`: a plugin's race action may be a small icon button (an engine icon name, or an `<svg>` string), shown with the engine's own on the right of each race's row; without it the button stays a text button.
+- The races list has no Rename button and no name field any more: a race is renamed by clicking its name in the editor, and names are unique per player (a taken name gets the next free number).
+
 ## 0.2.1 — 2026-12-19
 
 Race designer fixes. Not breaking.
