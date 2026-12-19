@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { RaceEditor, shortcutLetter, testFrom, testTip } from './race-editor.ts';
+import { RaceEditor, faceNextGate, shortcutLetter, testFrom, testTip } from './race-editor.ts';
 import { toolState } from './race-map.ts';
 import { checkRace, gateWidth, newRace } from './race-model.ts';
 
@@ -210,5 +210,43 @@ describe('shortcut letters follow the keyboard layout', () => {
   });
   it('no letter for other keys', () => {
     assert.equal(shortcutLetter({ key: 'Enter', code: 'Enter' }), '');
+  });
+});
+
+describe('the start faces the gate after it', () => {
+  // yaw 0 faces −z ("north" in the game's frame); a gate at +z lies behind it
+  const yawOf = (e: RaceEditor) => e.race.start!.yaw;
+  it('a start facing away turns round when the first checkpoint is placed, along the same line', () => {
+    const e = editor();
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: 50, yaw: Math.PI });
+    assert.ok(Math.abs(Math.abs(yawOf(e)) - Math.PI) < 0.01);
+    assert.deepEqual([e.race.start!.x, e.race.start!.z], [0, 0]);
+  });
+  it('a start already facing the course stays as it is', () => {
+    const e = editor();
+    e.setStart({ x: 0, z: 0, yaw: 0.3 });
+    e.addCheckpoint({ x: 0, z: -50, yaw: 0 });
+    assert.equal(yawOf(e), 0.3);
+  });
+  it('moving the start or the first checkpoint checks again; turning the start by hand does not', () => {
+    const e = editor();
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -50, yaw: 0 });
+    e.move(0, 60, undefined, { kind: 'checkpoint', index: 0 });
+    assert.ok(Math.abs(Math.abs(yawOf(e)) - Math.PI) < 0.01);
+    e.rotate(0, { kind: 'start' });
+    assert.equal(yawOf(e), 0);
+  });
+  it('a sprint without checkpoints looks at its finish; a gate on the start says nothing', () => {
+    const r = editor().race;
+    r.kind = 'sprint';
+    r.start = { x: 0, z: 0, yaw: 0 };
+    r.finish = { x: 0, z: 0.5, yaw: 0 };
+    faceNextGate(r);
+    assert.equal(r.start.yaw, 0);
+    r.finish = { x: 0, z: 80, yaw: 0 };
+    faceNextGate(r);
+    assert.ok(Math.abs(Math.abs(r.start.yaw) - Math.PI) < 0.01);
   });
 });
