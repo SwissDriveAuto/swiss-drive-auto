@@ -82,7 +82,7 @@ const ATMOS = {
   sun: 3.5,
   hemiSky: 0xc6d6e8,
   hemiGround: 0xb9ad96,
-  hemi: 1.4,
+  hemi: 1.6,
   /** Inside the house the hemisphere becomes the old look's bright one (rooms the sun does not reach stay as readable as before). */
   indoorSky: OLD.hemiSky,
   indoorGround: OLD.hemiGround,

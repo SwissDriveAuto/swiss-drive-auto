@@ -387,6 +387,13 @@ const WALL_FRAGMENT_BODY = `
     float below = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
     if (L > 0.0) col *= mix(mix(0.8, 1.0, smoothstep(0.0, 0.9, below)), 1.0, mat == 3 ? 0.5 : 0.0) * (1.0 - 0.12 * vtBox(below, -1.0, 0.2, pw));
 
+    // the ground takes the light from the foot of a wall; splashed dirt above it, in streaks
+    if (L > 0.0) {
+      float lift = max(v - g, 0.0);
+      col *= mix(0.66, 1.0, smoothstep(-0.1, 1.5, lift));
+      col *= 1.0 - 0.16 * smoothstep(2.6, 0.2, lift + 1.6 * tex.a) * (1.0 - opening);
+    }
+
     // from afar: the average of wall and windows
     vec3 far = mix(base, VT_WINDOW_AVG, L > 0.0 ? VT_SHARE[mat] : 0.0);
     diffuseColor.rgb = mix(far, col, detail);
@@ -444,8 +451,12 @@ const ROOF_FRAGMENT_BODY = `
       // flat: gravel and membrane seams
       vec4 t = texture2D(vtFacadeTex, vtRoofP.xz * 0.5);
       p = 0.86 + 0.22 * t.g * (0.8 + 0.4 * t.a);
-      p *= 1.0 - 0.15 * vtBox(abs(fract(vtRoofP.x / 2.0 + 0.5) - 0.5) * 2.0, -1.0, 0.03, pw);
-      scale = 0.1;
+      // felt in overlapping lanes, each weathered a little differently, with darker repairs
+      vec2 lane = vec2(floor(vtRoofP.x), floor(vtRoofP.z / 7.5 + 0.5 * mod(floor(vtRoofP.x), 2.0)));
+      p *= 0.9 + 0.2 * vtHash(lane);
+      p *= 1.0 - 0.3 * step(0.95, vtHash(lane + 3.7));
+      p *= 1.0 - 0.18 * vtBox(abs(fract(vtRoofP.x + 0.5) - 0.5), -1.0, 0.025, pw);
+      scale = 0.6;
     } else if (rc.r > rc.g * 1.2 && rc.r > rc.b * 1.3) {
       // clay tiles: round tiles in columns of 20 cm, courses of 38 cm
       float c = fract(a / 0.2);

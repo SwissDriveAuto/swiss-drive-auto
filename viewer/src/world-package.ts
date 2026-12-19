@@ -72,7 +72,7 @@ import type { Vec2 } from '../../tools/house/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { tileFile } from '../../tools/map/world/quadtree.ts';
-import { decodeGround, type GroundTile } from '../../tools/map/world/ground-format.ts';
+import { clearanceAt, decodeGround, groundShare, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
@@ -82,6 +82,7 @@ import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } fr
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
+import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
@@ -536,9 +537,13 @@ export class WorldStreamer implements Scenery {
   private groundLook: GroundLook | undefined;
   private readonly trees: TreeLayer;
   private readonly cards: ImpostorLayer;
+  private readonly street: StreetLife;
+  private readonly streetSource: StreetSource;
   private readonly treeSource: TreeSource;
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
+  /** Counts the road files loaded. */
+  private linesVersion = 0;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
   treeCollisions = true;
   /** Whether the trees (3D trees and cards) are drawn at all; off saves their planting, drawing and land-cover loads. */
@@ -594,6 +599,11 @@ export class WorldStreamer implements Scenery {
     // the trunks of the trees drawn near the player: a collision part over the whole area
     const trunks = new TrunkCollision(this.trees, () => this.treeCollisions && this.plantsTrees);
     opts.world.add({ name: 'trees', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => trunks });
+    this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat));
+    this.root.add(this.street.root);
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), version: () => this.loadVersion + this.linesVersion };
+    const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.plantsTrees);
+    opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
     opts.world.add({
@@ -838,7 +848,7 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
+    this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
     return this.look;
   }
 
@@ -860,7 +870,7 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
+    this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
   }
 
   get showTrees(): boolean {
@@ -1069,6 +1079,22 @@ export class WorldStreamer implements Scenery {
 
   private hasGroundFile(id: string): boolean {
     return !!this.manifest.ground && ((this.tree.byId.get(id)?.flags ?? 0) & TILE_FLAG_GROUND) !== 0;
+  }
+
+  /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
+  private streetGround(x: number, z: number): StreetGround | undefined {
+    if (this.treeSource.blocked?.(x, z)) return undefined;
+    const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
+    let n = this.tree.roots.find(inside);
+    while (n?.children.length) n = n.children.find(inside);
+    const g = n && this.readyGround(n.id);
+    if (!n || !g) return undefined;
+    const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
+    const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
+    const clear = clearanceAt(g, u, v, 0);
+    const px = Math.min(g.size - 1, Math.floor(u * g.size));
+    const py = Math.min(g.size - 1, Math.floor(v * g.size));
+    return clear === undefined ? undefined : { paved: groundShare(g, 'asphalt', px, py), clear };
   }
 
   /** The ground item of tile `id` once decoded. */
@@ -1305,6 +1331,7 @@ export class WorldStreamer implements Scenery {
       // planting shares about 2 ms per frame, the 3D trees first
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
+      this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     }
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
@@ -1515,6 +1542,7 @@ export class WorldStreamer implements Scenery {
     if (it.kind === 'lines') {
       if (it.lines) {
         this.network.addTile(it.id, it.lines);
+        this.linesVersion++;
         this.tunnels?.addTile(it.id, it.lines);
       }
       it.state = 'ready';
@@ -1765,6 +1793,7 @@ export class WorldStreamer implements Scenery {
     // the layers that outlive single tiles, and the materials the tiles share
     this.trees.dispose();
     this.cards.dispose();
+    this.street.dispose();
     this.tunnels?.dispose();
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();

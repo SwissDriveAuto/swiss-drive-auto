@@ -8,7 +8,11 @@ Maps outside Switzerland and a livelier picture. Not breaking: new optional mani
 
 - A world manifest's `crs` can be a local frame with its `projection` (a transverse Mercator: `lat0`, `lon0`, `e0`, `n0`): the location line and links then show the right latitude and longitude, and the Swiss outline and the national places are left out. Packages in LV95 are read as before. The credits come from the manifest's own datasets.
 - Facade materials `block` (code 6) and `town` (code 7) in `_FACADE_SHAPE`. An older engine does not know them, so a package that uses them needs this version; packages built from swisstopo data do not use them.
-- Medium and high quality: drifting clouds and their shadows, a haze with the sun's glow, moving water with glints, leaves on the 3D trees and a little wind. Low and lowest keep their trees, sky and light; the game ground's grass is a little less saturated everywhere.
+- Medium and high quality: drifting clouds and their shadows, a haze with the sun's glow, moving water with glints, leaves on the 3D trees and a little wind. Low and lowest keep their sky and plain crowns; the game ground's grass is a little less saturated everywhere.
+- Trees have natural shapes: broadleaf crowns of several masses of leaves, close to the camera made of twigs that turn towards the eye, and conifers of drooping branch layers; the far tree cards are painted from the same shapes. Where trees stand, their size and their trunks are as before.
+- Parked cars and street lamps along the streets of towns, at medium and high in the game look (`viewer/src/street-life.ts`): only beside streets whose land cover is paved, with room for them. They stop the walker and the car while tree collisions are on, so they also stand in races.
+- Calmer asphalt, paving slabs on paved areas, darker and dirtier feet of walls, felt lanes on flat roofs.
+- `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
 
 ## 0.2.10 — 2026-12-19
 

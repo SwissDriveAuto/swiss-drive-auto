@@ -152,7 +152,7 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
 
 /** Colours (linear) of the surfaces and the sky the water reflects. */
 const PALETTE = {
-  grass: [0.082, 0.114, 0.046],
+  grass: [0.092, 0.11, 0.048],
   grassDry: [0.15, 0.148, 0.074],
   grassAlpine: [0.15, 0.14, 0.07],
   broadleaf: [0.03, 0.062, 0.016],
@@ -164,7 +164,7 @@ const PALETTE = {
   water: [0.012, 0.03, 0.04],
   wetland: [0.07, 0.085, 0.03],
   gravel: [0.27, 0.245, 0.2],
-  asphalt: [0.085, 0.087, 0.092],
+  asphalt: [0.225, 0.218, 0.205],
   sky: [0.11, 0.27, 0.62],
   skyLow: [0.58, 0.7, 0.8],
   sunlight: [1.0, 0.9, 0.74],
@@ -212,6 +212,8 @@ vec3 vtGroundColour() {
   vec2 wob = (vec2(dB2.b, mid) - 0.5) * vtLcTexel * 1.6 + (vec2(dB1.a, dA2.a) - 0.5) * vtLcTexel * 0.6;
   vec4 a = texture2D(vtLcA, vtGUv + wob);
   vec4 b = texture2D(vtLcB, vtGUv + wob);
+  // what people laid out keeps its straight edges
+  vec4 laid = texture2D(vtLcB, vtGUv);
   float k = smoothstep(150.0, 2500.0, dist);
   float forest = vtSharp(a.r, mid * 0.6 + dA2.a * 0.4, 0.18, k);
   float rock = vtSharp(a.g, dB1.a, 0.25, k);
@@ -219,8 +221,8 @@ vec3 vtGroundColour() {
   float snow = vtSharp(a.a, mid, 0.2, k);
   float water = vtSharp(b.r, dB2.b, 0.12, k);
   float wet = vtSharp(b.g, mid, 0.25, k);
-  float gravel = vtSharp(b.b, dB1.a, 0.3, k);
-  float asphalt = vtSharp(b.a, dB1.a, 0.3, k);
+  float gravel = vtSharp(laid.b, mix(0.5, dB1.a, 0.35), 0.16, k);
+  float asphalt = vtSharp(laid.a, mix(0.5, dB1.a, 0.15), 0.12, k);
   // steep faces are rock, except under water, snow and roads
   float steep = smoothstep(0.74, 0.56, n.y + (mid - 0.5) * 0.18);
   float soft = max(0.0, 1.0 - water - snow - asphalt - gravel);
@@ -271,7 +273,13 @@ vec3 vtGroundColour() {
   vec3 wc = ${vec3(PALETTE.water)} * (0.9 + 0.2 * macro);
   vec3 wlc = mix(${vec3(PALETTE.wetland)} * (0.7 + 0.6 * dA1.r), wc, smoothstep(0.62, 0.7, dB2.a) * 0.7);
   vec3 grc = ${vec3(PALETTE.gravel)} * (0.6 + 0.8 * dA1.a) * (0.9 + 0.2 * mid);
-  vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a);
+  // pavements and squares: slabs of half a metre, each its own shade, joints between them close by
+  vec2 slab = p * 2.0 + vec2(0.5 * mod(floor(p.y * 2.0), 2.0), 0.0);
+  vec2 joint = abs(fract(slab) - 0.5);
+  float slabs = smoothstep(45.0, 12.0, dist);
+  float tone = fract(sin(dot(floor(slab), vec2(12.9898, 78.233))) * 43758.5453);
+  vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro);
+  ac *= mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), slabs);
   vec3 col = gc * grass + fc * forest + rc * rock + sc * scree + snc * snow + wc * water + wlc * wet + grc * gravel + ac * asphalt;
 
   // water: the sky reflected in small waves (Fresnel), which smooth out with distance, and the sun's glints

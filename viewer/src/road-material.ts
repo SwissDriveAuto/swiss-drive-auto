@@ -149,8 +149,8 @@ const FRAGMENT_BODY = /* glsl */ `
       // Weathered, dusty binder gives way to cooler resurfaced areas with broken, soft boundaries.
       float mottling = mix(fine.a, fine2.a, 0.4) - 0.5;
       float repair = smoothstep(0.42, 0.83, mix(mid, macro, 0.38) + 0.24 * mottling);
-      col = mix(vec3(0.155, 0.152, 0.147), vec3(0.086, 0.092, 0.101), repair);
-      col *= 1.0 + fleck + 0.32 * mottling;
+      col = mix(vec3(0.112, 0.111, 0.109), vec3(0.083, 0.086, 0.091), repair);
+      col *= 1.0 + fleck + 0.18 * mottling;
       if (style != ${f(S.junction)}) {
         // Longitudinal roller grain, broken up by the world-space paving underneath.
         float roll = texture2D(vtRoadTex, vec2(u * 0.61, vtUv.y * 0.085) + 0.12 * mid).a - 0.5;
@@ -158,7 +158,7 @@ const FRAGMENT_BODY = /* glsl */ `
         float d = abs(au - lane);
         if (style == ${f(S.motorway)}) d = min(abs(u - (hw - 0.6 - 1.875)), abs(u - (hw - 0.6 - 5.625)));
         float wheels = 1.0 - smoothstep(0.04, 0.62, abs(d - 0.8 + 0.22 * (mid - 0.5)));
-        col *= 1.0 + 0.40 * roll + (0.5 - wheels) * (0.22 + 0.18 * mottling);
+        col *= 1.0 + 0.14 * roll + (0.5 - wheels) * (0.12 + 0.12 * mottling);
         // Keep the box-filtered stripe silhouette, with aggregate showing through the paint.
         float paint = vtPaint(style, u, vtUv.y, hw);
         float wear = smoothstep(0.2, 0.7, 0.5 * (fine2.r + mid));
@@ -171,7 +171,7 @@ const FRAGMENT_BODY = /* glsl */ `
       if (style == ${f(S.none)} && tunnel == 0.0) {
         verge += 0.17 + 0.24 * (mid - 0.5) + 0.16 * (fine2.g - 0.5);
       }
-      col = mix(col, vec3(0.24, 0.22, 0.18) * (0.75 + 0.5 * fine2.g), smoothstep(-0.1, 0.25, verge) * 0.8);
+      col = mix(col, vec3(0.215, 0.205, 0.185) * (0.75 + 0.5 * fine2.g), smoothstep(-0.1, 0.25, verge) * 0.8);
     } else if (surface < 1.5) {
       shoulder = ${f(ROAD_SHOULDERS.track)};
       col = vec3(0.42, 0.36, 0.25) * (0.62 + 0.7 * mix(fine.g, fine2.g, 0.3));
