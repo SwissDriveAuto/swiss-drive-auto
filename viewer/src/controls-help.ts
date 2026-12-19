@@ -131,11 +131,11 @@ function kbd(text: string): HTMLElement {
  * Appends a catalog text whose placeholders stand for elements (key chips): `{keys} locks the mouse` with
  * `{ keys: node }`; the words around them stay in the language's order.
  */
-export function appendText(parent: HTMLElement, text: string, parts: Readonly<Record<string, Node | Node[]>>): void {
+export function appendText(parent: HTMLElement, text: string, parts: Readonly<Record<string, Node>>): void {
   text.split(/(\{\w+\})/).forEach((piece) => {
     const part = /^\{(\w+)\}$/.exec(piece)?.[1];
     const node = part === undefined ? undefined : parts[part];
-    if (node) parent.append(...(Array.isArray(node) ? node : [node]));
+    if (node) parent.append(node);
     else if (piece) parent.append(piece);
   });
 }
