@@ -1,13 +1,20 @@
 /**
  * The game's screen furniture: the 3D view's element, the frame-rate and location boxes, the note, the attribution,
  * the settings button, the minimap and compass, the driving HUD and the help panels. `startGame` puts it into its
- * container; the modules find their parts by id inside it (the stylesheets `style.css` and `map.css` style them).
+ * container once the language is set (the texts are looked up then); the modules find their parts by id inside it
+ * (the stylesheets `style.css` and `map.css` style them).
  */
-export const GAME_MARKUP = `
+import { t, type EngineKey } from './locale.ts';
+
+/** A text for an attribute value (quoted with `"`). */
+const attr = (key: EngineKey): string => t(key).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+/** The markup in the active language (the texts come from the engine's own catalogs, never from players). */
+export const gameMarkup = (): string => `
   <div id="app"></div>
   <div id="hud-tl">
     <div id="stats-box" class="panel">
-      <button id="stats-close" type="button" title="Hide the frame-rate box (it stays hidden; turn it back on in the settings)" aria-label="Hide the frame-rate box">×</button>
+      <button id="stats-close" type="button" title="${attr('game.stats.close.title')}" aria-label="${attr('game.stats.close.label')}">×</button>
       <pre id="stats"></pre>
     </div>
     <div id="location" class="panel" hidden><div id="location-address"></div><div id="location-coords"></div></div>
@@ -15,8 +22,8 @@ export const GAME_MARKUP = `
   </div>
   <div id="message" class="panel" hidden></div>
   <div id="attribution" class="panel" hidden></div>
-  <div id="data-wait" class="panel" role="status" hidden><span id="data-wait-text"></span><button id="data-wait-retry" type="button" hidden>Retry</button></div>
-  <button id="settings-button" type="button" title="Settings: keys, gamepad, look speed (comma key)" aria-label="Settings">⚙</button>
+  <div id="data-wait" class="panel" role="status" hidden><span id="data-wait-text"></span><button id="data-wait-retry" type="button" hidden>${t('game.dataWait.retry')}</button></div>
+  <button id="settings-button" type="button" title="${attr('game.settingsButton.title')}" aria-label="${attr('game.settingsButton.label')}">⚙</button>
   <canvas id="minimap" width="200" height="200" hidden></canvas>
   <canvas id="compass" width="320" height="40" hidden></canvas>
   <div id="drive" hidden>
@@ -32,14 +39,14 @@ export const GAME_MARKUP = `
   </div>
   <div id="help" class="panel">
     <strong>Your Map, Your Rules</strong>
-    <p id="status">Loading…</p>
-    <p>Hold a mouse button and drag to look around. <span id="help-lock"></span></p>
+    <p id="status">${t('game.help.loading')}</p>
+    <p>${t('game.help.look')} <span id="help-lock"></span></p>
     <table id="help-keys"></table>
     <p id="help-drive" class="small"></p>
-    <p class="small">VR: left stick moves, right stick snap-turns. Left <kbd>X</kbd> roof, <kbd>Y</kbd> next level; right <kbd>A</kbd> 30 s measurement, <kbd>B</kbd> overlay.</p>
+    <p class="small">${t('game.help.vr')}</p>
   </div>
   <div id="help-pad" class="panel pad-only">
-    <p><strong>Gamepad</strong> (Xbox names; PlayStation: <kbd>A</kbd> = Cross, <kbd>B</kbd> = Circle, <kbd>X</kbd> = Square, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Hold <kbd>Menu</kbd> for the settings.</p>
+    <p>${t('game.help.pad')}</p>
     <table id="help-pad-keys"></table>
   </div>
 `;

@@ -17,6 +17,7 @@
  * tyres and wind.
  */
 import { SURFACES, type DriveVehicle, type Surface, type VehicleInput } from './vehicle.ts';
+import { t } from './locale.ts';
 
 /** How a vehicle's engine sounds and shifts. */
 export interface EngineVoice {
@@ -123,7 +124,7 @@ export interface SoundPack {
 /** The engine choices of one vehicle: its recorded packs in `packs.json` order (the first is the default), or the built-in engine where there are none. */
 export function engineChoices(kind: 'car' | 'bike', packs: readonly SoundPack[]): string[] {
   const own = packs.filter((p) => p.vehicle === kind);
-  return own.length ? own.map((p) => `${p.name} (recorded)`) : [(kind === 'car' ? CAR_VOICE : BIKE_VOICE).name];
+  return own.length ? own.map((p) => t('game.sound.recorded', { name: p.name })) : [t(kind === 'car' ? 'game.sound.builtin.car' : 'game.sound.builtin.bike')];
 }
 
 /** The engine at `choice` in `engineChoices`, on the built-in engine's gearbox; a choice past the end (a saved setting from a longer list) is the default. */

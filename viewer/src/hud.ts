@@ -5,6 +5,7 @@
  */
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type Object3D } from 'three';
 import { copyWithFeedback } from './location.ts';
+import { t } from './locale.ts';
 
 export class Hud {
   private readonly stats: HTMLElement;
@@ -27,8 +28,8 @@ export class Hud {
     const copy = document.createElement('button');
     copy.type = 'button';
     copy.id = 'stats-copy';
-    copy.textContent = 'Copy position';
-    copy.title = 'Copy the position (LV95, height, heading and a link that opens the viewer here)';
+    copy.textContent = t('game.stats.copy');
+    copy.title = t('game.stats.copy.title');
     copy.addEventListener('click', (ev) => {
       ev.stopPropagation();
       if (this.copyText) copyWithFeedback(copy, this.copyText());

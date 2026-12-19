@@ -2,6 +2,8 @@
  * The start screen: the logo and a loading bar over the scene while it loads, so the half-built world (tiles still
  * arriving, the camera not yet placed) is never seen. It fades out once the first view is ready.
  */
+import { t } from './locale.ts';
+
 /** The pending hide of a screen's last `done` (a game started again reuses the element and cancels it). */
 const pendingHide = new WeakMap<HTMLElement, () => void>();
 
@@ -37,7 +39,7 @@ export class Splash {
 
   /** Fills the bar and fades the screen out. */
   done(): void {
-    this.step('Ready', 1, 1);
+    this.step(t('game.splash.ready'), 1, 1);
     this.el.classList.add('splash-out');
     const hide = () => {
       pendingHide.delete(this.el);
@@ -55,7 +57,7 @@ export class Splash {
 
   /** Stays up with the reason the scene could not load. */
   fail(message: string): void {
-    this.text.textContent = `Could not load: ${message}`;
+    this.text.textContent = t('game.loadFailed', { message });
     this.el.classList.add('splash-error');
   }
 }
