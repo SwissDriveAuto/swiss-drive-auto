@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Pretraži mesta, stanice, stajališta, ulice',
-  'map.button.clear': 'Obriši odredište',
   'map.button.clear.title': 'Obriši odredište (Delete; gejmped X)',
-  'map.button.teleport': 'Teleportuj se ovde',
   'map.button.teleport.title': 'Teleportuj se: {place}',
   'map.button.teleport.titleKeys': 'Teleportuj se: {place} ({keys})',
   'map.button.teleport.choose': 'Prvo izaberi tačku: klikni na mapu ili pretraži',
-  'map.button.centre': 'Centriraj na mene',
   'map.button.centre.title': 'Centriraj na svoj položaj (C; gejmped Y)',
   'map.button.close.title': 'Zatvori mapu (M ili Esc; gejmped B)',
   'map.button.copy': 'Kopiraj',

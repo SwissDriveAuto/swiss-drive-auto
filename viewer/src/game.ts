@@ -1290,6 +1290,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         plugins.slots.get('races.raceActions').flatMap((entry) =>
           (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
         ),
+      hasBoards: () => plugins.slots.get('races.board').length > 0,
+      board: (race) => {
+        for (const entry of plugins.slots.get('races.board')) {
+          const b = plugins.call('a races.board entry', () => entry.board(structuredClone(race)));
+          if (b) return b;
+        }
+        return undefined;
+      },
     });
     void r.load();
   }
@@ -2208,7 +2216,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   plugins.slots.watch((slot) => {
     if (disposed) return;
     if (slot === 'settings.sections') settingsPage.refreshTabs();
-    else if (slot === 'races.tabs' || slot === 'races.raceActions') raceMap?.render();
+    else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
     else if (slot === 'race.finished' && finishShown) showFinished(finishShown);
     else if (slot === 'hud.corner') renderCorner();
@@ -2244,6 +2252,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // a graph that could not be loaded is not a course without roads: the host tries again
       if (!nav.roads) throw new Error('the road graph is not loaded');
       return races.courseLength(race);
+    },
+    refreshList() {
+      if (disposed) return;
+      raceMap?.render();
+      raceMap?.redraw?.();
     },
   };
 

@@ -504,7 +504,31 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+/* the tabs and the filters (time, kind) on one line, the filters on the right */
+#map-screen .map-races .race-tab-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin: 8px 0;
+}
+#map-screen .map-races .race-filters {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+/* "Really delete?" and the × that keeps the race */
+#map-screen .race-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+#map-screen .race-picked-time {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
 }
 #map-screen .map-races .race-tabs button.active {
   background: #4b3a52;

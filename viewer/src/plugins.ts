@@ -10,6 +10,9 @@
  */
 import type { Locale } from './i18n.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
+import type { BoardClass } from './race-rows.ts';
+
+export type { BoardClass };
 import type { Options, Settings } from './settings.ts';
 import type { UserStore } from './user-store.ts';
 import type { VehicleKind } from './vehicle.ts';
@@ -169,7 +172,25 @@ export interface PluginButton {
   /** Shown as a small icon button instead of text: a name of the engine's icons (`ICONS`: `link`, `publish`, `unpublish`, …) or an `<svg>` string of the plugin's own; `title` (else `label`) is then its tooltip and accessible name. */
   icon?: string;
   disabled?: boolean;
+  /** Where it shows: `both` (default) in the race's row of the list and in its box, `box` only in the box (the box that opens on a click on the race's name or start flag). */
+  place?: 'both' | 'box';
   onClick(): void;
+}
+
+/** A race of a plugin's tab of the races list (`PluginPage.races`), shown in the same table as "My races". */
+export interface TabRace {
+  /** The race: its kind, laps, gates, ramps, start and estimate come from it. Its id is unique within the tab (the id the race is driven under, for example `s-<version>`). */
+  doc: RaceDoc;
+  /** Who made it, shown in its box. */
+  owner?: string;
+  /** Its leaderboard, per class: the Best and My best columns and the time column (the median of the class most players drove). */
+  board?: readonly BoardClass[];
+  /** Start: the race is driven (the engine closes the map first). */
+  start(): void;
+  /** Teleport to start (the engine closes the map first). */
+  goToStart(): void;
+  /** Extra buttons in the race's box. */
+  buttons?: readonly PluginButton[];
 }
 
 /** A page of the settings, or a tab of the races list: a title and an element the plugin owns and updates. */
@@ -182,6 +203,14 @@ export interface PluginPage {
   content: HTMLElement;
   /** Called each time the page is shown (to refresh it). */
   onShow?(): void;
+  /**
+   * Races list only: the tab's races, shown in the same table as "My races" (search, filters, pages, a box on a click),
+   * with `content` under the table (a status line). Read each time the list is drawn; the plugin calls
+   * `ctx.races.refreshList()` when they changed.
+   */
+  races?(): readonly TabRace[];
+  /** Races list only: the tab stands before "My races", and the list opens on it while the player has no race of their own. */
+  first?: boolean;
 }
 
 /** What each slot takes. */
@@ -197,6 +226,8 @@ export interface SlotSpecs {
   'races.tabs': PluginPage;
   /** Extra buttons in each row of the races list and in the box of a picked start flag. */
   'races.raceActions': { buttons(race: RaceRef): readonly PluginButton[] };
+  /** The leaderboard of one of the player's own races (published by the host), for the list's Best column; undefined: none. With no entry the column is not shown. */
+  'races.board': { board(race: RaceRef): readonly BoardClass[] | undefined };
   /** Extra content at the bottom of a race's start panel (for example a leaderboard); undefined: none for this race. */
   'race.startPanel': { render(race: RaceRef): Node | undefined };
   /** Content shown after a finish, until the next run or leaving the car. */
@@ -206,7 +237,7 @@ export interface SlotSpecs {
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'races.tabs', 'races.raceActions', 'race.startPanel', 'race.finished', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'races.tabs', 'races.raceActions', 'races.board', 'race.startPanel', 'race.finished', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {
@@ -291,6 +322,8 @@ export interface PluginRaces {
    * The engine always sets it; it is optional so that a host's own test doubles of `PluginRaces` stay valid.
    */
   courseLength?(race: RaceDoc): Promise<number | undefined>;
+  /** Draws the races list again (a plugin's tab races or boards changed). Optional for the same reason as `courseLength`. */
+  refreshList?(): void;
 }
 
 /** What `setup` gets. */

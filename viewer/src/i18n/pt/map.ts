@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Procurar locais, estações, paragens, ruas',
-  'map.button.clear': 'Limpar destino',
   'map.button.clear.title': 'Limpar o destino (Delete; comando X)',
-  'map.button.teleport': 'Teletransportar para aqui',
   'map.button.teleport.title': 'Teletransportar para {place}',
   'map.button.teleport.titleKeys': 'Teletransportar para {place} ({keys})',
   'map.button.teleport.choose': 'Escolhe primeiro um ponto: clica no mapa ou pesquisa',
-  'map.button.centre': 'Centrar em mim',
   'map.button.centre.title': 'Centrar na tua posição (C; comando Y)',
   'map.button.close.title': 'Fechar o mapa (M ou Esc; comando B)',
   'map.button.copy': 'Copiar',

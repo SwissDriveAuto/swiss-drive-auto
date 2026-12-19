@@ -58,6 +58,7 @@ export interface ClassTimes {
 /** A race's time column: the player's typical time in the class played most, or the estimate before the first run. */
 export type TimeCell =
   | { kind: 'typical'; seconds: number; best: number | undefined; runs: number; class: ClassTimes }
+  | { kind: 'median'; seconds: number; players: number; marker: ClassMarker }
   | { kind: 'estimate'; seconds: number; length: number };
 
 /** One row of the races list. */
@@ -116,4 +117,68 @@ export function raceRow({ race, results, estimate }: RaceRowInput): RaceRow {
     ...(time ? { time } : {}),
     classes,
   };
+}
+
+/** A race's leaderboard in one class (plugins.ts `BoardClass`): all players' best and median, and the player's own, s. */
+export interface BoardClass {
+  class: RaceClass;
+  players: number;
+  best?: number;
+  holder?: string;
+  median?: number;
+  mine?: number;
+}
+
+const classIndex = (c: RaceClass): number => RACE_CLASSES.findIndex((x) => x.vehicle === c.vehicle && x.trees === c.trees);
+/** The board's classes in `RACE_CLASSES` order. */
+const ordered = <T extends { class: RaceClass }>(list: readonly T[]): T[] => [...list].filter((c) => classIndex(c.class) >= 0).sort((a, b) => classIndex(a.class) - classIndex(b.class));
+
+/**
+ * A row of a race everybody drives (a plugin's tab of the list): the time column is the median of all players' best
+ * times in the class most players drove (ties: `RACE_CLASSES` order), else the estimate; the player's own best per
+ * class (`classes`) comes from the board, else from the player's own results.
+ */
+export function boardRow(input: RaceRowInput, board: readonly BoardClass[] | undefined): RaceRow {
+  const row = raceRow(input);
+  if (!board) return row;
+  const classes = ordered(board).flatMap((b): ClassTimes[] => (b.mine !== undefined ? [{ class: { ...b.class }, marker: classMarker(b.class), best: b.mine, runs: 0 }] : []));
+  const most = ordered(board).reduce<BoardClass | undefined>((m, b) => (b.median !== undefined && b.players > 0 && (!m || b.players > m.players) ? b : m), undefined);
+  const time: TimeCell | undefined = most
+    ? { kind: 'median', seconds: most.median!, players: most.players, marker: classMarker(most.class) }
+    : input.estimate
+      ? { kind: 'estimate', seconds: input.estimate.seconds, length: input.estimate.length }
+      : undefined;
+  const { time: _old, ...rest } = row;
+  return { ...rest, ...(time ? { time } : {}), classes: classes.length || !row.classes.length ? classes : row.classes };
+}
+
+/** The board's best per class, in `RACE_CLASSES` order (the classes with a time). */
+export const boardBests = (board: readonly BoardClass[] | undefined): (BoardClass & { best: number; marker: ClassMarker })[] =>
+  ordered(board ?? []).flatMap((b) => (b.best !== undefined ? [{ ...b, best: b.best, marker: classMarker(b.class) }] : []));
+
+/** The list's time filter: no filter, or a band of the time column's minutes. */
+export const TIME_BANDS = ['', 'lt2', '2-4', '4-6', '6-8', '8-10', 'gt10'] as const;
+export type TimeBand = (typeof TIME_BANDS)[number];
+
+/** Whether a time (s; undefined: none, never in a band) is in a band: under 2 minutes, from 2 to under 4, …, 10 or more. */
+export function inTimeBand(seconds: number | undefined, band: TimeBand): boolean {
+  if (!band) return true;
+  if (seconds === undefined || !Number.isFinite(seconds)) return false;
+  const min = seconds / 60;
+  if (band === 'lt2') return min < 2;
+  if (band === 'gt10') return min >= 10;
+  const [from, to] = band.split('-').map(Number) as [number, number];
+  return min >= from && min < to;
+}
+
+/** The list's kind filter: no filter, a sprint or a one-lap circuit, a circuit of 2 or 3 laps, or more than 3. */
+export const LAP_BANDS = ['', 'one', '2', '3', 'gt3'] as const;
+export type LapBand = (typeof LAP_BANDS)[number];
+
+export function inLapBand(race: { kind: RaceDoc['kind']; laps: number }, band: LapBand): boolean {
+  const laps = race.kind === 'circuit' ? race.laps : 1;
+  if (!band) return true;
+  if (band === 'one') return laps <= 1;
+  if (band === 'gt3') return laps > 3;
+  return laps === Number(band);
 }

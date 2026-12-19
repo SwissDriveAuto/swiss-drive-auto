@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Tschertgar lieus, staziuns, fermadas, vias',
-  'map.button.clear': 'Stizzar la destinaziun',
   'map.button.clear.title': 'Stizzar la destinaziun (Delete; gamepad X)',
-  'map.button.teleport': 'Teleportar qua',
   'map.button.teleport.title': 'Teleportar a {place}',
   'map.button.teleport.titleKeys': 'Teleportar a {place} ({keys})',
   'map.button.teleport.choose': 'Tscherna l’emprim in punct: clicca sin la charta u tschertga',
-  'map.button.centre': 'Centrar sin mai',
   'map.button.centre.title': 'Centrar sin tia posiziun (C; gamepad Y)',
   'map.button.close.title': 'Serrar la charta (M u Esc; gamepad B)',
   'map.button.copy': 'Copiar',

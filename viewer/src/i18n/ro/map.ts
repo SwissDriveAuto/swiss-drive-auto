@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Caută localități, gări, stații, străzi',
-  'map.button.clear': 'Șterge destinația',
   'map.button.clear.title': 'Șterge destinația (Delete; gamepad X)',
-  'map.button.teleport': 'Teleportează-te aici',
   'map.button.teleport.title': 'Teleportează-te la {place}',
   'map.button.teleport.titleKeys': 'Teleportează-te la {place} ({keys})',
   'map.button.teleport.choose': 'Alege mai întâi un punct: dă clic pe hartă sau caută',
-  'map.button.centre': 'Centrează pe mine',
   'map.button.centre.title': 'Centrează pe poziția ta (C; gamepad Y)',
   'map.button.close.title': 'Închide harta (M sau Esc; gamepad B)',
   'map.button.copy': 'Copiază',

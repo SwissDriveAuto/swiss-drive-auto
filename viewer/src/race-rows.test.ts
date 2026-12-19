@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { addResult, RECENT_RUNS, type PackageStamp, type ResultDoc } from './race-model.ts';
-import { classMarker, median, RACE_CLASSES, raceRow } from './race-rows.ts';
+import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, median, RACE_CLASSES, raceRow } from './race-rows.ts';
 
 const race = { id: 'sample-race', name: 'Sample sprint', kind: 'sprint' as const, laps: 1, gates: 3, ramps: 1 };
 const stamp = { manifest: 'sample', roads: 'sample' } as unknown as PackageStamp;
@@ -74,5 +74,68 @@ describe('a race row', () => {
     const many = runs(Array.from({ length: RECENT_RUNS + 5 }, (_, i) => 100 + i));
     const row = raceRow({ race, results: many });
     assert.ok(row.time?.kind === 'typical' && row.time.runs === RECENT_RUNS);
+  });
+});
+
+describe('a row of a race everybody drives (a plugin tab)', () => {
+  const car = { vehicle: 'car' as const, trees: true };
+  const bike = { vehicle: 'bike' as const, trees: false };
+
+  it('the time is the median of the class most players drove', () => {
+    const row = boardRow({ race, estimate }, [
+      { class: car, players: 2, best: 100, holder: 'a', median: 110 },
+      { class: bike, players: 5, best: 90, holder: 'b', median: 95, mine: 99 },
+    ]);
+    assert.ok(row.time?.kind === 'median' && row.time.seconds === 95 && row.time.players === 5 && row.time.marker.text === '🏍️');
+    assert.deepEqual(
+      row.classes.map((c) => [c.marker.text, c.best]),
+      [['🏍️', 99]],
+    );
+  });
+
+  it('nobody drove it: the estimate, and no best', () => {
+    const row = boardRow({ race, estimate }, []);
+    assert.deepEqual(row.time, { kind: 'estimate', seconds: 125, length: 4200 });
+    assert.deepEqual(row.classes, []);
+  });
+
+  it('without a board the player’s own results count', () => {
+    const row = boardRow({ race, results: runs([60]) }, undefined);
+    assert.equal(row.time?.kind, 'typical');
+  });
+
+  it('the board’s bests in the classes’ order', () => {
+    const bests = boardBests([
+      { class: bike, players: 1, best: 80, holder: 'b' },
+      { class: car, players: 1, best: 70, holder: 'a' },
+      { class: { vehicle: 'car', trees: false }, players: 0 },
+    ]);
+    assert.deepEqual(
+      bests.map((b) => [b.marker.text, b.best, b.holder]),
+      [
+        ['🚗🌲', 70, 'a'],
+        ['🏍️', 80, 'b'],
+      ],
+    );
+  });
+});
+
+describe('the list filters', () => {
+  it('time bands in minutes, the upper bound outside', () => {
+    assert.ok(inTimeBand(undefined, ''));
+    assert.ok(!inTimeBand(undefined, 'lt2'));
+    assert.ok(inTimeBand(119, 'lt2') && !inTimeBand(120, 'lt2'));
+    assert.ok(inTimeBand(120, '2-4') && !inTimeBand(240, '2-4'));
+    assert.ok(inTimeBand(479, '6-8'));
+    assert.ok(inTimeBand(599, '8-10') && !inTimeBand(600, '8-10'));
+    assert.ok(inTimeBand(600, 'gt10'));
+  });
+
+  it('kind: a sprint counts as one lap', () => {
+    assert.ok(inLapBand({ kind: 'sprint', laps: 3 }, 'one'));
+    assert.ok(inLapBand({ kind: 'circuit', laps: 1 }, 'one'));
+    assert.ok(inLapBand({ kind: 'circuit', laps: 2 }, '2') && !inLapBand({ kind: 'circuit', laps: 2 }, '3'));
+    assert.ok(inLapBand({ kind: 'circuit', laps: 4 }, 'gt3') && !inLapBand({ kind: 'circuit', laps: 3 }, 'gt3'));
+    assert.ok(inLapBand({ kind: 'circuit', laps: 7 }, ''));
   });
 });

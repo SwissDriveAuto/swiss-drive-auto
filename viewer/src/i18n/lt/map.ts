@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Ieškok vietų, stočių, stotelių, gatvių',
-  'map.button.clear': 'Išvalyti tikslą',
   'map.button.clear.title': 'Išvalyti tikslą (Delete; pultas X)',
-  'map.button.teleport': 'Teleportuotis čia',
   'map.button.teleport.title': 'Teleportuotis: {place}',
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
   'map.button.teleport.choose': 'Pirmiausia pasirink tašką: spustelėk žemėlapį arba ieškok',
-  'map.button.centre': 'Centruoti į mane',
   'map.button.centre.title': 'Centruoti į tavo padėtį (C; pultas Y)',
   'map.button.close.title': 'Uždaryti žemėlapį (M arba Esc; pultas B)',
   'map.button.copy': 'Kopijuoti',
