@@ -679,7 +679,8 @@ export class RaceMap implements MapOverlay {
 
   /** "Test from here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
   private testButton(e: RaceEditor): HTMLButtonElement {
-    const test = testTip(e.race, e.selection);
+    // the same road routes as the drive itself (a ramp's leg)
+    const test = testTip(e.race, e.selection, { route: (a, b) => this.route(a, b) });
     return button(t('races.button.testFromHere'), test.tip, () => this.host.testDrive(e.selection), test.disabled);
   }
 
@@ -893,6 +894,7 @@ export class RaceMap implements MapOverlay {
       }
       if (e) return this.host.races.closeEditor(), true;
       if (this.picked && this.listShown) return this.closePicked(), true;
+      if (this.listOpen && !this.host.races.racing) return this.toggleList(false), true;
       if (this.host.roadEditor?.open && !this.host.races.racing) return this.host.roadEditor.close(), true;
       return false;
     }

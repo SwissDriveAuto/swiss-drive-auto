@@ -31,8 +31,10 @@ export function iconSvg(icon: IconName | string): SVGSVGElement | undefined {
   const svg = t.content.firstElementChild;
   if (!(svg instanceof SVGSVGElement)) return undefined;
   // the markup is the engine's or the host's own, not the player's: still, nothing in it may run
-  svg.querySelectorAll('script, foreignObject').forEach((n) => n.remove());
-  for (const n of [svg, ...svg.querySelectorAll('*')]) for (const a of [...n.attributes]) if (/^on/i.test(a.name) || /javascript:/i.test(a.value)) n.removeAttribute(a.name);
+  // no scripts, no styles (an inline <style> applies to the whole page), no links out of the drawing
+  svg.querySelectorAll('script, style, foreignObject').forEach((n) => n.remove());
+  for (const n of [svg, ...svg.querySelectorAll('*')])
+    for (const a of [...n.attributes]) if (/^on/i.test(a.name) || /javascript:/i.test(a.value) || (/(^|:)href$/i.test(a.name) && !a.value.startsWith('#'))) n.removeAttribute(a.name);
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   return svg;
