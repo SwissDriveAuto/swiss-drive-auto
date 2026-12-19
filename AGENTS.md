@@ -60,7 +60,8 @@ If personal information is found in the history, stop and tell the owner; do not
 ### User interface
 
 - Keep buttons to a minimum: no button for what a key, a click on the item itself or an existing button already does. When you fix or change a part of the UI, apply these rules to it.
-- A panel, dialog or box that can be closed has a **×** at its top right (`closeButton` in `viewer/src/race-map.ts`), with a tooltip and `aria-label` saying what it closes; never a "Close" text button.
+- Every panel, dialog or box has a **title row**: its title on the left and, when it can be closed, a **×** on the right of the same line (the panel's top right), with a tooltip and `aria-label` saying what it closes (`titleRow` and `closeButton` in `viewer/src/ui-buttons.ts`). Never a "Close" or "Hide" text button, and no second × further down.
+- **Actions** on an item (start, route, duplicate, edit, delete, …) are small **icon buttons** on the **right** of the item's row (`iconButton`, icons in `ICONS`), each with a tooltip and `aria-label` naming the action; a dangerous one (delete) asks once more in words. Text buttons stay for the few main commands of a panel.
 - **Escape** closes the topmost open dialog or box first (an editor, a picked item's box), and only then what is under it (for example the map).
 - Shortcuts named by a letter (Ctrl+Z, Ctrl+S) follow the letter of the player's keyboard layout (`shortcutLetter` in `viewer/src/race-editor.ts`; QWERTZ swaps Z and Y); game controls (WASD and the like) keep the key's position.
 

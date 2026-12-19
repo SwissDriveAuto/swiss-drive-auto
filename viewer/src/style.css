@@ -1117,3 +1117,26 @@ kbd {
   justify-content: space-between;
   gap: 10px;
 }
+
+/* a panel's title row: the title on the left, its × on the right (ui-buttons.ts `titleRow`) */
+.panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+/* small icon buttons for row actions (ui-buttons.ts `iconButton`) */
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+}
+.icon-button svg {
+  width: 16px;
+  height: 16px;
+}

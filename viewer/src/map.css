@@ -337,6 +337,31 @@
 #map-screen .map-races.collapsed {
   width: auto;
 }
+/* a race in the list: its name on the left, the action icons on the right; the details below */
+#map-screen .race-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#map-screen .race-row .race-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#map-screen .race-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  flex: none;
+}
+#map-screen .race-picked .race-actions {
+  margin-top: 6px;
+}
+#map-screen .race-name-row {
+  margin: 2px 0 6px;
+}
 #map-screen .map-races .race-head {
   display: flex;
   align-items: center;
@@ -383,3 +408,14 @@
 #map-screen .road-swatches { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
 #map-screen .road-swatches button { text-align: left; border-left: 20px solid var(--surface); }
 #map-screen .road-swatches button[aria-pressed=true] { outline: 2px solid #00e6ff; }
+/* icon buttons keep their size inside the map's panels (ui-buttons.ts) */
+#map-screen .icon-button {
+  flex: none;
+  padding: 0;
+}
+#map-screen .icon-button svg {
+  flex: none;
+}
+#map-screen .panel-close {
+  padding: 0 7px;
+}

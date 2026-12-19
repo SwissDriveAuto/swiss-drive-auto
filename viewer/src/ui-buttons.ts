@@ -1,0 +1,76 @@
+/**
+ * The engine's small UI buttons (AGENTS.md "User interface"): the × that
+ * closes a panel at the right of its title row, and icon buttons for the
+ * actions on the right of a row. The icons are inline SVG drawn for the
+ * engine (no icon set, no extra licence); each button has a tooltip and the
+ * same text as its accessible name.
+ */
+
+/** The engine's icons: 24 × 24 line drawings in the current colour. */
+export const ICONS = {
+  start: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
+  route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h5a3.5 3.5 0 0 0 0-7h-2a3.5 3.5 0 0 1 0-7h5"/>',
+  teleport: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+  edit: '<path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19z"/><path d="M14 7l3 3"/>',
+  duplicate: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+  delete: '<path d="M4.5 7h15"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  publish: '<path d="M12 16V4.5M7 9l5-5 5 5"/><path d="M5 15v4.5h14V15"/>',
+  unpublish: '<path d="M12 4.5V16M7 11.5l5 5 5-5"/><path d="M5 15v4.5h14V15"/>',
+} as const;
+
+export type IconName = keyof typeof ICONS;
+
+/** An SVG element for an icon: a name of the engine's set, or an `<svg>` string of the host's own. */
+export function iconSvg(icon: IconName | string): SVGSVGElement | undefined {
+  const known = (ICONS as Record<string, string>)[icon];
+  const markup = known ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${known}</svg>` : icon.trim();
+  if (!markup.startsWith('<svg')) return undefined;
+  const t = document.createElement('template');
+  t.innerHTML = markup;
+  const svg = t.content.firstElementChild;
+  if (!(svg instanceof SVGSVGElement)) return undefined;
+  // the markup is the engine's or the host's own, not the player's: still, nothing in it may run
+  svg.querySelectorAll('script, foreignObject').forEach((n) => n.remove());
+  for (const n of [svg, ...svg.querySelectorAll('*')]) for (const a of [...n.attributes]) if (/^on/i.test(a.name) || /javascript:/i.test(a.value)) n.removeAttribute(a.name);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  return svg;
+}
+
+/** A small icon button; `title` is its tooltip and accessible name. Without a usable icon it shows `title` as text. */
+export function iconButton(icon: IconName | string, title: string, onClick: () => void, disabled = false): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.title = title;
+  b.disabled = disabled;
+  b.setAttribute('aria-label', title);
+  const svg = iconSvg(icon);
+  if (svg) {
+    b.className = 'icon-button';
+    b.append(svg);
+  } else b.textContent = title;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** The × that closes a panel or box, at the right of its title row; `title` is its tooltip and accessible name. */
+export function closeButton(title: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = '×';
+  b.title = title;
+  b.className = 'panel-close';
+  b.setAttribute('aria-label', title);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** A panel's title row: the title on the left, the × (when it can be closed) on the right. */
+export function titleRow(title: string | Node, close?: HTMLButtonElement, className = 'panel-title'): HTMLElement {
+  const row = document.createElement('div');
+  row.className = className;
+  const head = typeof title === 'string' ? Object.assign(document.createElement('strong'), { textContent: title }) : title;
+  row.append(head, ...(close ? [close] : []));
+  return row;
+}

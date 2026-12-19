@@ -25,6 +25,9 @@ import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.
 import { estimateHead, estimateText } from './race-time.ts';
 import { findRoute, type NavGraph, type Route } from './route.ts';
 import { t, type EngineKey } from './locale.ts';
+import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
+
+export { closeButton };
 
 export interface RaceMapHost {
   roadEditor?: RoadEditor;
@@ -143,14 +146,6 @@ export const button = (text: string, title: string, onClick: () => void, disable
   b.addEventListener('click', onClick);
   return b;
 };
-
-/** The × that closes a panel or a box, at its top right (UI rule: no "Close" text buttons); the title is its tooltip and accessible name. */
-export function closeButton(title: string, onClick: () => void): HTMLButtonElement {
-  const b = button('×', title, onClick);
-  b.classList.add('panel-close');
-  b.setAttribute('aria-label', title);
-  return b;
-}
 
 /** A number field that applies on change and steps with the wheel. */
 export function numberField(label: string, value: number, opts: { min: number; max: number; step: number; unit?: string }, apply: (v: number) => void): HTMLElement {
@@ -316,12 +311,13 @@ export class RaceMap implements MapOverlay {
     const shown = this.shown();
     const span = pageOf(shown.length, this.page);
     this.page = span.page;
-    const head = el(
-      'div',
-      { className: 'race-head' },
-      el('strong', { textContent: t('races.panel.title') }),
-      ...(e ? [] : [button(this.listOpen ? t('races.list.hide') : list.length ? t('races.list.showCount', { count: list.length }) : t('races.list.show'), t(this.listOpen ? 'races.list.hideTip' : 'races.list.showTip'), () => this.toggleList())]),
+    // the title row: "Races" with its × while the list or the editor is open, else the button that shows the list
+    const head = titleRow(
+      t('races.panel.title'),
+      e ? closeButton(t('races.button.stopEditingTip'), () => races.closeEditor()) : this.listOpen ? closeButton(t('races.list.hideTip'), () => this.toggleList(false)) : undefined,
+      'race-head',
     );
+    if (!e && !this.listOpen) head.append(button(list.length ? t('races.list.showCount', { count: list.length }) : t('races.list.show'), t('races.list.showTip'), () => this.toggleList()));
     const create = () => void races.create();
     if (!e) this.nameField = undefined;
     const picked = !e && this.listOpen && this.picked ? list.find((r) => r.id === this.picked) : undefined;
@@ -343,29 +339,29 @@ export class RaceMap implements MapOverlay {
         title.classList.add('race-link');
         title.addEventListener('click', () => this.showRace(r.id));
       }
-      li.append(title);
       li.append(el('small', { textContent: [info, ...(r.problem ? [t('races.info.problem', { problem: r.problem })] : []), ...(r.unsaved ? [t('races.info.unsaved')] : []), ...(r.mismatch ? [r.mismatch] : [])].join(' · ') }));
       const confirming = this.confirmDelete === r.id;
-      li.append(
-        el(
-          'div',
-          { className: 'map-buttons' },
-          ...(r.startable ? [this.startButton(r.id, r.name)] : []),
-          button(t(editing ? 'races.button.editing' : 'races.button.edit'), t('races.button.editTip'), () => void races.edit(r.id), editing),
-          button(t('races.button.route'), t('races.button.routeTip'), () => r.start && this.host.setDestination(r.start.x, r.start.z, t('races.dest.start', { name: r.name })), !r.start),
-          button(t('races.button.duplicate'), t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
-          ...this.pluginButtons(r.id, r.name),
-          button(t(confirming ? 'races.button.reallyDelete' : 'races.button.delete'), t('races.button.deleteTip'), () => {
-            if (!confirming) {
-              this.confirmDelete = r.id;
-              this.render();
-              return;
-            }
-            this.confirmDelete = undefined;
-            void races.remove(r.id);
-          }),
-        ),
+      const remove = () => {
+        if (!confirming) {
+          this.confirmDelete = r.id;
+          this.render();
+          return;
+        }
+        this.confirmDelete = undefined;
+        void races.remove(r.id);
+      };
+      // the name on the left, the actions as small icons on the right (delete asks once more, in words)
+      const actions = el(
+        'div',
+        { className: 'race-actions' },
+        ...(r.startable ? [this.startButton(r.id, r.name)] : []),
+        iconButton('route', t('races.button.routeTip'), () => r.start && this.host.setDestination(r.start.x, r.start.z, t('races.dest.start', { name: r.name })), !r.start),
+        ...this.pluginButtons(r.id, r.name),
+        iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
+        iconButton('edit', t(editing ? 'races.button.editing' : 'races.button.editTip'), () => void races.edit(r.id), editing),
+        confirming ? button(t('races.button.reallyDelete'), t('races.button.deleteTip'), remove) : iconButton('delete', t('races.button.deleteTip'), remove),
       );
+      li.prepend(el('div', { className: 'race-row' }, title, actions));
       return li;
     });
     const roads = this.host.roadEditor;
@@ -425,7 +421,7 @@ export class RaceMap implements MapOverlay {
 
   /** The plugins' buttons for a race (`races.raceActions`). */
   private pluginButtons(id: string, name: string): HTMLButtonElement[] {
-    return (this.host.raceButtons?.({ id, name, race: this.host.races.race(id) }) ?? []).map((b) => button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled));
+    return (this.host.raceButtons?.({ id, name, race: this.host.races.race(id) }) ?? []).map((b) => (b.icon ? iconButton(b.icon, b.title ?? b.label, () => b.onClick(), !!b.disabled) : button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled)));
   }
 
   /** Previous / next page and where in the list this page is. */
@@ -462,7 +458,7 @@ export class RaceMap implements MapOverlay {
   }
 
   private startButton(id: string, name: string): HTMLButtonElement {
-    const b = button(t('races.button.start'), t('races.button.startTip', { name }), () => this.host.startRace(id));
+    const b = iconButton('start', t('races.button.startTip', { name }), () => this.host.startRace(id));
     b.classList.add('race-start-button');
     return b;
   }
@@ -477,19 +473,19 @@ export class RaceMap implements MapOverlay {
     return el(
       'div',
       { className: 'race-picked' },
-      el('div', { className: 'race-head' }, el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }), closeButton(t('races.button.closeBox'), () => this.closePicked())),
+      titleRow(el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }), closeButton(t('races.button.closeBox'), () => this.closePicked()), 'race-head'),
       el('small', { textContent: [kindText(r), bestText, ...(why ? [why] : [])].join(' · ') }),
       el(
         'div',
-        { className: 'map-buttons' },
+        { className: 'race-actions' },
         ...(r.startable ? [this.startButton(r.id, r.name)] : []),
-        button(t('races.button.routeThere'), t('races.button.routeTip'), () => this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name }))),
-        ...(this.host.teleport ? [button(t('races.button.teleportThere'), t('races.button.teleportTip'), () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name })))] : []),
-        button(t('races.button.edit'), t('races.button.editTip'), () => {
+        iconButton('route', t('races.button.routeTip'), () => this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name }))),
+        ...(this.host.teleport ? [iconButton('teleport', t('races.button.teleportTip'), () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name })))] : []),
+        ...this.pluginButtons(r.id, r.name),
+        iconButton('edit', t('races.button.editTip'), () => {
           this.picked = undefined;
           void races.edit(r.id);
         }),
-        ...this.pluginButtons(r.id, r.name),
       ),
     );
   }
@@ -534,9 +530,8 @@ export class RaceMap implements MapOverlay {
     // another race opened: its name is not being changed
     if (this.editedId !== r.id) this.nameField = undefined;
     const box = el('div', { className: 'race-edit' });
-    // while the name is changed, its own × cancels: the editor's × waits
-    const head = this.nameHead(e);
-    box.append(el('div', { className: 'race-head' }, head, ...(this.nameField ? [] : [closeButton(t('races.button.stopEditingTip'), () => this.host.races.closeEditor())])));
+    // the editor's × is in the panel's title row ("Races"); here the race's name, changed by a click
+    box.append(el('div', { className: 'race-name-row' }, this.nameHead(e)));
     const est = estimateBox(this.host.races, r);
     if (est) box.append(est);
     // race settings

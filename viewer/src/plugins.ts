@@ -166,6 +166,8 @@ export interface PluginButton {
   label: string;
   /** Its tooltip. */
   title?: string;
+  /** Shown as a small icon button instead of text: a name of the engine's icons (`ICONS`: `link`, `publish`, `unpublish`, …) or an `<svg>` string of the plugin's own; `title` (else `label`) is then its tooltip and accessible name. */
+  icon?: string;
   disabled?: boolean;
   onClick(): void;
 }
