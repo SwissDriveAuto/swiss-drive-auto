@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Elimina',
   'races.button.reallyDelete': 'Eliminare davvero?',
   'races.button.deleteTip': 'Sposta la gara nel cestino (non viene cancellata dal disco)',
-  'races.button.close': 'Chiudi',
+  'races.button.closeBox': 'Chiudi questo riquadro',
   'races.button.useDefault': 'Usa larghezza della gara',
   'races.button.useDefaultTip': 'Torna alla larghezza predefinita della gara ({width} m); i nuovi checkpoint la seguiranno di nuovo',
   'races.button.testFromHere': 'Prova da qui',

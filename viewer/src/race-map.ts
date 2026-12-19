@@ -144,6 +144,14 @@ export const button = (text: string, title: string, onClick: () => void, disable
   return b;
 };
 
+/** The × that closes a panel or a box, at its top right (UI rule: no "Close" text buttons); the title is its tooltip and accessible name. */
+export function closeButton(title: string, onClick: () => void): HTMLButtonElement {
+  const b = button('×', title, onClick);
+  b.classList.add('panel-close');
+  b.setAttribute('aria-label', title);
+  return b;
+}
+
 /** A number field that applies on change and steps with the wheel. */
 export function numberField(label: string, value: number, opts: { min: number; max: number; step: number; unit?: string }, apply: (v: number) => void): HTMLElement {
   const input = el('input', { type: 'number', min: String(opts.min), max: String(opts.max), step: String(opts.step), value: String(Math.round(value * 100) / 100), className: 'race-number' });
@@ -490,7 +498,7 @@ export class RaceMap implements MapOverlay {
     return el(
       'div',
       { className: 'race-picked' },
-      el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }),
+      el('div', { className: 'race-head' }, el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }), closeButton(t('races.button.closeBox'), () => this.closePicked())),
       el('small', { textContent: [kindText(r), bestText, ...(why ? [why] : [])].join(' · ') }),
       el(
         'div',
@@ -503,12 +511,15 @@ export class RaceMap implements MapOverlay {
           void races.edit(r.id);
         }),
         ...this.pluginButtons(r.id, r.name),
-        button('×', t('races.button.close'), () => {
-          this.picked = undefined;
-          this.render();
-        }),
       ),
     );
+  }
+
+  /** Closes the picked start flag's box. */
+  private closePicked(): void {
+    this.picked = undefined;
+    this.render();
+    this.redraw?.();
   }
 
   /** The race start flag under (x, z) within 16 px (not the edited race's), if any. */
@@ -542,7 +553,7 @@ export class RaceMap implements MapOverlay {
   private editPanel(e: RaceEditor): HTMLElement {
     const r = e.race;
     const box = el('div', { className: 'race-edit' });
-    box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}` })));
+    box.append(el('div', { className: 'race-head' }, el('strong', { textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}` }), closeButton(t('races.button.stopEditingTip'), () => this.host.races.closeEditor())));
     const est = estimateBox(this.host.races, r);
     if (est) box.append(est);
     // race settings
@@ -646,7 +657,6 @@ export class RaceMap implements MapOverlay {
         button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.button.saveTip'), () => void this.host.races.save(), !e.dirty),
         button(t('races.button.edit3d'), t('races.button.edit3dTip'), () => this.host.design3d()),
         this.testButton(e),
-        button(t('races.button.close'), t('races.button.stopEditingTip'), () => this.host.races.closeEditor()),
       ),
     );
     box.append(el('small', { className: 'race-keys', textContent: mapKeys(!!this.host.removeAt) }));
@@ -860,6 +870,13 @@ export class RaceMap implements MapOverlay {
 
   key(ev: KeyboardEvent): boolean {
     const e = this.editor;
+    // Escape closes the box on top (the editor, a picked flag's box, the roads panel) before the map
+    if (ev.code === 'Escape' && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey) {
+      if (e) return this.host.races.closeEditor(), true;
+      if (this.picked && this.listShown) return this.closePicked(), true;
+      if (this.host.roadEditor?.open && !this.host.races.racing) return this.host.roadEditor.close(), true;
+      return false;
+    }
     if (!e) return false;
     const k = ev.code;
     if (ev.ctrlKey || ev.metaKey) {

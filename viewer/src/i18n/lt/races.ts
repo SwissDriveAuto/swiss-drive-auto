@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Ištrinti',
   'races.button.reallyDelete': 'Tikrai ištrinti?',
   'races.button.deleteTip': 'Perkelti lenktynes į šiukšlinės aplanką (iš disko neištrinama)',
-  'races.button.close': 'Uždaryti',
+  'races.button.closeBox': 'Uždaryti šį langelį',
   'races.button.useDefault': 'Numatytasis plotis',
   'races.button.useDefaultTip': 'Grąžinti numatytąjį lenktynių plotį ({width} m); nauji kontroliniai taškai vėl jį naudos',
   'races.button.testFromHere': 'Bandyti nuo čia',

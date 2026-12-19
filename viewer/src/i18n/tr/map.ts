@@ -11,7 +11,6 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Önce bir nokta seç: haritaya tıkla veya ara',
   'map.button.centre': 'Bana ortala',
   'map.button.centre.title': 'Konumuna ortala (C; kumanda Y)',
-  'map.button.close': 'Kapat',
   'map.button.close.title': 'Haritayı kapat (M veya Esc; kumanda B)',
   'map.button.copy': 'Kopyala',
   'map.binding.keyPad': '{key}; kumanda {pad}',

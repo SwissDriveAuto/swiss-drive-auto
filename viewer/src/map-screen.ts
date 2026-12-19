@@ -173,7 +173,9 @@ export class MapScreen {
     this.teleportButton.addEventListener('click', () => this.teleport());
     const centre = el('button', { type: 'button', textContent: t('map.button.centre'), title: t('map.button.centre.title') });
     centre.addEventListener('click', () => this.centreOnPlayer());
-    const close = el('button', { type: 'button', textContent: t('map.button.close'), title: t('map.button.close.title') });
+    // the map's ×, at the top right of its side panel (UI rule: no "Close" text buttons)
+    const close = el('button', { type: 'button', textContent: '×', title: t('map.button.close.title'), className: 'panel-close map-close' });
+    close.setAttribute('aria-label', t('map.button.close.title'));
     close.addEventListener('click', () => this.close());
     this.scale = el('div', { className: 'map-scale' });
     const copyButton = (title: string, text: () => string | undefined) => {
@@ -202,7 +204,7 @@ export class MapScreen {
       { id: 'map-screen', hidden: true },
       this.canvas,
       el('div', { className: 'map-panel map-top' }, this.search, this.results),
-      el('div', { className: 'map-panel map-side' }, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre, close)),
+      el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       this.scale,
       el('div', { className: 'map-panel map-attribution', textContent: host.attribution }),

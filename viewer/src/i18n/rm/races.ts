@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Stizzar',
   'races.button.reallyDelete': 'Propi stizzar?',
   'races.button.deleteTip': 'Spustar la cursa en il chanaster da ruments (betg stizzada dal disc)',
-  'races.button.close': 'Serrar',
+  'races.button.closeBox': 'Serrar quest champ',
   'races.button.useDefault': 'Standard da la cursa',
   'races.button.useDefaultTip': 'Enavos a la ladezza standard da la cursa ({width} m); novs puncts da controlla la suondan lura puspè',
   'races.button.testFromHere': 'Testar a partir da qua',

@@ -11,7 +11,6 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Wähle zuerst einen Punkt: klicke auf die Karte oder suche',
   'map.button.centre': 'Auf mich zentrieren',
   'map.button.centre.title': 'Auf deine Position zentrieren (C; Gamepad Y)',
-  'map.button.close': 'Schliessen',
   'map.button.close.title': 'Die Karte schliessen (M oder Esc; Gamepad B)',
   'map.button.copy': 'Kopieren',
   'map.binding.keyPad': '{key}; Gamepad {pad}',

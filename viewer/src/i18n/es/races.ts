@@ -63,7 +63,7 @@ export const races: Messages<typeof en> = {
   'races.button.delete': 'Eliminar',
   'races.button.reallyDelete': '¿Eliminar de verdad?',
   'races.button.deleteTip': 'Mueve la carrera a la papelera (no se borra del disco)',
-  'races.button.close': 'Cerrar',
+  'races.button.closeBox': 'Cerrar este cuadro',
   'races.button.useDefault': 'Usar ancho de la carrera',
   'races.button.useDefaultTip': 'Vuelve al ancho predeterminado de la carrera ({width} m); los nuevos puntos de control lo volverán a seguir',
   'races.button.testFromHere': 'Probar desde aquí',
