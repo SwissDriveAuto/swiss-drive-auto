@@ -160,8 +160,48 @@ flatpak install flathub io.github.lavenderdotpet.LibreQuake
 flatpak install flathub com.kristianduske.TrenchBroom
 ```
 
-- **Freedoom:** `freedoom` installs `/usr/share/doom/freedoom1.wad` (Doom 1 style) and `freedoom2` the Doom 2 style WAD (`freedoom2.wad`, which most maps are made for). Run a map with `flatpak run org.zdoom.UZDoom -iwad /usr/share/doom/freedoom2.wad -file data/exports/doom/<name>/<name>.wad`. The Flatpak sandbox may need `--filesystem=` for those paths, or copy the WADs into the engine's own folder (`~/.var/app/org.zdoom.UZDoom/`).
+- **Freedoom:** `freedoom` installs `/usr/share/doom/freedoom1.wad` (Doom 1 style, Phase 1) and `freedoom2` installs `/usr/share/doom/freedoom2.wad` (Doom II style, Phase 2, which most maps are made for). See "Doom on Fedora, step by step" below.
 - **BeamNG.drive, Arma 3, Cities: Skylines:** through Steam (`sudo dnf install steam` from RPM Fusion nonfree, or the Steam Flatpak `com.valvesoftware.Steam`). Turn on Steam Play (Proton) for Windows-only games, and check ProtonDB for each game. Arma 3 Tools (Terrain Builder) need Windows; see the Arma 3 section.
+
+### Doom on Fedora, step by step
+
+Checked on Fedora 45 (2026-12-20) with UZDoom 5.0.4 from Flathub.
+
+1. **Install** (as a user with sudo). Flathub is a system-wide remote, so UZDoom is installed for every user on the machine:
+
+   ```sh
+   sudo dnf install freedoom freedoom2
+   flatpak install flathub org.zdoom.UZDoom
+   ```
+
+2. **Set up, as the user who plays.** The game opens on that user's desktop, and the override below is per user. The Flatpak sandbox can't see the host's `/usr/share/doom`, so copy the WADs into a folder of your own and let UZDoom read it:
+
+   ```sh
+   mkdir -p ~/Games/doom && cp /usr/share/doom/freedoom1.wad /usr/share/doom/freedoom2.wad ~/Games/doom/
+   flatpak override --user --filesystem=~/Games/doom:ro org.zdoom.UZDoom
+   ```
+
+   `flatpak override --user --show org.zdoom.UZDoom` shows the folder it may read.
+
+3. **Play:**
+
+   ```sh
+   flatpak run org.zdoom.UZDoom -iwad ~/Games/doom/freedoom2.wad   # Freedoom Phase 2 (Doom II style)
+   flatpak run org.zdoom.UZDoom -iwad ~/Games/doom/freedoom1.wad   # Freedoom Phase 1 (Doom style)
+   ```
+
+4. **Play an exported map** (a PWAD on top of Freedoom): copy it into `~/Games/doom/`, or allow the export folder too, then add `-file`:
+
+   ```sh
+   flatpak override --user --filesystem=<checkout>/data/exports/doom:ro org.zdoom.UZDoom
+   flatpak run org.zdoom.UZDoom -iwad ~/Games/doom/freedoom2.wad -file <checkout>/data/exports/doom/<name>/<name>.wad
+   ```
+
+5. **For an idea of the look** a village export can reach: *Wolfenstein: Blade of Agony*, a free standalone game made with GZDoom, with its own textures and European towns and villages (`flatpak install flathub com.realm667.Wolfenstein_Blade_of_Agony`, then start it from the app menu).
+
+Which engine: only the GZDoom family (UZDoom, GZDoom) has the sloped floors and PNG textures a village export needs. Chocolate Doom and Crispy Doom (the original 1993 limits), DSDA-Doom and Woof! (classic maps) can't show it. Zandronum and Odamex are for online multiplayer.
+
+Freedoom against the original game files: UZDoom is only the engine, and any IWAD works, either Freedoom or an original `doom.wad`/`doom2.wad` (for example from the DOOM + DOOM II pack on Steam). Freedoom has the same monster, weapon and item types, with the same internal numbers and the same texture names, but its own art, sounds, music and levels. It is free to share. An exported map uses its own textures, so it plays the same on either; with Freedoom the whole package can be shared, with the originals only the map file.
 
 ## Suggested order
 
