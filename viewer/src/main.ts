@@ -20,6 +20,7 @@ import { SavedMaps } from './saved-maps.ts';
 import { savedMapsPlugin } from './saved-maps-page.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
 import { PackageSource, type TileSource } from './world-package.ts';
+import { gameLocale, t, useLocale } from './locale.ts';
 
 const HOUSE_URL = './house/';
 const MAP_URL = './map/';
@@ -87,9 +88,11 @@ function openPublished(base: string, params: URLSearchParams): Promise<Published
 /** Starts the local game; the handle's debug object becomes `window.vt` (console and test scripts). */
 export async function boot(): Promise<GameHandle> {
   const params = new URLSearchParams(location.search);
+  // the start screen's texts in the game's language (startGame chooses the same one)
+  await useLocale(gameLocale(localStore()));
   const splash = new Splash(document.getElementById('splash')!);
   const publishedBase = params.get('published');
-  splash.step(publishedBase ? 'Reading the published map…' : 'Reading the packages…', 0, 0.05);
+  splash.step(t(publishedBase ? 'game.loading.published' : 'game.loading.packages'), 0, 0.05);
   let packages: Awaited<ReturnType<typeof served>>;
   let published: PublishedWorld | undefined;
   try {

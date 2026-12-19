@@ -7,6 +7,7 @@
  * input and the map.
  */
 import { BUTTON, choosePad, type PadState } from './gamepad.ts';
+import { t } from './locale.ts';
 
 export interface ConfirmOptions {
   yes?: string;
@@ -67,8 +68,8 @@ export class ConfirmDialog {
   ask(question: string, onYes: () => void, opts: ConfirmOptions = {}): void {
     if (this.isOpen) this.answer(false);
     this.text.textContent = question;
-    this.yesButton.textContent = opts.yes ?? 'Yes';
-    this.noButton.textContent = opts.no ?? 'No';
+    this.yesButton.textContent = opts.yes ?? t('game.confirm.yes');
+    this.noButton.textContent = opts.no ?? t('game.confirm.no');
     this.onYes = onYes;
     this.onNo = opts.onNo;
     this.padDown = this.pressed();
