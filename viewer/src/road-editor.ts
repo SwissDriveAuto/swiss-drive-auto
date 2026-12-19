@@ -1,6 +1,7 @@
 import { DesignLayer, edit, layouts, markings, selection, surfaces, type Span, type Style } from './road-design.ts';
 import { RibbonDesign } from './road-ribbon.ts';
 import type { NavGraph, Snap } from './route.ts';
+import { t } from './locale.ts';
 import type { MapOverlay } from './map-screen.ts';
 
 const colours = ['#414852', '#807b72', '#a77145', '#bcb8a9', '#99806b', '#848e99', '#bea994', '#d5c7ad'];
@@ -66,7 +67,7 @@ export class RoadEditor implements MapOverlay {
         const path = restyle && previous.length ? previous.map((p) => ({ ...p, ...this.style })) : selection(g, this.points, this.style);
         if (path) this.path = path;
         else {
-          this.message = 'Disconnected or retraced path. Choose another point.';
+          this.message = t('edit.road.disconnected');
           this.points.splice(1);
         }
       }
@@ -86,7 +87,7 @@ export class RoadEditor implements MapOverlay {
     }
     const [snap, next] = this.graph.projections(x, z, Math.min(12, Math.max(2, 9 * mpp)));
     if (!snap || (next && next.distance - snap.distance < Math.max(0.15, mpp * 0.5))) {
-      this.message = snap ? 'Ambiguous. Zoom in and click along one branch.' : 'Click closer to a road.';
+      this.message = snap ? t('edit.road.ambiguous') : t('edit.road.tooFar');
       this.render();
       return true;
     }
@@ -104,9 +105,9 @@ export class RoadEditor implements MapOverlay {
     return this.pick(x, z, mpp);
   }
   private commit(next: Span[], action: 'apply' | 'undo' | 'redo' = 'apply') {
-    if (this.layer.save(next, action)) this.clear('Saved on this map.');
+    if (this.layer.save(next, action)) this.clear(t('edit.road.saved'));
     else {
-      this.message = this.layer.conflict ? 'Road styles were changed in another tab. Reload to edit them here.' : 'Could not save. Your previous styles are intact.';
+      this.message = this.layer.conflict ? t('edit.road.conflict') : t('edit.road.saveFailed');
       this.render();
     }
   }
@@ -115,36 +116,33 @@ export class RoadEditor implements MapOverlay {
       layer = this.layer;
     panel.replaceChildren();
     if (!layer.writable) {
-      panel.textContent = layer.error || (this.stale ? this.stale + ' stale road spans skipped.' : '');
+      panel.textContent = layer.error || (this.stale ? t('edit.road.stale', { count: this.stale }) : '');
       panel.hidden = !panel.textContent;
       return;
     }
-    const toggle = button(this.open ? 'Close road tool' : 'Road styles', () => {
+    const toggle = button(this.open ? t('edit.road.close') : this.stale ? t('edit.road.openStale', { count: this.stale }) : t('edit.road.open'), () => {
       if (this.open) return this.close();
       this.open = true;
       this.clear();
     });
     panel.append(toggle);
-    if (!this.open) {
-      if (this.stale) toggle.textContent += ' · ' + this.stale + ' stale';
-      return;
-    }
+    if (!this.open) return;
     const hint = document.createElement('small');
     hint.textContent = !this.graph
-      ? 'Waiting for the road graph…'
+      ? t('edit.road.hint.waiting')
       : this.via
-        ? 'Click the branch to go through.'
+        ? t('edit.road.hint.via')
         : !this.points.length
-          ? 'Click a road to start.'
+          ? t('edit.road.hint.start')
           : !this.path.length
-            ? 'Click where the style should end.'
-            : 'Preview · ' + Math.round(this.path.reduce((d, p) => d + p.hi - p.lo, 0)) + ' m · Close the map to inspect in 3D. Reopen to apply.';
+            ? t('edit.road.hint.end')
+            : t('edit.road.hint.preview', { length: Math.round(this.path.reduce((d, p) => d + p.hi - p.lo, 0)) });
     panel.append(hint);
     const style = this.style;
     panel.append(
       choice(
-        'Layout',
-        layouts.map((l) => l[0]),
+        t('edit.road.field.layout'),
+        layouts.map((l) => t(`edit.road.layout.${l[0]}` as const)),
         style.layout,
         (layout) => {
           const [, surface, paint] = layouts[layout]!;
@@ -156,7 +154,7 @@ export class RoadEditor implements MapOverlay {
     const swatches = document.createElement('div');
     swatches.className = 'road-swatches';
     surfaces.forEach((name, i) => {
-      const b = button(name, () => {
+      const b = button(t(`edit.road.surface.${name}` as const), () => {
         this.style.surface = i;
         this.refresh(true);
       });
@@ -166,7 +164,7 @@ export class RoadEditor implements MapOverlay {
     });
     panel.append(
       swatches,
-      choice('Markings', markings, style.paint, (paint) => {
+      choice(t('edit.road.field.markings'), markings.map((m) => t(`edit.road.marking.${m}` as const)), style.paint, (paint) => {
         style.paint = paint;
         this.refresh(true);
       }),
@@ -176,32 +174,32 @@ export class RoadEditor implements MapOverlay {
     const disabled = !this.path.length || this.via;
     actions.append(
       button(
-        'Via point',
+        t('edit.road.via'),
         () => {
           this.via = true;
           this.render();
         },
         disabled,
       ),
-      button('Apply', () => this.commit(edit(layer.spans, this.path)), disabled),
-      button('Reset to map style', () => this.commit(edit(layer.spans, this.path, true)), disabled),
-      button('Cancel', () => this.clear()),
-      button('Undo', () => this.commit(layer.undo.at(-1)!, 'undo'), !layer.undo.length),
-      button('Redo', () => this.commit(layer.redo.at(-1)!, 'redo'), !layer.redo.length),
+      button(t('edit.road.apply'), () => this.commit(edit(layer.spans, this.path)), disabled),
+      button(t('edit.road.reset'), () => this.commit(edit(layer.spans, this.path, true)), disabled),
+      button(t('edit.road.cancel'), () => this.clear()),
+      button(t('edit.road.undo'), () => this.commit(layer.undo.at(-1)!, 'undo'), !layer.undo.length),
+      button(t('edit.road.redo'), () => this.commit(layer.redo.at(-1)!, 'redo'), !layer.redo.length),
     );
     panel.append(actions);
     const warning = document.createElement('small');
     warning.textContent = [
       this.message,
-      this.stale ? this.stale + ' stale spans skipped.' : '',
-      this.preview?.skipped ? 'Some ribbons could not be matched.' : '',
-      this.preview?.narrow ? 'Too narrow for standard lane widths. Lines fitted to the road.' : '',
-      'Width checked on loaded roads. Shared junctions and uncertain matches keep the map style.',
+      this.stale ? t('edit.road.stale', { count: this.stale }) : '',
+      this.preview?.skipped ? t('edit.road.unmatched') : '',
+      this.preview?.narrow ? t('edit.road.narrow') : '',
+      t('edit.road.widthNote'),
     ]
       .filter(Boolean)
       .join(' ');
     panel.append(warning);
-    if (this.stale && this.graph) panel.append(button('Remove stale spans', () => this.commit(layer.current(this.graph!))));
+    if (this.stale && this.graph) panel.append(button(t('edit.road.removeStale'), () => this.commit(layer.current(this.graph!))));
   }
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number) {
     const g = this.graph;

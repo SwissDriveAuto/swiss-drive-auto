@@ -23,13 +23,15 @@ import { isIso, isNum, isObj, isSlug, Problems } from './race-model.ts';
 import type { Species } from './trees.ts';
 import type { UserStore } from './user-store.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
+import { t } from './locale.ts';
 
 export const REMOVALS_FORMAT = formatId('removals');
 export const REMOVALS_VERSION = 1;
 
-/** What was removed. Open: a new kind needs an entry in `KIND_LABELS`, a tolerance in `MATCH_TOLERANCE` and the code that hides it. */
+/** What was removed. Open: a new kind needs a label in `kindLabel`, a tolerance in `MATCH_TOLERANCE` and the code that hides it. */
 export type RemovalKind = 'building' | 'tree' | (string & {});
-export const KIND_LABELS: Readonly<Record<string, string>> = { building: 'Building', tree: 'Tree' };
+/** A kind's name for the player (an unknown kind as it is written). */
+export const kindLabel = (kind: RemovalKind): string => (kind === 'building' ? t('edit.removal.kind.building') : kind === 'tree' ? t('edit.removal.kind.tree') : kind);
 /** Kinds this viewer can remove and hide. */
 export const KNOWN_KINDS = ['building', 'tree'] as const;
 
@@ -377,7 +379,7 @@ export class RemovalBook {
         await this.store.put('removals', doc.id, doc);
         this.error = '';
       } catch (err) {
-        this.error = `Removed objects could not be saved: ${err instanceof Error ? err.message : String(err)}`;
+        this.error = t('edit.removal.notSaved', { error: err instanceof Error ? err.message : String(err) });
         console.error('[removals]', err);
         this.emit();
         throw err;
