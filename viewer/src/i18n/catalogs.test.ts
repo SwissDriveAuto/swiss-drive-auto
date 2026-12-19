@@ -23,6 +23,13 @@ function placeholders(m: Message): string[] {
   return [...new Set(texts.flatMap((t) => [...(t ?? '').matchAll(/\{(\w+)\}/g)].map((x) => x[1]!)))].filter((p) => p !== 'count').sort();
 }
 
+/** The plural forms whole counts from 0 to 1000 choose (a form only for millions or fractions is optional). */
+function countForms(rules: Intl.PluralRules): Set<string> {
+  const forms = new Set<string>(['other']);
+  for (let n = 0; n <= 1000; n++) forms.add(rules.select(n));
+  return forms;
+}
+
 describe('engine catalogs', () => {
   it('keep every key in its namespace, and the namespaces apart', async () => {
     const { messages } = await import('./en/index.ts');
@@ -44,7 +51,14 @@ describe('engine catalogs', () => {
         for (const [key, m] of Object.entries(en)) {
           const t = tr[key]!;
           assert.equal(typeof t, typeof m, `${locale} ${key}: string or plural like English`);
-          if (typeof t !== 'string') assert.ok(t.other, `${locale} ${key}: a plural has other`);
+          if (typeof t !== 'string') {
+            assert.ok(t.other, `${locale} ${key}: a plural has other`);
+            // every form a count up to 1000 can choose is there (Intl.PluralRules), and none the language lacks
+            const rules = new Intl.PluralRules(locale);
+            const known = rules.resolvedOptions().pluralCategories as string[];
+            for (const form of Object.keys(t)) assert.ok(known.includes(form), `${locale} ${key}: no plural form ${form} in ${locale}`);
+            for (const form of countForms(rules)) assert.ok(form in t, `${locale} ${key}: plural form ${form} missing`);
+          }
           for (const text of typeof t === 'string' ? [t] : Object.values(t)) assert.ok(text?.trim(), `${locale} ${key}: not empty`);
           assert.deepEqual(placeholders(t), placeholders(m), `${locale} ${key}: placeholders`);
         }
