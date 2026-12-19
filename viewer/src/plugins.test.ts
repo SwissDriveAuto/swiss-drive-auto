@@ -17,7 +17,7 @@ const base = (): ContextBase<string> => ({
   game: 'handle',
   container: {} as HTMLElement,
   userStore: undefined,
-  races: { addShared: async () => '', removeShared() {}, goToStart: async () => false, start: async () => {} },
+  races: { addShared: async () => '', removeShared() {}, goToStart: async () => false, start: async () => {}, courseLength: async () => undefined },
   settings: { get: defaultSettings, options: () => ({ ...DEFAULT_OPTIONS }), apply: () => true },
   note() {},
   locale: 'en',

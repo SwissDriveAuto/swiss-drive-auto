@@ -283,6 +283,12 @@ export interface PluginRaces {
   goToStart(id: string): Promise<boolean>;
   /** What the Start button of the races list does: to the start in the current vehicle, then the run is armed. */
   start(id: string): Promise<void>;
+  /**
+   * The road length of a race's course on this map, m (`courseLength` of the `./user-data` entry: the road routes from
+   * the start through every gate to the finish, all laps, detours at their full length), once the road graph is loaded;
+   * undefined when a leg has no road route or the map has no roads. A host measures the courses `sameLayout` compares.
+   */
+  courseLength(race: RaceDoc): Promise<number | undefined>;
 }
 
 /** What `setup` gets. */
