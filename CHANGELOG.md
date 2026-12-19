@@ -2,6 +2,13 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.8 — 2026-12-19
+
+Not breaking.
+
+- The races list's row actions always stay on one line; the panel is up to 960 px wide with the table and never narrower than the table at its narrowest, the other columns wrap.
+- Race designers: a start that faces away from the gate after it turns round (180°, along its street) when the start or that gate is placed or moved.
+
 ## 0.2.7 — 2026-12-19
 
 Not breaking.
