@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Idioma',
   'settings.language.auto': 'Automático (navegador: {name})',
   'settings.language.note': 'La página se recarga en el nuevo idioma.',
+  'settings.language.draftFailed': 'No se ha cambiado el idioma: antes no se pudo guardar el borrador de la carrera. Guarda la carrera y vuelve a intentarlo.',
+  'settings.language.notSaved': 'No se ha cambiado el idioma: el navegador no permitió a la página guardarlo.',
   'settings.title': 'Ajustes',
   'settings.close': 'Cerrar',
   'settings.close.title': 'Cerrar (Esc o la tecla coma; mando B o Menu)',

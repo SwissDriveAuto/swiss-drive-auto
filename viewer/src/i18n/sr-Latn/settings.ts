@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Jezik',
   'settings.language.auto': 'Automatski (pregledač: {name})',
   'settings.language.note': 'Stranica se ponovo učitava na novom jeziku.',
+  'settings.language.draftFailed': 'Jezik nije promenjen: nacrt trke prvo nije mogao da se sačuva. Sačuvaj trku, pa pokušaj ponovo.',
+  'settings.language.notSaved': 'Jezik nije promenjen: pregledač nije dozvolio stranici da ga sačuva.',
   'settings.title': 'Podešavanja',
   'settings.close': 'Zatvori',
   'settings.close.title': 'Zatvori (Esc ili taster zarez; gejmped B ili Menu)',

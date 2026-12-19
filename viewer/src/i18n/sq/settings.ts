@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Gjuha',
   'settings.language.auto': 'Automatike (shfletuesi: {name})',
   'settings.language.note': 'Faqja ringarkohet në gjuhën e re.',
+  'settings.language.draftFailed': 'Gjuha nuk u ndryshua: drafti i garës nuk mund të ruhej më parë. Ruaje garën dhe provo përsëri.',
+  'settings.language.notSaved': 'Gjuha nuk u ndryshua: shfletuesi nuk e lejoi faqen ta ruante.',
   'settings.title': 'Cilësimet',
   'settings.close': 'Mbyll',
   'settings.close.title': 'Mbyll (Esc ose tasti i presjes; leva e lojës: B ose Menu)',

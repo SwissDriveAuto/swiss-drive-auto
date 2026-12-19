@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Idioma',
   'settings.language.auto': 'Automático (navegador: {name})',
   'settings.language.note': 'A página recarrega no novo idioma.',
+  'settings.language.draftFailed': 'O idioma não foi alterado: não foi possível guardar primeiro o rascunho da corrida. Guarda a corrida e tenta de novo.',
+  'settings.language.notSaved': 'O idioma não foi alterado: o navegador não deixou a página guardá-lo.',
   'settings.title': 'Definições',
   'settings.close': 'Fechar',
   'settings.close.title': 'Fechar (Esc ou a tecla vírgula; comando: B ou Menu)',

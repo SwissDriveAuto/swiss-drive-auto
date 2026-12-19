@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Lingua',
   'settings.language.auto': 'Automatica (browser: {name})',
   'settings.language.note': 'La pagina si ricarica nella nuova lingua.',
+  'settings.language.draftFailed': 'La lingua non è stata cambiata: prima non è stato possibile salvare la bozza della gara. Salva la gara e riprova.',
+  'settings.language.notSaved': 'La lingua non è stata cambiata: il browser non ha permesso alla pagina di memorizzarla.',
   'settings.title': 'Impostazioni',
   'settings.close': 'Chiudi',
   'settings.close.title': 'Chiudi (Esc o il tasto virgola; gamepad B o Menu)',

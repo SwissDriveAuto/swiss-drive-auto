@@ -72,7 +72,7 @@ export function acceptLanguages(header: string | null | undefined): string[] {
     .split(',')
     .map((part, i) => {
       const [tag = '', ...rest] = part.trim().split(';');
-      const q = rest.map((p) => p.trim()).find((p) => p.startsWith('q='));
+      const q = rest.map((p) => p.trim().toLowerCase()).find((p) => p.startsWith('q='));
       return { tag: tag.trim(), q: q ? Number(q.slice(2)) : 1, i };
     })
     .filter((x) => x.tag && x.tag !== '*' && x.q > 0)
@@ -102,8 +102,11 @@ export type Translate<K extends string> = (key: K, params?: Params) => string;
  */
 export function translator<T extends Catalog>(locale: Locale, messages: Messages<T> | T, english: T): Translate<Extract<keyof T, string>> {
   return (key, params) => {
-    const m = (messages as Catalog)[key] ?? english[key];
-    return m === undefined ? key : format(locale, m, params);
+    const own = (messages as Catalog)[key];
+    if (own !== undefined) return format(locale, own, params);
+    // the English fallback's plural forms follow the English rules
+    const m = english[key];
+    return m === undefined ? key : format(DEFAULT_LOCALE, m, params);
   };
 }
 

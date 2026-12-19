@@ -63,10 +63,13 @@ export interface SettingsHost {
   /** Actions of features the game runs without (removing trees everywhere without removals): not shown. */
   hiddenActions?: ReadonlySet<ActionId>;
   /** The language picker: the active language, the stored choice (undefined: the browser's) and choosing one (saves it and reloads the page); undefined: no picker (no storage). */
-  language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): void };
+  language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
 }
+
+/** What choosing a language led to: the page reloads, or nothing changed (the race draft or the choice could not be saved). */
+export type LanguageChange = 'reloading' | 'draft-failed' | 'not-saved';
 
 /** A page of the engine's own, or `plugin:<id>`. */
 type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed' | `plugin:${string}`;
@@ -550,7 +553,17 @@ export class SettingsPage {
     const select = el('select', { id: 'opt-language' });
     select.append(el('option', { value: '', selected: !lang.stored() }, t('settings.language.auto', { name: LOCALE_NAMES[browser ?? 'en'] })));
     for (const l of LOCALES) select.append(el('option', { value: l, selected: lang.stored() === l, lang: l }, LOCALE_NAMES[l]));
-    select.addEventListener('change', () => lang.choose((select.value || undefined) as Locale | undefined));
+    const before = select.value;
+    select.addEventListener('change', () => {
+      select.disabled = true;
+      void lang.choose((select.value || undefined) as Locale | undefined).then((outcome) => {
+        if (outcome === 'reloading') return;
+        // nothing changed: the picker shows the language still in use, and says why
+        select.value = before;
+        select.disabled = false;
+        this.setStatus(t(outcome === 'draft-failed' ? 'settings.language.draftFailed' : 'settings.language.notSaved'), true);
+      });
+    });
     const table = el('table', { className: 'settings-table options' });
     const tr = table.insertRow();
     const labelCell = tr.insertCell();

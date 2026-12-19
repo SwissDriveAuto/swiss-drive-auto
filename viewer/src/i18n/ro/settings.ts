@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Limbă',
   'settings.language.auto': 'Automat (browser: {name})',
   'settings.language.note': 'Pagina se reîncarcă în noua limbă.',
+  'settings.language.draftFailed': 'Limba nu a fost schimbată: ciorna cursei nu a putut fi salvată mai întâi. Salvează cursa, apoi încearcă din nou.',
+  'settings.language.notSaved': 'Limba nu a fost schimbată: browserul nu a permis paginii să o salveze.',
   'settings.title': 'Setări',
   'settings.close': 'Închide',
   'settings.close.title': 'Închide (Esc sau tasta virgulă; gamepad B sau Menu)',

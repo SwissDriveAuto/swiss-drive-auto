@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Sprache',
   'settings.language.auto': 'Automatisch (Browser: {name})',
   'settings.language.note': 'Die Seite wird in der neuen Sprache neu geladen.',
+  'settings.language.draftFailed': 'Die Sprache wurde nicht gewechselt: Der Entwurf des Rennens konnte vorher nicht gespeichert werden. Speichere das Rennen und versuche es nochmals.',
+  'settings.language.notSaved': 'Die Sprache wurde nicht gewechselt: Der Browser hat der Seite nicht erlaubt, sie zu speichern.',
   'settings.title': 'Einstellungen',
   'settings.close': 'Schliessen',
   'settings.close.title': 'Schliessen (Esc oder die Komma-Taste; Gamepad B oder Menu)',

@@ -523,21 +523,27 @@ export class Races {
     }
   }
 
-  /** Writes the edited race's draft now if it has unsaved changes the autosave has not written yet (a game about to be disposed). */
-  async flushDraft(): Promise<void> {
-    if (this.editor?.dirty) await this.saveDraft();
+  /**
+   * Writes the edited race's draft now if it has unsaved changes the autosave has not written yet (a game about to be
+   * disposed, a page about to reload); false when that write failed.
+   */
+  async flushDraft(): Promise<boolean> {
+    return this.editor?.dirty ? this.saveDraft() : true;
   }
 
-  private async saveDraft(): Promise<void> {
+  /** Writes the draft unless it is written already; false when the write failed. */
+  private async saveDraft(): Promise<boolean> {
     const e = this.editor;
-    if (!e || this.draftSaved) return;
+    if (!e || this.draftSaved) return true;
     this.draftSaved = true;
     try {
       await this.host.store.put('drafts', e.race.id, e.race);
       this.draftIds.add(e.race.id);
+      return true;
     } catch (err) {
       console.warn('[races] draft not saved', err);
       this.draftSaved = false;
+      return false;
     }
   }
 

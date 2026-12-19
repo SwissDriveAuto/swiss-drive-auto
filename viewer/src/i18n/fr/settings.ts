@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Langue',
   'settings.language.auto': 'Automatique (navigateur : {name})',
   'settings.language.note': 'La page se recharge dans la nouvelle langue.',
+  'settings.language.draftFailed': 'La langue n’a pas été changée : le brouillon de la course n’a pas pu être enregistré d’abord. Enregistre la course, puis réessaie.',
+  'settings.language.notSaved': 'La langue n’a pas été changée : le navigateur n’a pas permis à la page de l’enregistrer.',
   'settings.title': 'Réglages',
   'settings.close': 'Fermer',
   'settings.close.title': 'Fermer (Esc ou la touche virgule ; manette B ou Menu)',

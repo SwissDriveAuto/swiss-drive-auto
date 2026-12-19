@@ -14,6 +14,7 @@ export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, V
 export { LOCALES, LOCALE_NAMES, DEFAULT_LOCALE, isLocale, matchLocale, acceptLanguages, format, formatList, translator } from './i18n.ts';
 export type { Locale, Plural, Message, Catalog, Messages, Params, Translate } from './i18n.ts';
 export { gameLocale, storedLanguage, saveLanguage, activeLocale } from './locale.ts';
+export { problemText as raceProblemText } from './races.ts';
 export { LANGUAGE_KEY } from './storage-keys.ts';
 
 export { SLOT_NAMES } from './plugins.ts';

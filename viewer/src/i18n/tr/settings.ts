@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Dil',
   'settings.language.auto': 'Otomatik (tarayıcı: {name})',
   'settings.language.note': 'Sayfa yeni dilde yeniden yüklenir.',
+  'settings.language.draftFailed': 'Dil değiştirilmedi: önce yarış taslağı kaydedilemedi. Yarışı kaydet ve tekrar dene.',
+  'settings.language.notSaved': 'Dil değiştirilmedi: tarayıcı sayfanın onu kaydetmesine izin vermedi.',
   'settings.title': 'Ayarlar',
   'settings.close': 'Kapat',
   'settings.close.title': 'Kapat (Esc veya virgül tuşu; oyun kumandası: B veya Menu)',

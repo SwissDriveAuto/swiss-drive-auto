@@ -47,7 +47,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
 | `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
-| `locale` | The language of the game's texts, one of `LOCALES` (below). Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
+| `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 
 The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again) and `debug` (the console and test object; not part of the API).
 
@@ -159,7 +159,7 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 
 ## Languages
 
-The game's texts come in every language of `LOCALES`: English (`en`, the default and the fallback), Italian, French, German, Spanish, European Portuguese, Romanian, Romansh, Russian, Albanian, Serbian in Latin script (`sr-Latn`), Lithuanian and Turkish. One language per page: `startGame` sets it before it builds the screen; the language picker on the settings page (shown when there is a `settingsStorage`) stores the choice under `LANGUAGE_KEY` and reloads the page. English is bundled; another language's texts load as one chunk when chosen.
+The game's texts come in every language of `LOCALES`: English (`en`, the default and the fallback), Italian, French, German, Spanish, European Portuguese, Romanian, Romansh, Russian, Albanian, Serbian in Latin script (`sr-Latn`), Lithuanian and Turkish. One language per page: `startGame` sets it before it builds the screen; the language picker on the settings page (shown when there is a `settingsStorage` and no `locale` option) first writes an edited race's pending draft, then stores the choice under `LANGUAGE_KEY` and reloads the page; when either cannot be saved, nothing changes and the page says why. English is bundled; another language's texts load as one chunk when chosen.
 
 From `./engine`:
 
@@ -169,6 +169,7 @@ From `./engine`:
 | `gameLocale(storage?, languages?)` | The language a game starts in: the stored choice, else the first supported browser language, else English. A host calls it for its own screens before the game starts (a sign-in), so both speak the same language. |
 | `storedLanguage(storage)`, `saveLanguage(storage, locale)`, `LANGUAGE_KEY` | The player's stored choice (undefined: the browser's). |
 | `activeLocale()` | The language the running game uses. |
+| `raceProblemText(race)` | Why a race cannot be driven, in the game's language ('' when it can): for a host's own screens (the English `playable(race)` of `./user-data` is for servers and logs). |
 | `translator(locale, messages, english)`, `format`, `formatList`, `matchLocale`, `acceptLanguages`; types `Locale`, `Messages`, `Plural`, `Catalog`, `Params`, `Translate` | For a host's own catalogs, built the engine's way: `{name}` placeholders, plural forms chosen by `count` with each language's rules, English behind every language. |
 
 The same pure functions (no DOM) are the package export `./i18n`, for a server: e.g. mails in the language of a request (`acceptLanguages(header)` and `matchLocale`). How the engine's catalogs are organised and how a language is added: `viewer/src/i18n/README.md`.

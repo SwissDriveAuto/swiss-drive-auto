@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Kalba',
   'settings.language.auto': 'Automatiškai (naršyklė: {name})',
   'settings.language.note': 'Puslapis bus įkeltas iš naujo nauja kalba.',
+  'settings.language.draftFailed': 'Kalba nepakeista: pirmiausia nepavyko išsaugoti lenktynių juodraščio. Išsaugok lenktynes ir bandyk dar kartą.',
+  'settings.language.notSaved': 'Kalba nepakeista: naršyklė neleido puslapiui jos išsaugoti.',
   'settings.title': 'Nustatymai',
   'settings.close': 'Uždaryti',
   'settings.close.title': 'Uždaryti (Esc arba kablelio klavišas; žaidimų pultas: B arba Menu)',

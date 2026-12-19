@@ -5,6 +5,8 @@ export const settings: Messages<typeof en> = {
   'settings.language': 'Lingua',
   'settings.language.auto': 'Automatic (navigatur: {name})',
   'settings.language.note': 'La pagina vegn chargiada da nov en la nova lingua.',
+  'settings.language.draftFailed': 'La lingua n’è betg vegnida midada: il sboz da la cursa n’ha betg pudì vegnir memorisà ordavant. Memorisescha la cursa e emprova anc ina giada.',
+  'settings.language.notSaved': 'La lingua n’è betg vegnida midada: il navigatur n’ha betg lubì a la pagina da la memorisar.',
   'settings.title': 'Parameters',
   'settings.close': 'Serrar',
   'settings.close.title': 'Serrar (Esc u la tasta da comma; gamepad B u Menu)',

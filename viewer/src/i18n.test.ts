@@ -17,6 +17,8 @@ describe('acceptLanguages', () => {
   it('orders by weight and drops * and q=0', () => {
     assert.deepEqual(acceptLanguages('fr-CH, fr;q=0.9, en;q=0.8, de;q=0.95, *;q=0.5, ru;q=0'), ['fr-CH', 'de', 'fr', 'en']);
     assert.deepEqual(acceptLanguages(undefined), []);
+    // the weight's name in any case
+    assert.deepEqual(acceptLanguages('de;Q=0, fr;Q=0.9'), ['fr']);
   });
 });
 
@@ -42,6 +44,12 @@ describe('translator', () => {
     assert.equal(tr('a.x'), 'Ics');
     assert.equal(tr('a.y'), 'Y');
     assert.equal((tr as (k: string) => string)('a.z'), 'a.z');
+  });
+  it('chooses an English fallback plural by the English rules', () => {
+    const en = { 'a.gates': { one: '{count} gate', other: '{count} gates' } } as const;
+    // Russian would choose "one" for 21
+    const tr = translator('ru', {} as unknown as typeof en, en);
+    assert.equal(tr('a.gates', { count: 21 }), '21 gates');
   });
 });
 

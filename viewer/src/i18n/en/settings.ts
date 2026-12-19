@@ -3,6 +3,8 @@ export const settings = {
   'settings.language': 'Language',
   'settings.language.auto': 'Automatic (browser: {name})',
   'settings.language.note': 'The page reloads in the new language.',
+  'settings.language.draftFailed': 'The language was not changed: the race draft could not be saved first. Save the race, then try again.',
+  'settings.language.notSaved': 'The language was not changed: the browser did not let the page store it.',
   'settings.title': 'Settings',
   'settings.close': 'Close',
   'settings.close.title': 'Close (Esc or the comma key; gamepad B or Menu)',

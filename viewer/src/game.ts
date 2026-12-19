@@ -45,7 +45,7 @@ import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
-import { SettingsPage } from './settings-page.ts';
+import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
@@ -536,13 +536,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
-    ...(settingsStorage
+    // the player chooses the language where the host leaves it open (no `locale` option) and it can be stored
+    ...(settingsStorage && options.locale === undefined
       ? {
           language: {
             active: locale,
             stored: () => storedLanguage(settingsStorage),
-            choose: (l: Locale | undefined) => {
-              if (saveLanguage(settingsStorage, l)) location.reload();
+            choose: async (l: Locale | undefined): Promise<LanguageChange> => {
+              // an edit the draft autosave has not written yet would be lost by the reload
+              if (races && !(await races.flushDraft())) return 'draft-failed';
+              if (!saveLanguage(settingsStorage, l)) return 'not-saved';
+              location.reload();
+              return 'reloading';
             },
           },
         }
@@ -2270,7 +2275,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   async function teardown(): Promise<void> {
     disposed = true;
     // an edit not yet written by the draft autosave is kept
-    if (races) await Promise.race([races.flushDraft().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    if (races) await Promise.race([races.flushDraft().catch(() => false), new Promise((resolve) => setTimeout(resolve, 2000))]);
     plugins.dispose();
     renderer.setAnimationLoop(null);
     // what waits for frames that no longer come: a walk, a teleport
