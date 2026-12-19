@@ -506,6 +506,8 @@ export class RaceMap implements MapOverlay {
   // ---------------------------------------------------------------- the panel
 
   render(): void {
+    // read before the parts are built: moving a field into a new row blurs it
+    const active = document.activeElement;
     const races = this.host.races;
     const e = this.editor;
     const list = this.own();
@@ -562,7 +564,6 @@ export class RaceMap implements MapOverlay {
     if (e) parts.push(this.editPanel(e));
     this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
     this.panel.classList.toggle('with-table', table && rows.length > 0);
-    const active = document.activeElement;
     const focused = active === this.search || active === this.timeFilter || active === this.lapFilter ? active : undefined;
     const naming = !!this.nameField && active === this.nameField;
     this.panel.replaceChildren(...parts);
