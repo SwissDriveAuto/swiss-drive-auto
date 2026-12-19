@@ -2239,8 +2239,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     },
     start: (id) => startRace(id),
     async courseLength(race) {
-      if (!races) return undefined;
-      await nav?.load();
+      if (!races || !nav) return undefined;
+      await nav.load();
+      // a graph that could not be loaded is not a course without roads: the host tries again
+      if (!nav.roads) throw new Error('the road graph is not loaded');
       return races.courseLength(race);
     },
   };
