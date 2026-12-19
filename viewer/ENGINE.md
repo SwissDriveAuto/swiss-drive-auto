@@ -47,6 +47,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
 | `loading` | A `LoadingScreen` (`step`, `done`, `fail`) the engine reports its progress to. |
 | `plugins` | `GamePlugin[]`, set up in this order before the world loads. |
+| `locale` | The language of the game's texts, one of `LOCALES` (below). Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 
 The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again) and `debug` (the console and test object; not part of the API).
 
@@ -147,6 +148,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `beforeRun(hook)` | Registers a hook asked before every counted run is put on the line; returns its removal. See "Shared races". |
 | `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. |
 | `note(text)` | Shows a note at the top of the screen. |
+| `locale` | The language the game runs in (fixed for the game's life). A plugin shows its own texts in it. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
 
 When the game is disposed, the plugins' dispose functions run in reverse setup order, then every subscription and slot entry they made is removed. A plugin whose `setup` is still running when the game is disposed is undone as soon as its `setup` ends; a game disposed during a `beforeStart` stops waiting for it (`ready` then resolves without loading).
@@ -154,6 +156,22 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 **Errors:** a plugin never breaks the game. A `setup` that throws or rejects is logged and the plugin is left out (what it registered before the error is removed). A listener, a slot callback, a button's `onClick`, a `beforeStart` or a dispose that throws is logged and the game goes on; a failed `beforeStart` counts as done. A `setup` or `beforeStart` that never resolves holds the game at its start: that is the point of `beforeStart`, and a plugin's own responsibility elsewhere.
 
 **Text:** the engine sets plugin strings (titles, labels) as text, never as HTML. Content a plugin mounts as elements is the plugin's own, including what it puts in them.
+
+## Languages
+
+The game's texts come in every language of `LOCALES`: English (`en`, the default and the fallback), Italian, French, German, Spanish, European Portuguese, Romanian, Romansh, Russian, Albanian, Serbian in Latin script (`sr-Latn`), Lithuanian and Turkish. One language per page: `startGame` sets it before it builds the screen; the language picker on the settings page (shown when there is a `settingsStorage`) stores the choice under `LANGUAGE_KEY` and reloads the page. English is bundled; another language's texts load as one chunk when chosen.
+
+From `./engine`:
+
+| Export | |
+|---|---|
+| `LOCALES`, `LOCALE_NAMES`, `DEFAULT_LOCALE`, `isLocale` | The languages, their names in themselves, English, a check. |
+| `gameLocale(storage?, languages?)` | The language a game starts in: the stored choice, else the first supported browser language, else English. A host calls it for its own screens before the game starts (a sign-in), so both speak the same language. |
+| `storedLanguage(storage)`, `saveLanguage(storage, locale)`, `LANGUAGE_KEY` | The player's stored choice (undefined: the browser's). |
+| `activeLocale()` | The language the running game uses. |
+| `translator(locale, messages, english)`, `format`, `formatList`, `matchLocale`, `acceptLanguages`; types `Locale`, `Messages`, `Plural`, `Catalog`, `Params`, `Translate` | For a host's own catalogs, built the engine's way: `{name}` placeholders, plural forms chosen by `count` with each language's rules, English behind every language. |
+
+The same pure functions (no DOM) are the package export `./i18n`, for a server: e.g. mails in the language of a request (`acceptLanguages(header)` and `matchLocale`). How the engine's catalogs are organised and how a language is added: `viewer/src/i18n/README.md`.
 
 ## Slots
 
