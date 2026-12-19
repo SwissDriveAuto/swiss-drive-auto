@@ -7,6 +7,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 Not breaking.
 
 - The races list's row actions always stay on one line; the panel is up to 960 px wide with the table and never narrower than the table at its narrowest, the other columns wrap.
+- The map's credits sit under the scale at the bottom right and wrap beside the keys help instead of running under it.
 - Race designers: a pencil beside the race's title in the editing box renames it, like a click on the title.
 - Race designers: a start that faces away from the gate after it turns round (180°, along its street) when the start or that gate is placed or moved.
 
