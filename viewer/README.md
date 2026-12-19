@@ -308,9 +308,9 @@ Races are made in the viewer and saved as JSON files in the user folder (`USER_D
 | Shift + click, drag | Place it freely; the drag sets its heading |
 | Drag an item | Move it (it snaps to the road again; with Shift it does not) |
 | Drag the round handle | Turn the selection |
-| 1 2 3 4 5 | Tool: checkpoint, start, finish, ramp, remove object |
+| 1 2 3 4 5 | Tool: checkpoint, start, finish, ramp, remove object (without a start only start and ramp; once placed, 2 and 3 select the start and the finish) |
 | 0 | Select / move |
-| [ ] | Select the previous / next item |
+| [ ] | Select the previous / next point |
 | ; ' or Shift + wheel | Narrower / wider by 0.5 m |
 | \ | The race default width again |
 | Delete | Delete the selection |
@@ -318,9 +318,9 @@ Races are made in the viewer and saved as JSON files in the user folder (`USER_D
 | Ctrl+S | Save |
 | Pad A | Select the item at the cross, or add one there |
 
-Under the race's name the panel shows its length and estimated time (race-time.ts: the car at its top speed setting along the road routes, braking for the bends; the same headline is at the top of the 3D designer's panel, and the races list shows both for every race). The panel has the race settings (point to point or circuit with laps, default gate width, "always show its ramps"), the selection's fields (width with "Use race default", heading in degrees from north, then the buttons test from here, insert after, delete, earlier, later; a finish has test from here too; for a ramp length, width, angle and boost), Undo, Redo, Save, Edit in 3D, Test drive and Close. The number fields change with the wheel. A new checkpoint takes the width of the checkpoint made before it, custom or default; "Use race default" makes later ones follow the default again. Unsaved changes are kept in a draft after 3 s without changes and offered again on the next Edit.
+Under the race's name the panel shows its length and estimated time (race-time.ts: the car at its top speed setting along the road routes, braking for the bends; the same headline is at the top of the 3D designer's panel, and the races list shows both for every race). The panel has the race settings (point to point or circuit with laps, default gate width, "always show its ramps"), the selection's fields (width with "Use race default", heading in degrees from north, then the buttons insert after, delete, Move −1, Move +1; for a ramp length, width, angle and boost; Previous point / Next point), Undo, Redo, Save, Edit in 3D, Test from here and Close. Without a start, Checkpoint and Finish are disabled ("Place the start first") and a new race opens with the Start tool; the Start tool is hidden while the race has a start, the Finish tool while it has a finish and on a circuit. The number fields change with the wheel. A new checkpoint takes the width of the checkpoint made before it, custom or default; "Use race default" makes later ones follow the default again. Unsaved changes are kept in a draft after 3 s without changes and offered again on the next Edit.
 
-**Test from here.** The button on a selected checkpoint or finish (F9 in the world designer) closes the map and puts the car, stopped, about 32 m before that gate on its approach (along the road route from the gate before when the map's road graph is loaded, else on the line from the gate before snapped to the road, else back along the gate's heading), facing it, so its arch is ahead; that gate is next and the ones before count as passed. When the gate before is nearer than 40 m the car starts 6 m after it (checkpoint 1: on the start line). A spot inside a building puts the car on the nearest road instead (`src/race-approach.ts`).
+**Test from here.** The button (F9 in the world designer) drives from the selection, or from the start line when nothing (or the start) is selected; its tooltip names the point, and it is disabled while the race cannot be driven. From a ramp the car stands 32 m behind its foot facing up it, and the next gate is the end of the leg passing nearest the ramp. From a checkpoint or the finish it closes the map and puts the car, stopped, about 32 m before that gate on its approach (along the road route from the gate before when the map's road graph is loaded, else on the line from the gate before snapped to the road, else back along the gate's heading), facing it, so its arch is ahead; that gate is next and the ones before count as passed. When the gate before is nearer than 40 m the car starts 6 m after it (checkpoint 1: on the start line). A spot inside a building puts the car on the nearest road instead (`src/race-approach.ts`). The car always faces the way the race goes: within 45° of the gate's heading, behind its line, else straight back along the gate's heading.
 
 **Designer in the world.** F2 (or Edit in 3D) turns it on, walking, flying or driving; F2 again turns it off. A panel shows the selection with number fields. These keys work only while it is on (and win over the same keys elsewhere):
 
@@ -337,7 +337,7 @@ Under the race's name the panel shows its length and estimated time (race-time.t
 | Numpad 7 9 | | Turn it 5° left / right |
 | Delete, F4 | Hold L3 | Delete the selection: what was clicked (a gate, ramp, tree or building), else what is in the middle of the view, else the selected item. It asks; press again to confirm (a tree goes in the races) |
 | End | View | Save |
-| F9 | | Test drive from the selected checkpoint or finish, else from the start (not counted) |
+| F9 | | Test from here: the selected checkpoint, finish or ramp, else the start (not counted) |
 | F8, Numpad . | Hold R3 | Asked about a tree: remove it everywhere (from the map, also on walks) instead of in the races |
 | Click | | Select the gate, ramp, tree or building under the mouse (with the mouse locked: at the crosshair) |
 | Ctrl+Z, Ctrl+Y | | Undo, redo |

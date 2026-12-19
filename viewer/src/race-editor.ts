@@ -8,7 +8,7 @@
  * Setting that one back to the race default ("use race default") ends the
  * custom width for the ones created after it.
  */
-import { GATE_TONES, LIMITS, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { GATE_TONES, LIMITS, raceProblem, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
 import { t } from './locale.ts';
 
@@ -413,4 +413,34 @@ export function selectionName(s: Selection | undefined): string {
   if (s.kind === 'start') return t('races.selInline.start');
   if (s.kind === 'finish') return t('races.selInline.finish');
   return t(s.kind === 'ramp' ? 'races.selInline.ramp' : 'races.selInline.checkpoint', { n: s.index + 1 });
+}
+
+/** Why a race cannot be driven, in the player's language ('' when it can). */
+export function problemText(r: RaceDoc): string {
+  const p = raceProblem(r);
+  return p ? t(({ 'no-start': 'races.problem.noStart', 'circuit-checkpoint': 'races.problem.circuitCheckpoint', 'no-gates': 'races.problem.noGates' } as const)[p]) : '';
+}
+
+/**
+ * Where "Test from here" drives from for a selection (races.ts `StartOptions`):
+ * from the start line with nothing (or the start) selected, from before run
+ * gate `from` for a checkpoint or the finish (the gate after the last
+ * checkpoint: a circuit's is its line), from behind ramp `ramp`.
+ */
+export function testFrom(race: RaceDoc, s: Selection | undefined): { from?: number; ramp?: number } {
+  if (!s || s.kind === 'start') return {};
+  if (s.kind === 'checkpoint') return s.index < race.checkpoints.length ? { from: s.index } : {};
+  if (s.kind === 'finish') return race.finish || race.kind === 'circuit' ? { from: race.checkpoints.length } : {};
+  return s.index < race.ramps.length ? { ramp: s.index } : {};
+}
+
+/** "Test from here": its tooltip naming where it drives from, or why it cannot yet (then `disabled`). */
+export function testTip(race: RaceDoc, s: Selection | undefined): { tip: string; disabled: boolean } {
+  const problem = problemText(race);
+  if (problem) return { tip: t('races.button.testNotYetTip', { problem }), disabled: true };
+  const f = testFrom(race, s);
+  if (f.ramp !== undefined) return { tip: t('races.button.testFromRampTip', { n: f.ramp + 1 }), disabled: false };
+  if (f.from === undefined) return { tip: t('races.button.testFromStartTip'), disabled: false };
+  if (f.from >= race.checkpoints.length) return { tip: t('races.button.testFromFinishTip'), disabled: false };
+  return { tip: t('races.button.testFromCheckpointTip', { n: f.from + 1 }), disabled: false };
 }

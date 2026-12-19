@@ -19,11 +19,13 @@
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
-import { approachPose, type ApproachDeps } from './race-approach.ts';
+import { approachPose, rampApproach, type ApproachDeps } from './race-approach.ts';
 import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
-import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
+import { problemText, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
+
+export { problemText };
 import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, stampDiffers, classKey, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
@@ -109,9 +111,10 @@ export const START_REACH = PROMPT_REACH;
 /** Seconds after the last edit before a draft is saved. */
 const DRAFT_DELAY = 3;
 
-/** `Races.start`'s options: a test drive (from before gate `from`), and how the run began (for the plugin events). */
+/** `Races.start`'s options: a test drive (from before run gate `from`, or from behind ramp `ramp`), and how the run began (for the plugin events). */
 export interface StartOptions {
   from?: number;
+  ramp?: number;
   test?: boolean;
   /** Default `normal` (`test` for a test drive). */
   how?: RunStart;
@@ -147,6 +150,8 @@ interface ActiveRun {
   counts: boolean;
   /** How it was started (for a restart). */
   opts: StartOptions;
+  /** The run gate a test drive starts before (from a gate or behind a ramp). */
+  fromGate: number | undefined;
   recorder: GhostRecorder;
   /** The vehicle the run is driven with (its best time and ghost count). */
   vehicle: VehicleKind;
@@ -851,36 +856,36 @@ export class Races {
     const results = classResults(this.results.get(race.id), { vehicle, trees });
     const counts = !opts.test;
     const run = new RaceRun(race, counts ? results?.best : undefined);
-    // from a gate: a little before it on its approach, with it the next gate to pass
+    // from a gate: a little before it on its approach, with it the next gate to pass; from a ramp: behind it, the gate after it next
     const roads = d.world.roads;
-    const from =
-      opts.from !== undefined
-        ? approachPose(race, opts.from, {
-            ...(this.host.route ? { route: this.host.route } : {}),
-            snap(x, z, yaw, reach) {
-              const hit = roads.nearest(x, z, reach, yaw);
-              return hit && { x: hit.x, z: hit.z, yaw: hit.yaw };
-            },
-          })
-        : undefined;
+    const deps: ApproachDeps = {
+      ...(this.host.route ? { route: this.host.route } : {}),
+      snap(x, z, yaw, reach) {
+        const hit = roads.nearest(x, z, reach, yaw);
+        return hit && { x: hit.x, z: hit.z, yaw: hit.yaw };
+      },
+    };
+    const from = opts.ramp !== undefined ? rampApproach(race, opts.ramp, deps) : opts.from !== undefined ? approachPose(race, opts.from, deps) : undefined;
     const pose = from?.pose ?? race.start!;
     if (from) run.next = from.next;
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, recorder: new GhostRecorder(), vehicle, trees, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.active = { race, run, counts, opts, fromGate: from?.next, recorder: new GhostRecorder(), vehicle, trees, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.launches.reset();
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id, { vehicle, trees });
-    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, start: runStart(opts), fromGate: opts.from, counts });
+    this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, start: runStart(opts), fromGate: from?.next, counts });
     const keys = { name: race.name, restart: this.host.hint('drive-run'), abort: this.host.hint('race-abort') };
     this.host.note(
       from
-        ? run.gates[from.next]?.ref === -2
-          ? t('races.run.readyTestFinish', keys)
-          : t('races.run.readyTestCheckpoint', { ...keys, n: opts.from! + 1 })
+        ? opts.ramp !== undefined
+          ? t('races.run.readyTestRamp', { ...keys, n: opts.ramp + 1 })
+          : run.gates[from.next]?.ref === -2 || (race.kind === 'circuit' && from.next === run.gates.length - 1)
+            ? t('races.run.readyTestFinish', keys)
+            : t('races.run.readyTestCheckpoint', { ...keys, n: opts.from! + 1 })
         : race.kind === 'circuit'
           ? t('races.run.readyLaps', { ...keys, count: race.laps })
           : t('races.run.ready', keys),
@@ -986,7 +991,7 @@ export class Races {
     const total = a.run.gates.length;
     if (e.type === 'start') {
       this.message(t('races.run.go'), 1.5);
-      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), fromGate: a.opts.from, counts: a.counts });
+      this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), fromGate: a.fromGate, counts: a.counts });
     }
     else if (e.type === 'gate') {
       const at = { n: e.index + 1, total, time: formatRaceTime(e.split) };
@@ -1158,11 +1163,6 @@ export function closedNote(name: string, problem: string, dirty: boolean, keys: 
   return t(dirty ? 'races.closed.draft' : 'races.closed.ready', { name, how });
 }
 
-/** Why a race cannot be driven, in the player's language ('' when it can). */
-export function problemText(r: RaceDoc): string {
-  const p = raceProblem(r);
-  return p ? t(({ 'no-start': 'races.problem.noStart', 'circuit-checkpoint': 'races.problem.circuitCheckpoint', 'no-gates': 'races.problem.noGates' } as const)[p]) : '';
-}
 
 /** What differs about the package a race was made on (`stampDiffers`), in the player's language ('' when nothing). */
 const mismatchText = (d: ReturnType<typeof stampDiffers>): string => (d ? t(d === 'origin' ? 'races.mismatch.origin' : 'races.mismatch.data') : '');

@@ -2,6 +2,13 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.1 — 2026-12-19
+
+Race designer fixes. Not breaking.
+
+- A test drive can start from behind a ramp (the designer's "Test from here" with a ramp selected): `raceReady` and `raceStarted` then carry `fromGate`, the run gate after the ramp, as for a test drive from a gate.
+- A test drive from a gate always faces the way the race goes there (within 45° of the gate's heading, behind its line); before, a route or line arriving from beyond the gate could turn the car round.
+
 ## 0.2.0 — 2026-12-19
 
 The game in thirteen languages. Breaking: one export renamed (below).

@@ -68,6 +68,7 @@ import { DesignLayer, type RoadStorage } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
 import { Designer3d } from './race-design.ts';
+import { testFrom, type Selection } from './race-editor.ts';
 import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
@@ -1228,9 +1229,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     races = r;
     // the finished box goes with the run (aborted, left the car, a new run)
     r.subscribe(() => !r.racing && showFinished(undefined));
-    const testDrive = (from?: number) => {
+    const testDrive = (sel?: Selection) => {
       if (nav?.mapOpen) nav.toggleMap();
-      if (r.editor) void r.start(r.editor.race, { ...(from !== undefined ? { from } : {}), test: true });
+      if (r.editor) void r.start(r.editor.race, { ...testFrom(r.editor.race, sel), test: true });
     };
     if (worldPkg && features.removals) setupRemovals(worldPkg, r, store);
     designer = new Designer3d({

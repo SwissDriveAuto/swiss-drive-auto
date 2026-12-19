@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { RaceEditor } from './race-editor.ts';
+import { RaceEditor, testFrom, testTip } from './race-editor.ts';
+import { toolState } from './race-map.ts';
 import { checkRace, gateWidth, newRace } from './race-model.ts';
 
 const STAMP = { format: 'yourmap-world', version: 2, data: 'invented' };
@@ -149,5 +150,52 @@ describe('race editor', () => {
     e.undo();
     assert.equal(e.race.checkpoints[0]!.tone, 'danger');
     checkRace(e.race);
+  });
+});
+
+describe('test from here', () => {
+  const course = () => {
+    const e = editor();
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -100, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -200, yaw: 0 });
+    e.setFinish({ x: 0, z: -300, yaw: 0 });
+    e.addRamp({ x: 0, z: -150, yaw: 0 });
+    return e;
+  };
+
+  it('drives from the selected point: start, checkpoint, finish, ramp', () => {
+    const r = course().race;
+    assert.deepEqual(testFrom(r, undefined), {});
+    assert.deepEqual(testFrom(r, { kind: 'start' }), {});
+    assert.deepEqual(testFrom(r, { kind: 'checkpoint', index: 1 }), { from: 1 });
+    assert.deepEqual(testFrom(r, { kind: 'finish' }), { from: 2 });
+    assert.deepEqual(testFrom(r, { kind: 'ramp', index: 0 }), { ramp: 0 });
+  });
+
+  it("a circuit's finish is its line, after the last checkpoint", () => {
+    const e = course();
+    e.setKind('circuit');
+    assert.deepEqual(testFrom(e.race, { kind: 'finish' }), { from: 2 });
+  });
+
+  it('the tooltip names the point, and says why while the race cannot be driven', () => {
+    const e = course();
+    assert.match(testTip(e.race, { kind: 'checkpoint', index: 1 }).tip, /checkpoint 2/);
+    assert.match(testTip(e.race, { kind: 'ramp', index: 0 }).tip, /ramp 1/);
+    assert.match(testTip(e.race, { kind: 'finish' }).tip, /finish/);
+    assert.match(testTip(e.race, undefined).tip, /start/);
+    assert.equal(testTip(e.race, undefined).disabled, false);
+    const blank = editor();
+    assert.equal(testTip(blank.race, undefined).disabled, true);
+  });
+
+  it('undoing the start brings the Start tool back and makes Checkpoint wait', () => {
+    const e = editor();
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    assert.equal(toolState(e.race, 'start'), 'hidden');
+    e.undo();
+    assert.equal(toolState(e.race, 'start'), 'ok');
+    assert.equal(toolState(e.race, 'checkpoint'), 'needs-start');
   });
 });
