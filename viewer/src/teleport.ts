@@ -28,6 +28,8 @@
  * under `node:test`.
  */
 
+import { t } from './locale.ts';
+
 export type MoveMode = 'drive' | 'fly' | 'walk';
 
 export const TELEPORT = {
@@ -155,11 +157,18 @@ export function placeFor(mode: MoveMode, target: { x: number; z: number }, playe
   return { mode, x, z, yaw, how: 'point' };
 }
 
-/** A few words for the note after a teleport. */
-export function placementText(p: Placement): string {
-  const how = { road: 'on the road', point: '', outside: 'just outside the building at the point', 'road-fallback': 'on the nearest road (nothing free nearer)' }[p.how];
-  const what = p.mode === 'drive' ? 'Teleported with the vehicle' : p.mode === 'fly' ? 'Teleported, flying' : 'Teleported';
-  return how ? `${what} ${how}` : what;
+/** The note after a teleport: how one came (with the vehicle, flying), where to (`place`), and `details` in brackets. */
+export function teleportedText(mode: MoveMode, place: string | undefined, details: readonly string[] = []): string {
+  const text = place
+    ? t(mode === 'drive' ? 'map.teleport.vehicleTo' : mode === 'fly' ? 'map.teleport.flyingTo' : 'map.teleport.doneTo', { place })
+    : t(mode === 'drive' ? 'map.teleport.vehicle' : mode === 'fly' ? 'map.teleport.flying' : 'map.teleport.done');
+  return details.length ? t('map.teleport.details', { text, details: details.join('; ') }) : text;
+}
+
+/** The note after a placement: where it put the player (on the road, outside the building), and `more` details. */
+export function placementText(p: Placement, place?: string, more: readonly string[] = []): string {
+  const how = p.how === 'road' ? t('map.teleport.how.road') : p.how === 'outside' ? t('map.teleport.how.outside') : p.how === 'road-fallback' ? t('map.teleport.how.roadFallback') : '';
+  return teleportedText(p.mode, place, how ? [how, ...more] : more);
 }
 
 /** The world and the player as the teleport sees them (main.ts). */
@@ -206,6 +215,7 @@ interface Hold {
   hy: number;
   yaw: number;
   roads: boolean;
+  /** The place's name for the notes, '' when none. */
   label: string;
   since: number | undefined;
   /** Beyond the extent when it started: where the player was, to go back to if the area never loads. */
@@ -249,7 +259,7 @@ export class Teleporter {
   go(x: number, z: number, opts: TeleportOptions = {}): Promise<boolean> {
     const h = this.host;
     if (h.racing() && !opts.force) {
-      h.note('No teleport during a race: abort it first');
+      h.note(t('map.teleport.racing'));
       return Promise.resolve(false);
     }
     const e = h.extent;
@@ -259,7 +269,7 @@ export class Teleporter {
     // a world that knows what it can reach (a published map) has no map there: said, not kept at the edge far away
     const beyond = Math.max(e.minX - x, x - e.maxX, e.minZ - z, z - e.maxZ);
     if (!far && h.reaches && beyond > TELEPORT.noMapBeyond) {
-      h.note(`No map ${opts.label ? `at ${opts.label} ` : 'there '}yet: nothing is published there`);
+      h.note(opts.label ? t('map.noMap', { place: opts.label }) : t('map.noMapThere'));
       return Promise.resolve(false);
     }
     if (!far) {
@@ -269,7 +279,7 @@ export class Teleporter {
     const mode = h.mode();
     const p = h.player();
     const yaw = opts.yaw ?? p.yaw;
-    const label = opts.label ? ` to ${opts.label}` : '';
+    const label = opts.label ?? '';
     // a teleport that replaces a far one still waiting: the player is held over a point not loaded, so the way back is
     // where they were before that one
     const back = this.pending?.far ?? { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode };
@@ -282,7 +292,7 @@ export class Teleporter {
       const y = flyAltitude(p.y, safe);
       h.place({ mode, x, z, yaw, y, how: 'point' });
       this.watch = { x, z, kept: p.y, y, since: undefined, readySince: undefined, last: -Infinity };
-      h.note(`Teleported${label}, flying${y > p.y + 0.5 ? ` (${Math.round(y - p.y)} m higher, clear of what is below)` : ''}`);
+      h.note(teleportedText('fly', label || undefined, y > p.y + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - p.y) })] : []));
       return Promise.resolve(true);
     }
     // walking and driving: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded
@@ -291,7 +301,7 @@ export class Teleporter {
     return new Promise((resolve) => {
       this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: back } : {}), resolve };
       h.hold(x, hy, z, yaw);
-      if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(`Teleporting${label}: loading the area…`);
+      if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(label ? t('map.teleport.loadingTo', { place: label }) : t('map.teleport.loading'));
     });
   }
 
@@ -316,7 +326,7 @@ export class Teleporter {
       if (hold.far && this.host.ground(hold.x, hold.z) === undefined) {
         const b = hold.far;
         this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'point' });
-        this.host.note(`Teleport${hold.label}: the area could not be loaded, back where you were`);
+        this.host.note(hold.label ? t('map.teleport.failedTo', { place: hold.label }) : t('map.teleport.failed'));
         hold.resolve(false);
         this.follow(now);
         return false;
@@ -324,7 +334,7 @@ export class Teleporter {
       // the way one moves now (one may have got in or out meanwhile)
       const p = placeFor(this.host.mode(), hold, { y: hold.y, yaw: hold.yaw }, this.host.queries);
       this.host.place(p);
-      this.host.note(`${placementText(p)}${hold.label}${now - hold.since >= TELEPORT.holdMs ? ' (the area is still loading)' : ''}`);
+      this.host.note(placementText(p, hold.label || undefined, now - hold.since >= TELEPORT.holdMs ? [t('map.teleport.stillLoading')] : []));
       if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, y: p.y!, since: now, readySince: undefined, last: -Infinity };
       hold.resolve(true);
     }

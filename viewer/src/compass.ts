@@ -4,10 +4,12 @@
  * with the heading in degrees. Drawn on a 2D canvas.
  */
 import { headingOf } from './location.ts';
+import { t, type EngineKey } from './locale.ts';
 
 /** Degrees shown across the tape. */
 const SPAN = 120;
-const NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+/** The eight compass points from north, clockwise (their letters differ by language: N, NO, O … in German). */
+const POINTS: readonly EngineKey[] = ['map.compass.n', 'map.compass.ne', 'map.compass.e', 'map.compass.se', 'map.compass.s', 'map.compass.sw', 'map.compass.w', 'map.compass.nw'];
 
 /** The compass heading, degrees clockwise from north, of a yaw (0 faces north, −z; positive turns left), unrounded (location.ts `headingOf` rounds). */
 export function headingDeg(yaw: number): number {
@@ -21,7 +23,7 @@ export function tapeMarks(heading: number, span = SPAN): { offset: number; deg: 
   const first = Math.ceil((heading - span / 2) / 5) * 5;
   for (let d = first; d <= heading + span / 2; d += 5) {
     const deg = ((d % 360) + 360) % 360;
-    marks.push({ offset: d - heading, deg, ...(deg % 45 === 0 ? { label: NAMES[deg / 45]! } : {}) });
+    marks.push({ offset: d - heading, deg, ...(deg % 45 === 0 ? { label: t(POINTS[deg / 45]!) } : {}) });
   }
   return marks;
 }
@@ -70,7 +72,7 @@ export class Compass {
       const fade = 1 - Math.min(1, Math.abs(m.offset) / (SPAN / 2)) ** 2;
       c.globalAlpha = 0.25 + 0.75 * fade;
       if (m.label) {
-        c.fillStyle = m.label === 'N' ? '#ff8a80' : '#ffffff';
+        c.fillStyle = m.deg === 0 ? '#ff8a80' : '#ffffff';
         c.font = `bold ${Math.round((m.label.length === 1 ? 15 : 12) * u)}px system-ui, sans-serif`;
         c.fillText(m.label, x, 16 * u);
       } else {

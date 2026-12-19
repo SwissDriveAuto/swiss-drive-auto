@@ -10,11 +10,12 @@
  */
 import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
-import { POINT_LABEL, type LabelKind } from './place-label.ts';
+import { pointFallback, type LabelKind } from './place-label.ts';
 import type { OutlineLayer } from './map-overview.ts';
-import { KIND_LABELS, type PlaceHit, type PlaceIndex } from './places.ts';
+import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
 import { copyWithFeedback, lv95Of, positionText } from './location.ts';
-import { formatDistance, formatDuration, type Route } from './route.ts';
+import type { Route } from './route.ts';
+import { t } from './locale.ts';
 
 export interface MapScreenHost {
   data: MapData;
@@ -158,39 +159,39 @@ export class MapScreen {
     this.ctx = this.canvas.getContext('2d')!;
     this.painter = new MapPainter(host.data);
     host.data.onLoad = () => (this.dirty = true);
-    this.search = el('input', { type: 'search', placeholder: 'Search places, stations, stops, streets', className: 'map-search', spellcheck: false, autocomplete: 'off' });
+    this.search = el('input', { type: 'search', placeholder: t('map.search.placeholder'), className: 'map-search', spellcheck: false, autocomplete: 'off' });
     this.results = el('ul', { className: 'map-results' });
     this.status = el('div', { className: 'map-status' });
     this.here = el('div', { className: 'map-here' });
-    this.clearButton = el('button', { type: 'button', textContent: 'Clear destination', title: 'Clear the destination (Delete; pad X)' });
+    this.clearButton = el('button', { type: 'button', textContent: t('map.button.clear'), title: t('map.button.clear.title') });
     this.clearButton.addEventListener('click', () => {
       host.clearDestination();
       this.dirty = true;
     });
-    this.teleportButton = el('button', { type: 'button', textContent: 'Teleport here', className: 'map-teleport' });
+    this.teleportButton = el('button', { type: 'button', textContent: t('map.button.teleport'), className: 'map-teleport' });
     this.teleportButton.hidden = !host.teleport;
     this.teleportButton.addEventListener('click', () => this.teleport());
-    const centre = el('button', { type: 'button', textContent: 'Centre on me', title: 'Centre on your position (C; pad Y)' });
+    const centre = el('button', { type: 'button', textContent: t('map.button.centre'), title: t('map.button.centre.title') });
     centre.addEventListener('click', () => this.centreOnPlayer());
-    const close = el('button', { type: 'button', textContent: 'Close', title: 'Close the map (M or Esc; pad B)' });
+    const close = el('button', { type: 'button', textContent: t('map.button.close'), title: t('map.button.close.title') });
     close.addEventListener('click', () => this.close());
     this.scale = el('div', { className: 'map-scale' });
     const copyButton = (title: string, text: () => string | undefined) => {
-      const b = el('button', { type: 'button', textContent: 'Copy', title, className: 'map-copy' });
+      const b = el('button', { type: 'button', textContent: t('map.button.copy'), title, className: 'map-copy' });
       b.addEventListener('click', () => {
-        const t = text();
-        if (t) copyWithFeedback(b, t);
+        const value = text();
+        if (value) copyWithFeedback(b, value);
       });
       return b;
     };
     const origin = host.origin;
-    const youRow = el('div', { className: 'map-coords' }, 'You: ', this.youCoords, ' ', copyButton('Copy your position (LV95, height, heading and a link that opens the viewer here)', () => {
+    const youRow = el('div', { className: 'map-coords' }, `${t('map.coords.you')} `, this.youCoords, ' ', copyButton(t('map.coords.you.copy'), () => {
       if (!origin) return undefined;
       const p = host.player();
       const h = host.playerHeight?.();
       return positionText(origin, { x: p.x, z: p.z, yaw: p.yaw, ...(h ? { y: h.y, ...(h.aboveGround !== undefined ? { aboveGround: h.aboveGround } : {}) } : {}) });
     }));
-    this.pointRow = el('div', { className: 'map-coords' }, 'Point: ', this.pointCoords, ' ', copyButton('Copy the chosen point (LV95 and a link that opens the viewer there)', () => {
+    this.pointRow = el('div', { className: 'map-coords' }, `${t('map.coords.point')} `, this.pointCoords, ' ', copyButton(t('map.coords.point.copy'), () => {
       const d = host.destination();
       return origin && d ? positionText(origin, { x: d.x, z: d.z }) : undefined;
     }));
@@ -261,9 +262,15 @@ export class MapScreen {
 
   /** The keys line at the bottom (with the teleport's current binding). */
   private keysText(): string {
-    const t = this.host.teleport ? this.host.teleportBinding?.() : undefined;
-    const [key, pad] = (t?.text ?? '').split(' | ');
-    return `Drag to pan · wheel or + − to zoom · click to set the destination · / to search · C centre · Del clear${key ? ` · ${key} teleport` : ''} · M or Esc close. Pad: left stick pans, triggers zoom, A destination, X clear, Y centre${pad ? `, ${pad} teleport` : ''}, B close.`;
+    const { key, pad } = this.teleportKeys();
+    return `${key ? t('map.keys.mouseTeleport', { key }) : t('map.keys.mouse')} ${pad ? t('map.keys.padTeleport', { pad }) : t('map.keys.pad')}`;
+  }
+
+  /** The teleport's key and pad button as text ('' when there is none). */
+  private teleportKeys(): { key: string; pad: string } {
+    const b = this.host.teleport ? this.host.teleportBinding?.() : undefined;
+    const [key = '', pad = ''] = (b?.text ?? '').split(' | ').map((s) => s.trim());
+    return { key, pad };
   }
 
   /** Teleports to the destination, if there is one. */
@@ -391,8 +398,15 @@ export class MapScreen {
     }
     this.clearButton.disabled = !dest;
     this.teleportButton.disabled = !dest;
-    this.teleportButton.title = dest ? `Teleport to ${dest.label}${this.host.teleportBinding ? ` (${this.host.teleportBinding().text.replace(' | ', '; pad ')})` : ''}` : 'Choose a point first: click the map or search';
+    this.teleportButton.title = dest ? this.teleportTitle(dest.label) : t('map.button.teleport.choose');
     this.updateScale();
+  }
+
+  /** The teleport button's tooltip: the place and the teleport's key and pad button. */
+  private teleportTitle(place: string): string {
+    const { key, pad } = this.teleportKeys();
+    const keys = key && pad ? t('map.binding.keyPad', { key, pad }) : pad ? t('map.binding.pad', { pad }) : key;
+    return keys ? t('map.button.teleport.titleKeys', { place, keys }) : t('map.button.teleport.title', { place });
   }
 
   private dashed(x0: number, y0: number, x1: number, y1: number): void {
@@ -584,14 +598,14 @@ export class MapScreen {
 
   /** Sets the destination at a point: named by the address there once the address tiles are loaded (else after a place within 40 pixels, else "Point on the map"). */
   pick(x: number, z: number): void {
-    let label = POINT_LABEL;
+    let label = pointFallback();
     let best = (40 * this.view.mpp) ** 2;
     for (const p of this.host.places()?.places ?? []) {
       if (p.kind === 'street') continue;
       const d = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (d < best) {
         best = d;
-        label = `Near ${p.name}`;
+        label = t('map.near', { place: p.name });
       }
     }
     this.host.setDestination(x, z, label, { point: label });
@@ -610,7 +624,7 @@ export class MapScreen {
       this.search.value = hit.name;
       this.showResults([]);
       this.search.blur();
-      this.notice = { text: `No map at ${name} yet: nothing is published there`, until: performance.now() + 6000 };
+      this.notice = { text: t('map.noMap', { place: name }), until: performance.now() + 6000 };
       this.redraw();
       return;
     }
@@ -633,7 +647,7 @@ export class MapScreen {
     this.selected = 0;
     this.results.replaceChildren(
       ...hits.map((h, i) => {
-        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}${h.far ? (this.host.teleport ? ' · not loaded yet: teleports' : ' · not loaded yet') : h.noMap ? ' · no map yet' : ''}` }));
+        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${this.resultNote(h)}` }));
         li.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           this.choose(h);
@@ -641,6 +655,13 @@ export class MapScreen {
         return li;
       }),
     );
+  }
+
+  /** The kind, area and state of a search result ("station, Area · not loaded yet"). */
+  private resultNote(h: PlaceHit): string {
+    const what = h.area ? `${kindLabel(h.kind)}, ${h.area}` : kindLabel(h.kind);
+    const state = h.far ? t(this.host.teleport ? 'map.result.farTeleport' : 'map.result.far') : h.noMap ? t('map.result.noMap') : '';
+    return state ? `${what} · ${state}` : what;
   }
 
   private listen(): void {

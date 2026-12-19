@@ -16,6 +16,7 @@ import type { OutlineLayer } from './map-overview.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
+import { t as translate } from './locale.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 
 export interface NavigationHost {
@@ -64,7 +65,6 @@ const ARRIVED = 25;
 const RIBBON_AHEAD = 600;
 const RIBBON_WIDTH = { car: 3.2, foot: 1.4 };
 const RIBBON_LIFT = 0.35;
-const GRAPH_PROBLEM = 'The road graph could not be loaded';
 
 interface Destination {
   x: number;
@@ -86,6 +86,8 @@ export class Navigation {
   private tracker: RouteTracker | undefined;
   /** Why there is no route to the destination, if there is none. */
   private problem = '';
+  /** The problem shown when the road graph failed to load (cleared once a graph loads). */
+  private graphProblem = '';
   private offSince = 0;
   private offChecked = 0;
   private lastRoute = 0;
@@ -132,7 +134,7 @@ export class Navigation {
   toggleMap(): void {
     const map = this.host.map;
     if (!map) {
-      this.host.note('No map data in this package (build a world package with the map layer: npm run map:world)');
+      this.host.note(translate('map.nav.noMapData', { command: 'npm run map:world' }));
       return;
     }
     if (this.screen?.isOpen) {
@@ -228,13 +230,13 @@ export class Navigation {
         // the far places' labels on a map open now
         this.rebuildPlaces();
       });
-      if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
+      if (this.graphProblem && this.problem === this.graphProblem) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination
       if (this.dest) this.plan();
     })().catch((err: unknown) => {
       if (generation !== this.loads) return;
       console.error('[map]', err);
-      this.problem = `${GRAPH_PROBLEM}: ${err instanceof Error ? err.message : String(err)}`;
+      this.problem = this.graphProblem = translate('map.nav.graphFailed', { error: err instanceof Error ? err.message : String(err) });
       // the next opening of the map tries again
       if (this.loading === loading) this.loading = undefined;
     }));
@@ -302,7 +304,7 @@ export class Navigation {
     const to = g.nearest(dest.x, dest.z, mode, 5000, undefined, true);
     const route = from && to ? findRoute(g, from, to, mode, dest) : undefined;
     this.lastRouteMs = performance.now() - t0;
-    this.problem = route ? '' : `No ${mode === 'car' ? 'road for cars' : 'way'} to ${dest.label}`;
+    this.problem = route ? '' : translate(mode === 'car' ? 'map.nav.noRoadForCars' : 'map.nav.noWay', { place: dest.label });
     this.setRoute(route);
     console.info(`[map] route ${mode} ${route ? `${(route.length / 1000).toFixed(1)} km, ${route.maneuvers.length} turns` : 'none'} in ${this.lastRouteMs.toFixed(1)} ms (${route?.settled ?? 0} nodes)`);
   }
@@ -320,13 +322,14 @@ export class Navigation {
   }
 
   private status(): string {
-    if (!this.graph) return this.problem || 'Loading the roads and places…';
-    if (!this.dest) return 'No destination: click the map or search for a place.';
-    if (!this.route || !this.tracker) return this.problem || `To ${this.dest.label}`;
+    if (!this.graph) return this.problem || translate('map.nav.loading');
+    if (!this.dest) return translate('map.nav.noDestination');
+    const to = translate('map.nav.to', { place: this.dest.label });
+    if (!this.route || !this.tracker) return this.problem || to;
     const r = this.route;
     const left = this.tracker.remaining;
-    const how = r.mode === 'car' ? 'By car' : 'On foot';
-    return `To ${this.dest.label}\n${how}: ${formatDistance(left)}, about ${formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap))}`;
+    const how = translate(r.mode === 'car' ? 'map.nav.byCar' : 'map.nav.onFoot', { distance: formatDistance(left), duration: formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap)) });
+    return `${to}\n${how}`;
   }
 
   /** The route for the driving minimap (drive-hud.ts), from where the player is on it. */
@@ -375,7 +378,7 @@ export class Navigation {
     t.update(p.x, p.z);
     // arrived: at the destination, or at the end of the road to it
     if (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED)) {
-      this.host.note(`You have arrived: ${dest.label}`);
+      this.host.note(translate('map.nav.arrived', { place: dest.label }));
       this.clearDestination();
       this.panel.hidden = true;
       return;
@@ -391,7 +394,7 @@ export class Navigation {
     } else if (t.offset <= limit) this.offSince = 0;
     if (now - this.lastRoute > REROUTE_GAP_MS && (mode !== r.mode || (this.offSince && now - this.offSince > OFF_ROUTE_SECONDS * 1000))) {
       this.plan();
-      if (this.route) this.host.note(mode !== r.mode ? `New route ${mode === 'car' ? 'by car' : 'on foot'}` : 'Off the route: new route');
+      if (this.route) this.host.note(translate(mode !== r.mode ? (mode === 'car' ? 'map.nav.newRouteCar' : 'map.nav.newRouteFoot') : 'map.nav.offRoute'));
       return;
     }
     this.hud(t);
@@ -406,13 +409,13 @@ export class Navigation {
     this.panel.hidden = this.mapOpen;
     if (next && next.distance < 3000) {
       this.arrow.textContent = TURN_ARROWS[next.maneuver.kind];
-      this.next.textContent = `In ${formatDistance(next.distance)} ${turnText(next.maneuver)}`;
+      this.next.textContent = translate('map.nav.turnIn', { distance: formatDistance(next.distance), turn: turnText(next.maneuver) });
     } else {
       this.arrow.textContent = '↑';
       const end = r.length - t.s;
-      this.next.textContent = next ? `Follow the road for ${formatDistance(next.distance)}` : end > 30 ? `Destination in ${formatDistance(left)}` : `Destination ahead, ${formatDistance(left)} off the road`;
+      this.next.textContent = next ? translate('map.nav.follow', { distance: formatDistance(next.distance) }) : translate(end > 30 ? 'map.nav.destinationIn' : 'map.nav.destinationOffRoad', { distance: formatDistance(left) });
     }
-    this.rest.textContent = `${this.dest!.label} · ${formatDistance(left)} · ${eta}${t.offset > 30 ? ` · ${formatDistance(t.offset)} off the route` : ''}`;
+    this.rest.textContent = `${this.dest!.label} · ${formatDistance(left)} · ${eta}${t.offset > 30 ? ` · ${translate('map.nav.offRouteBy', { distance: formatDistance(t.offset) })}` : ''}`;
   }
 
   /** The ribbon from the player's place on the route over the next few hundred metres (rebuilt every 10 m). */

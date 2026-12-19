@@ -13,6 +13,7 @@ import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIEL
 import { deltaDecode, foldName, NAV_CLASSES, type NavClass } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { readJson, type TileSource } from './world-package.ts';
+import { t as translate } from './locale.ts';
 
 // ------------------------------------------------------------------ coordinates
 
@@ -50,7 +51,7 @@ export function positionText(origin: { e0: number; n0: number }, p: { x: number;
   const above = Math.max(2, Math.round(p.aboveGround ?? 30));
   const parts = [`E ${e} N ${n}`];
   if (p.y !== undefined) parts.push(`${Math.round(p.y)} m`);
-  if (heading !== undefined) parts.push(`heading ${heading}°`);
+  if (heading !== undefined) parts.push(translate('map.position.heading', { degrees: heading }));
   parts.push(`${base}?at=${e},${n},${above}${heading !== undefined ? `,${heading}` : ''}`);
   return parts.join(' · ');
 }
@@ -59,7 +60,7 @@ export function positionText(origin: { e0: number; n0: number }, p: { x: number;
 export function copyWithFeedback(button: HTMLButtonElement, text: string): void {
   const label = button.textContent;
   const done = (ok: boolean) => {
-    button.textContent = ok ? 'Copied' : 'Copy failed';
+    button.textContent = translate(ok ? 'map.copy.done' : 'map.copy.failed');
     setTimeout(() => (button.textContent = label), 1200);
   };
   navigator.clipboard?.writeText(text).then(() => done(true), () => done(false)) ?? done(false);
@@ -254,7 +255,7 @@ export function describeLocation(tiles: readonly AddressTile[], w: Where, keep?:
       const exit = nearestExit(tiles, x, z);
       const parts = [ref, exit].filter(Boolean);
       if (parts.length) return { text: parts.join(' · '), road: road.key };
-      if (cls !== 'ramp') return { text: cls === 'motorway' ? 'Motorway' : 'Expressway', road: road.key };
+      if (cls !== 'ramp') return { text: translate(cls === 'motorway' ? 'map.location.motorway' : 'map.location.expressway'), road: road.key };
     }
     if (name) {
       const folded = t.folded[t.roads[road.i + 1]!]!;
@@ -263,7 +264,7 @@ export function describeLocation(tiles: readonly AddressTile[], w: Where, keep?:
       const where = locality ?? area;
       return { text: where ? `${name}, ${where}` : name, road: road.key };
     }
-    if (ref) return { text: locality ? `Road ${ref}, ${locality}` : `Road ${ref}`, road: road.key };
+    if (ref) return { text: locality ? `${translate('map.location.road', { ref })}, ${locality}` : translate('map.location.road', { ref }), road: road.key };
   }
   const a = addressText(tiles, x, z, LOCATION_RULES.address);
   if (a) return { text: a, ...(road ? { road: road.key } : {}) };
@@ -311,7 +312,7 @@ function nearestExit(tiles: readonly AddressTile[], x: number, z: number): strin
       const d = dx * dx + dz * dz;
       if (d >= bestD) continue;
       bestD = d;
-      const kind = EXIT_KINDS[t.exitInfo[i * 3]!] ?? 'exit';
+      const kind = translate(EXIT_KINDS[t.exitInfo[i * 3]!] === 'junction' ? 'map.location.junction' : 'map.location.exit');
       best = [kind, nameOf(t, t.exitInfo[i * 3 + 1]!), nameOf(t, t.exitInfo[i * 3 + 2]!)].filter(Boolean).join(' ');
     }
   return best;
