@@ -20,7 +20,7 @@ import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
 import { approachPose, rampApproach, type ApproachDeps } from './race-approach.ts';
-import { courseLength, drawnLength } from './race-course.ts';
+import { courseLength, drawnLength, timesRestart } from './race-course.ts';
 import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
@@ -483,17 +483,44 @@ export class Races {
     const s = this.host.store;
     if (!(await this.safely('races.note.deleteFailed', () => s.remove('races', id)))) return;
     if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
-    if (this.results.has(id)) await s.remove('results', id).catch(() => undefined);
+    await this.dropTimes(id);
+    this.docs.delete(id);
+    this.drafts.delete(id);
+    this.refreshScene();
+    this.emit();
+  }
+
+  /** Moves race `id`'s best times and ghosts into the store's trash. */
+  private async dropTimes(id: string): Promise<void> {
+    const s = this.host.store;
+    if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id).catch(() => undefined);
+    this.results.delete(id);
+    this.resultIds.delete(id);
     for (const vehicle of VEHICLE_CHOICES)
       for (const trees of [true, false]) {
         const g = ghostId(id, { vehicle, trees });
         if (this.ghostIds.delete(g)) await s.remove('ghosts', g).catch(() => undefined);
       }
-    this.docs.delete(id);
-    this.drafts.delete(id);
-    this.results.delete(id);
-    this.refreshScene();
-    this.emit();
+  }
+
+  /**
+   * Called when race `after` is saved over `before`: when the course no longer races like it (race-course.ts
+   * `timesRestart`: another kind or number of laps, other ramps, the start or the finish moved or turned, the road
+   * length changed beyond the tolerance), the player's best times and ghosts of the race start again, as a host's
+   * leaderboard does. True when they were reset.
+   */
+  private async resetTimesIfOtherCourse(before: RaceDoc | undefined, after: RaceDoc): Promise<boolean> {
+    const id = after.id;
+    if (!before || (!this.results.has(id) && !this.resultIds.has(id))) return false;
+    if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
+    await this.dropTimes(id);
+    return true;
+  }
+
+  /** The note after a save: the times started again when the course changed (`resetTimesIfOtherCourse`). */
+  private async noteSaved(before: RaceDoc | undefined, doc: RaceDoc): Promise<void> {
+    const reset = await this.resetTimesIfOtherCourse(before, doc);
+    this.host.note(t(reset ? 'races.note.savedTimesReset' : 'races.note.saved', { name: doc.name }));
   }
 
   // ---------------------------------------------------------------- editing
@@ -559,12 +586,13 @@ export class Races {
     if (!e) return false;
     try {
       const doc = structuredClone(e.race);
+      const before = this.docs.get(doc.id);
       await this.host.store.put('races', doc.id, doc);
       this.docs.set(doc.id, doc);
       this.drafts.delete(doc.id);
       e.markSaved();
       this.draftSaved = true;
-      this.host.note(t('races.note.saved', { name: doc.name }));
+      await this.noteSaved(before, doc);
       this.refreshScene();
       this.emit();
       return true;
@@ -836,10 +864,11 @@ export class Races {
       const draft = this.drafts.get(id);
       if (draft) {
         const doc = structuredClone(draft);
+        const before = this.docs.get(id);
         if (!(await this.safely('races.note.saveRaceFailed', () => this.host.store.put('races', id, doc)))) return undefined;
         this.docs.set(id, doc);
         this.drafts.delete(id);
-        this.host.note(t('races.note.saved', { name: doc.name }));
+        await this.noteSaved(before, doc);
         this.refreshScene();
         this.emit();
       }

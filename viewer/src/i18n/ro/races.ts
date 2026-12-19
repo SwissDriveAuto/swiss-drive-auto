@@ -261,6 +261,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Cursa nu a putut fi salvată',
   'races.note.saveFailed': 'Nu s-a putut salva: {error}',
   'races.note.saved': 'Salvat: {name}',
+  'races.note.savedTimesReset': 'Salvat: {name}. Cursa s-a schimbat, așa că cele mai bune timpuri ale tale încep de la zero.',
   'races.note.draftTaken': '{name}: modificările nesalvate din {date} au fost reluate (salvează ca să le păstrezi)',
   'races.note.notDrivable': '{name} nu poate fi parcursă încă: {problem}',
   'races.note.resultFailed': 'Rezultatul nu a fost salvat: {error}',

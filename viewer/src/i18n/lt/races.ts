@@ -261,6 +261,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Nepavyko išsaugoti lenktynių',
   'races.note.saveFailed': 'Nepavyko išsaugoti: {error}',
   'races.note.saved': 'Išsaugota: {name}',
+  'races.note.savedTimesReset': 'Išsaugota: {name}. Lenktynės pasikeitė, todėl tavo geriausi laikai skaičiuojami iš naujo.',
   'races.note.draftTaken': '{name}: perimti neišsaugoti pakeitimai iš {date} (išsaugok, kad jie liktų)',
   'races.note.notDrivable': 'Lenktynėmis {name} dar negalima važiuoti: {problem}',
   'races.note.resultFailed': 'Rezultatas neišsaugotas: {error}',

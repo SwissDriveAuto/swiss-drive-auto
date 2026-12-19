@@ -193,3 +193,15 @@ export function sameLayout(before: RaceDoc, after: RaceDoc, lengths: { before?: 
   if (Math.abs(la - lb) > LAYOUT_LENGTH_TOLERANCE) return { same: false, reason: 'length' };
   return { same: true };
 }
+
+/**
+ * Whether the player's own best times of a race start again when `after` is saved over `before` (owner, 2026-12-19:
+ * a race edited into another course, one more lap for example, is a new race): `sameLayout` with both lengths measured
+ * now by `measure`, except a change whose length cannot be measured (`no-length`, the road graph not loaded), which
+ * keeps the times.
+ */
+export function timesRestart(before: RaceDoc, after: RaceDoc, measure: (race: RaceDoc) => number | undefined): boolean {
+  if (courseKey(before) === courseKey(after)) return false;
+  const v = sameLayout(before, after, { before: measure(before), after: measure(after) });
+  return !v.same && v.reason !== 'no-length';
+}

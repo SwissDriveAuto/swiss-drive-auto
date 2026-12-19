@@ -2,6 +2,12 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.9 — 2026-12-19
+
+Not breaking.
+
+- Saving a race whose course no longer races like the saved one (`sameLayout`: another kind or number of laps, other ramps, the start or the finish moved or turned, the road length changed beyond the tolerance) moves the player's own best times and ghosts of that race into the store's trash: the edited race starts with no best time. A rename, new colours or a checkpoint moved a few metres keep them. New `timesRestart(before, after, measure)` in `race-course.ts` (not exported from the engine).
+
 ## 0.2.8 — 2026-12-19
 
 Not breaking.

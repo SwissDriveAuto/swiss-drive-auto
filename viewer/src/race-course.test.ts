@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, type LegLength } from './race-course.ts';
+import { courseKey, courseLength, courseOf, drawnLength, sameLayout, timesRestart, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, type LegLength } from './race-course.ts';
 import { inFrame, newRace, type PackageStamp, type RaceDoc } from './race-model.ts';
 import { DEFAULT_RAMP } from './ramp.ts';
 
@@ -177,5 +177,33 @@ describe('withPresentation', () => {
 
   it('refuses another course', () => {
     assert.equal(withPresentation(sprint(), changed((r) => (r.start!.x = 1))), undefined);
+  });
+});
+
+describe('timesRestart (own best times after an edit)', () => {
+  const measure = (r: RaceDoc) => courseLength(r, grid);
+  /** A circuit: start at 0, one checkpoint 200 m north, back to the start line. */
+  const circuit = (laps: number): RaceDoc => changed((r) => {
+    r.kind = 'circuit';
+    r.laps = laps;
+    r.checkpoints = [{ x: 0, z: -200, yaw: NORTH }];
+    delete r.finish;
+  });
+
+  it('restarts them when a circuit gets one more lap', () => {
+    assert.equal(timesRestart(circuit(1), circuit(2), measure), true);
+  });
+
+  it('keeps them for a rename, new colours or a checkpoint moved a few metres', () => {
+    assert.equal(timesRestart(sprint(), changed((r) => { r.name = 'Renamed'; r.checkpoints[0]!.tone = 'danger'; }), measure), false);
+    assert.equal(timesRestart(sprint(), changed((r) => { r.checkpoints[1]!.x = 3; }), measure), false);
+  });
+
+  it('restarts them when the road length changes beyond the tolerance', () => {
+    assert.equal(timesRestart(sprint(), changed((r) => { r.checkpoints[1]!.x = 60; }), measure), true);
+  });
+
+  it('keeps them when the length cannot be measured now', () => {
+    assert.equal(timesRestart(sprint(), changed((r) => { r.checkpoints[1]!.x = 60; }), () => undefined), false);
   });
 });

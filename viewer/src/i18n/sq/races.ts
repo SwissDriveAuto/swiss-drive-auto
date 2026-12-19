@@ -260,6 +260,7 @@ export const races: Messages<typeof en> = {
   'races.note.saveRaceFailed': 'Gara nuk u ruajt',
   'races.note.saveFailed': 'Ruajtja dështoi: {error}',
   'races.note.saved': 'U ruajt: {name}',
+  'races.note.savedTimesReset': 'U ruajt: {name}. Gara ndryshoi, prandaj kohët e tua më të mira fillojnë nga e para.',
   'races.note.draftTaken': '{name}: u rimorën ndryshimet e paruajtura të {date} (ruaje për t’i mbajtur)',
   'races.note.notDrivable': '{name} ende nuk mund të përshkohet: {problem}',
   'races.note.resultFailed': 'Rezultati nuk u ruajt: {error}',
