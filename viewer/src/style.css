@@ -1050,6 +1050,10 @@ kbd {
   color: inherit;
   pointer-events: auto;
 }
+/* empty (a plugin's content took itself away after rendering): no box at all */
+#race-finished:empty {
+  display: none;
+}
 #race-finished {
   position: fixed;
   left: 50%;
