@@ -21,6 +21,7 @@
  */
 import type { BlockIndex } from '../../tools/blocks/publish-format.ts';
 import { idbStore, type ContentCache } from './content-cache.ts';
+import { t } from './locale.ts';
 import { PublishedError, type PublishedSource } from './published-source.ts';
 import type { PublishedWorld } from './published-world.ts';
 
@@ -124,7 +125,7 @@ export interface SaveProgress {
   /** Bytes of the files not yet checked or downloaded. */
   remaining: number;
   state: 'downloading' | 'paused' | 'complete' | 'failed' | 'removing';
-  /** Why it failed (quota, files that could not be downloaded). */
+  /** Why it failed (quota, files that could not be downloaded), for players in the active language. */
   error?: string;
 }
 
@@ -158,7 +159,7 @@ export interface SaveResult {
   persisted?: boolean;
 }
 
-/** Saving refused or failed (`quota`: not enough room). */
+/** Saving refused or failed (`quota`: not enough room); its message is for players, in the active language. */
 export class SavedMapsError extends PublishedError {
   readonly reason: 'quota' | 'offline' | 'unknown block' | 'no cache';
   constructor(message: string, reason: SavedMapsError['reason']) {
@@ -352,19 +353,19 @@ export class SavedMaps {
     let progress: SaveProgress = { revision: revision ?? '', files: 0, done: 0, bytes: 0, bytesDone: 0, remaining: 0, state: 'downloading' };
     setProgress(progress);
     try {
-      if (!this.cache) throw new SavedMapsError('this browser does not keep files for this page (it needs https or localhost, and storage allowed), or the map’s cache cannot remove files', 'no cache');
+      if (!this.cache) throw new SavedMapsError(t('world.savedMaps.error.noCache'), 'no cache');
       const catalog = this.world.catalog;
       const mine = (await this.saved()).filter((r) => r.block === block);
       let sha: string | undefined;
       if (revision) sha = mine.find((r) => r.revision === revision)?.indexSha256 ?? (catalog?.blocks[block]?.active === revision ? catalog.blocks[block]!.indexSha256 : undefined);
       else if (catalog) {
         const entry = catalog.blocks[block];
-        if (!entry?.active) throw new SavedMapsError(`block ${block} is not published`, 'unknown block');
+        if (!entry?.active) throw new SavedMapsError(t('world.savedMaps.error.unknownBlock', { block }), 'unknown block');
         revision = entry.active;
         sha = entry.indexSha256;
       } else {
         const last = mine.at(-1);
-        if (!last) throw new SavedMapsError(`block ${block} cannot be saved while the map's catalog cannot be read (offline?)`, 'offline');
+        if (!last) throw new SavedMapsError(t('world.savedMaps.error.offline', { block }), 'offline');
         revision = last.revision;
         sha = last.indexSha256;
       }
@@ -385,7 +386,7 @@ export class SavedMaps {
       const { usage, quota } = await this.estimate();
       stop();
       if (quota !== undefined && missing > quota - (usage ?? 0)) {
-        throw new SavedMapsError(`not enough storage to save block ${block}: it needs ${formatBytes(missing)} more, and this browser allows ${formatBytes(Math.max(0, quota - (usage ?? 0)))} more for this site. Remove saved maps or free space on the device.`, 'quota');
+        throw new SavedMapsError(t('world.savedMaps.error.quota', { block, needed: formatBytes(missing), free: formatBytes(Math.max(0, quota - (usage ?? 0))) }), 'quota');
       }
       const persisted = await this.persist();
       stop();
@@ -420,8 +421,8 @@ export class SavedMaps {
       const indexKept = await src.keepIndex(signal);
       const out: SaveResult = { complete: false, revision: src.revision, files: paths.length, cached: result.cached, downloaded: result.downloaded, bytes: result.bytes, failed: result.failed, ...(persisted !== undefined ? { persisted } : {}) };
       if (result.failed.length || !indexKept) {
-        const why = result.failed.length ? `${result.failed.length} files could not be saved (${result.failed.slice(0, 3).join(', ')}${result.failed.length > 3 ? ', …' : ''})` : 'the index could not be saved';
-        setProgress({ ...progress, state: 'failed', error: `${why}; try again to resume` });
+        const files = `${result.failed.slice(0, 3).join(', ')}${result.failed.length > 3 ? ', …' : ''}`;
+        setProgress({ ...progress, state: 'failed', error: result.failed.length ? t('world.savedMaps.error.files', { count: result.failed.length, files }) : t('world.savedMaps.error.index') });
         return out;
       }
       if (signal.aborted) throw new DOMException('paused', 'AbortError');
@@ -438,7 +439,9 @@ export class SavedMaps {
       return out;
     } catch (err) {
       const paused = err instanceof DOMException && err.name === 'AbortError';
-      setProgress({ ...progress, state: paused ? 'paused' : 'failed', ...(paused ? {} : { error: err instanceof Error ? err.message : String(err) }) });
+      // a refusal says why to the player; any other failure (the network, the server) keeps its detail for the console
+      if (!paused && !(err instanceof SavedMapsError)) this.log(`block ${block}: the download failed: ${err instanceof Error ? err.message : String(err)}`);
+      setProgress({ ...progress, state: paused ? 'paused' : 'failed', ...(paused ? {} : { error: err instanceof SavedMapsError ? err.message : t('world.savedMaps.error.download') }) });
       throw err;
     }
   }

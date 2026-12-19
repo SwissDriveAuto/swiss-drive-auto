@@ -5,7 +5,8 @@
  * storage, below it what saved maps can and cannot do.
  */
 import type { PluginContext, GamePlugin } from './plugins.ts';
-import { formatBytes, type SavedBlock, type SavedMaps } from './saved-maps.ts';
+import { t } from './locale.ts';
+import { formatBytes, SavedMapsError, type SavedBlock, type SavedMaps } from './saved-maps.ts';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -14,29 +15,26 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...ch
   return e;
 }
 
-/** What players should know about saved maps (shown under the list). */
-export const SAVED_MAPS_NOTES: readonly string[] = [
-  'Saved maps stay in this browser. The browser may still remove them when the device runs low on space; the list then shows the block as partial and Repair downloads the missing files again.',
-  'Internet is still needed to sign in, to share races, to record times and for every area that is not saved.',
-  'Saved copies stay on this device: if access to a map is withdrawn, new downloads stop, but what was saved is not taken back.',
-];
+/** What players should know about saved maps (shown under the list), in the active language. */
+export const savedMapsNotes = (): string[] => [t('world.savedMaps.note.evicted'), t('world.savedMaps.note.online'), t('world.savedMaps.note.revoked')];
 
 const percent = (done: number, total: number) => `${total ? Math.floor((100 * done) / total) : 100} %`;
 
 /** The status text of a block, and whether it is a warning. */
 export function blockStatus(b: SavedBlock): { text: string; warn: boolean } {
   const p = b.progress;
-  if (p?.state === 'removing') return { text: 'removing…', warn: false };
-  if (p?.state === 'downloading') return { text: p.files ? `saving ${percent(p.bytesDone, p.bytes)}, ${formatBytes(p.remaining)} left` : 'saving: checking what is stored…', warn: false };
-  if (p?.state === 'paused') return { text: `paused at ${percent(p.bytesDone, p.bytes)}, ${formatBytes(p.remaining)} left`, warn: false };
+  if (p?.state === 'removing') return { text: t('world.savedMaps.status.removing'), warn: false };
+  if (p?.state === 'downloading') return { text: p.files ? t('world.savedMaps.status.saving', { percent: percent(p.bytesDone, p.bytes), left: formatBytes(p.remaining) }) : t('world.savedMaps.status.checking'), warn: false };
+  if (p?.state === 'paused') return { text: t('world.savedMaps.status.paused', { percent: percent(p.bytesDone, p.bytes), left: formatBytes(p.remaining) }), warn: false };
   if (p?.state === 'failed' && p.error) return { text: p.error, warn: true };
   const newest = b.saved.at(-1);
-  if (!newest) return { text: 'not saved', warn: false };
-  if (newest.state === 'complete') return { text: b.updateAvailable ? 'saved; an update is available' : 'saved', warn: false };
-  const share = newest.savedBytes !== undefined ? ` (${percent(newest.savedBytes, newest.bytes)})` : '';
+  if (!newest) return { text: t('world.savedMaps.status.notSaved'), warn: false };
+  if (newest.state === 'complete') return { text: t(b.updateAvailable ? 'world.savedMaps.status.updateAvailable' : 'world.savedMaps.status.saved'), warn: false };
+  const share = newest.savedBytes !== undefined ? { percent: percent(newest.savedBytes, newest.bytes) } : undefined;
   const older = b.saved.find((s) => s.state === 'complete' && s !== newest);
-  if (newest.evicted) return { text: `partial${share}: the browser removed some files`, warn: true };
-  return { text: `partial${share}${older ? '; the previous version is still saved' : ''}`, warn: false };
+  if (newest.evicted) return { text: share ? t('world.savedMaps.status.evictedShare', share) : t('world.savedMaps.status.evicted'), warn: true };
+  if (older) return { text: share ? t('world.savedMaps.status.partialShareOlder', share) : t('world.savedMaps.status.partialOlder'), warn: false };
+  return { text: share ? t('world.savedMaps.status.partialShare', share) : t('world.savedMaps.status.partial'), warn: false };
 }
 
 /** The settings page "Saved maps" for `maps`. */
@@ -45,13 +43,13 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
     name: 'saved-maps',
     setup(ctx: PluginContext) {
       const content = el('div', 'saved-maps');
-      const intro = el('p', 'small', 'Save blocks of the map in this browser: they start without waiting for downloads and play when the connection is slow or gone.');
+      const intro = el('p', 'small', t('world.savedMaps.intro'));
       const storageLine = el('p', 'small');
       const table = el('table', 'settings-table saved-maps-table');
       const message = el('p', 'small');
-      const clearButton = el('button', '', 'Remove all saved maps');
+      const clearButton = el('button', '', t('world.savedMaps.removeAll'));
       clearButton.type = 'button';
-      const notes = el('ul', 'small saved-maps-notes', ...SAVED_MAPS_NOTES.map((n) => el('li', '', n)));
+      const notes = el('ul', 'small saved-maps-notes', ...savedMapsNotes().map((n) => el('li', '', n)));
       content.append(intro, storageLine, table, message, el('div', 'settings-actions', clearButton), notes);
 
       let confirming: string | undefined;
@@ -63,7 +61,7 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
           return true;
         }
         confirming = key;
-        button.textContent = 'Press again to remove';
+        button.textContent = t('world.savedMaps.confirmRemove');
         clearTimeout(confirmTimer);
         confirmTimer = setTimeout(() => {
           confirming = undefined;
@@ -77,12 +75,14 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
         message.classList.remove('warn');
         fn().catch((err: unknown) => {
           if (quiet || (err instanceof DOMException && err.name === 'AbortError')) return;
-          message.textContent = err instanceof Error ? err.message : String(err);
+          // a refusal says why in the player's language; anything else is the browser's storage, its detail for the console
+          if (!(err instanceof SavedMapsError)) console.warn('[saved maps]', err);
+          message.textContent = err instanceof SavedMapsError ? err.message : t('world.savedMaps.changeFailed');
           message.classList.add('warn');
         });
       };
       const button = (label: string, title: string, onClick: (b: HTMLButtonElement) => void, key: string) => {
-        const b = el('button', '', key.startsWith('remove:') && confirming === key ? 'Press again to remove' : label);
+        const b = el('button', '', key.startsWith('remove:') && confirming === key ? t('world.savedMaps.confirmRemove') : label);
         b.type = 'button';
         b.title = title;
         b.dataset.key = key;
@@ -98,16 +98,16 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
         const id = b.block;
         const newest = b.saved.at(-1);
         if (b.progress?.state === 'removing') return out;
-        if (maps.downloading(id)) out.push(button('Pause', 'Stop the download; Resume goes on from here', () => maps.pause(id), `pause:${id}`));
+        if (maps.downloading(id)) out.push(button(t('world.savedMaps.action.pause'), t('world.savedMaps.action.pause.title'), () => maps.pause(id), `pause:${id}`));
         else if (b.active || newest) {
-          const label = !newest ? 'Save' : b.progress?.state === 'paused' ? 'Resume' : newest.evicted ? 'Repair' : b.updateAvailable ? 'Update' : newest.state === 'partial' ? 'Resume' : undefined;
+          const action = !newest ? 'save' : b.progress?.state === 'paused' ? 'resume' : newest.evicted ? 'repair' : b.updateAvailable ? 'update' : newest.state === 'partial' ? 'resume' : undefined;
           // Repair and Resume go on with the revision shown; Save and Update take the active one
-          const rev = label === 'Resume' ? (b.progress?.state === 'paused' && b.progress.revision ? b.progress.revision : newest?.revision) : label === 'Repair' ? newest?.revision : undefined;
-          if (label) out.push(button(label, label === 'Update' ? 'Download the new version; the saved one stays until it is complete' : 'Download the block into this browser', () => act(() => maps.download(id, rev), true), `save:${id}`));
+          const rev = action === 'resume' ? (b.progress?.state === 'paused' && b.progress.revision ? b.progress.revision : newest?.revision) : action === 'repair' ? newest?.revision : undefined;
+          if (action) out.push(button(t(`world.savedMaps.action.${action}`), t(action === 'update' ? 'world.savedMaps.action.update.title' : 'world.savedMaps.action.download.title'), () => act(() => maps.download(id, rev), true), `save:${id}`));
         }
         if (newest || maps.downloading(id))
           out.push(
-            button('Remove', 'Remove the saved block from this browser', (btn) => {
+            button(t('world.savedMaps.action.remove'), t('world.savedMaps.action.remove.title'), (btn) => {
               if (confirmed(`remove:${id}`, btn)) act(() => maps.remove(id));
             }, `remove:${id}`),
           );
@@ -129,7 +129,8 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
             [blocks, est] = await Promise.all([maps.blocks({ check }), maps.estimate()]);
           } catch (err) {
             // the saved maps' records could not be read (storage blocked or broken): say so; showing the page again retries
-            message.textContent = `The saved maps could not be read: ${err instanceof Error ? err.message : String(err)}`;
+            console.warn('[saved maps] the records could not be read', err);
+            message.textContent = t('world.savedMaps.readFailed');
             message.classList.add('warn');
             return;
           }
@@ -147,14 +148,14 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
               el('td', 'saved-maps-actions', ...actions(b)),
             );
           });
-          const head = el('tr', '', ...['Block', 'Area', 'Size', 'Saved', ''].map((h) => el('th', '', h)));
+          const head = el('tr', '', ...[t('world.savedMaps.column.block'), t('world.savedMaps.column.area'), t('world.savedMaps.column.size'), t('world.savedMaps.column.saved'), ''].map((h) => el('th', '', h)));
           table.replaceChildren(el('thead', '', head), el('tbody', '', ...rows));
-          if (!blocks.length) table.replaceChildren(el('tbody', '', el('tr', '', el('td', '', 'No published blocks (the map’s catalog could not be read, and nothing is saved).'))));
-          const used = est.usage !== undefined && est.quota !== undefined ? `This site uses ${formatBytes(est.usage)} of the ${formatBytes(est.quota)} the browser allows. ` : '';
-          const kept = est.persisted === true ? 'The browser keeps saved maps when space runs low.' : est.persisted === false ? 'The browser may remove saved maps when space runs low (saving asks it to keep them).' : '';
-          storageLine.textContent = used + kept;
+          if (!blocks.length) table.replaceChildren(el('tbody', '', el('tr', '', el('td', '', t('world.savedMaps.empty')))));
+          const used = est.usage !== undefined && est.quota !== undefined ? t('world.savedMaps.storage.usage', { used: formatBytes(est.usage), quota: formatBytes(est.quota) }) : '';
+          const kept = est.persisted === true ? t('world.savedMaps.storage.persisted') : est.persisted === false ? t('world.savedMaps.storage.notPersisted') : '';
+          storageLine.textContent = [used, kept].filter(Boolean).join(' ');
           clearButton.disabled = !blocks.some((b) => b.saved.length);
-          clearButton.textContent = confirming === 'all' ? 'Press again to remove' : 'Remove all saved maps';
+          clearButton.textContent = t(confirming === 'all' ? 'world.savedMaps.confirmRemove' : 'world.savedMaps.removeAll');
           if (focused) (content.querySelector(`[data-key="${CSS.escape(focused)}"]`) as HTMLElement | null)?.focus();
         })().finally(() => {
           rendering = undefined;
@@ -171,7 +172,7 @@ export function savedMapsPlugin(maps: SavedMaps, opts: { title?: string } = {}):
       });
       ctx.slot('settings.sections', {
         id: 'saved-maps',
-        title: opts.title ?? 'Saved maps',
+        title: opts.title ?? t('world.savedMaps.title'),
         content,
         onShow: () => void render(true),
       });

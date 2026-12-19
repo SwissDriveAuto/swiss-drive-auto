@@ -24,6 +24,7 @@ import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork } from './roadnet.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import { t as tr } from './locale.ts';
 
 /** Opening boxes the terrain shader tests at once. */
 export const MAX_BOXES = 32;
@@ -306,10 +307,10 @@ export class Tunnels {
     };
   }
 
-  /** The name of the tunnel at (x, y, z) ('Tunnel' when it has none), or undefined outside one. */
+  /** The name of the tunnel at (x, y, z) ("Tunnel" in the player's language when it has none), or undefined outside one. */
   nameAt(x: number, y: number, z: number): string | undefined {
     const t = this.network.tubeAt(x, z, y);
-    return t ? (t.segment.tunnel?.name ?? 'Tunnel') : undefined;
+    return t ? (t.segment.tunnel?.name ?? tr('world.tunnel.unnamed')) : undefined;
   }
 
   stats(): string {

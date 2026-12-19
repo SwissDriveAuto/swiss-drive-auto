@@ -98,6 +98,7 @@ import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import { t } from './locale.ts';
 
 // ------------------------------------------------------------------ sources
 
@@ -1771,7 +1772,7 @@ export class WorldStreamer implements Scenery {
   // ---------------------------------------------------------------- driving
 
   async driveRoads(): Promise<DriveRoads | string> {
-    if (!this.lineTiles.length) return 'This world package has no road centrelines: build them with npm run map:world to drive';
+    if (!this.lineTiles.length) return t('world.drive.noRoads');
     return {
       roads: this.network,
       around: (x, z) => this.linesAround(x, z),

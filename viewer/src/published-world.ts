@@ -25,6 +25,7 @@ import { PLACES_FORMAT, type PlacesFile } from '../../tools/map/world/nav-format
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { PreloadArea, PreloadKind } from './area-files.ts';
 import { Stitch } from './block-stitch.ts';
+import { t } from './locale.ts';
 import { indexedDbRecords } from './content-cache.ts';
 import { CatalogUnreachable, PublishedError, PublishedSource, readCatalog, savedRecordKey, type PreloadResult, type PublishedSourceOptions, type PublishedStats } from './published-source.ts';
 import { defaultRunner, type StitchRunner } from './stitch-jobs.ts';
@@ -141,8 +142,10 @@ export class PublishedWorld implements TileSource {
     } else catalog = checkCatalog(o.catalog);
     const firstActive = catalog && Object.keys(catalog.blocks).sort().find((id) => catalog.blocks[id]!.active);
     const start = o.start ?? (o.release ? Object.keys(o.release).sort()[0] : firstActive);
-    if (!start) throw new PublishedError(catalog ? 'the published map has no active block' : `no start block named, and the catalog cannot be read (${offline instanceof Error ? offline.message : String(offline)})`);
-    if (o.release && !Object.hasOwn(o.release, start)) throw new PublishedError(`block ${start} is not in the release`);
+    // these reach the loading screen: in the player's language, the catalog's own error for the console
+    if (!start && !catalog) console.warn(`[published] no start block named, and the catalog cannot be read (${offline instanceof Error ? offline.message : String(offline)})`);
+    if (!start) throw new PublishedError(catalog ? t('world.published.noActiveBlock') : t('world.published.offline'));
+    if (o.release && !Object.hasOwn(o.release, start)) throw new PublishedError(t('world.published.notInRelease', { block: start }));
     const storeId = o.storeId ?? (typeof o.catalog === 'string' ? new URL(o.catalog, globalThis.location?.href).href : 'default');
     const records = o.records === undefined ? indexedDbRecords() : o.records;
     const base: PublishedSourceOptions = { ...o, block: start, catalog: catalog ?? o.catalog, storeId, records: records ?? null, ...(offline !== undefined ? { offline } : {}) };
