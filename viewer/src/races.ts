@@ -748,6 +748,11 @@ export class Races {
     return e && { ...e, routed: this.estimates.get(this.estimateKey(r))?.routed ?? false };
   }
 
+  /** The estimate of a race that is not in the store (a plugin's tab of the list), routed like the player's own. */
+  estimateFor(r: RaceDoc): RaceEstimate | undefined {
+    return this.estimateOf(r);
+  }
+
   /** The car's top speed the estimates are made for, km/h: the race top speed (settings.ts `RACE_TOP_SPEED_KMH`). */
   get carTopSpeed(): number {
     return RACE_TOP_SPEED_KMH;

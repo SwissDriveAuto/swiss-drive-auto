@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Kërko vende, stacione, ndalesa, rrugë',
-  'map.button.clear': 'Fshi destinacionin',
   'map.button.clear.title': 'Fshi destinacionin (Delete; levë loje X)',
-  'map.button.teleport': 'Teleportohu këtu',
   'map.button.teleport.title': 'Teleportohu te {place}',
   'map.button.teleport.titleKeys': 'Teleportohu te {place} ({keys})',
   'map.button.teleport.choose': 'Zgjidh fillimisht një pikë: kliko në hartë ose kërko',
-  'map.button.centre': 'Përqendro tek unë',
   'map.button.centre.title': 'Përqendro në pozicionin tënd (C; levë loje Y)',
   'map.button.close.title': 'Mbyll hartën (M ose Esc; levë loje B)',
   'map.button.copy': 'Kopjo',

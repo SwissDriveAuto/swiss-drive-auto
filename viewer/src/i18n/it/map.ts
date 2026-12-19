@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Cerca località, stazioni, fermate, vie',
-  'map.button.clear': 'Cancella destinazione',
   'map.button.clear.title': 'Cancella la destinazione (Canc; gamepad X)',
-  'map.button.teleport': 'Teletrasportati qui',
   'map.button.teleport.title': 'Teletrasportati a {place}',
   'map.button.teleport.titleKeys': 'Teletrasportati a {place} ({keys})',
   'map.button.teleport.choose': 'Prima scegli un punto: clicca sulla mappa o cerca',
-  'map.button.centre': 'Centra su di me',
   'map.button.centre.title': 'Centra sulla tua posizione (C; gamepad Y)',
   'map.button.close.title': 'Chiudi la mappa (M o Esc; gamepad B)',
   'map.button.copy': 'Copia',

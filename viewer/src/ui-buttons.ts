@@ -17,6 +17,8 @@ export const ICONS = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   publish: '<path d="M12 16V4.5M7 9l5-5 5 5"/><path d="M5 15v4.5h14V15"/>',
   unpublish: '<path d="M12 4.5V16M7 11.5l5 5 5-5"/><path d="M5 15v4.5h14V15"/>',
+  clear: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
+  centre: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

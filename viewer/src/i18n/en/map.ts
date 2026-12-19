@@ -2,13 +2,10 @@
 export const map = {
   // the full-screen map (map-screen.ts)
   'map.search.placeholder': 'Search places, stations, stops, streets',
-  'map.button.clear': 'Clear destination',
   'map.button.clear.title': 'Clear the destination (Delete; pad X)',
-  'map.button.teleport': 'Teleport here',
   'map.button.teleport.title': 'Teleport to {place}',
   'map.button.teleport.titleKeys': 'Teleport to {place} ({keys})',
   'map.button.teleport.choose': 'Choose a point first: click the map or search',
-  'map.button.centre': 'Centre on me',
   'map.button.centre.title': 'Centre on your position (C; pad Y)',
   'map.button.close.title': 'Close the map (M or Esc; pad B)',
   'map.button.copy': 'Copy',

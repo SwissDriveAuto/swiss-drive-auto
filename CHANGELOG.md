@@ -2,6 +2,17 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.5 — 2026-12-19
+
+Races list: tabs with the same table, leaderboard columns, filters, actions in the race's box. Not breaking for hosts that use the documented options; a host that switches over every `TimeCell.kind` meets one more kind (`median`).
+
+- `PluginPage.races()` and `first` (`races.tabs`): a tab's races (`TabRace`: `{ doc, owner?, board?, start(), goToStart(), buttons? }`) are shown in the table of "My races", with its search, filters, pages, flags and box; a `first` tab stands before "My races", and the list opens on it while the player has no race of their own.
+- `races.board` slot and `BoardClass`: the leaderboard of the player's own published races; the table then has a Best column (the board's best per class). The player's own column is now called "My best".
+- The list's time filter (under 2 minutes, 2–4, …, more than 10; the time column: the player's typical time, all players' median or the estimate) and kind filter (a sprint or one lap, 2 laps, 3 laps, more than 3), on the tab line. `inTimeBand`, `inLapBand`, `TIME_BANDS`, `LAP_BANDS`, `boardRow`, `boardBests`.
+- A race's row keeps the actions used most (Start, Teleport to start, Route to its start, the plugins' row buttons, Duplicate, Edit); Delete and the buttons with `PluginButton.place: 'box'` are in the race's box, which a click on the race's name opens (also for a race without a start). "Really delete?" has a × that keeps the race.
+- `ctx.races.refreshList()`: draws the races list again.
+- The map's Teleport, Clear and Centre are icon buttons (new icons `clear`, `centre`), with the same tooltips.
+
 ## 0.2.4 — 2026-12-19
 
 Course and layout of a race, for leaderboards that survive small edits. Not breaking: new exports and a new `ctx.races` method.

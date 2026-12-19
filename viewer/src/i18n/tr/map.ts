@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Yer, istasyon, durak, sokak ara',
-  'map.button.clear': 'Hedefi temizle',
   'map.button.clear.title': 'Hedefi temizle (Delete; kumanda X)',
-  'map.button.teleport': 'Buraya ışınlan',
   'map.button.teleport.title': 'Işınlan: {place}',
   'map.button.teleport.titleKeys': 'Işınlan: {place} ({keys})',
   'map.button.teleport.choose': 'Önce bir nokta seç: haritaya tıkla veya ara',
-  'map.button.centre': 'Bana ortala',
   'map.button.centre.title': 'Konumuna ortala (C; kumanda Y)',
   'map.button.close.title': 'Haritayı kapat (M veya Esc; kumanda B)',
   'map.button.copy': 'Kopyala',

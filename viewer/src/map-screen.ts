@@ -4,7 +4,7 @@
  * the route and place labels. Drag pans, the wheel and + / − zoom, a click
  * sets the destination, the search box finds places by name; a gamepad pans
  * with the left stick, zooms with the triggers or the right stick and sets
- * the destination at the cross with A. "Teleport here" (T, the pad's RB by
+ * the destination at the cross with A. The teleport icon (T, the pad's RB by
  * default: the `map-teleport` binding) takes the player to the destination
  * (teleport.ts). M or Esc closes it.
  */
@@ -16,6 +16,7 @@ import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
 import { copyWithFeedback, lv95Of, positionText } from './location.ts';
 import type { Route } from './route.ts';
 import { t } from './locale.ts';
+import { iconButton } from './ui-buttons.ts';
 
 export interface MapScreenHost {
   data: MapData;
@@ -163,16 +164,15 @@ export class MapScreen {
     this.results = el('ul', { className: 'map-results' });
     this.status = el('div', { className: 'map-status' });
     this.here = el('div', { className: 'map-here' });
-    this.clearButton = el('button', { type: 'button', textContent: t('map.button.clear'), title: t('map.button.clear.title') });
-    this.clearButton.addEventListener('click', () => {
+    // Teleport, Clear and Centre as icons; the tooltip (and accessible name) says what each does
+    this.clearButton = iconButton('clear', t('map.button.clear.title'), () => {
       host.clearDestination();
       this.dirty = true;
     });
-    this.teleportButton = el('button', { type: 'button', textContent: t('map.button.teleport'), className: 'map-teleport' });
+    this.teleportButton = iconButton('teleport', t('map.button.teleport.choose'), () => this.teleport());
+    this.teleportButton.classList.add('map-teleport');
     this.teleportButton.hidden = !host.teleport;
-    this.teleportButton.addEventListener('click', () => this.teleport());
-    const centre = el('button', { type: 'button', textContent: t('map.button.centre'), title: t('map.button.centre.title') });
-    centre.addEventListener('click', () => this.centreOnPlayer());
+    const centre = iconButton('centre', t('map.button.centre.title'), () => this.centreOnPlayer());
     // the map's ×, at the top right of its side panel (UI rule: no "Close" text buttons)
     const close = el('button', { type: 'button', textContent: '×', title: t('map.button.close.title'), className: 'panel-close map-close' });
     close.setAttribute('aria-label', t('map.button.close.title'));
@@ -432,6 +432,7 @@ export class MapScreen {
     this.clearButton.disabled = !dest;
     this.teleportButton.disabled = !dest;
     this.teleportButton.title = dest ? this.teleportTitle(dest.label) : t('map.button.teleport.choose');
+    this.teleportButton.setAttribute('aria-label', this.teleportButton.title);
     this.updateScale();
   }
 

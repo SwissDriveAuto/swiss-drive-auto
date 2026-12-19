@@ -17,13 +17,13 @@
 import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
-import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
+import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
-import type { Races } from './races.ts';
+import type { Races, RaceSummary } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateText, formatEstimate } from './race-time.ts';
-import { raceRow, TYPICAL_RUNS, type RaceRow } from './race-rows.ts';
+import { boardBests, boardRow, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
 import { t, type EngineKey } from './locale.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
@@ -61,9 +61,15 @@ export interface RaceMapHost {
   tabs?(): readonly PluginPage[];
   /** Extra buttons of a race in the list and in a picked flag's box (plugins' `races.raceActions`). */
   raceButtons?(race: RaceRef): readonly PluginButton[];
+  /** A plugin gives the leaderboards of the player's own races (plugins' `races.board`): the list has a Best column. */
+  hasBoards?(): boolean;
+  /** The leaderboard of one of the player's own races; undefined: none (not published). */
+  board?(race: RaceRef): readonly BoardClass[] | undefined;
 }
 
-/** The list's own tab. */
+/** A plugin's button: a small icon, or a text button without one. */
+const toButton = (b: PluginButton): HTMLButtonElement => (b.icon ? iconButton(b.icon, b.title ?? b.label, () => b.onClick(), !!b.disabled) : button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled));
+
 /** The built-in tab; plugin pages are kept apart by `pageTab`, so a page with any id cannot take its place. */
 const MY_RACES = 'mine';
 const pageTab = (id: string): string => `plugin:${id}`;
@@ -216,13 +222,17 @@ function markerOf(m: RaceRow['classes'][number]['marker']): HTMLElement {
   return span;
 }
 
-/** The time column of a race: the player's typical time (with its class) or, before the first run, the estimate in its own colour. */
+/** The time column of a race: the player's typical time (with its class), all players' median, or, before the first run, the estimate in its own colour. */
 export function timeCell(row: RaceRow): HTMLElement {
   const time = row.time;
   if (!time) return el('span', { className: 'race-no-time', textContent: '–' });
   if (time.kind === 'estimate') {
     const text = formatEstimate(time.seconds);
     return el('span', { className: 'race-estimate-time', textContent: text, title: t('races.time.estimateTip', { time: text, length: formatDistance(time.length) }) });
+  }
+  if (time.kind === 'median') {
+    const tip = t('races.time.medianTip', { count: time.players, time: formatRaceTime(time.seconds), category: time.marker.label });
+    return el('span', { className: 'race-typical-time', title: tip }, markerOf(time.marker), ` ${formatRaceTime(time.seconds)}`);
   }
   const tip = t('races.time.typicalTip', { count: time.runs, kept: TYPICAL_RUNS, time: formatRaceTime(time.seconds), category: time.class.marker.label });
   return el('span', { className: 'race-typical-time', title: tip }, markerOf(time.class.marker), ` ${formatRaceTime(time.seconds)}`);
@@ -235,18 +245,59 @@ export function bestCell(row: RaceRow): HTMLElement {
   return el('div', {}, ...bests.map((c) => el('div', { title: t('races.time.bestTip', { category: c.marker.label, time: formatRaceTime(c.best!) }) }, markerOf(c.marker), ` ${formatRaceTime(c.best!)}`)));
 }
 
-/** The races list as a table: name, kind, gates, time, own best, actions (on a phone the second line holds kind, gates and best; map.css). */
-function raceTable(rows: readonly HTMLTableRowElement[]): HTMLTableElement {
+/** The leaderboard's best per class (one line each, with its marker, who drove it in the tooltip); '–' without any. */
+export function boardBestCell(board: readonly BoardClass[] | undefined): HTMLElement {
+  const bests = boardBests(board);
+  if (!bests.length) return el('span', { className: 'race-no-time', textContent: '–' });
+  const tip = (b: (typeof bests)[number]) =>
+    b.holder ? t('races.time.boardBestTip', { category: b.marker.label, time: formatRaceTime(b.best), holder: b.holder }) : t('races.time.boardBestTipAnonymous', { category: b.marker.label, time: formatRaceTime(b.best) });
+  return el('div', {}, ...bests.map((b) => el('div', { title: tip(b) }, markerOf(b.marker), ` ${formatRaceTime(b.best)}`)));
+}
+
+/** The races list as a table: name, kind, gates, time, the board's best (`board`), the player's own best, actions (on a phone the second line holds kind, gates and best; map.css). */
+function raceTable(rows: readonly HTMLTableRowElement[], board: boolean): HTMLTableElement {
   const th = (className: string, text: string) => el('th', { className, scope: 'col', textContent: text });
   const actions = th('rc-actions', t('races.table.actions'));
   actions.classList.add('visually-hidden-text');
   return el(
     'table',
     { className: 'race-table' },
-    el('thead', {}, el('tr', {}, th('rc-name', t('races.table.race')), th('rc-kind', t('races.table.kind')), th('rc-gates', t('races.table.gates')), th('rc-time', t('races.table.time')), th('rc-best', t('races.table.best')), actions)),
+    el(
+      'thead',
+      {},
+      el(
+        'tr',
+        {},
+        th('rc-name', t('races.table.race')),
+        th('rc-kind', t('races.table.kind')),
+        th('rc-gates', t('races.table.gates')),
+        th('rc-time', t('races.table.time')),
+        ...(board ? [th('rc-best rc-board', t('races.table.boardBest'))] : []),
+        th('rc-best', t('races.table.best')),
+        actions,
+      ),
+    ),
     el('tbody', {}, ...rows),
   );
 }
+
+/** A race of the list's tab, as its row, its start flag and its box show it: one of the player's own (`own`) or of a plugin's tab (`tab`). */
+interface Entry {
+  id: string;
+  name: string;
+  start?: Pose;
+  /** Start can be used now. */
+  startable: boolean;
+  row: RaceRow;
+  /** The leaderboard (the Best column). */
+  board?: readonly BoardClass[];
+  own?: RaceSummary;
+  tab?: TabRace;
+}
+
+/** The texts of the filters' choices, the first being "no filter" (the filter's name). */
+const TIME_BAND_KEYS: Record<TimeBand, EngineKey> = { '': 'races.filter.time', lt2: 'races.filter.lt2', '2-4': 'races.filter.2to4', '4-6': 'races.filter.4to6', '6-8': 'races.filter.6to8', '8-10': 'races.filter.8to10', gt10: 'races.filter.gt10' };
+const LAP_BAND_KEYS: Record<LapBand, EngineKey> = { '': 'races.filter.kind', one: 'races.filter.one', '2': 'races.filter.laps2', '3': 'races.filter.laps3', gt3: 'races.filter.gt3' };
 
 type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz: number } | { kind: 'rotate'; sel: Selection; yaw: number };
 
@@ -264,12 +315,14 @@ export class RaceMap implements MapOverlay {
   private toolNote: string | undefined;
   /** The race list (and the start flags) shows. */
   private listOpen = false;
-  /** The list's search field (kept, so it keeps the focus while the list is drawn again). */
+  /** The list's search field and filters (kept, so they keep the focus while the list is drawn again). */
   private readonly search: HTMLInputElement;
+  private readonly timeFilter: HTMLSelectElement;
+  private readonly lapFilter: HTMLSelectElement;
   private page = 0;
   /** The edited race's name is being changed in its heading (the field, kept so it keeps its text and focus while the panel is drawn again). */
   private nameField: HTMLInputElement | undefined;
-  /** The race whose start flag was clicked (its details on top of the panel). */
+  /** The race whose name or start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
   private lastMpp = 6;
   /** The list's tab: `MY_RACES` or a plugin page's id. */
@@ -290,13 +343,14 @@ export class RaceMap implements MapOverlay {
     };
     this.panel = el('div', { className: 'map-panel map-races' });
     this.search = el('input', { type: 'search', placeholder: t('races.list.search'), className: 'race-search', maxLength: LIMITS.name });
-    this.search.addEventListener('input', () => {
+    const refilter = () => {
       this.page = 0;
       this.picked = undefined;
       this.render();
       this.fitPage();
       this.redraw?.();
-    });
+    };
+    this.search.addEventListener('input', refilter);
     this.search.addEventListener('keydown', (ev) => {
       ev.stopPropagation();
       if (ev.key === 'Escape') {
@@ -306,6 +360,15 @@ export class RaceMap implements MapOverlay {
         } else this.search.blur();
       }
     });
+    const select = <T extends string>(values: readonly T[], keys: Record<T, EngineKey>, tip: EngineKey) => {
+      const s = el('select', { className: 'race-select race-filter', title: t(tip) }, ...values.map((v) => el('option', { value: v, textContent: t(keys[v]) })));
+      s.setAttribute('aria-label', t(tip));
+      s.addEventListener('change', refilter);
+      s.addEventListener('keydown', (ev) => ev.stopPropagation());
+      return s;
+    };
+    this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
+    this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
     host.races.subscribe(() => {
       if (host.races.racing || host.races.editor) host.roadEditor?.close();
       this.render();
@@ -318,13 +381,68 @@ export class RaceMap implements MapOverlay {
     return this.host.races.editor;
   }
 
-  /** The races the search lets through (all of them with an empty search). */
-  private shown(): ReturnType<Races['list']> {
-    return filterRaces(this.host.races.list().filter((r) => !r.shared), this.search.value);
+  /** The player's own races (shared races a plugin added are not in the list: they have their flag in the world and the start panel). */
+  private own(): ReturnType<Races['list']> {
+    return this.host.races.list().filter((r) => !r.shared);
+  }
+
+  /** The plugins' tabs in the bar's order: those that stand `first`, "My races", the others. */
+  private tabs(): { id: string; title: string; page?: PluginPage }[] {
+    const pages = this.host.tabs?.() ?? [];
+    const of = (list: readonly PluginPage[]) => list.map((page) => ({ id: pageTab(page.id), title: page.title, page }));
+    return [...of(pages.filter((p) => p.first)), { id: MY_RACES, title: t('races.tab.mine') }, ...of(pages.filter((p) => !p.first))];
+  }
+
+  /** The plugin page of the current tab (undefined: "My races"). */
+  private currentPage(): PluginPage | undefined {
+    return this.tabs().find((tab) => tab.id === this.tab)?.page;
+  }
+
+  /** A plugin page's races; undefined when it has none of its own (it shows only its content). */
+  private tabRaces(page: PluginPage): readonly TabRace[] | undefined {
+    if (!page.races) return undefined;
+    try {
+      return page.races();
+    } catch (err) {
+      console.error(`[plugins] races() of the races tab "${page.id}" failed`, err);
+      return [];
+    }
+  }
+
+  /** Every race of the current tab, unfiltered. */
+  private entries(): Entry[] {
+    const page = this.currentPage();
+    if (!page) return this.own().map((r) => this.ownEntry(r));
+    return (this.tabRaces(page) ?? []).map((r) => this.tabEntry(r));
+  }
+
+  private ownEntry(r: RaceSummary): Entry {
+    const races = this.host.races;
+    const est = races.estimate(r.id);
+    const row = raceRow({ race: r, ...(races.resultsOf(r.id) ? { results: races.resultsOf(r.id) } : {}), ...(est ? { estimate: est } : {}) });
+    const board = this.host.hasBoards?.() ? this.host.board?.({ id: r.id, name: r.name, race: races.race(r.id) }) : undefined;
+    return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), own: r };
+  }
+
+  private tabEntry(tab: TabRace): Entry {
+    const races = this.host.races;
+    const d = tab.doc;
+    const est = d.start ? races.estimateFor(d) : undefined;
+    const results = races.resultsOf(d.id);
+    const race = { id: d.id, name: d.name, kind: d.kind, laps: d.laps, gates: d.checkpoints.length, ramps: d.ramps.length };
+    const row = boardRow({ race, ...(results ? { results } : {}), ...(est ? { estimate: est } : {}) }, tab.board);
+    return { id: d.id, name: d.name, ...(d.start ? { start: d.start } : {}), startable: !!d.start, row, ...(tab.board ? { board: tab.board } : {}), tab };
+  }
+
+  /** The races the search and the filters let through (all of them without either). */
+  private shown(): Entry[] {
+    const time = this.timeFilter.value as TimeBand;
+    const laps = this.lapFilter.value as LapBand;
+    return filterRaces(this.entries(), this.search.value).filter((e) => inTimeBand(e.row.time?.seconds, time) && inLapBand(e.row, laps));
   }
 
   /** The races of the list's current page (their start flags show while the list does). */
-  private pageRaces(): ReturnType<Races['list']> {
+  private pageRaces(): Entry[] {
     const shown = this.shown();
     const span = pageOf(shown.length, this.page);
     return shown.slice(span.from, span.to);
@@ -347,21 +465,19 @@ export class RaceMap implements MapOverlay {
     return this.panel.isConnected && this.panel.offsetWidth ? this.panel.getBoundingClientRect().right : undefined;
   }
 
-  /** A race's row of the table (race-rows.ts). */
-  private rowOf(r: ReturnType<Races['list']>[number]): RaceRow {
-    const races = this.host.races;
-    const est = races.estimate(r.id);
-    return raceRow({ race: r, ...(races.resultsOf(r.id) ? { results: races.resultsOf(r.id) } : {}), ...(est ? { estimate: est } : {}) });
-  }
-
   /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone. */
   private get listShown(): boolean {
     return this.listOpen && !this.editor;
   }
 
-  /** Shows or hides the race list and the start flags. */
+  /** Shows or hides the race list and the start flags; it opens on "My races" while the player has races, else on the first tab that stands before it. */
   toggleList(open = !this.listOpen): void {
     if (open) this.host.roadEditor?.close();
+    if (open && !this.listOpen) {
+      const first = this.tabs()[0]!;
+      this.tab = this.own().length ? MY_RACES : first.id;
+      this.page = 0;
+    }
     this.listOpen = open;
     if (!open) this.picked = undefined;
     this.render();
@@ -370,16 +486,19 @@ export class RaceMap implements MapOverlay {
     if (open) queueMicrotask(() => this.search.focus());
   }
 
-  /** Shows a race's start on the map beside the panel and shows it on top of the panel. */
+  /** Shows a race on top of the panel and, when it has a start, its start on the map beside the panel. */
   private showRace(id: string): void {
-    const r = this.host.races.list().find((x) => x.id === id);
-    if (!r?.start) return;
+    const r = this.entries().find((x) => x.id === id);
+    if (!r) return;
     this.picked = id;
+    this.confirmDelete = undefined;
     this.render();
-    // beside the races panel, which is wide while the table shows; without fit: centred
-    const { x, z } = r.start;
-    if (this.host.fit) this.host.fit({ minX: x, minZ: z, maxX: x, maxZ: z }, this.panelEdge());
-    else this.host.centre?.(x, z);
+    if (r.start) {
+      // beside the races panel, which is wide while the table shows; without fit: centred
+      const { x, z } = r.start;
+      if (this.host.fit) this.host.fit({ minX: x, minZ: z, maxX: x, maxZ: z }, this.panelEdge());
+      else this.host.centre?.(x, z);
+    }
     this.redraw?.();
   }
 
@@ -388,11 +507,7 @@ export class RaceMap implements MapOverlay {
   render(): void {
     const races = this.host.races;
     const e = this.editor;
-    // shared races (a plugin added them) are not in "My races" nor flagged on the map: they have their flag in the world and the start panel
-    const list = races.list().filter((r) => !r.shared);
-    const shown = this.shown();
-    const span = pageOf(shown.length, this.page);
-    this.page = span.page;
+    const list = this.own();
     // the title row: "Races" with its × while the list or the editor is open, else the button that shows the list
     const head = titleRow(
       t('races.panel.title'),
@@ -400,60 +515,24 @@ export class RaceMap implements MapOverlay {
       'race-head',
     );
     if (!e && !this.listOpen) head.append(button(list.length ? t('races.list.showCount', { count: list.length }) : t('races.list.show'), t('races.list.showTip'), () => this.toggleList()));
-    const create = () => void races.create();
     if (!e) this.nameField = undefined;
-    const picked = !e && this.listOpen && this.picked ? list.find((r) => r.id === this.picked) : undefined;
-    const rows = shown.slice(span.from, span.to).map((r) => {
-      const editing = e?.race.id === r.id;
-      const row = this.rowOf(r);
-      const title = el('div', { className: 'race-title', textContent: r.name, title: r.start ? t('races.list.showStart') : '' });
-      if (r.start) {
-        title.classList.add('race-link');
-        title.addEventListener('click', () => this.showRace(r.id));
-      }
-      const notes = [...(r.problem ? [t('races.info.problem', { problem: r.problem })] : []), ...(r.unsaved ? [t('races.info.unsaved')] : []), ...(r.mismatch ? [r.mismatch] : [])];
-      const confirming = this.confirmDelete === r.id;
-      const remove = () => {
-        if (!confirming) {
-          this.confirmDelete = r.id;
-          this.render();
-          return;
-        }
-        this.confirmDelete = undefined;
-        void races.remove(r.id);
-      };
-      // the actions as small icons on the right (delete asks once more, in words)
-      const actions = el(
-        'div',
-        { className: 'race-actions' },
-        ...(r.startable ? [this.startButton(r.id, r.name)] : []),
-        iconButton('route', t('races.button.routeTip'), () => r.start && this.host.setDestination(r.start.x, r.start.z, t('races.dest.start', { name: r.name })), !r.start),
-        ...this.pluginButtons(r.id, r.name),
-        iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
-        iconButton('edit', t(editing ? 'races.button.editing' : 'races.button.editTip'), () => void races.edit(r.id), editing),
-        confirming ? button(t('races.button.reallyDelete'), t('races.button.deleteTip'), remove) : iconButton('delete', t('races.button.deleteTip'), remove),
-      );
-      const cell = (className: string, ...children: (Node | string)[]) => el('td', { className }, ...children);
-      return el(
-        'tr',
-        { className: editing ? 'editing' : '' },
-        cell('rc-name', title, ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])),
-        cell('rc-kind', ...lines([kindText(r), ...(row.length !== undefined ? [formatDistance(row.length)] : [])])),
-        cell('rc-gates', ...lines([t('races.info.gates', { count: r.gates }), ...(r.ramps ? [t('races.info.ramps', { count: r.ramps })] : [])])),
-        cell('rc-time', timeCell(row)),
-        cell('rc-best', bestCell(row)),
-        cell('rc-actions', actions),
-      );
-    });
+    const tabs = this.tabs();
+    if (!tabs.some((tab) => tab.id === this.tab)) this.tab = MY_RACES;
+    const page = this.currentPage();
+    const tabRaces = page && this.tabRaces(page);
+    const all = this.listShown ? this.entries() : [];
+    const shown = this.listShown ? this.shown() : [];
+    const span = pageOf(shown.length, this.page);
+    this.page = span.page;
+    const picked = !e && this.listOpen && this.picked ? all.find((r) => r.id === this.picked) : undefined;
+    // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
+    const boardColumn = page ? !!tabRaces : !!this.host.hasBoards?.();
+    const rows = shown.slice(span.from, span.to).map((r) => this.tableRow(r, boardColumn));
     const roads = this.host.roadEditor;
     const parts: Node[] = roads?.open && !e && !races.racing ? [] : [head];
     if (roads && !this.listOpen && !e && !races.racing) parts.push(roads.panel);
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
-    const tabs = this.host.tabs?.() ?? [];
-    const page = tabs.find((tab) => pageTab(tab.id) === this.tab);
-    if (!page) this.tab = MY_RACES;
-    if (this.listShown && tabs.length) parts.push(this.tabBar(tabs));
     const visible = this.listShown ? page : undefined;
     if (visible && visible !== this.pageShown) {
       try {
@@ -463,47 +542,130 @@ export class RaceMap implements MapOverlay {
       }
     }
     this.pageShown = visible;
-    if (visible) parts.push(visible.content);
-    else if (this.listShown) {
-      // the search and New on one line, New on the right
-      parts.push(el('div', { className: 'race-new' }, ...(list.length ? [this.search] : []), button(t('races.button.new'), t('races.button.newTip'), create)));
-      if (rows.length) parts.push(raceTable(rows));
-      if (!list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
-      else if (!shown.length) parts.push(el('p', { className: 'small', textContent: t('races.list.noMatch', { query: this.search.value.trim() }) }));
+    const table = this.listShown && (!page || !!tabRaces);
+    if (this.listShown) parts.push(this.tabBar(tabs, table));
+    if (table) {
+      // the search and (on "My races") New on one line, New on the right
+      const mine = !page;
+      if (all.length || mine) parts.push(el('div', { className: 'race-new' }, ...(all.length ? [this.search] : []), ...(mine ? [button(t('races.button.new'), t('races.button.newTip'), () => void races.create())] : [])));
+      if (rows.length) parts.push(raceTable(rows, boardColumn));
+      if (mine && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
+      else if (all.length && !shown.length) {
+        const query = this.search.value.trim();
+        const filtered = !!this.timeFilter.value || !!this.lapFilter.value;
+        parts.push(el('p', { className: 'small', textContent: filtered || !query ? t('races.list.noFilterMatch') : t('races.list.noMatch', { query }) }));
+      }
       if (span.pages > 1) parts.push(this.pager(span, shown.length));
     }
+    if (visible) parts.push(visible.content);
     if (e) parts.push(this.editPanel(e));
     this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
-    this.panel.classList.toggle('with-table', this.listShown && !visible && rows.length > 0);
-    const focused = document.activeElement === this.search;
-    const naming = !!this.nameField && document.activeElement === this.nameField;
+    this.panel.classList.toggle('with-table', table && rows.length > 0);
+    const active = document.activeElement;
+    const focused = active === this.search || active === this.timeFilter || active === this.lapFilter ? active : undefined;
+    const naming = !!this.nameField && active === this.nameField;
     this.panel.replaceChildren(...parts);
-    if (focused && this.search.isConnected) this.search.focus();
+    if (focused?.isConnected) (focused as HTMLElement).focus();
     if (naming && this.nameField?.isConnected) this.nameField.focus();
   }
 
-  /** "My races" and the plugins' tabs. */
-  private tabBar(tabs: readonly PluginPage[]): HTMLElement {
-    const bar = el('div', { className: 'race-tabs' });
-    bar.setAttribute('role', 'tablist');
-    for (const [id, title] of [[MY_RACES, t('races.tab.mine')], ...tabs.map((tab) => [pageTab(tab.id), tab.title] as const)] as const) {
-      const b = button(title, title, () => {
-        this.tab = id;
-        // a click on the open page shows it again (its onShow refreshes it)
-        this.pageShown = undefined;
-        this.render();
-      });
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', String(id === this.tab));
-      b.classList.toggle('active', id === this.tab);
-      bar.append(b);
-    }
-    return bar;
+  /** A race's row of the table: name (a click shows its box), kind, gates, time, best times and the actions used most. */
+  private tableRow(r: Entry, boardColumn: boolean): HTMLTableRowElement {
+    const races = this.host.races;
+    const e = this.editor;
+    const own = r.own;
+    const editing = !!own && e?.race.id === r.id;
+    const row = r.row;
+    const title = el('div', { className: 'race-title race-link', textContent: r.name, title: t('races.list.showRace') });
+    title.addEventListener('click', () => this.showRace(r.id));
+    const notes = own ? [...(own.problem ? [t('races.info.problem', { problem: own.problem })] : []), ...(own.unsaved ? [t('races.info.unsaved')] : []), ...(own.mismatch ? [own.mismatch] : [])] : [];
+    // the actions as small icons on the right; the rest (and delete) are in the race's box
+    const actions = el(
+      'div',
+      { className: 'race-actions' },
+      ...this.goButtons(r),
+      ...(own
+        ? [
+            ...this.pluginButtons(r.id, r.name, 'row'),
+            iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
+            iconButton('edit', t(editing ? 'races.button.editing' : 'races.button.editTip'), () => void races.edit(r.id), editing),
+          ]
+        : []),
+    );
+    const cell = (className: string, ...children: (Node | string)[]) => el('td', { className }, ...children);
+    const ramps = own ? own.ramps : row.ramps;
+    return el(
+      'tr',
+      { className: editing ? 'editing' : '' },
+      cell('rc-name', title, ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])),
+      cell('rc-kind', ...lines([kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : [])])),
+      cell('rc-gates', ...lines([t('races.info.gates', { count: row.gates }), ...(ramps ? [t('races.info.ramps', { count: ramps })] : [])])),
+      cell('rc-time', timeCell(row)),
+      ...(boardColumn ? [cell('rc-best rc-board', boardBestCell(r.board))] : []),
+      cell('rc-best', bestCell(row)),
+      cell('rc-actions', actions),
+    );
   }
 
-  /** The plugins' buttons for a race (`races.raceActions`). */
-  private pluginButtons(id: string, name: string): HTMLButtonElement[] {
-    return (this.host.raceButtons?.({ id, name, race: this.host.races.race(id) }) ?? []).map((b) => (b.icon ? iconButton(b.icon, b.title ?? b.label, () => b.onClick(), !!b.disabled) : button(b.label, b.title ?? '', () => b.onClick(), !!b.disabled)));
+  /** Start, Teleport to start and Route to its start of a race (the first actions of its row and its box). */
+  private goButtons(r: Entry): HTMLButtonElement[] {
+    const start = r.start;
+    const tab = r.tab;
+    const teleport = tab
+      ? () => this.call(() => tab.goToStart())
+      : this.host.teleport && start
+        ? () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name }))
+        : undefined;
+    return [
+      ...(r.startable ? [this.startButton(r)] : []),
+      ...(teleport && start ? [iconButton('teleport', t('races.button.teleportTip'), teleport)] : []),
+      iconButton('route', t('races.button.routeTip'), () => start && this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name })), !start),
+    ];
+  }
+
+  /** Runs a plugin's callback; what it throws is logged. */
+  private call(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      console.error('[plugins] a races tab action failed', err);
+    }
+  }
+
+  /** The tabs (when a plugin adds one) and, with the table, the filters by time and by kind, on one line. */
+  private tabBar(tabs: readonly { id: string; title: string }[], filters: boolean): HTMLElement {
+    const line = el('div', { className: 'race-tab-line' });
+    if (tabs.length > 1) {
+      const bar = el('div', { className: 'race-tabs' });
+      bar.setAttribute('role', 'tablist');
+      for (const { id, title } of tabs) {
+        const b = button(title, title, () => {
+          if (id !== this.tab) {
+            this.page = 0;
+            this.picked = undefined;
+          }
+          this.tab = id;
+          // a click on the open page shows it again (its onShow refreshes it)
+          this.pageShown = undefined;
+          this.render();
+          this.fitPage();
+          this.redraw?.();
+        });
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(id === this.tab));
+        b.classList.toggle('active', id === this.tab);
+        bar.append(b);
+      }
+      line.append(bar);
+    }
+    if (filters) line.append(el('div', { className: 'race-filters' }, this.timeFilter, this.lapFilter));
+    return line;
+  }
+
+  /** The plugins' buttons for a race (`races.raceActions`): those of its row (`row`) or all of them (`box`). */
+  private pluginButtons(id: string, name: string, where: 'row' | 'box'): HTMLButtonElement[] {
+    const all = this.host.raceButtons?.({ id, name, race: this.host.races.race(id) }) ?? [];
+    return all.filter((b) => where === 'box' || b.place !== 'box').map(toButton);
   }
 
   /** Previous / next page and where in the list this page is. */
@@ -541,42 +703,78 @@ export class RaceMap implements MapOverlay {
     );
   }
 
-  private startButton(id: string, name: string): HTMLButtonElement {
-    const b = iconButton('start', t('races.button.startTip', { name }), () => this.host.startRace(id));
+  private startButton(r: Entry): HTMLButtonElement {
+    const tab = r.tab;
+    const b = iconButton('start', t('races.button.startTip', { name: r.name }), () => (tab ? this.call(() => tab.start()) : this.host.startRace(r.id)));
     b.classList.add('race-start-button');
     return b;
   }
 
-  /** The race whose start flag was clicked: name, best times, Start, Route there, Teleport there, Edit. */
-  private pickedBox(r: ReturnType<Races['list']>[number]): HTMLElement {
+  /** The race whose name or start flag was clicked: its facts and times, and all its actions (delete asks once more, in words, with a × to keep the race). */
+  private pickedBox(r: Entry): HTMLElement {
     const races = this.host.races;
-    const row = this.rowOf(r);
-    const why = r.startable ? '' : (races.promptFor(r.id, 'drive')?.reason ?? '');
-    const start = r.start!;
+    const row = r.row;
+    const own = r.own;
+    const why = own && !own.startable && own.start ? (races.promptFor(r.id, 'drive')?.reason ?? '') : '';
+    const facts = [kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : []), ...(r.tab?.owner ? [t('races.info.by', { owner: r.tab.owner })] : [])].join(' · ');
+    const labelled = (label: string, value: HTMLElement) => el('div', { className: 'race-picked-time' }, el('small', { textContent: label }), value);
+    const confirming = !!own && this.confirmDelete === r.id;
+    const remove = () => {
+      if (!confirming) {
+        this.confirmDelete = r.id;
+        this.render();
+        return;
+      }
+      this.confirmDelete = undefined;
+      this.picked = undefined;
+      void races.remove(r.id);
+    };
+    const keep = () => {
+      this.confirmDelete = undefined;
+      this.render();
+    };
+    const del = confirming
+      ? [el('span', { className: 'race-confirm' }, button(t('races.button.reallyDelete'), t('races.button.deleteTip'), remove), closeButton(t('races.button.keepRace'), keep))]
+      : own
+        ? [iconButton('delete', t('races.button.deleteTip'), remove)]
+        : [];
+    const boardColumn = r.tab ? true : !!this.host.hasBoards?.();
     return el(
       'div',
       { className: 'race-picked' },
       titleRow(el('div', { className: 'race-title', textContent: `⚑ ${r.name}` }), closeButton(t('races.button.closeBox'), () => this.closePicked()), 'race-head'),
-      el('div', { className: 'race-picked-facts' }, el('small', { textContent: [kindText(r), ...(row.length !== undefined ? [formatDistance(row.length)] : [])].join(' · ') }), timeCell(row), bestCell(row)),
+      el(
+        'div',
+        { className: 'race-picked-facts' },
+        el('small', { textContent: facts }),
+        labelled(t('races.table.time'), timeCell(row)),
+        ...(boardColumn ? [labelled(t('races.table.boardBest'), boardBestCell(r.board))] : []),
+        labelled(t('races.table.best'), bestCell(row)),
+      ),
       ...(why ? [el('small', { textContent: why })] : []),
       el(
         'div',
         { className: 'race-actions' },
-        ...(r.startable ? [this.startButton(r.id, r.name)] : []),
-        iconButton('route', t('races.button.routeTip'), () => this.host.setDestination(start.x, start.z, t('races.dest.start', { name: r.name }))),
-        ...(this.host.teleport ? [iconButton('teleport', t('races.button.teleportTip'), () => this.host.teleport!(start.x, start.z, t('races.dest.teleport', { name: r.name })))] : []),
-        ...this.pluginButtons(r.id, r.name),
-        iconButton('edit', t('races.button.editTip'), () => {
-          this.picked = undefined;
-          void races.edit(r.id);
-        }),
+        ...this.goButtons(r),
+        ...(own
+          ? [
+              ...this.pluginButtons(r.id, r.name, 'box'),
+              iconButton('duplicate', t('races.button.duplicateTip'), () => void races.duplicate(r.id)),
+              iconButton('edit', t('races.button.editTip'), () => {
+                this.picked = undefined;
+                void races.edit(r.id);
+              }),
+              ...del,
+            ]
+          : (r.tab?.buttons ?? []).map((b) => toButton({ ...b, onClick: () => this.call(() => b.onClick()) }))),
       ),
     );
   }
 
-  /** Closes the picked start flag's box. */
+  /** Closes the picked race's box. */
   private closePicked(): void {
     this.picked = undefined;
+    this.confirmDelete = undefined;
     this.render();
     this.redraw?.();
   }

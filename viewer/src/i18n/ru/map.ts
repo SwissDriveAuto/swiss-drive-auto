@@ -3,13 +3,10 @@ import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
   'map.search.placeholder': 'Поиск мест, станций, остановок, улиц',
-  'map.button.clear': 'Сбросить пункт назначения',
   'map.button.clear.title': 'Сбросить пункт назначения (Delete; геймпад X)',
-  'map.button.teleport': 'Телепортироваться сюда',
   'map.button.teleport.title': 'Телепортироваться: {place}',
   'map.button.teleport.titleKeys': 'Телепортироваться: {place} ({keys})',
   'map.button.teleport.choose': 'Сначала выбери точку: нажми на карту или воспользуйся поиском',
-  'map.button.centre': 'Центрировать на мне',
   'map.button.centre.title': 'Центрировать на твоей позиции (C; геймпад Y)',
   'map.button.close.title': 'Закрыть карту (M или Esc; геймпад B)',
   'map.button.copy': 'Копировать',
