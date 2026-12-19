@@ -2,6 +2,15 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.3 — 2026-12-19
+
+The races list as a table. Not breaking: new exports.
+
+- The races list on the map is a table: name, kind (with the length), gates and ramps, time, the player's own best per category, actions. The time column shows the player's typical time (the median of the last runs kept) of the category played most, and the estimate, in its own colour, only before the first run. On a narrow screen kind, gates and best fold into a second line.
+- While the list shows, only the races of its current page have start flags, and the map fits them on "Show races", a page change and a search.
+- `classMarker({ vehicle, trees })` and `RACE_CLASSES`: the category marker (🚗🌲, 🚗, 🏍️🌲, 🏍️) and its label in the game's language.
+- `raceRow({ race, results?, estimate? })`, `TYPICAL_RUNS` and the types `RaceRow`, `RaceRowInput`, `ClassTimes`, `TimeCell`, `RaceClass`, `ResultDoc`: the list's row as data, for a host's own lists.
+
 ## 0.2.2 — 2026-12-19
 
 The races list's actions as icons. Not breaking: a new optional field.
