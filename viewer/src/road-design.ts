@@ -1,14 +1,17 @@
+import { t } from './locale.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
 
-export const surfaces = ['Fresh asphalt', 'Worn asphalt', 'Dirt', 'Gravel', 'Cobbles', 'Setts', 'Fan setts', 'Slabs'] as const;
-export const markings = ['None', 'Dashed centre', 'Centre and edges', 'Solid centre and edges', 'Edges', 'Two lanes', 'Three lanes'] as const;
+/** The surfaces, markings and layouts by index (the stored spans keep the index); names for the player: `edit.road.surface.<id>` and so on. */
+export const surfaces = ['freshAsphalt', 'wornAsphalt', 'dirt', 'gravel', 'cobbles', 'setts', 'fanSetts', 'slabs'] as const;
+export const markings = ['none', 'dashedCentre', 'centreEdges', 'solidCentreEdges', 'edges', 'twoLanes', 'threeLanes'] as const;
+/** A layout: its id, surface and marking. */
 export const layouts = [
-  ['Cantonal road', 0, 2],
-  ['Village street', 0, 0],
-  ['Worn rural road', 1, 0],
-  ['Country road', 1, 1],
-  ['Motorway · 2 lanes', 0, 5],
-  ['Motorway · 3 lanes', 0, 6],
+  ['cantonal', 0, 2],
+  ['village', 0, 0],
+  ['wornRural', 1, 0],
+  ['country', 1, 1],
+  ['motorway2', 0, 5],
+  ['motorway3', 0, 6],
 ] as const;
 export interface Style {
   layout: number;
@@ -110,7 +113,7 @@ export class DesignLayer {
         throw Error();
       this.spans = doc.spans;
     } catch {
-      this.error = 'Road styles could not be read. Editing disabled.';
+      this.error = t('edit.road.unreadable');
     }
   }
   get writable() {
