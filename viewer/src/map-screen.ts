@@ -216,8 +216,8 @@ export class MapScreen {
       el('div', { className: 'map-panel map-top' }, this.search, this.results),
       el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
-      this.scale,
-      el('div', { className: 'map-panel map-attribution' }, host.attribution, ...termsLinks(host.terms)),
+      // the bottom right: the scale over the credits, which wrap beside the keys help instead of running under it
+      el('div', { className: 'map-corner' }, this.scale, el('div', { className: 'map-panel map-attribution' }, host.attribution, ...termsLinks(host.terms))),
     );
     if (host.overlay) {
       this.root.appendChild(host.overlay.panel);
