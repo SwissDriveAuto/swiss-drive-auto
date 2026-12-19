@@ -15,7 +15,7 @@ import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import { MapScreen, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
-import { checkPlaces, PlaceIndex } from './places.ts';
+import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 
 export interface NavigationHost {
@@ -77,6 +77,8 @@ export class Navigation {
   private screen: MapScreen | undefined;
   private graph: NavGraph | undefined;
   private places: PlaceIndex | undefined;
+  /** What the index is made from: the loaded area's places, the map's place overview, the country's places. */
+  private placeParts: { loaded?: PlacesFile; overview?: PlacesFile; country?: CountryPlaces } = {};
   private outline: OutlineLayer | undefined;
   private loading: Promise<void> | undefined;
   private dest: Destination | undefined;
@@ -190,6 +192,20 @@ export class Navigation {
     this.screen?.redraw();
   }
 
+  /** The country's places (the host read them): searched and labelled beyond the loaded area. */
+  setCountryPlaces(country: CountryPlaces): void {
+    this.placeParts.country = country;
+    this.rebuildPlaces();
+  }
+
+  /** The search index again from its parts (the loaded area's places first: no index before them). */
+  private rebuildPlaces(): void {
+    const { loaded, overview, country } = this.placeParts;
+    if (!loaded) return;
+    this.places = new PlaceIndex(loaded, overview, country);
+    this.screen?.redraw();
+  }
+
   /** Loads the road graph and the place index (once, and again after `setWorld`). */
   load(): Promise<void> {
     const map = this.host.map;
@@ -204,13 +220,13 @@ export class Navigation {
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
       this.host.onGraph?.(this.graph);
-      const places = checkPlaces(p);
-      this.places = new PlaceIndex(places);
+      this.placeParts = { loaded: checkPlaces(p), ...(this.placeParts.country ? { country: this.placeParts.country } : {}) };
+      this.rebuildPlaces();
       void overview.then((o) => {
         if (!o || generation !== this.loads) return;
-        this.places = new PlaceIndex(places, o);
+        this.placeParts.overview = o;
         // the far places' labels on a map open now
-        this.screen?.redraw();
+        this.rebuildPlaces();
       });
       if (this.problem.startsWith(GRAPH_PROBLEM)) this.problem = '';
       // planned again on a grown graph too: a route that ended at the old edge may now reach the destination

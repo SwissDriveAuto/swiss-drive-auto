@@ -16,10 +16,21 @@ export interface PlaceHit {
   area?: string;
   /** From the map's place overview, in an area not loaded yet (choosing it teleports there, the area loads then). */
   far?: boolean;
+  /** From the country's places, where the world has no map (nothing published there): found and shown, not reachable. */
+  noMap?: boolean;
 }
 
 /** An overview place this close (m, each axis) to one of the same name and kind in the loaded index is that one (rounding). */
 const SAME_PLACE = 2;
+/** A country place this close (m, each axis) to one of the same name already listed is that one (other data, other points). */
+const SAME_COUNTRY_PLACE = 1500;
+
+/** The country's places (the engine's `ch-places.json`, in the world frame) and whether the world can reach a point. */
+export interface CountryPlaces {
+  file: PlacesFile;
+  /** Whether the world has or can open a map at (x, z); without it, country places beyond the loaded index have no map. */
+  reaches?(x: number, z: number): boolean;
+}
 
 /** Kinds first in the results when the match is equally good. */
 const KIND_ORDER: Readonly<Record<PlaceKind, number>> = { town: 0, station: 1, locality: 2, pier: 3, lift: 4, stop: 5, street: 6 };
@@ -39,8 +50,8 @@ export class PlaceIndex {
    * The loaded area's index, and optionally the map's place overview (in the same frame): its places the loaded index
    * does not list (same name and kind within `SAME_PLACE` m) are added as `far`.
    */
-  constructor(file: PlacesFile, overview?: PlacesFile) {
-    const hit = ([name, kind, x, z, rank, area]: PlacesFile['places'][number], far: boolean): PlaceHit => ({ name, kind: PLACE_KINDS[kind] ?? 'stop', x, z, rank, ...(area ? { area } : {}), ...(far ? { far } : {}) });
+  constructor(file: PlacesFile, overview?: PlacesFile, country?: CountryPlaces) {
+    const hit = ([name, kind, x, z, rank, area]: PlacesFile['places'][number], far: boolean, noMap = false): PlaceHit => ({ name, kind: PLACE_KINDS[kind] ?? 'stop', x, z, rank, ...(area ? { area } : {}), ...(far ? { far } : {}), ...(noMap ? { noMap } : {}) });
     this.places = file.places.map((p) => hit(p, false));
     if (overview) {
       const near = new Map<string, { x: number; z: number }[]>();
@@ -53,6 +64,20 @@ export class PlaceIndex {
       for (const p of overview.places) {
         if (near.get(`${p[0]}|${p[1]}`)?.some((q) => Math.abs(q.x - p[2]) <= SAME_PLACE && Math.abs(q.z - p[3]) <= SAME_PLACE)) continue;
         this.places.push(hit(p, true));
+      }
+    }
+    if (country) {
+      // by name only: the country's towns are municipalities, a block may list the same place as a locality
+      const named = new Map<string, { x: number; z: number }[]>();
+      for (const p of this.places) {
+        const l = named.get(p.name);
+        if (l) l.push(p);
+        else named.set(p.name, [{ x: p.x, z: p.z }]);
+      }
+      for (const p of country.file.places) {
+        if (named.get(p[0])?.some((q) => Math.abs(q.x - p[2]) <= SAME_COUNTRY_PLACE && Math.abs(q.z - p[3]) <= SAME_COUNTRY_PLACE)) continue;
+        const reach = !!country.reaches?.(p[2], p[3]);
+        this.places.push(hit(p, reach, !reach));
       }
     }
     this.folded = this.places.map((p) => foldName(p.name));

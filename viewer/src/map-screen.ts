@@ -222,6 +222,9 @@ export class MapScreen {
     return this.host.data;
   }
 
+  /** A short message in the status line instead of the route's (until `until`, performance.now() ms). */
+  private notice: { text: string; until: number } | undefined;
+
   /** Draws the map again at the next frame (something drawn on it changed). */
   redraw(): void {
     this.dirty = true;
@@ -375,7 +378,7 @@ export class MapScreen {
       c.lineTo(cx, cy + 12 * k);
       c.stroke();
     }
-    this.status.textContent = this.host.routeStatus();
+    this.status.textContent = this.notice && now < this.notice.until ? this.notice.text : this.host.routeStatus();
     this.here.textContent = this.host.location();
     if (this.host.origin) {
       const you = lv95Of(this.host.origin, p.x, p.z);
@@ -483,7 +486,7 @@ export class MapScreen {
       let prio = 0;
       if (p.kind === 'town') {
         // bigger places from farther out
-        const shown = p.rank >= 7 ? 400 : p.rank >= 6 ? 200 : p.rank >= 5 ? 80 : p.rank >= 4 ? 40 : p.rank >= 3 ? 18 : p.rank >= 1 ? 7 : 3.5;
+        const shown = p.rank >= 8 ? 800 : p.rank >= 7 ? 400 : p.rank >= 6 ? 200 : p.rank >= 5 ? 80 : p.rank >= 4 ? 40 : p.rank >= 3 ? 18 : p.rank >= 1 ? 7 : 3.5;
         if (v.mpp > shown) continue;
         size = 12 + Math.min(6, p.rank);
         prio = 10 + p.rank;
@@ -598,6 +601,19 @@ export class MapScreen {
   /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
   private choose(hit: PlaceHit): void {
     const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
+    // nothing published there: shown on the country outline, no destination (no map or route there)
+    if (hit.noMap) {
+      this.show(hit.x, hit.z);
+      // out far enough for the outline's roads and lakes and the towns around (the map is otherwise empty there)
+      this.view.mpp = hit.kind === 'town' ? 15 + hit.rank * 5 : 15;
+      this.clampView();
+      this.search.value = hit.name;
+      this.showResults([]);
+      this.search.blur();
+      this.notice = { text: `No map at ${name} yet: nothing is published there`, until: performance.now() + 6000 };
+      this.redraw();
+      return;
+    }
     this.host.setDestination(hit.x, hit.z, name, { named: name });
     if (hit.far && this.host.teleport) {
       this.search.value = '';
@@ -617,7 +633,7 @@ export class MapScreen {
     this.selected = 0;
     this.results.replaceChildren(
       ...hits.map((h, i) => {
-        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}${h.far ? (this.host.teleport ? ' · not loaded yet: teleports' : ' · not loaded yet') : ''}` }));
+        const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${KIND_LABELS[h.kind]}${h.area ? `, ${h.area}` : ''}${h.far ? (this.host.teleport ? ' · not loaded yet: teleports' : ' · not loaded yet') : h.noMap ? ' · no map yet' : ''}` }));
         li.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           this.choose(h);

@@ -45,6 +45,8 @@ export const TELEPORT = {
   holdMs: 12000,
   /** A point beyond the world's extent that it can grow to (a published map's block not open yet): held this long while the block opens and loads, ms. */
   farHoldMs: 60000,
+  /** A world that says what it reaches: a point this far (m) beyond its extent that it cannot reach is refused ("no map there yet"); nearer, it is kept at the edge. */
+  noMapBeyond: 1000,
   /** Flying: the altitude follows the loading tiles for this long, ms. */
   watchMs: 20000,
   /** Flying: the altitude may go down only once the tiles have been ready this long (the trees are planted after them), ms. */
@@ -254,6 +256,12 @@ export class Teleporter {
     const m = TELEPORT.edge;
     const outside = x < e.minX + m || x > e.maxX - m || z < e.minZ + m || z > e.maxZ - m;
     const far = outside && !!h.reaches?.(x, z);
+    // a world that knows what it can reach (a published map) has no map there: said, not kept at the edge far away
+    const beyond = Math.max(e.minX - x, x - e.maxX, e.minZ - z, z - e.maxZ);
+    if (!far && h.reaches && beyond > TELEPORT.noMapBeyond) {
+      h.note(`No map ${opts.label ? `at ${opts.label} ` : 'there '}yet: nothing is published there`);
+      return Promise.resolve(false);
+    }
     if (!far) {
       x = Math.min(e.maxX - m, Math.max(e.minX + m, x));
       z = Math.min(e.maxZ - m, Math.max(e.minZ + m, z));
