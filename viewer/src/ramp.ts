@@ -11,7 +11,6 @@
  */
 import type { Checkpoint as Pose } from './race.ts';
 import type { Problems } from './race-model.ts';
-import { t } from './locale.ts';
 
 export type BoostMode = 'off' | 'percent' | 'target' | 'add';
 
@@ -112,11 +111,6 @@ export function boostTarget(b: Boost, speed: number): number {
   if (b.mode === 'off' || speed <= 0) return speed;
   const want = b.mode === 'percent' ? speed * (1 + b.value / 100) : b.mode === 'target' ? Math.max(speed, b.value / 3.6) : speed + b.value / 3.6;
   return Math.max(speed, Math.min(MAX_BOOST_SPEED, want));
-}
-
-/** A short text for the boost ("+50 %", "to 100 km/h", "+50 km/h", "no boost"). */
-export function boostLabel(b: Boost): string {
-  return b.mode === 'percent' ? `+${b.value} %` : b.mode === 'target' ? t('races.boost.labelTarget', { speed: b.value }) : b.mode === 'add' ? `+${b.value} km/h` : t('races.boost.labelOff');
 }
 
 /**

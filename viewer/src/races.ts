@@ -24,9 +24,10 @@ import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, stampDiffers, classKey, classLabel, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, stampDiffers, classKey, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
-import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
+import { BOOST_TIME, BoostTracker, rampSurface } from './ramp.ts';
+import { boostLabel } from './race-map.ts';
 import { RACE_TOP_SPEED_KMH, VEHICLE_CHOICES } from './settings.ts';
 import type { UserStore } from './user-store.ts';
 import type { VehicleKind } from './vehicle.ts';
@@ -308,9 +309,9 @@ export class Races {
         startable: !!r.start && ['start', 'close-editor-start', 'save-start'].includes(this.promptFor(r.id, 'drive')?.action?.id ?? ''),
         ...bests(this.results.get(r.id)),
         trees,
-        problem: playable(r),
+        problem: problemText(r),
         unsaved: this.drafts.has(r.id) && this.editor?.race.id !== r.id,
-        mismatch: stampDiffers(saved.package, this.host.stamp),
+        mismatch: mismatchText(stampDiffers(saved.package, this.host.stamp)),
         shared: this.sharedIds.has(r.id),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -498,7 +499,7 @@ export class Races {
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
-    if (!discard && !quiet) this.host.note(closedNote(e.race.name, playable(e.race), e.dirty, this.host.hint('race-start')));
+    if (!discard && !quiet) this.host.note(closedNote(e.race.name, problemText(e.race), e.dirty, this.host.hint('race-start')));
   }
 
   /** Saves the edited race. */
@@ -557,7 +558,7 @@ export class Races {
         .filter((id) => this.editor?.race.id !== id)
         .map((id) => this.current(id)!)
         .filter((r) => r.start)
-        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !playable(r) })),
+        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !raceProblem(r) })),
     );
     this.scene.hideMarker(this.active?.race.id ?? this.editor?.race.id);
     this.styleGates();
@@ -653,9 +654,9 @@ export class Races {
       name: shown.name,
       kind: shown.kind,
       laps: shown.laps,
-      problem: playable(saved),
-      ...(e ? { editing: { dirty: e.dirty, problem: playable(e.race) } } : {}),
-      ...(draft ? { draft: { problem: playable(draft) } } : {}),
+      problem: problemText(saved),
+      ...(e ? { editing: { dirty: e.dirty, problem: problemText(e.race) } } : {}),
+      ...(draft ? { draft: { problem: problemText(draft) } } : {}),
       moving,
       canDrive: this.host.canDrive(),
       vehicle,
@@ -769,7 +770,7 @@ export class Races {
     }
     const r = this.docs.get(id);
     if (!r) return undefined;
-    const problem = playable(r);
+    const problem = problemText(r);
     if (problem) {
       this.host.note(t('races.note.notDrivable', { name: r.name, problem }));
       return undefined;
@@ -798,7 +799,7 @@ export class Races {
    * car moves.
    */
   async start(race: RaceDoc, opts: StartOptions = {}): Promise<boolean> {
-    const problem = playable(race);
+    const problem = problemText(race);
     if (problem) {
       this.host.note(t('races.note.notDrivable', { name: race.name, problem }));
       return false;
@@ -1136,6 +1137,21 @@ export function closedNote(name: string, problem: string, dirty: boolean, keys: 
   if (problem) return t(dirty ? 'races.closed.problemDraft' : 'races.closed.problem', { name, problem });
   const how = t('races.closed.how', { keys: keys || t('races.closed.startKey') });
   return t(dirty ? 'races.closed.draft' : 'races.closed.ready', { name, how });
+}
+
+/** Why a race cannot be driven, in the player's language ('' when it can). */
+export function problemText(r: RaceDoc): string {
+  const p = raceProblem(r);
+  return p ? t(({ 'no-start': 'races.problem.noStart', 'circuit-checkpoint': 'races.problem.circuitCheckpoint', 'no-gates': 'races.problem.noGates' } as const)[p]) : '';
+}
+
+/** What differs about the package a race was made on (`stampDiffers`), in the player's language ('' when nothing). */
+const mismatchText = (d: ReturnType<typeof stampDiffers>): string => (d ? t(d === 'origin' ? 'races.mismatch.origin' : 'races.mismatch.data') : '');
+
+/** How a class is named after a time ("on the motorbike, without trees"; nothing for the default class). */
+export function classLabel(c: RaceClass): string {
+  if (c.vehicle === 'bike') return t(c.trees ? 'races.class.bike' : 'races.class.bikeNoTrees');
+  return c.trees ? '' : t('races.class.noTrees');
 }
 
 /** A saved time (ISO) as a date and time in the game's language. */

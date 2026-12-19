@@ -21,7 +21,7 @@ import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
-import { BOOST_DEFAULTS, boostLabel, RAMP_LIMITS, type BoostMode } from './ramp.ts';
+import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateHead, estimateText } from './race-time.ts';
 import { findRoute, type NavGraph, type Route } from './route.ts';
 import { t, type EngineKey } from './locale.ts';
@@ -160,6 +160,11 @@ const yawTo = (a: { x: number; z: number }, b: { x: number; z: number }) => Math
 
 /** A race's kind in the list and a picked flag's box: "sprint", "circuit, 3 laps". */
 const kindText = (r: { kind: RaceDoc['kind']; laps: number }): string => (r.kind === 'circuit' ? t('races.info.circuit', { count: r.laps }) : t('races.info.sprint'));
+
+/** A short text for a ramp's boost ("+50 %", "to 100 km/h", "+50 km/h", "no boost"). */
+export function boostLabel(b: Boost): string {
+  return b.mode === 'percent' ? `+${b.value} %` : b.mode === 'target' ? t('races.boost.labelTarget', { speed: b.value }) : b.mode === 'add' ? `+${b.value} km/h` : t('races.boost.labelOff');
+}
 
 /** A boost mode's name in the ramp's list (both designers). */
 export function boostModeText(m: BoostMode): string {
