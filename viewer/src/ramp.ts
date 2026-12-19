@@ -113,11 +113,6 @@ export function boostTarget(b: Boost, speed: number): number {
   return Math.max(speed, Math.min(MAX_BOOST_SPEED, want));
 }
 
-/** A short text for the boost ("+50 %", "to 100 km/h", "+50 km/h", "no boost"). */
-export function boostLabel(b: Boost): string {
-  return b.mode === 'percent' ? `+${b.value} %` : b.mode === 'target' ? `to ${b.value} km/h` : b.mode === 'add' ? `+${b.value} km/h` : 'no boost';
-}
-
 /**
  * Applies each ramp's boost once per pass: call every physics update with
  * the car's position and speed; returns the target speed when a boost starts

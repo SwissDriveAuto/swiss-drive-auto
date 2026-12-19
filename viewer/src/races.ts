@@ -24,13 +24,15 @@ import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { RaceEditor, sameSelection, type Selection } from './race-editor.ts';
-import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, stampDiffers, classKey, classLabel, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, stampDiffers, classKey, classResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
-import { BOOST_TIME, boostLabel, BoostTracker, rampSurface } from './ramp.ts';
+import { BOOST_TIME, BoostTracker, rampSurface } from './ramp.ts';
+import { boostLabel } from './race-map.ts';
 import { RACE_TOP_SPEED_KMH, VEHICLE_CHOICES } from './settings.ts';
 import type { UserStore } from './user-store.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
+import { activeLocale, t, type EngineKey } from './locale.ts';
 
 export interface RacesHost {
   store: UserStore;
@@ -281,7 +283,7 @@ export class Races {
       this.emit();
     })().catch((err: unknown) => {
       console.error('[races] could not load the races', err);
-      this.host.note(`Races could not be loaded: ${err instanceof Error ? err.message : String(err)}`);
+      this.host.note(t('races.note.loadFailed', { error: err instanceof Error ? err.message : String(err) }));
     });
     return this.loaded;
   }
@@ -307,9 +309,9 @@ export class Races {
         startable: !!r.start && ['start', 'close-editor-start', 'save-start'].includes(this.promptFor(r.id, 'drive')?.action?.id ?? ''),
         ...bests(this.results.get(r.id)),
         trees,
-        problem: playable(r),
+        problem: problemText(r),
         unsaved: this.drafts.has(r.id) && this.editor?.race.id !== r.id,
-        mismatch: stampDiffers(saved.package, this.host.stamp),
+        mismatch: mismatchText(stampDiffers(saved.package, this.host.stamp)),
         shared: this.sharedIds.has(r.id),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -373,35 +375,35 @@ export class Races {
   }
 
   /** Says why a shared race cannot be changed; true when `id` is one. */
-  private refuseShared(id: string, what: string): boolean {
+  private refuseShared(id: string, why: 'races.note.sharedRename' | 'races.note.sharedDelete' | 'races.note.sharedEdit'): boolean {
     if (!this.sharedIds.has(id)) return false;
-    this.host.note(`A shared race cannot be ${what}`);
+    this.host.note(t(why));
     return true;
   }
 
   /** A new race (saved at once) and an editing session on it. */
   async create(name: string): Promise<RaceDoc | undefined> {
-    const r = newRace(name.trim() || 'New race', this.host.stamp);
-    if (!(await this.safely('Could not make the race', () => this.host.store.put('races', r.id, r)))) return undefined;
+    const r = newRace(name.trim() || t('races.list.newRace'), this.host.stamp);
+    if (!(await this.safely('races.note.makeFailed', () => this.host.store.put('races', r.id, r)))) return undefined;
     this.docs.set(r.id, r);
     await this.edit(r.id);
     return r;
   }
 
-  /** Runs a store call; on failure says so and returns false. */
-  private async safely(what: string, fn: () => Promise<unknown>): Promise<boolean> {
+  /** Runs a store call; on failure says so (`what`: the note's key) and returns false. */
+  private async safely(what: EngineKey, fn: () => Promise<unknown>): Promise<boolean> {
     try {
       await fn();
       return true;
     } catch (err) {
       console.error(`[races] ${what}`, err);
-      this.host.note(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+      this.host.note(t('races.note.failed', { what: t(what), error: err instanceof Error ? err.message : String(err) }));
       return false;
     }
   }
 
   async rename(id: string, name: string): Promise<void> {
-    if (this.refuseShared(id, 'renamed')) return;
+    if (this.refuseShared(id, 'races.note.sharedRename')) return;
     const r = this.docs.get(id);
     const n = name.trim();
     if (!r || !n) return;
@@ -411,7 +413,7 @@ export class Races {
       return;
     }
     const next = { ...r, name: n.slice(0, 80), updated: new Date().toISOString() };
-    if (!(await this.safely('Could not rename the race', () => this.host.store.put('races', id, next)))) return;
+    if (!(await this.safely('races.note.renameFailed', () => this.host.store.put('races', id, next)))) return;
     this.docs.set(id, next);
     this.emit();
   }
@@ -419,9 +421,9 @@ export class Races {
   async duplicate(id: string): Promise<RaceDoc | undefined> {
     const r = this.docs.get(id);
     if (!r) return undefined;
-    const copy = newRace(`${r.name} (copy)`.slice(0, 80), this.host.stamp);
+    const copy = newRace(t('races.list.copyName', { name: r.name }).slice(0, 80), this.host.stamp);
     const next: RaceDoc = { ...structuredClone(r), id: copy.id, name: copy.name, created: copy.created, updated: copy.updated };
-    if (!(await this.safely('Could not copy the race', () => this.host.store.put('races', next.id, next)))) return undefined;
+    if (!(await this.safely('races.note.copyFailed', () => this.host.store.put('races', next.id, next)))) return undefined;
     this.docs.set(next.id, next);
     this.emit();
     return next;
@@ -429,11 +431,11 @@ export class Races {
 
   /** Moves the race (with its draft, best times and ghost) into the store's trash. */
   async remove(id: string): Promise<void> {
-    if (this.refuseShared(id, 'deleted')) return;
-    if (this.active?.race.id === id) this.abort('Race deleted');
+    if (this.refuseShared(id, 'races.note.sharedDelete')) return;
+    if (this.active?.race.id === id) this.abort(t('races.run.deleted'));
     if (this.editor?.race.id === id) this.closeEditor(true);
     const s = this.host.store;
-    if (!(await this.safely('Could not delete the race', () => s.remove('races', id)))) return;
+    if (!(await this.safely('races.note.deleteFailed', () => s.remove('races', id)))) return;
     if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
     if (this.results.has(id)) await s.remove('results', id).catch(() => undefined);
     for (const vehicle of VEHICLE_CHOICES)
@@ -452,7 +454,7 @@ export class Races {
 
   /** Opens an editing session on a race (a newer unsaved draft is taken up). */
   async edit(id: string): Promise<RaceEditor | undefined> {
-    if (this.refuseShared(id, 'edited')) return undefined;
+    if (this.refuseShared(id, 'races.note.sharedEdit')) return undefined;
     const saved = this.docs.get(id);
     if (!saved) return undefined;
     if (this.editor?.race.id === id) return this.editor;
@@ -463,7 +465,7 @@ export class Races {
       const draft = this.drafts.get(id) ?? (stored && inFrame(stored, this.host.stamp));
       if (draft && Date.parse(draft.updated) > Date.parse(saved.updated)) {
         doc = draft;
-        this.host.note(`${saved.name}: unsaved changes of ${new Date(draft.updated).toLocaleString()} taken up (save to keep them)`);
+        this.host.note(t('races.note.draftTaken', { name: saved.name, date: localDate(draft.updated) }));
       }
     } catch {
       // no draft
@@ -497,7 +499,7 @@ export class Races {
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
-    if (!discard && !quiet) this.host.note(closedNote(e.race.name, playable(e.race), e.dirty, this.host.hint('race-start')));
+    if (!discard && !quiet) this.host.note(closedNote(e.race.name, problemText(e.race), e.dirty, this.host.hint('race-start')));
   }
 
   /** Saves the edited race. */
@@ -511,12 +513,12 @@ export class Races {
       this.drafts.delete(doc.id);
       e.markSaved();
       this.draftSaved = true;
-      this.host.note(`Saved: ${doc.name}`);
+      this.host.note(t('races.note.saved', { name: doc.name }));
       this.refreshScene();
       this.emit();
       return true;
     } catch (err) {
-      this.host.note(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
+      this.host.note(t('races.note.saveFailed', { error: err instanceof Error ? err.message : String(err) }));
       return false;
     }
   }
@@ -556,7 +558,7 @@ export class Races {
         .filter((id) => this.editor?.race.id !== id)
         .map((id) => this.current(id)!)
         .filter((r) => r.start)
-        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !playable(r) })),
+        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !raceProblem(r) })),
     );
     this.scene.hideMarker(this.active?.race.id ?? this.editor?.race.id);
     this.styleGates();
@@ -652,9 +654,9 @@ export class Races {
       name: shown.name,
       kind: shown.kind,
       laps: shown.laps,
-      problem: playable(saved),
-      ...(e ? { editing: { dirty: e.dirty, problem: playable(e.race) } } : {}),
-      ...(draft ? { draft: { problem: playable(draft) } } : {}),
+      problem: problemText(saved),
+      ...(e ? { editing: { dirty: e.dirty, problem: problemText(e.race) } } : {}),
+      ...(draft ? { draft: { problem: problemText(draft) } } : {}),
       moving,
       canDrive: this.host.canDrive(),
       vehicle,
@@ -758,19 +760,19 @@ export class Races {
       const draft = this.drafts.get(id);
       if (draft) {
         const doc = structuredClone(draft);
-        if (!(await this.safely('Could not save the race', () => this.host.store.put('races', id, doc)))) return undefined;
+        if (!(await this.safely('races.note.saveRaceFailed', () => this.host.store.put('races', id, doc)))) return undefined;
         this.docs.set(id, doc);
         this.drafts.delete(id);
-        this.host.note(`Saved: ${doc.name}`);
+        this.host.note(t('races.note.saved', { name: doc.name }));
         this.refreshScene();
         this.emit();
       }
     }
     const r = this.docs.get(id);
     if (!r) return undefined;
-    const problem = playable(r);
+    const problem = problemText(r);
     if (problem) {
-      this.host.note(`${r.name} cannot be driven yet: ${problem}`);
+      this.host.note(t('races.note.notDrivable', { name: r.name, problem }));
       return undefined;
     }
     return r;
@@ -797,9 +799,9 @@ export class Races {
    * car moves.
    */
   async start(race: RaceDoc, opts: StartOptions = {}): Promise<boolean> {
-    const problem = playable(race);
+    const problem = problemText(race);
     if (problem) {
-      this.host.note(`${race.name} cannot be driven yet: ${problem}`);
+      this.host.note(t('races.note.notDrivable', { name: race.name, problem }));
       return false;
     }
     // the host may hold a counted run back (a plugin loading the course first); a restart goes straight back to the line
@@ -863,8 +865,16 @@ export class Races {
     this.emit();
     if (counts && this.host.ghostOn()) void this.loadGhost(race.id, { vehicle, trees });
     this.host.onRun?.({ type: 'ready', race: structuredClone(race), vehicle, trees, start: runStart(opts), fromGate: opts.from, counts });
-    const what = from ? `Test drive of ${race.name} from ${run.gates[from.next]?.ref === -2 ? 'the finish' : `checkpoint ${opts.from! + 1}`}` : `${race.name}${race.kind === 'circuit' ? `, ${race.laps} laps` : ''}`;
-    this.host.note(`${what}: the clock starts when you drive off. ${this.host.hint('drive-run')} restarts, ${this.host.hint('race-abort')} aborts`);
+    const keys = { name: race.name, restart: this.host.hint('drive-run'), abort: this.host.hint('race-abort') };
+    this.host.note(
+      from
+        ? run.gates[from.next]?.ref === -2
+          ? t('races.run.readyTestFinish', keys)
+          : t('races.run.readyTestCheckpoint', { ...keys, n: opts.from! + 1 })
+        : race.kind === 'circuit'
+          ? t('races.run.readyLaps', { ...keys, count: race.laps })
+          : t('races.run.ready', keys),
+    );
     return true;
   }
 
@@ -898,7 +908,7 @@ export class Races {
   }
 
   /** Ends the run without a result. */
-  abort(message = 'Race aborted'): void {
+  abort(message = t('races.run.aborted')): void {
     const a = this.active;
     if (!a) return;
     this.active = undefined;
@@ -933,7 +943,7 @@ export class Races {
         this.lastBoost = { from: v.speed * 3.6, target: hit.target * 3.6, ramp: hit.ramp };
         v.startBoost(hit.target, BOOST_TIME);
         this.host.rumble(0.3, 0.8, 250);
-        this.message(`Boost ${boostLabel(ramps[hit.ramp]!.ramp.boost)}: ${Math.round(hit.target * 3.6)} km/h`);
+        this.message(t('races.run.boost', { boost: boostLabel(ramps[hit.ramp]!.ramp.boost), speed: Math.round(hit.target * 3.6) }));
       }
     }
     const a = this.active;
@@ -956,18 +966,18 @@ export class Races {
   private onEvent(a: ActiveRun, e: RaceEvent): void {
     const total = a.run.gates.length;
     if (e.type === 'start') {
-      this.message('Go!', 1.5);
+      this.message(t('races.run.go'), 1.5);
       this.host.onRun?.({ type: 'go', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), fromGate: a.opts.from, counts: a.counts });
     }
     else if (e.type === 'gate') {
-      const d = e.delta !== undefined ? ` (${formatRaceTime(e.delta, true)})` : '';
-      this.message(`Checkpoint ${e.index + 1}/${total} ${formatRaceTime(e.split)}${d}`);
+      const at = { n: e.index + 1, total, time: formatRaceTime(e.split) };
+      this.message(e.delta !== undefined ? t('races.run.checkpointDelta', { ...at, delta: formatRaceTime(e.delta, true) }) : t('races.run.checkpoint', at));
       this.host.rumble(0.15, 0.6, 140);
     } else if (e.type === 'lap') {
-      this.message(`Lap ${e.lap + 1}/${a.run.laps} · ${formatRaceTime(e.split)}`);
+      this.message(t('races.run.lap', { lap: e.lap + 1, laps: a.run.laps, time: formatRaceTime(e.split) }));
       this.host.rumble(0.25, 0.7, 200);
-    } else if (e.type === 'missed') this.message(`Missed checkpoint ${e.index + 1}: go back through it`, 3);
-    else if (e.type === 'wrong-way') this.message('Wrong way: the next checkpoint is behind you', 3);
+    } else if (e.type === 'missed') this.message(t('races.run.missed', { n: e.index + 1 }), 3);
+    else if (e.type === 'wrong-way') this.message(t('races.run.wrongWay'), 3);
     else if (e.type === 'finish') void this.finish(a, e.time);
     this.sceneDirty = false;
     this.styleGates();
@@ -977,10 +987,10 @@ export class Races {
     this.host.rumble(0.6, 1, 450);
     // the finish ends the race rules (the summary stays)
     this.syncRules();
-    let text = `Finished in ${formatRaceTime(time)}`;
+    const finished = t('races.finish.time', { time: formatRaceTime(time) });
     const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record });
     if (!a.counts) {
-      a.summary = `${text} (test drive, not counted)`;
+      a.summary = t('races.finish.test', { time: formatRaceTime(time) });
       this.emit();
       notice(false);
       return;
@@ -990,11 +1000,17 @@ export class Races {
     const prev = classResults(prevDoc, c);
     const { doc, record } = addResult(prevDoc, a.race.id, this.host.stamp, time, a.run.splits, new Date(), c);
     this.results.set(a.race.id, doc);
-    const what = classLabel(c) ? ` ${classLabel(c)}` : '';
-    if (prev?.best && record) text += ` · new record${what}, ${formatRaceTime(time - prev.best.time, true)}`;
-    else if (record) text += ` · first time${what}: the best so far`;
-    else if (prev?.best) text += ` · best${what} ${formatRaceTime(prev.best.time)} (${formatRaceTime(time - prev.best.time, true)})`;
-    a.summary = text;
+    const cls = classLabel(c);
+    const delta = prev?.best ? formatRaceTime(time - prev.best.time, true) : '';
+    const verdict =
+      prev?.best && record
+        ? cls ? t('races.finish.recordClass', { class: cls, delta }) : t('races.finish.record', { delta })
+        : record
+          ? cls ? t('races.finish.firstClass', { class: cls }) : t('races.finish.first')
+          : prev?.best
+            ? cls ? t('races.finish.slowerClass', { class: cls, best: formatRaceTime(prev.best.time), delta }) : t('races.finish.slower', { best: formatRaceTime(prev.best.time), delta })
+            : '';
+    a.summary = verdict ? `${finished} · ${verdict}` : finished;
     this.emit();
     notice(record);
     try {
@@ -1006,7 +1022,7 @@ export class Races {
         this.ghostIds.add(ghost.id);
       }
     } catch (err) {
-      this.host.note(`Result not saved: ${err instanceof Error ? err.message : String(err)}`);
+      this.host.note(t('races.note.resultFailed', { error: err instanceof Error ? err.message : String(err) }));
     }
   }
 
@@ -1016,7 +1032,7 @@ export class Races {
     const p = this.host.player();
     const d = this.host.driving();
     const driving = !!d?.active;
-    if (this.active && !driving) this.abort('Race aborted: you left the car');
+    if (this.active && !driving) this.abort(t('races.run.leftCar'));
     // the start panel near a start (in a vehicle, on foot or flying), for every race, also one that cannot start as it is
     this.atStartId = undefined;
     this.atPrompt = undefined;
@@ -1075,7 +1091,7 @@ export class Races {
     a.ghostVehicle = a.vehicle;
     if (a.counts) {
       a.run.useBest(classResults(this.results.get(a.race.id), this.classOf(a))?.best);
-      if (running) this.message('Trees off: this run counts without trees', 4);
+      if (running) this.message(t('races.run.treesOff'), 4);
       this.emit();
       if (this.host.ghostOn()) void this.loadGhost(a.race.id, this.classOf(a));
     }
@@ -1090,13 +1106,18 @@ export class Races {
     const a = this.active;
     if (!a) return { text: '', gates: [], starts };
     const r = a.run;
-    const t = r.elapsed(a.clock);
+    const elapsed = r.elapsed(a.clock);
     const c = this.classOf(a);
     const best = classResults(this.results.get(a.race.id), c)?.best;
     const label = classLabel(c);
-    const head = `${a.race.name}${r.laps > 1 ? ` · lap ${Math.min(r.lap + 1, r.laps)}/${r.laps}` : ''} · gate ${Math.min(r.next + 1, r.gates.length)}/${r.gates.length}`;
-    const clock = t === undefined ? 'Drive off to start the clock' : formatRaceTime(t);
-    const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : best && a.counts ? `best ${label ? `(${label}) ` : ''}${formatRaceTime(best.time)}` : a.counts ? `no best time yet${label ? ` ${label}` : ''}` : 'test drive');
+    const head = [a.race.name, ...(r.laps > 1 ? [t('races.hud.lap', { lap: Math.min(r.lap + 1, r.laps), laps: r.laps })] : []), t('races.hud.gate', { gate: Math.min(r.next + 1, r.gates.length), gates: r.gates.length })].join(' · ');
+    const clock = elapsed === undefined ? t('races.hud.driveOff') : formatRaceTime(elapsed);
+    const standing = (): string => {
+      if (!a.counts) return t('races.hud.test');
+      if (best) return label ? t('races.hud.bestClass', { class: label, time: formatRaceTime(best.time) }) : t('races.hud.best', { time: formatRaceTime(best.time) });
+      return label ? t('races.hud.noBestClass', { class: label }) : t('races.hud.noBest');
+    };
+    const msg = a.summary ?? (a.message && a.message.until > this.now ? a.message.text : standing());
     const next = r.gates[r.next];
     const target: GuideTarget | undefined = next && r.state !== 'finished' ? { x: next.x, z: next.z, width: next.width, look: next.ref === -2 || r.next === r.gates.length - 1 ? 'finish' : next.ref === -1 ? 'start' : (next.tone ?? 'checkpoint') } : undefined;
     return { text: `${head}\n${clock}\n${msg}`, ...(target ? { target } : {}), gates: r.gates.slice(r.next, r.next + 3), starts };
@@ -1113,9 +1134,34 @@ export class Races {
 const runStart = (o: StartOptions): RunStart => o.how ?? (o.test ? 'test' : 'normal');
 
 export function closedNote(name: string, problem: string, dirty: boolean, keys: string): string {
-  if (problem) return `${name} is not drivable yet: ${problem}${dirty ? ' (changes kept in a draft)' : ''}`;
-  const how = `Drive to the start flag and press ${keys || 'the start key'}, or Start in the Races list (M)`;
-  return dirty ? `${name}: unsaved changes kept in a draft. ${how}: it offers to save them` : `${name} is ready: ${how}`;
+  if (problem) return t(dirty ? 'races.closed.problemDraft' : 'races.closed.problem', { name, problem });
+  const how = t('races.closed.how', { keys: keys || t('races.closed.startKey') });
+  return t(dirty ? 'races.closed.draft' : 'races.closed.ready', { name, how });
+}
+
+/** Why a race cannot be driven, in the player's language ('' when it can). */
+export function problemText(r: RaceDoc): string {
+  const p = raceProblem(r);
+  return p ? t(({ 'no-start': 'races.problem.noStart', 'circuit-checkpoint': 'races.problem.circuitCheckpoint', 'no-gates': 'races.problem.noGates' } as const)[p]) : '';
+}
+
+/** What differs about the package a race was made on (`stampDiffers`), in the player's language ('' when nothing). */
+const mismatchText = (d: ReturnType<typeof stampDiffers>): string => (d ? t(d === 'origin' ? 'races.mismatch.origin' : 'races.mismatch.data') : '');
+
+/** How a class is named after a time ("on the motorbike, without trees"; nothing for the default class). */
+export function classLabel(c: RaceClass): string {
+  if (c.vehicle === 'bike') return t(c.trees ? 'races.class.bike' : 'races.class.bikeNoTrees');
+  return c.trees ? '' : t('races.class.noTrees');
+}
+
+/** A saved time (ISO) as a date and time in the game's language. */
+function localDate(iso: string): string {
+  const d = new Date(iso);
+  try {
+    return d.toLocaleString(activeLocale());
+  } catch {
+    return d.toLocaleString();
+  }
 }
 
 /** The gates of a race as the designer shows them: start, checkpoints, finish, with the selection each stands for. */

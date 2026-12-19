@@ -198,7 +198,7 @@ describe('race files', () => {
     assert.equal(moved.ramps[0]!.length, 10);
     assert.deepEqual(moved.package.origin, now.origin);
     assert.equal(moved.package.data, 'invented 2026', 'the data stamp stays: the gates may need a check');
-    assert.match(stampDiffers(moved.package, now), /other data/);
+    assert.equal(stampDiffers(moved.package, now), 'data');
     // back again, and nothing to do in the same frame
     assert.deepEqual(inFrame(moved, STAMP).start, r.start);
     assert.equal(inFrame(r, STAMP), r);
@@ -220,8 +220,8 @@ describe('race files', () => {
 
   it('detect a different package', () => {
     assert.equal(stampDiffers(STAMP, { ...STAMP }), '');
-    assert.match(stampDiffers(STAMP, { ...STAMP, origin: { e0: 1, n0: 2 } }), /origin/);
-    assert.match(stampDiffers(STAMP, { ...STAMP, data: 'other' }), /other data/);
+    assert.equal(stampDiffers(STAMP, { ...STAMP, origin: { e0: 1, n0: 2 } }), 'origin');
+    assert.equal(stampDiffers(STAMP, { ...STAMP, data: 'other' }), 'data');
   });
 
   it('keep the best result and the last runs', () => {

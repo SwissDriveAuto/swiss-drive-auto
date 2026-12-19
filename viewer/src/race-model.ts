@@ -230,10 +230,14 @@ export function inFrame(race: RaceDoc, now: PackageStamp): RaceDoc {
   };
 }
 
-/** Whether `doc` was made on a package with the same origin and data as `stamp` ('' when it was; else what differs). */
-export function stampDiffers(made: PackageStamp, now: PackageStamp): string {
-  if (made.origin && now.origin && (Math.abs(made.origin.e0 - now.origin.e0) > 0.5 || Math.abs(made.origin.n0 - now.origin.n0) > 0.5)) return 'made on a package with another origin: positions will not fit';
-  if (made.data !== now.data) return 'made on other data (the package was rebuilt since): check the gates';
+/**
+ * Whether `doc` was made on a package with the same origin and data as `stamp`: '' when it was, else what differs
+ * (`origin`: positions will not fit; `data`: the package was rebuilt since, the gates need a check). The game says it
+ * in the player's language (`races.mismatch.*`).
+ */
+export function stampDiffers(made: PackageStamp, now: PackageStamp): '' | 'origin' | 'data' {
+  if (made.origin && now.origin && (Math.abs(made.origin.e0 - now.origin.e0) > 0.5 || Math.abs(made.origin.n0 - now.origin.n0) > 0.5)) return 'origin';
+  if (made.data !== now.data) return 'data';
   return '';
 }
 
@@ -253,12 +257,22 @@ export interface RunGate extends Pose {
   tone?: GateTone;
 }
 
-/** Whether a race can be driven: a start and at least one gate to pass. */
-export function playable(race: RaceDoc): string {
-  if (!race.start) return 'it has no start';
-  if (race.kind === 'circuit' && race.checkpoints.length < 1) return 'a circuit needs at least one checkpoint';
-  if (race.kind === 'sprint' && race.checkpoints.length < 1 && !race.finish) return 'it has no checkpoints and no finish';
+/** Why a race cannot be driven: no start, a circuit without a checkpoint, a sprint without a gate. */
+export type RaceProblem = 'no-start' | 'circuit-checkpoint' | 'no-gates';
+
+/** Whether a race can be driven (a start and at least one gate to pass): '' when it can, else why. */
+export function raceProblem(race: RaceDoc): RaceProblem | '' {
+  if (!race.start) return 'no-start';
+  if (race.kind === 'circuit' && race.checkpoints.length < 1) return 'circuit-checkpoint';
+  if (race.kind === 'sprint' && race.checkpoints.length < 1 && !race.finish) return 'no-gates';
   return '';
+}
+
+/** `raceProblem` in English words, for servers and logs ('' when the race can be driven); the game shows `races.problem.*`. */
+const PROBLEM_TEXT: Readonly<Record<RaceProblem, string>> = { 'no-start': 'it has no start', 'circuit-checkpoint': 'a circuit needs at least one checkpoint', 'no-gates': 'it has no checkpoints and no finish' };
+export function playable(race: RaceDoc): string {
+  const p = raceProblem(race);
+  return p ? PROBLEM_TEXT[p] : '';
 }
 
 /** The gates in the order they are passed: per lap the checkpoints, then the start line (circuit) or the finish (sprint). */
@@ -467,12 +481,6 @@ export const DEFAULT_CLASS: Readonly<RaceClass> = { vehicle: 'car', trees: true 
 
 /** A class's key: the vehicle, `-notrees` without trees (`car`, `bike-notrees`, ...). */
 export const classKey = (c: RaceClass): string => `${c.vehicle}${c.trees ? '' : '-notrees'}`;
-
-/** How a class is named after a time ("on the motorbike, without trees"; nothing for the default class). */
-export function classLabel(c: RaceClass): string {
-  const parts = [...(c.vehicle === 'bike' ? ['on the motorbike'] : []), ...(c.trees ? [] : ['without trees'])];
-  return parts.join(', ');
-}
 
 /** The keys a class may have in a result file's `classes`. */
 const CLASS_KEY = /^[a-z][a-z0-9]{0,15}(-notrees)?$/;
