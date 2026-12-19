@@ -108,9 +108,26 @@ export function withPresentation(published: RaceDoc, saved: RaceDoc): RaceDoc | 
 export type LegLength = (a: Pose, b: Pose) => number | undefined;
 
 /**
+ * The length of a leg as the designer draws it, m: from gate `a` along the road route's line (`pts`: x, z, y per
+ * point) to gate `b`. A route runs between the road points nearest the gates, so this adds the way from a gate off the
+ * road to its route and back, and is never shorter than the straight line from `a` to `b`.
+ */
+export function drawnLength(a: Pose, pts: ArrayLike<number>, b: Pose): number {
+  let total = 0;
+  let x = a.x;
+  let z = a.z;
+  for (let i = 0; i + 2 < pts.length; i += 3) {
+    total += Math.hypot(pts[i]! - x, pts[i + 1]! - z);
+    x = pts[i]!;
+    z = pts[i + 1]!;
+  }
+  return total + Math.hypot(b.x - x, b.z - z);
+}
+
+/**
  * The course's road length, m: the road routes from the start through every
  * gate to the finish, all laps (the legs the designer draws and the estimate
- * drives), at their full length, a detour included. Undefined without a start
+ * drives, `drawnLength`), at their full length, a detour included. Undefined without a start
  * or a gate, or when a leg has no road route.
  */
 export function courseLength(race: RaceDoc, leg: LegLength): number | undefined {
