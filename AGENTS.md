@@ -62,6 +62,7 @@ If personal information is found in the history, stop and tell the owner; do not
 - Keep buttons to a minimum: no button for what a key, a click on the item itself or an existing button already does. When you fix or change a part of the UI, apply these rules to it.
 - A panel, dialog or box that can be closed has a **×** at its top right (`closeButton` in `viewer/src/race-map.ts`), with a tooltip and `aria-label` saying what it closes; never a "Close" text button.
 - **Escape** closes the topmost open dialog or box first (an editor, a picked item's box), and only then what is under it (for example the map).
+- Shortcuts named by a letter (Ctrl+Z, Ctrl+S) follow the letter of the player's keyboard layout (`shortcutLetter` in `viewer/src/race-editor.ts`; QWERTZ swaps Z and Y); game controls (WASD and the like) keep the key's position.
 
 ### Other hosts
 

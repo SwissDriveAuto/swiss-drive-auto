@@ -18,7 +18,7 @@ import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
 import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
-import { editorUndoInField, selectionLabel, sameSelection, testTip, type RaceEditor, type Selection } from './race-editor.ts';
+import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
@@ -880,9 +880,10 @@ export class RaceMap implements MapOverlay {
     if (!e) return false;
     const k = ev.code;
     if (ev.ctrlKey || ev.metaKey) {
-      if (k === 'KeyZ' && !ev.shiftKey) return e.undo() || true;
-      if (k === 'KeyY' || (k === 'KeyZ' && ev.shiftKey)) return e.redo() || true;
-      if (k === 'KeyS') return void this.host.races.save(), true;
+      const letter = shortcutLetter(ev);
+      if (letter === 'z' && !ev.shiftKey) return e.undo() || true;
+      if (letter === 'y' || (letter === 'z' && ev.shiftKey)) return e.redo() || true;
+      if (letter === 's') return void this.host.races.save(), true;
       return false;
     }
     if (ev.altKey) return false;

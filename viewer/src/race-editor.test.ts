@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { RaceEditor, testFrom, testTip } from './race-editor.ts';
+import { RaceEditor, shortcutLetter, testFrom, testTip } from './race-editor.ts';
 import { toolState } from './race-map.ts';
 import { checkRace, gateWidth, newRace } from './race-model.ts';
 
@@ -197,5 +197,18 @@ describe('test from here', () => {
     e.undo();
     assert.equal(toolState(e.race, 'start'), 'ok');
     assert.equal(toolState(e.race, 'checkpoint'), 'needs-start');
+  });
+});
+
+describe('shortcut letters follow the keyboard layout', () => {
+  it('QWERTZ: the key printed Z (code KeyY) is z', () => {
+    assert.equal(shortcutLetter({ key: 'z', code: 'KeyY' }), 'z');
+    assert.equal(shortcutLetter({ key: 'Z', code: 'KeyY' }), 'z');
+  });
+  it('a layout without Latin letters uses the key position', () => {
+    assert.equal(shortcutLetter({ key: 'я', code: 'KeyZ' }), 'z');
+  });
+  it('no letter for other keys', () => {
+    assert.equal(shortcutLetter({ key: 'Enter', code: 'Enter' }), '');
   });
 });
