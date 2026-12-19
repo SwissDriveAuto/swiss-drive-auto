@@ -18,7 +18,7 @@ import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay } from './map-screen.ts';
 import type { PluginButton, PluginPage, RaceRef } from './plugins.ts';
-import { editorUndoInField, selectionLabel, sameSelection, type RaceEditor, type Selection } from './race-editor.ts';
+import { editorUndoInField, selectionLabel, sameSelection, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
@@ -39,8 +39,8 @@ export interface RaceMapHost {
   teleport?(x: number, z: number, label: string): void;
   /** Closes the map and turns the 3D designer on for the edited race. */
   design3d(): void;
-  /** Closes the map and test-drives the edited race (from a little before checkpoint `from`, the finish when it is the number of checkpoints; else from the start). */
-  testDrive(from?: number): void;
+  /** Closes the map and test-drives the edited race from the selection (race-editor.ts `testFrom`: the start, a little before a checkpoint or the finish, behind a ramp). */
+  testDrive(sel?: Selection): void;
   /** The "Remove object" tool's click (removal-tool.ts), and its part of the panel. */
   removeAt?(x: number, z: number, mpp: number): void;
   removalPanel?(toolOn: boolean): HTMLElement | undefined;
@@ -72,6 +72,34 @@ const TOOLS: { id: Tool; label: EngineKey; tip: EngineKey; key: string }[] = [
   { id: 'ramp', label: 'races.tool.ramp', tip: 'races.tool.rampTip', key: '4' },
   { id: 'remove', label: 'races.tool.remove', tip: 'races.tool.removeTip', key: '5' },
 ];
+
+/**
+ * Whether a tool can be used on a race now: the Start tool is hidden once the
+ * race has a start, the Finish tool once it has a finish and always on a
+ * circuit (its finish is the start line); while there is no start, Checkpoint
+ * and Finish wait for it. Select, Ramp and Remove are always there.
+ */
+export function toolState(race: Pick<RaceDoc, 'start' | 'finish' | 'kind'>, tool: Tool): 'ok' | 'hidden' | 'needs-start' {
+  if (tool === 'start') return race.start ? 'hidden' : 'ok';
+  if (tool === 'finish' && (race.finish || race.kind === 'circuit')) return 'hidden';
+  if ((tool === 'checkpoint' || tool === 'finish') && !race.start) return 'needs-start';
+  return 'ok';
+}
+
+/** The tool to use when `tool` cannot be: the Start tool without a start, Checkpoint once the start is placed, Select once the finish is. */
+export function usableTool(race: Pick<RaceDoc, 'start' | 'finish' | 'kind'>, tool: Tool): Tool {
+  const state = toolState(race, tool);
+  if (state === 'ok') return tool;
+  if (state === 'needs-start') return 'start';
+  return tool === 'start' ? 'checkpoint' : 'select';
+}
+
+/** What a tool key does on a hidden tool: select the item already placed (a circuit's finish is its start). */
+export function placedItem(race: Pick<RaceDoc, 'start' | 'finish' | 'kind'>, tool: Tool): Selection | undefined {
+  if (tool === 'start' && race.start) return { kind: 'start' };
+  if (tool === 'finish') return race.kind === 'circuit' ? (race.start ? { kind: 'start' } : undefined) : race.finish ? { kind: 'finish' } : undefined;
+  return undefined;
+}
 
 /** The designer's keys; `removals` false: without the 5 remove tool. */
 export const mapKeys = (removals: boolean): string => t('races.map.keys', { tools: t(removals ? 'races.map.keysToolsRemove' : 'races.map.keysTools') });
@@ -181,6 +209,10 @@ export class RaceMap implements MapOverlay {
   private drag: Drag | undefined;
   private readonly routes = new Map<string, Route | null>();
   private confirmDelete: string | undefined;
+  /** The race the editor showed at the last render (a race opened anew starts with the tool it can use). */
+  private editedId: string | undefined;
+  /** A short note under the tools (a key of a tool that waits for the start). */
+  private toolNote: string | undefined;
   /** The race list (and the start flags) shows. */
   private listOpen = false;
   /** The list's search field (kept, so it keeps the focus while the list is drawn again). */
@@ -521,21 +553,27 @@ export class RaceMap implements MapOverlay {
     const show = el('input', { type: 'checkbox', checked: r.showRamps });
     show.addEventListener('change', () => e.setShowRamps(show.checked));
     box.append(el('label', { className: 'race-field' }, show, el('span', { textContent: t('races.field.showRamps') })));
-    // tools
+    // tools: Start and Finish only until placed, Checkpoint and Finish once there is a start
+    if (this.editedId !== r.id) {
+      this.editedId = r.id;
+      this.toolNote = undefined;
+      if (!r.start) this.tool = 'start';
+    }
+    this.tool = usableTool(r, this.tool);
     box.append(
       el(
         'div',
         { className: 'race-tools' },
-        ...this.tools().map((tool) => {
-          const b = button(t(tool.label), t(tool.tip, { key: tool.key }), () => {
-            this.tool = tool.id;
-            this.render();
-          });
+        ...this.tools().flatMap((tool) => {
+          const state = toolState(r, tool.id);
+          if (state === 'hidden') return [];
+          const b = button(t(tool.label), state === 'needs-start' ? t('races.tool.needStart') : t(tool.tip, { key: tool.key }), () => this.useTool(tool.id), state === 'needs-start');
           if (this.tool === tool.id) b.classList.add('active');
-          return b;
+          return [b];
         }),
       ),
     );
+    if (this.toolNote) box.append(el('small', { className: 'race-tool-note', textContent: this.toolNote }));
     const removal = this.host.removalPanel?.(this.tool === 'remove');
     if (removal) box.append(removal);
     // the selection
@@ -571,12 +609,7 @@ export class RaceMap implements MapOverlay {
         sel.append(el('small', { textContent: boostLabel(ramp.boost) }));
       }
       const buttons: HTMLElement[] = [];
-      if (s.kind === 'checkpoint') {
-        buttons.push(
-          button(t('races.button.testFromHere'), t('races.button.testFromCheckpointTip'), () => this.host.testDrive(s.index)),
-          button(t('races.button.insertAfter'), t('races.button.insertAfterTip'), () => e.insertAfter(s.index)),
-        );
-      } else if (s.kind === 'finish') buttons.push(button(t('races.button.testFromHere'), t('races.button.testFromFinishTip'), () => this.host.testDrive(r.checkpoints.length)));
+      if (s.kind === 'checkpoint') buttons.push(button(t('races.button.insertAfter'), t('races.button.insertAfterTip'), () => e.insertAfter(s.index)));
       buttons.push(button(t('races.button.delete'), t('races.button.deleteSelectionTip'), () => e.remove()));
       sel.append(el('div', { className: 'map-buttons' }, ...buttons));
       if (s.kind === 'checkpoint') {
@@ -584,8 +617,8 @@ export class RaceMap implements MapOverlay {
           el(
             'div',
             { className: 'map-buttons' },
-            button(t('races.button.earlier'), t('races.button.earlierTip'), () => e.reorder(s.index, s.index - 1), s.index === 0),
-            button(t('races.button.later'), t('races.button.laterTip'), () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
+            button(t('races.button.moveBack'), t('races.button.moveBackTip'), () => e.reorder(s.index, s.index - 1), s.index === 0),
+            button(t('races.button.moveForward'), t('races.button.moveForwardTip'), () => e.reorder(s.index, s.index + 1), s.index >= r.checkpoints.length - 1),
           ),
         );
       }
@@ -599,8 +632,8 @@ export class RaceMap implements MapOverlay {
       el(
         'div',
         { className: 'map-buttons' },
-        button(t('races.button.previousItem'), t('races.button.previousItemTip'), () => this.stepTo(-1), !e.items().length),
-        button(t('races.button.nextItem'), t('races.button.nextItemTip'), () => this.stepTo(1), !e.items().length),
+        button(t('races.button.previousPoint'), t('races.button.previousPointTip'), () => this.stepTo(-1), !e.items().length),
+        button(t('races.button.nextPoint'), t('races.button.nextPointTip'), () => this.stepTo(1), !e.items().length),
       ),
     );
     box.append(sel);
@@ -612,12 +645,35 @@ export class RaceMap implements MapOverlay {
         button(t('races.button.redo'), t('races.button.redoTip'), () => e.redo(), !e.canRedo),
         button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.button.saveTip'), () => void this.host.races.save(), !e.dirty),
         button(t('races.button.edit3d'), t('races.button.edit3dTip'), () => this.host.design3d()),
-        button(t('races.button.testDrive'), t('races.button.testDriveTip'), () => this.host.testDrive()),
+        this.testButton(e),
         button(t('races.button.close'), t('races.button.stopEditingTip'), () => this.host.races.closeEditor()),
       ),
     );
     box.append(el('small', { className: 'race-keys', textContent: mapKeys(!!this.host.removeAt) }));
     return box;
+  }
+
+  /** "Test from here": from the selection, else from the start; disabled with the reason while the race cannot be driven. */
+  private testButton(e: RaceEditor): HTMLButtonElement {
+    const test = testTip(e.race, e.selection);
+    return button(t('races.button.testFromHere'), test.tip, () => this.host.testDrive(e.selection), test.disabled);
+  }
+
+  /** A tool's button or key: the tool when it can be used; a hidden one selects what it placed; one waiting for the start says so. */
+  private useTool(tool: Tool): void {
+    const e = this.editor!;
+    const state = toolState(e.race, tool);
+    this.toolNote = state === 'needs-start' ? t('races.tool.needStart') : undefined;
+    if (state === 'ok') this.tool = tool;
+    else if (state === 'hidden') {
+      const item = placedItem(e.race, tool);
+      if (item) {
+        e.select(item);
+        const p = e.pose(item);
+        if (p) this.host.centre?.(p.x, p.z);
+      }
+    }
+    this.render();
   }
 
   /** Selects the previous (−1) or next (+1) item in the race order and centres the map on it. */
@@ -666,6 +722,9 @@ export class RaceMap implements MapOverlay {
 
   private place(x: number, z: number, free: boolean, mpp: number): void {
     const e = this.editor!;
+    // a tool the race no longer offers (placed meanwhile by the 3D designer, redo, a circuit) gives way first
+    this.tool = usableTool(e.race, this.tool);
+    this.toolNote = undefined;
     // the select tool never adds: a click on the empty map clears the selection
     if (this.tool === 'select') return e.select(undefined);
     if (this.tool === 'remove') return this.host.removeAt?.(x, z, mpp);
@@ -811,11 +870,7 @@ export class RaceMap implements MapOverlay {
     }
     if (ev.altKey) return false;
     const tool = this.tools().find((x) => `Digit${x.key}` === k);
-    if (tool) {
-      this.tool = tool.id;
-      this.render();
-      return true;
-    }
+    if (tool) return this.useTool(tool.id), true;
     if (k === 'Delete' || k === 'Backspace') return e.selection ? (e.remove(), true) : false;
     if (k === 'BracketLeft' || k === 'BracketRight') return this.stepTo(k === 'BracketLeft' ? -1 : 1), true;
     if (k === 'Semicolon' || k === 'Quote') return e.widen(k === 'Quote' ? 0.5 : -0.5), true;

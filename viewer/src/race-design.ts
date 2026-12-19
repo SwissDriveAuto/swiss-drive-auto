@@ -21,8 +21,8 @@
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
 import { boostModeText, button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
-import { editorUndoInField, sameSelection, selectionLabel, selectionName, type Selection } from './race-editor.ts';
-import { LIMITS, type Pose } from './race-model.ts';
+import { editorUndoInField, sameSelection, selectionLabel, selectionName, testTip, type Selection } from './race-editor.ts';
+import { LIMITS, type Pose, type RaceDoc } from './race-model.ts';
 import type { Races } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type BoostMode } from './ramp.ts';
 import { t } from './locale.ts';
@@ -37,7 +37,8 @@ export interface Designer3dHost {
   snap(x: number, z: number, yaw: number): Pose | undefined;
   note(text: string): void;
   keys(id: ActionId): string;
-  testDrive(from?: number): void;
+  /** Closes the 3D designer and test-drives the edited race from the selection (race-editor.ts `testFrom`). */
+  testDrive(sel?: Selection): void;
   /** The map, to choose a race. */
   openMap(): void;
   /** The eye and the unit direction through a point of the screen (CSS pixels of the window), else through the middle of the view. */
@@ -200,7 +201,8 @@ export class Designer3d {
         void this.host.races.save();
         break;
       case 'design-test':
-        this.host.testDrive(sel?.kind === 'checkpoint' ? sel.index : sel?.kind === 'finish' ? e.race.checkpoints.length : undefined);
+        // a race that cannot be driven yet: Races.start says why
+        this.host.testDrive(sel);
         break;
       case 'design-remove-map':
         // without removals in this game the key does nothing
@@ -365,7 +367,7 @@ export class Designer3d {
         button(t('races.button.undo'), 'Ctrl+Z', () => e.undo(), !e.canUndo),
         button(t('races.button.redo'), 'Ctrl+Y', () => e.redo(), !e.canRedo),
         button(t(e.dirty ? 'races.button.save' : 'races.button.saved'), t('races.design.saveTip', { key: k('design-save') }), () => void this.host.races.save(), !e.dirty),
-        button(t('races.button.testDrive'), t('races.design.testTip', { key: k('design-test') }), () => this.action('design-test')),
+        this.testButton(e.race, s, k('design-test')),
         button(t('races.design.map'), t('races.design.mapTip'), () => this.host.openMap()),
         button(t('races.button.close'), t('races.design.closeTip', { key: k('design') }), () => void this.toggle(false)),
       ),
@@ -386,5 +388,11 @@ export class Designer3d {
     const keys = { delete: k('design-delete'), add: k('design-add'), ramp: k('design-add-ramp'), prev: k('design-prev'), next: k('design-next'), nearest: k('design-nearest'), narrower: k('design-narrower'), wider: k('design-wider'), default: k('design-default-width'), moveHere: k('design-move-here'), forward: k('design-nudge-forward'), back: k('design-nudge-back'), left: k('design-nudge-left'), right: k('design-nudge-right'), turnLeft: k('design-turn-left'), turnRight: k('design-turn-right'), save: k('design-save'), test: k('design-test') };
     parts.push(el('small', { className: 'race-keys', textContent: objects ? t('races.design.keysObjects', { ...keys, removeMap: k('design-remove-map') }) : t('races.design.keys', keys) }));
     this.panel.replaceChildren(...parts);
+  }
+
+  /** "Test from here": from the selection, else the start; disabled with the reason while the race cannot be driven. */
+  private testButton(race: RaceDoc, s: Selection | undefined, key: string): HTMLButtonElement {
+    const test = testTip(race, s);
+    return button(t('races.button.testFromHere'), t('races.design.testTip', { tip: test.tip, key }), () => this.action('design-test'), test.disabled);
   }
 }

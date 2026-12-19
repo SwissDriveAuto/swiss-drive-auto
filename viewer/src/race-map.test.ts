@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { filterRaces, pageOf } from './race-map.ts';
+import { filterRaces, pageOf, placedItem, toolState, usableTool } from './race-map.ts';
 
 const races = ['Riverside sprint', 'Night run', 'riverside hills', 'Hills of Riverside', 'Mountain pass'].map((name) => ({ name }));
 const names = (q: string) => filterRaces(races, q).map((r) => r.name);
@@ -40,5 +40,44 @@ describe('the race list pages', () => {
     assert.equal(pageOf(45, -1, 20).page, 0);
     // after a search leaves fewer races
     assert.deepEqual(pageOf(3, 2, 20), { page: 0, pages: 1, from: 0, to: 3 });
+  });
+});
+
+describe('the designer tools on a race', () => {
+  const none = { kind: 'sprint' as const };
+  const started = { kind: 'sprint' as const, start: { x: 0, z: 0, yaw: 0 } };
+  const finished = { ...started, finish: { x: 0, z: -100, yaw: 0 } };
+  const circuit = { ...started, kind: 'circuit' as const };
+
+  it('without a start: Start and Ramp work, Checkpoint and Finish wait for the start', () => {
+    assert.equal(toolState(none, 'start'), 'ok');
+    assert.equal(toolState(none, 'ramp'), 'ok');
+    assert.equal(toolState(none, 'select'), 'ok');
+    assert.equal(toolState(none, 'remove'), 'ok');
+    assert.equal(toolState(none, 'checkpoint'), 'needs-start');
+    assert.equal(toolState(none, 'finish'), 'needs-start');
+    assert.equal(usableTool(none, 'checkpoint'), 'start');
+    assert.equal(usableTool(none, 'select'), 'select');
+  });
+
+  it('the Start tool hides once the start is placed, and the tool becomes Checkpoint', () => {
+    assert.equal(toolState(started, 'start'), 'hidden');
+    assert.equal(toolState(started, 'checkpoint'), 'ok');
+    assert.equal(toolState(started, 'finish'), 'ok');
+    assert.equal(usableTool(started, 'start'), 'checkpoint');
+  });
+
+  it('the Finish tool hides once the finish is placed (the tool becomes Select), and always on a circuit', () => {
+    assert.equal(toolState(finished, 'finish'), 'hidden');
+    assert.equal(usableTool(finished, 'finish'), 'select');
+    assert.equal(toolState(circuit, 'finish'), 'hidden');
+    assert.equal(toolState({ kind: 'circuit' }, 'finish'), 'hidden');
+  });
+
+  it('a hidden tool key selects what is placed (a circuit: its start line)', () => {
+    assert.deepEqual(placedItem(started, 'start'), { kind: 'start' });
+    assert.deepEqual(placedItem(finished, 'finish'), { kind: 'finish' });
+    assert.deepEqual(placedItem(circuit, 'finish'), { kind: 'start' });
+    assert.equal(placedItem(started, 'finish'), undefined);
   });
 });
