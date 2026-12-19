@@ -502,6 +502,8 @@ export class Races {
     }
     this.editor = undefined;
     this.design3d = false;
+    // a test drive of the race ends with its editor (it is not counted, nothing to ask)
+    if (this.active?.opts.test && this.active.race.id === e.race.id) this.abort('');
     this.sceneDirty = true;
     this.refreshScene();
     this.emit();
