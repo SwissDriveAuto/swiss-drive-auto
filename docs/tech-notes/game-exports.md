@@ -27,7 +27,7 @@ Rules for every exporter:
 
 | Game | Kind | Imports | How much can be automated | First result | Linux |
 |---|---|---|---|---|---|
-| **BeamNG.drive** | Driving sandbox, soft-body physics | Heightmap, ground textures, roads, objects, forests (level files are JSON) | Most: terrain, imagery, roads, buildings, trees | 1–2 weeks | Windows game; Proton (check for a native build) |
+| **BeamNG.drive** | Driving sandbox, soft-body physics | Heightmap, ground textures, roads, objects, forests (level files are JSON) | Most: terrain, imagery, roads, buildings, trees; maps up to about 8 × 8 km (16 × 16 km at most) | About 2 weeks | Native Linux build (Vulkan); Proton as fallback |
 | **Arma 3** | Military sim, big open world | Heightmap, satellite image, surface mask, road shapefiles, object lists (Terrain Builder) | Most, but the toolchain is heavy | 2–3 weeks | Game through Proton; the tools are Windows-only |
 | **Cities: Skylines 1 / II** | City builder | Heightmap only | Terrain and water; everything else traced by hand over an overlay | 1 day | CS1 native; CS II through Proton |
 | **GZDoom / UZDoom** (Doom) | 2.5D shooter | Text map format (UDMF) | All of it: buildings, ground, water, trees, gameplay | 2–4 days | Native (Flathub) |
@@ -40,14 +40,61 @@ Not suitable: **GTA V** (no official map tools; replacing the terrain is a huge,
 
 ## BeamNG.drive
 
-The closest to what this project does: free driving with real physics. The built-in World Editor is a full level editor.
+The closest to what this project does: free driving with real physics. The built-in World Editor (F11 in the game) is a full level editor: terrain sculpting and painting, road splines, object placement, forest brush, lights and spawn points. It is the place to fix and finish what an exporter generates.
 
-- **Terrain:** a 16-bit greyscale PNG heightmap. The size is a power of two (1024, 2048, 4096 px); metres per pixel and the maximum height are set at import. 4096 px at 1 m covers 4 km, at 2 m 8 km.
-- **Ground:** a base texture (from SWISSIMAGE) plus terrain material layers painted from masks (asphalt, grass, forest floor, rock), from our land cover.
-- **Roads:** `DecalRoad` (a texture on the terrain) and `MeshRoad` (its own geometry, for bridges) are splines in the level's object files (`main/MissionGroup/.../items.level.json`, one JSON object per line). Our road lines (class, width, 3D points) map onto them: generated, then cleaned by hand.
-- **Buildings:** static meshes (`TSStatic`, Collada `.dae`). Ours come as GLB from `tools/map`; convert per tile (Blender, or a small converter), or use simple blocks with facade textures.
-- **Trees:** forest items in the level's forest files, from `tlm_bb_einzelbaum` and forest areas.
-- **Plan:** heightmap + ground texture first (a drivable terrain in a day), then roads, then buildings and trees.
+### Linux (checked 2026-12)
+
+- BeamNG.drive has a native Linux build, the default on Steam since January 2026. It runs on Vulkan only. It is not fully officially supported yet, and the BeamNG launcher is not available on Linux.
+- If the native build gives trouble, force Proton Experimental in the game's Steam properties (Compatibility). Players report that Proton uses 2–3 times more memory; HDR and DirectX 12 work only under Proton.
+
+### How big a map can be (checked 2026-12, from player reports)
+
+BeamNG does not publish an official maximum. The terrain is one square heightmap; its width in metres is the heightmap size in pixels × the metres per pixel (`squareSize`) set at import.
+
+| Map size | Terrain | Notes |
+|---|---|---|
+| 4 × 4 km | 4096 px at 1 m | Very fine (from our 0.5 m data) |
+| **8 × 8 km (recommended)** | 4096 px at 2 m | Our native resolution (swissALTI3D 2 m); safe in every game version |
+| About 16 × 16 km (maximum) | 4096 px at 4 m, or 8192 px at 2 m | Coarser hillsides at 4 m (roads stay sharp, they are our own meshes); reports on whether 8192 px works conflict |
+| Larger | Possible, not advised | Floating-point precision: camera shaking and flickering (z-fighting) beyond about 8 km from the map centre |
+
+8 × 8 km holds a valley with several villages, the main road and a stretch of motorway; 16 × 16 km most of a district. Tiling several terrain blocks side by side is reported to give no collisions on the extra blocks, so one terrain per map. One forum post mentions a limit of about 4096 objects of one kind; check it before exporting every building of a large area as separate objects (merge buildings per tile if needed).
+
+### Level files
+
+A level is a folder `levels/<name>/` (zipped into a mod for sharing):
+
+- `info.json`: title, description, preview images, spawn points shown in the menu.
+- `main/items.level.json`, with subfolders per `SimGroup` (`main/MissionGroup/<group>/items.level.json`): the objects, one JSON object per line.
+- The terrain: a `TerrainBlock` object pointing to a `.ter` file (made by importing the heightmap), and terrain materials.
+- `forest/*.forest4.json`: tree instances, with their types in `art/forest/managedItemData.json`.
+- Art: meshes (`.dae`), textures, materials (`*.materials.json`).
+
+### What an exporter can do
+
+| Part | From our data | Automated |
+|---|---|---|
+| Terrain | Our terrain already fitted under the roads → 16-bit PNG heightmap | Yes |
+| Ground | Our 8 land-cover classes → terrain material layers (masks); optional SWISSIMAGE as base colour | Yes |
+| Water | Lakes as water planes, rivers as river objects | Yes |
+| Roads | Our road meshes (bridges and widths included) as static meshes, plus `DecalRoad` splines along the centrelines so the AI traffic and navigation have a road network | Yes; check junctions by hand |
+| Bridges, tunnels | Bridge and tunnel tube meshes; terrain holes at tunnel mouths | Mostly |
+| Buildings | Our GLB → `.dae` with collision. Our facade shader does not carry over: plain wall and roof materials, or textures baked from the facade data | Yes (plain), more work for textures |
+| Trees | Forest items from `tlm_bb_einzelbaum` and forest areas, with BeamNG's own tree models | Yes |
+| Spawn points, minimap | Start at the owner's chosen point; minimap from our map layer | Yes |
+| Races | Our races as time trials (checkpoints) | Yes |
+| Details | Signs, guard rails, lamps, fences | By hand in the World Editor |
+
+BeamNG.tech (the research edition) documents a "Terrain and Road Importer"; whether the consumer game ships it is not checked. The exporter above does not need it.
+
+### Plan
+
+1. Terrain, ground layers and water: a drivable empty valley (2–3 days).
+2. Roads, bridges and tunnels, with the AI road network (3–5 days).
+3. Buildings and trees (3–5 days).
+4. Spawn points, minimap, races, packaging as a mod (1–2 days).
+
+About two weeks in all. A possible command: `npm run export:beamng -- --center E,N --size 8km`, writing to `data/exports/beamng/<name>/`.
 
 ## Arma 3
 
