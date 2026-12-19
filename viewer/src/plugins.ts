@@ -287,8 +287,9 @@ export interface PluginRaces {
    * The road length of a race's course on this map, m (`courseLength` of the `./user-data` entry: the road routes from
    * the start through every gate to the finish, all laps, detours at their full length), once the road graph is loaded;
    * undefined when a leg has no road route or the map has no roads. A host measures the courses `sameLayout` compares.
+   * The engine always sets it; it is optional so that a host's own test doubles of `PluginRaces` stay valid.
    */
-  courseLength(race: RaceDoc): Promise<number | undefined>;
+  courseLength?(race: RaceDoc): Promise<number | undefined>;
 }
 
 /** What `setup` gets. */
