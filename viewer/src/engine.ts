@@ -52,7 +52,7 @@ export { defaultRunner, inlineRunner, workerRunner } from './stitch-jobs.ts';
 export type { StitchRunner, StitchJob } from './stitch-jobs.ts';
 export { SavedMaps, SavedMapsError, indexedDbSaved, memorySaved, revisionObjects, unreferenced, formatBytes } from './saved-maps.ts';
 export type { SavedMapsOptions, SavedRevision, SavedRecords, SavedBlock, SavedRevisionStatus, SaveProgress, SaveResult, StorageLike } from './saved-maps.ts';
-export { savedMapsPlugin, SAVED_MAPS_NOTES } from './saved-maps-page.ts';
+export { savedMapsPlugin, savedMapsNotes } from './saved-maps-page.ts';
 export { DEFAULT_PRELOAD_KINDS } from './area-files.ts';
 export { raceCorridor, CORRIDOR_MARGIN } from './race-corridor.ts';
 export type { PreloadArea, PreloadKind } from './area-files.ts';
