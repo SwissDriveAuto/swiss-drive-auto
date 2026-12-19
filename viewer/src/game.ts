@@ -1282,6 +1282,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(removals ? { removeAt: (x: number, z: number, mpp: number) => removals?.mapClick(x, z, mpp), removalPanel: (toolOn: boolean) => removals?.designerPanel('map', toolOn) } : {}),
       closeMap: () => nav?.mapOpen && nav.toggleMap(),
       centre: (x, z) => nav?.mapScreen?.show(x, z, 4),
+      fit: (box, cover) => nav?.mapScreen?.fit(box, cover === undefined ? {} : { cover }),
       confirm: askConfirm,
       keys: (id) => keys(id),
       tabs: () => plugins.slots.get('races.tabs'),

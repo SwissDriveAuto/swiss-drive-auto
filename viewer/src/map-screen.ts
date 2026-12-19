@@ -291,6 +291,37 @@ export class MapScreen {
     this.dirty = true;
   }
 
+  /**
+   * Shows a box (world coordinates) whole, with a margin, zoomed in to at most `minMpp` (a single point: centred at that
+   * zoom) and out within the map's limits. `cover`: where a panel on the left of the map ends (viewport x, CSS pixels,
+   * as `getBoundingClientRect().right`): the box is fitted into the rest, beside the map's own side panel on the right.
+   */
+  fit(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number } = {}): void {
+    const v = this.view;
+    const origin = this.canvas.getBoundingClientRect().left;
+    const side = this.root.querySelector<HTMLElement>('.map-side');
+    const right = side?.offsetWidth ? Math.max(0, v.width - (side.getBoundingClientRect().left - origin)) : 0;
+    const left = opts.cover !== undefined ? Math.max(0, opts.cover - origin) : 0;
+    // too narrow beside the panels (a phone): the whole width, the panels over it
+    const free = v.width - left - right > 160 ? { left, right } : { left: 0, right: 0 };
+    const margin = 40;
+    const w = Math.max(80, v.width - free.left - free.right - 2 * margin);
+    const h = Math.max(80, v.height - 2 * margin);
+    const max = this.maxMpp();
+    const mpp = Math.min(max, Math.max(MIN_MPP, opts.minMpp ?? 4, (box.maxX - box.minX) / w, (box.maxZ - box.minZ) / h));
+    v.mpp = mpp;
+    // the box's centre in the middle of the free part
+    v.cx = (box.minX + box.maxX) / 2 - ((free.left - free.right) / 2) * mpp;
+    v.cz = (box.minZ + box.maxZ) / 2;
+    this.clampView();
+    this.dirty = true;
+  }
+
+  /** The widest zoom out, m per CSS pixel: a country map goes further. */
+  private maxMpp(): number {
+    return this.host.outline?.() || this.host.data.manifest.levels[0]!.size > 8000 ? MAX_MPP_COUNTRY : MAX_MPP;
+  }
+
   centreOnPlayer(): void {
     const p = this.host.player();
     this.show(p.x, p.z);
@@ -568,8 +599,7 @@ export class MapScreen {
   /** Zooms by `factor` (> 1 zooms out) keeping the world point under (px, py) (CSS pixels from the canvas' top left) in place. */
   zoom(factor: number, px = this.view.width / 2, py = this.view.height / 2): void {
     const v = this.view;
-    const max = this.host.outline?.() || this.host.data.manifest.levels[0]!.size > 8000 ? MAX_MPP_COUNTRY : MAX_MPP;
-    const mpp = Math.min(max, Math.max(MIN_MPP, v.mpp * factor));
+    const mpp = Math.min(this.maxMpp(), Math.max(MIN_MPP, v.mpp * factor));
     const wx = v.cx + (px - v.width / 2) * v.mpp;
     const wz = v.cz + (py - v.height / 2) * v.mpp;
     v.cx = wx - (px - v.width / 2) * mpp;
