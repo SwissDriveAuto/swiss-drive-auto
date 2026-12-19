@@ -34,3 +34,36 @@ describe('place search', () => {
     assert.throws(() => checkPlaces({ format: 'other' }));
   });
 });
+
+describe('country places', () => {
+  const town = PLACE_KINDS.indexOf('town');
+  const locality = PLACE_KINDS.indexOf('locality');
+  const file = (places: Place[]) => ({ format: PLACES_FORMAT, version: 1 as const, places });
+  const loaded = file([['Eckdorf', locality, 100, 100, 3]]);
+  const country = file([
+    // the same place as the loaded one, a municipality 300 m away: listed once
+    ['Eckdorf', town, 400, 100, 4],
+    // reachable (the world can open its block): a teleport target
+    ['Nordeck', town, 30000, 0, 5],
+    // nowhere the world reaches: found, no map
+    ['Fernwald', town, -90000, 0, 8],
+  ]);
+
+  it('adds the country places the map does not list: reachable ones far, the rest without a map', () => {
+    const index = new PlaceIndex(loaded, undefined, { file: country, reaches: (x) => x > 0 });
+    assert.deepEqual(
+      index.places.map((p) => [p.name, !!p.far, !!p.noMap]),
+      [
+        ['Eckdorf', false, false],
+        ['Nordeck', true, false],
+        ['Fernwald', false, true],
+      ],
+    );
+    assert.equal(index.search('fernwald')[0]?.noMap, true);
+  });
+
+  it('without reaches, every country place beyond the loaded index has no map', () => {
+    const index = new PlaceIndex(loaded, undefined, { file: country });
+    assert.deepEqual(index.places.filter((p) => p.noMap).map((p) => p.name), ['Nordeck', 'Fernwald']);
+  });
+});

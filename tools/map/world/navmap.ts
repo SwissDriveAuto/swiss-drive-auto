@@ -356,6 +356,8 @@ export interface RawPlace {
   n: number;
   rank: number;
   area?: string;
+  /** A part of a city district (`Quartierteil`): left out of the country's places. */
+  district?: boolean;
 }
 
 /** The place index in the world frame, sorted by name; duplicates (same name, kind and area within 50 m) once. */
@@ -584,19 +586,25 @@ export function readSettlements(gpkg: string, rect: Rect): RawPlace[] {
     const p = parseGpkg(row.geom).points[0];
     if (!p) continue;
     const kind: PlaceKind = row.objektart === 'Ort' || row.objektart === 'Ortsteil' ? 'town' : 'locality';
-    places.push({ name: row.name, kind, e: p[0], n: p[1], rank: SETTLEMENT_RANK[String(row.einwohnerkategorie)] ?? 0 });
+    places.push({ name: row.name, kind, e: p[0], n: p[1], rank: SETTLEMENT_RANK[String(row.einwohnerkategorie)] ?? 0, ...(row.objektart === 'Quartierteil' ? { district: true } : {}) });
   }
   return places;
 }
 
-export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; counts: Partial<Record<PlaceKind, number>> } {
-  const places: RawPlace[] = readSettlements(gpkg, rect);
+/** The public transport stops in `rect` (`tlm_oev_haltestelle`): stations, stops, piers and lifts. */
+export function readStops(gpkg: string, rect: Rect): RawPlace[] {
+  const places: RawPlace[] = [];
   for (const row of featuresInRect(gpkg, 'tlm_oev_haltestelle', ['objektart', 'name'], rect, 'geom', OPTIONAL)) {
     if (typeof row.name !== 'string' || !(row.geom instanceof Uint8Array)) continue;
     const p = parseGpkg(row.geom).points[0];
     if (!p) continue;
     places.push({ name: row.name, kind: STOP_KIND[String(row.objektart)] ?? 'stop', e: p[0], n: p[1], rank: 0 });
   }
+  return places;
+}
+
+export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; counts: Partial<Record<PlaceKind, number>> } {
+  const places: RawPlace[] = [...readSettlements(gpkg, rect), ...readStops(gpkg, rect)];
   places.push(...streetPlaces(readStreetLines(gpkg, rect)));
   const counts: Partial<Record<PlaceKind, number>> = {};
   for (const p of places) counts[p.kind] = (counts[p.kind] ?? 0) + 1;

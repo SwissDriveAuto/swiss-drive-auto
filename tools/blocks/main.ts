@@ -19,7 +19,7 @@ import { readSwisstopoFiles } from '../map/sources.ts';
 import { cantonOutline } from '../map/world/region.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { buildBlocks, readBlockState } from './build.ts';
-import { buildOverview } from './overview.ts';
+import { buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
 import { createLocalStore } from '../storage/local.ts';
 import { storeFromEnv } from '../storage/s3.ts';
@@ -28,6 +28,8 @@ import { resolveSelection, type Selection } from './select.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 export const OVERVIEW_FILE = path.join(REPO, 'viewer', 'public', 'ch-overview.json');
+/** The country's places beside it (`buildCountryPlaces`). */
+export const COUNTRY_PLACES_FILE = path.join(REPO, 'viewer', 'public', 'ch-places.json');
 
 const USAGE = `Usage: npm run blocks -- <command> [selection] [options]
 
@@ -229,11 +231,19 @@ async function overview(swisstopoDir: string, out: string | undefined, log: (l: 
     log('needs swissBOUNDARIES3D and swissTLM3D: npm run swisstopo:download -- --profile canton --datasets boundaries,roads --yes');
     return 1;
   }
-  const result = buildOverview(await extractFirstEntry(boundaries.file, log), await extractFirstEntry(tlm.file, log), { boundaries: path.basename(boundaries.file), tlm: path.basename(tlm.file) });
+  const tlmGpkg = await extractFirstEntry(tlm.file, log);
+  const boundariesGpkg = await extractFirstEntry(boundaries.file, log);
+  const result = buildOverview(boundariesGpkg, tlmGpkg, { boundaries: path.basename(boundaries.file), tlm: path.basename(tlm.file) });
   const file = path.resolve(out ?? OVERVIEW_FILE);
   const json = JSON.stringify(result);
   await writeFile(file, json + '\n');
   const pts = (ls: number[][]) => ls.reduce((s, l) => s + l.length / 2, 0);
+  if (!out) {
+    const places = buildCountryPlaces(boundariesGpkg, tlmGpkg);
+    const placesJson = JSON.stringify(places);
+    await writeFile(COUNTRY_PLACES_FILE, placesJson + '\n');
+    log(`overview: ${places.places.length} places of the country, ${(placesJson.length / 1024).toFixed(0)} KB -> ${path.relative(REPO, COUNTRY_PLACES_FILE)}`);
+  }
   log(`overview: ${result.cantons.length} cantons, ${result.lakes.length} lakes, ${result.motorways.length} motorway and ${result.mainRoads.length} main road lines (${pts(result.motorways) + pts(result.mainRoads)} points), ${(json.length / 1024).toFixed(0)} KB -> ${path.relative(REPO, file)}`);
   return 0;
 }

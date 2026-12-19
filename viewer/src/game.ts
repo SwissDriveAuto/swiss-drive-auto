@@ -41,6 +41,8 @@ import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { actionSpec, padText, type ActionId } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
+import { checkPlaces } from './places.ts';
+import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage } from './settings-page.ts';
@@ -167,6 +169,13 @@ export interface GameOptions {
    * do not reach, and the map may be panned over all of it; undefined: the map shows the loaded area only.
    */
   outline?: string;
+  /**
+   * The country's places for the map's search and labels: the URL of a places file with an LV95 `origin` (e.g. the
+   * engine's own `ch-places.json`, package export `./engine/ch-places.json`). Places the loaded area and the source's
+   * place overview do not list are found too: where the world can reach them choosing one teleports there, elsewhere
+   * the map shows them with "no map yet". Undefined: the search covers what the world has.
+   */
+  countryPlaces?: string;
   /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
   userStore?: UserStore;
   /** Optional map-specific visual overrides. Omit setItem for read-only access. */
@@ -820,6 +829,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) nav = makeNavigation(worldPkg);
     if (nav && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
+    if (nav && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
     if (roadEditor?.layer.spans.length) void nav?.load();
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
@@ -937,6 +947,24 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (!disposed) n.setOutline(new OutlineLayer(outlineShapes(ov, origin), covered));
     } catch (err) {
       if (!disposed) console.warn('[map] the country outline could not be loaded; the map shows the loaded area only', err);
+    }
+  }
+
+  /** Reads the country's places for the map's search (`options.countryPlaces`); the search works without them. */
+  async function loadCountryPlaces(n: Navigation, url: string, origin: { e0: number; n0: number }): Promise<void> {
+    try {
+      const res = await fetch(url, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const file = checkPlaces(await res.json());
+      if (!file.origin) throw new Error('a places file without an origin');
+      // reached: inside the world now, or where it can grow to (a published map's blocks)
+      const reaches = (x: number, z: number): boolean => {
+        const e = scenery?.extent;
+        return (!!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ) || worldReaches(x, z);
+      };
+      if (!disposed) n.setCountryPlaces({ file: placesInFrame(file, origin), reaches });
+    } catch (err) {
+      if (!disposed) console.warn('[map] the country places could not be loaded; the search covers the map only', err);
     }
   }
 

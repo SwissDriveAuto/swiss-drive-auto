@@ -12,11 +12,13 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import type { Ring } from '../lib/geometry.ts';
-import { GRID_ANCHOR } from '../lib/blocks.ts';
+import { GRID_ANCHOR, GRID_EXTENT } from '../lib/blocks.ts';
 import { parseGpkg } from '../map/geopackage.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
 import { CANTONS } from '../map/world/region.ts';
-import { ringArea, simplify, simplifyRing } from '../map/world/navmap.ts';
+import { buildPlaces, readSettlements, readStops, ringArea, simplify, simplifyRing, type RawPlace } from '../map/world/navmap.ts';
+import type { PlacesFile } from '../map/world/nav-format.ts';
+import { OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN } from './place-overview.ts';
 import { encodeLine, OVERVIEW_FORMAT, UNIT, type Overview, type OverviewCanton } from './overview-format.ts';
 
 export { decodeLine, encodeLine } from './overview-format.ts';
@@ -112,6 +114,63 @@ export function buildOverview(boundariesGpkg: string, tlmGpkg: string, sources: 
     motorways: enc(motorways),
     mainRoads: enc(mainRoads),
   };
+}
+
+/** Population to the place rank the block builder gives settlements (navmap.ts `SETTLEMENT_RANK`). */
+export function populationRank(people: number): number {
+  return people >= 100_000 ? 8 : people >= 50_000 ? 7 : people >= 10_000 ? 6 : people >= 2_000 ? 5 : people >= 1_000 ? 4 : people >= 100 ? 3 : people >= 50 ? 2 : people >= 20 ? 1 : 0;
+}
+
+/** The area-weighted centre of a ring (flat [e, n, …] pairs as `Ring`). */
+function ringCentre(ring: Ring): [number, number] {
+  let a = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x0, y0] = ring[j]!;
+    const [x1, y1] = ring[i]!;
+    const f = x0 * y1 - x1 * y0;
+    a += f;
+    cx += (x0 + x1) * f;
+    cy += (y0 + y1) * f;
+  }
+  if (!a) return [ring[0]![0], ring[0]![1]];
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+/**
+ * The country's places for the search and the map's labels before any block is loaded, in the place overview's frame
+ * (`PLACE_OVERVIEW_ORIGIN`), sorted by name: every municipality as a town ranked by its population (swissBOUNDARIES3D;
+ * at the settlement point of the same name in it, else at its middle: the big cities have no such point, only their
+ * districts), the settlements and localities of at least 20 inhabitants without city district parts, and the
+ * stations, boat piers and cable cars (swissTLM3D).
+ */
+export function buildCountryPlaces(boundariesGpkg: string, tlmGpkg: string): PlacesFile & { origin: { e0: number; n0: number } } {
+  const settlements = readSettlements(tlmGpkg, GRID_EXTENT);
+  const byName = new Map<string, RawPlace[]>();
+  for (const p of settlements) byName.set(p.name, [...(byName.get(p.name) ?? []), p]);
+  const towns: RawPlace[] = [];
+  const db = new DatabaseSync(boundariesGpkg, { readOnly: true });
+  try {
+    const rows = db.prepare("SELECT name, einwohnerzahl, geom FROM tlm_hoheitsgebiet WHERE objektart = 'Gemeindegebiet' AND icc = 'CH'").all() as { name: string; einwohnerzahl: number | null; geom: Uint8Array }[];
+    for (const row of rows) {
+      const polys = parseGpkg(row.geom).polygons;
+      const largest = polys.map((p) => p[0]!).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
+      if (!largest) continue;
+      const [ce, cn] = ringCentre(largest);
+      // the settlement point of the same name nearest the middle, within the municipality's reach
+      const reach = Math.sqrt(Math.abs(ringArea(largest))) * 0.75 + 500;
+      const point = (byName.get(row.name) ?? []).map((p) => ({ p, d: Math.hypot(p.e - ce, p.n - cn) })).filter((x) => x.d <= reach).sort((a, b) => a.d - b.d)[0]?.p;
+      towns.push({ name: row.name, kind: 'town', e: point?.e ?? ce, n: point?.n ?? cn, rank: populationRank(row.einwohnerzahl ?? 0) });
+    }
+  } finally {
+    db.close();
+  }
+  // a settlement point a municipality of its name now stands at is listed once, as the municipality
+  const taken = new Set(towns.map((t) => `${t.name}|${Math.round(t.e)}|${Math.round(t.n)}`));
+  const rest = settlements.filter((p) => p.rank >= 1 && !p.district && !taken.has(`${p.name}|${Math.round(p.e)}|${Math.round(p.n)}`)).map(({ district: _, ...p }) => p);
+  const stops = readStops(tlmGpkg, GRID_EXTENT).filter((p) => OVERVIEW_PLACE_KINDS.includes(p.kind) && p.kind !== 'town' && p.kind !== 'locality');
+  return { ...buildPlaces([...towns, ...rest, ...stops], PLACE_OVERVIEW_ORIGIN, GRID_EXTENT), origin: { ...PLACE_OVERVIEW_ORIGIN } };
 }
 
 /**

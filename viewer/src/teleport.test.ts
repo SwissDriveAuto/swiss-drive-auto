@@ -247,9 +247,18 @@ describe('teleporter', () => {
     assert.deepEqual([me.x, me.z], [1000, 1000]);
   });
 
-  it('a point beyond what the world can grow to is still kept inside', () => {
+  it('a point just past the edge that the world cannot grow to is kept inside', () => {
     const { h, log } = farHost('fly');
-    void new Teleporter(h).go(90000, 0);
+    h.reaches = () => false;
+    void new Teleporter(h).go(5000 + TELEPORT.noMapBeyond / 2, 0);
     assert.equal(log.placed[0]!.x, 5000 - TELEPORT.edge);
+  });
+
+  it('a point far beyond what the world can grow to is refused: no map there yet', async () => {
+    const { h, log } = farHost('fly');
+    h.reaches = () => false;
+    assert.equal(await new Teleporter(h).go(90000, 0, { label: 'Fernwald' }), false);
+    assert.equal(log.placed.length, 0);
+    assert.match(log.notes.at(-1)!, /No map at Fernwald yet/);
   });
 });
