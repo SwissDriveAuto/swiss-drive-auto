@@ -929,7 +929,7 @@ export class RaceMap implements MapOverlay {
     const field = this.nameField;
     if (!field) {
       const head = el('strong', { className: 'race-name-head', textContent: `${t('races.edit.title', { name: r.name })}${e.dirty ? ' *' : ''}`, title: t('races.edit.renameTip') });
-      head.addEventListener('click', () => {
+      const rename = (): void => {
         this.nameField = el('input', { type: 'text', value: r.name, className: 'race-name', maxLength: LIMITS.name, placeholder: r.name });
         this.nameField.setAttribute('aria-label', t('races.edit.renameTip'));
         this.render();
@@ -937,8 +937,12 @@ export class RaceMap implements MapOverlay {
           this.nameField?.focus();
           this.nameField?.select();
         });
-      });
-      return head;
+      };
+      head.addEventListener('click', rename);
+      // the title is clickable, and a pencil beside it says so; both open the field (with ✓ and ×), the pencil goes with them
+      const pencil = iconButton('edit', t('races.edit.renameTip'), rename);
+      pencil.classList.add('race-name-pencil');
+      return el('div', { className: 'race-name-view' }, head, pencil);
     }
     const done = (keep: boolean) => {
       const value = field.value.trim();

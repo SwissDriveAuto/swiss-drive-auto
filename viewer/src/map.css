@@ -242,6 +242,14 @@
   margin: 0;
 }
 /* the edited race's name: a click on it changes it in place (race-map.ts `nameHead`) */
+#map-screen .race-name-view {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#map-screen .race-name-view .race-name-pencil {
+  flex: none;
+}
 #map-screen .race-name-head {
   cursor: text;
 }
