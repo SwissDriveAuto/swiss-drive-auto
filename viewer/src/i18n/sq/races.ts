@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'nga pika në pikë',
   'races.info.circuit': { one: 'qark, {count} xhiro', other: 'qark, {count} xhiro' },
-  'races.info.gates': { one: '{count} portë', other: '{count} porta' },
+  'races.info.gates': { one: '{count} pikë kontrolli', other: '{count} pika kontrolli' },
   'races.info.ramps': { one: '{count} rampë', other: '{count} rampa' },
   'races.info.problem': 'nuk mund të përshkohet: {problem}',
   'races.info.unsaved': 'ndryshime të paruajtura në një draft',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Motor · pa pemë',
   'races.table.race': 'Garë',
   'races.table.kind': 'Lloji',
-  'races.table.gates': 'Porta',
+  'races.table.gates': 'Pika kontrolli',
   'races.table.time': 'Koha',
   'races.table.best': 'Më e mira ime',
   'races.table.boardBest': 'Më e mira',

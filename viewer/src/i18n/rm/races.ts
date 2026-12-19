@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'da punct a punct',
   'races.info.circuit': { one: 'circuit, {count} rundella', other: 'circuit, {count} rundellas' },
-  'races.info.gates': { one: '{count} porta', other: '{count} portas' },
+  'races.info.gates': { one: '{count} punct da controlla', other: '{count} puncts da controlla' },
   'races.info.ramps': { one: '{count} rampa', other: '{count} rampas' },
   'races.info.problem': 'betg manischabla: {problem}',
   'races.info.unsaved': 'midadas betg memorisadas en in sboz',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Moto · senza plantas',
   'races.table.race': 'Cursa',
   'races.table.kind': 'Gener',
-  'races.table.gates': 'Portas',
+  'races.table.gates': 'Puncts da controlla',
   'races.table.time': 'Temp',
   'races.table.best': 'Mes meglier',
   'races.table.boardBest': 'Meglier',

@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'noktadan noktaya',
   'races.info.circuit': { one: 'pist, {count} tur', other: 'pist, {count} tur' },
-  'races.info.gates': { one: '{count} kapı', other: '{count} kapı' },
+  'races.info.gates': { one: '{count} kontrol noktası', other: '{count} kontrol noktası' },
   'races.info.ramps': { one: '{count} rampa', other: '{count} rampa' },
   'races.info.problem': 'sürülemez: {problem}',
   'races.info.unsaved': 'taslakta kaydedilmemiş değişiklikler',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Motosiklet · ağaçsız',
   'races.table.race': 'Yarış',
   'races.table.kind': 'Tür',
-  'races.table.gates': 'Kapılar',
+  'races.table.gates': 'Kontrol noktaları',
   'races.table.time': 'Süre',
   'races.table.best': 'En iyim',
   'races.table.boardBest': 'En iyi',

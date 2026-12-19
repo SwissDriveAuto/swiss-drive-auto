@@ -2,6 +2,15 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## 0.2.6 — 2026-12-19
+
+Races list polish. Not breaking.
+
+- The data credits line shows on the map screen (M) only, with the source's terms links; over the 3D view only when there is no map.
+- `stampDiffers` (the races list's "made on other data"): a world of map blocks lists the years of the blocks loaded, so only a new year of a dataset the race was made on counts, not years missing because fewer blocks are loaded.
+- The races list's column and counts are "Checkpoints" (what they count), in every language.
+- The races panel is wider with the table, never scrolls sideways (the actions wrap when it is narrow) and has thin dark scrollbars.
+
 ## 0.2.5 — 2026-12-19
 
 Races list: tabs with the same table, leaderboard columns, filters, actions in the race's box. Not breaking for hosts that use the documented options; a host that switches over every `TimeCell.kind` meets one more kind (`median`).

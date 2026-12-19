@@ -853,7 +853,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
     if (scenery && userStore) setupRaces(scenery, userStore);
-    if (worldPkg) nav = makeNavigation(worldPkg);
+    if (worldPkg) {
+      nav = makeNavigation(worldPkg);
+      // with a map the credits are on the map (M), not over the 3D view
+      attributionEl.hidden = true;
+    }
     if (nav && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
     if (nav && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
     if (roadEditor?.layer.spans.length) void nav?.load();
@@ -1001,6 +1005,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       map: worldPkg?.manifest.map,
       source: v.source,
       attribution: attributionText,
+      ...(options.source?.credits?.terms ? { terms: options.source.credits.terms } : {}),
       extent: v.extent,
       scene,
       player: () => {

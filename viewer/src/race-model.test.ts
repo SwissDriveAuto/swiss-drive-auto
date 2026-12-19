@@ -224,6 +224,16 @@ describe('race files', () => {
     assert.equal(stampDiffers(STAMP, { ...STAMP, data: 'other' }), 'data');
   });
 
+  it('a world of fewer or other blocks is the same data; a new year of a dataset is not', () => {
+    const made = { ...STAMP, data: 'swissALTI3D 2021/2022/2023, SWISSIMAGE 2021/2023, swissTLM3D 2026, Building addresses 2026' };
+    // two blocks of the twenty-two the race was made with: fewer years
+    assert.equal(stampDiffers(made, { ...STAMP, data: 'swissALTI3D 2022, SWISSIMAGE 2023, swissTLM3D 2026' }), '');
+    // a dataset the race was not made with does not count
+    assert.equal(stampDiffers(made, { ...STAMP, data: 'swissALTI3D 2022, swissTLM3D 2026, swissBUILDINGS3D 3.0 Beta 2024' }), '');
+    // the roads rebuilt from a newer release
+    assert.equal(stampDiffers(made, { ...STAMP, data: 'swissALTI3D 2022, swissTLM3D 2027' }), 'data');
+  });
+
   it('keep the best result and the last runs', () => {
     const a = addResult(undefined, 'r-1', STAMP, 60, [20, 40, 60], new Date('2026-01-01T00:00:00Z'));
     assert.ok(a.record);

@@ -21,7 +21,7 @@ export const races = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'sprint',
   'races.info.circuit': { one: 'circuit, {count} lap', other: 'circuit, {count} laps' },
-  'races.info.gates': { one: '{count} gate', other: '{count} gates' },
+  'races.info.gates': { one: '{count} checkpoint', other: '{count} checkpoints' },
   'races.info.ramps': { one: '{count} ramp', other: '{count} ramps' },
   'races.info.problem': 'not drivable: {problem}',
   'races.info.unsaved': 'unsaved changes in a draft',
@@ -31,7 +31,7 @@ export const races = {
   'races.marker.bikeNoTrees': 'Motorbike · without trees',
   'races.table.race': 'Race',
   'races.table.kind': 'Kind',
-  'races.table.gates': 'Gates',
+  'races.table.gates': 'Checkpoints',
   'races.table.time': 'Time',
   'races.table.best': 'My best',
   'races.table.boardBest': 'Best',

@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'iš taško į tašką',
   'races.info.circuit': { one: 'žiedinė trasa, {count} ratas', few: 'žiedinė trasa, {count} ratai', other: 'žiedinė trasa, {count} ratų' },
-  'races.info.gates': { one: '{count} vartai', few: '{count} vartai', other: '{count} vartų' },
+  'races.info.gates': { one: '{count} kontrolinis taškas', few: '{count} kontroliniai taškai', many: '{count} kontrolinio taško', other: '{count} kontrolinių taškų' },
   'races.info.ramps': { one: '{count} tramplinas', few: '{count} tramplinai', other: '{count} tramplinų' },
   'races.info.problem': 'negalima važiuoti: {problem}',
   'races.info.unsaved': 'neišsaugoti pakeitimai juodraštyje',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Motociklas · be medžių',
   'races.table.race': 'Lenktynės',
   'races.table.kind': 'Rūšis',
-  'races.table.gates': 'Vartai',
+  'races.table.gates': 'Kontroliniai taškai',
   'races.table.time': 'Laikas',
   'races.table.best': 'Mano geriausias',
   'races.table.boardBest': 'Geriausias',

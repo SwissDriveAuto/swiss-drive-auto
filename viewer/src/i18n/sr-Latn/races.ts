@@ -23,7 +23,7 @@ export const races: Messages<typeof en> = {
   // facts of a race in the list and in a picked flag's box (joined with " · ")
   'races.info.sprint': 'od tačke do tačke',
   'races.info.circuit': { one: 'kružna staza, {count} krug', few: 'kružna staza, {count} kruga', other: 'kružna staza, {count} krugova' },
-  'races.info.gates': { one: '{count} kapija', few: '{count} kapije', other: '{count} kapija' },
+  'races.info.gates': { one: '{count} kontrolna tačka', few: '{count} kontrolne tačke', other: '{count} kontrolnih tačaka' },
   'races.info.ramps': { one: '{count} rampa', few: '{count} rampe', other: '{count} rampi' },
   'races.info.problem': 'ne može da se vozi: {problem}',
   'races.info.unsaved': 'nesačuvane izmene u nacrtu',
@@ -33,7 +33,7 @@ export const races: Messages<typeof en> = {
   'races.marker.bikeNoTrees': 'Motor · bez drveća',
   'races.table.race': 'Trka',
   'races.table.kind': 'Vrsta',
-  'races.table.gates': 'Kapije',
+  'races.table.gates': 'Kontrolne tačke',
   'races.table.time': 'Vreme',
   'races.table.best': 'Moje najbolje',
   'races.table.boardBest': 'Najbolje',

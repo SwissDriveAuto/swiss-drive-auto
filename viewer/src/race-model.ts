@@ -234,11 +234,32 @@ export function inFrame(race: RaceDoc, now: PackageStamp): RaceDoc {
  * Whether `doc` was made on a package with the same origin and data as `stamp`: '' when it was, else what differs
  * (`origin`: positions will not fit; `data`: the package was rebuilt since, the gates need a check). The game says it
  * in the player's language (`races.mismatch.*`).
+ *
+ * The data stamp lists each dataset with its years ("swissALTI3D 2021/2022, swissTLM3D 2026"). A world of map blocks
+ * lists the years of the blocks loaded, so it has fewer years with fewer blocks, more with more: only a year the race
+ * was not made on, of a dataset it was made on, is new data. Stamps of other forms, or without any dataset in common,
+ * differ when their text differs.
  */
 export function stampDiffers(made: PackageStamp, now: PackageStamp): '' | 'origin' | 'data' {
   if (made.origin && now.origin && (Math.abs(made.origin.e0 - now.origin.e0) > 0.5 || Math.abs(made.origin.n0 - now.origin.n0) > 0.5)) return 'origin';
-  if (made.data !== now.data) return 'data';
-  return '';
+  if (made.data === now.data) return '';
+  const was = dataYears(made.data);
+  const is = dataYears(now.data);
+  if (!was || !is) return 'data';
+  const shared = [...is.keys()].filter((d) => was.has(d));
+  if (!shared.length) return 'data';
+  return shared.some((d) => [...is.get(d)!].some((y) => !was.get(d)!.has(y))) ? 'data' : '';
+}
+
+/** A data stamp's datasets and their years; undefined when it is not of that form. */
+function dataYears(data: string): Map<string, Set<string>> | undefined {
+  const out = new Map<string, Set<string>>();
+  for (const part of data.split(', ')) {
+    const m = /^(.+) (\S+)$/.exec(part.trim());
+    if (!m) return undefined;
+    out.set(m[1]!, new Set(m[2]!.split('/')));
+  }
+  return out.size ? out : undefined;
 }
 
 // ---------------------------------------------------------------- gates
