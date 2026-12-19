@@ -67,7 +67,6 @@ export const game: Messages<typeof en> = {
   'game.teleport.racing': 'Não podes teletransportar-te durante uma corrida: cancela-a primeiro ({keys})',
   'game.teleport.howTo': 'Teletransporte: abre o mapa ({keys}), escolhe um ponto e depois «Teletransportar para aqui»',
   'game.race.cannotStart': 'Esta corrida não pode ser iniciada',
-  'game.race.startOf': 'partida de {name}',
   'game.race.noRoad': 'Entra primeiro no carro: não há nenhuma estrada perto',
   'game.race.on': 'Está a decorrer uma corrida',
   'game.race.noStart': 'Não há partida de corrida aqui: vai até uma bandeira de partida (magenta, também no mapa) ou usa «Iniciar» na lista «Corridas» (M)',

@@ -67,7 +67,6 @@ export const game: Messages<typeof en> = {
   'game.teleport.racing': 'Yarış sırasında ışınlanma yok: önce yarışı iptal et ({keys})',
   'game.teleport.howTo': 'Işınlanma: haritayı aç ({keys}), bir nokta seç, ardından Buraya ışınlan',
   'game.race.cannotStart': 'Bu yarış başlatılamıyor',
-  'game.race.startOf': '{name} yarışının başlangıcı',
   'game.race.noRoad': 'Önce arabaya bin: yakında yol yok',
   'game.race.on': 'Bir yarış sürüyor',
   'game.race.noStart': 'Burada yarış başlangıcı yok: bir başlangıç bayrağına git (eflatun, haritada da görünür) ya da Yarışlar listesinde Başlat düğmesine bas (M)',

@@ -65,12 +65,11 @@ export const game: Messages<typeof en> = {
 
   // teleports and races
   'game.teleport.racing': 'Kein Teleportieren während eines Rennens: brich es zuerst ab ({keys})',
-  'game.teleport.howTo': 'Teleportieren: Öffne die Karte ({keys}), wähle einen Punkt, dann «Hierher teleportieren»',
+  'game.teleport.howTo': 'Teleportieren: Öffne die Karte ({keys}), wähle einen Punkt, dann «Hierhin teleportieren»',
   'game.race.cannotStart': 'Dieses Rennen kann nicht gestartet werden',
-  'game.race.startOf': 'Start von {name}',
   'game.race.noRoad': 'Steig zuerst ins Auto: keine Strasse in der Nähe',
   'game.race.on': 'Ein Rennen läuft',
-  'game.race.noStart': 'Hier ist kein Rennstart: Fahre zu einer Startflagge (magenta, auch auf der Karte) oder wähle «Start» in der Liste «Rennen» (M)',
+  'game.race.noStart': 'Hier ist kein Rennstart: Fahre zu einer Startflagge (magenta, auch auf der Karte) oder wähle «Starten» in der Liste «Rennen» (M)',
   'game.race.abortRace': 'Rennen beenden? Bist du sicher? Die Zeit wird nicht gewertet.',
   'game.race.abortTest': 'Testfahrt beenden? Bist du sicher? Die Zeit wird nicht gewertet.',
   'game.race.unavailable': 'Rennen sind hier nicht verfügbar (kein Benutzerspeicher, oder die Welt ist noch nicht geladen)',

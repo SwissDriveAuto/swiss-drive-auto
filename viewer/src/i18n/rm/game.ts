@@ -67,7 +67,6 @@ export const game: Messages<typeof en> = {
   'game.teleport.racing': 'Nagin teleport durant ina cursa: interrumpa l\'emprim la cursa ({keys})',
   'game.teleport.howTo': 'Teleportar: avra la charta ({keys}), tscherna in punct e lura «Teleportar qua»',
   'game.race.cannotStart': 'Questa cursa na po betg vegnir startada',
-  'game.race.startOf': 'partenza da {name}',
   'game.race.noRoad': 'Entra l\'emprim en l\'auto: nagina via en la vischinanza',
   'game.race.on': 'Ina cursa è en curs',
   'game.race.noStart': 'Nagina partenza da cursa qua: va tar ina bandiera da partenza (magenta, er sin la charta) u tscherna «Partir» en la glista «Cursas» (M)',

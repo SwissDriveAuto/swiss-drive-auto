@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.teleport.racing': 'Nema teleportovanja tokom trke: prvo je prekini ({keys})',
   'game.teleport.howTo': 'Teleportovanje: otvori mapu ({keys}), izaberi tačku, pa klikni „Teleportuj se ovde“',
   'game.race.cannotStart': 'Ova trka ne može da se pokrene',
-  'game.race.startOf': 'start trke „{name}“',
   'game.race.noRoad': 'Prvo uđi u auto: u blizini nema puta',
   'game.race.on': 'Trka je u toku',
   'game.race.noStart': 'Ovde nema starta trke: idi do startne zastavice (magenta, vidi se i na mapi) ili klikni „Start“ u listi „Trke“ (M)',

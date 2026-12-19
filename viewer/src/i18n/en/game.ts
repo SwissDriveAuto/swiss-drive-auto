@@ -65,7 +65,6 @@ export const game = {
   'game.teleport.racing': 'No teleport during a race: abort it first ({keys})',
   'game.teleport.howTo': 'Teleport: open the map ({keys}), choose a point, then Teleport here',
   'game.race.cannotStart': 'This race cannot be started',
-  'game.race.startOf': 'the start of {name}',
   'game.race.noRoad': 'Get into the car first: no road near',
   'game.race.on': 'A race is on',
   'game.race.noStart': 'No race start here: go to a start flag (magenta, also on the map), or Start in the Races list (M)',

@@ -41,7 +41,7 @@ export const races: Messages<typeof en> = {
   'races.picked.noBest': 'henüz en iyi süre yok',
   'races.picked.noBestNoTrees': 'henüz ağaçsız en iyi süre yok',
   'races.dest.start': '{name} başlangıcı',
-  'races.dest.teleport': '{name} başlangıcına',
+  'races.dest.teleport': '{name} yarışının başlangıcı',
 
   // buttons of the list, the picked flag and the editor
   'races.button.new': 'Yeni',

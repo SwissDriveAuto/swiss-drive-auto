@@ -1139,7 +1139,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
     const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
-    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('game.race.startOf', { name: race.name }) }))) return;
+    if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
   }
@@ -2218,7 +2218,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return false;
       }
       if (nav?.mapOpen) nav.toggleMap();
-      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('game.race.startOf', { name: race.name }) });
+      return teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) });
     },
     start: (id) => startRace(id),
   };

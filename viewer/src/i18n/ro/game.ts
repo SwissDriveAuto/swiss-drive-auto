@@ -68,7 +68,6 @@ export const game: Messages<typeof en> = {
   'game.teleport.racing': 'Fără teleportare în timpul unei curse: abandonează mai întâi cursa ({keys})',
   'game.teleport.howTo': 'Teleportare: deschide harta ({keys}), alege un punct, apoi Teleportează-te aici',
   'game.race.cannotStart': 'Această cursă nu poate fi pornită',
-  'game.race.startOf': 'startul cursei {name}',
   'game.race.noRoad': 'Urcă mai întâi în mașină: niciun drum în apropiere',
   'game.race.on': 'O cursă este în desfășurare',
   'game.race.noStart': 'Niciun start de cursă aici: mergi la un steag de start (magenta, vizibil și pe hartă) sau apasă Start în lista Curse (M)',

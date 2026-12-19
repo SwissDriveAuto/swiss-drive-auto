@@ -27,7 +27,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | drive | guidare | conduire | fahren | conducir | conduzir | condus | manischar | ехать / вести | ngas | vozi | vairuoti | sür |
 | car | auto | voiture | Auto | coche | carro | mașină | auto | машина | makinë | auto | automobilis | araba |
 | motorbike | moto | moto | Motorrad | moto | mota | motocicletă | moto | мотоцикл | motor | motor | motociklas | motosiklet |
-| handbrake | freno a mano | frein à main | Handbremse | freno de mano | travão de mão | frână de mână | frain a maun | ручной тормоз | frena e dorës | ručna kočnica | rankinis stabdys | el freni |
+| handbrake | freno a mano | frein à main | Handbremse | freno de mano | travão de mão | frână de mână | frain a maun | ручной тормоз | frena e dorës | ručna kočnica | rankinis stabdis | el freni |
 | throttle | acceleratore | accélérateur | Gas | acelerador | acelerador | accelerație | gas | газ | gaz | gas | greitis (dujos) | gaz |
 | settings | impostazioni | réglages | Einstellungen | ajustes | definições | setări | parameters | настройки | cilësimet | podešavanja | nustatymai | ayarlar |
 | help | aiuto | aide | Hilfe | ayuda | ajuda | ajutor | agid | справка | ndihmë | pomoć | pagalba | yardım |

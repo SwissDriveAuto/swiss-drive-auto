@@ -67,7 +67,6 @@ export const game: Messages<typeof en> = {
   'game.teleport.racing': 'Pa teleportim gjatë një gare: ndërprite më parë garën ({keys})',
   'game.teleport.howTo': 'Teleportimi: hap hartën ({keys}), zgjidh një pikë, pastaj Teleportohu këtu',
   'game.race.cannotStart': 'Kjo garë nuk mund të nisë',
-  'game.race.startOf': 'nisja e garës {name}',
   'game.race.noRoad': 'Hyr më parë në makinë: nuk ka rrugë afër',
   'game.race.on': 'Një garë është në zhvillim',
   'game.race.noStart': 'Këtu nuk ka nisje gare: shko te një flamur nisjeje (ngjyrë magenta, edhe në hartë) ose shtyp Nis në listën Garat (M)',
