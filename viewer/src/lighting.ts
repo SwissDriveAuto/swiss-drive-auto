@@ -19,6 +19,10 @@
  *   everything; exponential haze fog of the horizon colour; and an edge fade
  *   that turns the last few hundred metres of the map area into the
  *   same colour, so the square's edge disappears into the horizon.
+ * - **Clouds:** fair-weather clouds drawn on the sky dome from a noise texture
+ *   on a plane `CLOUD_HEIGHT` above the sea, drifting with the wind; the same
+ *   clouds dim the sun on the ground, the trees and the buildings under them.
+ *   The haze takes the sun's glow on the sunny side.
  * - **Indoors:** the hemisphere fill rises while the camera is inside the
  *   house, like eyes adapting, so rooms the sun does not reach stay readable.
  *
@@ -55,6 +59,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { byte, fbm, tilingTexture } from './procedural.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
 /**
@@ -71,13 +76,13 @@ const OLD = { sky: 0xbfd6ea, hemiSky: 0xffffff, hemiGround: 0xc9c1b2, hemi: 2.4,
 
 /** The atmospheric look (medium, high). Sky colours are sRGB display values. */
 const ATMOS = {
-  zenith: 0x5f93d6,
-  horizon: 0xc6d7e6,
+  zenith: 0x4d86d2,
+  horizon: 0xcbdae7,
   sunColour: 0xfff1df,
-  sun: 3.1,
-  hemiSky: 0xbcd3ec,
+  sun: 3.5,
+  hemiSky: 0xc6d6e8,
   hemiGround: 0xb9ad96,
-  hemi: 1.5,
+  hemi: 1.4,
   /** Inside the house the hemisphere becomes the old look's bright one (rooms the sun does not reach stay as readable as before). */
   indoorSky: OLD.hemiSky,
   indoorGround: OLD.hemiGround,
@@ -94,6 +99,40 @@ const ATMOS = {
   edgeWidth: 350,
 } as const;
 
+/** Height of the clouds above the sea, m. */
+const CLOUD_HEIGHT = 1900;
+/** How much of the direct sun the middle of a cloud takes away from the ground. */
+const CLOUD_SHADE = 0.4;
+
+/**
+ * The cloud cover (0 clear … 1 thick) at a point of the cloud plane, metres.
+ * Shared by the sky and by everything the sun lights, so a cloud and its shadow belong together.
+ */
+const CLOUD_GLSL = /* glsl */ `
+uniform sampler2D vtCloudTex;
+uniform float vtTime;
+uniform vec3 vtSunDir;
+float vtCloudCover(vec2 p) {
+  vec2 q = (p + vtTime * vec2(9.0, 4.0)) / 14000.0;
+  float big = texture2D(vtCloudTex, q).r;
+  float small = texture2D(vtCloudTex, mat2(0.8, 0.6, -0.6, 0.8) * q * 4.3 + 0.31).g;
+  return smoothstep(0.56, 0.92, big * 0.72 + small * 0.34);
+}`;
+
+/** The clouds' noise: two fractal fields, tiling (14 km of sky). */
+function cloudTexture(): ReturnType<typeof tilingTexture> {
+  const n = 256;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const o = (y * n + x) * 4;
+      data[o] = byte(0.5 + (fbm(x / n, y / n, 6, 5, 811) - 0.5) * 1.8);
+      data[o + 1] = byte(0.5 + (fbm(x / n, y / n, 8, 5, 823) - 0.5) * 1.8);
+      data[o + 3] = 255;
+    }
+  return tilingTexture(data, n);
+}
+
 const HEMI = {
   sky: new Color(ATMOS.hemiSky),
   ground: new Color(ATMOS.hemiGround),
@@ -109,6 +148,14 @@ interface WorldUniforms {
   vtEdge: { value: Vector4 };
   /** Width of the edge fade, m; 0 turns it off. */
   vtEdgeWidth: { value: number };
+  vtCloudTex: { value: Texture };
+  /** Seconds since the start (clouds, water). */
+  vtTime: { value: number };
+  vtSunDir: { value: Vector3 };
+  /** Share of the sun a cloud takes; 0 turns the cloud shadows off (low quality). */
+  vtCloudShade: { value: number };
+  /** The sun's glow in the haze (display colour). */
+  vtGlow: { value: Vector3 };
 }
 
 /**
@@ -123,19 +170,28 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
     previous.call(material, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     let fragment = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vtWorldXZ;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;${CLOUD_GLSL}`)
       .replace(
         '#include <fog_fragment>',
         `#include <fog_fragment>
 #ifdef USE_FOG
+  // the haze is brighter towards the sun, like the sky behind it
+  vec3 vtHaze = min(fogColor + vtGlow * pow(max(dot(normalize(vtWorldPos - cameraPosition), vtSunDir), 0.0), 8.0), vec3(1.0));
+  gl_FragColor.rgb += (vtHaze - fogColor) * fogFactor;
   if (vtEdgeWidth > 0.0) {
-    vec2 vtD = abs(vtWorldXZ - vtEdge.xy) - vtEdge.zw;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(-vtEdgeWidth, 0.0, max(vtD.x, vtD.y)));
+    vec2 vtD = abs(vtWorldPos.xz - vtEdge.xy) - vtEdge.zw;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vtHaze, smoothstep(-vtEdgeWidth, 0.0, max(vtD.x, vtD.y)));
   }
 #endif`,
+      );
+    if (mode !== 'photo')
+      fragment = fragment.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+  if (vtCloudShade > 0.0) reflectedLight.directDiffuse *= 1.0 - vtCloudShade * vtCloudCover(vtWorldPos.xz + vtSunDir.xz / vtSunDir.y * (${CLOUD_HEIGHT}.0 - vtWorldPos.y));`,
       );
     if (mode !== 'lit') {
       // Terrain and roads only receive shadows. Offsetting the lookup along
@@ -196,13 +252,16 @@ const srgb = (hex: number): Vector3 => {
 };
 
 /** A sky dome around the camera: a gradient from the horizon haze to the zenith, a glow and a disc around the sun (display colours, no tone mapping). */
-function makeSky(sun: Vector3): Mesh {
+function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
   const material = new ShaderMaterial({
     uniforms: {
       zenith: { value: srgb(ATMOS.zenith) },
       horizon: { value: srgb(ATMOS.horizon) },
       sunColour: { value: srgb(ATMOS.sunColour) },
       sunDir: { value: sun.clone() },
+      vtCloudTex: shared.vtCloudTex,
+      vtTime: shared.vtTime,
+      vtSunDir: shared.vtSunDir,
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -216,13 +275,28 @@ function makeSky(sun: Vector3): Mesh {
       uniform vec3 sunColour;
       uniform vec3 sunDir;
       varying vec3 vDir;
+      ${CLOUD_GLSL}
       void main() {
         vec3 d = normalize(vDir);
         // below the horizon the haze colour, which is also the fog and edge colour
         vec3 c = mix(horizon, zenith, pow(max(d.y, 0.0), 0.5));
         float s = max(dot(d, sunDir), 0.0);
         c += sunColour * (0.18 * pow(s, 8.0) + 0.3 * pow(s, 90.0));
-        c = mix(c, vec3(1.0), smoothstep(0.99996, 0.99999, s));
+        float disc = smoothstep(0.99996, 0.99999, s);
+        // clouds on a plane above: bright where the sun comes through, grey in the thick middle and on the side away from it
+        float above = ${CLOUD_HEIGHT}.0 - cameraPosition.y;
+        if (d.y > 0.015 && above > 0.0) {
+          vec2 p = cameraPosition.xz + d.xz / d.y * above;
+          float cover = vtCloudCover(p);
+          float behind = vtCloudCover(p + sunDir.xz * 420.0);
+          vec3 cloud = mix(vec3(1.0, 0.995, 0.98), vec3(0.74, 0.79, 0.86), clamp(0.35 * cover + 1.1 * (behind - 0.5 * cover), 0.0, 1.0));
+          cloud += sunColour * 0.12 * pow(s, 12.0) * (1.0 - cover);
+          // they dissolve into the haze towards the horizon
+          float a = (1.0 - exp(-3.2 * cover)) * smoothstep(0.015, 0.2, d.y);
+          c = mix(c, cloud, a);
+          disc *= 1.0 - a;
+        }
+        c = mix(c, vec3(1.0), disc);
         // dither against banding in the smooth gradient
         c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
         gl_FragColor = vec4(min(c, vec3(1.0)), 1.0);
@@ -271,6 +345,11 @@ export class Graphics {
     vtPhotoDark: { value: new Vector2(...ATMOS.photoDark) },
     vtEdge: { value: new Vector4(0, 0, 0, 0) },
     vtEdgeWidth: { value: 0 },
+    vtCloudTex: { value: cloudTexture() },
+    vtTime: { value: 0 },
+    vtSunDir: { value: new Vector3(0, 1, 0) },
+    vtCloudShade: { value: 0 },
+    vtGlow: { value: srgb(ATMOS.sunColour).multiplyScalar(0.18) },
   };
   /** The map area: centre and half-sizes, once known. */
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
@@ -300,7 +379,8 @@ export class Graphics {
     // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
     this.sun.shadow.bias = -0.00002;
     this.oldSun.position.set(6, 10, 4);
-    this.sky = makeSky(dir);
+    this.uniforms.vtSunDir.value.copy(dir);
+    this.sky = makeSky(dir, this.uniforms);
     scene.add(this.sun, this.hemi, this.oldHemi, this.oldSun, this.sky);
     this.chosen = this.quality = quality;
     this.settings = QUALITY_SETTINGS[quality];
@@ -453,6 +533,7 @@ export class Graphics {
   /** Per frame: the sky follows the camera, the shadows reach as far as the height asks, the indoor fill adapts. */
   update(camera: Camera & { far: number }, state: FrameState, dt: number): void {
     const s = this.settings;
+    this.uniforms.vtTime.value += dt;
     if (this.sky.visible) {
       // Keep the package's visibility for aerial imagery and high flight.
       const ground = state.gameGround ? 1 - MathUtils.smoothstep(state.heightAboveGround, 30, 500) : 0;
@@ -491,6 +572,7 @@ export class Graphics {
     const sq = this.square;
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
+    this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (atmos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;

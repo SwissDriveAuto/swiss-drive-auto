@@ -1166,7 +1166,9 @@ export class WorldStreamer implements Scenery {
   update(camera: Camera, focus: Vector3, now: number): void {
     if (this.closed) return;
     this.frame++;
-    this.facadeMats.setLow(this.opts.quality() === 'low' || this.opts.quality() === 'lowest');
+    const low = this.opts.quality() === 'low' || this.opts.quality() === 'lowest';
+    this.facadeMats.setLow(low);
+    this.trees?.setPlain(low);
     const cam = camera as PerspectiveCamera;
     cam.getWorldPosition(this.camPos);
     this.track(now);

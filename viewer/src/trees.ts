@@ -37,6 +37,10 @@
  *   dither out over the last 15 % of their radius while the cards fade in.
  *   Each cell draws only the instances that can be shown (sorted by rank)
  *   and casts shadows only within the shadow distance.
+ * - **Leaves** (medium and high): the fragments of the 3D trees get clusters
+ *   of leaves from a small procedural texture laid on the crown from three
+ *   sides: shade between them, normals turned by them, and a ragged outline
+ *   where the crown turns away from the eye. Crowns sway a little in the wind.
  * - **Instances** carry their position, size, turn and rank only (24 bytes);
  *   the shader turns, scales and tints them, so building a cell is no work
  *   per tree.
@@ -62,6 +66,7 @@ import {
   Vector3,
   Vector4,
   type BufferGeometry,
+  type DataTexture,
   type Material,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
@@ -69,7 +74,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clearanceAt, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
 import type { CollisionWorld } from './collider.ts';
-import { hash } from './procedural.ts';
+import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 
 export interface TreeBudget {
   /** 3D trees within this distance of the camera, m. */
@@ -374,6 +379,8 @@ export interface TreeUniforms {
   vtTreeBudget: { value: Vector4 };
   /** Trees cast shadows within this distance, fading out over its last fifth, m. */
   vtTreeShadow: { value: number };
+  /** Seconds, for the wind. */
+  vtTreeTime: { value: number };
 }
 
 export const DENSITY_GLSL = /* glsl */ `
@@ -415,6 +422,7 @@ attribute vec4 vtTree;
 attribute vec2 vtTree2;
 attribute vec2 vtCell;
 uniform float vtTreeShadow;
+uniform float vtTreeTime;
 varying float vtSolid;
 varying float vtLeave;
 ${DENSITY_GLSL}`;
@@ -427,6 +435,11 @@ const VERTEX_BODY = /* glsl */ `
     float vtDensity = vtTreeDensity(vtD);
     float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
     transformed = vtTurn(transformed * vtTreeAxes(vtR) * (vtTree.w * vtGrow * vtTreeScale(vtD)), vtTree2.x) + vtTree.xyz - vec3(0.0, 0.3, 0.0);
+    VT_LEAF
+    // the wind: the crown leans and swings, more the higher, close by only
+    float vtLift = max(transformed.y - vtTree.y, 0.0);
+    float vtGust = sin(vtTreeTime * 1.1 + vtTree.x * 0.05 + vtTree.z * 0.03) + 0.5 * sin(vtTreeTime * 2.3 + vtR * 40.0);
+    transformed.xz += vec2(0.0011, 0.0006) * vtLift * vtLift * vtGust * smoothstep(400.0, 150.0, vtD);
     // the cell's fade in (its new ranks only) or out (negative: replaced, the dither inverted so both together cover once)
     vtSolid = vtTreeSolid(vtD) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
     vtLeave = vtCell.x < 0.0 ? 1.0 : 0.0;
@@ -436,6 +449,61 @@ const VERTEX_BODY = /* glsl */ `
 const FRAGMENT_HEAD = /* glsl */ `
 varying float vtSolid;
 varying float vtLeave;`;
+
+/** The leaf texture's side, px, and the metres of crown it covers. */
+const LEAF_SIZE = 128;
+const LEAF_METRES = 5;
+
+/** R: clusters of leaves (light in the middle, dark gaps); G, B: noise that turns the normals. */
+function leafTexture(): DataTexture {
+  const n = LEAF_SIZE;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const u = x / n;
+      const v = y / n;
+      const big = cellular(u, v, 7, 601);
+      const small = cellular(u, v, 22, 607);
+      const o = (y * n + x) * 4;
+      data[o] = byte(0.5 * Math.min(1, (big.f2 - big.f1) * 1.5) * (0.7 + 0.5 * big.id) + 0.5 * Math.min(1, (small.f2 - small.f1) * 2) * (0.6 + 0.6 * small.id));
+      data[o + 1] = byte(0.5 + (fbm(u, v, 10, 3, 613) - 0.5) * 1.9);
+      data[o + 2] = byte(0.5 + (fbm(u, v, 10, 3, 617) - 0.5) * 1.9);
+      data[o + 3] = 255;
+    }
+  return tilingTexture(data, n, 2);
+}
+
+const LEAF_VERTEX_HEAD = /* glsl */ `
+varying vec3 vtLeafP;
+varying vec3 vtLeafN;
+varying float vtLeafD;`;
+
+const LEAF_FRAGMENT_HEAD = /* glsl */ `
+uniform sampler2D vtLeafTex;
+varying vec3 vtLeafP;
+varying vec3 vtLeafN;
+varying float vtLeafD;
+float vtCrown;
+vec3 vtLeaf;`;
+
+// trunks are browner than green; their bark stays as it is
+const LEAF_COLOUR = /* glsl */ `
+  vtCrown = step(vColor.r, vColor.g);
+  {
+    vec3 w = abs(normalize(vtLeafN));
+    w /= w.x + w.y + w.z;
+    vec3 q = vtLeafP * ${(1 / LEAF_METRES).toFixed(3)};
+    vtLeaf = texture2D(vtLeafTex, q.zy).rgb * w.x + texture2D(vtLeafTex, q.xz).rgb * w.y + texture2D(vtLeafTex, q.xy).rgb * w.z;
+    diffuseColor.rgb *= mix(1.0, 0.42 + 1.45 * vtLeaf.r, vtCrown);
+  }`;
+
+const LEAF_NORMAL = /* glsl */ `
+  if (vtCrown > 0.5) {
+    // the outline: leaves stick out, the gaps between them show what is behind
+    float vtFacing = dot(normal, normalize(vViewPosition));
+    if (vtFacing < 0.42 * (1.0 - vtLeaf.r * 1.35) * smoothstep(260.0, 120.0, vtLeafD)) discard;
+    normal = normalize(normal + (vtLeaf.gbr - 0.5) * vec3(1.1, 1.1, 0.5));
+  }`;
 
 // dithered fade before the cards take over, and of cells fading in or out (interleaved gradient noise)
 const FRAGMENT_BODY = /* glsl */ `
@@ -450,18 +518,26 @@ const SHADOW_BODY = /* glsl */ `
     vtSolid *= smoothstep(vtTreeShadow, vtTreeShadow * 0.8, vtD);
     if (vtSolid <= 0.0) transformed = vec3(0.0);`;
 
-function patchTrees(material: Material, uniforms: TreeUniforms, key: string, colour: boolean): void {
+function patchTrees(material: Material, uniforms: TreeUniforms, key: string, colour: boolean, leaf: { value: DataTexture | null } = { value: null }): void {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms);
-    let v = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY.replace('VT_SHADOW', colour ? '' : SHADOW_BODY)}`);
-    if (colour)
+    let v = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY.replace('VT_SHADOW', colour ? '' : SHADOW_BODY).replace('VT_LEAF', colour ? 'vtLeafP = position * vtTree.w + vec3(vtR * 37.0); vtLeafN = normal; vtLeafD = vtD;' : '')}`);
+    if (colour) {
+      shader.uniforms.vtLeafTex = leaf;
       v = v
+        .replace('#include <common>', `#include <common>${LEAF_VERTEX_HEAD}`)
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = vtTurn(objectNormal, vtTree2.x);')
         .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb *= vtTreeTint(vtTree2.x / 6.28318530718);');
+    }
     shader.vertexShader = v;
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${FRAGMENT_BODY}`);
+    if (colour && !('VT_PLAIN_TREES' in (material.defines ?? {})))
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>${LEAF_FRAGMENT_HEAD}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>${LEAF_COLOUR}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${LEAF_NORMAL}`);
   };
-  material.customProgramCacheKey = () => key;
+  material.customProgramCacheKey = () => `${key}${'VT_PLAIN_TREES' in (material.defines ?? {}) ? '-plain' : ''}`;
 }
 
 // ------------------------------------------------------------------ shapes
@@ -484,12 +560,12 @@ function roundNormals(g: BufferGeometry, cx: number, cy: number, cz: number, sx:
   for (let i = 0; i < pos.count; i++) {
     v.set((pos.getX(i) - cx) / (sx * sx), (pos.getY(i) - cy) / (sy * sy), (pos.getZ(i) - cz) / (sz * sz)).normalize();
     // a little of the facet normal keeps some structure
-    v.lerp(new Vector3(nor.getX(i), nor.getY(i), nor.getZ(i)), 0.25).normalize();
+    v.lerp(new Vector3(nor.getX(i), nor.getY(i), nor.getZ(i)), 0.08).normalize();
     nor.setXYZ(i, v.x, v.y, v.z);
   }
 }
 
-const TRUNK: [number, number, number] = [0.07, 0.045, 0.03];
+const TRUNK: [number, number, number] = [0.075, 0.056, 0.042];
 
 /** A broadleaf tree about 14 m high: a trunk and an irregular round crown (`simple`: fewer faces, for far away). */
 export function broadleafGeometry(simple = false): BufferGeometry {
@@ -940,7 +1016,8 @@ export class TrunkCollision implements CollisionWorld {
 
 export class TreeLayer implements TrunkSource {
   readonly root = new Group();
-  readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeShadow: { value: 300 } };
+  readonly uniforms: TreeUniforms = { vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 } };
+  private readonly leaf = { value: leafTexture() };
   /** Per species the shape close up and the simpler one for cells beyond `LOD_DISTANCE`. */
   private readonly geometry: Record<Species, [BufferGeometry, BufferGeometry]>;
   private readonly material: MeshLambertMaterial;
@@ -954,7 +1031,8 @@ export class TreeLayer implements TrunkSource {
     this.geometry = { broadleaf: [broadleafGeometry(), broadleafGeometry(true)], conifer: [coniferGeometry(), coniferGeometry(true)] };
     this.material = new MeshLambertMaterial({ vertexColors: true });
     this.material.name = 'trees';
-    patchTrees(this.material, this.uniforms, 'vt-trees', true);
+    this.material.defines = {};
+    patchTrees(this.material, this.uniforms, 'vt-trees', true, this.leaf);
     fade?.(this.material);
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
     patchTrees(this.depth, this.uniforms, 'vt-trees-depth', false);
@@ -964,6 +1042,15 @@ export class TreeLayer implements TrunkSource {
       (cell, near) => this.drawCell(cell, near),
       2,
     );
+  }
+
+  /** Low quality: smooth crowns without the leaf texture. */
+  setPlain(plain: boolean): void {
+    const d = this.material.defines!;
+    if ('VT_PLAIN_TREES' in d === plain) return;
+    if (plain) d.VT_PLAIN_TREES = '';
+    else delete d.VT_PLAIN_TREES;
+    this.material.needsUpdate = true;
   }
 
   get count(): number {
@@ -1056,6 +1143,7 @@ export class TreeLayer implements TrunkSource {
     this.uniforms.vtTreeEye.value.copy(view.eye);
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
     this.uniforms.vtTreeShadow.value = b.shadows;
+    this.uniforms.vtTreeTime.value = view.now / 1000;
     return this.cells.update(view, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
   }
 
@@ -1112,5 +1200,6 @@ export class TreeLayer implements TrunkSource {
     for (const s of SPECIES) for (const g of this.geometry[s]) g.dispose();
     this.material.dispose();
     this.depth.dispose();
+    this.leaf.value.dispose();
   }
 }
