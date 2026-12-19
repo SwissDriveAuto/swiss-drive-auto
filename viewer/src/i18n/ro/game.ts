@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Accident: ai zburat peste ghidon. Motocicleta va fi ridicată imediat',
   'game.crash.landing': 'Accident: aterizare proastă. Motocicleta va fi ridicată imediat',
   'game.crash.wall': 'Accident: ai intrat într-un zid. Motocicleta va fi ridicată imediat',
+  'game.crash.fast': 'Accident: aterizare prea rapidă. Motocicleta va fi ridicată imediat',
+  'game.crash.carFast': 'Accident: aterizare prea rapidă. Frânează în aer ca să aterizezi cu o viteză pe care mașina o suportă',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Accident: revii imediat',

@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Accident: sur il manubri. La moto vegn drizzada si en in mument',
   'game.crash.landing': 'Accident: atterrada mala. La moto vegn drizzada si en in mument',
   'game.crash.wall': 'Accident: cunter in mir. La moto vegn drizzada si en in mument',
+  'game.crash.fast': 'Accident: atterrada memia svelta. La moto vegn drizzada si en in mument',
+  'game.crash.carFast': 'Accident: atterrada memia svelta. Frenescha en l’aria per atterrar cun ina sveltezza che l’auto supporta',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Crudà: en in mument vai vinavant',

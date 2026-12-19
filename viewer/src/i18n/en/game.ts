@@ -126,6 +126,8 @@ export const game = {
   'game.crash.endo': 'Crash: over the bars. The bike is put back up in a moment',
   'game.crash.landing': 'Crash: bad landing. The bike is put back up in a moment',
   'game.crash.wall': 'Crash: into a wall. The bike is put back up in a moment',
+  'game.crash.fast': 'Crash: landed too fast. The bike is put back up in a moment',
+  'game.crash.carFast': 'Crash: landed too fast. Brake in the air to land at a speed the car can hold',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Crashed: back up in a moment',

@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Kaza: gidonun üzerinden uçtun. Motosiklet birazdan yeniden kaldırılacak',
   'game.crash.landing': 'Kaza: kötü iniş. Motosiklet birazdan yeniden kaldırılacak',
   'game.crash.wall': 'Kaza: duvara çarptın. Motosiklet birazdan yeniden kaldırılacak',
+  'game.crash.fast': 'Kaza: çok hızlı iniş. Motosiklet birazdan yeniden kaldırılacak',
+  'game.crash.carFast': 'Kaza: çok hızlı iniş. Arabanın kaldırabileceği bir hızda inmek için havada fren yap',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Kaza: birazdan devam',

@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Caída: por encima del manillar. La moto se levanta en un momento',
   'game.crash.landing': 'Caída: mal aterrizaje. La moto se levanta en un momento',
   'game.crash.wall': 'Caída: contra un muro. La moto se levanta en un momento',
+  'game.crash.fast': 'Caída: aterrizaje demasiado rápido. La moto se levanta en un momento',
+  'game.crash.carFast': 'Accidente: aterrizaje demasiado rápido. Frena en el aire para aterrizar a una velocidad que el coche aguante',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Caída: de pie otra vez en un momento',

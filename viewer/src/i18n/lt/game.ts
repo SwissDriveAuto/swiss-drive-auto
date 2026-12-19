@@ -130,6 +130,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Avarija: per vairą. Motociklas tuoj vėl bus pastatytas',
   'game.crash.landing': 'Avarija: blogas nusileidimas. Motociklas tuoj vėl bus pastatytas',
   'game.crash.wall': 'Avarija: atsitrenkta į sieną. Motociklas tuoj vėl bus pastatytas',
+  'game.crash.fast': 'Avarija: per greitas nusileidimas. Motociklas tuoj vėl bus pastatytas',
+  'game.crash.carFast': 'Avarija: per greitas nusileidimas. Stabdyk ore, kad nusileistum tokiu greičiu, kokį automobilis atlaiko',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Avarija: tuoj vėl važiuosi',

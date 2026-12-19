@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Vector3 } from 'three';
-import { BIKE, Bike, rampLean } from './bike.ts';
+import { BIKE, Bike, BIKE_SURFACES, rampLean } from './bike.ts';
 import type { CollisionWorld } from './collider.ts';
 import { Driving } from './drive.ts';
+import { LaunchTracker, RAMP_LIP, rampGround, rampPush, type Launch, type Ramp } from './ramp.ts';
 import { RoadNetwork } from './roadnet.ts';
-import { Vehicle, type DriveVehicle, type Surface, type VehicleEnv, type VehicleInput } from './vehicle.ts';
+import { SURFACES, Vehicle, type DriveVehicle, type Surface, type VehicleEnv, type VehicleInput } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
 const BASE = 100;
@@ -228,6 +229,115 @@ describe('motorbike', () => {
     const car = distance(new Vehicle(env(wedge(15))));
     const bike = distance(new Bike(env(wedge(15))));
     assert.ok(car > 5 && bike > car * 1.1, `bike ${bike.toFixed(1)} m, car ${car.toFixed(1)} m`);
+  });
+
+  it('rides up a race ramp of any angle and is launched at its angle, car and bike, but stops at its back', () => {
+    /** A race ramp on flat ground, rising north from z = 0, as the driving mode sees it: ground and walls from the ramp, launched off its top edge (races.ts `step`). */
+    const onRamp = (r: Ramp, make: (e: VehicleEnv) => DriveVehicle): { v: DriveVehicle; launches: Launch[] } => {
+      const base = { foot: BASE, top: BASE };
+      const v = make({
+        groundAt: (x, z, nearY) => Math.max(BASE, rampGround(r, base, x, z, nearY) ?? BASE),
+        surfaceAt: () => 'paved',
+        railPush: (x, y, z, radius) => rampPush(r, base, x, y, z, radius),
+      });
+      const tracker = new LaunchTracker();
+      const launches: Launch[] = [];
+      v.onStep = () => {
+        const p = v.position;
+        const l = tracker.update([{ ramp: r, base }], { x: p.x, y: p.y, z: p.z, vx: v.vx, vz: v.vz, grounded: v.grounded });
+        if (!l) return;
+        launches.push(l);
+        v.vx = l.vx;
+        v.vz = l.vz;
+        v.vy = l.vy;
+      };
+      return { v, launches };
+    };
+    const vehicles = [(e: VehicleEnv) => new Vehicle(e), (e: VehicleEnv) => new Bike(e)];
+    for (const angle of [20, 45, 70])
+      for (const make of vehicles) {
+        const r: Ramp = { x: 0, z: 0, yaw: 0, length: 6, width: 4, angle, boost: { mode: 'off', value: 50 } };
+        const { v, launches } = onRamp(r, make);
+        launch(v, 20, 14);
+        let hit = false;
+        let landed = false;
+        ride(v, 20, input(0.5), () => {
+          hit ||= v.hit;
+          landed = launches.length > 0 && v.grounded;
+          return landed;
+        });
+        const what = `${v.kind} at ${angle}°`;
+        assert.ok(!hit, `${what}: never caught on the ramp`);
+        assert.equal(launches.length, 1, `${what}: launched once`);
+        const l = launches[0]!;
+        const at = (Math.atan2(l.vy, Math.hypot(l.vx, l.vz)) * 180) / Math.PI;
+        assert.ok(Math.abs(at - angle) < 1e-6, `${what}: launched at the ramp's angle (${at.toFixed(2)}°)`);
+        assert.ok(landed && v.position.z < -6 - RAMP_LIP && !(v instanceof Bike && v.crash), `${what}: lands beyond it`);
+      }
+    // into the high back from beyond it, driving south: a wall
+    const r: Ramp = { x: 0, z: 0, yaw: 0, length: 6, width: 4, angle: 35, boost: { mode: 'off', value: 50 } };
+    const { v: car } = onRamp(r, vehicles[0]!);
+    car.place(0, -20, Math.PI);
+    ride(car, 4, input(1));
+    assert.ok(car.position.z < -6 && car.position.y - BASE < 0.1, `the car stays behind the back (z ${car.position.z.toFixed(1)})`);
+  });
+
+  it('in the air brakes at any speed, speeds up only under the top speed, and crashes landing far too fast', () => {
+    for (const make of [(e: VehicleEnv) => new Vehicle(e), (e: VehicleEnv) => new Bike(e)]) {
+      /** Flying north 400 m up at `kmh`, for `seconds` with `throttle`; returns the speed after. */
+      const fly = (kmh: number, seconds: number, throttle: number): DriveVehicle => {
+        const v = make(env());
+        v.topSpeedScale = 300 / 3.6 / (v instanceof Bike ? BIKE_SURFACES : SURFACES).paved.topSpeed;
+        v.place(0, 0, 0);
+        v.position.y = BASE + 400;
+        v.vz = -kmh / 3.6;
+        v.grounded = false;
+        ride(v, seconds, input(throttle));
+        return v;
+      };
+      const kind = make(env()).kind;
+      const coasting = kmh(fly(1000, 2, 0).speed);
+      const braked = kmh(fly(1000, 2, -1).speed);
+      assert.ok(braked < 450 && braked < coasting * 0.7, `${kind}: braking from 1000 km/h (${braked.toFixed(0)} km/h after 2 s)`);
+      assert.ok(kmh(fly(400, 2, 1).speed) <= 400, `${kind}: no throttle above the top speed`);
+      assert.ok(kmh(fly(150, 2, 1).speed) > 170, `${kind}: throttle under it`);
+      // landing a long jump: too fast crashes, at the top speed it rides on
+      for (const [at, crash] of [[1000, true], [300, false]] as const) {
+        const v = make(env());
+        v.topSpeedScale = 300 / 3.6 / (v instanceof Bike ? BIKE_SURFACES : SURFACES).paved.topSpeed;
+        let crashed = false;
+        if (v instanceof Vehicle) v.onCrash = () => (crashed = true);
+        if (v instanceof Bike) v.onCrash = () => (crashed = true);
+        v.place(0, 0, 0);
+        v.position.y = BASE + 10;
+        v.vz = -at / 3.6;
+        v.grounded = false;
+        ride(v, 3, input(0), () => v.grounded);
+        assert.equal(crashed, crash, `${kind} landing at ${at} km/h`);
+        if (crash && v instanceof Vehicle) assert.equal(v.speed, 0, 'the car stops dead');
+      }
+      // a short hop at that speed (under AIR.crashAfter in the air) is no crash
+      const hop = make(env());
+      hop.topSpeedScale = 300 / 3.6 / (hop instanceof Bike ? BIKE_SURFACES : SURFACES).paved.topSpeed;
+      hop.place(0, 0, 0);
+      hop.position.y = BASE + 0.5;
+      hop.vz = -1000 / 3.6;
+      hop.grounded = false;
+      ride(hop, 1, input(0), () => hop.grounded);
+      assert.ok(hop.grounded && kmh(hop.speed) > 900 && !(hop instanceof Bike && hop.crash), `${kind}: a short hop at 1000 km/h`);
+    }
+  });
+
+  it('turns the car with its flight in the air, as the motorbike', () => {
+    const v = new Vehicle(env());
+    v.place(0, 0, 0);
+    v.position.y = BASE + 20;
+    v.vz = -20;
+    v.grounded = false;
+    ride(v, 1, input(0, 0, 1), () => v.grounded);
+    assert.ok(!v.grounded && v.yaw < -0.9, `turned right (yaw ${v.yaw.toFixed(2)})`);
+    const along = v.vx * -Math.sin(v.yaw) + v.vz * -Math.cos(v.yaw);
+    assert.ok(along > 0.99 * Math.hypot(v.vx, v.vz), 'its flight turned with it');
   });
 
   it('flies off a small hump and off the top of a steep bank, but is not launched by a vertical step', () => {

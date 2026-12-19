@@ -129,6 +129,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Pad: let preko upravljača. Motor se uskoro vraća na točkove',
   'game.crash.landing': 'Pad: loše sletanje. Motor se uskoro vraća na točkove',
   'game.crash.wall': 'Pad: udarac u zid. Motor se uskoro vraća na točkove',
+  'game.crash.fast': 'Pad: prebrzo sletanje. Motor se uskoro vraća na točkove',
+  'game.crash.carFast': 'Sudar: prebrzo sletanje. Koči u vazduhu da sletiš brzinom koju auto može da izdrži',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Pad: uskoro nastavljaš',

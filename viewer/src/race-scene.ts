@@ -40,7 +40,7 @@ import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
 import type { GhostPose } from './ghost.ts';
 import { TONE_COLOURS, type GateLook, type Pose } from './race-model.ts';
-import { isPad, rampGround, rampRise, type Ramp, type RampBase } from './ramp.ts';
+import { isPad, rampGround, rampPush, rampRise, type Ramp, type RampBase } from './ramp.ts';
 import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
@@ -506,7 +506,9 @@ export class RaceScene {
     for (const p of pads) p.mesh.castShadow = false;
     this.root.add(root);
     this.rampSets.set(key, { root, ramps: [...ramps], bases, pads });
-    // the wedges are walls and ground for the walker and the car; the pads are not (the road under them is)
+    // the wedges are walls and ground for the walker; the pads are not (the road under them is).
+    // The vehicles take their ground and walls from the ramps themselves (rampGroundAt, rampPushAt), not
+    // from this mesh: their body spheres would catch on a steep top or its edge while they drive up it.
     if (!wedges.children.length) return;
     root.updateMatrixWorld(true);
     const box = new Box3().setFromObject(wedges).expandByScalar(0.5);
@@ -529,6 +531,22 @@ export class RaceScene {
         if (h !== undefined && (best === undefined || h > best)) best = h;
       });
     return best;
+  }
+
+  /** The push out of the shown ramps' sides and backs for a vehicle's body circle at (x, z) with its wheels at `y` (ramp.ts `rampPush`). */
+  rampPushAt(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {
+    let px = 0;
+    let pz = 0;
+    let touched = false;
+    for (const s of this.rampSets.values())
+      s.ramps.forEach((r, i) => {
+        const p = rampPush(r, s.bases[i]!, x + px, y, z + pz, radius);
+        if (!p) return;
+        px += p.x;
+        pz += p.z;
+        touched = true;
+      });
+    return touched ? { x: px, z: pz } : undefined;
   }
 
   get rampKeys(): string[] {

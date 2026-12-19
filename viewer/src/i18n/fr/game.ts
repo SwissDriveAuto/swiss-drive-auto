@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Chute : passé par-dessus le guidon. La moto est relevée dans un instant',
   'game.crash.landing': 'Chute : mauvaise réception. La moto est relevée dans un instant',
   'game.crash.wall': 'Chute : contre un mur. La moto est relevée dans un instant',
+  'game.crash.fast': 'Chute : réception trop rapide. La moto est relevée dans un instant',
+  'game.crash.carFast': 'Accident : réception trop rapide. Freine en l’air pour atterrir à une vitesse que la voiture peut encaisser',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Chute : de nouveau debout dans un instant',

@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Queda: por cima do guiador. A mota vai ser levantada daqui a pouco',
   'game.crash.landing': 'Queda: má aterragem. A mota vai ser levantada daqui a pouco',
   'game.crash.wall': 'Queda: contra uma parede. A mota vai ser levantada daqui a pouco',
+  'game.crash.fast': 'Queda: aterragem demasiado rápida. A mota vai ser levantada daqui a pouco',
+  'game.crash.carFast': 'Acidente: aterragem demasiado rápida. Trava no ar para aterrar a uma velocidade que o carro aguente',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Caíste: voltas daqui a pouco',

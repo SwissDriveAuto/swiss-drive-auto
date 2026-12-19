@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Përplasje: fluturove mbi timon. Motori ngrihet sërish pas pak',
   'game.crash.landing': 'Përplasje: ulje e keqe. Motori ngrihet sërish pas pak',
   'game.crash.wall': 'Përplasje: u përplase në mur. Motori ngrihet sërish pas pak',
+  'game.crash.fast': 'Përplasje: ulje shumë e shpejtë. Motori ngrihet sërish pas pak',
+  'game.crash.carFast': 'Përplasje: ulje shumë e shpejtë. Frenoji në ajër që të ulesh me një shpejtësi që makina e duron',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'U përplase: rikthehesh pas pak',

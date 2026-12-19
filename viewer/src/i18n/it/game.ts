@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Caduta: sbalzato oltre il manubrio. La moto viene rimessa in piedi tra un attimo',
   'game.crash.landing': 'Caduta: atterraggio sbagliato. La moto viene rimessa in piedi tra un attimo',
   'game.crash.wall': 'Caduta: contro un muro. La moto viene rimessa in piedi tra un attimo',
+  'game.crash.fast': 'Caduta: atterraggio troppo veloce. La moto viene rimessa in piedi tra un attimo',
+  'game.crash.carFast': 'Incidente: atterraggio troppo veloce. Frena in aria per atterrare a una velocità che l’auto può reggere',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Caduto: di nuovo in piedi tra un attimo',

@@ -51,6 +51,52 @@ function nearestCell(x: number, y: number, cells: number, seed: number): { dx: n
   return best;
 }
 
+/** Paint bent blades into the repeating grass channel, preserving its mean for distant mip levels. */
+function paintGrassTufts(a: Uint8Array, size: number): void {
+  let sequence = 0;
+  const rnd = () => hash(sequence++, size, 83);
+  let sum = 0;
+  const clamp = (v: number): number => Math.max(0, Math.min(255, Math.round(v)));
+  const add = (x: number, y: number, d: number): void => {
+    const i = (wrap(y, size) * size + wrap(x, size)) * 4;
+    const v = clamp(a[i]! + d);
+    sum += v - a[i]!;
+    a[i] = v;
+  };
+  const k = Math.min(1, Math.max(0.5, size / DETAIL_SIZE));
+  const tufts = Math.floor((size * size) / 300);
+  for (let n = 0; n < tufts; n++) {
+    const cx = rnd() * size;
+    const cy = rnd() * size;
+    const lean = rnd() * 2 * Math.PI;
+    const blades = 5 + Math.floor(rnd() * 5);
+    for (let b = 0; b < blades; b++) {
+      let ang = lean + (rnd() - 0.5) * 1.8;
+      const bend = (rnd() - 0.5) * 1.4;
+      const len = (6 + rnd() * 12) * k;
+      const w0 = 0.8 + rnd() * 0.9 * k;
+      const steps = Math.ceil(len / 0.7);
+      let x = cx + (rnd() - 0.5) * 3 * k;
+      let y = cy + (rnd() - 0.5) * 2 * k;
+      for (let j = 0; j < steps; j++) {
+        const u = j / steps;
+        ang += bend / steps;
+        x += Math.cos(ang) * 0.7;
+        y += Math.sin(ang) * 0.7;
+        const w = (1 - u) * w0;
+        const d = -24 * (1 - u) * (1 - u) * (1 - u) + 62 * u * u;
+        const px = Math.floor(x);
+        const py = Math.floor(y);
+        add(px, py, d);
+        if (w > 0.55) add(px + 1, py, d * 0.7);
+        if (w > 1.1) add(px, py + 1, d * 0.5);
+      }
+    }
+  }
+  const shift = sum / (size * size);
+  for (let i = 0, n = size * size * 4; i < n; i += 4) a[i] = clamp(a[i]! - shift);
+}
+
 /**
  * The detail textures, values around 0.5 (brightness factors in the shader).
  * A: grass, tree crowns from above (lit from the sun's side), rock, pebbles.
@@ -99,6 +145,7 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
       b[o + 2] = byte(0.5 + (fbm(u, v, 4, 5, 61) - 0.5) * 1.7);
       b[o + 3] = byte(0.5 + (fbm(u, v, 8, 3, 71) - 0.5) * 1.5);
     }
+  paintGrassTufts(a, size);
   return { a, b };
 }
 

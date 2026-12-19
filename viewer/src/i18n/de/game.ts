@@ -128,6 +128,8 @@ export const game: Messages<typeof en> = {
   'game.crash.endo': 'Sturz: über den Lenker. Das Motorrad wird gleich wieder aufgestellt',
   'game.crash.landing': 'Sturz: missglückte Landung. Das Motorrad wird gleich wieder aufgestellt',
   'game.crash.wall': 'Sturz: gegen eine Wand. Das Motorrad wird gleich wieder aufgestellt',
+  'game.crash.fast': 'Sturz: zu schnell gelandet. Das Motorrad wird gleich wieder aufgestellt',
+  'game.crash.carFast': 'Unfall: zu schnell gelandet. Bremse in der Luft, um mit einem Tempo zu landen, das das Auto aushält',
 
   // the wheelie meter (bike-hud.ts)
   'game.wheelie.crashed': 'Gestürzt: gleich geht es weiter',
