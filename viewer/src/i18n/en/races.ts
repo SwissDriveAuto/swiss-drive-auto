@@ -257,7 +257,7 @@ export const races = {
   'races.run.wrongWay': 'Wrong way: the next checkpoint is behind you',
   'races.run.treesOff': 'Trees off: this run counts without trees',
   'races.run.aborted': 'Race aborted',
-  'races.run.leftCar': 'Race aborted: you left the car',
+  'races.run.leftCar': 'Race aborted: you left the vehicle',
   'races.run.ended': 'Race ended',
   'races.run.deleted': 'Race deleted',
   'races.finish.time': 'Finished in {time}',
