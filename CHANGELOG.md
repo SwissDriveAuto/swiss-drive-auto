@@ -6,7 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Course and layout of a race, for leaderboards that survive small edits. Not breaking: new exports and a new `ctx.races` method.
 
-- `courseOf`, `courseKey`, `withPresentation`, `courseLength`, `sameLayout`, `LAYOUT_MOVE_TOLERANCE`, `LAYOUT_LENGTH_TOLERANCE`, `LAYOUT_TURN_TOLERANCE` and their types (`./engine` and `./user-data`): what of a race changes a time (its course) and what does not (its name and colours), its road length, and whether a changed course still races like the old one (start and finish within 10 m, length within 10 m). See "Course, presentation and layouts" in `viewer/ENGINE.md`.
+- `courseOf`, `courseKey`, `withPresentation`, `courseLength`, `drawnLength`, `sameLayout`, `LAYOUT_MOVE_TOLERANCE`, `LAYOUT_LENGTH_TOLERANCE`, `LAYOUT_TURN_TOLERANCE` and their types (`./engine` and `./user-data`): what of a race changes a time (its course) and what does not (its name and colours), its road length, and whether a changed course still races like the old one (start and finish within 10 m, length within 10 m). See "Course, presentation and layouts" in `viewer/ENGINE.md`.
 - `ctx.races.courseLength(race)`: a race's road length on the loaded map, once the road graph is there.
 
 ## 0.2.3 — 2026-12-19

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { courseKey, courseLength, courseOf, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, type LegLength } from './race-course.ts';
+import { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, type LegLength } from './race-course.ts';
 import { inFrame, newRace, type PackageStamp, type RaceDoc } from './race-model.ts';
 import { DEFAULT_RAMP } from './ramp.ts';
 
@@ -75,6 +75,16 @@ describe('courseLength', () => {
     c.start = { x: 0, z: 0, yaw: NORTH };
     c.checkpoints = [{ x: 0, z: -100, yaw: NORTH }, { x: 100, z: -100, yaw: Math.PI / 2 }];
     assert.equal(courseLength(c, grid), 3 * (100 + 100 + 200));
+  });
+
+  it('draws a leg from the gate along the route to the next gate, never shorter than the straight line', () => {
+    // gates 10 m beside a road whose route runs from (10, 0) to (10, −100)
+    const a = { x: 0, z: 0, yaw: NORTH };
+    const b = { x: 0, z: -100, yaw: NORTH };
+    assert.equal(drawnLength(a, [10, 0, 0, 10, -100, 0], b), 120);
+    // a route between road points that both lie near one gate
+    assert.ok(drawnLength(a, [0, -50, 0, 0, -50, 0], b) >= 100);
+    assert.equal(drawnLength(a, [], b), 100);
   });
 
   it('is unknown when a leg has no route or the race no start', () => {
