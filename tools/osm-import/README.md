@@ -12,6 +12,43 @@ The last line starts the game in the new map and opens the browser (the same as 
 
 `--osm` is an OpenStreetMap extract that holds the area, for example a country from [download.geofabrik.de](https://download.geofabrik.de). The other data is read over the network, only the part around the square (a few MB). Everything is written below `data/`, which is git-ignored: a world shows a place, so it stays private like every package.
 
+## A square across a border
+
+An extract holds one country or region. For a square that touches two of them, join their extracts into one file first. You need [osmium-tool](https://osmcode.org/osmium-tool/) (`dnf install osmium-tool`, `apt install osmium-tool` or `brew install osmium-tool`).
+
+```sh
+mkdir -p data/osm
+curl -fL -o data/osm/<country-a>-latest.osm.pbf <url of the extract of country A>
+curl -fL -o data/osm/<region-b>-latest.osm.pbf <url of the extract of region B>
+osmium fileinfo -e data/osm/<country-a>-latest.osm.pbf   # a file cut off in the download stops with "unexpected EOF": download it again
+osmium fileinfo -e data/osm/<region-b>-latest.osm.pbf
+osmium merge data/osm/<country-a>-latest.osm.pbf data/osm/<region-b>-latest.osm.pbf -o data/osm/<name>.osm.pbf
+```
+
+Then run the three commands at the top with `--osm data/osm/<name>.osm.pbf`. The objects both extracts hold along the border are kept once.
+
+- **Where to download:** [download.geofabrik.de](https://download.geofabrik.de) has countries and their regions. When it is slow, a mirror such as [download.openstreetmap.fr](https://download.openstreetmap.fr/extracts/) has the same extracts. Take the smallest regions that hold the square.
+- **A faster import:** osm-import reads the whole extract. To read less, first cut the merged file to the square with a margin of a few kilometres: `osmium extract -b <min lon>,<min lat>,<max lon>,<max lat> data/osm/<name>.osm.pbf -o data/osm/<name>-cut.osm.pbf`.
+- **Aerial look:** a square across a border often also lies across Sentinel-2 tiles. The tool joins the scenes by itself (see "Aerial look" below).
+- **Heights at the border:** the terrain comes from GLO-30 on both sides, so it has no seam. Roads join where OpenStreetMap joins them.
+
+## OpenStreetMap world or swisstopo world
+
+Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is much more exact. Outside it, OpenStreetMap is the only source this project can use. A world is made from one source or the other: the two are not mixed yet.
+
+| | swisstopo world | OpenStreetMap world (this tool) |
+|---|---|---|
+| Where | Switzerland | Anywhere on Earth |
+| Size | A canton or the whole country, in 16 km blocks that load while you drive | One square of the size you choose (16 km fills one root tile), loaded as one world |
+| Coordinates | LV95, the Swiss grid: the `?at=` links and races match the real place | A grid of its own, centred on the square: positions do not match LV95, and every import starts at the same coordinates |
+| Terrain | swissALTI3D, 0.5 to 2 m, bare ground | GLO-30, 30 m, a surface model: no kerbs, embankments or ditches; tree tops stay under closed forest |
+| Aerial look | SWISSIMAGE, 10 cm to 2 m | Sentinel-2, 10 m |
+| Buildings | swissBUILDINGS3D, measured walls and roofs | Footprints from OpenStreetMap; heights and roofs from tags, else estimated |
+| Roads | swissTLM3D, 3D lines with real heights, bridges and tunnels | OpenStreetMap lines; heights from the terrain, bridges and tunnels estimated from the crossings. Junctions follow the mapped curves |
+| Map, places, addresses | Swiss map, place names and addresses | The Swiss outline and places are left out |
+| Licence of a published package | swisstopo open data, with the credit | ODbL: share-alike |
+| Network | Downloaded once, then offline | The extract once; GLO-30, Sentinel-2 and WorldCover read over the network for each import |
+
 ## Sources
 
 | Data | Used as | Terms |
