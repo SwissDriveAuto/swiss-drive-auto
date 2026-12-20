@@ -135,7 +135,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Tüm notlar',
   'settings.option.notes.choice.noKeyHints': 'Tuş ipuçları olmadan',
   'settings.option.notes.choice.none': 'Kapalı',
-  'settings.option.showCoords.label': 'Koordinatlar: enlem ve boylam, LV95 doğu ve kuzey, deniz seviyesinden yükseklik',
+  'settings.option.showCoords.label': 'Koordinatlar: enlem ve boylam, harita koordinatları doğu ve kuzey, deniz seviyesinden yükseklik',
   'settings.option.showAddress.label': 'Konum satırı: adres, sokak, otoyol ve çıkış ya da yerleşim yeri',
   'settings.option.showAddress.note': 'adres katmanı olan dünya paketleri',
   'settings.option.minimap.label': 'Mini harita (sağ altta): yollar, rota ve yarış kapıları',

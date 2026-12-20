@@ -135,7 +135,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Alle Hinweise',
   'settings.option.notes.choice.noKeyHints': 'Keine Tastentipps',
   'settings.option.notes.choice.none': 'Keine',
-  'settings.option.showCoords.label': 'Koordinaten: Breite und Länge, LV95 Ost und Nord, Höhe über Meer',
+  'settings.option.showCoords.label': 'Koordinaten: Breite und Länge, Kartenkoordinaten Ost und Nord, Höhe über Meer',
   'settings.option.showAddress.label': 'Standortzeile: Adresse, Strasse, Autobahn und Ausfahrt oder Ortschaft',
   'settings.option.showAddress.note': 'Weltpakete mit der Adressebene',
   'settings.option.minimap.label': 'Minikarte (unten rechts): Strassen, Route und Renntore',

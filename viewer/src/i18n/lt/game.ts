@@ -15,7 +15,7 @@ export const game: Messages<typeof en> = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Kopijuoti padėtį',
-  'game.stats.copy.title': 'Kopijuoti padėtį (LV95, aukštis, kryptis ir nuoroda, atverianti peržiūros programą šioje vietoje)',
+  'game.stats.copy.title': 'Kopijuoti padėtį (žemėlapio koordinatės, aukštis, kryptis ir nuoroda, atverianti peržiūros programą šioje vietoje)',
   'game.stats.noPosition': 'padėties dar nėra',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} piešim.  {tris}k trik.  graf. {quality}',

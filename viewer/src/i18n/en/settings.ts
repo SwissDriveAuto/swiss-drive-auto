@@ -133,7 +133,7 @@ export const settings = {
   'settings.option.notes.choice.all': 'All notes',
   'settings.option.notes.choice.noKeyHints': 'No key hints',
   'settings.option.notes.choice.none': 'None',
-  'settings.option.showCoords.label': 'Coordinates: latitude and longitude, LV95 east and north, height above sea level',
+  'settings.option.showCoords.label': 'Coordinates: latitude and longitude, map coordinates east and north, height above sea level',
   'settings.option.showAddress.label': 'Location line: address, street, motorway and exit, or locality',
   'settings.option.showAddress.note': 'world packages with the address layer',
   'settings.option.minimap.label': 'Minimap (bottom right): roads, route and race gates',

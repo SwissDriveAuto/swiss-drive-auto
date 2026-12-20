@@ -139,7 +139,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Toate notele',
   'settings.option.notes.choice.noKeyHints': 'Fără indicii de taste',
   'settings.option.notes.choice.none': 'Niciuna',
-  'settings.option.showCoords.label': 'Coordonate: latitudine și longitudine, LV95 est și nord, altitudine',
+  'settings.option.showCoords.label': 'Coordonate: latitudine și longitudine, coordonatele hărții est și nord, altitudine',
   'settings.option.showAddress.label': 'Linia de locație: adresă, stradă, autostradă și ieșire, sau localitate',
   'settings.option.showAddress.note': 'pachete de lume cu stratul de adrese',
   'settings.option.minimap.label': 'Minihartă (dreapta jos): drumuri, traseu și porțile cursei',
