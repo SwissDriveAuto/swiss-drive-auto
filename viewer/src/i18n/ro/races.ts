@@ -356,6 +356,7 @@ export const races: Messages<typeof en> = {
   // race stats from a host and the "All times" dialog (race-board.ts, race-board-dialog.ts)
   'races.table.plays': 'Jocuri',
   'races.stats.playsTip': { one: '{count} joc al tuturor jucătorilor', few: '{count} jocuri ale tuturor jucătorilor', other: '{count} de jocuri ale tuturor jucătorilor' },
+  'races.stats.playsCount': { one: '{count} joc', few: '{count} jocuri', other: '{count} de jocuri' },
   'races.stats.lastPlay': 'Ultimul joc: {date}',
   'races.stats.hostTypical': 'Timpul obișnuit al tuturor ({category}): {time}',
   'races.stats.ownTypical': 'Timpul tău obișnuit ({category}): {time}',

@@ -348,6 +348,7 @@ export const races: Messages<typeof en> = {
   // race stats from a host and the "All times" dialog (race-board.ts, race-board-dialog.ts)
   'races.table.plays': 'Gieus',
   'races.stats.playsTip': { one: '{count} gieu da tut ils giugaders', other: '{count} gieus da tut ils giugaders' },
+  'races.stats.playsCount': { one: '{count} gieu', other: '{count} gieus' },
   'races.stats.lastPlay': 'Ultim gieu: {date}',
   'races.stats.hostTypical': 'Temp usità da tuts ({category}): {time}',
   'races.stats.ownTypical': 'Tes temp usità ({category}): {time}',

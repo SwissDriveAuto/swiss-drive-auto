@@ -67,6 +67,8 @@ import { packageStamp, Races } from './races.ts';
 import { DesignLayer, type RoadStorage } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
+import { LeaderboardDialog } from './race-board-dialog.ts';
+import { localLeaderboard, type LeaderboardSource } from './race-board.ts';
 import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
 import type { UserStore } from './user-store.ts';
@@ -82,7 +84,8 @@ import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
-import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent } from './plugins.ts';
+import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
+import { iconButton, titleRow } from './ui-buttons.ts';
 
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
@@ -394,6 +397,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function showFinished(result: RaceFinishedEvent | undefined): void {
     finishShown = result;
     const nodes = result ? pluginNodes('race.finished', (entry) => entry.render(structuredClone(result))) : [];
+    // a counted run: the race's name with its "All times" first
+    if (result?.counts) {
+      const ref: RaceRef = { id: result.raceId, name: result.race.name, race: structuredClone(result.race) };
+      nodes.unshift(titleRow(result.race.name, undefined, 'panel-title race-finished-head'));
+      (nodes[0] as HTMLElement).append(iconButton('board', t('races.board.openTip'), () => openBoard(ref)));
+    }
     finishedEl.replaceChildren(...nodes);
     finishedEl.hidden = !nodes.length;
   }
@@ -524,6 +533,21 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
   container.appendChild(confirmDialog.root);
+  /** A race's "All times" dialog (race-board-dialog.ts), over everything; it takes the keys while it is open. */
+  const boardDialog = new LeaderboardDialog();
+  boardDialog.onToggle = (open) => open && document.pointerLockElement && document.exitPointerLock();
+  container.appendChild(boardDialog.root);
+  /** Opens a race's "All times": the source of the first `races.leaderboard` entry with one, else the player's own results; the entries' tabs. */
+  function openBoard(race: RaceRef): void {
+    const entries = plugins.slots.get('races.leaderboard');
+    let source: LeaderboardSource | undefined;
+    for (const entry of entries) {
+      source = plugins.call('a races.leaderboard entry', () => entry.source?.(structuredClone(race)));
+      if (source) break;
+    }
+    const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.resultsOf(race.id), t('races.board.you')), tabs });
+  }
   /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -1238,6 +1262,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         showFinished(ev);
       },
       beforeRun: (race, how) => plugins.beforeRun({ raceId: race.id, race, start: how === 'teleport' ? 'teleport' : 'normal' }),
+      openBoard: (id) => openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) }),
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
@@ -1299,6 +1324,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         plugins.slots.get('races.raceActions').flatMap((entry) =>
           (plugins.call('a races.raceActions entry', () => entry.buttons(structuredClone(race))) ?? []).map((b) => ({ ...b, onClick: () => void plugins.call(`the race button "${b.label}"`, () => b.onClick()) })),
         ),
+      hasStats: () => plugins.slots.get('races.stats').length > 0,
+      loadStats: (ids) => {
+        const entry = plugins.slots.get('races.stats')[0];
+        return entry ? entry.load(ids) : Promise.resolve({});
+      },
+      openBoard,
       hasBoards: () => plugins.slots.get('races.board').length > 0,
       board: (race) => {
         for (const entry of plugins.slots.get('races.board')) {
@@ -1892,7 +1923,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.design = !!designer?.on;
-    const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || !!nav?.mapOpen, desktop.design);
+    const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!nav?.mapOpen, desktop.design);
     hideIdleCursor();
     if (change.activated) {
       container.classList.add('gamepad');
@@ -2146,7 +2177,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (walker && !renderer.xr.isPresenting) pollGamepad();
     settingsPage.update(performance.now());
     confirmDialog.update();
-    if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen;
+    if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen || boardDialog.isOpen;
     nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;
@@ -2225,7 +2256,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   plugins.slots.watch((slot) => {
     if (disposed) return;
     if (slot === 'settings.sections') settingsPage.refreshTabs();
-    else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board') raceMap?.render();
+    else if (slot === 'races.tabs' || slot === 'races.raceActions' || slot === 'races.board' || slot === 'races.stats') raceMap?.render();
     else if (slot === 'race.startPanel') races?.refreshPrompt();
     else if (slot === 'race.finished' && finishShown) showFinished(finishShown);
     else if (slot === 'hud.corner') renderCorner();
@@ -2328,6 +2359,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     await renderer.xr.getSession()?.end().catch(() => undefined);
     desktop.dispose();
     confirmDialog.dispose();
+    boardDialog.dispose();
     settingsPage.dispose();
     nav?.dispose();
     designer?.dispose();

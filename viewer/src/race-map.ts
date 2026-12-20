@@ -66,7 +66,9 @@ export interface RaceMapHost {
   hasBoards?(): boolean;
   /** The leaderboard of one of the player's own races; undefined: none (not published). */
   board?(race: RaceRef): readonly BoardClass[] | undefined;
-  /** A plugin gives race stats (plugins' `races.stats`): the list has a Plays column. Called once per drawn page. */
+  /** A plugin gives race stats (plugins' `races.stats`): the list has a Plays column. */
+  hasStats?(): boolean;
+  /** The stats of the races of one drawn page (called once per page while `hasStats`). */
   loadStats?: RaceStatsLoader;
   /** Opens a race's "All times" dialog (its icon button in each row). */
   openBoard?(race: RaceRef): void;
@@ -263,7 +265,8 @@ export function hostTimeCell(row: RaceRow, stats: RaceStats | undefined): HTMLEl
 /** The plays of a race (the plays and the last play in the tooltip); '–' without stats. */
 export function playsCell(stats: RaceStats | undefined): HTMLElement {
   if (!stats) return el('span', { className: 'race-no-time', textContent: '–' });
-  return el('span', { textContent: new Intl.NumberFormat(activeLocale()).format(stats.plays), title: playsTip(stats) });
+  // the number under the Plays heading; on a phone (no heading) the words
+  return el('span', { title: playsTip(stats) }, el('span', { className: 'plays-number', textContent: new Intl.NumberFormat(activeLocale()).format(stats.plays) }), el('span', { className: 'plays-text', textContent: t('races.stats.playsCount', { count: stats.plays }) }));
 }
 
 function ownTimeCell(row: RaceRow): HTMLElement {
@@ -473,7 +476,7 @@ export class RaceMap implements MapOverlay {
   private tab = MY_RACES;
   /** The plugin page on screen at the last render (its `onShow` runs each time it comes into view). */
   private pageShown: PluginPage | undefined;
-  /** The host's stats of the races on the pages drawn (plugins' `races.stats`); undefined: no host gives any. */
+  /** The host's stats of the races on the pages drawn (plugins' `races.stats`); undefined: the host cannot give any. */
   private readonly stats: PageStats | undefined;
 
   /** The designer's tools; Remove object only where the host can remove things. */
@@ -682,7 +685,7 @@ export class RaceMap implements MapOverlay {
     this.page = span.page;
     const picked = !e && this.listOpen && this.picked ? all.find((r) => r.id === this.picked) : undefined;
     // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
-    const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats };
+    const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats && !!this.host.hasStats?.() };
     const onPage = shown.slice(span.from, span.to);
     const rows = onPage.map((r) => this.tableRow(r, cols));
     const roads = this.host.roadEditor;
@@ -707,7 +710,7 @@ export class RaceMap implements MapOverlay {
       if (all.length || mine) parts.push(this.updateSearchRow(all.length > 0, mine));
       if (rows.length) parts.push(tableOf(rows, cols));
       // the host's stats of this page: one load per page (nothing while it is the same page)
-      this.stats?.want(onPage.map((r) => r.id));
+      if (cols.plays) this.stats?.want(onPage.map((r) => r.id));
       if (mine && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (all.length && !shown.length) {
         const query = this.search.value.trim();
@@ -759,7 +762,7 @@ export class RaceMap implements MapOverlay {
           ]
         : []),
     );
-    const stats = this.stats?.get(r.id);
+    const stats = cols.plays ? this.stats?.get(r.id) : undefined;
     return rowOf(
       {
         name: [nameOf(r.name, () => this.showRace(r.id)), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
@@ -922,7 +925,7 @@ export class RaceMap implements MapOverlay {
         'div',
         { className: 'race-picked-facts' },
         el('small', { textContent: facts }),
-        labelled(t('races.table.time'), timeCell(row, this.stats?.get(r.id))),
+        labelled(t('races.table.time'), timeCell(row, this.host.hasStats?.() ? this.stats?.get(r.id) : undefined)),
         ...(boardColumn ? [labelled(t('races.table.boardBest'), boardBestCell(r.board))] : []),
         labelled(t('races.table.best'), bestCell(row)),
       ),

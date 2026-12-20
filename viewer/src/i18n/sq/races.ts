@@ -354,6 +354,7 @@ export const races: Messages<typeof en> = {
   // race stats from a host and the "All times" dialog (race-board.ts, race-board-dialog.ts)
   'races.table.plays': 'Lojëra',
   'races.stats.playsTip': { one: '{count} lojë e të gjithë lojtarëve', other: '{count} lojëra të të gjithë lojtarëve' },
+  'races.stats.playsCount': { one: '{count} lojë', other: '{count} lojëra' },
   'races.stats.lastPlay': 'Loja e fundit: {date}',
   'races.stats.hostTypical': 'Koha e zakonshme e të gjithëve ({category}): {time}',
   'races.stats.ownTypical': 'Koha jote e zakonshme ({category}): {time}',

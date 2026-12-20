@@ -354,6 +354,7 @@ export const races: Messages<typeof en> = {
   // race stats from a host and the "All times" dialog (race-board.ts, race-board-dialog.ts)
   'races.table.plays': 'Oyunlar',
   'races.stats.playsTip': { one: 'Tüm oyuncuların {count} oyunu', other: 'Tüm oyuncuların {count} oyunu' },
+  'races.stats.playsCount': { one: '{count} oyun', other: '{count} oyun' },
   'races.stats.lastPlay': 'Son oyun: {date}',
   'races.stats.hostTypical': 'Herkesin olağan süresi ({category}): {time}',
   'races.stats.ownTypical': 'Olağan süren ({category}): {time}',

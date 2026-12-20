@@ -348,6 +348,7 @@ export const races: Messages<typeof en> = {
   // race stats from a host and the "All times" dialog (race-board.ts, race-board-dialog.ts)
   'races.table.plays': 'Partidas',
   'races.stats.playsTip': { one: '{count} partida de todos los jugadores', other: '{count} partidas de todos los jugadores' },
+  'races.stats.playsCount': { one: '{count} partida', other: '{count} partidas' },
   'races.stats.lastPlay': 'Última partida: {date}',
   'races.stats.hostTypical': 'Tiempo habitual de todos ({category}): {time}',
   'races.stats.ownTypical': 'Tu tiempo habitual ({category}): {time}',

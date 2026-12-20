@@ -356,6 +356,7 @@ export const races: Messages<typeof en> = {
   // race stats from a host and the "All times" dialog (race-board.ts, race-board-dialog.ts)
   'races.table.plays': 'Žaidimai',
   'races.stats.playsTip': { one: '{count} visų žaidėjų žaidimas', few: '{count} visų žaidėjų žaidimai', many: '{count} visų žaidėjų žaidimo', other: '{count} visų žaidėjų žaidimų' },
+  'races.stats.playsCount': { one: '{count} žaidimas', few: '{count} žaidimai', many: '{count} žaidimo', other: '{count} žaidimų' },
   'races.stats.lastPlay': 'Paskutinis žaidimas: {date}',
   'races.stats.hostTypical': 'Visų įprastas laikas ({category}): {time}',
   'races.stats.ownTypical': 'Tavo įprastas laikas ({category}): {time}',
