@@ -75,7 +75,9 @@ If personal information is found in the history, stop and tell the owner; do not
 
 ### Plan work as GitHub issues
 
-- Work is planned on GitHub: the project board, the milestones, and epics as parent issues with tasks as sub-issues (see `CONTRIBUTING.md`).
+- Work is planned on GitHub: the [project board](https://github.com/users/firepol-ai/projects/1), the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones), and epics as parent issues with tasks as sub-issues (see `CONTRIBUTING.md`).
+- Start from the plan. When someone asks what they can work on, what is planned, or how to help, list the open milestones and the tasks that are not blocked (the board view "Ready to start", or `gh issue list`) and suggest those first. Say which milestone each task belongs to.
+- Before you propose or start a feature or fix, search the open and closed issues for it (`gh issue list --search "<words>" --state all`). If an issue exists, work from it, or suggest a comment on it; do not draft a duplicate. Tell the person when the feature is already built.
 - Before you start a new feature or a larger fix, make sure a task issue exists for it. If none exists, write one first, using the task template (`.github/ISSUE_TEMPLATE/task.md`): Simplified Technical English, with Today, Steps, Done when, Needs, the suggested model, effort, Codex review and token estimate, and Agent notes for the agent that picks it up.
 - A coding agent drafts the issue and asks the owner (or the person it works for) before it posts anything to GitHub. The same applies when someone asks to note ideas or plan work for later: suggest issues, and post them only after a yes.
 - Issues are public: the rules of §1 apply to them too.
