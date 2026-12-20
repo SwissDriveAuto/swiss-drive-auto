@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -12,6 +12,7 @@ import { readRoads } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
+import { checkOutput } from './main.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, type Raster } from './rasters.ts';
@@ -284,4 +285,24 @@ test('height tiles say where they lie', async () => {
   assert.deepEqual(image.getBoundingBox(), [5_500_000, 5_200_000, 5_501_000, 5_201_000]);
   const [data] = (await image.readRasters()) as unknown as [Float32Array];
   assert.ok(Math.abs(data[0]! - 1.495) < 1e-3);
+});
+
+test('writes only into a new folder or one it made before', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-out-'));
+  try {
+    const src = path.join(dir, 'swisstopo');
+    await checkOutput(src);
+    await mkdir(src);
+    await checkOutput(src);
+    await writeFile(path.join(src, 'manifest.json'), JSON.stringify({ source: 'osm-import', entries: [] }));
+    await checkOutput(src);
+    // the swisstopo downloads of a data folder
+    await writeFile(path.join(src, 'manifest.json'), JSON.stringify({ source: 'swisstopo-download', entries: [] }));
+    await assert.rejects(checkOutput(src), /did not make/);
+    await rm(path.join(src, 'manifest.json'));
+    await writeFile(path.join(src, 'tile.tif'), '');
+    await assert.rejects(checkOutput(src), /did not make/);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });

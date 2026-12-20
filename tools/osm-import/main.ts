@@ -4,7 +4,7 @@
  * the world from open data: OpenStreetMap (an `.osm.pbf` extract), Copernicus
  * heights, Sentinel-2 imagery and ESA WorldCover. See README.md.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { strToU8, zipSync } from 'fflate';
@@ -60,6 +60,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const area: Rect = { minE: ORIGIN.e0 - half, minN: ORIGIN.n0 - half, maxE: ORIGIN.e0 + half, maxN: ORIGIN.n0 + half };
   // one ring of 1 km cells more, so the tiles at the edge have heights on both sides
   const wide: Rect = { minE: area.minE - KM, minN: area.minN - KM, maxE: area.maxE + KM, maxN: area.maxN + KM };
+  const out = path.resolve(values.out);
+  await checkOutput(path.join(out, 'swisstopo'));
 
   const osm = await readExtract(path.resolve(values.osm), frameBbox(frame, area, 300), log);
   const map = new LocalMap(osm, frame);
@@ -118,7 +120,6 @@ export async function run(argv: string[], log: (line: string) => void = console.
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);
 
   // ---- the files
-  const out = path.resolve(values.out);
   const pkg = new SourcePackage(path.join(out, 'swisstopo'));
   const scene = values.imagery ? { url: values.imagery, id: path.basename(path.dirname(values.imagery)), date: /_(\d{4})(\d\d)(\d\d)_/.exec(values.imagery)?.slice(1).join('-') ?? date } : await findScene(bbox, `${new Date().getFullYear() - 1}-05-01T00:00:00Z`, new Date().toISOString());
   log(`imagery: Sentinel-2 scene ${scene.id}`);
@@ -155,6 +156,27 @@ export async function run(argv: string[], log: (line: string) => void = console.
   log(`\nBuild it:  npm run map:world -- --data-dir ${show(out)} --area ${show(areaFile)}`);
   log(`Play it:   npm run play -- ${path.basename(out)}`);
   return 0;
+}
+
+/**
+ * The source folder written may be new, empty or one this tool wrote before:
+ * never one with other files (the swisstopo downloads of a data folder),
+ * whose manifest the import would replace.
+ */
+export async function checkOutput(dir: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  if (!names.length) return;
+  const source = await readFile(path.join(dir, 'manifest.json'), 'utf8').then(
+    (text) => (JSON.parse(text) as { source?: unknown }).source,
+    () => undefined,
+  );
+  if (source !== 'osm-import') throw new Error(`${dir} holds source files osm-import did not make: name a new folder with --out, e.g. data/osm-<name>`);
 }
 
 /** Every 50th value, enough for the log line. */
