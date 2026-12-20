@@ -2536,6 +2536,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return teleportQueries;
       },
       /** Races, the 3D designer and the map's race panel (tests). */
+      get players() {
+        return players;
+      },
       get races() {
         return races;
       },
