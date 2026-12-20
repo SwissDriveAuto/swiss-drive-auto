@@ -389,15 +389,18 @@ test('a scene named by its URL takes its id and date from it', () => {
   assert.equal(namedScene('https://example.test/scene/TCI.tif').date, '');
 });
 
-test('a true-colour raster has data inside its edge and away from its empty pixels', () => {
-  // 4 × 4 pixels of 10 m, the top left one empty
-  const data = new Uint8Array(4 * 4 * 3).fill(100);
-  data.fill(0, 0, 3);
-  const r: Raster = { x0: 0, y0: 40, dx: 10, dy: 10, width: 4, height: 4, bands: 3, data };
-  assert.equal(hasData(r, 25, 15), true);
-  assert.equal(hasData(r, 10, 30), false, 'next to the empty pixel');
-  assert.equal(hasData(r, 38, 15), false, 'beyond the last pixel centre');
-  assert.equal(hasData(r, 55, 15), false, 'outside');
+test('a true-colour raster has data inside its edge and away from its empty part, black shadows included', () => {
+  // 10 × 10 pixels of 10 m: the western 4 columns empty (black), one black pixel of shadow at column 7, row 7
+  const data = new Uint8Array(10 * 10 * 3).fill(100);
+  for (let w = 0; w < 10; w++) data.fill(0, w * 30, w * 30 + 12);
+  data.fill(0, (7 * 10 + 7) * 3, (7 * 10 + 8) * 3);
+  const r: Raster = { x0: 0, y0: 100, dx: 10, dy: 10, width: 10, height: 10, bands: 3, data };
+  assert.equal(hasData(r, 65, 55), true);
+  assert.equal(hasData(r, 75, 25), true, 'on the shadow');
+  assert.equal(hasData(r, 20, 55), false, 'in the empty part');
+  assert.equal(hasData(r, 40, 55), false, 'next to the empty part');
+  assert.equal(hasData(r, 98, 55), false, 'beyond the last pixel centre');
+  assert.equal(hasData(r, 120, 55), false, 'outside');
 });
 
 test('an image cell fills what no scene covers with its mean colour, and is left out when none covers it', () => {

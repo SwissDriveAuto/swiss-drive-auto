@@ -240,20 +240,36 @@ const TONE = Uint8Array.from({ length: 256 }, (_, v) => Math.round(255 * (v / 25
 /** A colour (sRGB) and the index of the scene it comes from. */
 export type SceneColour = [number, number, number, number];
 
+/** Half the side of the block round a black pixel of a true-colour scene that decides whether it is empty, pixels. */
+const EMPTY_REACH = 2;
+
 /**
  * Whether a raster has data all round a point (the four pixels its value is
- * taken from): not beyond its edge, and none of them empty (0 in every band,
- * the empty pixels of a true-colour scene).
+ * taken from): not beyond its edge, and none of them empty. A true-colour
+ * scene marks its empty pixels 0 in every band, but a pixel in deep shadow
+ * can be black too: a black pixel is empty only where most of the block
+ * round it is black (the empty parts of a scene are kilometres wide, at the
+ * edge of the satellite's pass).
  */
 export function hasData(r: Raster, x: number, y: number): boolean {
   const cx = Math.floor((x - r.x0) / r.dx - 0.5);
   const cy = Math.floor((r.y0 - y) / r.dy - 0.5);
   if (cx < 0 || cy < 0 || cx + 1 >= r.width || cy + 1 >= r.height) return false;
-  for (const [c, w] of [[cx, cy], [cx + 1, cy], [cx, cy + 1], [cx + 1, cy + 1]] as const) {
-    let sum = 0;
-    for (let k = 0; k < r.bands; k++) sum += r.data[(w * r.width + c) * r.bands + k]!;
-    if (sum === 0) return false;
-  }
+  const black = (c: number, w: number): boolean => {
+    for (let k = 0; k < r.bands; k++) if (r.data[(w * r.width + c) * r.bands + k]) return false;
+    return true;
+  };
+  // most of the block round it black: so also the pixels along the edge of an empty part
+  const empty = (c: number, w: number): boolean => {
+    let [dark, all] = [0, 0];
+    for (let j = Math.max(0, w - EMPTY_REACH); j <= Math.min(r.height - 1, w + EMPTY_REACH); j++)
+      for (let i = Math.max(0, c - EMPTY_REACH); i <= Math.min(r.width - 1, c + EMPTY_REACH); i++) {
+        all++;
+        if (black(i, j)) dark++;
+      }
+    return dark * 2 > all;
+  };
+  for (const [c, w] of [[cx, cy], [cx + 1, cy], [cx, cy + 1], [cx + 1, cy + 1]] as const) if (black(c, w) && empty(c, w)) return false;
   return true;
 }
 
