@@ -34,6 +34,8 @@ export interface PlayersDoc {
   /** The current driver (one of `players`). */
   current: string;
   players: Player[];
+  /** The highest number a player's id (`player-<n>`) was ever given, so an id is never given twice. */
+  counter: number;
 }
 
 export const PLAYER_LIMITS = { name: 40, players: 16 } as const;
@@ -65,10 +67,15 @@ export function checkPlayers(json: unknown): PlayersDoc {
       if (typeof v.colour !== 'string' || !COLOUR_RE.test(v.colour)) p.add(`${at}.colour`, 'not #rrggbb');
     });
     if (typeof json.current !== 'string' || !ids.has(json.current)) p.add('current', 'not one of the players');
+    const highest = Math.max(0, ...[...ids].map(idNumber));
+    if (!Number.isInteger(json.counter) || (json.counter as number) < highest || (json.counter as number) > 1_000_000) p.add('counter', 'not a whole number from the highest player number');
   }
   p.throwIfAny('players');
   return { ...json, format: PLAYERS_FORMAT } as unknown as PlayersDoc;
 }
+
+/** The number of a player's id (`player-<n>`), 0 for another id. */
+const idNumber = (id: string): number => Number(/^player-(\d{1,7})$/.exec(id)?.[1] ?? 0);
 
 /** A name as stored: spaces trimmed and single, at most `PLAYER_LIMITS.name` characters. */
 export const cleanName = (name: string): string => name.trim().replace(/\s+/g, ' ').slice(0, PLAYER_LIMITS.name);
@@ -102,21 +109,19 @@ export function nearPlayer(name: string, players: readonly Player[]): Player | u
 /** The list before any change: player 1 alone, named `name`. */
 export function defaultPlayers(name: string, now = new Date()): PlayersDoc {
   const t = now.toISOString();
-  return { format: PLAYERS_FORMAT, version: 1, id: PLAYERS_ID, created: t, updated: t, current: FIRST_PLAYER, players: [{ id: FIRST_PLAYER, name: cleanName(name), colour: PLAYER_COLOURS[0]! }] };
+  return { format: PLAYERS_FORMAT, version: 1, id: PLAYERS_ID, created: t, updated: t, current: FIRST_PLAYER, players: [{ id: FIRST_PLAYER, name: cleanName(name), colour: PLAYER_COLOURS[0]! }], counter: idNumber(FIRST_PLAYER) };
 }
 
 /** The list with a new player (the current driver from now on); undefined when the name is empty or the list is full. */
 export function addPlayer(doc: PlayersDoc, name: string, now = new Date()): { doc: PlayersDoc; player: Player } | undefined {
   const n = cleanName(name);
   if (!n || doc.players.length >= PLAYER_LIMITS.players) return undefined;
-  const used = new Set(doc.players.map((p) => p.id));
-  // ids are never reused, so the results of a merged player cannot come back to a new one
-  let i = Math.max(0, ...doc.players.map((p) => Number(/^player-(\d+)$/.exec(p.id)?.[1] ?? 0))) + 1;
-  while (used.has(`player-${i}`)) i++;
+  // ids are never given twice, so results a merge left behind (a file it could not write) never go to a new player
+  const i = Math.max(doc.counter, ...doc.players.map((p) => idNumber(p.id))) + 1;
   const colours = new Set(doc.players.map((p) => p.colour));
   const colour = PLAYER_COLOURS.find((c) => !colours.has(c)) ?? PLAYER_COLOURS[doc.players.length % PLAYER_COLOURS.length]!;
   const player: Player = { id: `player-${i}`, name: n, colour };
-  return { doc: { ...doc, updated: now.toISOString(), current: player.id, players: [...doc.players, player] }, player };
+  return { doc: { ...doc, updated: now.toISOString(), current: player.id, players: [...doc.players, player], counter: i }, player };
 }
 
 /** The list with player `id` renamed (unchanged when the name is empty). */

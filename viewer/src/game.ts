@@ -69,6 +69,8 @@ import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
 import { LeaderboardDialog } from './race-board-dialog.ts';
 import { localLeaderboard, type LeaderboardSource } from './race-board.ts';
+import { FIRST_PLAYER, LocalPlayers, PLAYER_COLOURS } from './players.ts';
+import { PlayersDialog } from './players-dialog.ts';
 import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
 import type { UserStore } from './user-store.ts';
@@ -149,10 +151,12 @@ export interface GameFeatures {
   xr: boolean;
   /** The package's address layer: the location line, building addresses as map destinations and removal labels; off: the layer is ignored even when the package has it. Optional (added in 0.1.1, default on), so features typed against 0.1.0 still compile. */
   addresses?: boolean;
+  /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept. Off: one player, no names. Optional (added in 0.3.0, default on). */
+  localPlayers?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: true };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -550,7 +554,35 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (source) break;
     }
     const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.resultsOf(race.id), t('races.board.you')), tabs });
+    const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), tabs });
+  }
+  /** The players of this computer (players.ts), with a user store and the feature on. */
+  const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;
+  /** The "Players" dialog (players-dialog.ts), over everything; it takes the keys while it is open. */
+  const playersDialog = players
+    ? new PlayersDialog({
+        players,
+        async merge(from, into) {
+          if (!races) throw new Error('the races are not loaded');
+          const r = races;
+          await players.merge(from, into, (f, i) => r.mergePlayerResults(f, i));
+        },
+        ask(question, onYes, opts) {
+          if (document.pointerLockElement) document.exitPointerLock();
+          confirmDialog.ask(question, onYes, opts);
+        },
+        note: (text) => hud.setNote(text),
+      })
+    : undefined;
+  if (players && playersDialog) {
+    playersDialog.onToggle = (open) => {
+      if (open && document.pointerLockElement) document.exitPointerLock();
+      desktop.setPaused(open || !!nav?.mapOpen || settingsPage.isOpen);
+    };
+    container.appendChild(playersDialog.root);
+    players.subscribe(() => races?.driverChanged());
+    void players.load();
   }
   /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
@@ -559,7 +591,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
-  const hiddenActions: ReadonlySet<ActionId> = new Set(features.removals && userStore ? [] : (['design-remove-map'] as const));
+  const hiddenActions: ReadonlySet<ActionId> = new Set<ActionId>([...(features.removals && userStore ? [] : (['design-remove-map'] as const)), ...(players ? [] : (['race-driver'] as const))]);
   const settingsPage = new SettingsPage({
     hiddenActions,
     settings: () => settings,
@@ -1220,7 +1252,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
       },
       vehicle: () => (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))),
-      startKeys: () => ({ key: boundKeys('race-start').split(' / ')[0]!, pad: padText(settings.bindings, 'drive') }),
+      startKeys: () => ({ key: boundKeys('race-start').split(' / ')[0]!, pad: padText(settings.bindings, 'drive'), driver: boundKeys('race-driver').split(' / ')[0]! }),
+      ...(players && playersDialog ? { driver: () => players.current, openPlayers: () => playersDialog.open() } : {}),
       editOnMap(id) {
         void r.edit(id).then(() => {
           const st = r.current(id)?.start;
@@ -1519,6 +1552,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
         break;
       }
+      case 'race-driver':
+        if (!players) break;
+        if (races?.racing) hud.setNote(t('game.race.on'));
+        else if (!races?.prompt) hud.setNote(t('game.race.noStart'));
+        else
+          void players.next().then(
+            (p) => hud.setNote(t('races.players.nowDriving', { name: p.name })),
+            (err: unknown) => hud.setNote(t('races.players.failed', { error: err instanceof Error ? err.message : String(err) })),
+          );
+        break;
       case 'race-abort':
         if (races?.racing) askConfirm(t(races.run?.counts ? 'game.race.abortRace' : 'game.race.abortTest'), () => races?.racing && races.abort());
         else races?.abort();
@@ -2364,6 +2407,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     desktop.dispose();
     confirmDialog.dispose();
     boardDialog.dispose();
+    playersDialog?.dispose();
     settingsPage.dispose();
     nav?.dispose();
     designer?.dispose();

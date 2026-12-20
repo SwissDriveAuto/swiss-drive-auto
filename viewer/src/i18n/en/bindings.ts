@@ -73,6 +73,8 @@ export const bindings = {
   'bindings.action.raceStart.short': 'start the race',
   'bindings.action.raceAbort.label': 'Abort the race (pad: hold)',
   'bindings.action.raceAbort.short': 'abort the race (hold)',
+  'bindings.action.raceDriver.label': 'At a race start: the next player drives',
+  'bindings.action.raceDriver.short': 'next driver',
   'bindings.action.designAdd.label': 'Add a checkpoint here (where and how you stand or the car stands)',
   'bindings.action.designAdd.short': 'add checkpoint here',
   'bindings.action.designAddRamp.label': 'Add a ramp here',

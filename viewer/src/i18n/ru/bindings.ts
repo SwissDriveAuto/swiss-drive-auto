@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'начать гонку',
   'bindings.action.raceAbort.label': 'Прервать гонку (геймпад: удерживать)',
   'bindings.action.raceAbort.short': 'прервать гонку (удерживать)',
+  'bindings.action.raceDriver.label': 'На старте гонки: ведёт следующий игрок',
+  'bindings.action.raceDriver.short': 'следующий водитель',
   'bindings.action.designAdd.label': 'Добавить контрольную точку здесь (там и так, как стоишь ты или машина)',
   'bindings.action.designAdd.short': 'добавить контрольную точку',
   'bindings.action.designAddRamp.label': 'Добавить трамплин здесь',

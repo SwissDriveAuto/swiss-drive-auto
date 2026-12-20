@@ -120,6 +120,7 @@ export const ACTIONS = [
   { id: 'drive-run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
   { id: 'race-start', group: 'drive', kind: 'button', modes: MODES, keys: ['Enter', 'NumpadEnter'] },
   { id: 'race-abort', group: 'drive', kind: 'button', keys: ['Backspace'], pad: ['b8'], longPress: true },
+  { id: 'race-driver', group: 'drive', kind: 'button', modes: MODES, keys: ['KeyP'], only: 'keys' },
   // the race designer in the world (it acts over walking, flying and driving)
   { id: 'design-add', group: 'design', kind: 'button', keys: ['Insert'], pad: ['b11'] },
   { id: 'design-add-ramp', group: 'design', kind: 'button', keys: ['Home'] },

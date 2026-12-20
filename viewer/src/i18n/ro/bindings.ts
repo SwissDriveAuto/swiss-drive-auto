@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'pornește cursa',
   'bindings.action.raceAbort.label': 'Abandonează cursa (gamepad: ține apăsat)',
   'bindings.action.raceAbort.short': 'abandonează cursa (ține apăsat)',
+  'bindings.action.raceDriver.label': 'La startul unei curse: conduce jucătorul următor',
+  'bindings.action.raceDriver.short': 'șoferul următor',
   'bindings.action.designAdd.label': 'Adaugă aici un punct de control (unde și cum stai tu sau mașina)',
   'bindings.action.designAdd.short': 'adaugă punct de control aici',
   'bindings.action.designAddRamp.label': 'Adaugă aici o rampă',

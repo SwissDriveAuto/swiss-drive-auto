@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'cumenzar la cursa',
   'bindings.action.raceAbort.label': 'Interrumper la cursa (gamepad: tegnair smatgà)',
   'bindings.action.raceAbort.short': 'interrumper la cursa (tegnair)',
+  'bindings.action.raceDriver.label': 'A la partenza d’ina cursa: il proxim giugader maina',
+  'bindings.action.raceDriver.short': 'proxim manischader',
   'bindings.action.designAdd.label': 'Agiuntar qua in punct da controlla (nua e co che ti u l’auto stais)',
   'bindings.action.designAdd.short': 'punct da controlla qua',
   'bindings.action.designAddRamp.label': 'Agiuntar qua ina rampa',
