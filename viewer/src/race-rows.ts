@@ -6,7 +6,7 @@
  * the same columns the same way. The category marker of a class (`classMarker`)
  * is the one every screen uses for "car with trees" and the like.
  */
-import { classResults, RECENT_RUNS, type RaceClass, type RaceDoc, type ResultDoc } from './race-model.ts';
+import { classResults, RECENT_RUNS, type PlayerResults, type RaceClass, type RaceDoc } from './race-model.ts';
 import type { RaceEstimate } from './race-time.ts';
 import { t, type EngineKey } from './locale.ts';
 
@@ -80,7 +80,8 @@ export interface RaceRow {
 /** What a row is made of: the race's facts (a `RaceDoc`'s or the list's summary), its results and its estimate. */
 export interface RaceRowInput {
   race: { id: string; name: string; kind: RaceDoc['kind']; laps: number; gates: number; ramps: number };
-  results?: ResultDoc;
+  /** The driver's results of the race (race-model.ts `playerResults`). */
+  results?: PlayerResults;
   estimate?: Pick<RaceEstimate, 'length' | 'seconds'>;
 }
 

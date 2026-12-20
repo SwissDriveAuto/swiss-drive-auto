@@ -5,7 +5,9 @@
  * time with the vehicle in use, and offers one action as a button with its
  * key cap and pad glyph (clickable too): start, get in and start, or the
  * remedy when the race cannot start as it is (close the editor, save the
- * draft, edit it), with the reason in words. `startPrompt` decides (pure,
+ * draft, edit it), with the reason in words. With several local players it
+ * names the driver whose run it is (a click opens the players, a key picks
+ * the next one). `startPrompt` decides (pure,
  * tested); `RacePromptPanel` draws it.
  */
 import { formatRaceTime, type RaceKind } from './race-model.ts';
@@ -43,6 +45,14 @@ export interface PromptInput {
   best?: number;
   /** Length of the race (all laps), m. */
   length?: number;
+  /** The driver whose run it would be (players.ts). */
+  driver?: PromptDriver;
+}
+
+export interface PromptDriver {
+  name: string;
+  /** `#rrggbb`. */
+  colour: string;
 }
 
 export interface Prompt {
@@ -53,6 +63,7 @@ export interface Prompt {
   /** Why it cannot start as it is, or a remark ('' when none). */
   reason: string;
   action?: { id: PromptActionId; label: string };
+  driver?: PromptDriver;
 }
 
 /** The best time with the vehicle, with or without trees, or that there is none yet. */
@@ -70,7 +81,7 @@ export function startPrompt(i: PromptInput): Prompt {
   const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
   const best = bestText(i.vehicle, i.trees !== false, i.best);
   const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', best].filter(Boolean).join(' · ');
-  const base = { title: i.name, facts };
+  const base = { title: i.name, facts, ...(i.driver ? { driver: { ...i.driver } } : {}) };
   if (!i.canDrive) return { ...base, state: 'no-roads', reason: t('races.prompt.noRoads') };
   if (i.editing) {
     if (i.editing.problem) return { ...base, state: 'editor', reason: t('races.prompt.editorProblem', { problem: i.editing.problem }) };
@@ -101,6 +112,8 @@ export class RacePromptPanel {
   private shown = '';
   /** Called when the action button is clicked. */
   onAction: ((id: PromptActionId) => void) | undefined;
+  /** Called when the driver is clicked. */
+  onDriver: (() => void) | undefined;
 
   constructor() {
     this.root = el('div', { id: 'race-prompt', hidden: true });
@@ -114,11 +127,12 @@ export class RacePromptPanel {
   }
 
   /**
-   * Shows `p` with the action's keys (`keys`: the keyboard's, `pad`: the pad's button name), or hides the panel.
+   * Shows `p` with the action's keys (`keys`: the keyboard's, `pad`: the pad's button name, `driver`: the key that picks
+   * the next driver), or hides the panel.
    * `extra`: content added at the bottom (plugins), rendered only when the panel is drawn again (a new race or prompt).
    * `board`: the race's "All times" icon on the right of the title.
    */
-  show(p: Prompt | undefined, keys: { key: string; pad: string }, extra?: { id: string; render(): Node[] }, board?: { id: string; open(): void }): void {
+  show(p: Prompt | undefined, keys: { key: string; pad: string; driver?: string }, extra?: { id: string; render(): Node[] }, board?: { id: string; open(): void }): void {
     const sig = p ? JSON.stringify([p, keys, extra?.id, board?.id]) : '';
     if (sig === this.shown) return;
     this.shown = sig;
@@ -128,6 +142,7 @@ export class RacePromptPanel {
     const title = el('div', { className: 'race-prompt-title' }, el('span', { className: 'race-prompt-flag', textContent: '⚑' }), el('span', { className: 'race-prompt-name', textContent: p.title }));
     if (board) title.append(iconButton('board', t('races.board.openTip'), () => board.open()));
     const parts: Node[] = [title, el('div', { className: 'race-prompt-facts', textContent: p.facts })];
+    if (p.driver) parts.push(this.driverChip(p.driver, keys.driver ?? ''));
     if (p.reason) parts.push(el('div', { className: 'race-prompt-reason', textContent: p.reason }));
     if (p.action) {
       const id = p.action.id;
@@ -141,5 +156,17 @@ export class RacePromptPanel {
     const more = extra?.render() ?? [];
     if (more.length) parts.push(el('div', { className: 'race-prompt-extra' }, ...more));
     this.root.replaceChildren(...parts);
+  }
+
+  /** The driver: a colour dot and the name; a click opens the players. */
+  private driverChip(d: PromptDriver, key: string): HTMLButtonElement {
+    const tip = key ? t('races.players.driverKeyTip', { key }) : t('races.players.driverTip');
+    const dot = el('span', { className: 'player-dot' });
+    dot.style.background = d.colour;
+    const b = el('button', { type: 'button', className: 'race-prompt-driver', title: tip }, dot, el('span', { textContent: t('races.players.driver', { name: d.name }) }));
+    if (key) b.append(el('kbd', { className: 'keycap', textContent: key }));
+    b.setAttribute('aria-label', tip);
+    b.addEventListener('click', () => this.onDriver?.());
+    return b;
   }
 }
