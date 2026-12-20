@@ -84,7 +84,7 @@ test('the car stands on its wheels, the lamp on the ground', () => {
   assert.ok(lamp.max.x > 2);
 });
 
-test('the layer collides as drawn, and is empty on low quality', () => {
+test('the layer collides as drawn, and keeps its obstacles on low quality', () => {
   const life = new StreetLife();
   const src = { roads: new RoadNetwork([street()]), ground: town, terrain: () => 10, version: () => 1 };
   life.update(new Vector3(0, 12, 0), 'high', src, 0);
@@ -96,7 +96,21 @@ test('the layer collides as drawn, and is empty on low quality', () => {
     assert.ok(y0 <= 10 && y1 > 11);
   });
   assert.equal(hits, 2 * cars + lamps);
+  const high = life.count;
+  // a race meets the same cars and lamps nearby on low; the kerbs and crossings, which do not collide, go
   life.update(new Vector3(0, 12, 0), 'low', src, 1000);
-  assert.deepEqual(life.count, { cars: 0, lamps: 0, kerbs: 0, bars: 0 });
+  const low = life.count;
+  assert.ok(low.cars > 0 && low.cars <= high.cars && low.lamps > 0 && low.lamps <= high.lamps, JSON.stringify(low));
+  assert.equal(low.kerbs + low.bars, 0);
+  const near = (x: number, z: number): boolean => Math.hypot(x, z) < 60;
+  const seen = (): string[] => {
+    const out: string[] = [];
+    life.trunksNear(0, 0, 60, (x, z) => near(x, z) && out.push(`${x.toFixed(2)},${z.toFixed(2)}`));
+    return out.sort();
+  };
+  const onLow = seen();
+  assert.ok(onLow.length > 0);
+  life.update(new Vector3(0, 12, 0), 'high', src, 2000);
+  assert.deepEqual(seen(), onLow);
   life.dispose();
 });

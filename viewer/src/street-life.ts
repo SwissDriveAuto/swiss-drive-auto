@@ -1,6 +1,7 @@
 /**
  * Parked cars and street lamps of the game look, along the paved streets of
- * a town, near the camera (medium and high quality).
+ * a town, near the camera: at every quality, nearer on low and lowest, so a
+ * race meets the same obstacles whatever the graphics.
  *
  * - **Where** (`furnish`, pure): the streets are walked in slots from their
  *   own start, and everything is seeded by its position, so the same car
@@ -30,8 +31,8 @@ import { hash } from './procedural.ts';
 import type { RoadNetwork, Segment } from './roadnet.ts';
 import type { TrunkSource } from './trees.ts';
 
-/** How far the cars and the lamps are drawn, m (0: none). */
-export const STREET_REACH: Record<Quality, number> = { lowest: 0, low: 0, medium: 180, high: 280 };
+/** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in races too. */
+export const STREET_REACH: Record<Quality, number> = { lowest: 80, low: 120, medium: 180, high: 280 };
 const REFRESH = 25;
 /** A parking slot, and the distance between two lamps, m. */
 export const CAR_SLOT = 6;
@@ -364,6 +365,8 @@ export class StreetLife implements TrunkSource {
     this.lastReach = reach;
     this.lastTime = now;
     this.items = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain);
+    // kerbs and crossings are detail of medium and high: they do not collide
+    if (quality === 'low' || quality === 'lowest') this.items = { ...this.items, kerbs: [], bars: [] };
     this.fill(reach);
   }
 
