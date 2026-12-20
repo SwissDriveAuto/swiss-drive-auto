@@ -56,6 +56,19 @@ describe('the race stats of the list', () => {
     assert.equal(l.calls.length, 2);
   });
 
+  it('an answer from before the list was opened again is dropped', async () => {
+    const answers: ((v: Record<string, RaceStats>) => void)[] = [];
+    const s = new PageStats(() => new Promise((resolve) => answers.push(resolve)), () => {});
+    s.want(['a']);
+    s.reset();
+    s.want(['a']);
+    answers[1]!({ a: { plays: 12 } });
+    await settle();
+    answers[0]!({ a: { plays: 4 } });
+    await settle();
+    assert.equal(s.get('a')?.plays, 12);
+  });
+
   it('a failing or throwing loader leaves the own numbers (no stats) and is not asked again for that page', async () => {
     const warn = console.warn;
     console.warn = () => {};

@@ -535,7 +535,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   container.appendChild(confirmDialog.root);
   /** A race's "All times" dialog (race-board-dialog.ts), over everything; it takes the keys while it is open. */
   const boardDialog = new LeaderboardDialog();
-  boardDialog.onToggle = (open) => open && document.pointerLockElement && document.exitPointerLock();
+  boardDialog.onToggle = (open) => {
+    if (open && document.pointerLockElement) document.exitPointerLock();
+    // nothing stays held under the dialog (the throttle of a car behind it); on close the map or the settings may still pause
+    desktop.setPaused(open || !!nav?.mapOpen || settingsPage.isOpen);
+  };
   container.appendChild(boardDialog.root);
   /** Opens a race's "All times": the source of the first `races.leaderboard` entry with one, else the player's own results; the entries' tabs. */
   function openBoard(race: RaceRef): void {

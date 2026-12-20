@@ -43,6 +43,8 @@ export function cleanStats(v: unknown): RaceStats | undefined {
  */
 export class PageStats {
   private key: string | undefined;
+  /** Counts the loads: an answer of a load before the last `reset` is dropped. */
+  private generation = 0;
   private readonly stats = new Map<string, RaceStats>();
   private readonly load: RaceStatsLoader;
   private readonly changed: () => void;
@@ -56,6 +58,7 @@ export class PageStats {
     const key = JSON.stringify(ids);
     if (!ids.length || key === this.key) return;
     this.key = key;
+    const generation = this.generation;
     let pending: Promise<Readonly<Record<string, RaceStats>>>;
     try {
       pending = Promise.resolve(this.load([...ids]));
@@ -64,7 +67,7 @@ export class PageStats {
     }
     pending.then(
       (got) => {
-        if (!got || typeof got !== 'object') return;
+        if (generation !== this.generation || !got || typeof got !== 'object') return;
         let any = false;
         for (const id of ids) {
           const s = Object.hasOwn(got, id) ? cleanStats(got[id]) : undefined;
@@ -84,6 +87,7 @@ export class PageStats {
   }
 
   reset(): void {
+    this.generation++;
     this.key = undefined;
     this.stats.clear();
   }
@@ -189,7 +193,9 @@ export function rankBoard(rows: readonly Omit<BoardEntry, 'rank'>[], only?: Race
   const byClass = new Map<string, Omit<BoardEntry, 'rank'>[]>();
   for (const r of rows) {
     const k = classKey(r.class);
-    byClass.set(k, [...(byClass.get(k) ?? []), r]);
+    const list = byClass.get(k);
+    if (list) list.push(r);
+    else byClass.set(k, [r]);
   }
   const ranked: BoardEntry[] = [];
   for (const [k, list] of byClass) {

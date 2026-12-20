@@ -115,7 +115,17 @@ export class LeaderboardDialog {
     if (e.key === 'Escape') {
       e.preventDefault();
       this.close();
-    }
+    } else if (e.key === 'Tab') this.trapTab(e);
+  }
+
+  /** Tab and Shift+Tab go round the dialog's controls, never to what lies behind it. */
+  private trapTab(e: KeyboardEvent): void {
+    const controls = [...this.box.querySelectorAll<HTMLElement>('button:not(:disabled), select, input, a[href], [tabindex]:not([tabindex="-1"])')].filter((c) => c.offsetParent !== null);
+    if (!controls.length) return;
+    const at = controls.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? (e.shiftKey ? controls.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + controls.length) % controls.length;
+    e.preventDefault();
+    controls[next]!.focus();
   }
 
   /** A new request: the one before is dropped. */
@@ -149,6 +159,13 @@ export class LeaderboardDialog {
     ask(() => input.source.page({ ...(this.only ? { class: { ...this.only } } : {}), page: this.page, size: BOARD_PAGE_SIZE, signal })).then(
       (data) => {
         if (signal.aborted) return;
+        // the board got shorter while the page loaded: the last page there is
+        const last = Math.max(0, Math.ceil(data.total / BOARD_PAGE_SIZE) - 1);
+        if (!data.entries.length && this.page > last) {
+          this.page = last;
+          this.loadPage();
+          return;
+        }
         this.data = data;
         this.status = 'ok';
         this.render();
