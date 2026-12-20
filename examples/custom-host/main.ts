@@ -72,7 +72,7 @@ const examplePlugin: GamePlugin<GameHandle> = {
       source: (race) => {
         const rows = PLAYERS.flatMap((player, i) => {
           const seed = hash(`${race.id}:${player}`);
-          const c = RACE_CLASSES[(seed >> 3) % (i % 3 ? 2 : 4)]!;
+          const c = RACE_CLASSES[(seed >>> 3) % (i % 3 ? 2 : 4)]!;
           return [{ player, class: c, time: 60 + (seed % 9000) / 100, runs: 1 + (seed % 7) }];
         });
         const categories = RACE_CLASSES.map((c) => ({ class: c, plays: rows.filter((r) => r.class === c).reduce((n, r) => n + r.runs, 0), last: '2026-12-01T12:00:00Z' }));

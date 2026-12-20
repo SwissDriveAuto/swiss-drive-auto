@@ -309,6 +309,7 @@
 #map-screen .race-table .rc-plays {
   text-align: right;
   font-variant-numeric: tabular-nums;
+  padding-right: 14px;
 }
 #map-screen .race-table .plays-text {
   display: none;
@@ -397,6 +398,11 @@
   #map-screen .race-table td.rc-name {
     flex: 1 1 0;
     min-width: 6em;
+  }
+  /* the actions as wide as their icons, on the right; when the line is full they go to a line of their own */
+  #map-screen .race-table td.rc-actions {
+    width: auto;
+    margin-left: auto;
   }
   #map-screen .race-table td.rc-kind,
   #map-screen .race-table td.rc-gates,
