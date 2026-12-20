@@ -390,6 +390,13 @@ test('the imagery comes from one scene whose data covers the box, else from the 
   assert.deepEqual(ids([item('A', '2026-01-01', 0, SOUTH)]), []);
 });
 
+test('a narrow gap between the scenes of one day is found, and a scene of another day fills it', () => {
+  // a box of 0.1°: two scenes of a day leave a strip of 0.002° (about 150 m) between them
+  const box: [number, number, number, number] = [9, 46, 9.1, 46.05];
+  const ids = pickScenes([item('A', '2026-08-01', 0, [8.9, 45.9, 9.05, 46.1]), item('B', '2026-08-01', 0, [9.052, 45.9, 9.2, 46.1]), item('C', '2026-07-01', 5, [9.04, 45.9, 9.06, 46.1])], box).map((s) => s.id);
+  assert.deepEqual(ids, ['A_2026-08-01', 'B_2026-08-01', 'C_2026-07-01']);
+});
+
 test('a scene named by its URL takes its id and date from it', () => {
   assert.deepEqual(namedScene('https://example.test/32/T/MS/2026/7/S2B_32TMS_20260724_0_L2A/TCI.tif'), { url: 'https://example.test/32/T/MS/2026/7/S2B_32TMS_20260724_0_L2A/TCI.tif', id: 'S2B_32TMS_20260724_0_L2A', date: '2026-07-24' });
   assert.equal(namedScene('https://example.test/scene/TCI.tif').date, '');
@@ -414,6 +421,7 @@ test('an image cell fills what no scene covers with its mean colour, and is left
   const colour = (e: number): SceneColour | undefined => (e < 15 ? [0, 200, 0, 0] : e < 20 ? [200, 0, 0, 1] : undefined);
   const cell = imageCell(colour, 0, 40, 5, 8)!;
   assert.equal(cell.empty, 32);
+  assert.equal(cell.covered, 32);
   assert.deepEqual(cell.scenes, [0, 1]);
   assert.deepEqual(cell.mean, [50, 150, 0]);
   assert.deepEqual([...cell.data.slice(0, 3)], [0, 200, 0]);
@@ -448,4 +456,14 @@ test('a network read is tried again when its connection drops, not when the serv
     /fetch failed/,
   );
   assert.equal(calls, 4, 'three times again, then it gives up');
+  // the connection drops while the body comes
+  calls = 0;
+  assert.equal(
+    await retrying(async () => {
+      if (++calls < 2) throw new TypeError('terminated');
+      return 'read';
+    }, 1),
+    'read',
+  );
+  assert.equal(calls, 2);
 });

@@ -66,13 +66,17 @@ const RETRY_WAIT = 2000;
  * Runs a network read, again when its connection drops (fetch fails with a
  * reset or a timeout, not with an answer of the server): a server under
  * load now and then resets one of the many range requests of a large read.
+ * A connection can also drop while the body comes, after the answer began.
  */
+/** Whether a read failed because its connection dropped: before the answer (`fetch failed`) or in its body (`terminated`). */
+const dropped = (err: unknown): boolean => err instanceof TypeError && (err.message === 'fetch failed' || err.message === 'terminated');
+
 export async function retrying<T>(read: () => Promise<T>, wait = RETRY_WAIT): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await read();
     } catch (err) {
-      if (attempt === RETRIES || !(err instanceof TypeError && err.message === 'fetch failed')) throw err;
+      if (attempt === RETRIES || !dropped(err)) throw err;
       await new Promise((resolve) => setTimeout(resolve, wait * 2 ** attempt));
     }
   }
@@ -234,8 +238,8 @@ export async function searchScenes(bbox: BboxWgs84, from: string, to: string): P
   return items;
 }
 
-/** Points per side of the grid that the scenes' cover of a box is checked at. */
-const COVER_GRID = 40;
+/** Spacing of the points that the scenes' cover of a box is checked at, degrees of latitude (about 100 m): a gap between scenes narrower than that is filled with a mean colour. */
+const COVER_STEP = 0.0009;
 
 /**
  * The scenes to take the imagery of a box from, the first preferred where
@@ -250,7 +254,10 @@ export function pickScenes(items: readonly SceneItem[], bbox: BboxWgs84): Scene[
   const summer = bbox[1] + bbox[3] >= 0 ? (m: number) => m >= 5 && m <= 9 : (m: number) => m >= 11 || m <= 3;
   const usable = items.filter((i) => summer(Number(i.date.slice(5, 7)))).sort((a, b) => a.cloud - b.cloud);
   const points: [number, number][] = [];
-  for (let y = 0; y <= COVER_GRID; y++) for (let x = 0; x <= COVER_GRID; x++) points.push([bbox[0] + ((bbox[2] - bbox[0]) * x) / COVER_GRID, bbox[1] + ((bbox[3] - bbox[1]) * y) / COVER_GRID]);
+  // a degree of longitude is shorter than one of latitude by the cosine of the latitude
+  const across = Math.max(1, Math.ceil(((bbox[2] - bbox[0]) * Math.cos((((bbox[1] + bbox[3]) / 2) * Math.PI) / 180)) / COVER_STEP));
+  const up = Math.max(1, Math.ceil((bbox[3] - bbox[1]) / COVER_STEP));
+  for (let y = 0; y <= up; y++) for (let x = 0; x <= across; x++) points.push([bbox[0] + ((bbox[2] - bbox[0]) * x) / across, bbox[1] + ((bbox[3] - bbox[1]) * y) / up]);
   // per scene, the points of the box its data covers
   const covers = new Map(usable.map((i) => [i, points.map((p) => i.footprint.some((ring) => inRing(p, ring)))]));
   const scene = ({ url, date, id }: SceneItem): Scene => ({ url, date, id });
@@ -362,7 +369,7 @@ export async function sentinelColours(urls: readonly string[], f: LocalFrame, re
  * number of pixels no scene covers, which take the mean colour of the others.
  * Undefined when no scene covers any.
  */
-export function imageCell(colour: (e: number, n: number) => SceneColour | undefined, minE: number, maxN: number, gsd: number, size: number): { data: Uint8Array; scenes: number[]; empty: number; mean: number[] } | undefined {
+export function imageCell(colour: (e: number, n: number) => SceneColour | undefined, minE: number, maxN: number, gsd: number, size: number): { data: Uint8Array; scenes: number[]; empty: number; covered: number; mean: number[] } | undefined {
   const data = new Uint8Array(size * size * 3);
   const have = new Uint8Array(size * size);
   const sum = [0, 0, 0];
@@ -382,7 +389,7 @@ export function imageCell(colour: (e: number, n: number) => SceneColour | undefi
   if (!covered) return undefined;
   const mean = sum.map((s) => Math.round(s / covered));
   for (let i = 0; i < size * size; i++) if (!have[i]) data.set(mean, i * 3);
-  return { data, scenes: [...uses].sort((a, b) => b[1] - a[1]).map(([i]) => i), empty: size * size - covered, mean };
+  return { data, scenes: [...uses].sort((a, b) => b[1] - a[1]).map(([i]) => i), empty: size * size - covered, covered, mean };
 }
 
 /** The class of ESA WorldCover that is tree cover. */
