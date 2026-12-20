@@ -14,7 +14,7 @@ import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf,
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
 import { builtCover, checkOutput } from './main.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
-import { readExtract, type OsmExtract, type Tags } from './pbf.ts';
+import { Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, mosaic, type Raster } from './rasters.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
@@ -269,6 +269,13 @@ test('a bridge clears the road below, its ramps come down to the ground, and the
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('a damaged extract stops with an error, not a loop', () => {
+  assert.throws(() => new Pbf(Uint8Array.from([0x80])).varint(), /runs past its end/);
+  assert.throws(() => new Pbf(Uint8Array.from(Array(11).fill(0xff))).varint(), /runs past its end/);
+  assert.throws(() => new Pbf(Uint8Array.from([5, 1, 2])).message(), /runs past its end/);
+  assert.equal(new Pbf(Uint8Array.from([0xac, 0x02])).varint(), 300);
 });
 
 // ---- terrain

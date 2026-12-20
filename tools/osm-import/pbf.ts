@@ -60,12 +60,14 @@ export class Pbf {
   varint(): number {
     let result = 0;
     let scale = 1;
-    for (;;) {
+    // ten bytes hold 64 bits; a number that runs on, or past its message, is a damaged file
+    for (let i = 0; i < 10 && this.pos < this.end; i++) {
       const b = this.buf[this.pos++]!;
       result += (b & 0x7f) * scale;
       if (b < 0x80) return result;
       scale *= 128;
     }
+    throw new Error('pbf: a number runs past its end (a damaged or cut download?)');
   }
 
   signed(): number {
@@ -82,6 +84,7 @@ export class Pbf {
 
   message(): Pbf {
     const l = this.varint();
+    if (l > this.end - this.pos) throw new Error('pbf: a message runs past its end (a damaged or cut download?)');
     const m = new Pbf(this.buf, this.pos, this.pos + l);
     this.pos += l;
     return m;
@@ -126,11 +129,12 @@ async function listBlobs(fh: FileHandle): Promise<BlobRef[]> {
   const out: BlobRef[] = [];
   const head = Buffer.alloc(4);
   for (let at = 0; at < size; ) {
-    await fh.read(head, 0, 4, at);
+    const cut = (): Error => new Error('pbf: the file ends inside a block (a cut download?)');
+    if ((await fh.read(head, 0, 4, at)).bytesRead < 4) throw cut();
     const headerSize = head.readUInt32BE(0);
     if (headerSize > 65536) throw new Error('not an OpenStreetMap .osm.pbf file');
     const header = Buffer.alloc(headerSize);
-    await fh.read(header, 0, headerSize, at + 4);
+    if ((await fh.read(header, 0, headerSize, at + 4)).bytesRead < headerSize) throw cut();
     const p = new Pbf(header);
     let type = '';
     let dataSize = 0;
@@ -139,6 +143,7 @@ async function listBlobs(fh: FileHandle): Promise<BlobRef[]> {
       else if (f.no === 3) dataSize = p.varint();
       else p.skip(f.wire);
     }
+    if (at + 4 + headerSize + dataSize > size) throw cut();
     out.push({ type, offset: at + 4 + headerSize, size: dataSize });
     at += 4 + headerSize + dataSize;
   }
