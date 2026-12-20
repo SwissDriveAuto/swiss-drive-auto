@@ -7,6 +7,7 @@
 import { fromUrl, type GeoTIFF, type GeoTIFFImage } from 'geotiff';
 import type { BboxWgs84, Rect } from '../lib/geometry.ts';
 import { localToWgs84, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import { inRing } from './features.ts';
 
 /** A north-up raster: pixel (col, row) has its centre at x0 + (col + ½) · dx, y0 − (row + ½) · dy. */
 export interface Raster {
@@ -168,28 +169,33 @@ export interface Scene {
   id: string;
 }
 
-/** A scene of the catalogue: `tile` is its square of the Sentinel-2 grid (MGRS), `cloud` its cloud cover in %. */
+/**
+ * A scene of the catalogue: `tile` is its square of the Sentinel-2 grid
+ * (MGRS), `cloud` its cloud cover in %, `footprint` the outer rings (degrees)
+ * of the part that holds data.
+ */
 export interface SceneItem extends Scene {
   tile: string;
-  bbox: BboxWgs84;
   cloud: number;
+  footprint: [number, number][][];
 }
 
 const CATALOGUE = 'https://earth-search.aws.element84.com/v1/search';
 /** Pages of the catalogue read at most (100 scenes each). */
-const CATALOGUE_PAGES = 10;
+const CATALOGUE_PAGES = 100;
 
-/** The scenes of the box between two times that are nearly free of clouds and of empty pixels, from the Earth Search catalogue. */
+/** The scenes of the box between two times that are nearly free of clouds, from the Earth Search catalogue. */
 export async function searchScenes(bbox: BboxWgs84, from: string, to: string): Promise<SceneItem[]> {
   interface Item {
     id: string;
-    bbox: BboxWgs84;
+    geometry: { type: 'Polygon'; coordinates: [number, number][][] } | { type: 'MultiPolygon'; coordinates: [number, number][][][] };
     properties: { datetime: string; 'eo:cloud_cover': number; 'mgrs:utm_zone'?: number; 'mgrs:latitude_band'?: string; 'mgrs:grid_square'?: string };
     assets: { visual?: { href: string } };
   }
   const items: SceneItem[] = [];
-  let body: unknown = { collections: ['sentinel-2-l2a'], bbox, datetime: `${from}/${to}`, query: { 'eo:cloud_cover': { lt: 5 }, 's2:nodata_pixel_percentage': { lt: 1 } }, limit: 100 };
-  for (let page = 0; body && page < CATALOGUE_PAGES; page++) {
+  let body: unknown = { collections: ['sentinel-2-l2a'], bbox, datetime: `${from}/${to}`, query: { 'eo:cloud_cover': { lt: 5 } }, limit: 100 };
+  for (let page = 0; body; page++) {
+    if (page === CATALOGUE_PAGES) throw new Error(`the Sentinel-2 catalogue holds more than ${CATALOGUE_PAGES * 100} scenes over the area: name the scenes with --imagery`);
     const res = await fetch(CATALOGUE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`Sentinel-2 catalogue: HTTP ${res.status}`);
     const json = (await res.json()) as { features: Item[]; links?: { rel: string; body?: unknown }[] };
@@ -197,41 +203,62 @@ export async function searchScenes(bbox: BboxWgs84, from: string, to: string): P
       if (!i.assets.visual) continue;
       const p = i.properties;
       const tile = p['mgrs:utm_zone'] !== undefined ? `${p['mgrs:utm_zone']}${p['mgrs:latitude_band'] ?? ''}${p['mgrs:grid_square'] ?? ''}` : (i.id.split('_')[1] ?? i.id);
-      items.push({ id: i.id, url: i.assets.visual.href, date: p.datetime, tile, bbox: i.bbox, cloud: p['eo:cloud_cover'] });
+      const footprint = i.geometry.type === 'Polygon' ? [i.geometry.coordinates[0]!] : i.geometry.coordinates.map((poly) => poly[0]!);
+      items.push({ id: i.id, url: i.assets.visual.href, date: p.datetime, tile, cloud: p['eo:cloud_cover'], footprint });
     }
     body = json.features.length ? json.links?.find((l) => l.rel === 'next')?.body : undefined;
   }
   return items;
 }
 
+/** Points per side of the grid that the scenes' cover of a box is checked at. */
+const COVER_GRID = 40;
+
 /**
  * The scenes to take the imagery of a box from, the first preferred where
- * they overlap. The least cloudy summer scene that covers the whole box when
- * there is one; else one scene per tile of the grid, all of the same day where
- * it can be (the day with the most tiles, then the clearest), so their colours
- * meet without a seam, and for a tile missing that day its least cloudy scene.
- * Empty when no summer scene lies there.
+ * they overlap. The least cloudy summer scene whose data covers the whole box
+ * when there is one. Else the scenes of one day, so their colours meet without
+ * a seam: the day whose scenes cover the most of the box, then the clearest;
+ * and where they leave a part uncovered, the clearest scenes of other days
+ * that cover the most of what is left. Empty when no summer scene lies there.
  */
 export function pickScenes(items: readonly SceneItem[], bbox: BboxWgs84): Scene[] {
   // the summer months: May to September in the north, November to March in the south
   const summer = bbox[1] + bbox[3] >= 0 ? (m: number) => m >= 5 && m <= 9 : (m: number) => m >= 11 || m <= 3;
   const usable = items.filter((i) => summer(Number(i.date.slice(5, 7)))).sort((a, b) => a.cloud - b.cloud);
+  const points: [number, number][] = [];
+  for (let y = 0; y <= COVER_GRID; y++) for (let x = 0; x <= COVER_GRID; x++) points.push([bbox[0] + ((bbox[2] - bbox[0]) * x) / COVER_GRID, bbox[1] + ((bbox[3] - bbox[1]) * y) / COVER_GRID]);
+  // per scene, the points of the box its data covers
+  const covers = new Map(usable.map((i) => [i, points.map((p) => i.footprint.some((ring) => inRing(p, ring)))]));
   const scene = ({ url, date, id }: SceneItem): Scene => ({ url, date, id });
-  const whole = usable.find((i) => i.bbox[0] <= bbox[0] && i.bbox[1] <= bbox[1] && i.bbox[2] >= bbox[2] && i.bbox[3] >= bbox[3]);
+  const whole = usable.find((i) => covers.get(i)!.every(Boolean));
   if (whole) return [scene(whole)];
-  // per day, the clearest scene of each tile (sorted by cloud, the first one seen)
-  const days = new Map<string, Map<string, SceneItem>>();
-  for (const i of usable) {
-    const day = days.get(i.date.slice(0, 10)) ?? new Map<string, SceneItem>();
-    if (!day.has(i.tile)) day.set(i.tile, i);
-    days.set(i.date.slice(0, 10), day);
+  // the scenes of a list that add to the cover, each the one that adds the most (then the clearest), and the points left
+  const greedy = (list: readonly SceneItem[], left: boolean[]): SceneItem[] => {
+    const chosen: SceneItem[] = [];
+    for (;;) {
+      let best: { i: SceneItem; gain: number } | undefined;
+      for (const i of list) {
+        const gain = covers.get(i)!.reduce((n, c, k) => n + (c && left[k] ? 1 : 0), 0);
+        if (gain > (best?.gain ?? 0)) best = { i, gain };
+      }
+      if (!best) return chosen;
+      chosen.push(best.i);
+      covers.get(best.i)!.forEach((c, k) => c && (left[k] = false));
+    }
+  };
+  const days = new Map<string, SceneItem[]>();
+  for (const i of usable) days.set(i.date.slice(0, 10), [...(days.get(i.date.slice(0, 10)) ?? []), i]);
+  let first: { chosen: SceneItem[]; left: boolean[]; cloud: number } | undefined;
+  for (const list of days.values()) {
+    const left = points.map(() => true);
+    const chosen = greedy(list, left);
+    const cloud = Math.max(...chosen.map((i) => i.cloud));
+    const better = !first || left.filter(Boolean).length < first.left.filter(Boolean).length || (left.filter(Boolean).length === first.left.filter(Boolean).length && cloud < first.cloud);
+    if (chosen.length && better) first = { chosen, left, cloud };
   }
-  const cloudiest = (d: Map<string, SceneItem>): number => Math.max(...[...d.values()].map((i) => i.cloud));
-  const best = [...days.values()].sort((a, b) => b.size - a.size || cloudiest(a) - cloudiest(b))[0];
-  if (!best) return [];
-  const picked = [...best.values()];
-  for (const i of usable) if (!picked.some((p) => p.tile === i.tile)) picked.push(i);
-  return picked.map(scene);
+  if (!first) return [];
+  return [...first.chosen, ...greedy(usable, first.left)].map(scene);
 }
 
 /** Sentinel-2's true-colour image is dark; this curve brings it near the look of an aerial photo. */
@@ -275,30 +302,30 @@ export function hasData(r: Raster, x: number, y: number): boolean {
 
 /**
  * True-colour scenes round a rectangle of the frame, joined into one colour
- * lookup there: each point takes the first scene with data under it, and
- * none where no scene has (undefined). A scene may lie in any UTM zone.
+ * lookup there: each point takes the first scene with data under it (its
+ * index in `urls`), and none where no scene has (undefined). A scene may lie
+ * in any UTM zone; one that does not reach the rectangle is left out.
  */
 export async function sentinelColours(urls: readonly string[], f: LocalFrame, rect: Rect): Promise<(e: number, n: number) => SceneColour | undefined> {
   const b = frameBbox(f, rect, 100);
-  const parts: { raster: Raster; utm: LocalFrame }[] = [];
-  for (const url of urls) {
+  const parts: { raster: Raster; utm: LocalFrame; index: number }[] = [];
+  for (const [index, url] of urls.entries()) {
     const image = await (await fromUrl(url)).getImage();
     const code = Number((image.getGeoKeys() as Record<string, unknown>).ProjectedCSTypeGeoKey);
     const utm = utmOfEpsg(code);
     if (!utm) throw new Error(`${url}: expected a UTM zone, found EPSG:${code}`);
     const corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([lon, lat]) => wgs84ToLocal(utm, { lon: lon!, lat: lat! }));
     const raster = await readWindow(image, [Math.min(...corners.map((c) => c.e)) - 50, Math.min(...corners.map((c) => c.n)) - 50, Math.max(...corners.map((c) => c.e)) + 50, Math.max(...corners.map((c) => c.n)) + 50]);
-    if (!raster) throw new Error(`${url} does not reach the area`);
-    parts.push({ raster, utm });
+    if (raster) parts.push({ raster, utm, index });
   }
+  if (!parts.length) throw new Error('no Sentinel-2 scene reaches the area');
   return (e, n) => {
     const g = localToWgs84(f, { e, n });
-    for (let i = 0; i < parts.length; i++) {
-      const { raster, utm } = parts[i]!;
+    for (const { raster, utm, index } of parts) {
       const p = wgs84ToLocal(utm, g);
       if (!hasData(raster, p.e, p.n)) continue;
       const [r, gr, bl] = [0, 1, 2].map((k) => TONE[Math.min(255, Math.max(0, Math.round(sampleRaster(raster, p.e, p.n, k))))]!);
-      return [r!, gr!, bl!, i];
+      return [r!, gr!, bl!, index];
     }
     return undefined;
   };
@@ -306,11 +333,11 @@ export async function sentinelColours(urls: readonly string[], f: LocalFrame, re
 
 /**
  * The pixels (RGB, row by row from the north-west) of a square image from a
- * joined colour lookup, and the scene most of them come from. A pixel no
- * scene covers takes the mean colour of the others; undefined when no scene
- * covers any.
+ * joined colour lookup; the scenes they come from, the most used first; the
+ * number of pixels no scene covers, which take the mean colour of the others.
+ * Undefined when no scene covers any.
  */
-export function imageCell(colour: (e: number, n: number) => SceneColour | undefined, minE: number, maxN: number, gsd: number, size: number): { data: Uint8Array; scene: number; empty: number } | undefined {
+export function imageCell(colour: (e: number, n: number) => SceneColour | undefined, minE: number, maxN: number, gsd: number, size: number): { data: Uint8Array; scenes: number[]; empty: number; mean: number[] } | undefined {
   const data = new Uint8Array(size * size * 3);
   const have = new Uint8Array(size * size);
   const sum = [0, 0, 0];
@@ -330,8 +357,7 @@ export function imageCell(colour: (e: number, n: number) => SceneColour | undefi
   if (!covered) return undefined;
   const mean = sum.map((s) => Math.round(s / covered));
   for (let i = 0; i < size * size; i++) if (!have[i]) data.set(mean, i * 3);
-  const scene = [...uses].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-  return { data, scene, empty: size * size - covered };
+  return { data, scenes: [...uses].sort((a, b) => b[1] - a[1]).map(([i]) => i), empty: size * size - covered, mean };
 }
 
 /** The class of ESA WorldCover that is tree cover. */

@@ -366,22 +366,28 @@ test('writes only into a new folder or one it made before', async () => {
   }
 });
 
-/** A catalogue scene of a fictional grid: tiles A (south) and B (north) overlap between 0.9° and 1°. */
-function item(tile: 'A' | 'B' | 'W', date: string, cloud: number): SceneItem {
-  const bbox: SceneItem['bbox'] = tile === 'A' ? [0, 0, 2, 1] : tile === 'B' ? [0, 0.9, 2, 2] : [0, 0, 2, 2];
-  return { id: `${tile}_${date}`, url: `https://example.test/${tile}_${date}/TCI.tif`, date: `${date}T10:00:00Z`, tile, bbox, cloud };
+/** A catalogue scene of a fictional grid whose data covers [west, south, east, north] in degrees. */
+function item(tile: string, date: string, cloud: number, [w, so, e, n]: [number, number, number, number]): SceneItem {
+  return { id: `${tile}_${date}`, url: `https://example.test/${tile}_${date}/TCI.tif`, date: `${date}T10:00:00Z`, tile, cloud, footprint: [[[w, so], [e, so], [e, n], [w, n], [w, so]]] };
 }
+/** Tiles A (south) and B (north), overlapping between 0.9° and 1°, and W over both. */
+const SOUTH: [number, number, number, number] = [0, 0, 2, 1];
+const NORTH: [number, number, number, number] = [0, 0.9, 2, 2];
 
-test('the imagery comes from one scene that covers the box, else one per tile of one day', () => {
-  const box: SceneItem['bbox'] = [0.5, 0.8, 1.5, 1.2];
+test('the imagery comes from one scene whose data covers the box, else from the scenes of one day and then the clearest for the rest', () => {
+  const box: [number, number, number, number] = [0.5, 0.8, 1.5, 1.2];
+  const ids = (items: SceneItem[]): string[] => pickScenes(items, box).map((s) => s.id);
   // a whole cover wins, a winter one never
-  assert.deepEqual(pickScenes([item('A', '2026-07-01', 0), item('W', '2026-08-01', 3), item('W', '2026-01-01', 0)], box).map((s) => s.id), ['W_2026-08-01']);
+  assert.deepEqual(ids([item('A', '2026-07-01', 0, SOUTH), item('W', '2026-08-01', 3, [0, 0, 2, 2]), item('W', '2026-01-01', 0, [0, 0, 2, 2])]), ['W_2026-08-01']);
+  // data that covers only part of the box (a slanted or cut edge) is no whole cover: the strip it leaves comes from the others
+  assert.deepEqual(ids([item('W', '2026-08-01', 0, [0, 0, 1.4, 2]), item('A', '2026-08-01', 1, SOUTH), item('B', '2026-08-01', 1, NORTH)]), ['W_2026-08-01', 'B_2026-08-01', 'A_2026-08-01']);
   // across the tiles: the day that has both, though each tile has a clearer scene on another day
-  const across = [item('A', '2026-07-01', 0), item('B', '2026-06-01', 0), item('A', '2026-08-01', 2), item('B', '2026-08-01', 1)];
-  assert.deepEqual(pickScenes(across, box).map((s) => s.id), ['B_2026-08-01', 'A_2026-08-01']);
-  // a tile without a scene that day takes its clearest one
-  assert.deepEqual(pickScenes([item('A', '2026-07-01', 1), item('A', '2026-08-01', 0.5), item('B', '2026-06-01', 2), item('B', '2026-06-02', 3)], box).map((s) => s.id), ['A_2026-08-01', 'B_2026-06-01']);
-  assert.deepEqual(pickScenes([item('A', '2026-01-01', 0)], box), []);
+  assert.deepEqual(ids([item('A', '2026-07-01', 0, SOUTH), item('B', '2026-06-01', 0, NORTH), item('A', '2026-08-01', 2, SOUTH), item('B', '2026-08-01', 1, NORTH)]), ['B_2026-08-01', 'A_2026-08-01']);
+  // no day with both: the day that covers the most, then the clearest scene for the rest; a scene beside the box is left out
+  assert.deepEqual(ids([item('A', '2026-07-01', 1, SOUTH), item('A', '2026-08-01', 0.5, SOUTH), item('B', '2026-06-01', 2, NORTH), item('B', '2026-06-02', 3, NORTH), item('E', '2026-08-01', 0, [1.6, 0, 3, 2])]), ['B_2026-06-01', 'A_2026-08-01']);
+  // a scene with data over part of its tile: another one fills the rest
+  assert.deepEqual(ids([item('A', '2026-08-01', 0, SOUTH), item('B', '2026-08-01', 0, [0, 0.9, 1.3, 2]), item('B', '2026-07-01', 2, NORTH)]), ['B_2026-08-01', 'A_2026-08-01', 'B_2026-07-01']);
+  assert.deepEqual(ids([item('A', '2026-01-01', 0, SOUTH)]), []);
 });
 
 test('a scene named by its URL takes its id and date from it', () => {
@@ -408,7 +414,8 @@ test('an image cell fills what no scene covers with its mean colour, and is left
   const colour = (e: number): SceneColour | undefined => (e < 15 ? [0, 200, 0, 0] : e < 20 ? [200, 0, 0, 1] : undefined);
   const cell = imageCell(colour, 0, 40, 5, 8)!;
   assert.equal(cell.empty, 32);
-  assert.equal(cell.scene, 0);
+  assert.deepEqual(cell.scenes, [0, 1]);
+  assert.deepEqual(cell.mean, [50, 150, 0]);
   assert.deepEqual([...cell.data.slice(0, 3)], [0, 200, 0]);
   assert.deepEqual([...cell.data.slice(3 * 3, 4 * 3)], [200, 0, 0]);
   assert.deepEqual([...cell.data.slice(7 * 3, 8 * 3)], [50, 150, 0], 'the eastern half: the mean');

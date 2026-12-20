@@ -70,7 +70,9 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const bbox = frameBbox(frame, wide, 500);
 
   // ---- the imagery first: it is looked for over the network, and the extract takes minutes to read
-  const scenes: Scene[] = values.imagery?.length ? values.imagery.map(namedScene) : pickScenes(await searchScenes(bbox, `${new Date().getFullYear() - 1}-05-01T00:00:00Z`, new Date().toISOString()), bbox);
+  // the box the scenes are read over (sentinelColours)
+  const imageryBox = frameBbox(frame, wide, 100);
+  const scenes: Scene[] = values.imagery?.length ? values.imagery.map(namedScene) : pickScenes(await searchScenes(imageryBox, `${new Date().getFullYear() - 1}-05-01T00:00:00Z`, new Date().toISOString()), imageryBox);
   if (!scenes.length) throw new Error('no cloudless Sentinel-2 scene of the last two summers lies over the area; name some with --imagery <url of a TCI.tif>');
   log(`imagery: Sentinel-2 ${scenes.length === 1 ? 'scene' : 'scenes'} ${scenes.map((s) => s.id).join(', ')}`);
   const colour = await sentinelColours(scenes.map((s) => s.url), frame, wide);
@@ -123,26 +125,38 @@ export async function run(argv: string[], log: (line: string) => void = console.
 
   // ---- the files
   const pkg = new SourcePackage(path.join(out, 'swisstopo'));
-  // a cell no scene covers gets no image (the build shows the game ground there)
-  const gaps = { none: 0, part: 0 };
+  // every cell gets an image, as the map build reads one wherever there are buildings: one no scene covers takes the mean colour of the area
+  const missing: Rect[] = [];
+  let partly = 0;
   const used = new Set<number>();
+  const sum = { rgb: [0, 0, 0], cells: 0 };
+  const sceneDate = (i: number): string => scenes[i]!.date || date;
   for (let e = wide.minE; e < wide.maxE; e += KM)
     for (let n = wide.minN; n < wide.maxN; n += KM) {
       const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
       await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, ground), '2021-01-01T00:00:00Z');
       const image = imageCell(colour, e, n + KM, GSD, KM / GSD);
       if (!image) {
-        gaps.none++;
+        missing.push({ minE: e, minN: n, maxE: e + KM, maxN: n + KM });
         continue;
       }
-      if (image.empty) gaps.part++;
-      used.add(image.scene);
-      await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data), scenes[image.scene]!.date || date);
+      if (image.empty) partly++;
+      for (const i of image.scenes) used.add(i);
+      image.mean.forEach((v, k) => (sum.rgb[k]! += v));
+      sum.cells++;
+      await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data), sceneDate(image.scenes[0]!));
     }
+  if (!sum.cells) throw new Error('the Sentinel-2 scenes hold no data over the area: name others with --imagery');
+  const mean = sum.rgb.map((v) => Math.round(v / sum.cells));
+  for (const r of missing) {
+    const data = new Uint8Array((KM / GSD) ** 2 * 3);
+    for (let i = 0; i < data.length; i += 3) data.set(mean, i);
+    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data), sceneDate(0));
+  }
   const cells = ((wide.maxE - wide.minE) / KM) ** 2;
-  if (gaps.none) log(`imagery: ${gaps.none} of the ${cells} km cells lie outside every scene and get no image (the game ground shows there)`);
-  if (gaps.part) log(`imagery: ${gaps.part} of the ${cells} km cells lie partly outside every scene; the rest of each takes the cell's mean colour`);
-  const years = [...new Set([...used].map((i) => (scenes[i]!.date || date).slice(0, 4)))].sort();
+  if (missing.length) log(`imagery: ${missing.length} of the ${cells} km cells lie outside every scene and take the mean colour of the area`);
+  if (partly) log(`imagery: ${partly} of the ${cells} km cells lie partly outside every scene; the rest of each takes the cell's mean colour`);
+  const years = [...new Set([...used].map((i) => sceneDate(i).slice(0, 4)))].sort();
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
     const [e, n] = m.roofs[0]![0]![0]!;
