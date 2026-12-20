@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { fromArrayBuffer } from 'geotiff';
-import { localToWgs84, utmNorth, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { readRoads } from '../map/roads.ts';
@@ -15,7 +15,7 @@ import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } fr
 import { builtCover, checkOutput } from './main.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { readExtract, type OsmExtract, type Tags } from './pbf.ts';
-import { bareGround, type Raster } from './rasters.ts';
+import { bareGround, mosaic, type Raster } from './rasters.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -39,6 +39,11 @@ test('the local frame goes there and back, and matches UTM', () => {
   // the CN Tower, a published example: zone 17, 630084 E, 4833438 N
   const t = wgs84ToLocal(utmNorth(17), { lat: 43.642567, lon: -79.387139 });
   assert.ok(Math.abs(t.e - 630084) < 1 && Math.abs(t.n - 4833438) < 1, JSON.stringify(t));
+  // the southern zones count their northings from 10 000 km south of the equator; one degree is 110.6 km of meridian
+  assert.deepEqual(utmOfEpsg(32617), utmNorth(17));
+  const south = utmOfEpsg(32756)!;
+  assert.ok(Math.abs(wgs84ToLocal(south, { lat: -1, lon: 153 }).n - (10_000_000 - 110_574 * 0.9996)) < 5);
+  assert.equal(utmOfEpsg(2056), undefined);
 });
 
 // ---- a tiny .osm.pbf
@@ -296,6 +301,17 @@ test('the roof mask covers every part of a footprint', () => {
   // under the far corner as under the first one (near the walls the 3 × 3 spread reaches outside), nothing a block away
   assert.ok(at(-20, -20) > 0.3 && at(-180, -80) > 0.3, `${at(-20, -20)} ${at(-180, -80)}`);
   assert.equal(at(150, 150), 0);
+});
+
+test('height parts of different widths join on the finest grid, the sea at 0', () => {
+  // heights rising eastwards: a southern part of 1 unit pixels and a northern one of 1.5 (as north of 50°)
+  const part = (y0: number, dx: number, width: number): Raster => ({ x0: 0, y0, dx, dy: 1, width, height: 2, bands: 1, data: Float32Array.from({ length: width * 2 }, (_, i) => ((i % width) + 0.5) * dx) });
+  const m = mosaic([part(2, 1, 6), part(4, 1.5, 4)], [0, 0, 8, 4]);
+  assert.deepEqual([m.x0, m.y0, m.dx, m.width, m.height], [0, 4, 1, 8, 4]);
+  const row = (r: number): number[] => [...m.data.subarray(r * 8, r * 8 + 8)];
+  assert.deepEqual(row(3), [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 0, 0]);
+  // the northern part spans the same width, not two thirds of it
+  assert.ok(Math.abs(row(0)[2]! - 2.5) < 1e-6 && row(0)[5]! > 5 && row(0)[6] === 0, String(row(0)));
 });
 
 test('height tiles say where they lie', async () => {

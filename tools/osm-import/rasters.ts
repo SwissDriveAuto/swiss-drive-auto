@@ -6,7 +6,7 @@
  */
 import { fromUrl, type GeoTIFF, type GeoTIFFImage } from 'geotiff';
 import type { BboxWgs84, Rect } from '../lib/geometry.ts';
-import { localToWgs84, utmNorth, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import { localToWgs84, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 
 /** A north-up raster: pixel (col, row) has its centre at x0 + (col + ½) · dx, y0 − (row + ½) · dy. */
 export interface Raster {
@@ -65,22 +65,42 @@ export async function copernicusHeights(bbox: BboxWgs84): Promise<Raster> {
   for (let lat = Math.floor(bbox[1]); lat <= Math.floor(bbox[3]); lat++)
     for (let lon = Math.floor(bbox[0]); lon <= Math.floor(bbox[2]); lon++) {
       const name = `Copernicus_DSM_COG_10_${lat < 0 ? 'S' : 'N'}${two(lat, 2)}_00_${lon < 0 ? 'W' : 'E'}${two(lon, 3)}_00_DEM`;
-      const tiff: GeoTIFF = await fromUrl(`https://copernicus-dem-30m.s3.amazonaws.com/${name}/${name}.tif`);
-      const part = await readWindow(await tiff.getImage(), bbox);
+      const url = `https://copernicus-dem-30m.s3.amazonaws.com/${name}/${name}.tif`;
+      // a degree of open sea has no tile: the bucket answers that the file is missing
+      const head = await fetch(url, { method: 'HEAD' });
+      if (head.status === 404 || head.status === 403) continue;
+      if (!head.ok) throw new Error(`Copernicus DEM ${name}: HTTP ${head.status}`);
+      const part = await readWindow(await (await fromUrl(url)).getImage(), bbox);
       if (part) parts.push(part);
     }
-  const first = parts[0];
-  if (!first) throw new Error('no Copernicus heights cover the area');
-  const { dx, dy } = first;
-  const x0 = Math.min(...parts.map((p) => p.x0));
-  const y0 = Math.max(...parts.map((p) => p.y0));
-  const width = Math.round((Math.max(...parts.map((p) => p.x0 + p.width * p.dx)) - x0) / dx);
-  const height = Math.round((y0 - Math.min(...parts.map((p) => p.y0 - p.height * p.dy))) / dy);
+  if (!parts.length) throw new Error('no Copernicus heights cover the area');
+  return mosaic(parts, bbox);
+}
+
+/**
+ * Rasters in degrees joined over a box, on the grid of the finest of them:
+ * north of 50° the tiles have fewer columns per degree, and a box across
+ * such a line gets parts of different widths. Where no part lies (the sea), 0.
+ */
+export function mosaic(parts: readonly Raster[], bbox: BboxWgs84): Raster {
+  const fine = parts.reduce((a, b) => (b.dx < a.dx ? b : a));
+  const { dx, dy } = fine;
+  // the finest part's pixels keep their places, so its heights are copied as they are
+  const x0 = fine.x0 - Math.ceil((fine.x0 - bbox[0]) / dx - 1e-9) * dx;
+  const y0 = fine.y0 + Math.ceil((bbox[3] - fine.y0) / dy - 1e-9) * dy;
+  const width = Math.ceil((bbox[2] - x0) / dx - 1e-9);
+  const height = Math.ceil((y0 - bbox[1]) / dy - 1e-9);
   const data = new Float32Array(width * height);
   for (const p of parts) {
-    const c = Math.round((p.x0 - x0) / dx);
-    const r = Math.round((y0 - p.y0) / dy);
-    for (let row = 0; row < p.height; row++) data.set(p.data.subarray(row * p.width, (row + 1) * p.width), (r + row) * width + c);
+    const [east, south] = [p.x0 + p.width * p.dx, p.y0 - p.height * p.dy];
+    for (let row = 0; row < height; row++) {
+      const y = y0 - (row + 0.5) * dy;
+      if (y > p.y0 || y < south) continue;
+      for (let col = 0; col < width; col++) {
+        const x = x0 + (col + 0.5) * dx;
+        if (x >= p.x0 && x <= east) data[row * width + col] = sampleRaster(p, x, y);
+      }
+    }
   }
   return { x0, y0, dx, dy, width, height, bands: 1, data };
 }
@@ -164,7 +184,9 @@ export async function findScene(bbox: BboxWgs84, from: string, to: string): Prom
   }
   const { features } = (await res.json()) as { features: Item[] };
   const month = (i: Item): number => Number(i.properties.datetime.slice(5, 7));
-  const usable = features.filter((i) => i.assets.visual && i.bbox[0] <= bbox[0] && i.bbox[1] <= bbox[1] && i.bbox[2] >= bbox[2] && i.bbox[3] >= bbox[3] && month(i) >= 5 && month(i) <= 9);
+  // the summer months: May to September in the north, November to March in the south
+  const summer = bbox[1] + bbox[3] >= 0 ? (m: number) => m >= 5 && m <= 9 : (m: number) => m >= 11 || m <= 3;
+  const usable = features.filter((i) => i.assets.visual && i.bbox[0] <= bbox[0] && i.bbox[1] <= bbox[1] && i.bbox[2] >= bbox[2] && i.bbox[3] >= bbox[3] && summer(month(i)));
   const best = usable.sort((a, b) => a.properties['eo:cloud_cover'] - b.properties['eo:cloud_cover'])[0];
   if (!best) throw new Error('no cloudless Sentinel-2 scene covers the whole area in one tile; name one with --imagery <url of its TCI.tif>');
   return { url: best.assets.visual!.href, date: best.properties.datetime, id: best.id };
@@ -177,12 +199,14 @@ const TONE = Uint8Array.from({ length: 256 }, (_, v) => Math.round(255 * (v / 25
 export async function sentinelColours(url: string, f: LocalFrame, rect: Rect): Promise<(e: number, n: number) => [number, number, number]> {
   const image = await (await fromUrl(url)).getImage();
   const code = Number((image.getGeoKeys() as Record<string, unknown>).ProjectedCSTypeGeoKey);
-  if (code < 32601 || code > 32660) throw new Error(`${url}: expected a northern UTM zone, found EPSG:${code}`);
-  const utm = utmNorth(code - 32600);
+  const utm = utmOfEpsg(code);
+  if (!utm) throw new Error(`${url}: expected a UTM zone, found EPSG:${code}`);
   const b = frameBbox(f, rect, 100);
   const corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([lon, lat]) => wgs84ToLocal(utm, { lon: lon!, lat: lat! }));
-  const raster = await readWindow(image, [Math.min(...corners.map((c) => c.e)) - 50, Math.min(...corners.map((c) => c.n)) - 50, Math.max(...corners.map((c) => c.e)) + 50, Math.max(...corners.map((c) => c.n)) + 50]);
-  if (!raster) throw new Error(`${url} does not cover the area`);
+  const want = [Math.min(...corners.map((c) => c.e)), Math.min(...corners.map((c) => c.n)), Math.max(...corners.map((c) => c.e)), Math.max(...corners.map((c) => c.n))] as const;
+  const raster = await readWindow(image, [want[0] - 50, want[1] - 50, want[2] + 50, want[3] + 50]);
+  // a scene that covers only part of the area would have its edge stretched over the rest
+  if (!raster || raster.x0 > want[0] || raster.y0 < want[3] || raster.x0 + raster.width * raster.dx < want[2] || raster.y0 - raster.height * raster.dy > want[1]) throw new Error(`${url} does not cover the whole area: name a scene that does with --imagery`);
   return (e, n) => {
     const p = wgs84ToLocal(utm, localToWgs84(f, { e, n }));
     return [0, 1, 2].map((k) => TONE[Math.min(255, Math.max(0, Math.round(sampleRaster(raster, p.e, p.n, k))))]!) as [number, number, number];

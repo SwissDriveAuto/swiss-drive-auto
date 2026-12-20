@@ -80,3 +80,12 @@ export function localToWgs84(f: LocalFrame, { e, n }: { e: number; n: number }):
 
 /** The UTM zone's projection (northern hemisphere) as a frame. */
 export const utmNorth = (zone: number): LocalFrame => ({ kind: 'tmerc', lat0: 0, lon0: zone * 6 - 183, e0: 500000, n0: 0, k0: 0.9996 });
+
+/** The frame of a WGS84 UTM zone's EPSG code (326zz north, 327zz south, whose northings start 10 000 km south of the equator), or undefined. */
+export function utmOfEpsg(code: number): LocalFrame | undefined {
+  const zone = code % 100;
+  if (zone < 1 || zone > 60) return undefined;
+  if (code - zone === 32600) return utmNorth(zone);
+  if (code - zone === 32700) return { ...utmNorth(zone), n0: 10_000_000 };
+  return undefined;
+}
