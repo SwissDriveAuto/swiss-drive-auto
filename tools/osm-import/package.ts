@@ -106,9 +106,7 @@ export function heightTiff(minE: number, maxN: number, gsd: number, size: number
   return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size), SampleFormat: [3], BitsPerSample: [32], GDAL_NODATA: '-9999' }));
 }
 
-export function rgbTiff(minE: number, maxN: number, gsd: number, size: number, colour: (e: number, n: number) => [number, number, number]): Uint8Array {
-  const data = new Uint8Array(size * size * 3);
-  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) data.set(colour(minE + (c + 0.5) * gsd, maxN - (r + 0.5) * gsd), (r * size + c) * 3);
+export function rgbTiff(minE: number, maxN: number, gsd: number, size: number, data: Uint8Array): Uint8Array {
   return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size), SamplesPerPixel: 3, PhotometricInterpretation: 2, BitsPerSample: [8, 8, 8] }));
 }
 

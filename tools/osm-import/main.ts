@@ -15,7 +15,7 @@ import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.
 import { addresses, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage } from './package.ts';
 import { readExtract } from './pbf.ts';
-import { bareGround, copernicusHeights, findScene, frameBbox, sampleRaster, sentinelColours, treeCover, type Raster } from './rasters.ts';
+import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
@@ -28,7 +28,9 @@ Options:
   --center <lat,lon> Centre of the square, WGS84 degrees.
   --size <km>        Side of the square, whole kilometres (rounded up to an even number; 16 fills one root tile).
   --out <dir>        Data folder to write (its swisstopo/ subfolder and area.json), e.g. data/osm-<name>.
-  --imagery <url>    True-colour GeoTIFF of a Sentinel-2 scene (default: the least cloudy one of the last two summers).
+  --imagery <url>    True-colour GeoTIFF of a Sentinel-2 scene; repeat it for an area across several tiles, the first
+                     preferred where they overlap (default: the least cloudy of the last two summers, one per tile,
+                     of the same day where it can be).
   -h, --help         Show this help.`;
 
 /** Where the square's centre lies in the local frame: far from the Swiss coordinates, whole kilometres of four digits. */
@@ -51,7 +53,7 @@ const CREDITS = [
 ];
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
-  const { values } = parseArgs({ args: argv, options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, imagery: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  const { values } = parseArgs({ args: argv, options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } } });
   const [lat, lon] = (values.center ?? '').split(',').map(Number);
   if (values.help || !values.osm || !values.out || !values.size || !Number.isFinite(lat) || !Number.isFinite(lon)) {
     log(USAGE);
@@ -65,13 +67,19 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const wide: Rect = { minE: area.minE - KM, minN: area.minN - KM, maxE: area.maxE + KM, maxN: area.maxN + KM };
   const out = path.resolve(values.out);
   await checkOutput(path.join(out, 'swisstopo'));
+  const bbox = frameBbox(frame, wide, 500);
+
+  // ---- the imagery first: it is looked for over the network, and the extract takes minutes to read
+  const scenes: Scene[] = values.imagery?.length ? values.imagery.map(namedScene) : pickScenes(await searchScenes(bbox, `${new Date().getFullYear() - 1}-05-01T00:00:00Z`, new Date().toISOString()), bbox);
+  if (!scenes.length) throw new Error('no cloudless Sentinel-2 scene of the last two summers lies over the area; name some with --imagery <url of a TCI.tif>');
+  log(`imagery: Sentinel-2 ${scenes.length === 1 ? 'scene' : 'scenes'} ${scenes.map((s) => s.id).join(', ')}`);
+  const colour = await sentinelColours(scenes.map((s) => s.url), frame, wide);
 
   const osm = await readExtract(path.resolve(values.osm), frameBbox(frame, area, 300), log);
   const map = new LocalMap(osm, frame);
   const date = osm.date ?? new Date().toISOString();
 
   // ---- the ground: the surface model without its roofs
-  const bbox = frameBbox(frame, wide, 500);
   const surface = await copernicusHeights(bbox);
   const built = builtCover(map, surface, lat!);
   // a twentieth of the ground built over is enough to lift a 30 m pixel
@@ -115,15 +123,26 @@ export async function run(argv: string[], log: (line: string) => void = console.
 
   // ---- the files
   const pkg = new SourcePackage(path.join(out, 'swisstopo'));
-  const scene = values.imagery ? { url: values.imagery, id: path.basename(path.dirname(values.imagery)), date: /_(\d{4})(\d\d)(\d\d)_/.exec(values.imagery)?.slice(1).join('-') ?? date } : await findScene(bbox, `${new Date().getFullYear() - 1}-05-01T00:00:00Z`, new Date().toISOString());
-  log(`imagery: Sentinel-2 scene ${scene.id}`);
-  const colour = await sentinelColours(scene.url, frame, wide);
+  // a cell no scene covers gets no image (the build shows the game ground there)
+  const gaps = { none: 0, part: 0 };
+  const used = new Set<number>();
   for (let e = wide.minE; e < wide.maxE; e += KM)
     for (let n = wide.minN; n < wide.maxN; n += KM) {
       const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
       await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, ground), '2021-01-01T00:00:00Z');
-      await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, colour), scene.date);
+      const image = imageCell(colour, e, n + KM, GSD, KM / GSD);
+      if (!image) {
+        gaps.none++;
+        continue;
+      }
+      if (image.empty) gaps.part++;
+      used.add(image.scene);
+      await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data), scenes[image.scene]!.date || date);
     }
+  const cells = ((wide.maxE - wide.minE) / KM) ** 2;
+  if (gaps.none) log(`imagery: ${gaps.none} of the ${cells} km cells lie outside every scene and get no image (the game ground shows there)`);
+  if (gaps.part) log(`imagery: ${gaps.part} of the ${cells} km cells lie partly outside every scene; the rest of each takes the cell's mean colour`);
+  const years = [...new Set([...used].map((i) => (scenes[i]!.date || date).slice(0, 4)))].sort();
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
     const [e, n] = m.roofs[0]![0]![0]!;
@@ -139,7 +158,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     source: 'osm-import',
     open: {
       frame,
-      attribution: [...CREDITS, `Contains modified Copernicus Sentinel data ${scene.date.slice(0, 4)}`].join('; '),
+      attribution: [...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
   });
@@ -173,6 +192,11 @@ export async function checkOutput(dir: string): Promise<void> {
     () => undefined,
   );
   if (source !== 'osm-import') throw new Error(`${dir} holds source files osm-import did not make: name a new folder with --out, e.g. data/osm-<name>`);
+}
+
+/** A scene named by the URL of its true-colour image (…/S2B_32TMS_20260724_0_L2A/TCI.tif); the date empty when the URL does not hold one. */
+export function namedScene(url: string): Scene {
+  return { url, id: path.basename(path.dirname(url)), date: /_(\d{4})(\d\d)(\d\d)_/.exec(url)?.slice(1).join('-') ?? '' };
 }
 
 /** A path as a shell argument: in double quotes when it holds a space or another special character. */

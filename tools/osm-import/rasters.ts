@@ -168,49 +168,154 @@ export interface Scene {
   id: string;
 }
 
-/** The least cloudy Sentinel-2 scene of the summer months that covers the box, from the Earth Search catalogue. */
-export async function findScene(bbox: BboxWgs84, from: string, to: string): Promise<Scene> {
-  const res = await fetch('https://earth-search.aws.element84.com/v1/search', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ collections: ['sentinel-2-l2a'], bbox, datetime: `${from}/${to}`, query: { 'eo:cloud_cover': { lt: 5 }, 's2:nodata_pixel_percentage': { lt: 1 } }, limit: 100 }),
-  });
-  if (!res.ok) throw new Error(`Sentinel-2 catalogue: HTTP ${res.status}`);
+/** A scene of the catalogue: `tile` is its square of the Sentinel-2 grid (MGRS), `cloud` its cloud cover in %. */
+export interface SceneItem extends Scene {
+  tile: string;
+  bbox: BboxWgs84;
+  cloud: number;
+}
+
+const CATALOGUE = 'https://earth-search.aws.element84.com/v1/search';
+/** Pages of the catalogue read at most (100 scenes each). */
+const CATALOGUE_PAGES = 10;
+
+/** The scenes of the box between two times that are nearly free of clouds and of empty pixels, from the Earth Search catalogue. */
+export async function searchScenes(bbox: BboxWgs84, from: string, to: string): Promise<SceneItem[]> {
   interface Item {
     id: string;
     bbox: BboxWgs84;
-    properties: { datetime: string; 'eo:cloud_cover': number };
+    properties: { datetime: string; 'eo:cloud_cover': number; 'mgrs:utm_zone'?: number; 'mgrs:latitude_band'?: string; 'mgrs:grid_square'?: string };
     assets: { visual?: { href: string } };
   }
-  const { features } = (await res.json()) as { features: Item[] };
-  const month = (i: Item): number => Number(i.properties.datetime.slice(5, 7));
+  const items: SceneItem[] = [];
+  let body: unknown = { collections: ['sentinel-2-l2a'], bbox, datetime: `${from}/${to}`, query: { 'eo:cloud_cover': { lt: 5 }, 's2:nodata_pixel_percentage': { lt: 1 } }, limit: 100 };
+  for (let page = 0; body && page < CATALOGUE_PAGES; page++) {
+    const res = await fetch(CATALOGUE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`Sentinel-2 catalogue: HTTP ${res.status}`);
+    const json = (await res.json()) as { features: Item[]; links?: { rel: string; body?: unknown }[] };
+    for (const i of json.features) {
+      if (!i.assets.visual) continue;
+      const p = i.properties;
+      const tile = p['mgrs:utm_zone'] !== undefined ? `${p['mgrs:utm_zone']}${p['mgrs:latitude_band'] ?? ''}${p['mgrs:grid_square'] ?? ''}` : (i.id.split('_')[1] ?? i.id);
+      items.push({ id: i.id, url: i.assets.visual.href, date: p.datetime, tile, bbox: i.bbox, cloud: p['eo:cloud_cover'] });
+    }
+    body = json.features.length ? json.links?.find((l) => l.rel === 'next')?.body : undefined;
+  }
+  return items;
+}
+
+/**
+ * The scenes to take the imagery of a box from, the first preferred where
+ * they overlap. The least cloudy summer scene that covers the whole box when
+ * there is one; else one scene per tile of the grid, all of the same day where
+ * it can be (the day with the most tiles, then the clearest), so their colours
+ * meet without a seam, and for a tile missing that day its least cloudy scene.
+ * Empty when no summer scene lies there.
+ */
+export function pickScenes(items: readonly SceneItem[], bbox: BboxWgs84): Scene[] {
   // the summer months: May to September in the north, November to March in the south
   const summer = bbox[1] + bbox[3] >= 0 ? (m: number) => m >= 5 && m <= 9 : (m: number) => m >= 11 || m <= 3;
-  const usable = features.filter((i) => i.assets.visual && i.bbox[0] <= bbox[0] && i.bbox[1] <= bbox[1] && i.bbox[2] >= bbox[2] && i.bbox[3] >= bbox[3] && summer(month(i)));
-  const best = usable.sort((a, b) => a.properties['eo:cloud_cover'] - b.properties['eo:cloud_cover'])[0];
-  if (!best) throw new Error('no cloudless Sentinel-2 scene covers the whole area in one tile; name one with --imagery <url of its TCI.tif>');
-  return { url: best.assets.visual!.href, date: best.properties.datetime, id: best.id };
+  const usable = items.filter((i) => summer(Number(i.date.slice(5, 7)))).sort((a, b) => a.cloud - b.cloud);
+  const scene = ({ url, date, id }: SceneItem): Scene => ({ url, date, id });
+  const whole = usable.find((i) => i.bbox[0] <= bbox[0] && i.bbox[1] <= bbox[1] && i.bbox[2] >= bbox[2] && i.bbox[3] >= bbox[3]);
+  if (whole) return [scene(whole)];
+  // per day, the clearest scene of each tile (sorted by cloud, the first one seen)
+  const days = new Map<string, Map<string, SceneItem>>();
+  for (const i of usable) {
+    const day = days.get(i.date.slice(0, 10)) ?? new Map<string, SceneItem>();
+    if (!day.has(i.tile)) day.set(i.tile, i);
+    days.set(i.date.slice(0, 10), day);
+  }
+  const cloudiest = (d: Map<string, SceneItem>): number => Math.max(...[...d.values()].map((i) => i.cloud));
+  const best = [...days.values()].sort((a, b) => b.size - a.size || cloudiest(a) - cloudiest(b))[0];
+  if (!best) return [];
+  const picked = [...best.values()];
+  for (const i of usable) if (!picked.some((p) => p.tile === i.tile)) picked.push(i);
+  return picked.map(scene);
 }
 
 /** Sentinel-2's true-colour image is dark; this curve brings it near the look of an aerial photo. */
 const TONE = Uint8Array.from({ length: 256 }, (_, v) => Math.round(255 * (v / 255) ** 0.72));
 
-/** A true-colour scene round a rectangle of the frame, as a colour lookup there. */
-export async function sentinelColours(url: string, f: LocalFrame, rect: Rect): Promise<(e: number, n: number) => [number, number, number]> {
-  const image = await (await fromUrl(url)).getImage();
-  const code = Number((image.getGeoKeys() as Record<string, unknown>).ProjectedCSTypeGeoKey);
-  const utm = utmOfEpsg(code);
-  if (!utm) throw new Error(`${url}: expected a UTM zone, found EPSG:${code}`);
+/** A colour (sRGB) and the index of the scene it comes from. */
+export type SceneColour = [number, number, number, number];
+
+/**
+ * Whether a raster has data all round a point (the four pixels its value is
+ * taken from): not beyond its edge, and none of them empty (0 in every band,
+ * the empty pixels of a true-colour scene).
+ */
+export function hasData(r: Raster, x: number, y: number): boolean {
+  const cx = Math.floor((x - r.x0) / r.dx - 0.5);
+  const cy = Math.floor((r.y0 - y) / r.dy - 0.5);
+  if (cx < 0 || cy < 0 || cx + 1 >= r.width || cy + 1 >= r.height) return false;
+  for (const [c, w] of [[cx, cy], [cx + 1, cy], [cx, cy + 1], [cx + 1, cy + 1]] as const) {
+    let sum = 0;
+    for (let k = 0; k < r.bands; k++) sum += r.data[(w * r.width + c) * r.bands + k]!;
+    if (sum === 0) return false;
+  }
+  return true;
+}
+
+/**
+ * True-colour scenes round a rectangle of the frame, joined into one colour
+ * lookup there: each point takes the first scene with data under it, and
+ * none where no scene has (undefined). A scene may lie in any UTM zone.
+ */
+export async function sentinelColours(urls: readonly string[], f: LocalFrame, rect: Rect): Promise<(e: number, n: number) => SceneColour | undefined> {
   const b = frameBbox(f, rect, 100);
-  const corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([lon, lat]) => wgs84ToLocal(utm, { lon: lon!, lat: lat! }));
-  const want = [Math.min(...corners.map((c) => c.e)), Math.min(...corners.map((c) => c.n)), Math.max(...corners.map((c) => c.e)), Math.max(...corners.map((c) => c.n))] as const;
-  const raster = await readWindow(image, [want[0] - 50, want[1] - 50, want[2] + 50, want[3] + 50]);
-  // a scene that covers only part of the area would have its edge stretched over the rest
-  if (!raster || raster.x0 > want[0] || raster.y0 < want[3] || raster.x0 + raster.width * raster.dx < want[2] || raster.y0 - raster.height * raster.dy > want[1]) throw new Error(`${url} does not cover the whole area: name a scene that does with --imagery`);
+  const parts: { raster: Raster; utm: LocalFrame }[] = [];
+  for (const url of urls) {
+    const image = await (await fromUrl(url)).getImage();
+    const code = Number((image.getGeoKeys() as Record<string, unknown>).ProjectedCSTypeGeoKey);
+    const utm = utmOfEpsg(code);
+    if (!utm) throw new Error(`${url}: expected a UTM zone, found EPSG:${code}`);
+    const corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([lon, lat]) => wgs84ToLocal(utm, { lon: lon!, lat: lat! }));
+    const raster = await readWindow(image, [Math.min(...corners.map((c) => c.e)) - 50, Math.min(...corners.map((c) => c.n)) - 50, Math.max(...corners.map((c) => c.e)) + 50, Math.max(...corners.map((c) => c.n)) + 50]);
+    if (!raster) throw new Error(`${url} does not reach the area`);
+    parts.push({ raster, utm });
+  }
   return (e, n) => {
-    const p = wgs84ToLocal(utm, localToWgs84(f, { e, n }));
-    return [0, 1, 2].map((k) => TONE[Math.min(255, Math.max(0, Math.round(sampleRaster(raster, p.e, p.n, k))))]!) as [number, number, number];
+    const g = localToWgs84(f, { e, n });
+    for (let i = 0; i < parts.length; i++) {
+      const { raster, utm } = parts[i]!;
+      const p = wgs84ToLocal(utm, g);
+      if (!hasData(raster, p.e, p.n)) continue;
+      const [r, gr, bl] = [0, 1, 2].map((k) => TONE[Math.min(255, Math.max(0, Math.round(sampleRaster(raster, p.e, p.n, k))))]!);
+      return [r!, gr!, bl!, i];
+    }
+    return undefined;
   };
+}
+
+/**
+ * The pixels (RGB, row by row from the north-west) of a square image from a
+ * joined colour lookup, and the scene most of them come from. A pixel no
+ * scene covers takes the mean colour of the others; undefined when no scene
+ * covers any.
+ */
+export function imageCell(colour: (e: number, n: number) => SceneColour | undefined, minE: number, maxN: number, gsd: number, size: number): { data: Uint8Array; scene: number; empty: number } | undefined {
+  const data = new Uint8Array(size * size * 3);
+  const have = new Uint8Array(size * size);
+  const sum = [0, 0, 0];
+  const uses = new Map<number, number>();
+  let covered = 0;
+  for (let r = 0; r < size; r++)
+    for (let c = 0; c < size; c++) {
+      const v = colour(minE + (c + 0.5) * gsd, maxN - (r + 0.5) * gsd);
+      if (!v) continue;
+      const i = r * size + c;
+      data.set(v.slice(0, 3), i * 3);
+      for (let k = 0; k < 3; k++) sum[k]! += v[k]!;
+      have[i] = 1;
+      covered++;
+      uses.set(v[3], (uses.get(v[3]) ?? 0) + 1);
+    }
+  if (!covered) return undefined;
+  const mean = sum.map((s) => Math.round(s / covered));
+  for (let i = 0; i < size * size; i++) if (!have[i]) data.set(mean, i * 3);
+  const scene = [...uses].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  return { data, scene, empty: size * size - covered };
 }
 
 /** The class of ESA WorldCover that is tree cover. */

@@ -12,10 +12,10 @@ import { readRoads } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
-import { builtCover, checkOutput } from './main.ts';
+import { builtCover, checkOutput, namedScene } from './main.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
-import { bareGround, mosaic, type Raster } from './rasters.ts';
+import { bareGround, hasData, imageCell, mosaic, pickScenes, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -364,4 +364,50 @@ test('writes only into a new folder or one it made before', async () => {
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+/** A catalogue scene of a fictional grid: tiles A (south) and B (north) overlap between 0.9° and 1°. */
+function item(tile: 'A' | 'B' | 'W', date: string, cloud: number): SceneItem {
+  const bbox: SceneItem['bbox'] = tile === 'A' ? [0, 0, 2, 1] : tile === 'B' ? [0, 0.9, 2, 2] : [0, 0, 2, 2];
+  return { id: `${tile}_${date}`, url: `https://example.test/${tile}_${date}/TCI.tif`, date: `${date}T10:00:00Z`, tile, bbox, cloud };
+}
+
+test('the imagery comes from one scene that covers the box, else one per tile of one day', () => {
+  const box: SceneItem['bbox'] = [0.5, 0.8, 1.5, 1.2];
+  // a whole cover wins, a winter one never
+  assert.deepEqual(pickScenes([item('A', '2026-07-01', 0), item('W', '2026-08-01', 3), item('W', '2026-01-01', 0)], box).map((s) => s.id), ['W_2026-08-01']);
+  // across the tiles: the day that has both, though each tile has a clearer scene on another day
+  const across = [item('A', '2026-07-01', 0), item('B', '2026-06-01', 0), item('A', '2026-08-01', 2), item('B', '2026-08-01', 1)];
+  assert.deepEqual(pickScenes(across, box).map((s) => s.id), ['B_2026-08-01', 'A_2026-08-01']);
+  // a tile without a scene that day takes its clearest one
+  assert.deepEqual(pickScenes([item('A', '2026-07-01', 1), item('A', '2026-08-01', 0.5), item('B', '2026-06-01', 2), item('B', '2026-06-02', 3)], box).map((s) => s.id), ['A_2026-08-01', 'B_2026-06-01']);
+  assert.deepEqual(pickScenes([item('A', '2026-01-01', 0)], box), []);
+});
+
+test('a scene named by its URL takes its id and date from it', () => {
+  assert.deepEqual(namedScene('https://example.test/32/T/MS/2026/7/S2B_32TMS_20260724_0_L2A/TCI.tif'), { url: 'https://example.test/32/T/MS/2026/7/S2B_32TMS_20260724_0_L2A/TCI.tif', id: 'S2B_32TMS_20260724_0_L2A', date: '2026-07-24' });
+  assert.equal(namedScene('https://example.test/scene/TCI.tif').date, '');
+});
+
+test('a true-colour raster has data inside its edge and away from its empty pixels', () => {
+  // 4 × 4 pixels of 10 m, the top left one empty
+  const data = new Uint8Array(4 * 4 * 3).fill(100);
+  data.fill(0, 0, 3);
+  const r: Raster = { x0: 0, y0: 40, dx: 10, dy: 10, width: 4, height: 4, bands: 3, data };
+  assert.equal(hasData(r, 25, 15), true);
+  assert.equal(hasData(r, 10, 30), false, 'next to the empty pixel');
+  assert.equal(hasData(r, 38, 15), false, 'beyond the last pixel centre');
+  assert.equal(hasData(r, 55, 15), false, 'outside');
+});
+
+test('an image cell fills what no scene covers with its mean colour, and is left out when none covers it', () => {
+  // in a cell of 8 × 8 pixels of 5 m: scene 0 gives the 3 western columns in green, scene 1 the fourth in red, none the eastern half
+  const colour = (e: number): SceneColour | undefined => (e < 15 ? [0, 200, 0, 0] : e < 20 ? [200, 0, 0, 1] : undefined);
+  const cell = imageCell(colour, 0, 40, 5, 8)!;
+  assert.equal(cell.empty, 32);
+  assert.equal(cell.scene, 0);
+  assert.deepEqual([...cell.data.slice(0, 3)], [0, 200, 0]);
+  assert.deepEqual([...cell.data.slice(3 * 3, 4 * 3)], [200, 0, 0]);
+  assert.deepEqual([...cell.data.slice(7 * 3, 8 * 3)], [50, 150, 0], 'the eastern half: the mean');
+  assert.equal(imageCell(() => undefined, 0, 40, 5, 8), undefined);
 });
