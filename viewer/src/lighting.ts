@@ -60,6 +60,7 @@ import {
 } from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { byte, fbm, tilingTexture } from './procedural.ts';
+import { CachedSunShadow } from './sun-shadow.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
 /**
@@ -269,6 +270,12 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
       void main() {
         vDir = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // at the far end of the depth range, drawn after everything solid: only where nothing hides it
+        #ifdef USE_REVERSED_DEPTH_BUFFER
+          gl_Position.z = 0.0;
+        #else
+          gl_Position.z = gl_Position.w;
+        #endif
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 zenith;
@@ -303,7 +310,6 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
         gl_FragColor = vec4(min(c, vec3(1.0)), 1.0);
       }`,
     side: BackSide,
-    depthTest: false,
     depthWrite: false,
     fog: false,
     toneMapped: false,
@@ -311,7 +317,7 @@ function makeSky(sun: Vector3, shared: WorldUniforms): Mesh {
   const sky = new Mesh(new SphereGeometry(1, 32, 16), material);
   sky.name = 'sky';
   sky.frustumCulled = false;
-  sky.renderOrder = -1000;
+  sky.renderOrder = 1000;
   return sky;
 }
 
@@ -376,6 +382,7 @@ export class Graphics {
     const d = sunDirection(SUN_AZIMUTH_DEG, SUN_ELEVATION_DEG);
     const dir = new Vector3(d.x, d.y, d.z);
     this.sun.name = 'sun';
+    this.sun.shadow = new CachedSunShadow();
     this.sun.position.copy(dir);
     // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
     this.sun.shadow.bias = -0.00002;

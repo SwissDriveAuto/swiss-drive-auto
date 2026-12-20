@@ -76,7 +76,7 @@ import { clearanceAt, decodeGround, groundShare, type GroundTile } from '../../t
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
-import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs } from '../../tools/map/world/terrain-format.ts';
+import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, FAR_BOX_TRIANGLES, farBoxCentres, insideConvex, nearestFarBox, rayBox, rayBuilding } from './building-plans.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
@@ -278,6 +278,8 @@ interface Item {
   abort?: AbortController;
   /** Terrain: the height field (positions of the posts). */
   heights?: HeightField;
+  /** Terrain of a version 2 package: its mesh, how flat its patches are, and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
+  thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
   /** Buildings: count shown. */
   count?: number;
   /** Buildings: whether the walls carry facade attributes (tiles built since v0.17). */
@@ -338,6 +340,8 @@ export interface PickedBuilding {
 
 /** Removed buildings this far outside a tile are still matched against it, m. */
 const REMOVAL_MARGIN = 60;
+/** The 3D trees' cells: this many along each side of a finest terrain tile. */
+const LEAF_CELLS = 2;
 
 const groundKey = (id: string) => `ground:${id}`;
 const imageryKey = (set: 'low' | 'high', id: string) => `imagery:${set}:${id}`;
@@ -347,6 +351,19 @@ const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(a
 
 /** The texture coordinates and triangles of version 2 terrain tiles, shared by every tile of a post count (one GPU buffer each). */
 const sharedTerrain = new Map<number, { uv: BufferAttribute; index: BufferAttribute }>();
+/** Flat patches of the ground are drawn with fewer triangles where that is off by less than this on the screen, px. */
+const THIN_PX = 0.3;
+/** The smallest error worth it, m; the errors allowed are this times a power of two. */
+const THIN_FROM = 0.02;
+/** Under roads, which lie on the ground, it rises by no more than this, m. */
+const THIN_ROAD = 0.02;
+/** What a terrain tile's fewest triangles that look the same are for an error of `allowed` m on the screen: the power of two, -1 for all triangles. */
+export const thinLevel = (allowed: number, now: number): number => {
+  const level = (e: number) => (e < THIN_FROM ? -1 : Math.min(8, Math.floor(Math.log2(e / THIN_FROM))));
+  const l = level(allowed);
+  // coarser only once well beyond the step, so a camera at its edge does not go back and forth
+  return l > now ? Math.max(now, level(allowed / 1.25)) : l;
+};
 function terrainBuffers(n: number): { uv: BufferAttribute; index: BufferAttribute } {
   let b = sharedTerrain.get(n);
   if (!b) {
@@ -1148,7 +1165,15 @@ export class WorldStreamer implements Scenery {
         if (kind === 'leaf') {
           if (!this.hasGroundFile(t.id)) continue;
           const g = this.readyGround(t.id);
-          out.push({ id: t.id, box: t.box, ground: g && [{ box: t.box, ground: g }], groundLevel: t.level });
+          const ground = g && [{ box: t.box, ground: g }];
+          // in quarters: a cell is drawn in one level of detail, so a small one spends the fine shapes only near the camera
+          const w = (t.box.maxX - t.box.minX) / LEAF_CELLS;
+          const d = (t.box.maxZ - t.box.minZ) / LEAF_CELLS;
+          for (let j = 0; j < LEAF_CELLS; j++)
+            for (let i = 0; i < LEAF_CELLS; i++) {
+              const box = { minX: t.box.minX + i * w, maxX: i + 1 === LEAF_CELLS ? t.box.maxX : t.box.minX + (i + 1) * w, minZ: t.box.minZ + j * d, maxZ: j + 1 === LEAF_CELLS ? t.box.maxZ : t.box.minZ + (j + 1) * d };
+              if (Math.hypot(Math.max(box.minX - x, 0, x - box.maxX), Math.max(box.minZ - z, 0, z - box.maxZ)) <= radius) out.push({ id: `${t.id}/${i}${j}`, box, ground, groundLevel: t.level });
+            }
           continue;
         }
         const pieces: GroundPiece[] = [];
@@ -1295,8 +1320,10 @@ export class WorldStreamer implements Scenery {
           [ahead, tb.radius],
         ] as const)
           for (const c of this.treeCellsNear(at.x, at.z, r, 'leaf')) {
-            const n = this.tree.byId.get(c.id)!;
-            const key = groundKey(c.id);
+            // the tile the cell is a part of
+            const id = c.id.slice(0, c.id.lastIndexOf('/'));
+            const n = this.tree.byId.get(id)!;
+            const key = groundKey(id);
             const priority = Math.min(boxDistance(n.box, p.x, n.box.minY, p.z), boxDistance(n.box, ahead.x, n.box.minY, ahead.z)) + 200;
             if (!wanted.has(key) || (wanted.get(key)!.priority > priority)) want(n, priority);
           }
@@ -1348,7 +1375,7 @@ export class WorldStreamer implements Scenery {
       if (it.textures.length) uploads++;
     }
 
-    this.applyVisibility(wanted, p);
+    this.applyVisibility(wanted, p, focal);
     this.tunnels?.update(this.camPos.x, this.camPos.z);
     if (this.plantsTrees) {
       const tb = TREE_BUDGETS[this.opts.quality()];
@@ -1446,6 +1473,9 @@ export class WorldStreamer implements Scenery {
           geometry.userData.shared = true;
           const mesh = new Mesh(geometry, new MeshBasicMaterial({ color: NO_IMAGE_COLOUR, side: DoubleSide }));
           mesh.name = 'terrain';
+          // after the buildings and trees that hide much of it
+          mesh.renderOrder = 10;
+          it.thin = { mesh, errors: terrainPatchErrors(t.heights, t.n), level: -1, roads: false };
           it.object = new Group().add(mesh);
           this.prepare(it);
           it.state = 'parsed';
@@ -1682,7 +1712,43 @@ export class WorldStreamer implements Scenery {
     });
   }
 
-  private applyVisibility(wanted: Map<string, unknown>, p: { x: number; y: number; z: number }): void {
+  /**
+   * Draws the ground with the fewest triangles that look the same: flat
+   * patches as simple fans where that is off by less than `THIN_PX` at the
+   * tile's nearest point. Under roads it never rises above them. One tile a
+   * frame, those that need more triangles first. The heights things stand
+   * on stay exact.
+   */
+  private thinTerrain(shown: readonly TileNode[], p: { x: number; y: number; z: number }, focal: number): void {
+    const roads: Box3Like[] = [];
+    for (const it of this.items.values()) if (it.kind === 'roads' && it.object?.visible) roads.push(it.box);
+    let next: { it: Item; level: number; roads: boolean } | undefined;
+    for (const t of shown) {
+      const it = this.items.get(`terrain:${t.id}`);
+      if (!it?.thin?.errors.length) continue;
+      const b = it.box;
+      const level = thinLevel((THIN_PX * boxDistance(b, p.x, p.y, p.z)) / focal, it.thin.level);
+      const under = roads.some((r) => r.maxX > b.minX && r.minX < b.maxX && r.maxZ > b.minZ && r.minZ < b.maxZ);
+      if (level === it.thin.level && (under === it.thin.roads || level < 0)) continue;
+      if (!next || level - it.thin.level < next.level - next.it.thin!.level) next = { it, level, roads: under };
+    }
+    if (!next) return;
+    const thin = next.it.thin!;
+    thin.level = next.level;
+    thin.roads = next.roads;
+    const shared = terrainBuffers(this.manifest.posts);
+    const allowed = THIN_FROM * 2 ** next.level;
+    const index = next.level < 0 ? undefined : thinTerrainIndices(this.manifest.posts, thin.errors, next.roads ? Math.min(allowed, THIN_ROAD) : allowed, allowed);
+    const use = index && index.length < 0.9 * shared.index.count ? new BufferAttribute(index, 1) : shared.index;
+    const g = thin.mesh.geometry;
+    if (g.index === use) return;
+    // another size of buffer: the geometry's GPU state is made anew
+    disposeTerrain(g);
+    g.setAttribute('uv', shared.uv);
+    g.setIndex(use);
+  }
+
+  private applyVisibility(wanted: Map<string, unknown>, p: { x: number; y: number; z: number }, focal: number): void {
     const b = this.budget;
     // terrain: the chosen cover
     const shownTerrain: TileNode[] = [];
@@ -1750,6 +1816,7 @@ export class WorldStreamer implements Scenery {
         it.bridge = { data, detail, mesh };
       }
     }
+    this.thinTerrain(shownTerrain, p, focal);
   }
 
   private unload(wanted: Map<string, unknown>, b: StreamBudget): void {
@@ -2044,17 +2111,21 @@ function farMaterial(hide: { value: number[] }, look: { value: number }): MeshLa
   return m;
 }
 
+/** Frees a version 2 terrain tile's GPU buffers; the texture coordinates and triangles shared by every tile stay. */
+function disposeTerrain(g: BufferGeometry): void {
+  const uv = g.getAttribute('uv');
+  g.deleteAttribute('uv');
+  for (const b of sharedTerrain.values()) if (b.uv === uv && b.index === g.index) g.setIndex(null);
+  g.dispose();
+}
+
 /** Disposes the geometries, materials and textures under `root`, except the shared materials in `keep`. */
 export function disposeObject(root: Object3D, keep: readonly Material[] = []): void {
   root.traverse((o) => {
     const m = o as Mesh;
     if (!m.isMesh) return;
-    // texture coordinates and triangles shared by every terrain tile (version 2) stay on the GPU
-    if (m.geometry.userData.shared) {
-      m.geometry.deleteAttribute('uv');
-      m.geometry.setIndex(null);
-    }
-    m.geometry.dispose();
+    if (m.geometry.userData.shared) disposeTerrain(m.geometry);
+    else m.geometry.dispose();
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     for (const mat of mats) {
       if (keep.includes(mat)) continue;

@@ -122,34 +122,134 @@ export function skirtBorder(n: number): [number, number][] {
  * are the (n + 1)² posts row by row, then one per border post at the skirt's foot.
  */
 export function terrainIndices(n: number): Uint16Array | Uint32Array {
+  const border = 4 * n;
+  const out = indexArray(n, n * n * 6 + border * 6);
+  let o = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) o = cell(out, o, n + 1, i, j);
+  skirt(out, o, n);
+  return out;
+}
+
+const indexArray = (n: number, count: number): Uint16Array | Uint32Array => ((n + 1) ** 2 + 4 * n <= 65535 ? new Uint16Array(count) : new Uint32Array(count));
+
+function cell(out: Uint16Array | Uint32Array, o: number, s: number, i: number, j: number): number {
+  const k = j * s + i;
+  out[o++] = k;
+  out[o++] = k + s;
+  out[o++] = k + 1;
+  out[o++] = k + 1;
+  out[o++] = k + s;
+  out[o++] = k + s + 1;
+  return o;
+}
+
+function skirt(out: Uint16Array | Uint32Array, o: number, n: number): number {
   const s = n + 1;
   const border = skirtBorder(n);
-  const vertices = s * s + border.length;
-  const out = vertices <= 65535 ? new Uint16Array(n * n * 6 + border.length * 6) : new Uint32Array(n * n * 6 + border.length * 6);
-  let o = 0;
-  const at = (i: number, j: number) => j * s + i;
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      out[o++] = at(i, j);
-      out[o++] = at(i, j + 1);
-      out[o++] = at(i + 1, j);
-      out[o++] = at(i + 1, j);
-      out[o++] = at(i, j + 1);
-      out[o++] = at(i + 1, j + 1);
-    }
   for (let k = 0; k < border.length; k++) {
-    const a = at(...border[k]!);
-    const b = at(...border[(k + 1) % border.length]!);
-    const la = s * s + k;
-    const lb = s * s + ((k + 1) % border.length);
+    const next = (k + 1) % border.length;
+    const a = border[k]![1] * s + border[k]![0];
+    const b = border[next]![1] * s + border[next]![0];
     out[o++] = a;
     out[o++] = b;
-    out[o++] = la;
+    out[o++] = s * s + k;
     out[o++] = b;
-    out[o++] = lb;
-    out[o++] = la;
+    out[o++] = s * s + next;
+    out[o++] = s * s + k;
   }
-  return out;
+  return o;
+}
+
+/**
+ * The sides, in cells, of the square patches a terrain tile can be drawn in
+ * with fewer triangles, the largest first; each divides the one before it.
+ */
+export const THIN_PATCHES = [50, 10] as const;
+
+/** Per patch of one side (row by row): how far its simple shape lies above and below the posts at most, m. */
+export interface PatchErrors {
+  side: number;
+  above: Float32Array;
+  below: Float32Array;
+}
+
+/**
+ * A patch in its simple shape is a fan from its middle post to every post
+ * along its edge: the edge stays as it is, so patches of any shape meet
+ * without a gap. Returns how far that shape is from the posts inside, for
+ * every patch of the tile and every side of `THIN_PATCHES` that fits the tile.
+ */
+export function terrainPatchErrors(heights: ArrayLike<number>, n: number): PatchErrors[] {
+  const s = n + 1;
+  return THIN_PATCHES.filter((side) => n % side === 0).map((side) => {
+    const m = n / side;
+    const h = side / 2;
+    const above = new Float32Array(m * m);
+    const below = new Float32Array(m * m);
+    for (let q = 0; q < m; q++)
+      for (let p = 0; p < m; p++) {
+        const mid = (q * side + h) * s + p * side + h;
+        const c = heights[mid]!;
+        let up = 0;
+        let down = 0;
+        for (let b = 1 - h; b < h; b++)
+          for (let a = 1 - h; a < h; a++) {
+            const r = Math.max(Math.abs(a), Math.abs(b));
+            if (r === 0) continue;
+            // the ray from the middle through the post meets the edge between two posts
+            const wide = Math.abs(a) === r;
+            const along = ((wide ? b : a) / r) * h;
+            const k = Math.min(h - 1, Math.floor(along));
+            const at = (w: number): number => (wide ? heights[mid + w * s + Math.sign(a) * h]! : heights[mid + Math.sign(b) * h * s + w]!);
+            const edge = at(k) + (along - k) * (at(k + 1) - at(k));
+            const d = c + (r / h) * (edge - c) - heights[mid + b * s + a]!;
+            if (d > up) up = d;
+            else if (-d > down) down = -d;
+          }
+        above[q * m + p] = up;
+        below[q * m + p] = down;
+      }
+    return { side, above, below };
+  });
+}
+
+/**
+ * The triangles of a terrain tile like `terrainIndices`, with every patch
+ * drawn as a simple fan where that lies at most `above` over and `below`
+ * under the posts (m): far fewer triangles over flat land.
+ */
+export function thinTerrainIndices(n: number, errors: readonly PatchErrors[], above: number, below: number): Uint16Array | Uint32Array {
+  const s = n + 1;
+  const out = indexArray(n, n * n * 6 + 4 * n * 6);
+  let o = 0;
+  const draw = (level: number, i0: number, j0: number, side: number): void => {
+    const e = errors[level];
+    if (!e) {
+      for (let j = j0; j < j0 + side; j++) for (let i = i0; i < i0 + side; i++) o = cell(out, o, s, i, j);
+      return;
+    }
+    for (let j = j0; j < j0 + side; j += e.side)
+      for (let i = i0; i < i0 + side; i += e.side) {
+        const k = (j / e.side) * (n / e.side) + i / e.side;
+        if (e.above[k]! > above || e.below[k]! > below) {
+          draw(level + 1, i, j, e.side);
+          continue;
+        }
+        const mid = (j + e.side / 2) * s + i + e.side / 2;
+        const corner = j * s + i;
+        for (let w = 0; w < e.side; w++) {
+          // north, east, south, west edge, counter-clockwise seen from above
+          const edges = [corner + w + 1, corner + w, corner + (w + 1) * s + e.side, corner + w * s + e.side, corner + e.side * s + w, corner + e.side * s + w + 1, corner + w * s, corner + (w + 1) * s];
+          for (let k2 = 0; k2 < 8; k2 += 2) {
+            out[o++] = mid;
+            out[o++] = edges[k2]!;
+            out[o++] = edges[k2 + 1]!;
+          }
+        }
+      }
+  };
+  draw(0, 0, 0, n);
+  return out.slice(0, skirt(out, o, n));
 }
 
 /** Texture coordinates of the vertices (u east, v south, (0, 0) the north-west corner, as the images are stored top row first). */
