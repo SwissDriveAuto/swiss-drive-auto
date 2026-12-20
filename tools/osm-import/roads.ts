@@ -270,6 +270,43 @@ export function pavements(roads: readonly Row[], built: (e: number, n: number) =
   return out;
 }
 
+/**
+ * swissTLM3D draws a motorway carriageway beside its line and the build moves
+ * it back (`axisOffset`); OpenStreetMap's line is the carriageway's middle,
+ * so it is moved this far to its right first (negative: to its left).
+ */
+const CARRIAGEWAY_SHIFT = -5;
+
+const isCarriageway = (s: Segment): boolean => s.cls.objektart === 'Autobahn' && isOneWay(s.tags);
+
+/**
+ * Where each node at the end of a carriageway moves: by the mean of the
+ * carriageways' normals there, so the lines that meet at the node (the next
+ * carriageway, an exit) keep meeting, and the road graph stays joined.
+ */
+function carriagewayEnds(segs: readonly Segment[]): Map<number, P> {
+  const sums = new Map<number, [number, number]>();
+  for (const s of segs) {
+    if (!isCarriageway(s)) continue;
+    const n = s.pts.length;
+    for (const [node, a, b] of [
+      [s.first, s.pts[0]!, s.pts[1]!],
+      [s.last, s.pts[n - 2]!, s.pts[n - 1]!],
+    ] as const) {
+      const l = distance(a, b) || 1;
+      const sum = sums.get(node) ?? [0, 0];
+      // right of the direction of travel, as offsetLine
+      sums.set(node, [sum[0] + (b[1] - a[1]) / l, sum[1] - (b[0] - a[0]) / l]);
+    }
+  }
+  const out = new Map<number, P>();
+  for (const [node, [e, n]] of sums) {
+    const l = Math.hypot(e, n);
+    if (l > 1e-6) out.set(node, [(e / l) * CARRIAGEWAY_SHIFT, (n / l) * CARRIAGEWAY_SHIFT]);
+  }
+  return out;
+}
+
 /** The road tables of the GeoPackage. `groundAt(e, n)` is the terrain height. */
 export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => number, municipality: (p: P) => string | undefined): { tables: Tables; stats: RoadStats } {
   const segs = segments(map);
@@ -277,6 +314,7 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
   const decks = deckHeights(segs, ground);
   const up = spread(segs, bridgeRise(map, segs, decks, ground));
   const down = spread(segs, new Map(segs.filter((s) => s.tunnel).flatMap((s) => [[s.first, TUNNEL_DEPTH] as const, [s.last, TUNNEL_DEPTH] as const])));
+  const shifted = carriagewayEnds(segs);
 
   const tables: Tables = { tlm_strassen_strasse: [], tlm_strassen_strassenname: [], tlm_strassen_strassenname_strasse: [], tlm_strassen_strassenroute: [], tlm_strassen_strassenroute_strasse: [] };
   const stats: RoadStats = { segments: segs.length, bridges: segs.filter((s) => s.bridge).length, raised: 0, tunnels: segs.filter((s) => s.tunnel).length };
@@ -306,8 +344,15 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
       along += l;
       add(b, along);
     }
-    // swissTLM3D draws a motorway carriageway beside its line; OpenStreetMap's line is its middle
-    if (s.cls.objektart === 'Autobahn' && isOneWay(t)) line = offsetLine(line, -5);
+    if (isCarriageway(s)) line = offsetLine(line, CARRIAGEWAY_SHIFT);
+    // the ends at a carriageway's node move with it, whatever the line
+    for (const [node, p, at] of [
+      [s.first, s.pts[0]!, 0],
+      [s.last, s.pts[s.pts.length - 1]!, line.length - 3],
+    ] as const) {
+      const d = shifted.get(node);
+      if (d) [line[at], line[at + 1]] = [p[0] + d[0], p[1] + d[1]];
+    }
     const closed = s.cls.foot || t.access === 'no' || t.motor_vehicle === 'no' || t.vehicle === 'no';
     const natural = t.surface ? UNPAVED.has(t.surface) : t.highway === 'track' || t.highway === 'path' || t.highway === 'bridleway';
     tables.tlm_strassen_strasse!.push({

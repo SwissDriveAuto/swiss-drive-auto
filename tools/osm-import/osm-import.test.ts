@@ -228,6 +228,23 @@ test('road classes', () => {
   assert.equal(crossing([0, 0], [10, 0], [14, -1], [14, 1]), undefined);
 });
 
+test('a motorway exit stays joined to its carriageway after the carriageway is moved to its line', () => {
+  // a carriageway eastwards with a slight bend at node 2, where an exit leaves to the south-east
+  const osm = extract({ 1: [-300, 0], 2: [0, 0], 3: [300, 20], 4: [150, -100] }, [
+    { id: 1, refs: [1, 2, 3], tags: { highway: 'motorway', oneway: 'yes' } },
+    { id: 2, refs: [2, 4], tags: { highway: 'motorway_link', oneway: 'yes' } },
+  ]);
+  const { tables } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  const lines = tables.tlm_strassen_strasse!.map((r) => r.line!);
+  const ends = lines.flatMap((l) => [[l[0]!, l[1]!], [l[l.length - 3]!, l[l.length - 2]!]] as const);
+  // node 2 is an end of all three lines: one place, 5 m left of the carriageway (north)
+  const at2 = ends.filter(([e, n]) => Math.hypot(e - FRAME.e0, n - FRAME.n0) < 10);
+  assert.equal(at2.length, 3);
+  for (const [e, n] of at2) assert.ok(Math.hypot(e - at2[0]![0], n - at2[0]![1]) < 0.01 && n - FRAME.n0 > 4.9, `${e - FRAME.e0} ${n - FRAME.n0}`);
+  // the exit's other end stays where it is
+  assert.ok(ends.some(([e, n]) => Math.hypot(e - FRAME.e0 - 150, n - FRAME.n0 + 100) < 0.01));
+});
+
 test('a tunnel lies deep enough for the build to leave the ground above it closed', () => {
   const osm = extract({ 1: [-320, 0], 2: [-40, 0], 3: [40, 0], 4: [320, 0] }, [
     { id: 1, refs: [1, 2], tags: { highway: 'secondary' } },
