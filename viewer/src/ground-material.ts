@@ -305,9 +305,13 @@ vec3 vtGroundColour() {
   vtWater = water;
   vec3 v = normalize(cameraPosition - vtGP);
   // (from afar the small waves' texture would show its tiles: longer ones of another direction take over)
-  vec2 waveNear = texture2D(vtDetB, p * (1.0 / 9.0) + vtTime * vec2(0.021, 0.013)).ba + texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 3.1) - vtTime * vec2(0.017, 0.031)).ba - 1.0;
-  vec2 waveFar = texture2D(vtDetB, mat2(0.8, 0.6, -0.6, 0.8) * p * (1.0 / 83.0) + vtTime * vec2(0.004, 0.002)).ba + texture2D(vtDetB, mat2(0.28, -0.96, 0.96, 0.28) * p * (1.0 / 37.0) - vtTime * vec2(0.003, 0.006)).ba - 1.0;
-  vec2 wave = mix(waveNear, waveFar * 0.6, smoothstep(25.0, 160.0, dist));
+  // (the waves move on medium and high quality, which have the clouds; on low the water lies still)
+  vec2 wave = vec2(0.0);
+  if (vtCloudShade > 0.0) {
+    vec2 waveNear = texture2D(vtDetB, p * (1.0 / 9.0) + vtTime * vec2(0.021, 0.013)).ba + texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 3.1) - vtTime * vec2(0.017, 0.031)).ba - 1.0;
+    vec2 waveFar = texture2D(vtDetB, mat2(0.8, 0.6, -0.6, 0.8) * p * (1.0 / 83.0) + vtTime * vec2(0.004, 0.002)).ba + texture2D(vtDetB, mat2(0.28, -0.96, 0.96, 0.28) * p * (1.0 / 37.0) - vtTime * vec2(0.003, 0.006)).ba - 1.0;
+    wave = mix(waveNear, waveFar * 0.6, smoothstep(25.0, 160.0, dist));
+  }
   vec3 wn = normalize(vec3(wave.x, 5.5 + dist * 0.02, wave.y));
   vec3 wr = reflect(-v, wn);
   float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(v, wn), 0.0, 1.0), 5.0);
