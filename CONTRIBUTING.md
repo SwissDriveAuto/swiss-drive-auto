@@ -28,7 +28,7 @@ No `Signed-off-by` line is needed.
 - Pick a task that is not blocked: GitHub shows "Blocked by" on an issue until the issues it needs are closed. The board view "Ready to start" lists the free ones.
 - Assign the task to yourself when you start, not before. An assigned task means "someone is working on it". If you stop, unassign yourself and leave a short comment on what is done.
 - Each task ends with a suggested model, effort and token estimate for a coding agent, and with "Agent notes". These are hints, not rules.
-- Have an idea or found a bug? Open an issue first, so it can be planned before you write code. For planned work, use the "Task" template: Simplified Technical English (short sentences, one instruction each), with Today, Steps, Done when, Needs, the suggested model, effort and token estimate, and Agent notes.
+- Have an idea that is not planned yet? Start a thread in [Discussions](https://github.com/firepol-ai/your-map-your-rules/discussions) (category Ideas). Found a bug, or want to do a feature? Open an issue first, so it can be planned before you write code. For planned work, use the "Task" template: Simplified Technical English (short sentences, one instruction each), with Today, Steps, Done when, Needs, the suggested model, effort and token estimate, and Agent notes.
 
 ## Pull requests
 
