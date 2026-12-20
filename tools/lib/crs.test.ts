@@ -17,7 +17,12 @@ test('the transverse Mercator converter goes there and back and matches its fram
   assert.ok(roundTrip(c, [[5_500_000, 5_200_000], [5_492_000, 5_208_000], [5_530_000, 5_170_000]]) < 1e-3);
   assert.deepEqual(c.toWgs84({ e: 5_503_000, n: 5_197_000 }), localToWgs84(FRAME, { e: 5_503_000, n: 5_197_000 }));
   assert.deepEqual(c.fromWgs84({ lat: 40.01, lon: -30.02 }), wgs84ToLocal(FRAME, { lat: 40.01, lon: -30.02 }));
-  assert.equal(c.frame, FRAME);
+  assert.deepEqual(c.frame, FRAME);
+  const mine = { ...FRAME };
+  const kept = tmercConverter(mine);
+  mine.lon0 = -29;
+  assert.deepEqual(kept.frame, FRAME);
+  assert.deepEqual(kept.fromWgs84({ lat: 40, lon: -30 }), c.fromWgs84({ lat: 40, lon: -30 }));
 });
 
 test('the LV95 converter goes there and back and names no frame', () => {

@@ -11,12 +11,14 @@ export interface Converter {
   readonly id: string;
   fromWgs84(g: Wgs84): { e: number; n: number };
   toWgs84(p: { e: number; n: number }): Wgs84;
-  /** The projection the source manifest names (`open.frame`), or undefined for LV95, which a manifest without one means. */
+  /** The projection the source manifest names (`open.frame`); none for LV95, whose files have no `open` block. */
   readonly frame?: LocalFrame;
 }
 
 /** A transverse Mercator frame, as the importer writes for a square outside Switzerland. */
-export function tmercConverter(frame: LocalFrame): Converter {
+export function tmercConverter(from: LocalFrame): Converter & { readonly frame: LocalFrame } {
+  // a copy, so a change to the caller's object cannot change the grid under its id
+  const frame = Object.freeze({ ...from });
   return {
     id: `tmerc:${frame.lat0},${frame.lon0},${frame.e0},${frame.n0},${frame.k0 ?? 1}`,
     fromWgs84: (g) => wgs84ToLocal(frame, g),
