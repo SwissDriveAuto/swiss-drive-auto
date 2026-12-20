@@ -58,6 +58,26 @@ async function readWindow(image: GeoTIFFImage, box: readonly [number, number, nu
   return { x0: ox + c0 * rx, y0: oy - r0 * ry, dx: rx, dy: ry, width: c1 - c0, height: r1 - r0, bands: image.getSamplesPerPixel(), data };
 }
 
+/** Times a network read is tried again after its connection drops, and the wait before the first retry, ms (doubled each time). */
+const RETRIES = 3;
+const RETRY_WAIT = 2000;
+
+/**
+ * Runs a network read, again when its connection drops (fetch fails with a
+ * reset or a timeout, not with an answer of the server): a server under
+ * load now and then resets one of the many range requests of a large read.
+ */
+export async function retrying<T>(read: () => Promise<T>, wait = RETRY_WAIT): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read();
+    } catch (err) {
+      if (attempt === RETRIES || !(err instanceof TypeError && err.message === 'fetch failed')) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait * 2 ** attempt));
+    }
+  }
+}
+
 const two = (v: number, width: number): string => String(Math.abs(v)).padStart(width, '0');
 
 /** The height model over a box in degrees, joined from its 1° tiles (sea without a tile: height 0). */
@@ -68,10 +88,10 @@ export async function copernicusHeights(bbox: BboxWgs84): Promise<Raster> {
       const name = `Copernicus_DSM_COG_10_${lat < 0 ? 'S' : 'N'}${two(lat, 2)}_00_${lon < 0 ? 'W' : 'E'}${two(lon, 3)}_00_DEM`;
       const url = `https://copernicus-dem-30m.s3.amazonaws.com/${name}/${name}.tif`;
       // a degree of open sea has no tile: the bucket answers that the file is missing
-      const head = await fetch(url, { method: 'HEAD' });
+      const head = await retrying(() => fetch(url, { method: 'HEAD' }));
       if (head.status === 404 || head.status === 403) continue;
       if (!head.ok) throw new Error(`Copernicus DEM ${name}: HTTP ${head.status}`);
-      const part = await readWindow(await (await fromUrl(url)).getImage(), bbox);
+      const part = await retrying(async () => readWindow(await (await fromUrl(url)).getImage(), bbox));
       if (part) parts.push(part);
     }
   if (!parts.length) throw new Error('no Copernicus heights cover the area');
@@ -196,9 +216,12 @@ export async function searchScenes(bbox: BboxWgs84, from: string, to: string): P
   let body: unknown = { collections: ['sentinel-2-l2a'], bbox, datetime: `${from}/${to}`, query: { 'eo:cloud_cover': { lt: 5 } }, limit: 100 };
   for (let page = 0; body; page++) {
     if (page === CATALOGUE_PAGES) throw new Error(`the Sentinel-2 catalogue holds more than ${CATALOGUE_PAGES * 100} scenes over the area: name the scenes with --imagery`);
-    const res = await fetch(CATALOGUE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error(`Sentinel-2 catalogue: HTTP ${res.status}`);
-    const json = (await res.json()) as { features: Item[]; links?: { rel: string; body?: unknown }[] };
+    const request = JSON.stringify(body);
+    const json = await retrying(async () => {
+      const res = await fetch(CATALOGUE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: request });
+      if (!res.ok) throw new Error(`Sentinel-2 catalogue: HTTP ${res.status}`);
+      return (await res.json()) as { features: Item[]; links?: { rel: string; body?: unknown }[] };
+    });
     for (const i of json.features) {
       if (!i.assets.visual) continue;
       const p = i.properties;
@@ -310,12 +333,14 @@ export async function sentinelColours(urls: readonly string[], f: LocalFrame, re
   const b = frameBbox(f, rect, 100);
   const parts: { raster: Raster; utm: LocalFrame; index: number }[] = [];
   for (const [index, url] of urls.entries()) {
-    const image = await (await fromUrl(url)).getImage();
-    const code = Number((image.getGeoKeys() as Record<string, unknown>).ProjectedCSTypeGeoKey);
-    const utm = utmOfEpsg(code);
-    if (!utm) throw new Error(`${url}: expected a UTM zone, found EPSG:${code}`);
-    const corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([lon, lat]) => wgs84ToLocal(utm, { lon: lon!, lat: lat! }));
-    const raster = await readWindow(image, [Math.min(...corners.map((c) => c.e)) - 50, Math.min(...corners.map((c) => c.n)) - 50, Math.max(...corners.map((c) => c.e)) + 50, Math.max(...corners.map((c) => c.n)) + 50]);
+    const { raster, utm } = await retrying(async () => {
+      const image = await (await fromUrl(url)).getImage();
+      const code = Number((image.getGeoKeys() as Record<string, unknown>).ProjectedCSTypeGeoKey);
+      const utm = utmOfEpsg(code);
+      if (!utm) throw new Error(`${url}: expected a UTM zone, found EPSG:${code}`);
+      const corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([lon, lat]) => wgs84ToLocal(utm, { lon: lon!, lat: lat! }));
+      return { utm, raster: await readWindow(image, [Math.min(...corners.map((c) => c.e)) - 50, Math.min(...corners.map((c) => c.n)) - 50, Math.max(...corners.map((c) => c.e)) + 50, Math.max(...corners.map((c) => c.n)) + 50]) };
+    });
     if (raster) parts.push({ raster, utm, index });
   }
   if (!parts.length) throw new Error('no Sentinel-2 scene reaches the area');
@@ -370,7 +395,7 @@ export async function treeCover(f: LocalFrame, rect: Rect): Promise<(e: number, 
   for (let lat = Math.floor(bbox[1] / 3) * 3; lat <= bbox[3]; lat += 3)
     for (let lon = Math.floor(bbox[0] / 3) * 3; lon <= bbox[2]; lon += 3) {
       const name = `ESA_WorldCover_10m_2021_v200_${lat < 0 ? 'S' : 'N'}${two(lat, 2)}${lon < 0 ? 'W' : 'E'}${two(lon, 3)}_Map.tif`;
-      const part = await readWindow(await (await fromUrl(`https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/${name}`)).getImage(), bbox);
+      const part = await retrying(async () => readWindow(await (await fromUrl(`https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/${name}`)).getImage(), bbox));
       if (part) parts.push(part);
     }
   return (e, n) => {

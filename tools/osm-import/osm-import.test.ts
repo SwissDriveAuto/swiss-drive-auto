@@ -15,7 +15,7 @@ import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } fr
 import { builtCover, checkOutput, namedScene } from './main.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
-import { bareGround, hasData, imageCell, mosaic, pickScenes, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
+import { bareGround, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -420,4 +420,32 @@ test('an image cell fills what no scene covers with its mean colour, and is left
   assert.deepEqual([...cell.data.slice(3 * 3, 4 * 3)], [200, 0, 0]);
   assert.deepEqual([...cell.data.slice(7 * 3, 8 * 3)], [50, 150, 0], 'the eastern half: the mean');
   assert.equal(imageCell(() => undefined, 0, 40, 5, 8), undefined);
+});
+
+test('a network read is tried again when its connection drops, not when the server answers with an error', async () => {
+  let calls = 0;
+  const flaky = async (): Promise<string> => {
+    if (++calls < 3) throw new TypeError('fetch failed');
+    return 'read';
+  };
+  assert.equal(await retrying(flaky, 1), 'read');
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(
+    retrying(async () => {
+      calls++;
+      throw new Error('HTTP 500');
+    }, 1),
+    /HTTP 500/,
+  );
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(
+    retrying(async () => {
+      calls++;
+      throw new TypeError('fetch failed');
+    }, 1),
+    /fetch failed/,
+  );
+  assert.equal(calls, 4, 'three times again, then it gives up');
 });
