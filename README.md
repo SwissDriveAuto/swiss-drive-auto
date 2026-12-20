@@ -14,7 +14,7 @@ Your Map, Your Rules builds a 3D world of a Swiss canton (or any square you choo
 - **VR (experimental):** a WebXR mode with smooth locomotion for a headset browser such as the Quest 2; it is not yet tested on a device.
 - Keyboard and mouse or a gamepad, keys re-mappable in the settings.
 
-Early development: the project is defined by its [specification](docs/PROJECT_SPEC.md) and its [roadmap](docs/ROADMAP.md). Ideas for later (for example a destruction sandbox, [game proposal](docs/GAME_PROPOSAL.md)) are plans, not features.
+Early development: the project is defined by its [specification](docs/PROJECT_SPEC.md) and its [roadmap](docs/ROADMAP.md). The planned work is on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones): look there first if you want to help. Ideas for later (for example a destruction sandbox, [game proposal](docs/GAME_PROPOSAL.md)) are plans, not features.
 
 ## Run it locally
 
