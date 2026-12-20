@@ -73,6 +73,14 @@ If personal information is found in the history, stop and tell the owner; do not
 - Other apps, including hosted clients, depend on this engine and its tools. Put shared fixes and features in the engine so every host benefits. Expose host choices through public options or hooks (`viewer/ENGINE.md`). Keep private client names and client-specific logic out of this repository.
 - Check compatibility when changing package exports, engine behaviour or published map formats. For engine API changes, update `viewer/ENGINE.md` and follow the versioning rules in `CHANGELOG.md`. Include migration steps for breaking changes.
 
+### Plan work as GitHub issues
+
+- Work is planned on GitHub: the project board, the milestones, and epics as parent issues with tasks as sub-issues (see `CONTRIBUTING.md`).
+- Before you start a new feature or a larger fix, make sure a task issue exists for it. If none exists, write one first, using the task template (`.github/ISSUE_TEMPLATE/task.md`): Simplified Technical English, with Today, Steps, Done when, Needs, the suggested model, effort, Codex review and token estimate, and Agent notes for the agent that picks it up.
+- A coding agent drafts the issue and asks the owner (or the person it works for) before it posts anything to GitHub. The same applies when someone asks to note ideas or plan work for later: suggest issues, and post them only after a yes.
+- Issues are public: the rules of §1 apply to them too.
+- Assign a task to yourself only when you start it. One task per pull request; see `CONTRIBUTING.md` for how to split a large task.
+
 ## 4. Never delete data
 
 Everything under `data/` is the owner's private input or a long download. It is not in git, so nothing can restore it.

@@ -22,8 +22,29 @@ Each commit carries the name and e-mail of your git configuration as its author.
 
 No `Signed-off-by` line is needed.
 
+## Find a task
+
+- The work is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
+- Pick a task that is not blocked: GitHub shows "Blocked by" on an issue until the issues it needs are closed. The board view "Ready to start" lists the free ones.
+- Assign the task to yourself when you start, not before. An assigned task means "someone is working on it". If you stop, unassign yourself and leave a short comment on what is done.
+- Each task ends with a suggested model, effort and token estimate for a coding agent, and with "Agent notes". These are hints, not rules.
+- Have an idea or found a bug? Open an issue first, so it can be planned before you write code. For planned work, use the "Task" template: Simplified Technical English (short sentences, one instruction each), with Today, Steps, Done when, Needs, the suggested model, effort and token estimate, and Agent notes.
+
+## Pull requests
+
+- **One task per pull request.** A pull request contains one feature or one fix, never two tasks. A large task may take several pull requests.
+- **Every merged pull request leaves `main` complete and working.** Split a task only where each part stands on its own.
+  - Fine: a shared library with its tests, not used yet. Nothing changes for the player, and the next pull request uses it.
+  - Fine: a new map layer written by the build tools first, then drawn by the viewer in a second pull request.
+  - Fine: a feature behind a setting that is off by default, when the setting and its texts are complete.
+  - Not fine: a button or a setting that does nothing yet, a panel with unwired controls, a menu entry that leads nowhere.
+  - Not fine: a half-done change that breaks a test, a build, an existing map package or a saved race.
+- Link the task in the description: `Closes #12` for the pull request that finishes the task, `Part of #12` for an earlier part.
+- Say in the description what changed, how you tested it (commands, and for visible changes a screenshot or a short clip) and what is left for a later pull request.
+- Only the owner merges into `main`. Pull requests are merged with a merge commit, so your commits stay in the history.
+
 ## Workflow
 
 - Conventional Commits with an all-lowercase subject: `type(scope): short subject`.
 - `npm run check` must pass.
-- One topic per commit; do not push to `main` directly.
+- One topic per commit; do not push to `main` directly (GitHub refuses it).
