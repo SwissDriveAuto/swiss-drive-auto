@@ -12,10 +12,10 @@ import type { Rect } from '../lib/geometry.ts';
 import { localToWgs84, type LocalFrame } from '../lib/tmerc.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
 import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
-import { addresses, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
+import { addresses, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage } from './package.ts';
 import { readExtract } from './pbf.ts';
-import { bareGround, copernicusHeights, findScene, frameBbox, sampleRaster, sentinelColours, treeCover } from './rasters.ts';
+import { bareGround, copernicusHeights, findScene, frameBbox, sampleRaster, sentinelColours, treeCover, type Raster } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
@@ -40,6 +40,9 @@ const KM = 1000;
 const SHEET = 4000;
 /** Pixels per km side of the tree cover. */
 const COVER = 100;
+/** Spacing of the points a building's footprint is sampled at for the roof mask, m. */
+const FOOTPRINT_STEP = 5;
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 const CREDITS = [
   '© OpenStreetMap contributors (ODbL)',
@@ -70,19 +73,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   // ---- the ground: the surface model without its roofs
   const bbox = frameBbox(frame, wide, 500);
   const surface = await copernicusHeights(bbox);
-  const built = new Float32Array(surface.width * surface.height);
-  const pixelArea = surface.dx * surface.dy * 111_320 ** 2 * Math.cos((lat! * Math.PI) / 180);
-  for (const a of map.areas((t) => !!t.building)) {
-    const ring = a.polygons[0]?.[0];
-    if (!ring) continue;
-    const node = a.id.startsWith('r') ? undefined : osm.ways.get(Number(a.id.slice(1)))?.refs[0];
-    const g = node === undefined ? undefined : osm.positions.get(node);
-    if (!g) continue;
-    const c = Math.floor((g[0] - surface.x0) / surface.dx);
-    const r = Math.floor((surface.y0 - g[1]) / surface.dy);
-    const share = Math.abs(signedArea(ring)) / pixelArea;
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (c + x >= 0 && r + y >= 0 && c + x < surface.width && r + y < surface.height) built[(r + y) * surface.width + c + x]! += share / 9;
-  }
+  const built = builtCover(map, surface, lat!);
   // a twentieth of the ground built over is enough to lift a 30 m pixel
   const terrain = bareGround(surface, (c, r) => built[r * surface.width + c]! / 0.05);
   // the grid the tiles hold, so roads and buildings stand on the same ground as the terrain
@@ -95,7 +86,9 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
   const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: cols, bands: 1, data: heights };
   const ground = (e: number, n: number): number => sampleRaster(grid, e, n);
-  log(`terrain: ${Math.min(...sampled(heights)).toFixed(0)} to ${Math.max(...sampled(heights)).toFixed(0)} m`);
+  let [low, high] = [Infinity, -Infinity];
+  for (const h of heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
+  log(`terrain: ${low.toFixed(0)} to ${high.toFixed(0)} m`);
 
   // ---- the vector data
   const land = landTables(map);
@@ -103,7 +96,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const roads = roadTables(map, ground, municipality);
   const volumes = buildings(map, ground);
   const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
-  land.tlm_areale_verkehrsareal!.unshift(...paved);
+  // (spread into a new list: as arguments, a town's many rows would overflow the stack)
+  land.tlm_areale_verkehrsareal = [...paved, ...land.tlm_areale_verkehrsareal!];
   const trees = await treeCover(frame, wide);
   const wooded: Row[] = [];
   for (let e = area.minE; e < area.maxE; e += KM)
@@ -113,7 +107,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       for (let r = 0; r < COVER; r++) for (let c = 0; c < COVER; c++) if (trees(e + ((c + 0.5) * KM) / COVER, n + KM - ((r + 0.5) * KM) / COVER)) mask[r * COVER + c] = 1;
       for (const p of maskPolygons(maskRings(mask, COVER, rect))) wooded.push({ values: { objektart: 'Wald' }, polygons: [p] });
     }
-  land.tlm_bb_bodenbedeckung!.unshift(...wooded);
+  land.tlm_bb_bodenbedeckung = [...wooded, ...land.tlm_bb_bodenbedeckung!];
   const addressList = addresses(map, municipality);
   const tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
@@ -152,9 +146,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify({ aoi: { center_lv95_e: ORIGIN.e0, center_lv95_n: ORIGIN.n0, size_m: half * 2 } }, null, 2)}\n`);
-  const show = (p: string): string => path.relative(process.cwd(), p).replaceAll('\\', '/') || '.';
+  const show = (p: string): string => quoted(path.relative(process.cwd(), p).replaceAll('\\', '/') || '.');
+  // play looks for maps in the default data folder unless told another one
+  const dataDir = path.dirname(out) === path.resolve(process.env.DATA_DIR ?? path.join(ROOT, 'data')) ? '' : ` --data-dir ${show(path.dirname(out))}`;
   log(`\nBuild it:  npm run map:world -- --data-dir ${show(out)} --area ${show(areaFile)}`);
-  log(`Play it:   npm run play -- ${path.basename(out)}`);
+  log(`Play it:   npm run play --${dataDir} ${quoted(path.basename(out))}`);
   return 0;
 }
 
@@ -179,8 +175,42 @@ export async function checkOutput(dir: string): Promise<void> {
   if (source !== 'osm-import') throw new Error(`${dir} holds source files osm-import did not make: name a new folder with --out, e.g. data/osm-<name>`);
 }
 
-/** Every 50th value, enough for the log line. */
-const sampled = (a: Float32Array): number[] => Array.from({ length: Math.ceil(a.length / 50) }, (_, i) => a[i * 50]!);
+/** A path as a shell argument: in double quotes when it holds a space or another special character. */
+const quoted = (p: string): string => (/^[\w./:@%+=,-]+$/.test(p) ? p : `"${p.replace(/["\\$`]/g, '\\$&')}"`);
+
+/**
+ * The share of each pixel of the surface model (degrees) that buildings
+ * cover. Every building's footprint, holes and all, is sampled every
+ * `FOOTPRINT_STEP` m, and each sample's part is spread over the 3 × 3 pixels
+ * round it: the 30 m surface shows a roof a little beyond its walls.
+ */
+export function builtCover(map: LocalMap, surface: Raster, lat: number): Float32Array {
+  const built = new Float32Array(surface.width * surface.height);
+  const pixelArea = surface.dx * surface.dy * 111_320 ** 2 * Math.cos((lat * Math.PI) / 180);
+  const add = (e: number, n: number, share: number): void => {
+    const g = localToWgs84(map.frame, { e, n });
+    const c = Math.floor((g.lon - surface.x0) / surface.dx);
+    const r = Math.floor((surface.y0 - g.lat) / surface.dy);
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (c + x >= 0 && r + y >= 0 && c + x < surface.width && r + y < surface.height) built[(r + y) * surface.width + c + x]! += share / 9;
+  };
+  for (const a of map.areas((t) => !!t.building))
+    for (const polygon of a.polygons) {
+      const outer = polygon[0];
+      if (!outer?.length) continue;
+      const area = polygon.reduce((s, ring, i) => s + (i ? -1 : 1) * Math.abs(signedArea(ring)), 0);
+      if (!(area > 0)) continue;
+      const es = outer.map((p) => p[0]);
+      const ns = outer.map((p) => p[1]);
+      const inside: [number, number][] = [];
+      for (let e = Math.min(...es) + FOOTPRINT_STEP / 2; e < Math.max(...es); e += FOOTPRINT_STEP)
+        for (let n = Math.min(...ns) + FOOTPRINT_STEP / 2; n < Math.max(...ns); n += FOOTPRINT_STEP)
+          if (polygon.reduce((odd, ring) => odd !== inRing([e, n], ring), false)) inside.push([e, n]);
+      // a building smaller than the samples' spacing: at the middle of its corners
+      if (!inside.length) inside.push([es.reduce((s, v) => s + v, 0) / es.length, ns.reduce((s, v) => s + v, 0) / ns.length]);
+      for (const [e, n] of inside) add(e, n, area / pixelArea / inside.length);
+    }
+  return built;
+}
 
 if (import.meta.main) {
   run(process.argv.slice(2)).then(

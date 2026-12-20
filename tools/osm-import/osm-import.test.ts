@@ -12,7 +12,7 @@ import { readRoads } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
-import { checkOutput } from './main.ts';
+import { builtCover, checkOutput } from './main.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, type Raster } from './rasters.ts';
@@ -277,6 +277,25 @@ test('the bare ground loses a block of buildings but keeps a slope', () => {
   const g = bareGround(r, (c, w) => (c >= 11 && c <= 17 && w >= 11 && w <= 17 ? 1 : 0));
   assert.ok(Math.abs(g.data[14 * n + 14]! - slope(14, 14)) < 4, String(g.data[14 * n + 14]));
   assert.ok(Math.abs(g.data[5 * n + 5]! - slope(5, 5)) < 0.01);
+});
+
+test('the roof mask covers every part of a footprint', () => {
+  // a 200 × 100 m warehouse south-west of the centre, on 1" pixels
+  const osm = extract({ 1: [-200, -100], 2: [0, -100], 3: [0, 0], 4: [-200, 0] }, [{ id: 1, refs: [1, 2, 3, 4, 1], tags: { building: 'warehouse' } }]);
+  const sw = localToWgs84(FRAME, { e: FRAME.e0 - 400, n: FRAME.n0 - 400 });
+  const d = 1 / 3600;
+  const width = 40;
+  const surface: Raster = { x0: sw.lon, y0: sw.lat + width * d, dx: d, dy: d, width, height: width, bands: 1, data: new Float32Array(width * width) };
+  const built = builtCover(new LocalMap(osm, FRAME), surface, FRAME.lat0);
+  const pixelArea = d * d * 111_320 ** 2 * Math.cos((FRAME.lat0 * Math.PI) / 180);
+  assert.ok(Math.abs(built.reduce((s, v) => s + v, 0) - 20_000 / pixelArea) < 1e-3);
+  const at = (x: number, y: number): number => {
+    const g = localToWgs84(FRAME, { e: FRAME.e0 + x, n: FRAME.n0 + y });
+    return built[Math.floor((surface.y0 - g.lat) / d) * width + Math.floor((g.lon - surface.x0) / d)]!;
+  };
+  // under the far corner as under the first one (near the walls the 3 × 3 spread reaches outside), nothing a block away
+  assert.ok(at(-20, -20) > 0.3 && at(-180, -80) > 0.3, `${at(-20, -20)} ${at(-180, -80)}`);
+  assert.equal(at(150, 150), 0);
 });
 
 test('height tiles say where they lie', async () => {
