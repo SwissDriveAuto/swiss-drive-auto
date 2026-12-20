@@ -135,7 +135,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Tut las notas',
   'settings.option.notes.choice.noKeyHints': 'Nagins cussegls da tastas',
   'settings.option.notes.choice.none': 'Naginas',
-  'settings.option.showCoords.label': 'Coordinatas: latitud e longitud, LV95 ost e nord, autezza sur mar',
+  'settings.option.showCoords.label': 'Coordinatas: latitud e longitud, coordinatas da la charta ost e nord, autezza sur mar',
   'settings.option.showAddress.label': 'Lingia da posiziun: adressa, via, autostrada e sortida, u localitad',
   'settings.option.showAddress.note': 'pachets dal mund cun il nivel da las adressas',
   'settings.option.minimap.label': 'Minicharta (giudim a dretga): vias, itinerari e portas da las cursas',

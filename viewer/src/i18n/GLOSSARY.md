@@ -46,3 +46,4 @@ The game's terms in every language. Use these words in every namespace so the sa
 | delete | elimina | supprimer | löschen | eliminar | eliminar | șterge | stizzar | удалить | fshi | obriši | ištrinti | sil |
 | share / publish | pubblica | publier | veröffentlichen | publicar | publicar | publică | publitgar | опубликовать | publiko | objavi | paskelbti | yayınla |
 | sign in | accedi | se connecter | anmelden | iniciar sesión | iniciar sessão | conectare | s'annunziar | войти | hyr | prijavi se | prisijungti | giriş yap |
+| map coordinates | coordinate della mappa | coordonnées de la carte | Kartenkoordinaten | coordenadas del mapa | coordenadas do mapa | coordonatele hărții | coordinatas da la charta | координаты карты | koordinatat e hartës | koordinate mape | žemėlapio koordinatės | harita koordinatları |

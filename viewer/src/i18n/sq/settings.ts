@@ -135,7 +135,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Të gjitha shënimet',
   'settings.option.notes.choice.noKeyHints': 'Pa këshilla për tastet',
   'settings.option.notes.choice.none': 'Asnjë',
-  'settings.option.showCoords.label': 'Koordinatat: gjerësia dhe gjatësia gjeografike, LV95 lindje dhe veri, lartësia mbi nivelin e detit',
+  'settings.option.showCoords.label': 'Koordinatat: gjerësia dhe gjatësia gjeografike, koordinatat e hartës lindje dhe veri, lartësia mbi nivelin e detit',
   'settings.option.showAddress.label': 'Rreshti i vendndodhjes: adresa, rruga, autostrada dhe dalja, ose lokaliteti',
   'settings.option.showAddress.note': 'paketat e botës me shtresën e adresave',
   'settings.option.minimap.label': 'Minihartë (poshtë djathtas): rrugët, itinerari dhe portat e garës',

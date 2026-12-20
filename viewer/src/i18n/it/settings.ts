@@ -135,7 +135,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Tutte le note',
   'settings.option.notes.choice.noKeyHints': 'Senza suggerimenti sui tasti',
   'settings.option.notes.choice.none': 'Nessuna',
-  'settings.option.showCoords.label': 'Coordinate: latitudine e longitudine, LV95 est e nord, altitudine sul livello del mare',
+  'settings.option.showCoords.label': 'Coordinate: latitudine e longitudine, coordinate della mappa est e nord, altitudine sul livello del mare',
   'settings.option.showAddress.label': 'Riga della posizione: indirizzo, via, autostrada e uscita, o località',
   'settings.option.showAddress.note': 'pacchetti del mondo con lo strato degli indirizzi',
   'settings.option.minimap.label': 'Minimappa (in basso a destra): strade, percorso e porte delle gare',

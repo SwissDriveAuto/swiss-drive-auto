@@ -15,7 +15,7 @@ export const game: Messages<typeof en> = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Kopjo pozicionin',
-  'game.stats.copy.title': 'Kopjo pozicionin (LV95, lartësia, drejtimi dhe një lidhje që hap shikuesin këtu)',
+  'game.stats.copy.title': 'Kopjo pozicionin (koordinatat e hartës, lartësia, drejtimi dhe një lidhje që hap shikuesin këtu)',
   'game.stats.noPosition': 'ende pa pozicion',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} vizatime  {tris}k trek.  gfx {quality}',

@@ -140,7 +140,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Visos pastabos',
   'settings.option.notes.choice.noKeyHints': 'Be klavišų patarimų',
   'settings.option.notes.choice.none': 'Jokių',
-  'settings.option.showCoords.label': 'Koordinatės: platuma ir ilguma, LV95 rytai ir šiaurė, aukštis virš jūros lygio',
+  'settings.option.showCoords.label': 'Koordinatės: platuma ir ilguma, žemėlapio koordinatės rytai ir šiaurė, aukštis virš jūros lygio',
   'settings.option.showAddress.label': 'Vietos eilutė: adresas, gatvė, greitkelis ir išvažiavimas arba vietovė',
   'settings.option.showAddress.note': 'pasaulio paketai su adresų sluoksniu',
   'settings.option.minimap.label': 'Mini žemėlapis (apačioje dešinėje): keliai, maršrutas ir lenktynių vartai',

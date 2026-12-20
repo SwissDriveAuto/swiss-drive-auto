@@ -15,7 +15,7 @@ export const game: Messages<typeof en> = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Position kopieren',
-  'game.stats.copy.title': 'Position kopieren (LV95, Höhe, Richtung und ein Link, der den Viewer hier öffnet)',
+  'game.stats.copy.title': 'Position kopieren (Kartenkoordinaten, Höhe, Richtung und ein Link, der den Viewer hier öffnet)',
   'game.stats.noPosition': 'noch keine Position',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} Draws  {tris}k Tris  Grafik {quality}',
