@@ -123,6 +123,23 @@ test('a block on another grid is left out', async () => {
   }
 });
 
+test('a block in another coordinate system is left out, even on the same grid', async () => {
+  const dir = await fixture();
+  try {
+    const blocks = readBlocks(dir);
+    const local = (lon0: number): WorldManifest['crs'] => ({ horizontal: 'local', vertical: 'EGM2008', frame: 'test', projection: { kind: 'tmerc', lat0: 40, lon0, e0: 5_500_000, n0: 5_200_000 } });
+    blocks[1]!.manifest.crs = local(-30);
+    assert.deepEqual(new StitchedWorld(blocks, '2592-1200').skipped, ['2592-1184']);
+    // two blocks of one local frame still join
+    blocks[0]!.manifest.crs = local(-30);
+    assert.deepEqual(new StitchedWorld(blocks, '2592-1200').skipped, []);
+    blocks[0]!.manifest.crs = local(-31);
+    assert.deepEqual(new StitchedWorld(blocks, '2592-1200').skipped, ['2592-1184']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('shiftGlb moves positions and keeps the GLB readable', () => {
   const mb = new Mesh();
   mb.triangle([0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0]);

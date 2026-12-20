@@ -64,6 +64,7 @@ const BLOCK_FILE = /^blocks\/(\d{4}-\d{4})\/(.+)$/;
 
 /** Why a block cannot join a stitch with `start` ('' when it can). */
 export function incompatibility(start: WorldManifest, b: WorldManifest): string {
+  if (frameOf(start) !== frameOf(b)) return 'another coordinate system';
   const ga = start.grid;
   const gb = b.grid;
   if (ga.rootSize !== gb.rootSize || ga.levels !== gb.levels || start.posts !== b.posts || start.version !== b.version) return 'another grid, tile size or format version';
@@ -71,6 +72,14 @@ export function incompatibility(start: WorldManifest, b: WorldManifest): string 
   if ((gb.cols ?? 1) !== 1 || (gb.rows ?? 1) !== 1 || (gb.x0 ?? 0) !== 0 || (gb.y0 ?? 0) !== 0) return 'not a single block';
   if (start.terrain.files !== b.terrain.files) return 'another terrain file layout';
   return '';
+}
+
+/** The coordinate system of a manifest's numbers: LV95 when it names none (packages from before the local frames). */
+function frameOf(m: WorldManifest): string {
+  const c = m.crs as WorldManifest['crs'] | undefined;
+  if (!c || c.horizontal === 'EPSG:2056') return 'EPSG:2056';
+  const p = c.projection;
+  return `${c.horizontal} ${c.vertical} ${p.kind} ${p.lat0} ${p.lon0} ${p.e0} ${p.n0} ${p.k0 ?? 1}`;
 }
 
 const remap = (x: number, y: number, level: number, p: Placement): [number, number] => [x + p.col * 2 ** level, y + p.row * 2 ** level];
