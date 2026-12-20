@@ -119,6 +119,9 @@ export interface WorldBuildResult {
   preview?: Record<string, { build: number; skip: number }>;
 }
 
+/** The axes of the world frame, as the manifest says them. */
+const WORLD_AXES = 'x = E - E0 (east), y = H (up), z = -(N - N0) (south); metres';
+
 /** Memory a busy worker may need, bytes (leaf tiles: imagery grid, texture, mesh). */
 const WORKER_MEMORY = 1.5e9;
 
@@ -686,7 +689,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     generator: GENERATOR,
     created: now.toISOString(),
     origin: plan.origin,
-    crs: { horizontal: 'EPSG:2056', vertical: 'LN02', frame: 'x = E - E0 (east), y = H (up), z = -(N - N0) (south); metres' },
+    crs: files.open ? { horizontal: 'local', vertical: 'EGM2008', frame: WORLD_AXES, projection: files.open.frame } : { horizontal: 'EPSG:2056', vertical: 'LN02', frame: WORLD_AXES },
     area: { minX: plan.extent.minE - plan.origin.e0, maxX: plan.extent.maxE - plan.origin.e0, minZ: plan.origin.n0 - plan.extent.maxN, maxZ: plan.origin.n0 - plan.extent.minN },
     grid: g,
     levels: plan.levels,
@@ -708,8 +711,10 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
       ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? [sourceOf('Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]])] : []),
       ...(plan.national && state.jobs.dhm25 && files.heightsNational[0] ? [sourceOf('DHM25', DHM25_COLLECTION, [files.heightsNational[0]])] : []),
     ],
-    attribution: ATTRIBUTION,
+    attribution: files.open?.attribution ?? ATTRIBUTION,
   };
+  // other open data in swisstopo's formats: the sources by their own names
+  if (files.open) manifest.sources = manifest.sources.map((s) => ({ ...s, dataset: files.open!.datasets[s.collection] ?? s.dataset, collection: 'open-data' }));
   const map = mapManifest(plan, state);
   if (map) manifest.map = map;
   const tunnels = tunnelsManifest(plan, state);

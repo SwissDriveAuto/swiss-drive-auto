@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
-import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { readManifest, type ManifestEntry, type OpenDataInfo } from '../swisstopo-download/manifest.ts';
 import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
 
 export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
@@ -53,6 +53,8 @@ export interface SwisstopoFiles {
   boundaries: SourceFile[];
   /** The national heights (DHM25, zipped ASCII grid) for the national base; empty when not downloaded. */
   heightsNational: SourceFile[];
+  /** Set when the files come from other open data than swisstopo's. */
+  open?: OpenDataInfo;
 }
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
@@ -92,7 +94,7 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
 export async function readSwisstopoFiles(swisstopoDir: string, area: Rect): Promise<SwisstopoFiles> {
   const manifest = await readManifest(swisstopoDir);
   if (!manifest) throw new Error(`no swisstopo manifest in ${swisstopoDir}; run npm run swisstopo:download first`);
-  return selectFiles(manifest.entries, swisstopoDir, area);
+  return { ...selectFiles(manifest.entries, swisstopoDir, area), ...(manifest.open ? { open: manifest.open } : {}) };
 }
 
 /** Year of a STAC dataset date (`2024-01-01T00:00:00Z` → `2024`). */

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { childrenOf, tileId } from '../../tools/map/world/quadtree.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_REFINABLE, WORLD_FORMAT, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type SelectOptions } from './tiles.ts';
-import { checkWorld, HeightField, isWorldManifest } from './world-package.ts';
+import { checkWorld, HeightField, isWorldManifest, thinLevel } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
 
 const E = 2600000;
@@ -267,4 +267,16 @@ describe('world tiles: imagery of a version 2 package', () => {
     tree.setLook('game');
     assert.equal(leaf.bytes, terrainPositionBytes(100, true) + 2 * textureBytes(64), 'the land cover instead');
   });
+});
+
+it('the ground takes fewer triangles with the distance, without going back and forth at a step', () => {
+  assert.equal(thinLevel(0, -1), -1);
+  assert.equal(thinLevel(0.019, -1), -1);
+  assert.equal(thinLevel(0.026, -1), 0);
+  assert.equal(thinLevel(1e6, -1), 8);
+  // just past a step: coarser only once well beyond it, finer at once
+  assert.equal(thinLevel(0.041, 0), 0);
+  assert.equal(thinLevel(0.041, 1), 1);
+  assert.equal(thinLevel(0.051, 0), 1);
+  assert.equal(thinLevel(0.039, 1), 0);
 });

@@ -1,0 +1,265 @@
+/**
+ * Blades of grass around the camera in the game look (medium and high
+ * quality): tufts on the lawns and meadows of the land cover, so the ground
+ * at the player's feet is not a flat picture.
+ *
+ * - **Where:** square patches of `PATCH` m are planted once (`plantPatch`,
+ *   seeded by their place) where the land cover is grass and the clearance
+ *   plane leaves room to roads and buildings, a few patches per frame, the
+ *   nearest first; they are kept while near. A patch planted before its land
+ *   cover or finest terrain was there is planted again when more has loaded.
+ * - **Look:** the same colours as the ground under them (`GRASS_TINT_GLSL` of
+ *   ground-material.ts, read in the vertex shader), darker at the root, lit
+ *   like the ground (an upright normal), swaying a little. Towards the edge
+ *   of the reach the tufts shrink into the ground, so nothing pops.
+ * - **Cost:** one draw call; no shadows cast.
+ */
+import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshLambertMaterial, DoubleSide, Vector3, type Material, type Texture } from 'three';
+import type { Quality } from './graphics.ts';
+import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL } from './ground-material.ts';
+import { hash } from './procedural.ts';
+
+/** How far the grass stands, m (0: none), and tufts per square metre. */
+export const GRASS: Record<Quality, { reach: number; density: number }> = {
+  lowest: { reach: 0, density: 0 },
+  low: { reach: 0, density: 0 },
+  medium: { reach: 24, density: 6 },
+  high: { reach: 38, density: 10 },
+};
+/** Side of a patch, m. */
+export const PATCH = 6;
+/** Above this height over the ground the blades are too small to see. */
+const CEILING = 30;
+const PATCHES_PER_FRAME = 3;
+
+/** The ground at a point: the share of grass, of forest (shaded grass between the trunks), the room to the nearest road or building (m) and the height; undefined where it is not loaded. */
+export interface GrassGround {
+  grass: number;
+  forest: number;
+  clear: number;
+  y: number;
+}
+
+/** The tufts of patch (i, j): x, y, z and a seed each (0 … 1, one more on a forest's floor); `complete` is false when some of its ground was not loaded. */
+export function plantPatch(i: number, j: number, density: number, ground: (x: number, z: number) => GrassGround | undefined): { tufts: Float32Array; complete: boolean } {
+  const side = Math.round(PATCH * Math.sqrt(density));
+  const step = PATCH / side;
+  const out: number[] = [];
+  let complete = true;
+  for (let b = 0; b < side; b++)
+    for (let a = 0; a < side; a++) {
+      const gx = (i * side + a) & 0xffff;
+      const gz = (j * side + b) & 0xffff;
+      const x = i * PATCH + (a + hash(gx, gz, 1201)) * step;
+      const z = j * PATCH + (b + hash(gx, gz, 1203)) * step;
+      const g = ground(x, z);
+      if (!g) {
+        complete = false;
+        continue;
+      }
+      const seed = hash(gx, gz, 1207);
+      // the lawn thins out where the land cover changes
+      if (g.clear < 0.35 || g.grass + 0.9 * g.forest < 0.45 + 0.4 * seed) continue;
+      out.push(x, g.y, z, g.forest > g.grass ? seed + 1 : seed);
+    }
+  return { tufts: new Float32Array(out), complete };
+}
+
+/** A tuft at the origin, one unit high: five bent blades. `uv`: across, up. */
+export function tuftGeometry(): BufferGeometry {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 + 0.4 * k;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    const h = 0.62 + 0.38 * ((k * 0.37 + 0.4) % 1);
+    const w = 0.085;
+    const at = (out: number, across: number, up: number, u: number): void => {
+      pos.push(c * out - s * across, up, s * out + c * across);
+      uv.push(u, up);
+    };
+    const [r0, r1, r2] = [0.1, 0.2, 0.42];
+    // a quad and a tip
+    at(r0, -w, 0, 0); at(r0, w, 0, 1); at(r1, w * 0.75, 0.55 * h, 1);
+    at(r0, -w, 0, 0); at(r1, w * 0.75, 0.55 * h, 1); at(r1, -w * 0.75, 0.55 * h, 0);
+    at(r1, -w * 0.75, 0.55 * h, 0); at(r1, w * 0.75, 0.55 * h, 1); at(r2, 0, h, 0.5);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+const VERTEX_HEAD = /* glsl */ `
+attribute vec4 vtTuft;
+uniform vec2 vtGrassReach;
+uniform float vtTime;
+uniform sampler2D vtDetB;
+varying vec3 vtBlade;
+${GRASS_TINT_GLSL}`;
+
+const VERTEX_BODY = /* glsl */ `
+  {
+    float s = fract(vtTuft.w);
+    float a = s * 251.3;
+    float dist = distance(vtTuft.xz, cameraPosition.xz);
+    float size = (0.11 + 0.13 * fract(s * 17.0)) * (1.0 - smoothstep(vtGrassReach.x * 0.55, vtGrassReach.x, dist));
+    float c = cos(a), n = sin(a);
+    vec3 q = vec3(c * position.x - n * position.z, position.y, n * position.x + c * position.z) * vec3(size * 1.1, size, size * 1.1);
+    // gusts run over the lawn
+    float gust = sin(vtTime * 1.7 + vtTuft.x * 0.35 + vtTuft.z * 0.21) + 0.5 * sin(vtTime * 4.3 + s * 40.0);
+    q.xz += vec2(0.8, 0.5) * gust * 0.12 * size * position.y * position.y;
+    transformed = vtTuft.xyz + q;
+    vec3 tint = vtTuft.w >= 1.0 ? ${FOREST_FLOOR_GLSL} : vtGrassTint(vtTuft.xz, vtTuft.y, 0.0);
+    // a few blades are dry
+    tint = mix(tint, vec3(0.17, 0.16, 0.08), step(0.94, fract(s * 91.0)) * 0.4);
+    vtBlade = tint * mix(0.62, 1.5, position.y) * (0.82 + 0.36 * fract(s * 53.0));
+  }`;
+
+export interface GrassSource {
+  ground: (x: number, z: number) => GrassGround | undefined;
+  /** Changes when terrain or land cover are loaded. */
+  version: () => number;
+  /** The tiling detail texture of the ground (its large-scale noise). */
+  detail: () => Texture | undefined;
+}
+
+interface Patch {
+  tufts: Float32Array;
+  complete: boolean;
+  version: number;
+}
+
+export class Grass {
+  readonly mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
+  private readonly patches = new Map<string, Patch>();
+  private readonly uniforms = { vtGrassReach: { value: { x: 0, y: 0 } }, vtDetB: { value: null as Texture | null } };
+  private room = 0;
+  private quality: Quality | undefined;
+  private shown = '';
+  private dirty = true;
+
+  /** `fade`: patches the material like the rest of the world (lighting.ts; it also brings the time). */
+  constructor(fade?: (m: Material) => void) {
+    const base = tuftGeometry();
+    const g = new InstancedBufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) g.setAttribute(name, base.getAttribute(name));
+    g.instanceCount = 0;
+    const m = new MeshLambertMaterial({ color: 0xffffff, side: DoubleSide });
+    m.name = 'grass';
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vtBlade;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = vtBlade;')
+        // both faces of a blade take the light from above, like the ground
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+    };
+    m.customProgramCacheKey = () => 'vt-grass';
+    fade?.(m);
+    this.mesh = new Mesh(g, m);
+    this.mesh.name = 'grass';
+    this.mesh.frustumCulled = false;
+    this.mesh.receiveShadow = true;
+    this.mesh.castShadow = false;
+    this.mesh.visible = false;
+  }
+
+  get count(): number {
+    return this.mesh.visible ? this.mesh.geometry.instanceCount : 0;
+  }
+
+  update(eye: Vector3, quality: Quality, src: GrassSource): void {
+    const { reach, density } = GRASS[quality];
+    const detail = src.detail();
+    const here = reach && detail ? src.ground(eye.x, eye.z) : undefined;
+    if (!reach || !detail || !here || eye.y - here.y > CEILING) {
+      this.mesh.visible = false;
+      return;
+    }
+    if (quality !== this.quality) this.clear();
+    this.quality = quality;
+    this.uniforms.vtDetB.value = detail;
+    this.uniforms.vtGrassReach.value.x = reach;
+    const version = src.version();
+    // the patches in reach, the nearest first
+    const ci = Math.floor(eye.x / PATCH);
+    const cj = Math.floor(eye.z / PATCH);
+    const r = Math.ceil(reach / PATCH);
+    const wanted: { key: string; i: number; j: number; d: number }[] = [];
+    for (let j = cj - r; j <= cj + r; j++)
+      for (let i = ci - r; i <= ci + r; i++) {
+        const dx = Math.max(i * PATCH - eye.x, 0, eye.x - (i + 1) * PATCH);
+        const dz = Math.max(j * PATCH - eye.z, 0, eye.z - (j + 1) * PATCH);
+        const d = Math.hypot(dx, dz);
+        if (d < reach) wanted.push({ key: `${i},${j}`, i, j, d });
+      }
+    let budget = PATCHES_PER_FRAME;
+    const missing = wanted.filter((w) => {
+      const p = this.patches.get(w.key);
+      return !p || p.version !== version;
+    });
+    if (missing.length) {
+      missing.sort((a, b) => Number(this.patches.has(a.key)) - Number(this.patches.has(b.key)) || a.d - b.d);
+      for (const w of missing) {
+        if (!budget--) break;
+        const p = plantPatch(w.i, w.j, density, src.ground);
+        const old = this.patches.get(w.key);
+        this.patches.set(w.key, { ...p, version });
+        if (!old || old.tufts.length !== p.tufts.length || old.tufts.some((v, i) => v !== p.tufts[i])) this.dirty = true;
+      }
+    }
+    const shown = `${ci},${cj}`;
+    if (this.dirty || shown !== this.shown) {
+      this.shown = shown;
+      this.dirty = false;
+      this.fill(wanted.map((w) => w.key));
+    }
+    this.mesh.visible = this.mesh.geometry.instanceCount > 0;
+  }
+
+  private fill(keys: readonly string[]): void {
+    const keep = new Set(keys);
+    // a margin of patches behind the player is kept, the rest forgotten
+    if (this.patches.size > keys.length * 2) for (const k of this.patches.keys()) if (!keep.has(k)) this.patches.delete(k);
+    const lists = keys.map((k) => this.patches.get(k)?.tufts).filter((t): t is Float32Array => !!t && t.length > 0);
+    const n = lists.reduce((s, t) => s + t.length / 4, 0);
+    const g = this.mesh.geometry;
+    if (n > this.room) {
+      this.room = Math.ceil(n * 1.4);
+      // a changed buffer size needs new GPU state: the geometry is disposed, its static attributes are uploaded again
+      g.dispose();
+      const a = new InstancedBufferAttribute(new Float32Array(this.room * 4), 4);
+      a.setUsage(DynamicDrawUsage);
+      g.setAttribute('vtTuft', a);
+    }
+    const a = g.getAttribute('vtTuft') as InstancedBufferAttribute | undefined;
+    if (a) {
+      let o = 0;
+      for (const t of lists) {
+        (a.array as Float32Array).set(t, o);
+        o += t.length;
+      }
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, o);
+      a.needsUpdate = true;
+    }
+    g.instanceCount = n;
+  }
+
+  clear(): void {
+    this.patches.clear();
+    this.shown = '';
+    this.dirty = true;
+    this.mesh.geometry.instanceCount = 0;
+    this.mesh.visible = false;
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+  }
+}

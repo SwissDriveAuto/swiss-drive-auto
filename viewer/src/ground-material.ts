@@ -17,8 +17,9 @@
  *   rock, pebbles, scree, snow, noise; no downloaded assets), each sampled at
  *   two scales and turned against each other so the tiling does not show;
  *   rock is projected from three sides on steep faces;
- * - draws water flat (its normal straight up) and dark, with the sky
- *   reflected by a Fresnel term.
+ * - draws water dark, with small drifting ripples that reflect the sky by a
+ *   Fresnel term and glint in the sun (the time and the sun's direction are
+ *   lighting.ts's shared uniforms).
  *
  * The tiles' own vertex normals are computed from their height grid when the
  * material is first used (`gridNormals`); their uv (north-west at 0, 0) maps
@@ -151,22 +152,50 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
 
 /** Colours (linear) of the surfaces and the sky the water reflects. */
 const PALETTE = {
-  grass: [0.072, 0.13, 0.028],
-  grassDry: [0.15, 0.17, 0.055],
+  grass: [0.092, 0.11, 0.048],
+  grassDry: [0.134, 0.144, 0.064],
   grassAlpine: [0.15, 0.14, 0.07],
   broadleaf: [0.03, 0.062, 0.016],
   conifer: [0.018, 0.04, 0.02],
+  forestFloor: [0.058, 0.068, 0.03],
   rock: [0.17, 0.16, 0.145],
   scree: [0.25, 0.24, 0.22],
   snow: [0.8, 0.84, 0.9],
   water: [0.012, 0.03, 0.04],
   wetland: [0.07, 0.085, 0.03],
   gravel: [0.27, 0.245, 0.2],
-  asphalt: [0.085, 0.087, 0.092],
-  sky: [0.42, 0.58, 0.82],
+  asphalt: [0.225, 0.218, 0.205],
+  sky: [0.11, 0.27, 0.62],
+  skyLow: [0.58, 0.7, 0.8],
+  sunlight: [1.0, 0.9, 0.74],
 } as const;
 
 const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+
+/** The colour of the ground between a forest's trunks. */
+export const FOREST_FLOOR_GLSL = vec3(PALETTE.forestFloor);
+
+/**
+ * `vtGrassTint(p, y, k)`: the colour of grass at `p` (plan, m) and height `y`
+ * without its fine detail: meadow colour drifting with the fields and hill
+ * sides. Shared with the blades of grass.ts, so they match the ground. `k`:
+ * 0 near … 1 far. Needs `vtDetB`.
+ */
+export const GRASS_TINT_GLSL = /* glsl */ `
+vec3 vtGrassTint(vec2 p, float y, float k) {
+  float macro = texture2D(vtDetB, p * (1.0 / 730.0)).b;
+  float macro2 = texture2D(vtDetB, mat2(0.8, -0.6, 0.6, 0.8) * p * (1.0 / 3100.0) + 0.21).b;
+  float mid = texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53).a;
+  float h = y + (macro - 0.5) * 300.0;
+  // drier and browner high up
+  vec3 gc = mix(${vec3(PALETTE.grass)}, ${vec3(PALETTE.grassDry)}, smoothstep(0.35, 0.85, macro * 0.6 + macro2 * 0.4));
+  gc *= 0.82 + 0.36 * smoothstep(0.2, 0.8, mid);
+  // fields in the valleys: mown, grazed and long grass side by side
+  float field = texture2D(vtDetB, p * (1.0 / 760.0) + 0.17).g;
+  vec3 fieldTint = field < 0.05 ? vec3(0.8, 0.78, 0.6) : mix(vec3(1.18, 1.1, 0.85), vec3(0.85, 0.95, 0.8), field);
+  gc *= mix(fieldTint, vec3(1.0), smoothstep(900.0, 1300.0, h) * 0.8 + 0.2 * k);
+  return mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
+}`;
 
 const VERTEX_HEAD = /* glsl */ `
 varying vec3 vtGP;
@@ -193,6 +222,7 @@ vec3 vtWaterLight;
 float vtSharp(float w, float n, float width, float k) {
   return mix(smoothstep(0.5 - width, 0.5 + width, w + (n - 0.5) * 0.6 * width * 2.0), w, k);
 }
+${GRASS_TINT_GLSL}
 vec3 vtGroundColour() {
   vec2 p = vtGP.xz;
   vec3 n = normalize(vtGN);
@@ -208,6 +238,8 @@ vec3 vtGroundColour() {
   vec2 wob = (vec2(dB2.b, mid) - 0.5) * vtLcTexel * 1.6 + (vec2(dB1.a, dA2.a) - 0.5) * vtLcTexel * 0.6;
   vec4 a = texture2D(vtLcA, vtGUv + wob);
   vec4 b = texture2D(vtLcB, vtGUv + wob);
+  // what people laid out keeps its straight edges
+  vec4 laid = texture2D(vtLcB, vtGUv);
   float k = smoothstep(150.0, 2500.0, dist);
   float forest = vtSharp(a.r, mid * 0.6 + dA2.a * 0.4, 0.18, k);
   float rock = vtSharp(a.g, dB1.a, 0.25, k);
@@ -215,8 +247,8 @@ vec3 vtGroundColour() {
   float snow = vtSharp(a.a, mid, 0.2, k);
   float water = vtSharp(b.r, dB2.b, 0.12, k);
   float wet = vtSharp(b.g, mid, 0.25, k);
-  float gravel = vtSharp(b.b, dB1.a, 0.3, k);
-  float asphalt = vtSharp(b.a, dB1.a, 0.3, k);
+  float gravel = vtSharp(laid.b, mix(0.5, dB1.a, 0.35), 0.16, k);
+  float asphalt = vtSharp(laid.a, mix(0.5, dB1.a, 0.15), 0.12, k);
   // steep faces are rock, except under water, snow and roads
   float steep = smoothstep(0.74, 0.56, n.y + (mid - 0.5) * 0.18);
   float soft = max(0.0, 1.0 - water - snow - asphalt - gravel);
@@ -233,14 +265,7 @@ vec3 vtGroundColour() {
   }
   float grass = 1.0 - sum;
 
-  // grass: meadow colour drifting with the fields and hill sides, drier and browner high up
-  vec3 gc = mix(${vec3(PALETTE.grass)}, ${vec3(PALETTE.grassDry)}, smoothstep(0.35, 0.85, macro * 0.6 + macro2 * 0.4));
-  gc *= 0.82 + 0.36 * smoothstep(0.2, 0.8, mid);
-  // fields in the valleys: mown, grazed and long grass side by side
-  float field = texture2D(vtDetB, p * (1.0 / 760.0) + 0.17).g;
-  vec3 fieldTint = field < 0.05 ? vec3(0.8, 0.78, 0.6) : mix(vec3(1.18, 1.1, 0.85), vec3(0.85, 0.95, 0.8), field);
-  gc *= mix(fieldTint, vec3(1.0), smoothstep(900.0, 1300.0, h) * 0.8 + 0.2 * k);
-  gc = mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
+  vec3 gc = vtGrassTint(p, vtGP.y, k);
   // close up a finer grass sample too (blades and tufts at a few centimetres)
   float gd = mix(dA1.r, dA2.r, 0.4);
   // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
@@ -250,6 +275,9 @@ vec3 vtGroundColour() {
   // forest seen from above: crowns, darker for conifers high up
   vec3 fc = mix(${vec3(PALETTE.broadleaf)}, ${vec3(PALETTE.conifer)}, smoothstep(900.0, 1500.0, h));
   fc *= (0.45 + 1.1 * dA2.g) * (0.85 + 0.3 * macro);
+  // close by the crowns are trees of their own: between them the forest floor, leaf litter and shaded grass
+  vec3 floorCol = ${FOREST_FLOOR_GLSL} * (0.45 + 1.1 * gd) * (0.8 + 0.4 * dB1.a);
+  fc = mix(floorCol, fc, smoothstep(120.0, 700.0, dist));
   // rock: projected from the three sides on steep faces
   float rd = dA1.b;
   if (rock > 0.01) {
@@ -264,14 +292,31 @@ vec3 vtGroundColour() {
   vec3 wc = ${vec3(PALETTE.water)} * (0.9 + 0.2 * macro);
   vec3 wlc = mix(${vec3(PALETTE.wetland)} * (0.7 + 0.6 * dA1.r), wc, smoothstep(0.62, 0.7, dB2.a) * 0.7);
   vec3 grc = ${vec3(PALETTE.gravel)} * (0.6 + 0.8 * dA1.a) * (0.9 + 0.2 * mid);
-  vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a);
+  // pavements and squares: slabs of half a metre, each its own shade, joints between them close by
+  vec2 slab = p * 2.0 + vec2(0.5 * mod(floor(p.y * 2.0), 2.0), 0.0);
+  vec2 joint = abs(fract(slab) - 0.5);
+  float slabs = smoothstep(45.0, 12.0, dist);
+  float tone = fract(sin(dot(floor(slab), vec2(12.9898, 78.233))) * 43758.5453);
+  vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro);
+  ac *= mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), slabs);
   vec3 col = gc * grass + fc * forest + rc * rock + sc * scree + snc * snow + wc * water + wlc * wet + grc * gravel + ac * asphalt;
 
-  // water: flat, the sky reflected (Fresnel), a little ripple
+  // water: the sky reflected in small waves (Fresnel), which smooth out with distance, and the sun's glints
   vtWater = water;
   vec3 v = normalize(cameraPosition - vtGP);
-  float fres = 0.03 + 0.97 * pow(1.0 - clamp(v.y, 0.0, 1.0), 5.0);
-  vtWaterLight = water * ${vec3(PALETTE.sky)} * fres * (0.9 + 0.2 * dB1.a);
+  // (from afar the small waves' texture would show its tiles: longer ones of another direction take over)
+  // (the waves move on medium and high quality, which have the clouds; on low the water lies still)
+  vec2 wave = vec2(0.0);
+  if (vtCloudShade > 0.0) {
+    vec2 waveNear = texture2D(vtDetB, p * (1.0 / 9.0) + vtTime * vec2(0.021, 0.013)).ba + texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 3.1) - vtTime * vec2(0.017, 0.031)).ba - 1.0;
+    vec2 waveFar = texture2D(vtDetB, mat2(0.8, 0.6, -0.6, 0.8) * p * (1.0 / 83.0) + vtTime * vec2(0.004, 0.002)).ba + texture2D(vtDetB, mat2(0.28, -0.96, 0.96, 0.28) * p * (1.0 / 37.0) - vtTime * vec2(0.003, 0.006)).ba - 1.0;
+    wave = mix(waveNear, waveFar * 0.6, smoothstep(25.0, 160.0, dist));
+  }
+  vec3 wn = normalize(vec3(wave.x, 5.5 + dist * 0.02, wave.y));
+  vec3 wr = reflect(-v, wn);
+  float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(v, wn), 0.0, 1.0), 5.0);
+  float sunny = max(dot(wr, vtSunDir), 0.0);
+  vtWaterLight = water * (mix(${vec3(PALETTE.skyLow)}, ${vec3(PALETTE.sky)}, sqrt(clamp(wr.y, 0.0, 1.0))) * fres + ${vec3(PALETTE.sunlight)} * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
   return col;
 }`;
 

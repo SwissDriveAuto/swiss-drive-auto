@@ -113,18 +113,18 @@ export function buildingNode(b: CityBuilding, origin: Origin): BuildingNode | un
 
 /**
  * Gives a building node (from `buildingNode`) its colours: the roof colour
- * sampled from `imagery` (the plain roof colour when nothing is under it),
+ * `known` from the source, else sampled from `imagery` (the plain roof colour when nothing is under it),
  * a plaster wall colour, as vertex colours and in `extras.colours`. Returns
  * whether the roof colour was sampled.
  */
-export function colourBuilding(node: SceneNode, origin: Origin, imagery: Grid): boolean {
+export function colourBuilding(node: SceneNode, origin: Origin, imagery: Grid, known: { roofColour?: string; wallColour?: string } = {}): boolean {
   const child = (kind: string) => node.children?.find((c) => c.extras?.kind === kind)?.mesh;
   const walls = child('building-wall');
   const roofs = child('building-roof');
-  const sampled = roofs ? robustColour(roofPixels(roofs, origin, imagery)) : undefined;
+  const sampled = known.roofColour ? fromHex(known.roofColour) : roofs ? robustColour(roofPixels(roofs, origin, imagery)) : undefined;
   const roof = sampled ?? fromHex(ROOF_COLOUR);
   const extras = node.extras as unknown as BuildingExtras;
-  const wall = wallColour(extras.id, sampled);
+  const wall = known.wallColour ? fromHex(known.wallColour) : wallColour(extras.id, sampled);
   paintBuilding(walls, roofs, wall, roof);
   extras.colours = { wall: toHex(wall), roof: toHex(roof), roofSampled: !!sampled };
   return !!sampled;

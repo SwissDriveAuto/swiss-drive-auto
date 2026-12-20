@@ -6,8 +6,8 @@
  *
  * - **Pictures** (`impostorAtlas`): one RGBA atlas of 2 × 2 cells, the
  *   broadleaf and the conifer of trees.ts seen from the side and from above,
- *   ray-cast analytically from the same shapes (a crown of bumps, stacked
- *   cones). Colour in one texture, the surface normal (in the card's frame)
+ *   ray-cast analytically from the same shapes (masses of leaves as bumps,
+ *   layers of branches). Colour in one texture, the surface normal (in the card's frame)
  *   and a little occlusion in the other, so the cards are lit by the sun and
  *   the sky like the 3D trees and fade into the haze. Mipmaps keep each
  *   picture's coverage, so a tree of a few pixels does not dissolve.
@@ -38,7 +38,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { hash } from './procedural.ts';
-import { BAND, CellSet, DENSITY_GLSL, STRIDE, cellSphere, countBelow, instanceAttributes, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
+import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
 
 /** Side of one picture of the atlas, px. */
 export const IMPOSTOR_CELL = 128;
@@ -80,17 +80,20 @@ interface Bump {
   shade: number;
 }
 
-/** The broadleaf crown as bumps over an inner core (the shape of broadleafGeometry: about 4.3 × 4.0 m around 8.6 m). */
+/** The broadleaf crown as bumps over its masses of leaves (`CROWN_LOBES`, the shape of broadleafGeometry). */
 function broadleafBumps(): Bump[] {
   const out: Bump[] = [];
-  for (let i = 0; out.length < 46 && i < 400; i++) {
-    // points on the crown's surface, a little inside
-    const u = hash(i, 1, 901) * 2 - 1;
-    const t = hash(i, 2, 901) * Math.PI * 2;
-    const s = Math.sqrt(1 - u * u);
-    const k = 0.72 + 0.12 * hash(i, 3, 901);
-    out.push({ x: 4.3 * k * s * Math.cos(t), y: 8.6 + 4.0 * k * u, z: 4.3 * k * s * Math.sin(t), r: 1.25 + 0.6 * hash(i, 4, 901), shade: 0.85 + 0.3 * hash(i, 5, 901) });
-  }
+  CROWN_LOBES.forEach(([x, y, z, r], l) => {
+    // the inside of the mass, so there are no holes
+    out.push({ x, y, z, r: r * 0.82, shade: 0.62 });
+    for (let i = 0; i < 16; i++) {
+      const u = 1 - (2 * (i + 0.5)) / 16;
+      const t = i * 2.39996 + l;
+      const s = Math.sqrt(1 - u * u);
+      const k = r * (0.72 + 0.14 * hash(i, l, 901));
+      out.push({ x: x + k * s * Math.cos(t), y: y + k * u, z: z + k * s * Math.sin(t), r: 0.5 + 0.35 * hash(i, l, 903), shade: 0.75 + 0.5 * hash(i, l, 905) });
+    }
+  });
   return out;
 }
 
@@ -104,26 +107,18 @@ function broadleafCaster(top: boolean): Caster {
       if (!h || (best && h.depth <= best.depth)) return;
       // height in the crown (light at the top) as the 3D tree's vertex colours
       const y = top ? c.y + h.n[2] * c.r : b;
-      const tt = Math.min(1, Math.max(0, (y - 5) / 7.5));
-      const v = c.shade;
-      best = { depth: h.depth, nx: h.n[0], ny: h.n[1], nz: h.n[2], colour: [(0.028 + 0.034 * tt) * v, (0.055 + 0.06 * tt) * v, (0.016 + 0.016 * tt) * v] };
+      best = { depth: h.depth, nx: h.n[0], ny: h.n[1], nz: h.n[2], colour: leafColour(y, c.shade) };
     };
     for (const c of bumps) consider(c);
-    // the core: an ellipsoid inside the bumps, so there are no holes
-    consider({ x: 0, y: 8.6, z: 0, r: 3.4, shade: 0.8 });
     if (!best && !top && Math.abs(a) < 0.3 && b >= 0 && b < 6) best = { depth: -1, nx: a / 0.3, ny: 0, nz: Math.sqrt(Math.max(0, 1 - (a / 0.3) ** 2)), colour: [0.07, 0.045, 0.03] };
     return best;
   };
 }
 
-/** The conifer's tiers (radius, height, base) as in coniferGeometry. */
-const TIERS: [number, number, number][] = [
-  [3.3, 7.5, 2.4],
-  [2.6, 6.8, 6.4],
-  [1.8, 6.6, 10.6],
-];
+/** The conifer's layers of branches (radius, height, base). */
+const TIERS = coniferTiers();
 
-/** Ray cast of the conifer: three stacked cones with drooping branch whorls. */
+/** Ray cast of the conifer: its layers of branches, ragged at their tips. */
 function coniferCaster(top: boolean): Caster {
   // branch whorls: the radius falls off within each whorl (wide at its foot) and varies around the stem
   const radiusAt = (r: number, h: number, y0: number, y: number, angle: number): number => {
@@ -159,7 +154,7 @@ function coniferCaster(top: boolean): Caster {
       const y = top ? hit.depth : b;
       const t = Math.min(1, Math.max(0, (y - y0) / h));
       const v = 0.85 + 0.3 * hash(Math.round(a * 4), Math.round(y * 4), 11);
-      hit.colour = [(0.014 + 0.02 * t) * v, (0.032 + 0.034 * t) * v, (0.022 + 0.018 * t) * v];
+      hit.colour = needleColour(1 - t, v);
       best = hit;
     });
     if (!best && !top && Math.abs(a) < 0.25 && b >= 0 && b < 4) best = { depth: -1, nx: a / 0.25, ny: 0, nz: Math.sqrt(Math.max(0, 1 - (a / 0.25) ** 2)), colour: [0.07, 0.045, 0.03] };

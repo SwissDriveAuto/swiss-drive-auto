@@ -70,13 +70,13 @@ function spanAt(p: readonly [number, number][], u: number): [number, number] | u
   return hi >= lo ? [lo, hi] : undefined;
 }
 
-/** Groups the wall triangles of one building into facades and fits their outlines. */
-export function findFacades(walls: Mesh): FacadeResult {
+/** Groups the wall triangles of one building into facades and fits their outlines; heights count from `floor`, else from the walls' lowest point. */
+export function findFacades(walls: Mesh, floor?: number): FacadeResult {
   const P = walls.positions;
   const N = walls.normals;
   const I = walls.indices;
-  let base = Infinity;
-  for (let i = 1; i < P.length; i += 3) base = Math.min(base, P[i]!);
+  let base = floor ?? Infinity;
+  if (floor === undefined) for (let i = 1; i < P.length; i += 3) base = Math.min(base, P[i]!);
   // planes are found around the building's first vertex (far from the origin a small error of a sliver's normal would move its plane by metres)
   const cx = P[0] ?? 0;
   const cz = P[2] ?? 0;
@@ -253,14 +253,16 @@ export interface BuildingFacades {
 /**
  * Writes the facade attributes (`_FACADE`, `_FACADE_SHAPE`) of a building's
  * wall mesh and returns its style. `plaster` is its wall colour, `roof` its
- * sampled roof colour (sRGB) if any.
+ * sampled roof colour (sRGB) if any; `known` its material where the source says it,
+ * `floor` the height of its ground floor (of the mesh's frame): the storeys count
+ * from there, and what the walls reach below it is a plain plinth.
  */
-export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb): BuildingFacades {
-  const { facades, base, eave } = findFacades(walls);
+export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number): BuildingFacades {
+  const { facades, base, eave } = findFacades(walls, floor);
   const h = hash32(`facade:${id}`);
   const seed = h & 255;
   const r = ((h >>> 8) & 0xffff) / 65536;
-  const material = chooseMaterial({ area: planArea(walls, facades), eave, flatRoof: flatRoofShare(roofs), altitude: base, roof }, r);
+  const material = known ?? chooseMaterial({ area: planArea(walls, facades), eave, flatRoof: flatRoofShare(roofs), altitude: base, roof }, r);
   const style = packStyle(materialCode(material), storeyCode(eave), seed);
   const count = walls.positions.length / 3;
   const a = new Array<number>(count * 4).fill(0);

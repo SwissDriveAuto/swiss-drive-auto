@@ -1,0 +1,447 @@
+/**
+ * OpenStreetMap buildings as volumes with walls and roofs, written as CityGML
+ * like swissBUILDINGS3D. The outline is mapped; the height is the mapped one
+ * or the storeys where there are any, else an estimate from the kind and size
+ * of the building (always the same for the same building). Roof shapes follow
+ * `roof:shape`, else small and low buildings get a pitched roof.
+ */
+import type { Polygon } from '../lib/geometry.ts';
+import type { FacadeMaterial } from '../map/facade-style.ts';
+import { hash32 } from '../map/colours.ts';
+import { inRing, signedArea, type LocalMap } from './features.ts';
+import type { Tags } from './pbf.ts';
+
+type P2 = [number, number];
+type P3 = [number, number, number];
+
+export interface BuildingModel {
+  id: string;
+  walls: P3[][];
+  /** Polygons: the outer ring, then holes. */
+  roofs: P3[][][];
+  roofColour?: string;
+  wallColour?: string;
+  facade?: FacadeMaterial;
+  /** Height of the ground floor, m. */
+  floor?: number;
+}
+
+const STOREY = 3;
+const number = (v: string | undefined): number | undefined => {
+  const n = Number.parseFloat(v ?? '');
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/** Storeys of a tag value; "P+4" (ground floor and four) counts five, "P" one. */
+export function storeys(v: string | undefined): number | undefined {
+  const m = /^P(?:\s*\+\s*(\d+))?/i.exec(v ?? '');
+  return m ? 1 + Number(m[1] ?? 0) : number(v);
+}
+
+const HALLS = new Set(['industrial', 'warehouse', 'hangar', 'supermarket', 'retail', 'sports_hall', 'sports_centre', 'stadium', 'transportation', 'manufacture']);
+const HOMES = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'cabin', 'farm', 'hut', 'villa']);
+const SHEDS = new Set(['garage', 'garages', 'shed', 'carport', 'kiosk', 'service', 'barn', 'stable', 'sty', 'cowshed', 'farm_auxiliary', 'greenhouse', 'construction']);
+const SACRED = new Set(['church', 'chapel', 'cathedral', 'monastery', 'synagogue', 'temple']);
+
+/** The height of the eaves over the ground, m, and whether it is an estimate. `urban`: 0 between gardens … 1 in closed streets (see `urbanity`). */
+export function eaveHeight(t: Tags, area: number, seed: number, urban = 0): { eave: number; estimated: boolean } {
+  const kind = t.building === 'yes' || !t.building ? (t.amenity === 'place_of_worship' ? 'church' : 'yes') : t.building;
+  const levels = storeys(t['building:levels']);
+  const height = number(t.height);
+  // a height under two metres and a half per storey is a storey count in the wrong field
+  if (height && height >= 2.5 && !(levels && height < levels * 2.5) && !(kind === 'apartments' && height <= 10)) return { eave: height, estimated: false };
+  const count = levels ?? (kind === 'apartments' && height ? height : undefined);
+  if (count) return { eave: count * STOREY + 0.6, estimated: false };
+  const r = (seed % 1000) / 1000;
+  const of = (storeysHere: number): { eave: number; estimated: boolean } => ({ eave: storeysHere * STOREY + 0.6, estimated: true });
+  if (SACRED.has(kind)) return { eave: kind === 'chapel' || area < 120 ? 5 : 10, estimated: true };
+  if (kind === 'greenhouse') return { eave: 3.2, estimated: true };
+  if (SHEDS.has(kind)) return { eave: 2.6, estimated: true };
+  if (HALLS.has(kind)) return { eave: area > 2500 ? 9 : area > 400 ? 7 : 4.5, estimated: true };
+  if (kind === 'apartments') return of(4);
+  // closed streets: town houses of two and three storeys, sheds in the yards
+  if (urban > 0.4 && area >= 90 && (kind === 'yes' || kind === 'residential' || HOMES.has(kind))) return of(r < 0.2 * (1.6 - urban) ? 1 : r < 0.72 ? 2 : 3);
+  if (HOMES.has(kind)) return area < 45 ? { eave: 2.5, estimated: true } : of(area > 110 && r < 0.4 ? 2 : 1);
+  if (['school', 'university', 'hospital', 'public', 'civic', 'commercial', 'office', 'hotel', 'government', 'dormitory'].includes(kind)) return of(area < 250 ? 2 : 3);
+  if (kind === 'kindergarten') return of(2);
+  // "yes": sheds, houses, town houses and halls by size
+  if (area < 45) return { eave: 2.5, estimated: true };
+  if (area < 250) return of(r < 0.3 ? 2 : 1);
+  if (area < 1500 || urban > 0.4) return of(2);
+  return { eave: 7, estimated: true };
+}
+
+const PITCHED = new Set(['gabled', 'hipped', 'half-hipped', 'pyramidal', 'gambrel', 'mansard', 'round', 'saltbox']);
+
+export function isPitched(t: Tags, area: number, eave: number, urban = 0): boolean {
+  if (t['roof:shape']) return PITCHED.has(t['roof:shape']);
+  const kind = t.building ?? 'yes';
+  if (SACRED.has(kind)) return true;
+  if (HALLS.has(kind) || kind === 'roof' || kind === 'garages' || kind === 'construction') return false;
+  return eave <= 3 * STOREY + 1 && area >= 18 && area < (urban > 0.4 ? 20000 : 1500);
+}
+
+const TILES = ['#9a5546', '#a4604c', '#8c4b3f', '#b06a52', '#7f4a41', '#94604f', '#86564c', '#6f5049', '#a8705a', '#7b6a62'];
+const FLAT = ['#8d8b87', '#9a9791', '#7f7d7b', '#a6a39c', '#8a8680'];
+const METAL = ['#9aa3a8', '#aeb4b6', '#8a959c', '#b8b6ae', '#97928a'];
+const NAMES: Readonly<Record<string, string>> = { red: '#a4453a', brown: '#7b5546', grey: '#8d8b87', gray: '#8d8b87', silver: '#b4b8ba', black: '#4a4948', white: '#dcdad5', green: '#5f7f68', blue: '#5c748c', orange: '#b8704c', darkred: '#7d3a34', maroon: '#6f3832' };
+
+/** The roof's colour: the mapped one, else a typical covering for its kind (clay tiles, bitumen or sheet metal). */
+export function roofColour(t: Tags, pitched: boolean, seed: number): string {
+  const c = t['roof:colour']?.toLowerCase();
+  if (c && /^#[\da-f]{6}$/.test(c)) return c;
+  if (c && NAMES[c]) return NAMES[c]!;
+  if (t.building === 'greenhouse') return '#cfd8d6';
+  const palette = pitched ? TILES : HALLS.has(t.building ?? '') ? METAL : FLAT;
+  return palette[(seed >>> 10) % palette.length]!;
+}
+
+/** A ring without its closing point, repeated points and points on a straight edge, counter-clockwise. */
+export function cleanRing(ring: readonly (readonly [number, number])[]): P2[] {
+  let r: P2[] = ring.map(([e, n]) => [e, n]);
+  const same = (a: P2, b: P2): boolean => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05;
+  r = r.filter((p, i) => !same(p, r[(i + 1) % r.length]!) || r.length < 2);
+  for (let changed = true; changed && r.length > 3; ) {
+    changed = false;
+    for (let i = 0; i < r.length && r.length > 3; i++) {
+      const a = r[(i + r.length - 1) % r.length]!;
+      const b = r[i]!;
+      const c = r[(i + 1) % r.length]!;
+      const l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      const off = l < 1e-6 ? 0 : Math.abs((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / l;
+      if (off >= 0.08) continue;
+      r.splice(i, 1);
+      changed = true;
+      i--;
+    }
+  }
+  return signedArea(r) < 0 ? r.reverse() : r;
+}
+
+/** The ring with every edge moved `d` m to its left (inwards for a counter-clockwise one, `turn` 1), or undefined when an edge would vanish or turn over. */
+export function inset(r: readonly P2[], d: number, turn: 1 | -1 = 1): P2[] | undefined {
+  const n = r.length;
+  const dirs = r.map((a, i): P2 => {
+    const b = r[(i + 1) % n]!;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  });
+  const out: P2[] = [];
+  for (let i = 0; i < n; i++) {
+    const u = dirs[(i + n - 1) % n]!;
+    const v = dirs[i]!;
+    const cross = u[0] * v[1] - u[1] * v[0];
+    const p = r[i]!;
+    if (Math.abs(cross) < 0.05) {
+      out.push([p[0] - v[1] * d, p[1] + v[0] * d]);
+      continue;
+    }
+    // the moved edges meet at p + k (v − u), with the left normals' distances both d
+    const k = d / cross;
+    out.push([p[0] + (v[0] - u[0]) * k, p[1] + (v[1] - u[1]) * k]);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = out[i]!;
+    const b = out[(i + 1) % n]!;
+    if ((b[0] - a[0]) * dirs[i]![0] + (b[1] - a[1]) * dirs[i]![1] < 0.02) return undefined;
+  }
+  return signedArea(out) * turn > 0 ? out : undefined;
+}
+
+/** A convex outline of four corners near a rectangle. */
+function isQuad(r: readonly P2[]): boolean {
+  if (r.length !== 4) return false;
+  return r.every((b, i) => {
+    const a = r[(i + 3) % 4]!;
+    const c = r[(i + 1) % 4]!;
+    const u = [b[0] - a[0], b[1] - a[1]] as const;
+    const v = [c[0] - b[0], c[1] - b[1]] as const;
+    const l = Math.hypot(...u) * Math.hypot(...v);
+    return l > 0 && Math.abs(u[0] * v[0] + u[1] * v[1]) / l < 0.3 && u[0] * v[1] - u[1] * v[0] > 0;
+  });
+}
+
+/** Render colours of town houses, and of apartment blocks with their newer insulation (sRGB). */
+const TOWN = ['#e6cf9a', '#e9dcbc', '#dcb98c', '#e3c4ad', '#cfd3bd', '#ece4d3', '#d9a98a', '#c9d2d6', '#e0c27c', '#d8cdb8', '#e8d3c4', '#c8bfa8'];
+const BLOCKS = ['#e4ddcc', '#d9d4c8', '#e6cfa6', '#cdd3d4', '#e2c3a0', '#d5dac4', '#c9c5bb', '#ecdcb4', '#dcbfae', '#c4d0d8'];
+
+/** The wall's material where the tags and the streets around say more than the shape, and its colour. */
+export function facadeOf(t: Tags, area: number, eave: number, urban: number, seed: number): { facade?: FacadeMaterial; wallColour?: string } {
+  const kind = t.building ?? 'yes';
+  const mapped = /^#[\da-f]{6}$/i.test(t['building:colour'] ?? '') ? t['building:colour']!.toLowerCase() : undefined;
+  const of = (facade: FacadeMaterial, palette: readonly string[]): { facade: FacadeMaterial; wallColour: string } => ({ facade, wallColour: mapped ?? palette[(seed >>> 15) % palette.length]! });
+  if (SHEDS.has(kind) || area < 30 || eave < 2.6) return {};
+  if (SACRED.has(kind) || t.amenity === 'place_of_worship') return of('town', TOWN);
+  if (HALLS.has(kind)) return urban > 0.6 && area < 1500 ? of('town', TOWN) : { facade: 'industrial' };
+  if (urban > 0.4 && eave < 13) return of('town', TOWN);
+  if (kind === 'apartments' || kind === 'dormitory' || (kind === 'yes' && eave > 11)) return of('block', BLOCKS);
+  if (['school', 'university', 'hospital', 'public', 'civic', 'commercial', 'office', 'hotel', 'government', 'kindergarten'].includes(kind)) return eave > 9 ? { facade: 'modern' } : of('town', BLOCKS);
+  if (kind === 'yes' && area > 1500) return {};
+  // houses: mostly plain render, some as the map build chooses (shutters, stone, wood)
+  return (seed >>> 20) % 10 < 7 ? of('town', TOWN) : { facade: 'plaster' };
+}
+
+/**
+ * How closed the streets are around a point, from the share of the ground
+ * that is built over within about 150 m: 0 for houses in gardens and blocks in
+ * greenery … 1 for an old town.
+ */
+export function urbanity(outlines: Iterable<Polygon>): (e: number, n: number) => number {
+  const share = builtShare(outlines);
+  return (e, n) => Math.min(1, Math.max(0, (share(e, n) - 0.22) / 0.16));
+}
+
+/** The share of the land around a point (about 150 m) that is built over. */
+export function builtShare(outlines: Iterable<Polygon>): (e: number, n: number) => number {
+  const CELL = 100;
+  const built = new Map<string, number>();
+  const key = (e: number, n: number): string => `${Math.floor(e / CELL)},${Math.floor(n / CELL)}`;
+  for (const p of outlines) {
+    const [e, n] = p[0]![0]!;
+    built.set(key(e, n), (built.get(key(e, n)) ?? 0) + Math.abs(signedArea(p[0]!)) - p.slice(1).reduce((s, h) => s + Math.abs(signedArea(h)), 0));
+  }
+  return (e, n) => {
+    let sum = 0;
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) sum += built.get(key(e + x * CELL, n + y * CELL)) ?? 0;
+    return sum / (9 * CELL * CELL);
+  };
+}
+
+const up = (r: readonly P2[], z: number): P3[] => r.map(([e, n]) => [e, n, z]);
+const PITCH = Math.tan((33 * Math.PI) / 180);
+/** The highest a roof rises over its eaves, m. */
+const MAX_RISE = 5.5;
+
+/** The roof over an outline without courtyards: its faces, and the gables that belong to the walls. */
+export function pitchedRoof(r: readonly P2[], z: number, shape: string | undefined, steep = 1): { roofs: P3[][]; gables: P3[][] } {
+  const pitch = PITCH * steep;
+  const maxRise = MAX_RISE * steep;
+  if (isQuad(r)) {
+    const len = (i: number): number => Math.hypot(r[(i + 1) % 4]![0] - r[i]![0], r[(i + 1) % 4]![1] - r[i]![1]);
+    // the ridge runs along the longer pair of edges (0–1 and 2–3 after turning the ring)
+    const q = len(0) + len(2) >= len(1) + len(3) ? [...r] : [r[1]!, r[2]!, r[3]!, r[0]!];
+    const width = (Math.hypot(q[2]![0] - q[1]![0], q[2]![1] - q[1]![1]) + Math.hypot(q[0]![0] - q[3]![0], q[0]![1] - q[3]![1])) / 2;
+    const length = (Math.hypot(q[1]![0] - q[0]![0], q[1]![1] - q[0]![1]) + Math.hypot(q[3]![0] - q[2]![0], q[3]![1] - q[2]![1])) / 2;
+    const top = z + Math.min(maxRise, (width / 2) * pitch);
+    const m0: P2 = [(q[3]![0] + q[0]![0]) / 2, (q[3]![1] + q[0]![1]) / 2];
+    const m1: P2 = [(q[1]![0] + q[2]![0]) / 2, (q[1]![1] + q[2]![1]) / 2];
+    const [a, b, c, d] = up(q, z) as [P3, P3, P3, P3];
+    const back = shape === 'pyramidal' ? 0.499 : shape === 'hipped' ? Math.min(0.49, width / 2 / length) : 0;
+    const r0: P3 = [m0[0] + (m1[0] - m0[0]) * back, m0[1] + (m1[1] - m0[1]) * back, top];
+    const r1: P3 = [m1[0] + (m0[0] - m1[0]) * back, m1[1] + (m0[1] - m1[1]) * back, top];
+    const ends = [
+      [b, c, r1],
+      [d, a, r0],
+    ] as P3[][];
+    const sides = [
+      [a, b, r1, r0],
+      [c, d, r0, r1],
+    ] as P3[][];
+    return back ? { roofs: [...sides, ...ends], gables: [] } : { roofs: sides, gables: ends };
+  }
+  // other outlines: slopes up from every edge to a flat top, as far in as the outline allows
+  let lo = 0;
+  let hi = 6;
+  let best: P2[] | undefined;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const ring = inset(r, mid);
+    if (ring) {
+      best = ring;
+      lo = mid;
+    } else hi = mid;
+  }
+  if (!best || lo < 0.6) return { roofs: [up(r, z)], gables: [] };
+  const top = z + Math.min(maxRise, lo * pitch);
+  const inner = best;
+  const n = r.length;
+  return { roofs: [...r.map((a, i): P3[] => [[...a, z], [...r[(i + 1) % n]!, z], [...inner[(i + 1) % n]!, top], [...inner[i]!, top]]), up(inner, top)], gables: [] };
+}
+
+const crosses = (a: P2, b: P2, c: P2, d: P2): boolean => {
+  const side = (p: P2, q: P2, r: P2): number => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return side(a, b, c) > 0 !== side(a, b, d) > 0 && side(c, d, a) > 0 !== side(c, d, b) > 0;
+};
+
+/** The roof round courtyards: slopes from the streets and from the yards to a flat top between them; undefined where the wings are too narrow. */
+export function courtyardRoof(outer: readonly P2[], holes: readonly P2[][], z: number): P3[][][] | undefined {
+  // a yard runs clockwise, so its edges move inwards into the building too
+  const yards = holes.map((h) => [...h].reverse());
+  const moved = (d: number): { ring: P2[]; yards: P2[][] } | undefined => {
+    const ring = inset(outer, d);
+    if (!ring) return undefined;
+    const open: P2[][] = [];
+    for (const y of yards) {
+      const m = inset(y, d, -1);
+      if (!m || !m.every((p) => inRing(p, ring))) return undefined;
+      open.push(m);
+    }
+    const rings = [ring, ...open];
+    for (let i = 0; i < rings.length; i++)
+      for (let j = i + 1; j < rings.length; j++)
+        for (let a = 0; a < rings[i]!.length; a++) for (let b = 0; b < rings[j]!.length; b++) if (crosses(rings[i]![a]!, rings[i]![(a + 1) % rings[i]!.length]!, rings[j]![b]!, rings[j]![(b + 1) % rings[j]!.length]!)) return undefined;
+    return { ring, yards: open };
+  };
+  let lo = 0;
+  let hi = 6;
+  let best: ReturnType<typeof moved>;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const m = moved(mid);
+    if (m) {
+      best = m;
+      lo = mid;
+    } else hi = mid;
+  }
+  if (!best || lo < 0.6) return undefined;
+  const top = z + Math.min(MAX_RISE, lo * PITCH);
+  const slopes = (from: readonly P2[], to: readonly P2[]): P3[][][] => from.map((a, i) => [[[...a, z], [...from[(i + 1) % from.length]!, z], [...to[(i + 1) % to.length]!, top], [...to[i]!, top]]]);
+  return [...slopes(outer, best.ring), ...yards.flatMap((y, i) => slopes(y, best!.yards[i]!)), [up(best.ring, top), ...best.yards.map((y) => up(y, top))]];
+}
+
+/** A box standing on a roof: its walls from `z0` to `z1` and its top, `w` wide along the unit vector (dx, dy) and `d` deep. */
+function roofBox([x, y]: P2, [dx, dy]: P2, w: number, d: number, z0: number, z1: number): { walls: P3[][]; roof: P3[]; plan: P2[] } {
+  const at = (a: number, b: number): P2 => [x + dx * a - dy * b, y + dy * a + dx * b];
+  const plan = [at(-w / 2, -d / 2), at(w / 2, -d / 2), at(w / 2, d / 2), at(-w / 2, d / 2)];
+  return { plan, roof: up(plan, z1), walls: plan.map((a, i): P3[] => [[...a, z0], [...plan[(i + 1) % 4]!, z0], [...plan[(i + 1) % 4]!, z1], [...a, z1]]) };
+}
+
+/** The distance between the stairwells of a block, m. */
+const STAIRWELLS = 19;
+
+/**
+ * What stands on the roofs: a chimney beside the ridge of most houses, and
+ * over the stairwells of flat-roofed blocks the little houses of the lifts
+ * and the way to the roof. `top` is the flat roof's height.
+ */
+export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pitched: boolean, eave: number, top: number, seed: number): { walls: P3[][]; roofs: P3[][] } {
+  const out: { walls: P3[][]; roofs: P3[][] } = { walls: [], roofs: [] };
+  if (pitched) {
+    if (seed % 5 === 0) return out;
+    const points = roofs.flat();
+    const high = Math.max(...points.map((p) => p[2]));
+    const ridge = points.filter((p) => p[2] > high - 0.01);
+    const a = ridge[0];
+    const b = ridge.find((p) => a && Math.hypot(p[0] - a[0], p[1] - a[1]) > 1.5);
+    if (!a || !b) return out;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const along: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const t = 0.2 + 0.6 * ((seed >>> 4) % 16) / 15;
+    const box = roofBox([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along, 0.7, 0.5, high - 0.7, high + 0.9);
+    return { walls: box.walls, roofs: [box.roof] };
+  }
+  if (eave < 11) return out;
+  // along the longest side, a little way in
+  const sides = outer.map((a, i) => ({ a, b: outer[(i + 1) % outer.length]! })).map((s) => ({ ...s, l: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }));
+  const s = sides.reduce((m, x) => (x.l > m.l ? x : m));
+  const n = Math.max(1, Math.round(s.l / STAIRWELLS));
+  const along: P2 = [(s.b[0] - s.a[0]) / s.l, (s.b[1] - s.a[1]) / s.l];
+  for (let i = 0; i < n; i++) {
+    const d = ((i + 0.5) * s.l) / n;
+    const box = roofBox([s.a[0] + along[0] * d - along[1] * 4.6, s.a[1] + along[1] * d + along[0] * 4.6], along, 3.4, 4.2, top, top + 2.5);
+    // clear of the edge all round
+    if (!roofBox([s.a[0] + along[0] * d - along[1] * 4.6, s.a[1] + along[1] * d + along[0] * 4.6], along, 5, 6, 0, 0).plan.every((p) => inRing(p, outer))) continue;
+    out.walls.push(...box.walls);
+    out.roofs.push(box.roof);
+  }
+  return out;
+}
+
+/** How far the walls go into the ground, m. */
+const FOOT = 0.35;
+
+/** The volume of one outline. `ground(e, n)` is the terrain height. */
+export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): (BuildingModel & { estimated: boolean }) | undefined {
+  const outer = cleanRing(polygon[0]!);
+  const area = signedArea(outer);
+  if (outer.length < 3 || area < 4) return undefined;
+  const holes = polygon.slice(1).map(cleanRing).filter((h) => h.length >= 3 && signedArea(h) > 4);
+  const seed = hash32(id);
+  const { eave, estimated } = eaveHeight(t, area, seed, urban);
+  /** The ground along a side, a sample at least every 5 m. */
+  const along = (a: P2, b: P2): number[] => {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+    return Array.from({ length: n + 1 }, (_, i) => ground(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n));
+  };
+  const heights = outer.flatMap((a, i) => along(a, outer[(i + 1) % outer.length]!)).sort((a, b) => a - b);
+  // the ground floor above most of the ground round the building: on the low side a plinth shows
+  const base = heights[Math.floor((heights.length - 1) * 0.8)]!;
+  const z = base + eave;
+  const open = t.building === 'roof' || t.building === 'carport';
+  const walls: P3[][] = [];
+  const wall = (r: readonly P2[]): void => r.forEach((a, i) => {
+    const b = r[(i + 1) % r.length]!;
+    // the foot follows the ground, low enough for the dips between the corners
+    const g = along(a, b);
+    const last = g.length - 1;
+    const dip = Math.max(...g.map((h, k) => g[0]! + ((g[last]! - g[0]!) * k) / last - h));
+    walls.push([[...a, g[0]! - dip - FOOT], [...b, g[last]! - dip - FOOT], [...b, z], [...a, z]]);
+  });
+  if (!open) {
+    wall(outer);
+    for (const h of holes) wall([...h].reverse());
+  }
+  const wanted = !open && isPitched(t, area, eave, urban);
+  const look = open ? {} : { ...facadeOf(t, area, eave, urban, seed), floor: base };
+  const yards = wanted && holes.length ? courtyardRoof(outer, holes, z) : undefined;
+  if (yards) return { id, walls, roofs: yards, roofColour: roofColour(t, true, seed), ...look, estimated };
+  const pitched = wanted && !holes.length;
+  const colour = roofColour(t, pitched, seed);
+  if (!pitched) {
+    const on = holes.length || open ? undefined : roofStructures(outer, [], false, eave, z, seed);
+    return { id, walls: [...walls, ...(on?.walls ?? [])], roofs: [[up(outer, z), ...holes.map((h) => up([...h].reverse(), z))], ...(on?.roofs ?? []).map((r) => [r])], roofColour: colour, ...look, estimated };
+  }
+  const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
+  // two in five of the houses without a mapped shape are hipped
+  const roof = pitchedRoof(outer, z, t['roof:shape'] ?? (!sacred && (seed >>> 5) % 5 < 2 ? 'hipped' : 'gabled'), sacred ? 1.5 : 1);
+  const on = sacred || area < 45 ? { walls: [], roofs: [] } : roofStructures(outer, roof.roofs, true, eave, z, seed);
+  return { id, walls: [...walls, ...roof.gables, ...on.walls], roofs: [...roof.roofs, ...on.roofs].map((r) => [r]), roofColour: colour, ...look, estimated };
+}
+
+/** Every building of the map; a building drawn in parts by its parts. */
+export function buildings(map: LocalMap, ground: (e: number, n: number) => number): { models: BuildingModel[]; outlines: Polygon[]; estimated: number } {
+  const models: BuildingModel[] = [];
+  const outlines: Polygon[] = [];
+  let estimated = 0;
+  const skip = (t: Tags): boolean => t.location === 'underground' || t.building === 'no' || t.building === 'ruins' || Number(t.layer ?? 0) < 0;
+  const areas = [...map.areas((t) => !!t.building && !skip(t))];
+  const urban = urbanity(areas.flatMap((a) => a.polygons));
+  for (const a of areas)
+    a.polygons.forEach((polygon, i) => {
+      const m = buildingModel(`osm-${a.id}${i ? `-${i}` : ''}`, a.tags, polygon, ground, urban(...polygon[0]![0]!));
+      if (!m) return;
+      const { estimated: guess, ...model } = m;
+      if (guess) estimated++;
+      models.push(model);
+      outlines.push(polygon);
+    });
+  return { models, outlines, estimated };
+}
+
+const ring = (pts: readonly P3[]): string => [...pts, pts[0]!].map((p) => p.map((v) => v.toFixed(2)).join(' ')).join(' ');
+const polygonXml = (rings: readonly P3[][]): string =>
+  `<gml:surfaceMember><gml:Polygon>${rings.map((r, i) => `<gml:${i ? 'interior' : 'exterior'}><gml:LinearRing><gml:posList srsDimension="3">${ring(r)}</gml:posList></gml:LinearRing></gml:${i ? 'interior' : 'exterior'}>`).join('')}</gml:Polygon></gml:surfaceMember>`;
+const surfaceXml = (type: string, polygons: readonly P3[][][]): string => (polygons.length ? `<bldg:boundedBy><bldg:${type}><bldg:lod2MultiSurface><gml:MultiSurface>${polygons.map(polygonXml).join('')}</gml:MultiSurface></bldg:lod2MultiSurface></bldg:${type}></bldg:boundedBy>` : '');
+
+/** The buildings as a CityGML sheet, in the subset tools/map/citygml.ts reads. */
+export function cityGml(models: readonly BuildingModel[]): string {
+  const env = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
+  for (const m of models)
+    for (const r of [...m.walls, ...m.roofs.flat()])
+      for (const [e, n] of r) {
+        env.minE = Math.min(env.minE, e);
+        env.minN = Math.min(env.minN, n);
+        env.maxE = Math.max(env.maxE, e);
+        env.maxN = Math.max(env.maxN, n);
+      }
+  const members = models.map((m) => {
+    const colour = Object.entries({ ROOF_COLOUR: m.roofColour, WALL_COLOUR: m.wallColour, FACADE: m.facade, FLOOR: m.floor?.toFixed(2) }).map(([name, v]) => (v ? `<gen:stringAttribute name="${name}"><gen:value>${v}</gen:value></gen:stringAttribute>` : '')).join('');
+    return `<core:cityObjectMember><bldg:Building gml:id="${m.id}">${colour}${surfaceXml('WallSurface', m.walls.map((w) => [w]))}${surfaceXml('RoofSurface', m.roofs)}</bldg:Building></core:cityObjectMember>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<core:CityModel xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:core="http://www.opengis.net/citygml/2.0" xmlns:gen="http://www.opengis.net/citygml/generics/2.0" xmlns:gml="http://www.opengis.net/gml">
+<gml:boundedBy><gml:Envelope srsDimension="3"><gml:lowerCorner>${env.minE} ${env.minN} 0</gml:lowerCorner><gml:upperCorner>${env.maxE} ${env.maxN} 1000</gml:upperCorner></gml:Envelope></gml:boundedBy>
+${members.join('\n')}
+</core:CityModel>
+`;
+}

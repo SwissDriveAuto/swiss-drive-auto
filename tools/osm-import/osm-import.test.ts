@@ -1,0 +1,469 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { fromArrayBuffer } from 'geotiff';
+import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import { parseMember } from '../map/citygml.ts';
+import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
+import { readRoads } from '../map/roads.ts';
+import { tubeSection } from '../map/tunnels.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
+import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
+import { builtCover, checkOutput, namedScene } from './main.ts';
+import { heightTiff, writeGeoPackage } from './package.ts';
+import { Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
+import { bareGround, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
+import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
+
+/** A fictional square in the Atlantic. */
+const FRAME: LocalFrame = { kind: 'tmerc', lat0: 40, lon0: -30, e0: 5_500_000, n0: 5_200_000 };
+
+/** An extract from nodes given in metres from the frame's centre. */
+function extract(nodes: Record<number, [number, number]>, ways: { id: number; refs: number[]; tags: Tags }[]): OsmExtract {
+  const positions = new Map<number, [number, number]>();
+  for (const [id, [x, y]] of Object.entries(nodes)) {
+    const g = localToWgs84(FRAME, { e: FRAME.e0 + x, n: FRAME.n0 + y });
+    positions.set(Number(id), [g.lon, g.lat]);
+  }
+  return { positions, nodes: [], ways: new Map(ways.map((w) => [w.id, w])), relations: [] };
+}
+
+test('the local frame goes there and back, and matches UTM', () => {
+  for (const [e, n] of [[5_500_000, 5_200_000], [5_530_000, 5_170_000]] as const) {
+    const p = wgs84ToLocal(FRAME, localToWgs84(FRAME, { e, n }));
+    assert.ok(Math.hypot(p.e - e, p.n - n) < 1e-3);
+  }
+  // the CN Tower, a published example: zone 17, 630084 E, 4833438 N
+  const t = wgs84ToLocal(utmNorth(17), { lat: 43.642567, lon: -79.387139 });
+  assert.ok(Math.abs(t.e - 630084) < 1 && Math.abs(t.n - 4833438) < 1, JSON.stringify(t));
+  // the southern zones count their northings from 10 000 km south of the equator; one degree is 110.6 km of meridian
+  assert.deepEqual(utmOfEpsg(32617), utmNorth(17));
+  const south = utmOfEpsg(32756)!;
+  assert.ok(Math.abs(wgs84ToLocal(south, { lat: -1, lon: 153 }).n - (10_000_000 - 110_574 * 0.9996)) < 5);
+  assert.equal(utmOfEpsg(2056), undefined);
+});
+
+// ---- a tiny .osm.pbf
+
+const varint = (v: number): number[] => {
+  const out: number[] = [];
+  for (; v >= 128; v = Math.floor(v / 128)) out.push((v % 128) | 128);
+  return [...out, v];
+};
+const zigzag = (v: number): number[] => varint(v < 0 ? -v * 2 - 1 : v * 2);
+const bytes = (no: number, b: readonly number[]): number[] => [...varint(no * 8 + 2), ...varint(b.length), ...b];
+const text = (s: string): number[] => [...Buffer.from(s)];
+const deltas = (v: readonly number[]): number[] => v.flatMap((x, i) => zigzag(x - (i ? v[i - 1]! : 0)));
+const blob = (type: string, data: readonly number[]): Buffer => {
+  const body = [...varint(2 * 8), ...varint(data.length), ...bytes(3, [...deflateSync(Uint8Array.from(data))])];
+  const head = [...bytes(1, text(type)), ...varint(3 * 8), ...varint(body.length)];
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(head.length);
+  return Buffer.concat([size, Buffer.from(head), Buffer.from(body)]);
+};
+
+test('an extract keeps the ways that touch the box whole, and the tagged nodes inside', async () => {
+  const strings = ['', 'highway', 'residential', 'natural', 'tree'];
+  const dense = [...bytes(1, deltas([10, 11, 12, 13])), ...bytes(8, deltas([400000000, 400000000, 400100000, 450000000])), ...bytes(9, deltas([-300000000, -299990000, -299000000, -250000000])), ...bytes(10, [3, 4, 0, 0, 0, 0])];
+  const way = (id: number, refs: number[]): number[] => bytes(3, [...varint(8), ...varint(id), ...bytes(2, [1]), ...bytes(3, [2]), ...bytes(8, deltas(refs))]);
+  const block = [...bytes(1, strings.flatMap((s) => bytes(1, text(s)))), ...bytes(2, bytes(2, dense)), ...bytes(2, [...way(7, [11, 12]), ...way(8, [12, 13])])];
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
+  try {
+    const file = path.join(dir, 'tiny.osm.pbf');
+    await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', block)]));
+    const x = await readExtract(file, [-30.01, 39.99, -29.99, 40.01]);
+    assert.deepEqual([...x.ways.values()], [{ id: 7, refs: [11, 12], tags: { highway: 'residential' } }]);
+    // node 12 lies outside the box but belongs to way 7; node 13 is not used
+    assert.deepEqual([...x.positions.keys()].sort(), [10, 11, 12]);
+    assert.ok(Math.abs(x.positions.get(12)![0] + 29.9) < 1e-9);
+    assert.deepEqual(x.nodes.map((n) => [n.id, n.tags]), [[10, { natural: 'tree' }]]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+// ---- areas
+
+test('ways join into rings whichever way they run; open ones are left out', () => {
+  assert.deepEqual(joinRings([[1, 2, 3], [1, 4, 3]]).map((r) => r.length), [5]);
+  assert.deepEqual(joinRings([[1, 2, 3], [3, 4]]), []);
+});
+
+test('mask outlines enclose the mask, holes included', () => {
+  const size = 6;
+  const mask = new Uint8Array(size * size);
+  for (let r = 1; r < 5; r++) for (let c = 1; c < 5; c++) mask[r * size + c] = 1;
+  mask[2 * size + 2] = 0;
+  const rings = maskRings(mask, size, { minE: 0, minN: 0, maxE: 60, maxN: 60 });
+  assert.equal(rings.length, 2);
+  const [big, hole] = rings.map((r) => signedArea(r)).sort((a, b) => Math.abs(b) - Math.abs(a));
+  // four corners cut off by half a pixel each
+  assert.equal(Math.abs(big!), 1600 - 4 * 12.5);
+  assert.ok(Math.sign(big!) === -Math.sign(hole!));
+  assert.deepEqual(maskPolygons(rings).map((p) => p.length), [2]);
+  // two separate woods are two polygons
+  const two = new Uint8Array(size * size);
+  two[7] = two[28] = 1;
+  assert.deepEqual(maskPolygons(maskRings(two, size, { minE: 0, minN: 0, maxE: 60, maxN: 60 })).map((p) => p.length), [1, 1]);
+});
+
+// ---- buildings
+
+const square = (w: number, d: number): [number, number][] => [[0, 0], [w, 0], [w, d], [0, d], [0, 0]];
+
+test('storeys and heights come from the tags, else from the kind and size', () => {
+  assert.equal(storeys('P+4'), 5);
+  assert.equal(storeys('3'), 3);
+  assert.deepEqual(eaveHeight({ building: 'yes', height: '12.5 m' }, 200, 1), { eave: 12.5, estimated: false });
+  assert.equal(eaveHeight({ building: 'apartments', 'building:levels': '10' }, 400, 1).eave, 30.6);
+  // a storey count in the height field
+  assert.equal(eaveHeight({ building: 'apartments', height: '4' }, 400, 1).eave, 12.6);
+  assert.equal(eaveHeight({ building: 'garage' }, 20, 1).estimated, true);
+});
+
+test('outlines lose doubled and straight points and run counter-clockwise', () => {
+  const r = cleanRing([[0, 0], [0, 8], [10, 8], [10, 0], [5, 0], [5, 0.01], [0, 0]]);
+  assert.equal(r.length, 4);
+  assert.ok(signedArea(r) > 0);
+  assert.equal(signedArea(inset(r, 1)!), 48);
+  assert.equal(inset(r, 4.5), undefined);
+});
+
+test('a pitched roof covers the outline and faces up', () => {
+  const l: [number, number][] = [[0, 0], [12, 0], [12, 6], [6, 6], [6, 14], [0, 14]];
+  for (const [outline, shape] of [[square(12, 8).slice(0, 4), 'gabled'], [square(12, 8).slice(0, 4), 'hipped'], [l, undefined]] as const) {
+    const { roofs } = pitchedRoof(outline, 100, shape);
+    const plan = roofs.map((f) => signedArea(f.map(([e, n]) => [e, n] as const)));
+    assert.ok(plan.every((a) => a > 0), `${shape}: ${plan}`);
+    assert.ok(Math.abs(plan.reduce((s, a) => s + a, 0) - signedArea(outline)) < 1e-6);
+  }
+});
+
+test('a building survives the way through CityGML with its roof colour', () => {
+  const model = buildingModel('osm-w1', { building: 'house', 'roof:colour': 'red' }, [square(12, 8)], () => 130)!;
+  const xml = cityGml([model]);
+  const b = parseMember(xml.slice(xml.indexOf('<core:cityObjectMember')))!;
+  assert.equal(b.id, 'osm-w1');
+  assert.equal(b.roofColour, '#a4453a');
+  assert.equal(b.wallColour, model.wallColour);
+  assert.equal(b.facade, model.facade);
+  const heights = b.surfaces.flatMap((s) => s.polygons.flat(2)).filter((_, i) => i % 3 === 2);
+  assert.equal(Math.min(...heights), 129.65);
+  assert.ok(Math.max(...heights) > 133);
+  assert.equal(b.floor, 130);
+});
+
+test('chimneys stand on houses and lift houses on blocks, inside the outline', () => {
+  const l: [number, number][] = [[0, 0], [60, 0], [60, 12], [0, 12]];
+  const block = roofStructures(l, [], false, 14, 114, 1);
+  assert.equal(block.roofs.length, 3);
+  assert.equal(block.walls.length, 12);
+  for (const [e, n, z] of block.walls.flat()) assert.ok(e > 0 && e < 60 && n > 0 && n < 12 && z >= 114 && z <= 116.5);
+  assert.equal(roofStructures(l, [], false, 6, 106, 1).roofs.length, 0, 'not on low halls');
+  const roof = pitchedRoof(square(12, 8), 100, 'gabled').roofs;
+  const high = Math.max(...roof.flat().map((p) => p[2]));
+  const house = roofStructures(square(12, 8), roof, true, 4, 100, 1);
+  assert.equal(house.roofs.length, 1);
+  assert.ok(Math.abs(house.roofs[0]![0]![2] - high - 0.9) < 1e-9);
+  for (const [a, b, c] of [...block.roofs, ...house.roofs]) assert.ok((b![0] - a![0]) * (c![1] - a![1]) - (b![1] - a![1]) * (c![0] - a![0]) > 0, 'faces up');
+});
+
+test('pavements run along the paved streets of a town', () => {
+  const road = (objektart: string, belagsart = 'Hart'): Row => ({ values: { objektart, belagsart, kunstbaute: 'Keine', verkehrsbeschraenkung: 'Keine', richtungsgetrennt: 'Falsch' }, line: [0, 0, 5, 40, 0, 5, 400, 0, 5] });
+  const town = (e: number): number => (e < 100 ? 0.2 : 0);
+  const p = pavements([road('4m Strasse'), road('4m Strasse', 'Natur'), road('Autobahn'), road('1m Weg')], town);
+  assert.equal(p.length, 1, 'only the first stretch of the street, inside the town');
+  const north = Math.max(...p[0]!.polygons![0]![0]!.map(([, n]) => n));
+  assert.ok(north > 4 && north < 6, `${north}`);
+});
+
+test('on a slope the ground floor stands above most of the ground and the walls reach below it everywhere', () => {
+  // a block of 60 m on ground that rises 1.2 m along it, with a dip of half a metre in the middle
+  const ground = (e: number): number => 130 + (e / 60) * 1.2 - (e > 25 && e < 35 ? 0.5 : 0);
+  const model = buildingModel('osm-w2', { building: 'apartments', 'building:levels': '4' }, [square(60, 12)], ground)!;
+  assert.ok(model.floor! > 130.6 && model.floor! <= 131.2, `floor at ${model.floor}`);
+  // (the four outer walls; the rest stand on the roof)
+  for (const [a, b] of model.walls.slice(0, 4))
+    for (let k = 0; k <= 20; k++) {
+      const t = k / 20;
+      const foot = a![2] + (b![2] - a![2]) * t;
+      assert.ok(foot < ground(a![0] + (b![0] - a![0]) * t), 'no gap under the wall');
+    }
+});
+
+test('a roof round a courtyard leaves the yard open', () => {
+  const outer = square(30, 24).slice(0, 4);
+  const yard: [number, number][] = [[10, 9], [20, 9], [20, 15], [10, 15]];
+  const faces = courtyardRoof(outer, [yard], 100)!;
+  const plan = faces.flatMap((f) => f.map((r) => signedArea(r.map(([e, n]) => [e, n] as const))));
+  assert.ok(Math.abs(plan.reduce((s, a) => s + a, 0) - (30 * 24 - 60)) < 1e-6, String(plan));
+  assert.ok(Math.max(...faces.flat(2).map((p) => p[2])) > 102);
+  // wings too narrow for two slopes
+  assert.equal(courtyardRoof(outer, [[[0.5, 0.5], [29.5, 0.5], [29.5, 23.5], [0.5, 23.5]]], 100), undefined);
+});
+
+test('closed streets get town houses, blocks their own facade', () => {
+  const blocks = Array.from({ length: 81 }, (_, i): [number, number][][] => [square(60, 80).map(([e, n]) => [e + (i % 9) * 100, n + Math.floor(i / 9) * 100])]);
+  const urban = urbanity(blocks);
+  assert.equal(urban(450, 450), 1);
+  assert.equal(urban(5000, 5000), 0);
+  assert.ok([1, 400, 800].map((seed) => eaveHeight({ building: 'yes' }, 200, seed, 1).eave).every((e, i, all) => e >= 3 && e >= (all[i - 1] ?? 0)));
+  assert.equal(facadeOf({ building: 'yes' }, 200, 6.6, 1, 7).facade, 'town');
+  assert.equal(facadeOf({ building: 'apartments' }, 400, 12.6, 0, 7).facade, 'block');
+  assert.equal(facadeOf({ building: 'apartments', 'building:colour': '#AABBCC' }, 400, 12.6, 0, 7).wallColour, '#aabbcc');
+  assert.deepEqual(facadeOf({ building: 'garage' }, 20, 2.6, 1, 7), {});
+});
+
+// ---- roads
+
+test('road classes', () => {
+  assert.equal(roadClass({ highway: 'primary' })!.objektart, '8m Strasse');
+  assert.equal(roadClass({ highway: 'primary', oneway: 'yes', lanes: '3' })!.objektart, '10m Strasse');
+  assert.equal(roadClass({ highway: 'footway', footway: 'sidewalk' }), undefined);
+  assert.equal(roadClass({ highway: 'construction' }), undefined);
+  assert.equal(crossing([0, 0], [10, 0], [4, -1], [4, 1]), 0.4);
+  assert.equal(crossing([0, 0], [10, 0], [14, -1], [14, 1]), undefined);
+});
+
+test('a motorway exit stays joined to its carriageway after the carriageway is moved to its line', () => {
+  // a carriageway eastwards with a slight bend at node 2, where an exit leaves to the south-east
+  const osm = extract({ 1: [-300, 0], 2: [0, 0], 3: [300, 20], 4: [150, -100] }, [
+    { id: 1, refs: [1, 2, 3], tags: { highway: 'motorway', oneway: 'yes' } },
+    { id: 2, refs: [2, 4], tags: { highway: 'motorway_link', oneway: 'yes' } },
+  ]);
+  const { tables } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  const lines = tables.tlm_strassen_strasse!.map((r) => r.line!);
+  const ends = lines.flatMap((l) => [[l[0]!, l[1]!], [l[l.length - 3]!, l[l.length - 2]!]] as const);
+  // node 2 is an end of all three lines: one place, 5 m left of the carriageway (north)
+  const at2 = ends.filter(([e, n]) => Math.hypot(e - FRAME.e0, n - FRAME.n0) < 10);
+  assert.equal(at2.length, 3);
+  for (const [e, n] of at2) assert.ok(Math.hypot(e - at2[0]![0], n - at2[0]![1]) < 0.01 && n - FRAME.n0 > 4.9, `${e - FRAME.e0} ${n - FRAME.n0}`);
+  // the exit's other end stays where it is
+  assert.ok(ends.some(([e, n]) => Math.hypot(e - FRAME.e0 - 150, n - FRAME.n0 + 100) < 0.01));
+});
+
+test('a tunnel lies deep enough for the build to leave the ground above it closed', () => {
+  const osm = extract({ 1: [-320, 0], 2: [-40, 0], 3: [40, 0], 4: [320, 0] }, [
+    { id: 1, refs: [1, 2], tags: { highway: 'secondary' } },
+    { id: 2, refs: [2, 3], tags: { highway: 'secondary', tunnel: 'yes', layer: '-1' } },
+    { id: 3, refs: [3, 4], tags: { highway: 'secondary' } },
+  ]);
+  const { tables, stats } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  assert.equal(stats.tunnels, 1);
+  const tunnel = tables.tlm_strassen_strasse!.find((r) => r.values.kunstbaute === 'Tunnel')!;
+  const heights = (tunnel as { line: number[] }).line.filter((_, i) => i % 3 === 2);
+  // tunnel-portals.ts: covered where the ground is more than 2 m above the roof
+  assert.ok(heights.every((h) => Math.abs(h - (100 - TUNNEL_DEPTH)) < 1e-6 && 100 > h + tubeSection(7, 0.45).height + 2), String(heights));
+});
+
+test('a bridge clears the road below, its ramps come down to the ground, and the map build reads the lines', async () => {
+  // a bridge from x = −20 to 20 over a road along y, with 300 m of road on both sides
+  const osm = extract({ 1: [-320, 0], 2: [-20, 0], 3: [20, 0], 4: [320, 0], 5: [0, -200], 6: [0, 200] }, [
+    { id: 1, refs: [1, 2], tags: { highway: 'secondary', name: 'High Road' } },
+    { id: 2, refs: [2, 3], tags: { highway: 'secondary', bridge: 'yes', layer: '1', name: 'High Road' } },
+    { id: 3, refs: [3, 4], tags: { highway: 'secondary', name: 'High Road' } },
+    { id: 4, refs: [5, 6], tags: { highway: 'residential' } },
+  ]);
+  const { tables, stats } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  assert.deepEqual(stats, { segments: 4, bridges: 1, raised: 2, tunnels: 0 });
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
+  try {
+    const file = path.join(dir, 'roads.gpkg');
+    writeGeoPackage(file, { ...tables, tlm_bb_bodenbedeckung: [{ values: { objektart: 'Wald' }, polygons: [[square(10, 10)]] }], empty_table: [] });
+    const rect = { minE: FRAME.e0 - 500, minN: FRAME.n0 - 500, maxE: FRAME.e0 + 500, maxN: FRAME.n0 + 500 };
+    const { lines } = readRoads(file, rect, { tunnels: true });
+    assert.equal(lines.length, 4);
+    const z = (l: (typeof lines)[number]): number[] => l.points.filter((_, i) => i % 3 === 2);
+    const [west, bridge, , under] = lines as [(typeof lines)[number], (typeof lines)[number], (typeof lines)[number], (typeof lines)[number]];
+    assert.ok(bridge.carried && west.carried && !under.carried);
+    assert.ok(z(bridge).every((h) => Math.abs(h - 105.5) < 1e-6));
+    assert.ok(z(under).every((h) => h === 100));
+    assert.equal(z(west)[0], 100);
+    assert.deepEqual(parseGpkg(featuresInRect(file, 'tlm_bb_bodenbedeckung', ['objektart'], { minE: -1, minN: -1, maxE: 11, maxN: 11 })[0]!.geom as Uint8Array).polygons, [[square(10, 10)]]);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('a damaged extract stops with an error, not a loop', () => {
+  assert.throws(() => new Pbf(Uint8Array.from([0x80])).varint(), /runs past its end/);
+  assert.throws(() => new Pbf(Uint8Array.from(Array(11).fill(0xff))).varint(), /runs past its end/);
+  assert.throws(() => new Pbf(Uint8Array.from([5, 1, 2])).message(), /runs past its end/);
+  assert.equal(new Pbf(Uint8Array.from([0xac, 0x02])).varint(), 300);
+});
+
+// ---- terrain
+
+test('the bare ground loses a block of buildings but keeps a slope', () => {
+  const n = 30;
+  const slope = (c: number, r: number): number => 100 + c * 2 + r;
+  const roof = (c: number, r: number): number => (c >= 13 && c <= 15 && r >= 13 && r <= 15 ? 15 : 0);
+  const data = Float32Array.from({ length: n * n }, (_, i) => slope(i % n, Math.floor(i / n)) + roof(i % n, Math.floor(i / n)));
+  const r: Raster = { x0: 0, y0: 0, dx: 1, dy: 1, width: n, height: n, bands: 1, data };
+  const g = bareGround(r, (c, w) => (c >= 11 && c <= 17 && w >= 11 && w <= 17 ? 1 : 0));
+  assert.ok(Math.abs(g.data[14 * n + 14]! - slope(14, 14)) < 4, String(g.data[14 * n + 14]));
+  assert.ok(Math.abs(g.data[5 * n + 5]! - slope(5, 5)) < 0.01);
+});
+
+test('the roof mask covers every part of a footprint', () => {
+  // a 200 × 100 m warehouse south-west of the centre, on 1" pixels
+  const osm = extract({ 1: [-200, -100], 2: [0, -100], 3: [0, 0], 4: [-200, 0] }, [{ id: 1, refs: [1, 2, 3, 4, 1], tags: { building: 'warehouse' } }]);
+  const sw = localToWgs84(FRAME, { e: FRAME.e0 - 400, n: FRAME.n0 - 400 });
+  const d = 1 / 3600;
+  const width = 40;
+  const surface: Raster = { x0: sw.lon, y0: sw.lat + width * d, dx: d, dy: d, width, height: width, bands: 1, data: new Float32Array(width * width) };
+  const built = builtCover(new LocalMap(osm, FRAME), surface, FRAME.lat0);
+  const pixelArea = d * d * 111_320 ** 2 * Math.cos((FRAME.lat0 * Math.PI) / 180);
+  assert.ok(Math.abs(built.reduce((s, v) => s + v, 0) - 20_000 / pixelArea) < 1e-3);
+  const at = (x: number, y: number): number => {
+    const g = localToWgs84(FRAME, { e: FRAME.e0 + x, n: FRAME.n0 + y });
+    return built[Math.floor((surface.y0 - g.lat) / d) * width + Math.floor((g.lon - surface.x0) / d)]!;
+  };
+  // under the far corner as under the first one (near the walls the 3 × 3 spread reaches outside), nothing a block away
+  assert.ok(at(-20, -20) > 0.3 && at(-180, -80) > 0.3, `${at(-20, -20)} ${at(-180, -80)}`);
+  assert.equal(at(150, 150), 0);
+});
+
+test('height parts of different widths join on the finest grid, the sea at 0', () => {
+  // heights rising eastwards: a southern part of 1 unit pixels and a northern one of 1.5 (as north of 50°)
+  const part = (y0: number, dx: number, width: number): Raster => ({ x0: 0, y0, dx, dy: 1, width, height: 2, bands: 1, data: Float32Array.from({ length: width * 2 }, (_, i) => ((i % width) + 0.5) * dx) });
+  const m = mosaic([part(2, 1, 6), part(4, 1.5, 4)], [0, 0, 8, 4]);
+  assert.deepEqual([m.x0, m.y0, m.dx, m.width, m.height], [0, 4, 1, 8, 4]);
+  const row = (r: number): number[] => [...m.data.subarray(r * 8, r * 8 + 8)];
+  assert.deepEqual(row(3), [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 0, 0]);
+  // the northern part spans the same width, not two thirds of it
+  assert.ok(Math.abs(row(0)[2]! - 2.5) < 1e-6 && row(0)[5]! > 5 && row(0)[6] === 0, String(row(0)));
+});
+
+test('height tiles say where they lie', async () => {
+  const bytes = heightTiff(5_500_000, 5_201_000, 10, 100, (e, n) => (e - 5_500_000) / 10 + (n - 5_200_000) / 1000);
+  const image = await (await fromArrayBuffer(bytes.slice().buffer)).getImage();
+  assert.deepEqual(image.getBoundingBox(), [5_500_000, 5_200_000, 5_501_000, 5_201_000]);
+  const [data] = (await image.readRasters()) as unknown as [Float32Array];
+  assert.ok(Math.abs(data[0]! - 1.495) < 1e-3);
+});
+
+test('writes only into a new folder or one it made before', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-out-'));
+  try {
+    const src = path.join(dir, 'swisstopo');
+    await checkOutput(src);
+    await mkdir(src);
+    await checkOutput(src);
+    await writeFile(path.join(src, 'manifest.json'), JSON.stringify({ source: 'osm-import', entries: [] }));
+    await checkOutput(src);
+    // the swisstopo downloads of a data folder
+    await writeFile(path.join(src, 'manifest.json'), JSON.stringify({ source: 'swisstopo-download', entries: [] }));
+    await assert.rejects(checkOutput(src), /did not make/);
+    await rm(path.join(src, 'manifest.json'));
+    await writeFile(path.join(src, 'tile.tif'), '');
+    await assert.rejects(checkOutput(src), /did not make/);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+/** A catalogue scene of a fictional grid whose data covers [west, south, east, north] in degrees. */
+function item(tile: string, date: string, cloud: number, [w, so, e, n]: [number, number, number, number]): SceneItem {
+  return { id: `${tile}_${date}`, url: `https://example.test/${tile}_${date}/TCI.tif`, date: `${date}T10:00:00Z`, tile, cloud, footprint: [[[w, so], [e, so], [e, n], [w, n], [w, so]]] };
+}
+/** Tiles A (south) and B (north), overlapping between 0.9° and 1°, and W over both. */
+const SOUTH: [number, number, number, number] = [0, 0, 2, 1];
+const NORTH: [number, number, number, number] = [0, 0.9, 2, 2];
+
+test('the imagery comes from one scene whose data covers the box, else from the scenes of one day and then the clearest for the rest', () => {
+  const box: [number, number, number, number] = [0.5, 0.8, 1.5, 1.2];
+  const ids = (items: SceneItem[]): string[] => pickScenes(items, box).map((s) => s.id);
+  // a whole cover wins, a winter one never
+  assert.deepEqual(ids([item('A', '2026-07-01', 0, SOUTH), item('W', '2026-08-01', 3, [0, 0, 2, 2]), item('W', '2026-01-01', 0, [0, 0, 2, 2])]), ['W_2026-08-01']);
+  // data that covers only part of the box (a slanted or cut edge) is no whole cover: the strip it leaves comes from the others
+  assert.deepEqual(ids([item('W', '2026-08-01', 0, [0, 0, 1.4, 2]), item('A', '2026-08-01', 1, SOUTH), item('B', '2026-08-01', 1, NORTH)]), ['W_2026-08-01', 'B_2026-08-01', 'A_2026-08-01']);
+  // across the tiles: the day that has both, though each tile has a clearer scene on another day
+  assert.deepEqual(ids([item('A', '2026-07-01', 0, SOUTH), item('B', '2026-06-01', 0, NORTH), item('A', '2026-08-01', 2, SOUTH), item('B', '2026-08-01', 1, NORTH)]), ['B_2026-08-01', 'A_2026-08-01']);
+  // no day with both: the day that covers the most, then the clearest scene for the rest; a scene beside the box is left out
+  assert.deepEqual(ids([item('A', '2026-07-01', 1, SOUTH), item('A', '2026-08-01', 0.5, SOUTH), item('B', '2026-06-01', 2, NORTH), item('B', '2026-06-02', 3, NORTH), item('E', '2026-08-01', 0, [1.6, 0, 3, 2])]), ['B_2026-06-01', 'A_2026-08-01']);
+  // a scene with data over part of its tile: another one fills the rest
+  assert.deepEqual(ids([item('A', '2026-08-01', 0, SOUTH), item('B', '2026-08-01', 0, [0, 0.9, 1.3, 2]), item('B', '2026-07-01', 2, NORTH)]), ['B_2026-08-01', 'A_2026-08-01', 'B_2026-07-01']);
+  assert.deepEqual(ids([item('A', '2026-01-01', 0, SOUTH)]), []);
+});
+
+test('a narrow gap between the scenes of one day is found, and a scene of another day fills it', () => {
+  // a box of 0.1°: two scenes of a day leave a strip of 0.002° (about 150 m) between them
+  const box: [number, number, number, number] = [9, 46, 9.1, 46.05];
+  const ids = pickScenes([item('A', '2026-08-01', 0, [8.9, 45.9, 9.05, 46.1]), item('B', '2026-08-01', 0, [9.052, 45.9, 9.2, 46.1]), item('C', '2026-07-01', 5, [9.04, 45.9, 9.06, 46.1])], box).map((s) => s.id);
+  assert.deepEqual(ids, ['A_2026-08-01', 'B_2026-08-01', 'C_2026-07-01']);
+});
+
+test('a scene named by its URL takes its id and date from it', () => {
+  assert.deepEqual(namedScene('https://example.test/32/T/MS/2026/7/S2B_32TMS_20260724_0_L2A/TCI.tif'), { url: 'https://example.test/32/T/MS/2026/7/S2B_32TMS_20260724_0_L2A/TCI.tif', id: 'S2B_32TMS_20260724_0_L2A', date: '2026-07-24' });
+  assert.equal(namedScene('https://example.test/scene/TCI.tif').date, '');
+});
+
+test('a true-colour raster has data inside its edge and away from its empty part, black shadows included', () => {
+  // 10 × 10 pixels of 10 m: the western 4 columns empty (black), one black pixel of shadow at column 7, row 7
+  const data = new Uint8Array(10 * 10 * 3).fill(100);
+  for (let w = 0; w < 10; w++) data.fill(0, w * 30, w * 30 + 12);
+  data.fill(0, (7 * 10 + 7) * 3, (7 * 10 + 8) * 3);
+  const r: Raster = { x0: 0, y0: 100, dx: 10, dy: 10, width: 10, height: 10, bands: 3, data };
+  assert.equal(hasData(r, 65, 55), true);
+  assert.equal(hasData(r, 75, 25), true, 'on the shadow');
+  assert.equal(hasData(r, 20, 55), false, 'in the empty part');
+  assert.equal(hasData(r, 40, 55), false, 'next to the empty part');
+  assert.equal(hasData(r, 98, 55), false, 'beyond the last pixel centre');
+  assert.equal(hasData(r, 120, 55), false, 'outside');
+});
+
+test('an image cell fills what no scene covers with its mean colour, and is left out when none covers it', () => {
+  // in a cell of 8 × 8 pixels of 5 m: scene 0 gives the 3 western columns in green, scene 1 the fourth in red, none the eastern half
+  const colour = (e: number): SceneColour | undefined => (e < 15 ? [0, 200, 0, 0] : e < 20 ? [200, 0, 0, 1] : undefined);
+  const cell = imageCell(colour, 0, 40, 5, 8)!;
+  assert.equal(cell.empty, 32);
+  assert.equal(cell.covered, 32);
+  assert.deepEqual(cell.scenes, [0, 1]);
+  assert.deepEqual(cell.mean, [50, 150, 0]);
+  assert.deepEqual([...cell.data.slice(0, 3)], [0, 200, 0]);
+  assert.deepEqual([...cell.data.slice(3 * 3, 4 * 3)], [200, 0, 0]);
+  assert.deepEqual([...cell.data.slice(7 * 3, 8 * 3)], [50, 150, 0], 'the eastern half: the mean');
+  assert.equal(imageCell(() => undefined, 0, 40, 5, 8), undefined);
+});
+
+test('a network read is tried again when its connection drops, not when the server answers with an error', async () => {
+  let calls = 0;
+  const flaky = async (): Promise<string> => {
+    if (++calls < 3) throw new TypeError('fetch failed');
+    return 'read';
+  };
+  assert.equal(await retrying(flaky, 1), 'read');
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(
+    retrying(async () => {
+      calls++;
+      throw new Error('HTTP 500');
+    }, 1),
+    /HTTP 500/,
+  );
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(
+    retrying(async () => {
+      calls++;
+      throw new TypeError('fetch failed');
+    }, 1),
+    /fetch failed/,
+  );
+  assert.equal(calls, 4, 'three times again, then it gives up');
+  // the connection drops while the body comes
+  calls = 0;
+  assert.equal(
+    await retrying(async () => {
+      if (++calls < 2) throw new TypeError('terminated');
+      return 'read';
+    }, 1),
+    'read',
+  );
+  assert.equal(calls, 2);
+});

@@ -73,6 +73,9 @@ describe('facades', () => {
       assert.equal(s.values[v * 4 + 3], out.style);
     }
     assert.equal(out.facades, 4);
+    const raised = gableHouse().walls;
+    addFacades('fictional-1', raised, roofs, [230, 225, 214], undefined, 'block', 499.8);
+    for (let v = 0; v < n; v++) assert.ok(Math.abs(raised.attributes._FACADE!.values[v * 4 + 1]! * FACADE_UNIT - (raised.positions[v * 3 + 1]! - 499.8)) < 0.011, 'v counts from the ground floor where it is known');
     assert.equal(out.material, 'plaster', 'a 80 m² house with a pitched roof at 500 m');
     assert.deepEqual(addFacades('fictional-1', gableHouse().walls, roofs, [230, 225, 214]), out, 'the same building always gets the same style');
     const glb = writeGlb([{ name: 'walls', mesh: walls }]);

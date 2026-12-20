@@ -21,6 +21,7 @@ import {
   MeshPhongMaterial,
   type Material,
 } from 'three';
+import { mirrorSky } from './sky-mirror.ts';
 import { CAR, type Vehicle } from './vehicle.ts';
 
 const BODY = 0xc4161c;
@@ -202,6 +203,8 @@ export class CarModel {
     const r = CAR.wheelRadius;
     const paint = this.mat(new MeshPhongMaterial({ color: BODY, specular: 0x8a8a8a, shininess: 70 }));
     const glass = this.mat(new MeshPhongMaterial({ color: GLASS, specular: 0xa8c4d8, shininess: 120 }));
+    mirrorSky(paint, 0.05, 0.75);
+    mirrorSky(glass, 0.12, 0.75);
     const trim = this.mat(new MeshLambertMaterial({ color: TRIM }));
     const add = (geometry: BufferGeometry, mat: Material, x = 0, y = 0, z = 0): Mesh => {
       const m = new Mesh(this.geo(geometry), mat);

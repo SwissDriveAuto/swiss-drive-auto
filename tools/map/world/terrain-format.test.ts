@@ -1,7 +1,7 @@
 /** The terrain tile format of world packages (version 2): heights only, the mesh made from the post count. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decodeTerrain, encodeTerrain, skirtBorder, terrainIndices, terrainPositions, terrainUvs } from './terrain-format.ts';
+import { decodeTerrain, encodeTerrain, skirtBorder, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices } from './terrain-format.ts';
 
 describe('terrain format', () => {
   it('round-trips heights within half a step', () => {
@@ -53,5 +53,71 @@ describe('terrain format', () => {
     assert.ok([...idx].every((i) => i < 25 + border.length));
     // the first cell's triangles turn counter-clockwise seen from above (x east, z south): (0,0) (0,1) (1,0)
     assert.deepEqual([...idx.subarray(0, 3)], [0, 5, 1]);
+  });
+});
+
+describe('terrain with fewer triangles', () => {
+  const n = 50;
+  const s = n + 1;
+  const flat = new Float32Array(s * s).fill(5);
+  /** The plan area of the grid's triangles, each seen from above; the edges used once (the rim). */
+  const measure = (idx: ArrayLike<number>): { area: number; rim: number } => {
+    let area = 0;
+    const edges = new Set<string>();
+    for (let t = 0; t < idx.length - 4 * n * 6; t += 3) {
+      const v = [idx[t]!, idx[t + 1]!, idx[t + 2]!];
+      const [ax, az, bx, bz, cx, cz] = v.flatMap((k) => [k % s, Math.floor(k / s)]) as [number, number, number, number, number, number];
+      const cross = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      assert.ok(cross > 0);
+      area += cross / 2;
+      for (let e = 0; e < 3; e++) {
+        const back = `${v[(e + 1) % 3]} ${v[e]}`;
+        if (!edges.delete(back)) edges.add(`${v[e]} ${v[(e + 1) % 3]}`);
+      }
+    }
+    return { area, rim: edges.size };
+  };
+
+  it('draws flat and evenly sloping land as one fan', () => {
+    const slope = flat.map((_, k) => 2 * (k % s) + 3 * Math.floor(k / s));
+    for (const h of [flat, slope]) {
+      const idx = thinTerrainIndices(n, terrainPatchErrors(h, n), 0.01, 0.01);
+      assert.equal(idx.length, (4 * n + 4 * n * 2) * 3);
+      assert.deepEqual(measure(idx), { area: n * n, rim: 4 * n });
+    }
+  });
+
+  it('keeps every triangle where the land is not flat, without a gap beside it', () => {
+    const bump = flat.slice();
+    bump[13 * s + 24] = 5.5;
+    const errors = terrainPatchErrors(bump, n);
+    // the simple shape runs half a metre under the bump: allowed from far away, not from near
+    assert.equal(thinTerrainIndices(n, errors, 0.02, 0.6).length, (4 * n + 4 * n * 2) * 3);
+    const idx = thinTerrainIndices(n, errors, 0.02, 0.1);
+    assert.equal(idx.length, (24 * 40 + 200 + 4 * n * 2) * 3);
+    assert.deepEqual(measure(idx), { area: n * n, rim: 4 * n });
+    // a hollow: the simple shape would lie above the road in it
+    const hollow = flat.slice();
+    hollow[13 * s + 24] = 4.5;
+    assert.equal(thinTerrainIndices(n, terrainPatchErrors(hollow, n), 0.02, 0.6).length, idx.length);
+    const all = thinTerrainIndices(n, errors, -1, -1);
+    assert.equal(all.length, terrainIndices(n).length);
+    assert.deepEqual(measure(all), { area: n * n, rim: 4 * n });
+  });
+
+  it('sees a ridge that runs across the cells, between the posts', () => {
+    // a valley along the north-west to south-east diagonal: every post lies on the fan,
+    // but the grid splits each cell the other way and runs a metre lower in the cells along it
+    const valley = flat.map((_, k) => -Math.abs((k % s) - Math.floor(k / s)));
+    const [big, small] = terrainPatchErrors(valley, n);
+    assert.ok(big!.above[0]! >= 1 - 1e-6, String(big!.above[0]));
+    // the small patches off the valley are planes: thinned as before
+    assert.equal(small!.above[4]! + small!.below[4]!, 0);
+    assert.ok(thinTerrainIndices(n, [big!, small!], 0.02, 0.6).length > (4 * n + 4 * n * 2) * 3);
+  });
+
+  it('leaves tiles of other post counts as they are', () => {
+    assert.deepEqual(terrainPatchErrors(new Float32Array(17 * 17), 16), []);
+    assert.deepEqual(thinTerrainIndices(16, [], 1, 1), terrainIndices(16));
   });
 });

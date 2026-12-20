@@ -4,6 +4,7 @@
  * the settings. Updated a few times a second, not every frame.
  */
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
+import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import type { Hud } from './hud.ts';
 import type { TileSource } from './world-package.ts';
 import { AddressTiles, formatCoordinates, LOCATION_INTERVAL_MS, LocationTracker, type Where } from './location.ts';
@@ -16,6 +17,7 @@ export interface PanelPlayer extends Where {
 export class LocationHud {
   private readonly hud: Hud;
   private origin: { e0: number; n0: number } | undefined;
+  private projection: LocalFrame | undefined;
   private tracker: LocationTracker | undefined;
   private last = -Infinity;
   private shown = '';
@@ -27,9 +29,10 @@ export class LocationHud {
     this.hud = hud;
   }
 
-  /** The package: its origin (for the coordinates) and its address layer, if it has one. */
-  setPackage(origin: { e0: number; n0: number } | undefined, address: AddressManifest | undefined, source: TileSource): void {
+  /** The package: its origin (for the coordinates), its address layer, if it has one, and its own map projection outside Switzerland. */
+  setPackage(origin: { e0: number; n0: number } | undefined, address: AddressManifest | undefined, source: TileSource, projection?: LocalFrame): void {
     this.origin = origin;
+    this.projection = projection;
     this.tracker = address ? new LocationTracker(new AddressTiles(address, source)) : undefined;
   }
 
@@ -53,7 +56,7 @@ export class LocationHud {
     this.shown = which;
     this.last = now;
     this.tunnel = this.tunnelAt?.(p.x, p.y + 1, p.z);
-    const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z) : '';
+    const coords = show.coords && this.origin ? formatCoordinates(this.origin, p.x, p.y, p.z, this.projection) : '';
     this.hud.setLocation(show.address ? this.line : '', coords);
   }
 }
