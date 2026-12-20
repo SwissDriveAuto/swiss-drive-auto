@@ -5,7 +5,7 @@
  * reads those; see tools/map/README.md).
  */
 import type { Polygon, Rect, Ring } from '../lib/geometry.ts';
-import { wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import type { Converter } from '../lib/crs.ts';
 import type { OsmExtract, OsmRelation, OsmWay, Tags } from './pbf.ts';
 
 export interface AreaFeature {
@@ -71,12 +71,12 @@ export function joinRings(ways: readonly (readonly number[])[]): number[][] {
 
 export class LocalMap {
   readonly osm: OsmExtract;
-  readonly frame: LocalFrame;
+  readonly grid: Converter;
   private readonly local = new Map<number, [number, number]>();
 
-  constructor(osm: OsmExtract, frame: LocalFrame) {
+  constructor(osm: OsmExtract, grid: Converter) {
     this.osm = osm;
-    this.frame = frame;
+    this.grid = grid;
   }
 
   /** A node's position in the frame, or undefined when the extract lacks it (cut at the country's border). */
@@ -91,7 +91,7 @@ export class LocalMap {
   }
 
   project([lon, lat]: P): [number, number] {
-    const { e, n } = wgs84ToLocal(this.frame, { lon, lat });
+    const { e, n } = this.grid.fromWgs84({ lon, lat });
     return [e, n];
   }
 

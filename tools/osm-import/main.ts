@@ -9,7 +9,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { strToU8, zipSync } from 'fflate';
 import type { Rect } from '../lib/geometry.ts';
-import { localToWgs84, type LocalFrame } from '../lib/tmerc.ts';
+import { tmercConverter } from '../lib/crs.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
 import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
 import { addresses, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
@@ -61,24 +61,24 @@ export async function run(argv: string[], log: (line: string) => void = console.
   }
   const half = Math.ceil(Number(values.size) / 2) * KM;
   if (!(half > 0)) throw new Error('--size is a number of kilometres');
-  const frame: LocalFrame = { kind: 'tmerc', lat0: lat!, lon0: lon!, ...ORIGIN };
+  const crs = tmercConverter({ kind: 'tmerc', lat0: lat!, lon0: lon!, ...ORIGIN });
   const area: Rect = { minE: ORIGIN.e0 - half, minN: ORIGIN.n0 - half, maxE: ORIGIN.e0 + half, maxN: ORIGIN.n0 + half };
   // one ring of 1 km cells more, so the tiles at the edge have heights on both sides
   const wide: Rect = { minE: area.minE - KM, minN: area.minN - KM, maxE: area.maxE + KM, maxN: area.maxN + KM };
   const out = path.resolve(values.out);
   await checkOutput(path.join(out, 'swisstopo'));
-  const bbox = frameBbox(frame, wide, 500);
+  const bbox = frameBbox(crs, wide, 500);
 
   // ---- the imagery first: it is looked for over the network, and the extract takes minutes to read
   // the box the scenes are read over (sentinelColours)
-  const imageryBox = frameBbox(frame, wide, 100);
+  const imageryBox = frameBbox(crs, wide, 100);
   const scenes: Scene[] = values.imagery?.length ? values.imagery.map(namedScene) : pickScenes(await searchScenes(imageryBox, `${new Date().getFullYear() - 1}-05-01T00:00:00Z`, new Date().toISOString()), imageryBox);
   if (!scenes.length) throw new Error('no cloudless Sentinel-2 scene of the last two summers lies over the area; name some with --imagery <url of a TCI.tif>');
   log(`imagery: Sentinel-2 ${scenes.length === 1 ? 'scene' : 'scenes'} ${scenes.map((s) => s.id).join(', ')}`);
-  const colour = await sentinelColours(scenes.map((s) => s.url), frame, wide);
+  const colour = await sentinelColours(scenes.map((s) => s.url), crs, wide);
 
-  const osm = await readExtract(path.resolve(values.osm), frameBbox(frame, area, 300), log);
-  const map = new LocalMap(osm, frame);
+  const osm = await readExtract(path.resolve(values.osm), frameBbox(crs, area, 300), log);
+  const map = new LocalMap(osm, crs);
   const date = osm.date ?? new Date().toISOString();
 
   // ---- the ground: the surface model without its roofs
@@ -91,7 +91,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const heights = new Float32Array(cols * cols);
   for (let r = 0; r < cols; r++)
     for (let c = 0; c < cols; c++) {
-      const g = localToWgs84(frame, { e: wide.minE + (c + 0.5) * GSD, n: wide.maxN - (r + 0.5) * GSD });
+      const g = crs.toWgs84({ e: wide.minE + (c + 0.5) * GSD, n: wide.maxN - (r + 0.5) * GSD });
       heights[r * cols + c] = sampleRaster(terrain, g.lon, g.lat, 0, true);
     }
   const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: cols, bands: 1, data: heights };
@@ -108,7 +108,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
   // (spread into a new list: as arguments, a town's many rows would overflow the stack)
   land.tlm_areale_verkehrsareal = [...paved, ...land.tlm_areale_verkehrsareal!];
-  const trees = await treeCover(frame, wide);
+  const trees = await treeCover(crs, wide);
   const wooded: Row[] = [];
   for (let e = area.minE; e < area.maxE; e += KM)
     for (let n = area.minN; n < area.maxN; n += KM) {
@@ -180,7 +180,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   await pkg.finish({
     source: 'osm-import',
     open: {
-      frame,
+      frame: crs.frame,
       attribution: [...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
@@ -235,7 +235,7 @@ export function builtCover(map: LocalMap, surface: Raster, lat: number): Float32
   const built = new Float32Array(surface.width * surface.height);
   const pixelArea = surface.dx * surface.dy * 111_320 ** 2 * Math.cos((lat * Math.PI) / 180);
   const add = (e: number, n: number, share: number): void => {
-    const g = localToWgs84(map.frame, { e, n });
+    const g = map.grid.toWgs84({ e, n });
     const c = Math.floor((g.lon - surface.x0) / surface.dx);
     const r = Math.floor((surface.y0 - g.lat) / surface.dy);
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (c + x >= 0 && r + y >= 0 && c + x < surface.width && r + y < surface.height) built[(r + y) * surface.width + c + x]! += share / 9;

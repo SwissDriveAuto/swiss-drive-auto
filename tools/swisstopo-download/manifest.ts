@@ -19,8 +19,8 @@ export interface ManifestEntry {
 
 /** Says that the files are not swisstopo's but made from other open data in the same formats (tools/osm-import). */
 export interface OpenDataInfo {
-  /** The metric frame of the files' coordinates (instead of LV95). */
-  frame: LocalFrame;
+  /** The metric frame of the files' coordinates; none means LV95. */
+  frame?: LocalFrame;
   /** The credit the viewer shows. */
   attribution: string;
   /** Per collection, the name of the dataset really used. */
