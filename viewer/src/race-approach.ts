@@ -161,8 +161,9 @@ function distToLine(x: number, z: number, pts: ArrayLike<number>): number {
  * The run gate a ramp comes before: the end of the leg (start or gate i−1 to
  * gate i) whose road route, or straight line without one, passes nearest the
  * ramp's middle; the earliest such leg on a tie (a circuit's later laps run
- * the same legs again). Undefined without a start or gates, and for a ramp
- * past the last gate of a sprint (nothing left to drive to).
+ * the same legs again). For a ramp past the last gate of a sprint (a jump
+ * after the finish) it is the gate count: no gate is left to pass. Undefined
+ * without a start or gates.
  */
 export function rampLeg(race: RaceDoc, index: number, deps: LegDeps = {}): number | undefined {
   const ramp = race.ramps[index];
@@ -188,13 +189,13 @@ export function rampLeg(race: RaceDoc, index: number, deps: LegDeps = {}): numbe
     }
   }
   if (race.kind === 'sprint' && next === n - 1) {
-    // past the end of the last leg (beyond its gate, the way the leg arrives): no gate follows the ramp
+    // past the end of the last leg (beyond its gate, the way the leg arrives): no gate follows the ramp, the run has none left
     const k = Math.floor(last.length / 3) - 1;
     const ex = last[k * 3]!;
     const ez = last[k * 3 + 1]!;
     const ux = ex - last[(k - 1) * 3]!;
     const uz = ez - last[(k - 1) * 3 + 1]!;
-    if ((mx - ex) * ux + (mz - ez) * uz > 0) return undefined;
+    if ((mx - ex) * ux + (mz - ez) * uz > 0) return gates.length;
   }
   return next;
 }
@@ -202,7 +203,8 @@ export function rampLeg(race: RaceDoc, index: number, deps: LegDeps = {}): numbe
 /**
  * The pose for a test drive from ramp `index`: `back` m behind the ramp's foot
  * on its axis, facing up it (on the road when one is within half the ramp's
- * width and runs the same way), and the run gate after the ramp (`rampLeg`).
+ * width and runs the same way), and the run gate after the ramp (`rampLeg`;
+ * the gate count after the finish: the test drive has no gate left to pass).
  */
 export function rampApproach(race: RaceDoc, index: number, deps: ApproachDeps = {}, back = APPROACH_BACK): Approach | undefined {
   const ramp = race.ramps[index];

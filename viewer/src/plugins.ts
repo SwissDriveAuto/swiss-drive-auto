@@ -44,7 +44,7 @@ export interface RaceStartedEvent {
   /** The trees stand (drawn, their trunks stop the vehicle); with `vehicle` the run's class: best times and ghosts are kept per class. */
   trees: boolean;
   start: RaceStartKind;
-  /** A test drive: the gate it starts before (undefined: from the start line). */
+  /** A test drive: the gate it starts before (undefined: from the start line; the number of run gates: from a ramp after the finish, no gate left). */
   fromGate?: number;
   /** The run can set a best time (not a test drive). */
   counts: boolean;

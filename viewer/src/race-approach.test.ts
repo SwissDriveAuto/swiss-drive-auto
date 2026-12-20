@@ -256,13 +256,22 @@ describe('test drive approach: review cases', () => {
     facing(r, 0);
   });
 
-  it('a ramp past the last checkpoint of a sprint without a finish has no gate to drive to', () => {
+  it('a ramp past the last checkpoint of a sprint without a finish: behind it, with no gate left', () => {
     const r = sprint();
     delete r.finish;
     r.ramps = [{ x: 0, z: -350, yaw: 0, ...structuredClone(DEFAULT_RAMP) } as Ramp];
-    assert.equal(rampLeg(r, 0), undefined);
-    assert.equal(rampApproach(r, 0), undefined);
+    assert.equal(rampLeg(r, 0), 3);
+    const a = rampApproach(r, 0)!;
+    assert.equal(a.next, 3);
+    assert.deepEqual(a.pose, { x: 0, z: -350 + APPROACH_BACK, yaw: 0 });
     r.ramps[0]!.z = -250;
     assert.equal(rampLeg(r, 0), 2);
+  });
+
+  it('a ramp after the finish of a sprint: behind it, with no gate left', () => {
+    const r = sprint();
+    r.ramps = [{ x: 0, z: -450, yaw: 0, ...structuredClone(DEFAULT_RAMP) } as Ramp];
+    assert.equal(rampLeg(r, 0), 4);
+    assert.deepEqual(rampApproach(r, 0), { pose: { x: 0, z: -450 + APPROACH_BACK, yaw: 0 }, next: 4 });
   });
 });
