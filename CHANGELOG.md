@@ -12,6 +12,9 @@ Maps outside Switzerland and a livelier picture. Not breaking: new optional mani
 - Trees have natural shapes: broadleaf crowns of several masses of leaves, close to the camera made of twigs that turn towards the eye, and conifers of drooping branch layers; the far tree cards are painted from the same shapes. Where trees stand, their size and their trunks are as before.
 - Parked cars and street lamps along the streets of towns, at medium and high in the game look (`viewer/src/street-life.ts`): only beside streets whose land cover is paved, with room for them. They stop the walker and the car while tree collisions are on, so they also stand in races.
 - Calmer asphalt, paving slabs on paved areas, darker and dirtier feet of walls, felt lanes on flat roofs.
+- Facades have depth: windows, doors and open loggias lie back in the wall, with the sun's shadow in them, curtains, reflections of the sky and the clouds, rain pipes, and air conditioners on blocks of flats. Roofs have relief and weather.
+- Blades of grass around the camera, kerbs and zebra crossings in towns, and car paint that mirrors the sky, at medium and high in the game look.
+- The same picture in less time: the far shadow cascade is drawn again only when needed, flat ground takes fewer triangles, the sky and the ground are drawn after what hides them, and the 3D trees' cells are smaller.
 - `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
 
 ## 0.2.10 — 2026-12-19
