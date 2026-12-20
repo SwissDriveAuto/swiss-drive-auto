@@ -173,7 +173,8 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      // (an instance's own place counts too: the parked cars and lamps are instances)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 vtLocal = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nvtLocal = instanceMatrix * vtLocal;\n#endif\nvtWorldPos = (modelMatrix * vtLocal).xyz;');
     let fragment = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;${CLOUD_GLSL}`)
       .replace(
