@@ -23,9 +23,10 @@ import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, 
 import type { Races, RaceSummary } from './races.ts';
 import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.ts';
 import { estimateText, formatEstimate } from './race-time.ts';
-import { boardBests, boardRow, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
+import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
+import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
 import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
-import { t, type EngineKey } from './locale.ts';
+import { activeLocale, t, type EngineKey } from './locale.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 
 export { closeButton };
@@ -65,6 +66,10 @@ export interface RaceMapHost {
   hasBoards?(): boolean;
   /** The leaderboard of one of the player's own races; undefined: none (not published). */
   board?(race: RaceRef): readonly BoardClass[] | undefined;
+  /** A plugin gives race stats (plugins' `races.stats`): the list has a Plays column. Called once per drawn page. */
+  loadStats?: RaceStatsLoader;
+  /** Opens a race's "All times" dialog (its icon button in each row). */
+  openBoard?(race: RaceRef): void;
 }
 
 /** A plugin's button: a small icon, or a text button without one. */
@@ -228,15 +233,40 @@ export function boostModeText(m: BoostMode): string {
 const lines = (texts: readonly string[]): HTMLElement[] => texts.map((text) => el('div', { textContent: text }));
 
 /** A class marker (race-rows.ts `classMarker`) read out by its label. */
-function markerOf(m: RaceRow['classes'][number]['marker']): HTMLElement {
+export function markerOf(m: RaceRow['classes'][number]['marker']): HTMLElement {
   const span = el('span', { className: 'race-marker', textContent: m.text, title: m.label });
   span.setAttribute('role', 'img');
   span.setAttribute('aria-label', m.label);
   return span;
 }
 
-/** The time column of a race: the player's typical time (with its class), all players' median, or, before the first run, the estimate in its own colour. */
-export function timeCell(row: RaceRow): HTMLElement {
+/**
+ * The time column of a race: the player's typical time (with its class), all players' median, or, before the first
+ * run, the estimate in its own colour. With a host's `stats`, the host's typical time is a second line of the tooltip.
+ */
+export function timeCell(row: RaceRow, stats?: RaceStats): HTMLElement {
+  const cell = ownTimeCell(row);
+  const extra = hostTypicalLine(stats);
+  if (extra) cell.title = cell.title ? `${cell.title}\n${extra}` : extra;
+  return cell;
+}
+
+/** The host's typical time (with its category) and, in the tooltip, the player's own typical time; without one, `timeCell`. For a host's tab (`raceTable` with `time: 'host'`). */
+export function hostTimeCell(row: RaceRow, stats: RaceStats | undefined): HTMLElement {
+  const typical = stats?.typical;
+  if (!typical) return timeCell(row);
+  const marker = classMarker(typical.class);
+  const tip = [hostTypicalLine(stats), ownTypicalLine(row)].filter(Boolean).join('\n');
+  return el('span', { className: 'race-typical-time', title: tip }, markerOf(marker), ` ${formatRaceTime(typical.time)}`);
+}
+
+/** The plays of a race (the plays and the last play in the tooltip); '–' without stats. */
+export function playsCell(stats: RaceStats | undefined): HTMLElement {
+  if (!stats) return el('span', { className: 'race-no-time', textContent: '–' });
+  return el('span', { textContent: new Intl.NumberFormat(activeLocale()).format(stats.plays), title: playsTip(stats) });
+}
+
+function ownTimeCell(row: RaceRow): HTMLElement {
   const time = row.time;
   if (!time) return el('span', { className: 'race-no-time', textContent: '–' });
   if (time.kind === 'estimate') {
@@ -267,8 +297,14 @@ export function boardBestCell(board: readonly BoardClass[] | undefined): HTMLEle
   return el('div', {}, ...bests.map((b) => el('div', { title: tip(b) }, markerOf(b.marker), ` ${formatRaceTime(b.best)}`)));
 }
 
-/** The races list as a table: name, kind, gates, time, the board's best (`board`), the player's own best, actions (on a phone the second line holds kind, gates and best; map.css). */
-function raceTable(rows: readonly HTMLTableRowElement[], board: boolean): HTMLTableElement {
+/** The optional columns of the races table: the leaderboard's Best (`board`) and the host's Plays (`plays`). */
+interface Columns {
+  board: boolean;
+  plays: boolean;
+}
+
+/** The races list as a table: name, kind, gates, time, plays (`plays`), the board's best (`board`), the player's own best, actions (on a phone the second line holds kind, gates and best; map.css). */
+function tableOf(rows: readonly HTMLTableRowElement[], cols: Columns): HTMLTableElement {
   const th = (className: string, text: string) => el('th', { className, scope: 'col', textContent: text });
   const actions = th('rc-actions', t('races.table.actions'));
   actions.classList.add('visually-hidden-text');
@@ -285,13 +321,105 @@ function raceTable(rows: readonly HTMLTableRowElement[], board: boolean): HTMLTa
         th('rc-kind', t('races.table.kind')),
         th('rc-gates', t('races.table.gates')),
         th('rc-time', t('races.table.time')),
-        ...(board ? [th('rc-best rc-board', t('races.table.boardBest'))] : []),
+        ...(cols.plays ? [th('rc-plays', t('races.table.plays'))] : []),
+        ...(cols.board ? [th('rc-best rc-board', t('races.table.boardBest'))] : []),
         th('rc-best', t('races.table.best')),
         actions,
       ),
     ),
     el('tbody', {}, ...rows),
   );
+}
+
+/** What a row of the races table shows. */
+interface RowParts {
+  /** The name cell's content. */
+  name: readonly Node[];
+  row: RaceRow;
+  /** The ramps (the player's own races count the draft's). */
+  ramps: number;
+  time: HTMLElement;
+  stats: RaceStats | undefined;
+  board: readonly BoardClass[] | undefined;
+  actions: HTMLElement;
+  className?: string;
+}
+
+/** A row of the races table. */
+function rowOf(p: RowParts, cols: Columns): HTMLTableRowElement {
+  const cell = (className: string, ...children: (Node | string)[]) => el('td', { className }, ...children);
+  const row = p.row;
+  return el(
+    'tr',
+    { className: p.className ?? '' },
+    cell('rc-name', ...p.name),
+    cell('rc-kind', ...lines([kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : [])])),
+    cell('rc-gates', ...lines([t('races.info.gates', { count: row.gates }), ...(p.ramps ? [t('races.info.ramps', { count: p.ramps })] : [])])),
+    cell('rc-time', p.time),
+    ...(cols.plays ? [cell('rc-plays', playsCell(p.stats))] : []),
+    ...(cols.board ? [cell('rc-best rc-board', boardBestCell(p.board))] : []),
+    cell('rc-best', bestCell(row)),
+    cell('rc-actions', p.actions),
+  );
+}
+
+/** A race's name that opens it on a click, Enter or Space; plain text without `open`. */
+function nameOf(name: string, open: (() => void) | undefined): HTMLElement {
+  if (!open) return el('div', { className: 'race-title', textContent: name });
+  const title = el('div', { className: 'race-title race-link', textContent: name, title: t('races.list.showRace'), tabIndex: 0, role: 'button' });
+  title.addEventListener('click', () => open());
+  title.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    ev.preventDefault();
+    open();
+  });
+  return title;
+}
+
+/** A race of a host's own table (`raceTable`). */
+export interface RaceTableItem {
+  /** The race as a row (`raceRow` or `boardRow`). */
+  row: RaceRow;
+  /** The host's stats of the race. */
+  stats?: RaceStats;
+  /** Its leaderboard per class, for the Best column (`board: true`). */
+  board?: readonly BoardClass[];
+  /** A click (or Enter) on the race's name. */
+  open?(): void;
+  /** Icon buttons on the right of the row (give each an `icon`); their callbacks are the host's own. */
+  buttons?: readonly PluginButton[];
+}
+
+export interface RaceTableOptions {
+  /** The time column: the player's own typical time (`own`, the default; the host's in the tooltip) or the host's typical time (`host`; the player's own in the tooltip). */
+  time?: 'own' | 'host';
+  /** A Plays column. */
+  plays?: boolean;
+  /** A Best column (the items' `board`). */
+  board?: boolean;
+}
+
+/**
+ * The races table of the engine's races list for a host's own tab or page, with the same columns and phone layout
+ * (inside the races panel, `#map-screen`; map.css). Names and the host's texts are set as text.
+ */
+export function raceTable(items: readonly RaceTableItem[], options: RaceTableOptions = {}): HTMLTableElement {
+  const cols: Columns = { board: !!options.board, plays: !!options.plays };
+  const rows = items.map((item) =>
+    rowOf(
+      {
+        name: [nameOf(item.row.name, item.open)],
+        row: item.row,
+        ramps: item.row.ramps,
+        time: options.time === 'host' ? hostTimeCell(item.row, item.stats) : timeCell(item.row, item.stats),
+        stats: item.stats,
+        board: item.board,
+        actions: el('div', { className: 'race-actions' }, ...(item.buttons ?? []).map(toButton)),
+      },
+      cols,
+    ),
+  );
+  return tableOf(rows, cols);
 }
 
 /** A race of the list's tab, as its row, its start flag and its box show it: one of the player's own (`own`) or of a plugin's tab (`tab`). */
@@ -345,6 +473,8 @@ export class RaceMap implements MapOverlay {
   private tab = MY_RACES;
   /** The plugin page on screen at the last render (its `onShow` runs each time it comes into view). */
   private pageShown: PluginPage | undefined;
+  /** The host's stats of the races on the pages drawn (plugins' `races.stats`); undefined: no host gives any. */
+  private readonly stats: PageStats | undefined;
 
   /** The designer's tools; Remove object only where the host can remove things. */
   private tools(): typeof TOOLS {
@@ -358,6 +488,11 @@ export class RaceMap implements MapOverlay {
       this.redraw?.();
     };
     this.panel = el('div', { className: 'map-panel map-races' });
+    this.stats = host.loadStats
+      ? new PageStats(host.loadStats, () => {
+          if (this.listShown) this.render();
+        })
+      : undefined;
     this.search = el('input', { type: 'search', placeholder: t('races.list.search'), className: 'race-search', maxLength: LIMITS.name });
     const refilter = () => {
       this.page = 0;
@@ -494,6 +629,8 @@ export class RaceMap implements MapOverlay {
       const first = this.tabs()[0]!;
       this.tab = this.own().length ? MY_RACES : first.id;
       this.page = 0;
+      // the stats are loaded again each time the list opens
+      this.stats?.reset();
     }
     this.listOpen = open;
     if (!open) this.picked = undefined;
@@ -545,8 +682,9 @@ export class RaceMap implements MapOverlay {
     this.page = span.page;
     const picked = !e && this.listOpen && this.picked ? all.find((r) => r.id === this.picked) : undefined;
     // the Best column: a tab's races always have their boards; the player's own when a plugin gives boards
-    const boardColumn = page ? !!tabRaces : !!this.host.hasBoards?.();
-    const rows = shown.slice(span.from, span.to).map((r) => this.tableRow(r, boardColumn));
+    const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats };
+    const onPage = shown.slice(span.from, span.to);
+    const rows = onPage.map((r) => this.tableRow(r, cols));
     const roads = this.host.roadEditor;
     const parts: Node[] = roads?.open && !e && !races.racing ? [] : [head];
     if (roads && !this.listOpen && !e && !races.racing) parts.push(roads.panel);
@@ -567,7 +705,9 @@ export class RaceMap implements MapOverlay {
       // the search and (on "My races") New on one line, New on the right
       const mine = !page;
       if (all.length || mine) parts.push(this.updateSearchRow(all.length > 0, mine));
-      if (rows.length) parts.push(raceTable(rows, boardColumn));
+      if (rows.length) parts.push(tableOf(rows, cols));
+      // the host's stats of this page: one load per page (nothing while it is the same page)
+      this.stats?.want(onPage.map((r) => r.id));
       if (mine && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (all.length && !shown.length) {
         const query = this.search.value.trim();
@@ -598,26 +738,19 @@ export class RaceMap implements MapOverlay {
     return row;
   }
 
-  /** A race's row of the table: name (a click shows its box), kind, gates, time, best times and the actions used most. */
-  private tableRow(r: Entry, boardColumn: boolean): HTMLTableRowElement {
+  /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times and the actions used most. */
+  private tableRow(r: Entry, cols: Columns): HTMLTableRowElement {
     const races = this.host.races;
     const e = this.editor;
     const own = r.own;
     const editing = !!own && e?.race.id === r.id;
-    const row = r.row;
-    const title = el('div', { className: 'race-title race-link', textContent: r.name, title: t('races.list.showRace'), tabIndex: 0, role: 'button' });
-    title.addEventListener('click', () => this.showRace(r.id));
-    title.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Enter' && ev.key !== ' ') return;
-      ev.preventDefault();
-      this.showRace(r.id);
-    });
     const notes = own ? [...(own.problem ? [t('races.info.problem', { problem: own.problem })] : []), ...(own.unsaved ? [t('races.info.unsaved')] : []), ...(own.mismatch ? [own.mismatch] : [])] : [];
     // the actions as small icons on the right; the rest (and delete) are in the race's box
     const actions = el(
       'div',
       { className: 'race-actions' },
       ...this.goButtons(r),
+      ...this.boardButton(r),
       ...(own
         ? [
             ...this.pluginButtons(r.id, r.name, 'row'),
@@ -626,19 +759,27 @@ export class RaceMap implements MapOverlay {
           ]
         : []),
     );
-    const cell = (className: string, ...children: (Node | string)[]) => el('td', { className }, ...children);
-    const ramps = own ? own.ramps : row.ramps;
-    return el(
-      'tr',
-      { className: editing ? 'editing' : '' },
-      cell('rc-name', title, ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])),
-      cell('rc-kind', ...lines([kindText(row), ...(row.length !== undefined ? [formatDistance(row.length)] : [])])),
-      cell('rc-gates', ...lines([t('races.info.gates', { count: row.gates }), ...(ramps ? [t('races.info.ramps', { count: ramps })] : [])])),
-      cell('rc-time', timeCell(row)),
-      ...(boardColumn ? [cell('rc-best rc-board', boardBestCell(r.board))] : []),
-      cell('rc-best', bestCell(row)),
-      cell('rc-actions', actions),
+    const stats = this.stats?.get(r.id);
+    return rowOf(
+      {
+        name: [nameOf(r.name, () => this.showRace(r.id)), ...(notes.length ? [el('small', { textContent: notes.join(' · ') })] : [])],
+        row: r.row,
+        ramps: own ? own.ramps : r.row.ramps,
+        time: timeCell(r.row, stats),
+        stats,
+        board: r.board,
+        actions,
+        ...(editing ? { className: 'editing' } : {}),
+      },
+      cols,
     );
+  }
+
+  /** The "All times" icon of a race (its leaderboard dialog), when the host can open it. */
+  private boardButton(r: Entry): HTMLButtonElement[] {
+    const open = this.host.openBoard;
+    if (!open) return [];
+    return [iconButton('board', t('races.board.openTip'), () => open({ id: r.id, name: r.name, race: r.tab ? structuredClone(r.tab.doc) : this.host.races.race(r.id) }))];
   }
 
   /** Start, Teleport to start and Route to its start of a race (the first actions of its row and its box). */
@@ -781,7 +922,7 @@ export class RaceMap implements MapOverlay {
         'div',
         { className: 'race-picked-facts' },
         el('small', { textContent: facts }),
-        labelled(t('races.table.time'), timeCell(row)),
+        labelled(t('races.table.time'), timeCell(row, this.stats?.get(r.id))),
         ...(boardColumn ? [labelled(t('races.table.boardBest'), boardBestCell(r.board))] : []),
         labelled(t('races.table.best'), bestCell(row)),
       ),
