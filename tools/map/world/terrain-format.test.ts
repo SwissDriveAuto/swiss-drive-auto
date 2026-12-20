@@ -105,6 +105,17 @@ describe('terrain with fewer triangles', () => {
     assert.deepEqual(measure(all), { area: n * n, rim: 4 * n });
   });
 
+  it('sees a ridge that runs across the cells, between the posts', () => {
+    // a valley along the north-west to south-east diagonal: every post lies on the fan,
+    // but the grid splits each cell the other way and runs a metre lower in the cells along it
+    const valley = flat.map((_, k) => -Math.abs((k % s) - Math.floor(k / s)));
+    const [big, small] = terrainPatchErrors(valley, n);
+    assert.ok(big!.above[0]! >= 1 - 1e-6, String(big!.above[0]));
+    // the small patches off the valley are planes: thinned as before
+    assert.equal(small!.above[4]! + small!.below[4]!, 0);
+    assert.ok(thinTerrainIndices(n, [big!, small!], 0.02, 0.6).length > (4 * n + 4 * n * 2) * 3);
+  });
+
   it('leaves tiles of other post counts as they are', () => {
     assert.deepEqual(terrainPatchErrors(new Float32Array(17 * 17), 16), []);
     assert.deepEqual(thinTerrainIndices(16, [], 1, 1), terrainIndices(16));

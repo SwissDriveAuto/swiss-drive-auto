@@ -176,8 +176,10 @@ export interface PatchErrors {
 /**
  * A patch in its simple shape is a fan from its middle post to every post
  * along its edge: the edge stays as it is, so patches of any shape meet
- * without a gap. Returns how far that shape is from the posts inside, for
- * every patch of the tile and every side of `THIN_PATCHES` that fits the tile.
+ * without a gap. Returns how far that shape is from the full grid inside,
+ * for every patch of the tile and every side of `THIN_PATCHES` that fits the
+ * tile: at the posts, and at the middle of every cell, where the grid's
+ * diagonal can lie apart from all four posts' plane (a ridge across it).
  */
 export function terrainPatchErrors(heights: ArrayLike<number>, n: number): PatchErrors[] {
   const s = n + 1;
@@ -190,22 +192,28 @@ export function terrainPatchErrors(heights: ArrayLike<number>, n: number): Patch
       for (let p = 0; p < m; p++) {
         const mid = (q * side + h) * s + p * side + h;
         const c = heights[mid]!;
+        const post = (a: number, b: number): number => heights[mid + b * s + a]!;
+        /** The fan's height at (a, b) posts from the middle (not the middle itself). */
+        const fan = (a: number, b: number): number => {
+          const r = Math.max(Math.abs(a), Math.abs(b));
+          // the ray from the middle through the point meets the edge between two posts
+          const wide = Math.abs(a) === r;
+          const along = ((wide ? b : a) / r) * h;
+          const k = Math.min(h - 1, Math.floor(along));
+          const at = (w: number): number => (wide ? post(Math.sign(a) * h, w) : post(w, Math.sign(b) * h));
+          const edge = at(k) + (along - k) * (at(k + 1) - at(k));
+          return c + (r / h) * (edge - c);
+        };
         let up = 0;
         let down = 0;
+        const measure = (d: number): void => {
+          if (d > up) up = d;
+          else if (-d > down) down = -d;
+        };
         for (let b = 1 - h; b < h; b++)
-          for (let a = 1 - h; a < h; a++) {
-            const r = Math.max(Math.abs(a), Math.abs(b));
-            if (r === 0) continue;
-            // the ray from the middle through the post meets the edge between two posts
-            const wide = Math.abs(a) === r;
-            const along = ((wide ? b : a) / r) * h;
-            const k = Math.min(h - 1, Math.floor(along));
-            const at = (w: number): number => (wide ? heights[mid + w * s + Math.sign(a) * h]! : heights[mid + Math.sign(b) * h * s + w]!);
-            const edge = at(k) + (along - k) * (at(k + 1) - at(k));
-            const d = c + (r / h) * (edge - c) - heights[mid + b * s + a]!;
-            if (d > up) up = d;
-            else if (-d > down) down = -d;
-          }
+          for (let a = 1 - h; a < h; a++) if (a || b) measure(fan(a, b) - post(a, b));
+        // the grid splits each cell along its diagonal from the north-east to the south-west post
+        for (let b = -h; b < h; b++) for (let a = -h; a < h; a++) measure(fan(a + 0.5, b + 0.5) - (post(a + 1, b) + post(a, b + 1)) / 2);
         above[q * m + p] = up;
         below[q * m + p] = down;
       }
