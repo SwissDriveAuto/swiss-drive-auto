@@ -26,7 +26,7 @@ No `Signed-off-by` line is needed.
 
 - The work is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
 - Pick a task that is not blocked: GitHub shows "Blocked by" on an issue until the issues it needs are closed. The board view "Ready to start" lists the free ones.
-- Assign the task to yourself when you start, not before. An assigned task means "someone is working on it". If you stop, unassign yourself and leave a short comment on what is done.
+- Assign the task to yourself when you start, not before, and set its Status on the board to "In progress". An assigned task means "someone is working on it". If GitHub does not let you assign it (no write access), write a comment on the issue that you are working on it; a maintainer then assigns it to you. If you stop, unassign yourself (or say so in a comment) and leave a short note on what is done.
 - Each task ends with a suggested model, effort and token estimate for a coding agent, and with "Agent notes". These are hints, not rules.
 - Have an idea that is not planned yet? Start a thread in [Discussions](https://github.com/firepol-ai/your-map-your-rules/discussions) (category Ideas). Found a bug, or want to do a feature? Open an issue first, so it can be planned before you write code. For planned work, use the "Task" template: Simplified Technical English (short sentences, one instruction each), with Today, Steps, Done when, Needs, the suggested model, effort and token estimate, and Agent notes.
 

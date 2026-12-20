@@ -81,7 +81,8 @@ If personal information is found in the history, stop and tell the owner; do not
 - Before you start a new feature or a larger fix, make sure a task issue exists for it. If none exists, write one first, using the task template (`.github/ISSUE_TEMPLATE/task.md`): Simplified Technical English, with Today, Steps, Done when, Needs, the suggested model, effort, Codex review and token estimate, and Agent notes for the agent that picks it up.
 - A coding agent drafts the issue and asks the owner (or the person it works for) before it posts anything to GitHub. The same applies when someone asks to note ideas or plan work for later: suggest issues, and post them only after a yes.
 - Issues are public: the rules of §1 apply to them too.
-- Assign a task to yourself only when you start it. One task per pull request; see `CONTRIBUTING.md` for how to split a large task.
+- When you start a task (for example when asked to "implement #42"), first assign it to the person you work for and set its Status on the board to "In progress" (`gh issue edit <n> --add-assignee @me`, `gh project item-edit`). If you have no write access to the repository or the board, write a comment on the issue instead: say that you are working on it, so nobody starts it twice. Never start a task that is already in progress or assigned to someone else; ask first.
+- One task per pull request; see `CONTRIBUTING.md` for how to split a large task. The pull request says `Closes #<n>`.
 
 ## 4. Never delete data
 
