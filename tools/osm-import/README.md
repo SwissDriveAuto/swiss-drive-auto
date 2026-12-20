@@ -20,15 +20,16 @@ An extract holds one country or region. For a square that touches two of them, j
 mkdir -p data/osm
 curl -fL -o data/osm/<country-a>-latest.osm.pbf <url of the extract of country A>
 curl -fL -o data/osm/<region-b>-latest.osm.pbf <url of the extract of region B>
-osmium fileinfo -e data/osm/<country-a>-latest.osm.pbf   # a file cut off in the download stops with "unexpected EOF": download it again
-osmium fileinfo -e data/osm/<region-b>-latest.osm.pbf
+curl -fL -o data/osm/<country-a>-latest.osm.pbf.md5 <url of the extract of country A>.md5
+(cd data/osm && md5sum -c <country-a>-latest.osm.pbf.md5)   # the same for B; where a provider has no .md5:
+osmium fileinfo -e data/osm/<region-b>-latest.osm.pbf       # a structural check: "unexpected EOF" means a cut file
 osmium merge data/osm/<country-a>-latest.osm.pbf data/osm/<region-b>-latest.osm.pbf -o data/osm/<name>.osm.pbf
 ```
 
-Then run the three commands at the top with `--osm data/osm/<name>.osm.pbf`. The objects both extracts hold along the border are kept once.
+Then run the three commands at the top with `--osm data/osm/<name>.osm.pbf`. `osmium merge` keeps an object that both extracts hold once only when both have the same version of it: take both extracts from the same provider on the same day, else an object changed in between comes twice.
 
-- **Where to download:** [download.geofabrik.de](https://download.geofabrik.de) has countries and their regions. When it is slow, a mirror such as [download.openstreetmap.fr](https://download.openstreetmap.fr/extracts/) has the same extracts. Take the smallest regions that hold the square.
-- **A faster import:** osm-import reads the whole extract. To read less, first cut the merged file to the square with a margin of a few kilometres: `osmium extract -b <min lon>,<min lat>,<max lon>,<max lat> data/osm/<name>.osm.pbf -o data/osm/<name>-cut.osm.pbf`.
+- **Where to download:** [download.geofabrik.de](https://download.geofabrik.de) has countries and their regions. When it is slow, [download.openstreetmap.fr](https://download.openstreetmap.fr/extracts/) is another provider: its regions and dates are not the same, so take both extracts from one of them. Take the smallest regions that hold the square. Check a download with the provider's `.md5` file where there is one; `osmium fileinfo -e` finds only a file cut inside a block.
+- **A faster import:** osm-import reads the whole extract. To read less, first cut the merged file to the square with a margin of a few kilometres: `osmium extract --strategy smart -b <min lon>,<min lat>,<max lon>,<max lat> data/osm/<name>.osm.pbf -o data/osm/<name>-cut.osm.pbf`. The `smart` strategy keeps every way of a lake or a forest that reaches into the box, also the ways outside it, so the area stays closed.
 - **Aerial look:** a square across a border often also lies across Sentinel-2 tiles. The tool joins the scenes by itself (see "Aerial look" below).
 - **Heights at the border:** the terrain comes from GLO-30 on both sides, so it has no seam. Roads join where OpenStreetMap joins them.
 
@@ -38,14 +39,14 @@ Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is m
 
 | | swisstopo world | OpenStreetMap world (this tool) |
 |---|---|---|
-| Where | Switzerland | Anywhere on Earth |
+| Where | Switzerland | Anywhere on Earth, except a square across the 180° meridian |
 | Size | A canton or the whole country, in 16 km blocks that load while you drive | One square of the size you choose (16 km fills one root tile), loaded as one world |
 | Coordinates | LV95, the Swiss grid: the `?at=` links and races match the real place | A grid of its own, centred on the square: positions do not match LV95, and every import starts at the same coordinates |
 | Terrain | swissALTI3D, 0.5 to 2 m, bare ground | GLO-30, 30 m, a surface model: no kerbs, embankments or ditches; tree tops stay under closed forest |
 | Aerial look | SWISSIMAGE, 10 cm to 2 m | Sentinel-2, 10 m |
 | Buildings | swissBUILDINGS3D, measured walls and roofs | Footprints from OpenStreetMap; heights and roofs from tags, else estimated |
 | Roads | swissTLM3D, 3D lines with real heights, bridges and tunnels | OpenStreetMap lines; heights from the terrain, bridges and tunnels estimated from the crossings. Junctions follow the mapped curves |
-| Map, places, addresses | Swiss map, place names and addresses | The Swiss outline and places are left out |
+| Map, places, addresses | The map, the Swiss place names and the official addresses | The map, the place search and the addresses, from what OpenStreetMap has mapped; the Swiss outline and the Swiss place list are left out |
 | Licence of a published package | swisstopo open data, with the credit | ODbL: share-alike |
 | Network | Downloaded once, then offline | The extract once; GLO-30, Sentinel-2 and WorldCover read over the network for each import |
 
@@ -67,4 +68,4 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 - **Building heights:** `height` or `building:levels` where mapped, else an estimate from the kind and size of the building. Roofs follow `roof:shape` and `roof:colour`, else small and low buildings get a pitched tile roof and the others a flat one. Chimneys on houses and lift houses on flat-roofed blocks are invented.
 - **Roads:** width from the class and the number of lanes. OpenStreetMap has no heights, so bridges are raised over the roads and railways they cross and tunnels lowered, with ramps of at most 6 %. Footway underpasses and tunnels of service roads are left out, as are sidewalks mapped beside a road: instead every paved street gets a pavement on both sides where at least 7 % of the land around is built over.
 - **What is read from the extract:** a way only when one of its nodes lies within 300 m of the square. A long way with no node in that margin is not read, and a lake larger than the whole square can be lost. A second pass over the extract would find them; that is planned for later.
-- **Aerial look:** at 10 m per pixel it is blurred from near the ground. The game look (the default) does not use it. Sentinel-2 comes in tiles of about 110 km that overlap by 10 km. The tool takes the least cloudy summer scene whose data covers the whole square; for a square across tiles, the scenes of one day that cover the most of it, so their colours match, and for what they leave the clearest scenes of other days. The imagery is looked for before the extract is read, so a missing scene stops the tool at once. To choose the scenes yourself, repeat `--imagery <url of a TCI.tif>`, the first preferred where they overlap. A square kilometre no scene covers takes the mean colour of the area, and the part of one that no scene covers the mean colour of the rest of it.
+- **Aerial look:** at 10 m per pixel it is blurred from near the ground. The game look (the default) does not use it. Sentinel-2 comes in tiles of about 110 km that overlap by 10 km. The tool takes the least cloudy summer scene whose data covers the whole square; for a square across tiles, the scenes of one day that cover the most of it, so their colours match, and for what they leave the clearest scenes of other days. The imagery is looked for before the extract is read, so a missing scene stops the tool at once. A black patch of deep shadow larger than about 50 m is taken as a part without data, and another scene or the mean colour fills it. To choose the scenes yourself, repeat `--imagery <url of a TCI.tif>`, the first preferred where they overlap. A square kilometre no scene covers takes the mean colour of the area, and the part of one that no scene covers the mean colour of the rest of it.
