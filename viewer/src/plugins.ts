@@ -11,6 +11,7 @@
 import type { Locale } from './i18n.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
 import type { BoardClass } from './race-rows.ts';
+import type { LeaderboardSource, RaceStatsLoader } from './race-board.ts';
 
 export type { BoardClass };
 import type { Options, Settings } from './settings.ts';
@@ -228,6 +229,17 @@ export interface SlotSpecs {
   'races.raceActions': { buttons(race: RaceRef): readonly PluginButton[] };
   /** The leaderboard of one of the player's own races (published by the host), for the list's Best column; undefined: none. With no entry the column is not shown. */
   'races.board': { board(race: RaceRef): readonly BoardClass[] | undefined };
+  /**
+   * Stats of the races in the races list (plays, the typical time of all players, the last play): `load` gets the race
+   * ids of one drawn page and is called once per page. The list adds a Plays column and the typical time to the time's
+   * tooltip; when it fails, the list shows the player's own numbers. The first entry is used.
+   */
+  'races.stats': { load: RaceStatsLoader };
+  /**
+   * A race's "All times" dialog: `source` gives its leaderboard (the first entry with one; without any, the player's own
+   * results), `tabs` more tabs of the dialog (recent plays, the boards of earlier versions of a course, …).
+   */
+  'races.leaderboard': { source?(race: RaceRef): LeaderboardSource | undefined; tabs?(race: RaceRef): readonly PluginPage[] };
   /** Extra content at the bottom of a race's start panel (for example a leaderboard); undefined: none for this race. */
   'race.startPanel': { render(race: RaceRef): Node | undefined };
   /** Content shown after a finish, until the next run or leaving the car. */
@@ -237,7 +249,7 @@ export interface SlotSpecs {
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'races.tabs', 'races.raceActions', 'races.board', 'race.startPanel', 'race.finished', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {

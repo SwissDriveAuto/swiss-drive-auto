@@ -4,7 +4,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ## Unreleased
 
-Maps outside Switzerland and a livelier picture. Not breaking: new optional manifest fields, and a new look at medium and high.
+Maps outside Switzerland, a livelier picture and race leaderboards. Not breaking: new optional manifest fields, a new look at medium and high, and new slots and exports.
 
 - A world manifest's `crs` can be a local frame with its `projection` (a transverse Mercator: `lat0`, `lon0`, `e0`, `n0`): the location line and links then show the right latitude and longitude, and the Swiss outline and the national places are left out. Packages in LV95 are read as before. The credits come from the manifest's own datasets.
 - Facade materials `block` (code 6) and `town` (code 7) in `_FACADE_SHAPE`. An older engine does not know them, so a package that uses them needs this version; packages built from swisstopo data do not use them.
@@ -15,6 +15,10 @@ Maps outside Switzerland and a livelier picture. Not breaking: new optional mani
 - Facades have depth: windows, doors and open loggias lie back in the wall, with the sun's shadow in them, curtains, reflections of the sky and the clouds, rain pipes, and air conditioners on blocks of flats. Roofs have relief and weather.
 - Blades of grass around the camera, kerbs and zebra crossings in towns, and car paint that mirrors the sky, at medium and high in the game look.
 - The same picture in less time: the far shadow cascade is drawn again only when needed, flat ground takes fewer triangles, the sky and the ground are drawn after what hides them, and the 3D trees' cells are smaller.
+- Slot `races.stats`: a host gives plays, the typical time of all players and the last play of the races of one drawn page (one call per page). The races list then has a Plays column and the host's typical time in the time's tooltip; the time column keeps the player's own numbers, and a failing load shows only those.
+- An "All times" dialog for each race (an icon in the races list's rows, the start panel and the box after a counted finish): a category filter with plays and last play, one row per player with the best time and runs, the player's own row highlighted with "Jump to me", pages. Without a host it shows the player's own results. Slot `races.leaderboard` gives its `LeaderboardSource` and extra tabs.
+- New exports: `raceTable` (the races table for a host's tab, with the host's typical time in the time column), `memoryLeaderboard`, `rankBoard`, `openingClass`, `BOARD_PAGE_SIZE`, `BOARD_MANY_PLAYS` and their types; icon `board`.
+- The box after a finish (`race.finished`) shows for every counted finish, with the race's name and its "All times" icon above the plugins' content.
 - `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
 
 ## 0.2.10 — 2026-12-19

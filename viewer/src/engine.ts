@@ -74,4 +74,8 @@ export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVe
 export type { RaceDoc, PackageStamp, RaceClass, ResultDoc } from './race-model.ts';
 export { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, RACE_CLASSES, TIME_BANDS, TYPICAL_RUNS } from './race-rows.ts';
 export type { ClassMarker, ClassTimes, LapBand, RaceRow, RaceRowInput, TimeBand, TimeCell } from './race-rows.ts';
+export { raceTable } from './race-map.ts';
+export type { RaceTableItem, RaceTableOptions } from './race-map.ts';
+export { memoryLeaderboard, rankBoard, openingClass, BOARD_PAGE_SIZE, BOARD_MANY_PLAYS } from './race-board.ts';
+export type { RaceStats, RaceStatsLoader, LeaderboardSource, BoardCategory, BoardEntry, BoardQuery, BoardPage } from './race-board.ts';
 export type { VehicleKind } from './vehicle.ts';
