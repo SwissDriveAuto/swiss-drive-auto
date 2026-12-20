@@ -641,7 +641,7 @@ function roundNormals(g: BufferGeometry, cx: number, cy: number, cz: number, sx:
   }
 }
 
-const TRUNK: [number, number, number] = [0.085, 0.07, 0.055];
+const TRUNK: [number, number, number] = [0.078, 0.072, 0.052];
 
 /** The masses of leaves a broadleaf crown is made of, shared by all its shapes and the far pictures: centre x, y, z and radius, m. */
 export const CROWN_LOBES: readonly (readonly [number, number, number, number])[] = [

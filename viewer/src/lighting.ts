@@ -109,6 +109,7 @@ const CLOUD_SHADE = 0.4;
  * Shared by the sky and by everything the sun lights, so a cloud and its shadow belong together.
  */
 const CLOUD_GLSL = /* glsl */ `
+#define VT_CLOUDS
 uniform sampler2D vtCloudTex;
 uniform float vtTime;
 uniform vec3 vtSunDir;

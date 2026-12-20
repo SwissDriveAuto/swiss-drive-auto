@@ -153,7 +153,7 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
 /** Colours (linear) of the surfaces and the sky the water reflects. */
 const PALETTE = {
   grass: [0.092, 0.11, 0.048],
-  grassDry: [0.15, 0.148, 0.074],
+  grassDry: [0.134, 0.144, 0.064],
   grassAlpine: [0.15, 0.14, 0.07],
   broadleaf: [0.03, 0.062, 0.016],
   conifer: [0.018, 0.04, 0.02],
@@ -171,6 +171,31 @@ const PALETTE = {
 } as const;
 
 const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+
+/** The colour of the ground between a forest's trunks. */
+export const FOREST_FLOOR_GLSL = vec3(PALETTE.forestFloor);
+
+/**
+ * `vtGrassTint(p, y, k)`: the colour of grass at `p` (plan, m) and height `y`
+ * without its fine detail: meadow colour drifting with the fields and hill
+ * sides. Shared with the blades of grass.ts, so they match the ground. `k`:
+ * 0 near … 1 far. Needs `vtDetB`.
+ */
+export const GRASS_TINT_GLSL = /* glsl */ `
+vec3 vtGrassTint(vec2 p, float y, float k) {
+  float macro = texture2D(vtDetB, p * (1.0 / 730.0)).b;
+  float macro2 = texture2D(vtDetB, mat2(0.8, -0.6, 0.6, 0.8) * p * (1.0 / 3100.0) + 0.21).b;
+  float mid = texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53).a;
+  float h = y + (macro - 0.5) * 300.0;
+  // drier and browner high up
+  vec3 gc = mix(${vec3(PALETTE.grass)}, ${vec3(PALETTE.grassDry)}, smoothstep(0.35, 0.85, macro * 0.6 + macro2 * 0.4));
+  gc *= 0.82 + 0.36 * smoothstep(0.2, 0.8, mid);
+  // fields in the valleys: mown, grazed and long grass side by side
+  float field = texture2D(vtDetB, p * (1.0 / 760.0) + 0.17).g;
+  vec3 fieldTint = field < 0.05 ? vec3(0.8, 0.78, 0.6) : mix(vec3(1.18, 1.1, 0.85), vec3(0.85, 0.95, 0.8), field);
+  gc *= mix(fieldTint, vec3(1.0), smoothstep(900.0, 1300.0, h) * 0.8 + 0.2 * k);
+  return mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
+}`;
 
 const VERTEX_HEAD = /* glsl */ `
 varying vec3 vtGP;
@@ -197,6 +222,7 @@ vec3 vtWaterLight;
 float vtSharp(float w, float n, float width, float k) {
   return mix(smoothstep(0.5 - width, 0.5 + width, w + (n - 0.5) * 0.6 * width * 2.0), w, k);
 }
+${GRASS_TINT_GLSL}
 vec3 vtGroundColour() {
   vec2 p = vtGP.xz;
   vec3 n = normalize(vtGN);
@@ -239,14 +265,7 @@ vec3 vtGroundColour() {
   }
   float grass = 1.0 - sum;
 
-  // grass: meadow colour drifting with the fields and hill sides, drier and browner high up
-  vec3 gc = mix(${vec3(PALETTE.grass)}, ${vec3(PALETTE.grassDry)}, smoothstep(0.35, 0.85, macro * 0.6 + macro2 * 0.4));
-  gc *= 0.82 + 0.36 * smoothstep(0.2, 0.8, mid);
-  // fields in the valleys: mown, grazed and long grass side by side
-  float field = texture2D(vtDetB, p * (1.0 / 760.0) + 0.17).g;
-  vec3 fieldTint = field < 0.05 ? vec3(0.8, 0.78, 0.6) : mix(vec3(1.18, 1.1, 0.85), vec3(0.85, 0.95, 0.8), field);
-  gc *= mix(fieldTint, vec3(1.0), smoothstep(900.0, 1300.0, h) * 0.8 + 0.2 * k);
-  gc = mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
+  vec3 gc = vtGrassTint(p, vtGP.y, k);
   // close up a finer grass sample too (blades and tufts at a few centimetres)
   float gd = mix(dA1.r, dA2.r, 0.4);
   // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
@@ -257,7 +276,7 @@ vec3 vtGroundColour() {
   vec3 fc = mix(${vec3(PALETTE.broadleaf)}, ${vec3(PALETTE.conifer)}, smoothstep(900.0, 1500.0, h));
   fc *= (0.45 + 1.1 * dA2.g) * (0.85 + 0.3 * macro);
   // close by the crowns are trees of their own: between them the forest floor, leaf litter and shaded grass
-  vec3 floorCol = ${vec3(PALETTE.forestFloor)} * (0.45 + 1.1 * gd) * (0.8 + 0.4 * dB1.a);
+  vec3 floorCol = ${FOREST_FLOOR_GLSL} * (0.45 + 1.1 * gd) * (0.8 + 0.4 * dB1.a);
   fc = mix(floorCol, fc, smoothstep(120.0, 700.0, dist));
   // rock: projected from the three sides on steep faces
   float rd = dA1.b;

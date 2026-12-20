@@ -12,15 +12,19 @@
  * - **Cars** stand half on the pavement, on one side of a narrow street, in
  *   runs: a street's stretch is more or less full. Lamps stand at the outer
  *   edge of the pavement, on one side, their arm over the street.
+ * - **Kerbs** run along the paved edge of the streets; **zebra crossings** lie
+ *   before some of the junctions of streets wide enough for two cars. Both
+ *   are only drawn (a vehicle rolls over them).
  * - **Drawing:** a handful of instanced meshes around the camera, filled
  *   again when it has moved `REFRESH` m or the roads or the land cover loaded
  *   changed.
  * - **Collision:** `trunksNear`, as the trees' trunks (trees.ts): upright
  *   cylinders, two per car, one per lamp post.
  */
-import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, InstancedMesh, MeshLambertMaterial, MeshPhongMaterial, Matrix4, Sphere, Vector3, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, InstancedMesh, MeshLambertMaterial, MeshPhongMaterial, Matrix4, PlaneGeometry, Sphere, Vector3, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { curve, loft } from './car.ts';
+import { mirrorSky } from './sky-mirror.ts';
 import type { Quality } from './graphics.ts';
 import { hash } from './procedural.ts';
 import type { RoadNetwork, Segment } from './roadnet.ts';
@@ -40,6 +44,12 @@ export const CAR_OFFSET = 0.45;
 export const LAMP_OFFSET = 1.5;
 /** The share of pavement from which a spot counts as paved. */
 const PAVED = 0.4;
+/** How far the kerbs and crossings are drawn, as a share of the reach. */
+const KERB_SHARE = 0.55;
+/** A kerb stone's width and height above the street, m. */
+export const KERB = { width: 0.16, height: 0.1 };
+/** The bars of a crossing: length along the street, width, and the distance from one to the next, m. */
+export const ZEBRA = { length: 3, width: 0.5, pitch: 1 };
 
 /** The land beside a street at a point: the paved share, and the distance to the nearest building or road, m. */
 export interface StreetGround {
@@ -71,18 +81,77 @@ export interface Lamp {
 export interface Furniture {
   cars: Parked[];
   lamps: Lamp[];
+  kerbs: Strip[];
+  bars: Strip[];
+}
+
+/** A straight piece lying on the street: its middle, and the vector from its middle to its end. */
+export interface Strip {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
 }
 
 /** Seeded by a place, to the decimetre. */
 const at = (x: number, z: number, salt: number): number => hash(Math.round(x * 10) & 0xfffff, Math.round(z * 10) & 0xfffff, salt);
 
 /** The cars and lamps along the streets within `reach` of (x, z). */
-export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'junctionAt'>, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined): Furniture {
-  const out: Furniture = { cars: [], lamps: [] };
+export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'junctionAt' | 'groundAt'>, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined): Furniture {
+  const out: Furniture = { cars: [], lamps: [], kerbs: [], bars: [] };
   /** Free and paved around a spot `off` m beyond the street's edge. */
   const free = (px: number, pz: number, room: number): boolean => {
     const g = ground(px, pz);
     return !!g && g.paved >= PAVED && g.clear >= room;
+  };
+  /** The kerbs on both sides of a segment, and the crossings before its junctions. */
+  const edges = (s: Segment): void => {
+    const near = reach * KERB_SHARE;
+    const n = Math.max(1, Math.round(s.length / 3));
+    /** A point of the segment at `t`, `u` m to the left, along the drawn (mitred) edge. */
+    const on = (t: number, u: number): [number, number] => [s.ax + (s.bx - s.ax) * t + (s.ma[0] + (s.mb[0] - s.ma[0]) * t) * u, s.az + (s.bz - s.az) * t + (s.ma[1] + (s.mb[1] - s.ma[1]) * t) * u];
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n;
+      const t1 = (k + 1) / n;
+      const [mx, mz] = on((t0 + t1) / 2, 0);
+      if (Math.hypot(mx - x, mz - z) > near) continue;
+      for (const side of [1, -1]) {
+        const u = side * (s.half + KERB.width / 2);
+        const a = on(t0, u);
+        const b = on(t1, u);
+        if ([t0, (t0 + t1) / 2, t1].some((t) => !free(...on(t, side * (s.half + 0.9)), 0.25)) || roads.junctionAt(...a) !== undefined || roads.junctionAt(...b) !== undefined) continue;
+        const y0 = roads.heightOn(s, t0);
+        const y1 = roads.heightOn(s, t1);
+        out.kerbs.push({ x: (a[0] + b[0]) / 2, y: (y0 + y1) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (y1 - y0) / 2, dz: (b[1] - a[1]) / 2 });
+      }
+    }
+    if (s.half < 2.6 || s.length < 4) return;
+    const step = 1 / s.length;
+    for (const dir of [1, -1]) {
+      // the last metre before the junction, seen along `dir`
+      for (let d = 0; d < s.length; d++) {
+        const t = dir > 0 ? d * step : 1 - d * step;
+        const ahead = t + dir * step;
+        if (roads.junctionAt(...on(t, 0)) !== undefined || roads.junctionAt(...on(Math.min(1, Math.max(0, ahead)), 0)) === undefined) continue;
+        const mid = t - dir * (ZEBRA.length / 2 + 0.4) * step;
+        const [mx, mz] = on(mid, 0);
+        if (mid < 0 || mid > 1 || Math.hypot(mx - x, mz - z) > near || at(mx, mz, 977) > 0.6) break;
+        if ([1, -1].some((side) => !free(...on(mid, side * (s.half + 0.9)), 0.25))) break;
+        const bars = Math.floor((2 * s.half - 0.3) / ZEBRA.pitch);
+        const h = (ZEBRA.length / 2) * step;
+        for (let k = 0; k < bars; k++) {
+          const u = (k - (bars - 1) / 2) * ZEBRA.pitch;
+          const a = on(mid - h, u);
+          const b = on(mid + h, u);
+          const ya = roads.groundAt(...a, roads.heightOn(s, t), roads.heightOn(s, t)) ?? roads.heightOn(s, t);
+          const yb = roads.groundAt(...b, roads.heightOn(s, t), roads.heightOn(s, t)) ?? roads.heightOn(s, t);
+          out.bars.push({ x: (a[0] + b[0]) / 2, y: (ya + yb) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (yb - ya) / 2, dz: (b[1] - a[1]) / 2 });
+        }
+        break;
+      }
+    }
   };
   roads.forEachNear(x, z, reach, (s: Segment) => {
     if (s.surface !== 'paved' || s.carried || s.tunnel || s.half < PARKING.min || s.half > 5 || s.length < 0.5) return;
@@ -100,6 +169,7 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
         if (Math.hypot(px - x, pz - z) <= reach && roads.junctionAt(px, pz) === undefined) fn(d, k);
       }
     };
+    edges(s);
     if (s.half <= PARKING.max)
       each(CAR_SLOT, (d) => {
         const [mx, mz] = place(d, 0);
@@ -198,6 +268,17 @@ export function lampGeometry(): BufferGeometry {
   ])!;
 }
 
+/** A kerb stone 2 m long along z, its foot below the street; scaled to its piece. */
+export function kerbGeometry(): BufferGeometry {
+  const g = new BoxGeometry(KERB.width, 0.3, 2).translate(0, KERB.height - 0.15, 0);
+  return coloured(g, [0.36, 0.355, 0.34]);
+}
+
+/** A painted bar 2 m long along z, lying on the street. */
+export function barGeometry(): BufferGeometry {
+  return coloured(new PlaneGeometry(ZEBRA.width, 2).rotateX(-Math.PI / 2).translate(0, 0.015, 0), [0.62, 0.62, 0.6]);
+}
+
 /** Car colours and how common they are: mostly white, grey and black, as on any street. */
 const PAINTS: readonly (readonly [number, number])[] = [
   [0xe9e9e6, 0.22],
@@ -235,8 +316,8 @@ export class StreetLife implements TrunkSource {
   private readonly geometries: BufferGeometry[];
   /** Paint, trim and lamps; made again with more room when full. */
   private meshes: InstancedMesh[] = [];
-  private room = { cars: 0, lamps: 0 };
-  private items: Furniture = { cars: [], lamps: [] };
+  private room = { cars: 0, lamps: 0, kerbs: 0, bars: 0 };
+  private items: Furniture = { cars: [], lamps: [], kerbs: [], bars: [] };
   private readonly last = new Vector3(Infinity, 0, 0);
   private lastVersion = -1;
   private lastReach = 0;
@@ -246,20 +327,25 @@ export class StreetLife implements TrunkSource {
   constructor(fade?: (m: Material) => void) {
     this.root.name = 'street-life';
     const car = parkedCarGeometry();
-    this.geometries = [car.paint, car.trim, lampGeometry()];
+    this.geometries = [car.paint, car.trim, lampGeometry(), kerbGeometry(), barGeometry()];
     this.materials = [
       new MeshPhongMaterial({ vertexColors: true, specular: 0x555555, shininess: 70 }),
       new MeshPhongMaterial({ vertexColors: true, specular: 0x8a9099, shininess: 90 }),
       new MeshLambertMaterial({ vertexColors: true }),
+      new MeshLambertMaterial({ vertexColors: true }),
+      // paint on the road, which itself lies a little in front of the ground in depth
+      new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     ];
+    mirrorSky(this.materials[0]!, 0.05, 0.75);
+    mirrorSky(this.materials[1]!, 0.1, 0.75);
     this.materials.forEach((m, i) => {
-      m.name = ['car-paint', 'car-trim', 'lamps'][i]!;
+      m.name = ['car-paint', 'car-trim', 'lamps', 'kerbs', 'crossings'][i]!;
       fade?.(m);
     });
   }
 
-  get count(): { cars: number; lamps: number } {
-    return { cars: this.items.cars.length, lamps: this.items.lamps.length };
+  get count(): { cars: number; lamps: number; kerbs: number; bars: number } {
+    return { cars: this.items.cars.length, lamps: this.items.lamps.length, kerbs: this.items.kerbs.length, bars: this.items.bars.length };
   }
 
   /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded. */
@@ -282,21 +368,23 @@ export class StreetLife implements TrunkSource {
   }
 
   private fill(reach: number): void {
-    const { cars, lamps } = this.items;
-    if (!this.meshes.length || cars.length > this.room.cars || lamps.length > this.room.lamps) {
+    const { cars, lamps, kerbs, bars } = this.items;
+    const counts = [cars.length, cars.length, lamps.length, kerbs.length, bars.length];
+    if (!this.meshes.length || cars.length > this.room.cars || lamps.length > this.room.lamps || kerbs.length > this.room.kerbs || bars.length > this.room.bars) {
       for (const m of this.meshes) m.removeFromParent().dispose();
-      this.room = { cars: Math.max(128, Math.ceil(cars.length * 1.5)), lamps: Math.max(64, Math.ceil(lamps.length * 1.5)) };
+      this.room = { cars: Math.max(128, Math.ceil(cars.length * 1.5)), lamps: Math.max(64, Math.ceil(lamps.length * 1.5)), kerbs: Math.max(512, Math.ceil(kerbs.length * 1.5)), bars: Math.max(128, Math.ceil(bars.length * 1.5)) };
+      const rooms = [this.room.cars, this.room.cars, this.room.lamps, this.room.kerbs, this.room.bars];
       this.meshes = this.geometries.map((g, i) => {
-        const m = new InstancedMesh(g, this.materials[i]!, i < 2 ? this.room.cars : this.room.lamps);
+        const m = new InstancedMesh(g, this.materials[i]!, rooms[i]!);
         m.name = this.materials[i]!.name;
         m.matrixAutoUpdate = false;
-        m.castShadow = i !== 1;
+        m.castShadow = i === 0 || i === 2;
         m.receiveShadow = true;
         this.root.add(m);
         return m;
       });
     }
-    const [paint, trim, posts] = this.meshes as [InstancedMesh, InstancedMesh, InstancedMesh];
+    const [paint, trim, posts, stones, stripes] = this.meshes as [InstancedMesh, InstancedMesh, InstancedMesh, InstancedMesh, InstancedMesh];
     const m = new Matrix4();
     const side = new Vector3();
     const up = new Vector3();
@@ -315,9 +403,19 @@ export class StreetLife implements TrunkSource {
       m.makeBasis(side.set(l.dx, 0, l.dz), up.set(0, 1, 0), back.set(-l.dz, 0, l.dx)).setPosition(l.x, l.y, l.z);
       posts.setMatrixAt(i, m);
     });
+    const lay = (mesh: InstancedMesh, list: readonly Strip[]): void =>
+      list.forEach((k, i) => {
+        // along z with its length, level across
+        back.set(k.dx, k.dy, k.dz);
+        side.set(0, 1, 0).cross(back).normalize();
+        up.crossVectors(back, side).normalize();
+        mesh.setMatrixAt(i, m.makeBasis(side, up, back).setPosition(k.x, k.y, k.z));
+      });
+    lay(stones, kerbs);
+    lay(stripes, bars);
     const sphere = new Sphere(this.last.clone(), reach * 1.5);
     this.meshes.forEach((mesh, i) => {
-      mesh.count = i < 2 ? cars.length : lamps.length;
+      mesh.count = counts[i]!;
       mesh.visible = mesh.count > 0;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -334,7 +432,7 @@ export class StreetLife implements TrunkSource {
   }
 
   clear(): void {
-    this.items = { cars: [], lamps: [] };
+    this.items = { cars: [], lamps: [], kerbs: [], bars: [] };
     this.lastReach = 0;
     this.last.x = Infinity;
     for (const m of this.meshes) m.visible = false;

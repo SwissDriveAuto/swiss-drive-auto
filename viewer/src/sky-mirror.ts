@@ -1,0 +1,46 @@
+/**
+ * The sky as window panes and car paint mirror it: the gradient of the sky
+ * dome, its clouds (where the material has lighting.ts's cloud uniforms) and
+ * a dark skyline of roofs and trees along the horizon. No texture and no
+ * extra pass: a few instructions in the shader of what reflects.
+ */
+import type { Material } from 'three';
+
+/** `vtSkyMirror(r, p)`: linear colour seen from `p` along the world direction `r`. Put it after `#include <common>`. */
+export const SKY_MIRROR_GLSL = /* glsl */ `
+vec3 vtSkyMirror(vec3 r, vec3 p) {
+  vec3 sky = mix(vec3(0.56, 0.69, 0.80), vec3(0.12, 0.29, 0.66), smoothstep(0.0, 0.7, r.y));
+#ifdef VT_CLOUDS
+  if (r.y > 0.03) sky = mix(sky, vec3(0.86, 0.88, 0.91), 0.9 * vtCloudCover(p.xz + r.xz / r.y * 1900.0) * smoothstep(0.03, 0.2, r.y));
+#endif
+  // what stands across the street: roofs and crowns of different heights, by the compass bearing
+  float b = atan(r.z, r.x) * 9.0 + (p.x + p.z) * 0.02;
+  float line = 0.1 + 0.05 * sin(b) + 0.035 * sin(b * 2.7 + 1.3) + 0.02 * sin(b * 7.1);
+  vec3 town = mix(vec3(0.16, 0.15, 0.13), vec3(0.06, 0.08, 0.045), 0.5 + 0.5 * sin(b * 1.7 + 0.6));
+  sky = mix(town, sky, smoothstep(line - 0.02, line + 0.02, r.y));
+  return mix(vec3(0.11, 0.108, 0.1), sky, smoothstep(-0.06, 0.0, r.y));
+}`;
+
+/**
+ * Lets a Phong material mirror the sky like a coat of clear varnish: a little
+ * face on, much at grazing angles. Call it before the material is patched by
+ * lighting.ts, whose clouds then show too.
+ */
+export function mirrorSky(material: Material, faceOn: number, strength: number): void {
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${SKY_MIRROR_GLSL}`).replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+  {
+    vec3 vtTo = normalize(vViewPosition);
+    vec3 vtRay = (vec4(reflect(-vtTo, normal), 0.0) * viewMatrix).xyz;
+    float vtFresnel = ${faceOn.toFixed(3)} + ${(1 - faceOn).toFixed(3)} * pow(1.0 - clamp(dot(vtTo, normal), 0.0, 1.0), 4.0);
+    totalEmissiveRadiance += vtSkyMirror(vtRay, cameraPosition) * vtFresnel * ${strength.toFixed(3)};
+  }`,
+    );
+  };
+  const key = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => `${key.call(material)}|vt-mirror-${faceOn}-${strength}`;
+}

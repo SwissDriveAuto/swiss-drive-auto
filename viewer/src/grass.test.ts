@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { GRASS, PATCH, plantPatch, tuftGeometry, type GrassGround } from './grass.ts';
+
+const lawn: GrassGround = { grass: 1, forest: 0, clear: 5, y: 12 };
+
+test('a lawn is planted evenly, always the same way', () => {
+  const { tufts, complete } = plantPatch(3, -2, 6, () => lawn);
+  assert.ok(complete);
+  const n = tufts.length / 4;
+  assert.ok(Math.abs(n - 6 * PATCH * PATCH) < 20, `${n} tufts`);
+  for (let k = 0; k < tufts.length; k += 4) {
+    assert.ok(tufts[k]! >= 3 * PATCH && tufts[k]! <= 4 * PATCH);
+    assert.ok(tufts[k + 2]! >= -2 * PATCH && tufts[k + 2]! <= -PATCH);
+    assert.equal(tufts[k + 1], 12);
+    assert.ok(tufts[k + 3]! >= 0 && tufts[k + 3]! < 1);
+  }
+  assert.deepEqual(plantPatch(3, -2, 6, () => lawn).tufts, tufts);
+});
+
+test('no grass on paving and at walls, shaded grass under trees, and a patch without its ground is not complete', () => {
+  assert.equal(plantPatch(0, 0, 6, () => ({ ...lawn, grass: 0 })).tufts.length, 0);
+  assert.equal(plantPatch(0, 0, 6, () => ({ ...lawn, clear: 0.1 })).tufts.length, 0);
+  const wood = plantPatch(0, 0, 6, () => ({ ...lawn, grass: 0, forest: 1 })).tufts;
+  assert.ok(wood.length > 0);
+  for (let k = 3; k < wood.length; k += 4) assert.ok(wood[k]! >= 1);
+  const half = plantPatch(0, 0, 6, (x) => (x < PATCH / 2 ? lawn : undefined));
+  assert.ok(!half.complete && half.tufts.length > 0);
+});
+
+test('low quality has none, and a tuft is one unit high', () => {
+  assert.equal(GRASS.low.reach, 0);
+  assert.equal(GRASS.lowest.reach, 0);
+  const p = tuftGeometry().getAttribute('position');
+  let top = 0;
+  for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+  assert.ok(top > 0.9 && top <= 1);
+});

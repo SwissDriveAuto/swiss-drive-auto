@@ -82,6 +82,7 @@ import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } fr
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
+import { Grass, type GrassGround, type GrassSource } from './grass.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
@@ -539,6 +540,8 @@ export class WorldStreamer implements Scenery {
   private readonly cards: ImpostorLayer;
   private readonly street: StreetLife;
   private readonly streetSource: StreetSource;
+  private readonly grass: Grass;
+  private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
   private loadVersion = 0;
@@ -602,6 +605,9 @@ export class WorldStreamer implements Scenery {
     this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.street.root);
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), version: () => this.loadVersion + this.linesVersion };
+    this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
+    this.root.add(this.grass.mesh);
+    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.plantsTrees);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     // the terrain collides as a height field: one part over the whole area
@@ -849,6 +855,7 @@ export class WorldStreamer implements Scenery {
       this.cards.clear();
     }
     this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
+    if (this.look !== 'game') this.grass.clear();
     return this.look;
   }
 
@@ -1097,6 +1104,23 @@ export class WorldStreamer implements Scenery {
     return clear === undefined ? undefined : { paved: groundShare(g, 'asphalt', px, py), clear };
   }
 
+  /** What the blades of grass ask of the ground: the share of grass, the room to roads, buildings and paths, the height. */
+  private grassGround(x: number, z: number): GrassGround | undefined {
+    if (this.treeSource.blocked?.(x, z)) return { grass: 0, forest: 0, clear: 0, y: 0 };
+    const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
+    let n = this.tree.roots.find(inside);
+    while (n?.children.length) n = n.children.find(inside);
+    const g = n && this.readyGround(n.id);
+    const y = this.terrainHeightAt(x, z);
+    if (!n || !g || y === undefined) return undefined;
+    const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
+    const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
+    const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;
+    let other = 0;
+    for (let k = 0; k < 4; k++) other += g.a[o + k]! + g.b[o + k]!;
+    return { grass: 1 - other / 255, forest: g.a[o]! / 255, clear: Math.min(clearanceAt(g, u, v, 0) ?? 9, clearanceAt(g, u, v, 1) ?? 9), y };
+  }
+
   /** The ground item of tile `id` once decoded. */
   private readyGround(id: string): GroundTile | undefined {
     const it = this.items.get(groundKey(id));
@@ -1333,6 +1357,7 @@ export class WorldStreamer implements Scenery {
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
       this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     }
+    if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);
@@ -1794,6 +1819,7 @@ export class WorldStreamer implements Scenery {
     this.trees.dispose();
     this.cards.dispose();
     this.street.dispose();
+    this.grass.dispose();
     this.tunnels?.dispose();
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();

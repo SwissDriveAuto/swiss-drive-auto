@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Box3, Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
-import { CAR_OFFSET, furnish, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
+import { CAR_OFFSET, furnish, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
 /** A town: everything beside the street is paved and free. */
@@ -49,6 +49,29 @@ test('nothing stands on country roads, bridges and tracks, nor where a wall is t
   assert.ok(main.lamps.length > 0);
 });
 
+test('kerbs run along paved sides; crossings lie across the street before a junction, not in it', () => {
+  // streets meeting at the origin; which junction arms get a crossing is seeded by place, so several junctions are tried
+  let crossings = 0;
+  for (let k = 0; k < 8; k++) {
+    const x0 = k * 1000;
+    const arm = (dx: number, dz: number): RoadCentreline => street({ width: 6, points: [x0, 10, 0, x0 + 120 * dx, 10, 120 * dz] });
+    const roads = new RoadNetwork([arm(1, 0), arm(-1, 0), arm(0, 1), arm(0, -1)], 32, [{ points: [x0, 10, 0, x0 - 6, 10, -6, x0 - 6, 10, 6, x0 + 6, 10, 6, x0 + 6, 10, -6] }]);
+    const ground = (x: number, z: number): StreetGround => ({ paved: 1, clear: Math.min(Math.abs(x - x0), Math.abs(z)) - 3 });
+    const f = furnish(roads, x0, 0, 150, ground, () => 10);
+    assert.ok(f.kerbs.length > 0);
+    for (const s of f.kerbs) assert.ok(Math.min(Math.abs(s.x - x0), Math.abs(s.z)) > 2.9, 'a kerb on the carriageway');
+    for (const b of f.bars) {
+      const [off, along] = Math.abs(b.x - x0) < Math.abs(b.z) ? [b.x - x0, b.z] : [b.z, b.x - x0];
+      assert.ok(Math.abs(off) < 3 && Math.abs(along) > 3 && Math.abs(along) < 20, `${off} ${along}`);
+      assert.ok(Math.abs(2 * Math.hypot(b.dx, b.dz) - ZEBRA.length) < 0.05);
+    }
+    crossings += f.bars.length;
+  }
+  assert.ok(crossings > 8, `${crossings} bars`);
+  const wild = furnish(new RoadNetwork([street()]), 0, 0, 150, () => ({ paved: 0, clear: 5 }), () => 10);
+  assert.equal(wild.kerbs.length + wild.bars.length, 0);
+});
+
 test('the car stands on its wheels, the lamp on the ground', () => {
   const { paint, trim } = parkedCarGeometry();
   const car = new Box3().setFromBufferAttribute(paint.getAttribute('position') as never).union(new Box3().setFromBufferAttribute(trim.getAttribute('position') as never));
@@ -74,6 +97,6 @@ test('the layer collides as drawn, and is empty on low quality', () => {
   });
   assert.equal(hits, 2 * cars + lamps);
   life.update(new Vector3(0, 12, 0), 'low', src, 1000);
-  assert.deepEqual(life.count, { cars: 0, lamps: 0 });
+  assert.deepEqual(life.count, { cars: 0, lamps: 0, kerbs: 0, bars: 0 });
   life.dispose();
 });
