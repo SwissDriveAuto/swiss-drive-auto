@@ -16,17 +16,11 @@ By contributing, you confirm that:
 - the contribution contains no data about a private house or person: no floor plans, measurements, photos, names, addresses or coordinates of a private home;
 - you have the right to license it as stated above.
 
-## Sign-off
+## Your name in commits
 
-Add a sign-off line to each commit (`git commit -s`):
+Each commit carries the name and e-mail of your git configuration as its author. That is your own public contributor identity, which you choose; it is the one exception to the "no names or e-mail addresses" rule in `AGENTS.md`, and it covers only you, never anyone else. To keep your private address out of the history, set the name you want to be known by and your GitHub no-reply address (`git config user.email <id>+<user>@users.noreply.github.com`, shown in your GitHub e-mail settings) before you commit.
 
-```text
-Signed-off-by: Your Name <you@example.com>
-```
-
-It means you agree to the [Developer Certificate of Origin 1.1](https://developercertificate.org/) and to the licence terms above for that commit. This is not legal advice.
-
-`git commit -s` copies the name and e-mail of your git configuration into the commit. That is your own public contributor identity, which you choose; it is the one exception to the "no names or e-mail addresses" rule in `AGENTS.md`, and it covers only you, never anyone else. To keep your private address out of the history, set the name you want to be known by and your GitHub no-reply address (`git config user.email <id>+<user>@users.noreply.github.com`, shown in your GitHub e-mail settings) before signing off.
+No `Signed-off-by` line is needed.
 
 ## Workflow
 

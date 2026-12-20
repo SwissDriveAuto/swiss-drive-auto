@@ -2,6 +2,8 @@
 
 These rules apply to any coding agent (and any human) working in this repository.
 
+Also follow [`CONTRIBUTING.md`](CONTRIBUTING.md): the licences of contributions, what every contributor confirms, and the workflow. Where the two files differ, ask the owner.
+
 ## 1. Keep the repository generic: no personal information (hard rule)
 
 This is an open-source project that anyone can clone to build their own house and map. Nothing that identifies a real person or a real private home may be committed.
@@ -13,7 +15,7 @@ Never commit:
 - Coordinates, EGID, parcel number or footprint of a specific private house.
 - Floor plans, measurements, photos, Sweet Home 3D files, house packages or models of a real house.
 
-This covers code, documentation, tests, fixtures, sample data, comments, file names, branch names and commit messages. Canton-level scope and the names of public datasets are fine. The one exception is a contributor's own commit author and `Signed-off-by` line (see `CONTRIBUTING.md`): the identity they choose to publish, ideally with a no-reply e-mail address.
+This covers code, documentation, tests, fixtures, sample data, comments, file names, branch names and commit messages. Canton-level scope and the names of public datasets are fine. The one exception is a contributor's own commit author (see `CONTRIBUTING.md`): the identity they choose to publish, ideally with a no-reply e-mail address.
 
 How to work with personal data instead:
 

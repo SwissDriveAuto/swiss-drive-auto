@@ -542,7 +542,7 @@ Next steps of P2: streaming imagery beyond the downloaded area through the fallb
 ## 13. Open questions
 
 - Hosting for published maps: any static or S3-compatible storage works (§4.4); the choice and budget belong to whoever runs a deployment.
-- ~~Licence for community map contributions~~: decided v0.53, **ODbL** with contributor sign-off (§9).
+- ~~Licence for community map contributions~~: decided v0.53, **ODbL**; contributors confirm the terms in `CONTRIBUTING.md` (§9).
 - Content licence: CC BY-SA vs CC0 for textures (the code is MIT, §9).
 - Whether swissBUILDINGS3D 3.0 carries EGIDs across the whole canton (about 93 % of the buildings in the site square have one; §12).
 - Whether a Windows machine with a GPU is available (only matters for optional PC VR and Windows-only scan tools).
