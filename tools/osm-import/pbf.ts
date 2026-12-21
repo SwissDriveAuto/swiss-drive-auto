@@ -317,7 +317,7 @@ export async function extractDate(file: string): Promise<string | undefined> {
   }
 }
 
-/** Extracts of neighbouring areas as one: what several of them hold is kept once. The date is the oldest. */
+/** Extracts of neighbouring areas as one: what several of them hold is kept once, by id, so the order of the parts does not matter. The date is the oldest. */
 export function mergeExtracts(parts: readonly OsmExtract[]): OsmExtract {
   if (parts.length === 1) return parts[0]!;
   const out: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [] };
@@ -330,6 +330,9 @@ export function mergeExtracts(parts: readonly OsmExtract[]): OsmExtract {
     for (const n of x.nodes) if (!nodes.has(n.id)) nodes.add(n.id), out.nodes.push(n);
     for (const r of x.relations) if (!relations.has(r.id)) relations.add(r.id), out.relations.push(r);
   }
+  out.ways = new Map([...out.ways].sort((a, b) => a[0] - b[0]));
+  out.nodes.sort((a, b) => a.id - b.id);
+  out.relations.sort((a, b) => a.id - b.id);
   return out;
 }
 

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { fromArrayBuffer } from 'geotiff';
-import { tmercConverter } from '../lib/crs.ts';
+import { LV95, tmercConverter } from '../lib/crs.ts';
+import { parseBlockId } from '../lib/blocks.ts';
+import { readManifest } from '../swisstopo-download/manifest.ts';
+import { blocksOfCells, LN02_OFFSET, lv95Area, parseCells, squareArea } from './area.ts';
 import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
@@ -13,10 +16,11 @@ import { readRoads } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
-import { builtCover, checkOutput, namedScene } from './main.ts';
-import { heightTiff, writeGeoPackage } from './package.ts';
-import { Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
-import { bareGround, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
+import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
+import { builtCover, checkOutput, namedScene, run } from './main.ts';
+import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
+import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
+import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
 import { crossing, pavements, roadClass, roadTables, TUNNEL_DEPTH } from './roads.ts';
 
 /** A fictional square in the Atlantic. */
@@ -467,4 +471,129 @@ test('a network read is tried again when its connection drops, not when the serv
     'read',
   );
   assert.equal(calls, 2);
+});
+
+// ---- cells of the Swiss grid
+
+test('cells are named one by one, by a box or by a block, and stay on the Swiss grid', () => {
+  assert.deepEqual(parseCells({ cells: '2601-1200, 2600-1200' }), ['2600,1200', '2601,1200']);
+  // every cell that shares ground with the box, together with the ones named
+  assert.deepEqual(parseCells({ box: '2600500,1200000,2602000,1200001', cells: '2600-1200,2605-1201' }), ['2600,1200', '2601,1200', '2605,1201']);
+  assert.equal(parseCells({ blocks: '2592-1200' }).length, 256);
+  assert.throws(() => parseCells({ cells: '2600' }), /not a cell/);
+  assert.throws(() => parseCells({ box: '2600000,1200000,2600000,1201000' }), /--box/);
+  assert.throws(() => parseCells({ box: '2600000,1200000,,1201000' }), /--box/);
+  assert.throws(() => parseCells({ box: '0,0,5500000,5200000' }), /outside the Swiss block grid/);
+  assert.throws(() => parseCells({ cells: '5500-5200' }), /outside the Swiss block grid/);
+  assert.deepEqual(blocksOfCells(['2608,1200', '2607,1200', '2607,1201']).map((b) => b.id), ['2592-1200', '2608-1200']);
+});
+
+test('an LV95 area keeps its cells apart and rings them; a square has a frame of its own', () => {
+  const a = lv95Area(['2600,1200', '2604,1201']);
+  assert.equal(a.crs, LV95);
+  assert.equal(a.lift, LN02_OFFSET);
+  assert.deepEqual(a.rect, { minE: 2600000, minN: 1200000, maxE: 2605000, maxN: 1202000 });
+  assert.equal(a.cells.length, 2);
+  // nine cells round each, and nothing between them
+  assert.equal(a.ring.length, 18);
+  assert.ok(!a.ring.some((r) => r.minE === 2602000));
+  assert.deepEqual(a.file, { aoi: { center_lv95_e: 2602500, center_lv95_n: 1201000, size_m: 5000 }, cells: ['2600,1200', '2604,1201'] });
+  const s = squareArea(40, -30, 3);
+  assert.deepEqual(s.crs.frame, FRAME);
+  assert.deepEqual([s.cells.length, s.ring.length, s.lift], [16, 36, 0]);
+  assert.deepEqual(s.rect, { minE: 5498000, minN: 5198000, maxE: 5502000, maxN: 5202000 });
+  assert.deepEqual(s.file, { aoi: { center_lv95_e: 5500000, center_lv95_n: 5200000, size_m: 4000 } });
+  assert.throws(() => squareArea(40, -30, 0), /--size/);
+});
+
+test('the box in degrees holds a wide area, also between its corners', () => {
+  const r = { minE: 2480000, minN: 1080000, maxE: 2840000, maxN: 1300000 };
+  const [w, s, e, n] = frameBbox(LV95, r);
+  for (let x = r.minE; x <= r.maxE; x += 5000)
+    for (const y of [r.minN, r.maxN]) {
+      const g = LV95.toWgs84({ e: x, n: y });
+      assert.ok(g.lon >= w && g.lon <= e && g.lat >= s - 5e-4 && g.lat <= n + 5e-4, `${x},${y}`);
+    }
+});
+
+test('the frames do not mix their options', async () => {
+  const lines: string[] = [];
+  const log = (l: string): void => void lines.push(l);
+  await assert.rejects(run(['--frame', 'lv95', '--cells', '2600-1200', '--center', '40,-30', '--out', 'x'], log), /--center/);
+  await assert.rejects(run(['--osm', 'x', '--center', '40,-30', '--size', '2', '--cells', '2600-1200', '--out', 'x'], log), /need --frame lv95/);
+  await assert.rejects(run(['--frame', 'utm', '--out', 'x'], log), /--frame/);
+  assert.equal(await run(['--frame', 'lv95', '--out', 'x'], log), 1);
+  assert.match(lines.join('\n'), /Usage/);
+});
+
+test('extracts of neighbouring blocks merge into one, whatever their order', () => {
+  const a: OsmExtract = { date: '2020-01-02', positions: new Map([[1, [0, 0]], [2, [1, 0]]]), nodes: [{ id: 2, tags: {}, lon: 1, lat: 0 }], ways: new Map([[8, { id: 8, tags: {}, refs: [1, 2] }]]), relations: [{ id: 5, tags: {}, members: [] }] };
+  const b: OsmExtract = { date: '2020-01-01', positions: new Map([[2, [1, 0]], [3, [2, 0]]]), nodes: [{ id: 2, tags: {}, lon: 1, lat: 0 }, { id: 1, tags: {}, lon: 0, lat: 0 }], ways: new Map([[8, { id: 8, tags: {}, refs: [1, 2] }], [7, { id: 7, tags: {}, refs: [2, 3] }]]), relations: [{ id: 5, tags: {}, members: [] }] };
+  const m = mergeExtracts([a, b]);
+  assert.equal(m.date, '2020-01-01');
+  assert.deepEqual([[...m.ways.keys()], m.nodes.map((n) => n.id), m.relations.length, m.positions.size], [[7, 8], [1, 2], 1, 3]);
+  assert.deepEqual([...mergeExtracts([b, a]).ways.keys()], [7, 8]);
+});
+
+test('a cut per block is recorded with its checksum, keeps the other entries and never replaces an older file', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-cut-'));
+  try {
+    // a header with the date 2020-01-01 (field 32)
+    const osm = path.join(dir, 'country.osm.pbf');
+    await writeFile(osm, blob('OSMHeader', [...varint(32 * 8), ...varint(1577836800)]));
+    assert.equal(await extractDate(osm), '2020-01-01T00:00:00.000Z');
+    const src = path.join(dir, 'swisstopo');
+    await mkdir(src);
+    const other = { dataset: 'terrain', collection: 'x', item: 'x', itemDate: '', asset: 'x.tif', size: 1, path: 'x/x.tif', href: '' };
+    await writeFile(path.join(src, 'manifest.json'), JSON.stringify({ source: 'swisstopo-download', updated: '', entries: [other] }));
+    let round = 'first';
+    const boxes: Record<string, number[]> = {};
+    const osmium: Osmium = async (args) => {
+      const c = JSON.parse(await readFile(args[args.indexOf('--config') + 1]!, 'utf8')) as { directory: string; extracts: { output: string; bbox: number[] }[] };
+      assert.equal(args.at(-1), osm);
+      for (const x of c.extracts) {
+        boxes[x.output] = x.bbox;
+        await writeFile(path.join(c.directory, x.output), `${x.output} ${x.output.startsWith('2592') ? round : ''}`);
+      }
+    };
+    const blocks = ['2592-1200', '2608-1200'].map(parseBlockId);
+    const [a, b] = await cutBlocks(osm, blocks, src, undefined, osmium);
+    // the block and a margin round it
+    const p = LV95.toWgs84({ e: 2592000, n: 1200000 });
+    const [w, s, e, n] = boxes['2592-1200.osm.pbf']!;
+    assert.ok(w! < p.lon && s! < p.lat && e! > p.lon && n! > p.lat);
+    round = 'second';
+    const [a2, b2] = await cutBlocks(osm, blocks, src, undefined, osmium);
+    assert.notEqual(a2!.sha256, a!.sha256);
+    assert.equal(b2!.sha256, b!.sha256);
+    const m = await readManifest(src);
+    assert.equal(m!.source, 'swisstopo-download');
+    assert.equal(m!.entries.length, 3);
+    assert.deepEqual(m!.entries.find((x) => x.path === other.path), other);
+    assert.deepEqual(cutOf(m, '2592-1200'), a2);
+    assert.equal(cutOf(m, '2624-1200'), undefined);
+    assert.deepEqual((await readdir(path.join(src, EXTRACT_COLLECTION))).sort(), [a!.asset, a2!.asset, b!.asset].sort());
+    // files without a manifest are not this tool's to list
+    const loose = path.join(dir, 'loose');
+    await mkdir(loose);
+    await writeFile(path.join(loose, 'tile.tif'), '');
+    await assert.rejects(cutBlocks(osm, blocks, loose, undefined, osmium), /no manifest/);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('the source files keep the cuts in their manifest, and a zip of the same contents has the same bytes', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-pkg-'));
+  try {
+    const kept = { dataset: 'openstreetmap', collection: EXTRACT_COLLECTION, item: 'osm_2592-1200', itemDate: '', asset: 'c', size: 1, path: 'c', href: '' };
+    const pkg = new SourcePackage(dir, [kept]);
+    await pkg.add('a', 'a', 'a.bin', Uint8Array.of(1), '2020-01-01');
+    await pkg.finish({ source: 'osm-import' });
+    assert.deepEqual((await readManifest(dir))!.entries.map((e) => e.item), ['osm_2592-1200', 'a']);
+    // the date and time in the zip's header: 1 January 1980, 0:00, whenever it is written
+    assert.equal(Buffer.from(zipOne('a', Uint8Array.of(1, 2))).readUInt32LE(10), 0x00210000);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
