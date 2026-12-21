@@ -934,6 +934,9 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
   });
 }
 
+/** A ramp goes from the height of its taper to its own at no more than about this grade on top of its own, where it is long enough. */
+const RAMP_GRADE = 0.05;
+
 /**
  * Lays the tapers on the surface of the road they share (its cross-fall
  * carried on beyond its edge), so both are one surface where they overlap,
@@ -983,13 +986,28 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     if (!a || !b) return;
     const ramp = net.lines[b.line]!;
     const d = dense[b.line]!;
-    for (const arr of ['h', 'b'] as const) {
-      const value = (e: LineEnd): number => { const v = dense[e.line]![arr]; return e.atStart ? v[0]! : v[v.length - 1]!; };
-      // the two run on in one direction when one starts where the other ends
-      const c = value(a) * (arr === 'b' && a.atStart === b.atStart ? -1 : 1) - value(b);
-      // a large difference in height takes longer (at most 7.5 % of grade)
-      const reach = Math.max(1e-6, Math.min(Math.max(15, 3 * smoothingSigma(ramp), arr === 'h' ? 20 * Math.abs(c) : 0), ramp.length - ramp.trim[b.atStart ? 1 : 0]));
-      for (let k = 0; k < d[arr].length; k++) d[arr][k] = d[arr][k]! + c * fade((b.atStart ? k * d.step : ramp.length - k * d.step) / reach);
+    const last = (e: LineEnd, arr: 'h' | 'b', back = 0): number => { const v = dense[e.line]![arr]; return e.atStart ? v[Math.min(v.length - 1, back)]! : v[Math.max(0, v.length - 1 - back)]!; };
+    // the taper goes on past its end: its height, its grade (over its last metres) and its bank
+    const h0 = last(a, 'h');
+    const back = Math.min(dense[a.line]!.h.length - 1, Math.ceil(4 / dense[a.line]!.step));
+    const grade = (h0 - last(a, 'h', back)) / (back * dense[a.line]!.step);
+    // the two run on in one direction when one starts where the other ends
+    const b0 = last(a, 'b') * (a.atStart === b.atStart ? -1 : 1);
+    // the ramp's first metres are one curve from the taper's height and grade to the ramp's own (whatever dip the ground has in
+    // between); where the ramp really lies at another height that takes longer
+    const own = { ...d, h: [...d.h] };
+    const at = (s: number): number => denseAt(own, 'h', b.atStart ? s : ramp.length - s);
+    const ownGrade = (s: number): number => { const [s0, s1] = [Math.max(0, s - 2), Math.min(ramp.length, s + 2)]; return (at(s1) - at(s0)) / (s1 - s0); };
+    const most = Math.max(1e-6, ramp.length - ramp.trim[b.atStart ? 1 : 0]);
+    let reach = Math.min(most, Math.max(15, 3 * smoothingSigma(ramp)));
+    while (reach < most && Math.abs(at(reach) - h0 - ownGrade(reach) * reach) > RAMP_GRADE * reach) reach = Math.min(most, reach + 2);
+    const [h1, g1] = [at(reach), ownGrade(reach)];
+    for (let k = 0; k < d.h.length; k++) {
+      const x = (b.atStart ? k * d.step : ramp.length - k * d.step) / reach;
+      if (x >= 1) continue;
+      const w = fade(x);
+      d.h[k] = h0 * w + h1 * (1 - w) + reach * (grade * x * (1 - x) * (1 - x) - g1 * x * x * (1 - x));
+      d.b[k] = d.b[k]! + (b0 - d.b[k]!) * w;
     }
   };
   // a ramp that another leaves is laid first

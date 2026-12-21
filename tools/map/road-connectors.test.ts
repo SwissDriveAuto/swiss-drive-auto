@@ -240,6 +240,14 @@ describe('swissTLM3D connectors', () => {
     for (let i = 1; i < w.length; i++) assert.ok(Math.abs(w[i]!.h - w[i - 1]!.h) < 0.1, 'no step');
   });
 
+  it('does not lift a ramp where the ground dips at its end', () => {
+    // level ground with a 4 m dip where the ramp starts, beside the motorway's embankment
+    const dip = (e: number, n: number) => 500 - (n < N - 9 ? 4 * Math.max(0, 1 - Math.abs(e - E) / 12) : 0);
+    const n = net([motorway([[-250, 0], [0, 0]]), motorway([[0, 0], [250, 0]]), connector([[0, 0], [0, -13]]), feature('Ausfahrt', [[0, -13], [200, -40]])], dip);
+    const w = walk(n, 'Ausfahrt', [200, -40]);
+    for (const { p, h } of w) assert.ok(h < 500.3 && h > 498.5, `${h.toFixed(2)} m at ${(p[0] - E).toFixed(0)}`);
+  });
+
   it('joins the pieces of a taper where the motorway goes onto a bridge, wherever that is', () => {
     for (let at = -30; at < -2; at += 0.08) {
       const n = net([motorway([[-250, 0], [at, 0]]), motorway([[at, 0], [0, 0]], { kunstbaute: 'Bruecke' }), motorway([[0, 0], [250, 0]]), connector([[0, 0], [0, -13]]), feature('Ausfahrt', [[0, -13], [120, -25]])]);
