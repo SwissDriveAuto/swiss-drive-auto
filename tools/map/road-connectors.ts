@@ -67,7 +67,7 @@ const TAPER_STEP = 4;
 /** A tail that meets the connector at less than this turn is lengthened as it is. */
 const STRAIGHT_TURN = Math.PI / 12;
 /** Most of a tail's end that is straightened, m. */
-const STRAIGHT_MAX = 40;
+const STRAIGHT_MAX = 25;
 
 const NODE_GRID = 0.02;
 const keyOf = (p: readonly number[]): string => `${Math.round(p[0]! / NODE_GRID)},${Math.round(p[1]! / NODE_GRID)}`;
