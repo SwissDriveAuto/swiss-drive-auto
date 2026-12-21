@@ -42,6 +42,7 @@ import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { clipPolyline, coverBuried, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -391,30 +392,32 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };
   const t0 = performance.now();
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
-  const area = pad(ctx.area, NETWORK_MARGIN);
-  const read = readRoads(gpkg, area, { tunnels: true });
+  // with connectors (swissTLM3D) the network and what is read for it reach further, so a ramp merged into a road just outside
+  // comes out the same in the next block; without (OpenStreetMap) as far as the profiles need
+  let read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN + 2 * CONNECTOR_REACH), { tunnels: true });
+  const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
+  if (!reach) read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN), { tunnels: true });
+  const area = pad(ctx.area, NETWORK_MARGIN + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);
-    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN)));
+    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN + 2 * reach)));
   }
   // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
   const { heights } = worker(ctx);
   const cells = new Map<string, Grid>();
-  const hp = pad(area, 30);
-  for (let e = Math.floor(hp.minE / 1000) * 1000; e < hp.maxE; e += 1000)
-    for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) {
-      const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
-      if (!heights.covers(cell)) continue;
-      // read by the heights jobs beforehand (in parallel), else here
-      let grid: Grid | undefined;
-      try {
-        grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
-      } catch {
-        grid = (await heights.read(cell, 2)).grid;
-      }
-      cells.set(`${e / 1000},${n / 1000}`, grid);
+  for (const { e, n } of networkCells(ctx.area)) {
+    const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
+    if (!heights.covers(cell)) continue;
+    // read by the heights jobs beforehand (in parallel), else here
+    let grid: Grid | undefined;
+    try {
+      grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
+    } catch {
+      grid = (await heights.read(cell, 2)).grid;
     }
+    cells.set(`${e / 1000},${n / 1000}`, grid);
+  }
   await heights.closeAll();
   const tHeights = performance.now();
   const heightAt = (e: number, n: number): number => {
@@ -436,6 +439,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   // per class: line features and their length inside the area
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
+    if (l.connector) continue;
     let length = 0;
     for (const piece of clipPolyline(l.points, ctx.area))
       for (let i = 3; i < piece.points.length; i += 3) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
@@ -540,6 +544,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   await put(path.join(ctx.out, tunnelsFile), tunnelsJson);
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
+    if (l.connector) continue;
     let length = 0;
     for (let i = 3; i < l.points.length; i += 3) length += Math.hypot(l.points[i]! - l.points[i - 3]!, l.points[i + 1]! - l.points[i - 2]!);
     const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
@@ -639,9 +644,12 @@ async function heightsJob(def: Extract<JobDef, { kind: 'heights' }>, ctx: JobCon
   return { files: [], bytes: 0, cells };
 }
 
-/** The 1 km cells whose heights the road network reads (the area with the network's margin). */
+/** Where the road network's heights are read: around every line read for the area (the largest margin, with connectors). The key of the roads job covers the same. */
+export const networkHeightsRect = (area: Rect): Rect => pad(area, NETWORK_MARGIN + 2 * CONNECTOR_REACH + 30);
+
+/** The 1 km cells whose heights the road network reads. */
 export function networkCells(area: Rect): { e: number; n: number }[] {
-  const hp = pad(pad(area, NETWORK_MARGIN), 30);
+  const hp = networkHeightsRect(area);
   const out: { e: number; n: number }[] = [];
   for (let e = Math.floor(hp.minE / 1000) * 1000; e < hp.maxE; e += 1000) for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) out.push({ e, n });
   return out;

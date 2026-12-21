@@ -31,6 +31,9 @@ export const ROAD_STYLE_CODES = {
   junction: 7,
   /** The side face of a bridge deck. */
   'deck-side': 8,
+  /** Laid over a ribbon where its edge lines and verge stop (road-openings.ts): no markings; its half width is the drawn one plus 1 m. On a motorway carriageway: the second. */
+  opening: 9,
+  'opening-motorway': 10,
 } as const;
 
 /**

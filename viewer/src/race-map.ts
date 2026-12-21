@@ -1080,9 +1080,11 @@ export class RaceMap implements MapOverlay {
     sel.append(
       el(
         'div',
-        { className: 'map-buttons' },
-        button(t('races.button.previousPoint'), t('races.button.previousPointTip'), () => this.stepTo(-1), !e.items().length),
-        button(t('races.button.nextPoint'), t('races.button.nextPointTip'), () => this.stepTo(1), !e.items().length),
+        { className: 'map-buttons race-steps' },
+        button(t('races.button.firstPoint'), t('races.button.firstPointTip'), () => this.stepAndCentre(() => e.stepToEnd('first')), !e.items().length),
+        button(t('races.button.previousPoint'), t('races.button.previousPointTip'), () => this.stepAndCentre(() => e.step(-1)), !e.items().length),
+        button(t('races.button.nextPoint'), t('races.button.nextPointTip'), () => this.stepAndCentre(() => e.step(1)), !e.items().length),
+        button(t('races.button.lastPoint'), t('races.button.lastPointTip'), () => this.stepAndCentre(() => e.stepToEnd('last')), !e.items().length),
       ),
     );
     box.append(sel);
@@ -1165,10 +1167,10 @@ export class RaceMap implements MapOverlay {
     this.render();
   }
 
-  /** Selects the previous (−1) or next (+1) item in the race order and centres the map on it. */
-  private stepTo(dir: 1 | -1): void {
+  /** Changes the selection with `move` and centres the map on it. */
+  private stepAndCentre(move: () => void): void {
     const e = this.editor!;
-    e.step(dir);
+    move();
     const p = e.pose();
     if (p) this.host.centre?.(p.x, p.z);
   }
@@ -1375,7 +1377,7 @@ export class RaceMap implements MapOverlay {
     const tool = this.tools().find((x) => `Digit${x.key}` === k);
     if (tool) return this.useTool(tool.id), true;
     if (k === 'Delete' || k === 'Backspace') return e.selection ? (e.remove(), true) : false;
-    if (k === 'BracketLeft' || k === 'BracketRight') return this.stepTo(k === 'BracketLeft' ? -1 : 1), true;
+    if (k === 'BracketLeft' || k === 'BracketRight') return this.stepAndCentre(() => e.step(k === 'BracketLeft' ? -1 : 1)), true;
     if (k === 'Semicolon' || k === 'Quote') return e.widen(k === 'Quote' ? 0.5 : -0.5), true;
     if (k === 'Backslash') return e.useDefaultWidth(), true;
     return false;

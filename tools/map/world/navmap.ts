@@ -10,7 +10,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Polygon, Rect, Ring } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from '../geopackage.ts';
-import { clipPolyline } from '../roads.ts';
+import { CONNECTOR_REACH, mergeConnectors, type MergeLine } from '../road-connectors.ts';
+import { clipPolyline, isConnector, ROAD_WIDTHS, roadSurface } from '../roads.ts';
 import type { Origin } from '../terrain.ts';
 import {
   deltaEncode,
@@ -671,14 +672,23 @@ export function readMapFeatures(gpkg: string, rect: Rect): MapFeature[] {
     if (!(row.geom instanceof Uint8Array)) continue;
     for (const polygon of parseGpkg(row.geom).polygons) out.push({ kind: 'area', cls: 'building', minLevel: AREA_MIN_LEVEL.building, polygon });
   }
-  for (const row of featuresInRect(gpkg, ROADS, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung'], rect, 'geom', OPTIONAL)) {
+  // the connectors are merged into the roads they join; with any, the roads around the rectangle are read too, so its tiles draw a ramp at the edge like the next ones do
+  const roads: (MergeLine & { cls: MapLineClass; minLevel: number })[] = [];
+  const reach = { minE: rect.minE - CONNECTOR_REACH, minN: rect.minN - CONNECTOR_REACH, maxE: rect.maxE + CONNECTOR_REACH, maxN: rect.maxN + CONNECTOR_REACH };
+  const readRoadRows = (r: Rect) => featuresInRect(gpkg, ROADS, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung'], r, 'geom', OPTIONAL);
+  const around = readRoadRows(reach);
+  const merging = around.some((r) => isConnector(r as unknown as NavRoadAttributes));
+  for (const row of merging ? around : readRoadRows(rect)) {
     const a = row as unknown as NavRoadAttributes;
     const cls = mapRoadClass(a);
     if (!cls || !(row.geom instanceof Uint8Array)) continue;
     // tunnels of minor roads only close up; of main roads from the overview
     const minLevel = cls === 'tunnel' ? (['Autobahn', 'Autostrasse', '10m Strasse', '8m Strasse', '6m Strasse'].includes(a.objektart) ? 0 : 1) : LINE_MIN_LEVEL[cls];
-    for (const p of parseGpkg(row.geom).lines) out.push({ kind: 'line', cls, minLevel, points: flat(p) });
+    const width = ROAD_WIDTHS[a.objektart] ?? 0;
+    const line = { cls, minLevel, width, surface: roadSurface(a.belagsart ?? null, width), carried: false, ...(a.kunstbaute === 'Tunnel' ? { tunnel: true } : {}), ...(isConnector(a) ? { connector: true } : {}) };
+    for (const points of parseGpkg(row.geom).lines) roads.push({ ...line, points });
   }
+  for (const r of mergeConnectors(roads, roads, false).lines) if (!merging || overlaps(lineBox(r.points, 3), rect)) out.push({ kind: 'line', cls: r.cls, minLevel: r.minLevel, points: flat(r.points) });
   for (const row of featuresInRect(gpkg, 'tlm_oev_eisenbahn', ['kunstbaute', 'ausser_betrieb'], rect, 'geom', OPTIONAL)) {
     if (row.ausser_betrieb === 'Wahr' || !(row.geom instanceof Uint8Array)) continue;
     const cls: MapLineClass = row.kunstbaute === 'Tunnel' ? 'railtunnel' : 'rail';

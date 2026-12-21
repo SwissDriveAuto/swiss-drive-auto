@@ -5,6 +5,7 @@ import { buildGraph, type GraphLine } from '../../tools/map/world/navmap.ts';
 import { NAV_FLAG } from '../../tools/map/world/nav-format.ts';
 import { buildRoadNetwork } from '../../tools/map/road-network.ts';
 import { roadMesh } from '../../tools/map/road-mesh.ts';
+import { ROAD_STYLE_CODES } from '../../tools/map/types.ts';
 import type { RoadLine } from '../../tools/map/roads.ts';
 import { NavGraph, findRoute } from './route.ts';
 import { DesignLayer, selection, edit } from './road-design.ts';
@@ -103,6 +104,28 @@ describe('Road design', () => {
     const design = new RibbonDesign(roads, path.slice(0, 1));
     assert.deepEqual(painted(design.bind(ribbon(a, over))!), [20, 100, 0, 80]);
     assert.equal(design.bind(ribbon(b, over)), undefined);
+  });
+  it('gives the strips where roads merge the road\'s surface, without its lines', () => {
+    for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }]] as const) {
+      const road = { ...first, cls };
+      const net = buildRoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, markings: 'centre-dashed-edges', axisOffset: 0, points: road.points, ...over }], area, { heightAt: () => 500 });
+      const l = net.lines[0]!;
+      l.openings = [{ s0: 30, s1: 50, u0: -l.ext, u1: 0.5 - l.hw }];
+      const { mesh } = roadMesh(net, area, origin);
+      const geo = new BufferGeometry();
+      geo.setIndex(mesh.indices);
+      geo.setAttribute('position', new Float32BufferAttribute(mesh.positions, 3));
+      geo.setAttribute('uv', new Float32BufferAttribute(mesh.uvs, 2));
+      geo.setAttribute('uv1', new Float32BufferAttribute(mesh.uvs2, 2));
+      geo.computeVertexNormals();
+      const design = new RibbonDesign(graph(road), [{ ...path[0]!, paint: 3 }]);
+      const s = design.bind(geo)!.getAttribute('vtRoadStyle');
+      const code = (cls === 'motorway' ? ROAD_STYLE_CODES['opening-motorway'] : ROAD_STYLE_CODES.opening) * 4;
+      const strips = Array.from({ length: s.count }, (_, i) => i).filter((i) => s.getY(i) === code && s.getZ(i) > 0);
+      assert.ok(strips.length > 0, cls);
+      for (const i of strips) assert.equal(s.getZ(i), 1 + style.surface, 'the surface, no paint');
+      assert.equal(design.skipped, false);
+    }
   });
   it('preserves both sides on reset, isolates maps and detects a reused graph index', () => {
     const cut = selection(g, [at(30), at(60)], style)!;

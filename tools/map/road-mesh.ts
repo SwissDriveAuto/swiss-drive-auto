@@ -18,7 +18,7 @@
 import type { Rect } from '../lib/geometry.ts';
 import { srgbToLinear } from '../house/gltf.ts';
 import { Mesh } from '../house/mesh.ts';
-import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type NetNode, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
@@ -165,6 +165,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
     const code = styleCode(line.markings, line.surface) + inTunnel;
     const capCode = styleCode('junction', line.surface) + inTunnel;
+    const openCode = styleCode(line.markings === 'motorway' ? 'opening-motorway' : 'opening', line.surface) + inTunnel;
     const sideCode = styleCode('deck-side', line.surface);
     const sideColour = colour.map((c) => c * 0.6);
     useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.width);
@@ -206,6 +207,24 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
         }
         prev = next;
         prevTop = [l, r, hl, hr, s];
+      }
+      // plain asphalt over the edge lines and the verge where the road runs into another (drawn after the ribbon, on its surface)
+      for (const o of line.openings ?? []) {
+        const [o0, o1] = [Math.max(s0, o.s0), Math.min(s1, o.s1)];
+        if (o1 - o0 < 0.01) continue;
+        let before: [number, number] | undefined;
+        for (const s of stations(line, o0, o1)) {
+          const st = stationAt(line, s);
+          const { h, b: bank } = profileAt(line.profile, s);
+          // as wide as the verge reaches, so none is drawn
+          const at = (u: number): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + 1, openCode, colour);
+          const pair: [number, number] = [at(o.u1), at(o.u0)];
+          if (before) {
+            tri(before[0], before[1], pair[1]);
+            tri(before[0], pair[1], pair[0]);
+          }
+          before = pair;
+        }
       }
     }
     // round caps at dead ends
@@ -285,7 +304,8 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
       }
       // the line's own ends (not where the square cuts it): a dead end is capped, a join has its mitred offset
       const own = [a < 1e-6, b > line.length - 1e-6] as const;
-      const caps = [0, 1].map((k) => own[k]! && (net.nodes[line.nodes[k]!]?.ends.length ?? 0) === 1) as [boolean, boolean];
+      const capped = (n: NetNode | undefined): boolean => n?.ends.length === 1 && n.kind !== 'join';
+      const caps = [0, 1].map((k) => own[k]! && capped(net.nodes[line.nodes[k]!])) as [boolean, boolean];
       const endOffsets = [0, 1].map((k) => {
         const o = own[k] ? line.joinOffset[k] : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;
