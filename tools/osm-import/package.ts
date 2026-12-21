@@ -98,16 +98,16 @@ export function writeGeoPackage(file: string, tables: Tables): void {
 /** GeoTIFF's code for a projection without an EPSG number; without any code geotiff.js takes the image for a map of the whole globe. */
 const USER_DEFINED = 32767;
 
-const geo = (minE: number, maxN: number, gsd: number, size: number) => ({ width: size, height: size, ModelPixelScale: [gsd, gsd, 0], ModelTiepoint: [0, 0, 0, minE, maxN, 0], ProjectedCSTypeGeoKey: USER_DEFINED, GTModelTypeGeoKey: 1, GTRasterTypeGeoKey: 1 });
+const geo = (minE: number, maxN: number, gsd: number, size: number, epsg = USER_DEFINED) => ({ width: size, height: size, ModelPixelScale: [gsd, gsd, 0], ModelTiepoint: [0, 0, 0, minE, maxN, 0], ProjectedCSTypeGeoKey: epsg, GTModelTypeGeoKey: 1, GTRasterTypeGeoKey: 1 });
 
-export function heightTiff(minE: number, maxN: number, gsd: number, size: number, height: (e: number, n: number) => number): Uint8Array {
+export function heightTiff(minE: number, maxN: number, gsd: number, size: number, height: (e: number, n: number) => number, epsg?: number): Uint8Array {
   const data = new Float32Array(size * size);
   for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) data[r * size + c] = height(minE + (c + 0.5) * gsd, maxN - (r + 0.5) * gsd);
-  return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size), SampleFormat: [3], BitsPerSample: [32], GDAL_NODATA: '-9999' }));
+  return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size, epsg), SampleFormat: [3], BitsPerSample: [32], GDAL_NODATA: '-9999' }));
 }
 
-export function rgbTiff(minE: number, maxN: number, gsd: number, size: number, data: Uint8Array): Uint8Array {
-  return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size), SamplesPerPixel: 3, PhotometricInterpretation: 2, BitsPerSample: [8, 8, 8] }));
+export function rgbTiff(minE: number, maxN: number, gsd: number, size: number, data: Uint8Array, epsg?: number): Uint8Array {
+  return new Uint8Array(writeArrayBuffer(data, { ...geo(minE, maxN, gsd, size, epsg), SamplesPerPixel: 3, PhotometricInterpretation: 2, BitsPerSample: [8, 8, 8] }));
 }
 
 /** The addresses in the columns of the official directory (tools/map/world/address.ts). */
@@ -116,13 +116,17 @@ export function addressCsv(list: readonly Address[]): string {
   return ['STN_LABEL;ADR_NUMBER;ZIP_LABEL;ADR_STATUS;ADR_EASTING;ADR_NORTHING', ...list.map((a) => [q(a.street), q(a.number), q(a.place), 'real', a.e.toFixed(1), a.n.toFixed(1)].join(';'))].join('\n');
 }
 
-/** Collects source files in a folder and writes their manifest. */
+/** A zip of one file. Its time is fixed, so the same contents give the same bytes and the build sees that nothing changed. */
+export const zipOne = (name: string, bytes: Uint8Array): Uint8Array => zipSync({ [name]: bytes }, { level: 6, mtime: new Date(1980, 0, 1) });
+
+/** Collects source files in a folder and writes their manifest, after the entries in `kept`. */
 export class SourcePackage {
   readonly dir: string;
-  private readonly entries: ManifestEntry[] = [];
+  private readonly entries: ManifestEntry[];
 
-  constructor(dir: string) {
+  constructor(dir: string, kept: readonly ManifestEntry[] = []) {
     this.dir = dir;
+    this.entries = [...kept];
   }
 
   async add(collection: string, dataset: string, asset: string, bytes: Uint8Array, date: string): Promise<void> {
@@ -140,7 +144,7 @@ export class SourcePackage {
     const bytes = new Uint8Array(await readFile(tmp));
     await rm(tmp);
     const id = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-    await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipSync({ [`osm_${id}.gpkg`]: bytes }, { level: 6 }), date);
+    await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipOne(`osm_${id}.gpkg`, bytes), date);
   }
 
   async finish(info: Pick<Manifest, 'source' | 'open'>): Promise<void> {

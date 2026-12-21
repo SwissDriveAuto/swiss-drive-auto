@@ -11,7 +11,7 @@ export interface Converter {
   readonly id: string;
   fromWgs84(g: Wgs84): { e: number; n: number };
   toWgs84(p: { e: number; n: number }): Wgs84;
-  /** The projection the source manifest names (`open.frame`); none for LV95, whose files have no `open` block. */
+  /** The projection the source manifest names (`open.frame`); none for LV95, the grid of a manifest without one. */
   readonly frame?: LocalFrame;
 }
 

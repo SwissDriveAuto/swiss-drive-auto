@@ -689,7 +689,8 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     generator: GENERATOR,
     created: now.toISOString(),
     origin: plan.origin,
-    crs: files.open ? { horizontal: 'local', vertical: 'EGM2008', frame: WORLD_AXES, projection: files.open.frame } : { horizontal: 'EPSG:2056', vertical: 'LN02', frame: WORLD_AXES },
+    // other open data than swisstopo's may be in LV95 too: only a frame of its own makes the package a local one
+    crs: files.open?.frame ? { horizontal: 'local', vertical: 'EGM2008', frame: WORLD_AXES, projection: files.open.frame } : { horizontal: 'EPSG:2056', vertical: 'LN02', frame: WORLD_AXES },
     area: { minX: plan.extent.minE - plan.origin.e0, maxX: plan.extent.maxE - plan.origin.e0, minZ: plan.origin.n0 - plan.extent.maxN, maxZ: plan.origin.n0 - plan.extent.minN },
     grid: g,
     levels: plan.levels,

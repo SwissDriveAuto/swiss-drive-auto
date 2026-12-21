@@ -40,9 +40,15 @@ export function sampleRaster(r: Raster, x: number, y: number, band = 0, smooth =
   return v;
 }
 
+/** Parts each edge of a rectangle is cut into to find its box in degrees; even, so the middle is one of the points. */
+const BBOX_STEPS = 16;
+
 /** The box in degrees round a rectangle of the grid. */
 export function frameBbox(grid: Converter, r: Rect, pad = 0): BboxWgs84 {
-  const pts = [r.minE - pad, (r.minE + r.maxE) / 2, r.maxE + pad].flatMap((e) => [r.minN - pad, r.maxN + pad].map((n) => grid.toWgs84({ e, n })));
+  // points along the edges too: a parallel is not straight in the grid, so a wide box reaches farthest between its corners
+  const along = (min: number, max: number): number[] => Array.from({ length: BBOX_STEPS + 1 }, (_, i) => min - pad + ((max - min + 2 * pad) * i) / BBOX_STEPS);
+  const [es, ns] = [along(r.minE, r.maxE), along(r.minN, r.maxN)];
+  const pts = [...es.flatMap((e) => [ns[0]!, ns.at(-1)!].map((n) => grid.toWgs84({ e, n }))), ...ns.flatMap((n) => [es[0]!, es.at(-1)!].map((e) => grid.toWgs84({ e, n })))];
   return [Math.min(...pts.map((p) => p.lon)), Math.min(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lon)), Math.max(...pts.map((p) => p.lat))];
 }
 

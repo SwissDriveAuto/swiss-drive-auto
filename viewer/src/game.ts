@@ -1037,7 +1037,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       source: v.source,
       attribution: attributionText,
       ...(options.source?.credits?.terms ? { terms: options.source.credits.terms } : {}),
-      ...(projectionOf(v.manifest) ? { mapSource: 'OpenStreetMap' } : {}),
+      // (open data in LV95 has no projection of its own; its datasets say so)
+      ...(v.manifest.sources.length && v.manifest.sources.every((s) => s.collection === 'open-data') ? { mapSource: 'OpenStreetMap' } : {}),
       extent: v.extent,
       scene,
       player: () => {
