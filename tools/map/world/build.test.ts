@@ -235,6 +235,15 @@ describe('world build', () => {
     assert.deepEqual(third.manifest.terrain.tiles, manifest.terrain.tiles);
   });
 
+  it('rebuilds the roads when heights change as far out as their network reads them', async () => {
+    const at = (beyond: number, gsd = 2) => ({ ...opts.files.terrain[0]!, gsd, rect: { minE: area.maxE + beyond, maxE: area.maxE + beyond + 1000, minN: c.n, maxN: c.n + 1000 } });
+    const roads = async (beyond: number, gsd?: number) => (await buildWorld({ ...opts, files: { ...opts.files, terrain: [...opts.files.terrain, at(beyond, gsd)] }, dryRun: true })).preview!.roads!;
+    assert.deepEqual(await roads(200), { build: 1, skip: 0 });
+    // coarser heights too: they are read where there are no finer ones
+    assert.deepEqual(await roads(200, 10), { build: 1, skip: 0 });
+    assert.deepEqual(await roads(2000), { build: 0, skip: 1 });
+  });
+
   it('builds only a sub-area and only some levels when asked', async () => {
     const sub = await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-part'), only: { minE: c.e - 100, minN: c.n - 100, maxE: c.e + 100, maxN: c.n + 100 }, levels: [0, 1, 2, 3], layers: ['terrain'] });
     const leaves = sub.manifest.terrain.tiles.filter((t) => t[0] === 3);

@@ -20,6 +20,7 @@ Maps outside Switzerland, a livelier picture and race leaderboards. Not breaking
 - New exports: `raceTable` (the races table for a host's tab, with the host's typical time in the time column), `memoryLeaderboard`, `rankBoard`, `openingClass`, `BOARD_PAGE_SIZE`, `BOARD_MANY_PLAYS` and their types; icon `board`.
 - The box after a finish (`race.finished`) shows for every counted finish, with the race's name and its "All times" icon above the plugins' content.
 - "Test from here" on a ramp after the finish of a sprint is no longer disabled: the car starts behind the ramp, and the run has no gate left to pass. `raceReady` and `raceStarted` then give `fromGate` equal to the number of run gates (`runGates(race).length`).
+- Road style codes `opening` (9) and `opening-motorway` (10): the plain strips where the lines of merging roads stop. The road designer gives them the road's surface. An older engine draws them as plain asphalt.
 - `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
 - The race editor on the map moves through the points with **First**, **Previous**, **Next** and **Last** on one line (`RaceEditor.stepToEnd`).
 

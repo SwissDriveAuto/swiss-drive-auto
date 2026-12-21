@@ -14,7 +14,7 @@ import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, datasetYear, DHM25_COLLECTION, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
-import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
@@ -30,7 +30,7 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 8, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 5, far: 2, nav: 2, map: 1, ground: 4, address: 1, dhm25: 1, 'roads-national': 9, 'address-national': 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 10, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 5, far: 2, nav: 2, map: 2, ground: 4, address: 1, dhm25: 1, 'roads-national': 11, 'address-national': 1 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
@@ -263,7 +263,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
@@ -274,7 +274,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         // its profiles read the region's 2 m heights where it has them
         after: heightIds,
         kind: 'roads-national',
-        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
         deps: ['fill'],
         priority: -2,
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),

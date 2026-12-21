@@ -1,5 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, type Mesh } from 'three';
-import { ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
+import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { NAV_CLASSES, NAV_FLAG } from '../../tools/map/world/nav-format.ts';
 import type { NavGraph } from './route.ts';
 import type { Span } from './road-design.ts';
@@ -59,6 +59,11 @@ function clip(poly: Vertex[], cut: number, side: number) {
   return out;
 }
 
+const styleOf = (code: number): number => Math.floor((code % ROAD_TUNNEL_CODE) / 4);
+/** A strip over a ribbon's edge where roads merge: it takes the road's surface, but no markings. */
+const isOpening = (style: number): boolean => style === ROAD_STYLE_CODES.opening || style === ROAD_STYLE_CODES['opening-motorway'];
+const isMotorway = (style: number): boolean => style === ROAD_STYLE_CODES.motorway || style === ROAD_STYLE_CODES['opening-motorway'];
+
 export class RibbonDesign {
   readonly groups = new Map<number, Group>();
   readonly graph: NavGraph;
@@ -102,16 +107,18 @@ export class RibbonDesign {
     // road-mesh.ts emits left then right at each station, including chunk cuts.
     const centres = new Map<number, Point>();
     for (let i = 0; i + 1 < pos.count; i++) {
-      if (uv.getX(i) <= 0 || uv.getX(i) !== -uv.getX(i + 1) || uv.getY(i) !== uv.getY(i + 1)) continue;
       const code = style.getY(i);
-      if (code !== style.getY(i + 1) || Math.floor((code % ROAD_TUNNEL_CODE) / 4) >= ROAD_STYLE_CODES.junction) continue;
+      const [u, u1] = [uv.getX(i), uv.getX(i + 1)];
+      const opening = isOpening(styleOf(code));
+      if (code !== style.getY(i + 1) || uv.getY(i) !== uv.getY(i + 1) || centres.has(i)) continue;
+      if (opening ? u <= u1 : u <= 0 || u !== -u1 || styleOf(code) >= ROAD_STYLE_CODES.junction) continue;
       // Divided motorway graph lines run near the inner edge. Reverse the package
       // builder's shift to the right using the mitred left vector of this station.
-      const motorway = Math.floor((code % ROAD_TUNNEL_CODE) / 4) === ROAD_STYLE_CODES.motorway;
-      const shift = motorway ? (style.getX(i) - 0.5) / uv.getX(i) : 0;
-      const centre = { x: (pos.getX(i) + pos.getX(i + 1)) / 2, z: (pos.getZ(i) + pos.getZ(i + 1)) / 2 };
-      centre.x += shift * (pos.getX(i) - centre.x);
-      centre.z += shift * (pos.getZ(i) - centre.z);
+      const half = opening ? style.getX(i) - 1 - ROAD_SHOULDERS.paved : style.getX(i);
+      const line = isMotorway(styleOf(code)) ? half - 0.5 : 0;
+      // the point of the station at that lateral offset, from its two vertices
+      const t = (line - u1) / (u - u1);
+      const centre = { x: pos.getX(i + 1) + t * (pos.getX(i) - pos.getX(i + 1)), z: pos.getZ(i + 1) + t * (pos.getZ(i) - pos.getZ(i + 1)) };
       centres.set(i, centre);
       centres.set(i + 1, centre);
     }
@@ -124,7 +131,7 @@ export class RibbonDesign {
       const b = centres.get(other);
       if (!b || !near(b) || ids.some((i) => centres.get(i) !== a && centres.get(i) !== b)) continue;
       const code = style.getY(ids[0]!);
-      const motorway = Math.floor((code % ROAD_TUNNEL_CODE) / 4) === ROAD_STYLE_CODES.motorway;
+      const motorway = isMotorway(styleOf(code));
       const hit = match(this.graph, a, b, code >= ROAD_TUNNEL_CODE, motorway ? Math.sign(uv.getY(other) - uv.getY(ids[0]!)) : 0);
       if (!hit) {
         // A bounding box may contain unrelated roads or a sub-millimetre
@@ -136,12 +143,13 @@ export class RibbonDesign {
       const spans = this.groups.get(hit.edge)?.spans.filter((s) => s.hi > Math.min(hit.a, hit.b) && s.lo < Math.max(hit.a, hit.b));
       if (!spans?.length) continue;
       const hw = style.getX(ids[0]!);
-      if (spans.some((s) => s.paint && hw * 2 < (s.paint === 6 ? 9 : s.paint === 5 ? 6 : s.paint === 4 ? 3 : 5))) this.narrow = true;
+      const opening = isOpening(styleOf(code));
+      if (!opening && spans.some((s) => s.paint && hw * 2 < (s.paint === 6 ? 9 : s.paint === 5 ? 6 : s.paint === 4 ? 3 : 5))) this.narrow = true;
       const poly = ids.map((i) => ({
         d: centres.get(i) === a ? hit.a : hit.b,
         values: [pos.getX(i), pos.getY(i), pos.getZ(i), normal.getX(i), normal.getY(i), normal.getZ(i), uv.getX(i), uv.getY(i), hw, style.getY(i)],
       }));
-      changed.set(j, { poly, spans });
+      changed.set(j, { poly, spans: opening ? spans.map((s) => ({ ...s, paint: 0 })) : spans });
     }
     if (!changed.size) return;
     const positions: number[] = [],
