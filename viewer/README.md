@@ -244,6 +244,16 @@ Since spec v0.12 the road meshes carry road coordinates (see `tools/map/README.m
 - **Order:** the material is transparent without depth writes and drawn in one pass with a polygon offset; the package orders each chunk's triangles (unpaved, paved by width, junction patches, bridges), so overlaps never flicker. One draw call per chunk, as before.
 - **Older packages** without road coordinates keep the plain unlit vertex colours.
 
+### Road styles
+
+Open Road styles on the map and click two road points. The highlighted path follows the shortest connected graph geometry in either direction, including partial first and last edges. Via point steers it through one branch. A tie at a crossing needs a click farther along the desired road. Disconnected or retraced selections are rejected.
+
+Cantonal, village, worn rural, country and two or three lane motorway presets set initial markings and surface. Change either independently. Choose fresh or worn asphalt, compacted dirt, gravel, rounded cobbles, straight or fan setts, or slabs. Close the map to inspect the preview while driving. Reopen it to apply, reset the selected span to map style or cancel. Apply, reset, undo and redo save the layer. Undo history lasts for the visit.
+
+The local viewer stores a versioned layer in the user's browser per map path and origin. Other hosts opt in and can supply read-only storage (see [`ENGINE.md`](ENGINE.md)). Graph indices are checked against the stored geometry and road attributes on load and graph replacement. Changed references are flagged and skipped. The viewer matches the two stations of each streamed ribbon segment against the simplified graph, accounting for divided motorway offsets and tunnels. Ambiguous matches, shared junction patches, end caps, deck sides and legacy meshes without road coordinates keep the package appearance. The graph is simplified to metre accuracy, so the exact graph cut can differ slightly from the source centreline.
+
+Markings fit the existing width, with a warning for narrow loaded roads. Filtered textures shade the relief. The design changes only rendering. The package, elevation, grip, routes, collisions, speed, race timing and camera motion stay unchanged.
+
 ## Driving
 
 An optional arcade driving mode over the map (desktop only; it needs a world package with road centrelines). The viewer starts as always; nothing changes until you press V.
