@@ -6,9 +6,11 @@
  * list, an "All times" dialog with a tab of its own, and a "Popular" tab built with the engine's `raceTable`.
  */
 import {
+  FIRST_PLAYER,
   memoryLeaderboard,
   MemoryUserStore,
   PackageSource,
+  playerResults,
   RACE_CLASSES,
   raceRow,
   raceTable,
@@ -88,7 +90,8 @@ const examplePlugin: GamePlugin<GameHandle> = {
       const docs = (await Promise.all(entries.map((e) => store.get<RaceDoc>('races', e.id)))).filter((d): d is RaceDoc => !!d);
       const items = await Promise.all(
         docs.map(async (doc) => {
-          const results = await store.get<ResultDoc>('results', doc.id);
+          // the results of the first local player (a host without local players has only that one)
+          const results = playerResults(await store.get<ResultDoc>('results', doc.id), FIRST_PLAYER);
           const row = raceRow({ race: { id: doc.id, name: doc.name, kind: doc.kind, laps: doc.laps, gates: doc.checkpoints.length, ramps: doc.ramps.length }, ...(results ? { results } : {}) });
           return { row, stats: madeUpStats(doc.id), buttons: [{ label: 'Start', icon: 'start', onClick: () => void ctx.races.start(doc.id) }] };
         }),

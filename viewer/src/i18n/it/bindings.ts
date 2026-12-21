@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'avvia la gara',
   'bindings.action.raceAbort.label': 'Interrompi la gara (pad: tieni premuto)',
   'bindings.action.raceAbort.short': 'interrompi la gara (tieni premuto)',
+  'bindings.action.raceDriver.label': 'Alla partenza di una gara: guida il giocatore seguente',
+  'bindings.action.raceDriver.short': 'prossimo pilota',
   'bindings.action.designAdd.label': 'Aggiungi un checkpoint qui (nella posizione e direzione in cui sei tu o l’auto)',
   'bindings.action.designAdd.short': 'aggiungi checkpoint qui',
   'bindings.action.designAddRamp.label': 'Aggiungi una rampa qui',

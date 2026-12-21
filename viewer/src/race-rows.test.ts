@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, RECENT_RUNS, type PackageStamp, type ResultDoc } from './race-model.ts';
+import { addResult, FIRST_PLAYER, playerResults, RECENT_RUNS, RESULT_FORMAT, RESULT_VERSION, type PackageStamp, type PlayerResults, type ResultDoc } from './race-model.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, median, RACE_CLASSES, raceRow } from './race-rows.ts';
 
 const race = { id: 'sample-race', name: 'Sample sprint', kind: 'sprint' as const, laps: 1, gates: 3, ramps: 1 };
@@ -8,10 +8,10 @@ const stamp = { manifest: 'sample', roads: 'sample' } as unknown as PackageStamp
 const estimate = { length: 4200, seconds: 125 };
 
 /** Results after runs of these times in a class (newest last). */
-function runs(times: number[], c = RACE_CLASSES[0]!, prev?: ResultDoc): ResultDoc {
-  let doc = prev;
+function runs(times: number[], c = RACE_CLASSES[0]!, prev?: PlayerResults): PlayerResults {
+  let doc: ResultDoc | undefined = prev && { format: RESULT_FORMAT, version: RESULT_VERSION, id: race.id, created: '2026-01-01T00:00:00Z', updated: '2026-01-01T00:00:00Z', package: stamp, players: { [FIRST_PLAYER]: structuredClone(prev) } };
   for (const [i, time] of times.entries()) doc = addResult(doc, race.id, stamp, time, [], new Date(Date.UTC(2026, 0, 1, 0, i)), c).doc;
-  return doc!;
+  return playerResults(doc, FIRST_PLAYER)!;
 }
 
 describe('the category markers', () => {

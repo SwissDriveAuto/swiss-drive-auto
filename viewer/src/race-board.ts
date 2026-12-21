@@ -2,10 +2,11 @@
  * Race stats and leaderboards as data (no DOM): what a host gives for the races list (`RaceStats`: plays, the typical
  * time of all players and the last play, loaded once per drawn page by `PageStats`) and what the "All times" dialog
  * shows (`LeaderboardSource`: the categories with their plays, and pages of one row per player). Without a host, the
- * dialog's source is the player's own results (`localLeaderboard`); `memoryLeaderboard` ranks any list of rows the same
+ * dialog's source is the results of the players of this computer (`localLeaderboard`); `memoryLeaderboard` ranks any list of rows the same
  * way, for a host that has its rows at hand.
  */
 import { classKey, classResults, formatRaceTime, type RaceClass, type ResultDoc } from './race-model.ts';
+import type { Player } from './players.ts';
 import { RACE_CLASSES, classMarker, type RaceRow } from './race-rows.ts';
 import { activeLocale, t } from './locale.ts';
 
@@ -218,16 +219,27 @@ export function memoryLeaderboard(rows: readonly Omit<BoardEntry, 'rank'>[], cat
   };
 }
 
-/** The leaderboard of the player's own results (no host): one row per category driven, named `you`, its runs the ones kept. */
-export function localLeaderboard(results: Readonly<ResultDoc> | undefined, you: string): LeaderboardSource {
+/**
+ * The leaderboard of the players of this computer (no host): one row per player and category driven, named after the
+ * player, its runs the ones kept; `me` (the current driver) is the player's own row. Results of a player no longer in
+ * `players` are left out.
+ */
+export function localLeaderboard(results: Readonly<ResultDoc> | undefined, players: readonly Player[], me: string): LeaderboardSource {
   const categories: BoardCategory[] = [];
   const rows: Omit<BoardEntry, 'rank'>[] = [];
   for (const c of RACE_CLASSES) {
-    const r = classResults(results as ResultDoc | undefined, c);
-    const plays = r ? Math.max(r.recent.length, r.best ? 1 : 0) : 0;
-    const last = r?.recent[0]?.at ?? r?.best?.at;
+    let plays = 0;
+    let last: string | undefined;
+    for (const player of players) {
+      const r = results && Object.hasOwn(results.players, player.id) ? classResults(results.players[player.id], c) : undefined;
+      if (!r) continue;
+      const runs = Math.max(r.recent.length, r.best ? 1 : 0);
+      plays += runs;
+      const at = r.recent[0]?.at ?? r.best?.at;
+      if (at && (!last || Date.parse(at) > Date.parse(last))) last = at;
+      if (r.best) rows.push({ player: player.name, class: { ...c }, time: r.best.time, runs, ...(player.id === me ? { me: true } : {}) });
+    }
     categories.push({ class: { ...c }, plays, ...(last ? { last } : {}) });
-    if (r?.best) rows.push({ player: you, class: { ...c }, time: r.best.time, runs: plays, me: true });
   }
   return memoryLeaderboard(rows, categories);
 }

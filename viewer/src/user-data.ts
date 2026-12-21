@@ -6,4 +6,5 @@
 export { COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './user-store.ts';
 export { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, LAYOUT_TURN_TOLERANCE } from './race-course.ts';
 export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVerdict, LegLength } from './race-course.ts';
-export { checkRace, checkResult, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp } from './race-model.ts';
+export { checkRace, checkResult, playerResults, FIRST_PLAYER, RESULT_VERSION, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp, type ResultDoc, type PlayerResults } from './race-model.ts';
+export { checkPlayers, PLAYERS_FORMAT, PLAYERS_ID, type PlayersDoc, type Player } from './players.ts';

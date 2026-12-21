@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'lancer la course',
   'bindings.action.raceAbort.label': 'Abandonner la course (manette : maintenir)',
   'bindings.action.raceAbort.short': 'abandonner la course (maintenir)',
+  'bindings.action.raceDriver.label': 'Au départ d’une course : le joueur suivant conduit',
+  'bindings.action.raceDriver.short': 'pilote suivant',
   'bindings.action.designAdd.label': 'Ajouter un point de passage ici (à ta position et dans ta direction, ou celles de la voiture)',
   'bindings.action.designAdd.short': 'point de passage ici',
   'bindings.action.designAddRamp.label': 'Ajouter un tremplin ici',

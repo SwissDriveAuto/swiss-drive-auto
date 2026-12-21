@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'yarışı başlat',
   'bindings.action.raceAbort.label': 'Yarışı iptal et (kumanda: basılı tut)',
   'bindings.action.raceAbort.short': 'yarışı iptal et (basılı tut)',
+  'bindings.action.raceDriver.label': 'Bir yarış başlangıcında: sonraki oyuncu sürer',
+  'bindings.action.raceDriver.short': 'sonraki sürücü',
   'bindings.action.designAdd.label': 'Buraya bir kontrol noktası ekle (senin ya da arabanın durduğu yere ve yöne göre)',
   'bindings.action.designAdd.short': 'buraya kontrol noktası ekle',
   'bindings.action.designAddRamp.label': 'Buraya bir rampa ekle',

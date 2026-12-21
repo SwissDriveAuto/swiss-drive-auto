@@ -117,11 +117,12 @@ export async function boot(): Promise<GameHandle> {
     outline: './ch-overview.json',
     countryPlaces: './ch-places.json',
     ...(published || packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
+    // both stores stay on this computer, so the players' names may be kept in them (features.localPlayers)
     userStore: localServer ? new HttpUserStore() : new MemoryUserStore(),
     settingsStorage: storage,
     ...(storage && !published ? { roadStyles: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}),
     // `?imagery=0` / `?addresses=0`: play without the aerial imagery looks or the address layer, as a published map without them does
-    features: { imagery: params.get('imagery') !== '0', removals: localServer, xr: true, addresses: params.get('addresses') !== '0' },
+    features: { imagery: params.get('imagery') !== '0', removals: localServer, xr: true, addresses: params.get('addresses') !== '0', localPlayers: true },
     start: startPoint(params),
     visit: {
       settings: urlOptions(params),

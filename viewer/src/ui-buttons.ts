@@ -19,6 +19,7 @@ export const ICONS = {
   unpublish: '<path d="M12 4.5V16M7 11.5l5 5 5-5"/><path d="M5 15v4.5h14V15"/>',
   clear: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
   board: '<path d="M3 20h18"/><path d="M9 20V8.5h6V20"/><path d="M4.5 20v-7h4.5M15 15h4.5v5"/><path d="M12 3.2l.8 1.6 1.7.2-1.3 1.2.3 1.7-1.5-.8-1.5.8.3-1.7-1.3-1.2 1.7-.2z" fill="currentColor" stroke="none"/>',
+  merge: '<path d="M4.5 5.5l6.5 6.5M4.5 18.5l6.5-6.5h8.5"/><path d="M16 8.5l3.5 3.5-3.5 3.5"/>',
   centre: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/>',
 } as const;
 

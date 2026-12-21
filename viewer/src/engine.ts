@@ -68,10 +68,10 @@ export type { UserStore, Collection, StoredEntry } from './user-store.ts';
 export { DEFAULT_OPTIONS, RACE_TOP_SPEED_KMH, urlOptions } from './settings.ts';
 export type { Options, Settings } from './settings.ts';
 
-export { RACE_RULES_VERSION } from './race-model.ts';
+export { RACE_RULES_VERSION, FIRST_PLAYER, playerResults } from './race-model.ts';
 export { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresentation, LAYOUT_LENGTH_TOLERANCE, LAYOUT_MOVE_TOLERANCE, LAYOUT_TURN_TOLERANCE } from './race-course.ts';
 export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVerdict, LegLength } from './race-course.ts';
-export type { RaceDoc, PackageStamp, RaceClass, ResultDoc } from './race-model.ts';
+export type { RaceDoc, PackageStamp, RaceClass, ResultDoc, PlayerResults } from './race-model.ts';
 export { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, RACE_CLASSES, TIME_BANDS, TYPICAL_RUNS } from './race-rows.ts';
 export type { ClassMarker, ClassTimes, LapBand, RaceRow, RaceRowInput, TimeBand, TimeCell } from './race-rows.ts';
 export { raceTable } from './race-map.ts';

@@ -670,6 +670,35 @@ kbd {
   border-color: #ffd08a;
   background: linear-gradient(#e8902c, #b5641a);
 }
+#race-prompt .race-prompt-driver {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 155, 234, 0.6);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font: 600 14px system-ui, sans-serif;
+  cursor: pointer;
+}
+#race-prompt .race-prompt-driver:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+#race-prompt .race-prompt-driver .keycap {
+  min-width: 1.4em;
+  padding: 0 5px;
+  font-size: 12px;
+}
+.player-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+}
 #race-prompt .race-prompt-action:hover {
   filter: brightness(1.12);
 }
@@ -1285,4 +1314,72 @@ kbd {
   justify-content: space-between;
   gap: 6px;
   margin: 8px 0 0;
+}
+
+/* the players of this computer (players-dialog.ts), in the box of the "All times" dialog */
+.players-box {
+  width: min(440px, calc(100vw - 24px));
+}
+.players-box .players-intro {
+  margin: 2px 0 8px;
+  color: #b9c6ce;
+}
+.players-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.players-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.players-box .players-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  overflow-wrap: anywhere;
+}
+.players-box .players-pick.current {
+  background: rgba(255, 210, 26, 0.12);
+  border-color: rgba(255, 210, 26, 0.5);
+  font-weight: 600;
+}
+.players-box .players-pick small {
+  margin-left: auto;
+  color: #ffd21a;
+}
+.players-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.players-rename,
+.players-add,
+.players-merge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+.players-box input[type='text'] {
+  flex: 1 1 10em;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: #1a242c;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.players-merge {
+  margin: 0 0 10px;
 }

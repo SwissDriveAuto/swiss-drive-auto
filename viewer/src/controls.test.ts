@@ -106,13 +106,13 @@ describe('default keyboard bindings (characterisation)', () => {
     }
   });
 
-  it('trigger the same actions for every key in every mode (plus L, the new settings key and Enter for races)', () => {
+  it('trigger the same actions for every key in every mode (plus L, the new settings key, Enter for races and P for the next driver)', () => {
     const codes = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `Key${c}`).concat([...'0123456789'].map((d) => `Digit${d}`), ['Space', 'PageUp', 'PageDown', 'ArrowUp', 'ShiftLeft', 'Comma', 'Escape', 'Enter', 'F1']);
     for (const mode of MODES) {
       for (const code of codes) {
         // Enter starts a race (in the car; on foot it says to get in)
         // T lost the roads overlay (v0.34): outside the map it now teleports to the map's destination, as the map's own key
-        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : code === 'KeyT' ? 'map-teleport' : legacyAction(code);
+        const legacy = code === 'KeyL' ? 'mouse-lock' : code === 'Comma' ? 'settings' : code === 'Enter' ? 'race-start' : code === 'KeyT' ? 'map-teleport' : code === 'KeyP' ? 'race-driver' : legacyAction(code);
         assert.deepEqual(keyActions(b, code, mode), legacy ? [legacy] : [], `${code} in ${mode}`);
       }
     }

@@ -75,6 +75,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.raceStart.short': 'pradėti lenktynes',
   'bindings.action.raceAbort.label': 'Nutraukti lenktynes (pultas: laikyti)',
   'bindings.action.raceAbort.short': 'nutraukti lenktynes (laikyti)',
+  'bindings.action.raceDriver.label': 'Lenktynių starte: vairuoja kitas žaidėjas',
+  'bindings.action.raceDriver.short': 'kitas vairuotojas',
   'bindings.action.designAdd.label': 'Pridėti kontrolinį tašką čia (ten, kur ir kaip stovi tu ar automobilis)',
   'bindings.action.designAdd.short': 'pridėti kontrolinį tašką',
   'bindings.action.designAddRamp.label': 'Pridėti trampliną čia',

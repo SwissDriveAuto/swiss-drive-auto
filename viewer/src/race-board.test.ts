@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { addResult, type PackageStamp, type RaceClass, type ResultDoc } from './race-model.ts';
+import { addResult, FIRST_PLAYER, playerResults, type PackageStamp, type RaceClass, type ResultDoc } from './race-model.ts';
 import { RACE_CLASSES, raceRow } from './race-rows.ts';
 import { BOARD_MANY_PLAYS, cleanStats, hostTypicalLine, localLeaderboard, memoryLeaderboard, openingClass, ownTypicalLine, PageStats, playsTip, rankBoard, type BoardCategory, type RaceStats } from './race-board.ts';
 
@@ -10,9 +10,9 @@ const stamp = { manifest: 'sample', roads: 'sample' } as unknown as PackageStamp
 const signal = new AbortController().signal;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function runs(times: number[], c: RaceClass, prev?: ResultDoc): ResultDoc {
+function runs(times: number[], c: RaceClass, prev?: ResultDoc, player = FIRST_PLAYER, minute = 0): ResultDoc {
   let doc = prev;
-  for (const [i, time] of times.entries()) doc = addResult(doc, race.id, stamp, time, [], new Date(Date.UTC(2026, 0, 1, 0, i)), c).doc;
+  for (const [i, time] of times.entries()) doc = addResult(doc, race.id, stamp, time, [], new Date(Date.UTC(2026, 0, 1, 0, minute + i)), c, player).doc;
   return doc!;
 }
 
@@ -100,7 +100,7 @@ describe('the race stats of the list', () => {
   });
 
   it('the time keeps the own typical time with the host\'s in the tooltip; a host\'s table shows the host\'s with the own in the tooltip', () => {
-    const own = raceRow({ race, results: runs([100, 104], carTrees) });
+    const own = raceRow({ race, results: playerResults(runs([100, 104], carTrees), FIRST_PLAYER)! });
     const host: RaceStats = { plays: 42, typical: { time: 95.5, class: car }, last: '2026-01-05T10:00:00Z' };
     assert.equal(own.time?.kind, 'typical');
     assert.equal(hostTypicalLine(host), 'Typical time of all players (Car · without trees): 1:35.50');
@@ -150,17 +150,28 @@ describe('the leaderboard', () => {
     assert.equal((await source.page({ class: bike, page: 0, size: 2, signal })).mine, undefined);
   });
 
-  it('without a host: the player\'s own results, one row per category driven', async () => {
+  const sampleA = { id: FIRST_PLAYER, name: 'Sample A', colour: '#3b82f6' };
+  const sampleB = { id: 'player-2', name: 'Sample B', colour: '#ef4444' };
+
+  it('without a host: the results of the players of this computer, one row per player and category driven', async () => {
     const results = runs([70, 66, 68], bike, runs([100, 98], carTrees));
-    const source = localLeaderboard(results, 'You');
+    const source = localLeaderboard(results, [sampleA], FIRST_PLAYER);
     const categories = await source.categories(signal);
     assert.deepEqual(categories.map((c) => c.plays), [2, 0, 0, 3]);
     assert.equal(categories[3]!.last, '2026-01-01T00:02:00.000Z');
     assert.equal(categories[1]!.last, undefined);
     const page = await source.page({ page: 0, size: 20, signal });
-    assert.deepEqual(page.entries.map((r) => [r.player, r.time, r.runs, r.rank, r.me]), [['You', 66, 3, 1, true], ['You', 98, 2, 1, true]]);
+    assert.deepEqual(page.entries.map((r) => [r.player, r.time, r.runs, r.rank, r.me]), [['Sample A', 66, 3, 1, true], ['Sample A', 98, 2, 1, true]]);
     assert.equal(page.mine, 0);
-    const none = localLeaderboard(undefined, 'You');
+    // two players on the same race: each their own row, the driver's marked; a player no longer listed is left out
+    const two = runs([95, 99], carTrees, runs([110], carTrees, runs([90], carTrees, results, 'player-9'), 'player-2', 10), 'player-2', 20);
+    const board = localLeaderboard(two, [sampleA, sampleB], 'player-2');
+    const rows = (await board.page({ class: carTrees, page: 0, size: 20, signal })).entries;
+    assert.deepEqual(rows.map((r) => [r.player, r.time, r.runs, r.rank, !!r.me]), [['Sample B', 95, 3, 1, true], ['Sample A', 98, 2, 2, false]]);
+    const cats2 = await board.categories(signal);
+    assert.equal(cats2[0]!.plays, 5);
+    assert.equal(cats2[0]!.last, '2026-01-01T00:21:00.000Z');
+    const none = localLeaderboard(undefined, [sampleA], FIRST_PLAYER);
     assert.deepEqual((await none.page({ page: 0, size: 20, signal })).entries, []);
     assert.equal(openingClass(await none.categories(signal)), undefined);
   });
