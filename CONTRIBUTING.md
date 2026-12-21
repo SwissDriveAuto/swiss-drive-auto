@@ -26,17 +26,18 @@ No `Signed-off-by` line is needed.
 
 You can improve the map directly inside the viewer using its built-in tools and designers:
 
-- **Road styles and look** (see [Roads](viewer/README.md#roads)): adjust road surface and marking styles on the map.
-- **Removals** (see [Settings — Removed objects](viewer/README.md#settings) and [Map and routes](viewer/README.md#map-and-routes)): remove misplaced buildings or trees from the map and review or restore removed objects in Settings.
+- **Road styles** (see [Road styles](viewer/README.md#road-styles)): change the surface and the markings of a stretch of road, from the map.
+- **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
 
 ### Where edits are saved
 
-Edits are saved locally under `USER_DIR` (default `data/user`, git-ignored) in per-collection JSON files (`races`, `drafts`, `results`, `ghosts`, `removals`), with previous versions backed up as `<id>.json.bak` (see [Races — Storage](viewer/README.md#races)).
+- Races and removals are JSON files in the user folder, `USER_DIR` (default `data/user`, git-ignored): `races/<id>.json`, `removals/buildings.json` and `removals/trees.json` (see "Storage" in [Races](viewer/README.md#races)).
+- Road styles are saved in your browser, for each map, not in `USER_DIR`. They cannot be exported as a file yet.
 
 ### Exporting and sending your edits
 
-To share your map improvements, back up or export the relevant JSON files from `USER_DIR` and attach or submit them in a pull request or issue (automated export and import of contributions is tracked in #29).
+To send races or removals, attach the JSON files to an issue. Road styles cannot be sent yet. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
 
 All map-data improvements you contribute are licensed under the **ODbL** (with contents under the DbCL), as described in [LICENSE-DATA.md](LICENSE-DATA.md).
 
