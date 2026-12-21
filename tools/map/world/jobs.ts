@@ -42,6 +42,7 @@ import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { clipPolyline, coverBuried, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -392,11 +393,12 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const t0 = performance.now();
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   const area = pad(ctx.area, NETWORK_MARGIN);
-  const read = readRoads(gpkg, area, { tunnels: true });
+  // read further than the network reaches: a ramp just inside may be joined to its road by a connector just outside
+  const read = readRoads(gpkg, pad(area, CONNECTOR_REACH), { tunnels: true });
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);
-    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN)));
+    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN + CONNECTOR_REACH)));
   }
   // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
   const { heights } = worker(ctx);
@@ -436,6 +438,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   // per class: line features and their length inside the area
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
+    if (l.connector) continue;
     let length = 0;
     for (const piece of clipPolyline(l.points, ctx.area))
       for (let i = 3; i < piece.points.length; i += 3) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
@@ -540,6 +543,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   await put(path.join(ctx.out, tunnelsFile), tunnelsJson);
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
+    if (l.connector) continue;
     let length = 0;
     for (let i = 3; i < l.points.length; i += 3) length += Math.hypot(l.points[i]! - l.points[i - 3]!, l.points[i + 1]! - l.points[i - 2]!);
     const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };

@@ -18,7 +18,7 @@
 import type { Rect } from '../lib/geometry.ts';
 import { srgbToLinear } from '../house/gltf.ts';
 import { Mesh } from '../house/mesh.ts';
-import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type NetNode, type P2, type RoadNetwork } from './road-network.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
@@ -285,7 +285,8 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
       }
       // the line's own ends (not where the square cuts it): a dead end is capped, a join has its mitred offset
       const own = [a < 1e-6, b > line.length - 1e-6] as const;
-      const caps = [0, 1].map((k) => own[k]! && (net.nodes[line.nodes[k]!]?.ends.length ?? 0) === 1) as [boolean, boolean];
+      const capped = (n: NetNode | undefined): boolean => n?.ends.length === 1 && n.kind !== 'join';
+      const caps = [0, 1].map((k) => own[k]! && capped(net.nodes[line.nodes[k]!])) as [boolean, boolean];
       const endOffsets = [0, 1].map((k) => {
         const o = own[k] ? line.joinOffset[k] : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;

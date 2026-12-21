@@ -83,6 +83,8 @@ export interface RoadLine {
   /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
   covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
+  /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
+  connector?: boolean;
   /**
    * How far the drawn road's centre lies to the right of the line, m. A
    * swissTLM3D motorway line runs along the inner (left) edge of its
@@ -139,6 +141,13 @@ export function roadSurface(belagsart: string | null, width: number): RoadSurfac
   return width >= 3 ? 'paved' : 'path';
 }
 
+/**
+ * Whether a line is a swissTLM3D connector. Those have no value (`k_W`) for
+ * their surface; the link roads of an OpenStreetMap import have the same
+ * class but are real roads, with a surface.
+ */
+export const isConnector = (a: { objektart: string; belagsart?: string | null }): boolean => a.objektart === 'Verbindung' && a.belagsart === 'k_W';
+
 export type RoadSkip = 'tunnel' | 'other';
 
 /** How a road is drawn, or why it is not (tunnels unless kept; lines in buildings; ferries, car trains and via ferratas, which have no road class width). */
@@ -151,6 +160,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const axisOffset = a.objektart === 'Autobahn' && a.richtungsgetrennt === 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   if (tunnel) line.tunnel = true;
+  if (isConnector(a)) line.connector = true;
   const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
   if (covered && opts.tunnels) line.covered = covered;
   if ((tunnel || line.covered) && typeof a.name === 'string' && a.name.trim()) line.name = a.name.trim();
