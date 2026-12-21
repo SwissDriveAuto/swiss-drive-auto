@@ -173,6 +173,11 @@ export class RaceEditor {
     this.select(items[i]);
   }
 
+  /** Selects the first or the last item in the race order. */
+  stepToEnd(end: 'first' | 'last'): void {
+    this.select(this.items().at(end === 'first' ? 0 : -1));
+  }
+
   /** The pose of a selection (undefined when it does not exist). */
   pose(s: Selection | undefined = this.selection): (Pose & { width?: number }) | undefined {
     if (!s) return undefined;

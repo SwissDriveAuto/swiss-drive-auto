@@ -21,6 +21,7 @@ Maps outside Switzerland, a livelier picture and race leaderboards. Not breaking
 - The box after a finish (`race.finished`) shows for every counted finish, with the race's name and its "All times" icon above the plugins' content.
 - "Test from here" on a ramp after the finish of a sprint is no longer disabled: the car starts behind the ramp, and the run has no gate left to pass. `raceReady` and `raceStarted` then give `fromGate` equal to the number of run gates (`runGates(race).length`).
 - `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
+- The race editor on the map moves through the points with **First**, **Previous**, **Next** and **Last** on one line (`RaceEditor.stepToEnd`).
 
 ## 0.2.10 — 2026-12-19
 
