@@ -463,7 +463,19 @@
 }
 #map-screen .race-steps button {
   flex: 1 1 auto;
+  /* on a very narrow screen a long word breaks inside its button, never past the panel */
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding-inline: 4px;
+}
+@media (max-width: 380px) {
+  #map-screen .race-steps {
+    gap: 2px;
+  }
+  #map-screen .race-steps button {
+    font-size: 10.5px;
+    padding-inline: 1px;
+  }
 }
 #map-screen .map-top {
   /* search results over the races panel */
