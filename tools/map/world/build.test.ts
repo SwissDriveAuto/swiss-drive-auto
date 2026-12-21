@@ -236,9 +236,11 @@ describe('world build', () => {
   });
 
   it('rebuilds the roads when heights change as far out as their network reads them', async () => {
-    const at = (beyond: number) => ({ ...opts.files.terrain[0]!, gsd: 2, rect: { minE: area.maxE + beyond, maxE: area.maxE + beyond + 1000, minN: c.n, maxN: c.n + 1000 } });
-    const roads = async (beyond: number) => (await buildWorld({ ...opts, files: { ...opts.files, terrain: [...opts.files.terrain, at(beyond)] }, dryRun: true })).preview!.roads!;
+    const at = (beyond: number, gsd = 2) => ({ ...opts.files.terrain[0]!, gsd, rect: { minE: area.maxE + beyond, maxE: area.maxE + beyond + 1000, minN: c.n, maxN: c.n + 1000 } });
+    const roads = async (beyond: number, gsd?: number) => (await buildWorld({ ...opts, files: { ...opts.files, terrain: [...opts.files.terrain, at(beyond, gsd)] }, dryRun: true })).preview!.roads!;
     assert.deepEqual(await roads(200), { build: 1, skip: 0 });
+    // coarser heights too: they are read where there are no finer ones
+    assert.deepEqual(await roads(200, 10), { build: 1, skip: 0 });
     assert.deepEqual(await roads(2000), { build: 0, skip: 1 });
   });
 

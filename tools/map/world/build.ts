@@ -30,7 +30,7 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 9, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 5, far: 2, nav: 2, map: 2, ground: 4, address: 1, dhm25: 1, 'roads-national': 10, 'address-national': 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 10, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 5, far: 2, nav: 2, map: 2, ground: 4, address: 1, dhm25: 1, 'roads-national': 11, 'address-national': 1 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];
@@ -263,7 +263,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
@@ -274,7 +274,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         // its profiles read the region's 2 m heights where it has them
         after: heightIds,
         kind: 'roads-national',
-        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain.filter((t) => t.gsd <= 2), networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
         deps: ['fill'],
         priority: -2,
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),

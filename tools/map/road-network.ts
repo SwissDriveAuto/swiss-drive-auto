@@ -513,6 +513,15 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   const made = (srcs: readonly RoadLine[]): number[] => srcs.flatMap((s) => madeFrom.get(s) ?? []);
   for (const t of merged.tapers) for (const a of made([...t.pieces, t.tail])) for (const b of made(t.hosts)) meet(a, b);
   for (const node of junctions.keys()) for (const a of node.ends) for (const b of node.ends) meet(a.line, b.line);
+  // also of one that lies outside the area (its other arms may not even be read), so a road is painted the same in the next block
+  const meeting = new Map<string, RoadLine[]>();
+  for (const l of merged.lines) if (madeFrom.has(l)) for (const i of [0, l.points.length - 3]) {
+    const p: P2 = [l.points[i]!, l.points[i + 1]!];
+    if (p[0] >= area.minE && p[0] <= area.maxE && p[1] >= area.minN && p[1] <= area.maxN) continue;
+    const k = keyOf(p);
+    meeting.set(k, [...(meeting.get(k) ?? []), l]);
+  }
+  for (const arms of meeting.values()) for (const a of made(arms)) for (const b of made(arms)) meet(a, b);
   // the tip where two roads part can lie beside the line either goes on as
   const goesOnAs = (i: number): number[] => net.lines[i]!.nodes.flatMap((n) => (n >= 0 && net.nodes[n]!.kind === 'join' ? net.nodes[n]!.ends.map((e) => e.line) : [])).filter((j) => j !== i);
   for (const [a, others] of [...merging].map(([i, o]) => [i, [...o]] as const)) for (const b of others) for (const c of goesOnAs(b)) if (!goesOnAs(a).includes(c)) meet(a, c);
@@ -936,6 +945,8 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
 
 /** A ramp goes from the height of its taper to its own at no more than about this grade on top of its own, where it is long enough. */
 const RAMP_GRADE = 0.05;
+/** It does so within this distance, m: with the taper before it, that lies in the network of every block the ramp reaches (jobs.ts). */
+const RAMP_REACH = 60;
 
 /**
  * Lays the tapers on the surface of the road they share (its cross-fall
@@ -974,54 +985,88 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
         d.b[k] = grade * dot(left, dir) + bank * dot(left, leftOf(dir));
       }
     }
-    // where the taper meets the ramp
+  };
+  /** Where a taper meets its ramp: the ramp's end, and the taper's height, grade (over its last metres, away from the ramp's end) and bank there. */
+  const meeting = (t: Taper<RoadLine>): RampEnd | undefined => {
     const tailPoint = t.tailAtStart ? 0 : t.tail.points.length - 3;
     const meet = keyOf([t.tail.points[tailPoint]!, t.tail.points[tailPoint + 1]!]);
     const endAt = (ids: readonly number[]): LineEnd | undefined => {
       for (const line of ids) for (const atStart of [true, false]) if (keyOf(net.lines[line]!.pts[atStart ? 0 : net.lines[line]!.pts.length - 1]!) === meet) return { line, atStart };
       return undefined;
     };
-    const a = endAt(pieces);
+    const a = endAt(t.pieces.flatMap((p) => madeFrom.get(p) ?? []));
     const b = endAt(madeFrom.get(t.tail) ?? []);
-    if (!a || !b) return;
-    const ramp = net.lines[b.line]!;
-    const d = dense[b.line]!;
-    const last = (e: LineEnd, arr: 'h' | 'b', back = 0): number => { const v = dense[e.line]![arr]; return e.atStart ? v[Math.min(v.length - 1, back)]! : v[Math.max(0, v.length - 1 - back)]!; };
-    // the taper goes on past its end: its height, its grade (over its last metres) and its bank
-    const h0 = last(a, 'h');
-    const back = Math.min(dense[a.line]!.h.length - 1, Math.ceil(4 / dense[a.line]!.step));
-    const grade = (h0 - last(a, 'h', back)) / (back * dense[a.line]!.step);
+    if (!a || !b) return undefined;
+    const { h, b: bank, step } = dense[a.line]!;
+    const last = (v: readonly number[], back = 0): number => (a.atStart ? v[Math.min(v.length - 1, back)]! : v[Math.max(0, v.length - 1 - back)]!);
+    const back = Math.min(h.length - 1, Math.ceil(4 / step));
     // the two run on in one direction when one starts where the other ends
-    const b0 = last(a, 'b') * (a.atStart === b.atStart ? -1 : 1);
-    // the ramp's first metres are one curve from the taper's height and grade to the ramp's own (whatever dip the ground has in
-    // between); where the ramp really lies at another height that takes longer
-    const own = { ...d, h: [...d.h] };
-    const at = (s: number): number => denseAt(own, 'h', b.atStart ? s : ramp.length - s);
-    const ownGrade = (s: number): number => { const [s0, s1] = [Math.max(0, s - 2), Math.min(ramp.length, s + 2)]; return (at(s1) - at(s0)) / (s1 - s0); };
-    const most = Math.max(1e-6, ramp.length - ramp.trim[b.atStart ? 1 : 0]);
-    let reach = Math.min(most, Math.max(15, 3 * smoothingSigma(ramp)));
-    while (reach < most && Math.abs(at(reach) - h0 - ownGrade(reach) * reach) > RAMP_GRADE * reach) reach = Math.min(most, reach + 2);
-    const [h1, g1] = [at(reach), ownGrade(reach)];
-    for (let k = 0; k < d.h.length; k++) {
-      const x = (b.atStart ? k * d.step : ramp.length - k * d.step) / reach;
-      if (x >= 1) continue;
-      const w = fade(x);
-      d.h[k] = h0 * w + h1 * (1 - w) + reach * (grade * x * (1 - x) * (1 - x) - g1 * x * x * (1 - x));
-      d.b[k] = d.b[k]! + (b0 - d.b[k]!) * w;
-    }
+    return { ...b, h: last(h), grade: (last(h) - last(h, back)) / (back * step), bank: last(bank) * (a.atStart === b.atStart ? -1 : 1) };
   };
-  // a ramp that another leaves is laid first
-  const done = new Set<Taper<RoadLine>>();
-  const visit = (t: Taper<RoadLine>): void => {
-    if (done.has(t)) return;
-    done.add(t);
-    for (const o of byTail.get(t.tail) ?? []) visit(o);
-    for (const h of t.hosts) for (const o of byTail.get(h) ?? []) visit(o);
-    lay(t);
+  // a road that is itself a ramp is settled before the ramps that leave it
+  const done = new Set<RoadLine>();
+  const settle = (tail: RoadLine): void => {
+    if (done.has(tail)) return;
+    done.add(tail);
+    const own = byTail.get(tail) ?? [];
+    for (const t of own) for (const h of t.hosts) if (byTail.has(h)) settle(h);
+    own.forEach(lay);
+    const ends = own.map(meeting).filter((e) => e !== undefined);
+    for (const line of new Set(ends.map((e) => e.line))) bringRamp(net.lines[line]!, dense[line]!, ends.filter((e) => e.line === line));
   };
   const byTail = new Map<RoadLine, Taper<RoadLine>[]>();
   for (const t of tapers) byTail.set(t.tail, [...(byTail.get(t.tail) ?? []), t]);
-  for (const t of tapers) visit(t);
+  for (const t of tapers) settle(t.tail);
+}
+
+/** An end of a ramp at its taper, and the taper's height, grade (leading into the ramp) and bank there (in the ramp's own left sense). */
+interface RampEnd extends LineEnd {
+  h: number;
+  grade: number;
+  bank: number;
+}
+
+/**
+ * Brings a ramp to the tapers at its ends. Its first metres are one curve
+ * from the taper's height and grade to the ramp's own, whatever dip the
+ * ground has in between; where the ramp really lies at another height that
+ * takes longer. A ramp too short for the curves of both its ends is one curve
+ * from taper to taper.
+ */
+function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[]): void {
+  const own = { ...d, h: [...d.h], b: [...d.b] };
+  const at = (e: RampEnd, s: number): number => denseAt(own, 'h', e.atStart ? s : ramp.length - s);
+  const ownGrade = (e: RampEnd, s: number): number => {
+    const [s0, s1] = [Math.max(0, s - 2), Math.min(ramp.length, s + 2)];
+    return (at(e, s1) - at(e, s0)) / (s1 - s0);
+  };
+  const curve = (x: number, reach: number, h0: number, g0: number, h1: number, g1: number): number => h0 * fade(x) + h1 * (1 - fade(x)) + reach * (g0 * x * (1 - x) * (1 - x) - g1 * x * x * (1 - x));
+  const reaches = ends.map((e) => {
+    const most = Math.max(1e-6, Math.min(RAMP_REACH, ramp.length - ramp.trim[e.atStart ? 1 : 0]));
+    let reach = Math.min(most, Math.max(15, 3 * smoothingSigma(ramp)));
+    while (reach < most && Math.abs(at(e, reach) - e.h - ownGrade(e, reach) * reach) > RAMP_GRADE * reach) reach = Math.min(most, reach + 2);
+    return reach;
+  });
+  const start = ends.find((e) => e.atStart);
+  const end = ends.find((e) => !e.atStart);
+  if (start && end && reaches.reduce((a, b) => a + b, 0) > ramp.length) {
+    for (let k = 0; k < d.h.length; k++) {
+      const x = Math.min(1, (k * d.step) / ramp.length);
+      d.h[k] = curve(x, ramp.length, start.h, start.grade, end.h, -end.grade);
+      d.b[k] = start.bank * fade(x) + end.bank * (1 - fade(x));
+    }
+    return;
+  }
+  ends.forEach((e, i) => {
+    const reach = reaches[i]!;
+    const [h1, g1] = [at(e, reach), ownGrade(e, reach)];
+    for (let k = 0; k < d.h.length; k++) {
+      const x = Math.max(0, (e.atStart ? k * d.step : ramp.length - k * d.step) / reach);
+      if (x >= 1) continue;
+      d.h[k] = curve(x, reach, e.h, e.grade, h1, g1);
+      d.b[k] = own.b[k]! + (e.bank - own.b[k]!) * fade(x);
+    }
+  });
 }
 
 /** A dense profile's height or bank at arc length s. */

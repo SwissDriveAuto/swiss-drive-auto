@@ -302,6 +302,38 @@ describe('swissTLM3D connectors', () => {
     for (const l of ramps) painted(l, Math.sign(l.pts[1]![0] - l.pts[0]![0]) * (l.hw - 0.25), ofKind(n, 'Autobahn'));
   });
 
+  /** The same roads as two neighbouring blocks see them, cut at E + `at`: each reads its own area and the margin around it. */
+  const blocks = (features: RoadFeature[], at: number, margin: number): RoadNetwork[] =>
+    [{ ...area, maxE: E + at + margin }, { ...area, minE: E + at - margin }].map((rect) => buildRoadNetwork(features.map(lineOf), rect, { heightAt: () => 500 }));
+
+  it('brings a high ramp down to its taper the same in the next block', () => {
+    const high = [motorway([[-290, 0, 500], [-200, 0, 500]]), motorway([[-200, 0, 500], [290, 0, 500]]), connector([[-200, 0, 500], [-200, -13, 515]]), feature('Ausfahrt', [[-200, -13, 515], [290, -60, 515]], { kunstbaute: 'Bruecke' })];
+    for (let at = -190; at <= 60; at += 10) {
+      const [west, east] = blocks(high, at, 180).map((n) =>
+        ofKind(n, 'Ausfahrt').flatMap((l) => {
+          for (let s = 0; s < l.length; s += 0.1) if (Math.abs(pointAt(l, s)[0] - E - at) < 0.06) return [profileAt(l.profile, s).h];
+          return [];
+        })[0]!,
+      );
+      assert.ok(Math.abs(west! - east!) < 0.1, `${west} m and ${east} m at the edge ${at}`);
+    }
+  });
+
+  it('opens the edge lines of a fork the same in the next block', () => {
+    const fork = [feature('8m Strasse', [[-250, 0], [-100, 0]]), feature('8m Strasse', [[-100, 0], [290, 8]]), feature('8m Strasse', [[-100, 0], [290, -8]])];
+    const open = blocks(fork, 0, 60).map((n) => n.lines.filter((l) => l.openings?.some((o) => pointAt(l, o.s0)[0] < E + 1 && pointAt(l, o.s1)[0] > E - 1)).length);
+    assert.deepEqual(open, [2, 2]);
+  });
+
+  it('lays a short ramp between two tapers the same in any order', () => {
+    const at = (e: number, n: number, h: number) => [e, n, h];
+    const roads = [motorway([at(-250, 0, 500), at(0, 0, 500)]), motorway([at(0, 0, 500), at(250, 0, 500)]), feature('8m Strasse', [at(-250, -40, 500), at(60, -40, 500)]), feature('8m Strasse', [at(60, -40, 500), at(250, -40, 500)])];
+    const ties = [connector([at(0, 0, 500), at(15, -13, 504)]), connector([at(45, -30, 504), at(60, -40, 500)])];
+    const ramp = feature('Ausfahrt', [at(15, -13, 504), at(45, -30, 504)], { kunstbaute: 'Bruecke' });
+    const heights = [ties, [...ties].reverse()].map((order) => ofKind(net([...roads, ...order, ramp], () => 500), 'Ausfahrt').map((l) => Array.from({ length: 20 }, (_, k) => profileAt(l.profile, (l.length * k) / 19).h.toFixed(3)).join()).sort());
+    assert.deepEqual(heights[0], heights[1]);
+  });
+
   it('leaves the edge lines of a road that crosses above or runs apart', () => {
     const n = net([feature('8m Strasse', [[-100, 0], [100, 0]]), feature('8m Strasse', [[-100, 9], [100, 9]]), feature('6m Strasse', [[0, -100, 520], [0, 100, 520]], { kunstbaute: 'Bruecke' })]);
     assert.ok(n.lines.every((l) => !l.openings));
