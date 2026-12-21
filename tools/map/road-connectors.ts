@@ -10,8 +10,9 @@
  *   edge at the tail's side, and moves out to the tail's own end.
  * - **Straight:** the tail meets the host at an angle (a T-junction), is a
  *   path, or lies in a tunnel: its last metres are straightened to the node.
- * - **Link:** other roads go on at both ends, or only one side is in a
- *   tunnel: the connector becomes a short piece of the smaller road.
+ * - **Link:** other roads go on at both ends, only one side is in a tunnel,
+ *   or the tail would have to turn back: the connector becomes a short piece
+ *   of the smaller road.
  *
  * A connector with no road at one end is left out.
  */
@@ -64,8 +65,12 @@ const TAPER_OVERHANG = 1;
 /** The host goes on past a node of two line ends that turn less than this. */
 const HOST_TURN = Math.PI / 9;
 const TAPER_STEP = 4;
+/** The host's direction beside a taper is taken over this far to each side, m: the taper swings round a bend of the host instead of jumping. */
+const HOST_CHORD = 8;
 /** A tail that meets the connector at less than this turn is lengthened as it is. */
 const STRAIGHT_TURN = Math.PI / 12;
+/** A straightened tail that would turn more than this keeps its end; the connector is a link. */
+const LINK_TURN = Math.PI / 3;
 /** Most of a tail's end that is straightened, m. */
 const STRAIGHT_MAX = 25;
 
@@ -78,6 +83,24 @@ const unit = (a: P2): P2 => {
   return l > 1e-12 ? [a[0] / l, a[1] / l] : [0, 0];
 };
 const angle = (a: P2, b: P2): number => Math.acos(Math.max(-1, Math.min(1, dot(a, b))));
+
+/** The paths of the connectors; two that meet where no road ends are one. */
+function connectorPaths(lines: readonly MergeLine[], isRoadEnd: (key: string) => boolean): P3[][] {
+  const paths = new Set(lines.filter((l) => l.connector && l.points.length >= 6).map((l) => pointsFrom(l.points, true)));
+  const at = new Map<string, P3[][]>();
+  const ends = (p: P3[]): string[] => [keyOf(p[0]!), keyOf(p[p.length - 1]!)];
+  for (const p of paths) for (const k of ends(p)) at.set(k, [...(at.get(k) ?? []), p]);
+  for (const [k, met] of at) {
+    if (isRoadEnd(k) || met.length !== 2 || met[0] === met[1]) continue;
+    const [a, b] = met as [P3[], P3[]];
+    const joined = [...(ends(a)[1] === k ? a : [...a].reverse()), ...(ends(b)[0] === k ? b : [...b].reverse()).slice(1)];
+    paths.delete(a);
+    paths.delete(b);
+    paths.add(joined);
+    for (const list of at.values()) list.forEach((p, i) => { if (p === a || p === b) list[i] = joined; });
+  }
+  return [...paths];
+}
 
 interface End {
   line: number;
@@ -142,7 +165,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
   const widest = (list: readonly End[]): End => list.reduce((a, b) => (out[b.line]!.width > out[a.line]!.width ? b : a));
 
   const extra: T[] = [];
-  const tapers: Taper<T>[] = [];
+  const tapers: (Omit<Taper<T>, 'hosts' | 'tail'> & { hosts: number[]; tail: number })[] = [];
   const square: P2[] = [];
   /** Tail ends already moved to a node or tapered: a second connector there is a link. */
   const used = new Set<string>();
@@ -180,6 +203,17 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     return { pts, stops };
   };
 
+  /** The host's line on past node `h`, in direction d. */
+  const onward = (h: readonly End[], d: P2): End | undefined => {
+    let best: End | undefined;
+    let turn = TAPER_ANGLE;
+    for (const e of h) {
+      const a = angle(leaving(from(e)), d);
+      if (a <= turn && !out[e.line]!.tunnel && out[e.line]!.surface === 'paved') [best, turn] = [e, a];
+    }
+    return best;
+  };
+
   const taper = (tail: End, host: readonly End[]): boolean => {
     const t = out[tail.line]!;
     if (t.surface !== 'paved' || t.width < 3 || t.tunnel) return false;
@@ -207,25 +241,44 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     L = Math.min(L, arm.stops[arm.stops.length - 1]!.to + lon);
     if (L < TAPER_MIN) return false;
     const n = Math.ceil(L / TAPER_STEP);
-    const hAtEnd = along(arm.pts, Math.max(0, -lon)).p[2];
+    // the host past the node, where the tail starts further on, then back along its arm: s runs from the node, negative past it
+    const next = lon > 0 ? onward(host, w) : undefined;
+    const past = next ? from(next) : [];
+    const ahead = lengthOf(past);
+    const road = [...past.slice(1).reverse(), ...arm.pts];
+    const roadLength = lengthOf(road);
+    const hostPoint = (s: number): { p: P3; f: P2 } => {
+      const p = along(road, Math.max(0, s + ahead)).p;
+      const [a, b] = [along(road, Math.max(0, s + ahead - HOST_CHORD)).p, along(road, Math.min(roadLength, Math.max(0, s + ahead) + HOST_CHORD)).p];
+      const f = unit([a[0] - b[0], a[1] - b[1]]);
+      const beyond = Math.max(0, -(s + ahead));
+      return { p: [p[0] + f[0] * beyond, p[1] + f[1] * beyond, p[2]], f };
+    };
+    const hAtEnd = hostPoint(-lon).p[2];
     const at = (x: number): { p: P3; s: number } => {
       // s along the arm, away from the node; negative past it
       const s = L * (1 - x) - lon;
-      const { p, d: back } = along(arm.pts, Math.max(0, s));
-      const f: P2 = s < 0 ? w : [-back[0], -back[1]];
-      const past = Math.max(0, -s);
+      const { p, f } = hostPoint(s);
       const ease = x * x * (3 - 2 * x);
       const u = side * (u0 + rise * ease + Math.min(slope * L, 3 * rise) * x * x * (x - 1));
-      return { p: [p[0] + f[0] * past - f[1] * u, p[1] + f[1] * past + f[0] * u, p[2] + (end[2] - hAtEnd) * ease], s };
+      return { p: [p[0] - f[1] * u, p[1] + f[0] * u, p[2] + (end[2] - hAtEnd) * ease], s };
     };
+    // a host that bends too sharply for the taper would fold it
+    for (let k = 1; k <= n; k++) {
+      const [a, b] = [at((k - 1) / n), at(k / n)];
+      const { f } = hostPoint((a.s + b.s) / 2);
+      if (dot([b.p[0] - a.p[0], b.p[1] - a.p[1]], f) < (0.5 * L) / n) return false;
+    }
     // pieces: a new one where the host changes between the ground and a bridge
-    const hostAt = (s: number): number => arm.stops.find((x) => s <= x.to + 1e-9)?.line ?? arm.stops[arm.stops.length - 1]!.line;
+    const hostAt = (s: number): number => (s < 0 && next ? next.line : undefined) ?? arm.stops.find((x) => s <= x.to + 1e-9)?.line ?? arm.stops[arm.stops.length - 1]!.line;
     const carriedAt = (s: number): boolean => out[hostAt(s)]!.carried;
     const xs = Array.from({ length: n + 1 }, (_, k) => k / n);
     for (const stop of arm.stops) {
       const x = 1 - (stop.to + lon) / L;
       if (x > 0 && x < 1 && carriedAt(stop.to) !== carriedAt(stop.to + 1e-6)) xs.push(x);
     }
+    const node = 1 - lon / L;
+    if (next && node > 0 && node < 1 && carriedAt(-1e-6) !== carriedAt(0)) xs.push(node);
     xs.sort((a, b) => a - b);
     const pieces: T[] = [];
     let run: P3[] = [at(0).p];
@@ -244,12 +297,12 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     square.push([first[0], first[1]]);
     if (host.length === 1) square.push([h[0], h[1]]);
     extra.push(...pieces);
-    tapers.push({ pieces, hosts: arm.stops.map((s) => out[s.line]!), tail: t, tailAtStart: tail.atStart });
+    tapers.push({ pieces, hosts: [...(next ? [next.line] : []), ...arm.stops.map((s) => s.line)], tail: tail.line, tailAtStart: tail.atStart });
     return true;
   };
 
-  /** Straightens the tail's last metres to the point `h`. */
-  const straight = (tail: End, h: P3): void => {
+  /** Straightens the tail's last metres to the point `h`; false where it would turn back there. */
+  const straight = (tail: End, h: P3): boolean => {
     const pts = from(tail);
     const e = pts[0]!;
     const d = leaving(pts);
@@ -265,16 +318,23 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
       let k = 1;
       for (; k < pts.length; k++) if ((s += Math.hypot(pts[k]![0] - pts[k - 1]![0], pts[k]![1] - pts[k - 1]![1])) > cut + 0.1) break;
       kept = [q, ...pts.slice(k)];
+      if (angle(unit([q[0] - h[0], q[1] - h[1]]), along(kept, 1).d) > LINK_TURN) return false;
     }
     const next = [h, ...kept];
     out[tail.line] = { ...out[tail.line]!, points: (tail.atStart ? next : next.reverse()).flat() };
+    return true;
   };
 
-  const plans: { tail: End; host: End[]; path: P3[] }[] = [];
+  interface Plan {
+    tail: End;
+    host: End[];
+    a: End[];
+    b: End[];
+    path: P3[];
+  }
+  const plans: Plan[] = [];
   const links: { a: End[]; b: End[]; path: P3[] }[] = [];
-  for (const c of lines) {
-    if (!c.connector || c.points.length < 6) continue;
-    const path = pointsFrom(c.points, true);
+  for (const path of connectorPaths(lines, (k) => ends.has(k))) {
     const a = ends.get(keyOf(path[0]!));
     const b = ends.get(keyOf(path[path.length - 1]!));
     if (!a || !b) continue;
@@ -285,23 +345,25 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     if (tail.length > 1 || used.has(endId(tail[0]!)) || tail[0]!.line === host[0]!.line || !!t.tunnel !== !!h.tunnel) links.push({ a, b, path });
     else {
       used.add(endId(tail[0]!));
-      plans.push({ tail: tail[0]!, host, path });
+      plans.push({ tail: tail[0]!, host, a, b, path });
     }
   }
-  const tapered = plans.map((p) => taper(p.tail, p.host));
-  plans.forEach((p, i) => {
-    if (!tapered[i]) straight(p.tail, from(widest(p.host))[0]!);
-  });
-  // a straightened line is a new object: the tapers name the ones that are drawn
-  const now = new Map(drawn.map((l, i) => [l, out[i]!]));
-  for (const t of tapers) {
-    t.hosts = t.hosts.map((l) => now.get(l)!);
-    t.tail = now.get(t.tail)!;
-  }
+  // a road that is itself merged comes before those merged into it, so they go to where it ends up
+  const plansOf = new Map<number, Plan[]>();
+  for (const p of plans) plansOf.set(p.tail.line, [...(plansOf.get(p.tail.line) ?? []), p]);
+  const done = new Set<Plan>();
+  const merge = (p: Plan): void => {
+    if (done.has(p)) return;
+    done.add(p);
+    for (const h of p.host) for (const o of plansOf.get(h.line) ?? []) merge(o);
+    if (!taper(p.tail, p.host) && !straight(p.tail, from(widest(p.host))[0]!)) links.push(p);
+  };
+  plans.forEach(merge);
   for (const { a, b, path } of links) {
     const small = [widest(a), widest(b)].map((e) => out[e.line]!).sort((x, y) => Number(!!x.tunnel) - Number(!!y.tunnel) || x.width - y.width)[0]!;
     const pts = [from(widest(a))[0]!, ...path.slice(1, -1), from(widest(b))[0]!];
-    extra.push({ ...small, carried: false, points: pts.flat() });
+    // between two decks it is one too
+    extra.push({ ...small, carried: [a, b].every((x) => out[widest(x).line]!.carried), points: pts.flat() });
   }
-  return { lines: [...out.filter((l) => !l.connector), ...extra], tapers, square };
+  return { lines: [...out.filter((l) => !l.connector), ...extra], tapers: tapers.map((t) => ({ ...t, hosts: t.hosts.map((i) => out[i]!), tail: out[t.tail]! })), square };
 }

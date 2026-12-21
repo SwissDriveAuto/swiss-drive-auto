@@ -392,13 +392,16 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };
   const t0 = performance.now();
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
-  const area = pad(ctx.area, NETWORK_MARGIN);
-  // read further than the network reaches: a ramp just inside may be joined to its road by a connector just outside
-  const read = readRoads(gpkg, pad(area, CONNECTOR_REACH), { tunnels: true });
+  // with connectors (swissTLM3D) the network and what is read for it reach further, so a ramp merged into a road just outside
+  // comes out the same in the next block; without (OpenStreetMap) as far as the profiles need
+  let read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN + 2 * CONNECTOR_REACH), { tunnels: true });
+  const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
+  if (!reach) read = readRoads(gpkg, pad(ctx.area, NETWORK_MARGIN), { tunnels: true });
+  const area = pad(ctx.area, NETWORK_MARGIN + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);
-    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN + CONNECTOR_REACH)));
+    read.lines = read.lines.filter((l) => near(pad(pointsBox(l.points), NETWORK_MARGIN + 2 * reach)));
   }
   // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
   const { heights } = worker(ctx);

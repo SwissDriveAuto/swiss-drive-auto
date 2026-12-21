@@ -165,6 +165,66 @@ describe('swissTLM3D connectors', () => {
     assert.equal(n.nodes.filter((x) => x.ends.length === 3).length, 2);
   });
 
+  /** Every ramp goes on forward: no two neighbouring steps of a merged line turn back. */
+  const forward = (n: RoadNetwork, kind: string, most = 60): void => {
+    for (const l of ofKind(n, kind))
+      for (let i = 2; i < l.pts.length; i++) {
+        const [a, b, c] = [l.pts[i - 2]!, l.pts[i - 1]!, l.pts[i]!];
+        const turn = Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])));
+        assert.ok((turn * 180) / Math.PI < most, `turns ${((turn * 180) / Math.PI).toFixed(0)}° at a point`);
+      }
+  };
+
+  it('does not fold a taper at a bend of the road beside it', () => {
+    const n = net([feature('10m Strasse', [[-35, -34], [-13, 0], [0, 0]]), feature('10m Strasse', [[0, 0], [100, 0]]), connector([[0, 0], [0, -15]]), feature('Ausfahrt', [[0, -15], [100, -15]])]);
+    forward(n, 'Ausfahrt');
+  });
+
+  it('keeps the connector where a straightened road would turn back', () => {
+    const n = net([feature('6m Strasse', [[40, -100], [40, 1]]), feature('6m Strasse', [[40, 1], [40, 100]]), connector([[0, 0], [40, 1]]), feature('4m Strasse', [[0, 0], [100, 0]])]);
+    forward(n, '4m Strasse');
+    assert.ok(n.nodes.some((x) => x.ends.length === 3 && Math.hypot(x.p[0] - E - 40, x.p[1] - N - 1) < 0.01), 'still joined');
+  });
+
+  it('joins roads tied to each other by several connectors, in any order', () => {
+    const wide = [feature('8m Strasse', [[-100, -8], [0, -8]]), feature('8m Strasse', [[0, -8], [100, -8]])];
+    const ties = [connector([[8, 0], [0, 0]]), connector([[0, 0], [0, -8]])];
+    for (const order of [ties, [...ties].reverse()]) {
+      const n = net([...wide, ...order, feature('6m Strasse', [[0, 0], [0, 100]]), feature('4m Strasse', [[8, 0], [90, 60]])]);
+      const near = (kind: string) => ofKind(n, kind)[0]!.nodes.map((k) => n.nodes[k]!).filter((x) => x.ends.length > 1).length;
+      assert.ok(near('4m Strasse') >= 1 && near('6m Strasse') >= 1, 'both joined');
+    }
+    // two connectors one after the other
+    const n = net([...wide, connector([[0, 0], [3, -4]]), connector([[0, -8], [3, -4]]), feature('4m Strasse', [[0, 0], [0, 100]])]);
+    assert.equal(ofKind(n, '4m Strasse')[0]!.nodes.map((k) => n.nodes[k]!.ends.length).sort().join(), '1,3');
+  });
+
+  it('follows a climbing motorway past the node and at an angle to it', () => {
+    const climb = (e: number, _n: number) => 500 + 0.1 * (e - E);
+    const n = net([motorway([[-250, 0], [0, 0]]), motorway([[0, 0], [250, 0]]), connector([[0, 0], [22, -11]]), feature('Ausfahrt', [[22, -11], [120, -25]])], climb);
+    const hosts = ofKind(n, 'Autobahn');
+    let checked = 0;
+    for (const l of ofKind(n, 'Ausfahrt'))
+      for (let s = 1; s < l.length; s += 1)
+        for (const u of [-l.hw, 0, l.hw]) {
+          const [c, d] = [pointAt(l, s), directionAt(l, s)];
+          const p: [number, number] = [c[0] - d[1] * u, c[1] + d[0] * u];
+          const at = hosts.map((h) => ({ h, ...projectOnLine(h, p) })).sort((a, b) => a.d - b.d)[0]!;
+          if (at.d > at.h.hw) continue;
+          checked++;
+          assert.ok(Math.abs(surfaceAt(l, s, u) - surfaceAt(at.h, at.s, at.u)) < 0.05, `one surface at ${s.toFixed(0)} m, ${u} m across`);
+        }
+    assert.ok(checked > 30);
+  });
+
+  it('spans two bridge decks with a deck', () => {
+    const deck = { kunstbaute: 'Bruecke' };
+    const at = (e: number, n: number) => [e, n, 520];
+    const n = net([feature('6m Strasse', [at(-100, 0), at(0, 0)], deck), feature('6m Strasse', [at(0, 0), at(100, 0)], deck), connector([at(0, 0), at(0, 30)]), feature('6m Strasse', [at(-100, 30), at(0, 30)], deck), feature('6m Strasse', [at(0, 30), at(100, 30)], deck)], () => 500);
+    assert.equal(n.lines.length, 5);
+    assert.ok(n.lines.every((l) => l.carried && l.profile.h.every((h) => Math.abs(h - 520) < 0.1)));
+  });
+
   it('leaves the link roads of OpenStreetMap as they are', () => {
     const lines = [...merge.slice(0, 2), feature('Verbindung', [[0, 0], [30, -20]]), feature('Ausfahrt', [[30, -20], [90, -30]])].map(lineOf);
     assert.ok(lines.every((l) => !l.connector));

@@ -939,9 +939,17 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
           const pr = projectOnLine(net.lines[o]!, p);
           if (pr.d < at.d) [host, at] = [o, pr];
         }
+        const road = net.lines[host]!;
         const bank = denseAt(dense[host]!, 'b', at.s);
-        d.h[k] = denseAt(dense[host]!, 'h', at.s) + bank * at.u;
-        d.b[k] = bank * Math.sign(dot(directionAt(line, s), directionAt(net.lines[host]!, at.s)));
+        const [s0, s1] = [Math.max(0, at.s - 2), Math.min(road.length, at.s + 2)];
+        const grade = s1 > s0 ? (denseAt(dense[host]!, 'h', s1) - denseAt(dense[host]!, 'h', s0)) / (s1 - s0) : 0;
+        const dir = directionAt(road, at.s);
+        // past the road's end its surface goes on
+        const past = at.s <= 0 || at.s >= road.length ? dot(dir, sub(p, pointAt(road, at.s))) : 0;
+        d.h[k] = denseAt(dense[host]!, 'h', at.s) + bank * at.u + grade * past;
+        // the road's slope across the taper, which runs at an angle to it
+        const left = leftOf(directionAt(line, s));
+        d.b[k] = grade * dot(left, dir) + bank * dot(left, leftOf(dir));
       }
     }
     // where the taper meets the ramp
