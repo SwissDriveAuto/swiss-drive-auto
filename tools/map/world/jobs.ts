@@ -406,20 +406,18 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   // terrain heights at 2 m for the profiles, per 1 km cell (a 2 m height grid)
   const { heights } = worker(ctx);
   const cells = new Map<string, Grid>();
-  const hp = pad(area, 30);
-  for (let e = Math.floor(hp.minE / 1000) * 1000; e < hp.maxE; e += 1000)
-    for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) {
-      const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
-      if (!heights.covers(cell)) continue;
-      // read by the heights jobs beforehand (in parallel), else here
-      let grid: Grid | undefined;
-      try {
-        grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
-      } catch {
-        grid = (await heights.read(cell, 2)).grid;
-      }
-      cells.set(`${e / 1000},${n / 1000}`, grid);
+  for (const { e, n } of networkCells(ctx.area)) {
+    const cell = { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 };
+    if (!heights.covers(cell)) continue;
+    // read by the heights jobs beforehand (in parallel), else here
+    let grid: Grid | undefined;
+    try {
+      grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
+    } catch {
+      grid = (await heights.read(cell, 2)).grid;
     }
+    cells.set(`${e / 1000},${n / 1000}`, grid);
+  }
   await heights.closeAll();
   const tHeights = performance.now();
   const heightAt = (e: number, n: number): number => {
@@ -646,9 +644,12 @@ async function heightsJob(def: Extract<JobDef, { kind: 'heights' }>, ctx: JobCon
   return { files: [], bytes: 0, cells };
 }
 
-/** The 1 km cells whose heights the road network reads (the area with the network's margin). */
+/** Where the road network's heights are read: around every line read for the area (the largest margin, with connectors). The key of the roads job covers the same. */
+export const networkHeightsRect = (area: Rect): Rect => pad(area, NETWORK_MARGIN + 2 * CONNECTOR_REACH + 30);
+
+/** The 1 km cells whose heights the road network reads. */
 export function networkCells(area: Rect): { e: number; n: number }[] {
-  const hp = pad(pad(area, NETWORK_MARGIN), 30);
+  const hp = networkHeightsRect(area);
   const out: { e: number; n: number }[] = [];
   for (let e = Math.floor(hp.minE / 1000) * 1000; e < hp.maxE; e += 1000) for (let n = Math.floor(hp.minN / 1000) * 1000; n < hp.maxN; n += 1000) out.push({ e, n });
   return out;

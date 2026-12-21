@@ -217,6 +217,38 @@ describe('swissTLM3D connectors', () => {
     assert.ok(checked > 30);
   });
 
+  it('moves nothing but the end of a road that already points at the node', () => {
+    const road = [[-200, 0], [150, 0]];
+    const n = net([feature('4m Strasse', road), connector([[150, 0], [190, 10]]), feature('6m Strasse', [[190, -100], [190, 10]]), feature('6m Strasse', [[190, 10], [190, 100]])]);
+    const line = ofKind(n, '4m Strasse')[0]!;
+    // what a neighbouring block draws, which does not see the connector
+    for (const e of [-200, 0, 150]) assert.ok(projectOnLine(line, [E + e, N]).d < 1e-6, `moved at ${e}`);
+    assert.equal(n.nodes.filter((x) => x.ends.length === 3).length, 1, 'joined');
+  });
+
+  it('keeps the taper of a bridge ramp on the motorway while they overlap', () => {
+    const n = buildRoadNetwork([motorway([[-250, 0, 500], [0, 0, 500]]), motorway([[0, 0, 500], [250, 0, 500]]), connector([[0, 0, 500], [0, -13, 504]]), feature('Ausfahrt', [[0, -13, 504], [200, -40, 504]], { kunstbaute: 'Bruecke' })].map(lineOf), area, { heightAt: () => 500 });
+    const w = walk(n, 'Ausfahrt', [200, -40]);
+    const hosts = ofKind(n, 'Autobahn');
+    let shared = 0;
+    for (const { p, h } of w) {
+      if (!hosts.some((l) => projectOnLine(l, p).d < l.hw + ofKind(n, 'Ausfahrt')[0]!.hw - 0.5)) continue;
+      shared++;
+      assert.ok(Math.abs(h - 500) < 0.1, `on the motorway (${h})`);
+    }
+    assert.ok(shared > 20);
+    for (let i = 1; i < w.length; i++) assert.ok(Math.abs(w[i]!.h - w[i - 1]!.h) < 0.1, 'no step');
+  });
+
+  it('joins the pieces of a taper where the motorway goes onto a bridge, wherever that is', () => {
+    for (let at = -30; at < -2; at += 0.08) {
+      const n = net([motorway([[-250, 0], [at, 0]]), motorway([[at, 0], [0, 0]], { kunstbaute: 'Bruecke' }), motorway([[0, 0], [250, 0]]), connector([[0, 0], [0, -13]]), feature('Ausfahrt', [[0, -13], [120, -25]])]);
+      // the ramp's far end is the only dead end but the motorway's two
+      assert.equal(n.nodes.filter((x) => x.kind === 'end').length, 3, `bridge from ${at.toFixed(2)}`);
+      walk(n, 'Ausfahrt', [120, -25]);
+    }
+  });
+
   it('spans two bridge decks with a deck', () => {
     const deck = { kunstbaute: 'Bruecke' };
     const at = (e: number, n: number) => [e, n, 520];

@@ -67,7 +67,7 @@ const HOST_TURN = Math.PI / 9;
 const TAPER_STEP = 4;
 /** The host's direction beside a taper is taken over this far to each side, m: the taper swings round a bend of the host instead of jumping. */
 const HOST_CHORD = 8;
-/** A tail that meets the connector at less than this turn is lengthened as it is. */
+/** A tail that meets the connector at less than this turn keeps its end and goes on to the node from there. */
 const STRAIGHT_TURN = Math.PI / 12;
 /** A straightened tail that would turn more than this keeps its end; the connector is a link. */
 const LINK_TURN = Math.PI / 3;
@@ -272,20 +272,18 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     // pieces: a new one where the host changes between the ground and a bridge
     const hostAt = (s: number): number => (s < 0 && next ? next.line : undefined) ?? arm.stops.find((x) => s <= x.to + 1e-9)?.line ?? arm.stops[arm.stops.length - 1]!.line;
     const carriedAt = (s: number): boolean => out[hostAt(s)]!.carried;
-    const xs = Array.from({ length: n + 1 }, (_, k) => k / n);
-    for (const stop of arm.stops) {
-      const x = 1 - (stop.to + lon) / L;
-      if (x > 0 && x < 1 && carriedAt(stop.to) !== carriedAt(stop.to + 1e-6)) xs.push(x);
-    }
-    const node = 1 - lon / L;
-    if (next && node > 0 && node < 1 && carriedAt(-1e-6) !== carriedAt(0)) xs.push(node);
-    xs.sort((a, b) => a - b);
+    const changes = arm.stops.filter((stop) => carriedAt(stop.to) !== carriedAt(stop.to + 1e-6)).map((stop) => 1 - (stop.to + lon) / L);
+    if (next && carriedAt(-1e-6) !== carriedAt(0)) changes.push(1 - lon / L);
+    // both pieces have the point where the host changes, so the regular points next to it go
+    const apart = (a: number, b: number): boolean => Math.abs(a - b) * L > 0.1;
+    const inside = changes.filter((x) => x > 0 && x < 1 && apart(x, 0) && apart(x, 1));
+    const xs = [...Array.from({ length: n + 1 }, (_, k) => k / n).filter((x) => inside.every((c) => apart(x, c))), ...inside].sort((a, b) => a - b);
     const pieces: T[] = [];
     let run: P3[] = [at(0).p];
     for (let i = 1; i < xs.length; i++) {
       const carried = carriedAt(at((xs[i - 1]! + xs[i]!) / 2).s);
       const p = i === xs.length - 1 ? end : at(xs[i]!).p;
-      if (Math.hypot(p[0] - run[run.length - 1]![0], p[1] - run[run.length - 1]![1]) > 0.1 || i === xs.length - 1) run.push(p);
+      run.push(p);
       const next = i + 1 < xs.length ? carriedAt(at((xs[i]! + xs[i + 1]!) / 2).s) : undefined;
       if (next === carried) continue;
       // in the direction of the tail
@@ -309,7 +307,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     const link: P2 = [h[0] - e[0], h[1] - e[1]];
     const gap = Math.hypot(...link);
     const turn = angle([-d[0], -d[1]], unit(link));
-    let kept = pts.slice(1);
+    let kept = pts;
     if (turn > STRAIGHT_TURN) {
       // the further back, the smaller the bend
       const cut = Math.min(STRAIGHT_MAX, 0.45 * lengthOf(pts), (gap * turn) / (Math.PI / 6));

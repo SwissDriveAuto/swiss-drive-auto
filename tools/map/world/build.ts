@@ -14,7 +14,7 @@ import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, datasetYear, DHM25_COLLECTION, ROADS_COLLECTION, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
-import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
+import { boxesFile, dhm25File, GENERATOR, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
@@ -263,7 +263,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
@@ -274,7 +274,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         // its profiles read the region's 2 m heights where it has them
         after: heightIds,
         kind: 'roads-national',
-        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain.filter((t) => t.gsd <= 2), networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
         deps: ['fill'],
         priority: -2,
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),

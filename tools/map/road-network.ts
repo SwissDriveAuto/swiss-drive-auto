@@ -919,8 +919,8 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
  * Lays the tapers on the surface of the road they share (its cross-fall
  * carried on beyond its edge), so both are one surface where they overlap,
  * and brings the ramp that goes on from each to the taper's height and bank,
- * fading out along it. A ramp on a bridge or in a tunnel keeps its own
- * heights: there the taper comes to the ramp.
+ * fading out along it; one on a bridge too, as the taper must not leave the
+ * road's surface while the two still overlap.
  */
 function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>): void {
   const lay = (t: Taper<RoadLine>): void => {
@@ -962,16 +962,15 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     const a = endAt(pieces);
     const b = endAt(madeFrom.get(t.tail) ?? []);
     if (!a || !b) return;
-    const [taper, ramp] = [net.lines[a.line]!, net.lines[b.line]!];
-    const [from, to] = ownHeights(ramp) ? [b, a] : [a, b];
-    const line = from === a ? ramp : taper;
-    const reach = Math.max(1e-6, Math.min(Math.max(15, 3 * smoothingSigma(line)), line.length - line.trim[to.atStart ? 1 : 0]));
+    const ramp = net.lines[b.line]!;
+    const d = dense[b.line]!;
     for (const arr of ['h', 'b'] as const) {
       const value = (e: LineEnd): number => { const v = dense[e.line]![arr]; return e.atStart ? v[0]! : v[v.length - 1]!; };
       // the two run on in one direction when one starts where the other ends
-      const c = value(from) * (arr === 'b' && from.atStart === to.atStart ? -1 : 1) - value(to);
-      const d = dense[to.line]!;
-      for (let k = 0; k < d[arr].length; k++) d[arr][k] = d[arr][k]! + c * fade((to.atStart ? k * d.step : line.length - k * d.step) / reach);
+      const c = value(a) * (arr === 'b' && a.atStart === b.atStart ? -1 : 1) - value(b);
+      // a large difference in height takes longer (at most 7.5 % of grade)
+      const reach = Math.max(1e-6, Math.min(Math.max(15, 3 * smoothingSigma(ramp), arr === 'h' ? 20 * Math.abs(c) : 0), ramp.length - ramp.trim[b.atStart ? 1 : 0]));
+      for (let k = 0; k < d[arr].length; k++) d[arr][k] = d[arr][k]! + c * fade((b.atStart ? k * d.step : ramp.length - k * d.step) / reach);
     }
   };
   // a ramp that another leaves is laid first
