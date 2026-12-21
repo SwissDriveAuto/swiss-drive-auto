@@ -28,7 +28,7 @@ import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
 import { problemText, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 
 export { problemText };
-import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, checkResult, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
 import { boostLabel } from './race-map.ts';
@@ -223,6 +223,8 @@ export class Races {
   private loaded: Promise<void> | undefined;
   private readonly panel: RacePromptPanel;
   private now = 0;
+  /** The finishes being written, one after the other. */
+  private writes: Promise<void> = Promise.resolve();
   /** Measured boosts (tests): speed before and the target, km/h. */
   lastBoost: { from: number; target: number; ramp: number } | undefined;
 
@@ -282,7 +284,7 @@ export class Races {
             // made in another frame (another origin): moved into this one
             const r = await store.get<RaceDoc>('races', id);
             if (r) docs.set(r.id, inFrame(r, this.host.stamp));
-            const res = withResults!.has(id) ? await store.get<ResultDoc>('results', id) : undefined;
+            const res = withResults!.has(id) ? await this.readResults(id) : undefined;
             if (res) results.set(id, res);
           } catch (err) {
             console.warn(`[races] ${id}:`, err);
@@ -366,15 +368,23 @@ export class Races {
     return this.results.get(id);
   }
 
+  /** A race's result file, checked here too: a host's store may hand back a version 1 file as it was written. */
+  private async readResults(id: string): Promise<ResultDoc | undefined> {
+    const doc = await this.host.store.get<ResultDoc>('results', id);
+    return doc && checkResult(doc);
+  }
+
   /**
    * Gives player `from`'s results of every race in the store to player `into` (race-model.ts `mergePlayerResults`).
    * Throws when a result file could not be read or written; the ones done before stay merged.
    */
   async mergePlayerResults(from: string, into: string): Promise<void> {
     await this.load();
+    // a finish still being written would be missed by the list
+    await this.writes;
     const s = this.host.store;
     for (const { id } of await s.list('results')) {
-      const doc = this.results.get(id) ?? (await s.get<ResultDoc>('results', id));
+      const doc = this.results.get(id) ?? (await this.readResults(id));
       if (!doc || !Object.hasOwn(doc.players, from)) continue;
       const next = mergePlayerResults(doc, from, into);
       await s.put('results', id, next);
@@ -414,7 +424,7 @@ export class Races {
     if (this.docs.has(race.id) && !this.sharedIds.has(race.id)) return 'one of your own races has the same id';
     let result: ResultDoc | undefined;
     try {
-      result = this.resultIds.has(race.id) ? await this.host.store.get<ResultDoc>('results', race.id) : undefined;
+      result = this.resultIds.has(race.id) ? await this.readResults(race.id) : undefined;
     } catch (err) {
       console.warn(`[races] results of ${race.id}:`, err);
     }
@@ -1159,12 +1169,17 @@ export class Races {
       this.host.rumble(0.25, 0.7, 200);
     } else if (e.type === 'missed') this.message(t('races.run.missed', { n: e.index + 1 }), 3);
     else if (e.type === 'wrong-way') this.message(t('races.run.wrongWay'), 3);
-    else if (e.type === 'finish') void this.finish(a, e.time);
+    else if (e.type === 'finish') this.finish(a, e.time);
     this.sceneDirty = false;
     this.styleGates();
   }
 
-  private async finish(a: ActiveRun, time: number): Promise<void> {
+  private finish(a: ActiveRun, time: number): void {
+    this.writes = this.writes.then(() => this.record(a, time)).catch((err: unknown) => console.error('[races] finish', err));
+  }
+
+  /** Shows the finish and, for a run that counts, adds it to the race's results. */
+  private async record(a: ActiveRun, time: number): Promise<void> {
     this.host.rumble(0.6, 1, 450);
     // the finish ends the race rules (the summary stays)
     this.syncRules();
@@ -1176,7 +1191,19 @@ export class Races {
       notice(false);
       return;
     }
-    const prevDoc = this.results.get(a.race.id);
+    let prevDoc = this.results.get(a.race.id);
+    // a file that could not be read before is read again: writing without it would replace every earlier time
+    if (!prevDoc && this.resultIds.has(a.race.id)) {
+      try {
+        prevDoc = await this.readResults(a.race.id);
+      } catch (err) {
+        a.summary = finished;
+        this.emit();
+        notice(false);
+        this.host.note(t('races.note.resultFailed', { error: err instanceof Error ? err.message : String(err) }));
+        return;
+      }
+    }
     const c = this.classOf(a);
     const prev = classResults(playerResults(prevDoc, a.driver), c);
     // the race's ghost is the fastest run of all players of this computer

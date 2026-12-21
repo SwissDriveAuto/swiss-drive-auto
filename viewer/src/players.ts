@@ -2,7 +2,8 @@
  * The local players: several people play on one computer, each run belongs to one of them (race-model.ts `ResultDoc`
  * keeps the results per player). The list (`PlayersDoc`: id, name and colour of each, and the current driver) is one
  * document of the user store's `players` collection, in the user folder of this computer. Player names stay there:
- * nothing here is sent to a host. Without a stored list there is one player, `FIRST_PLAYER`, who has the results of
+ * a host turns the feature on only
+ * with a store that stays there (`features.localPlayers`, off by default). Without a stored list there is one player, `FIRST_PLAYER`, who has the results of
  * the files written before the players.
  *
  * The pure functions decide (tested); `LocalPlayers` keeps the list in the store and tells its listeners.
@@ -151,33 +152,52 @@ export function mergePlayers(doc: PlayersDoc, from: string, into: string, now = 
 
 /**
  * The list of players in the user store. Before `load` (and without a stored list) it is player 1 alone, named by
- * `firstName`. Every change is written at once; a change that cannot be written throws and leaves the list as it was.
+ * `firstName`. Every change is made
+ * to the list as stored now (another tab may have changed it) and written at once; when the list cannot be read or
+ * written the change throws and nothing is replaced.
  */
 export class LocalPlayers {
   private doc: PlayersDoc;
   private readonly store: UserStore;
   private readonly listeners = new Set<() => void>();
   private loaded: Promise<void> | undefined;
+  /** The changes one after the other. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(store: UserStore, firstName: string) {
     this.store = store;
     this.doc = defaultPlayers(firstName);
   }
 
-  /** Reads the stored list (once); a list that cannot be read leaves player 1 alone. */
+  /** Reads the stored list (once). When it cannot be read this rejects, player 1 stays alone and the next call tries again. */
   load(): Promise<void> {
-    this.loaded ??= (async () => {
-      try {
-        const stored = (await this.store.list('players')).some((e) => e.id === PLAYERS_ID) ? await this.store.get<PlayersDoc>('players', PLAYERS_ID) : undefined;
-        if (stored) {
-          this.doc = stored;
-          this.emit();
-        }
-      } catch (err) {
-        console.warn('[players] the list of players could not be read', err);
-      }
-    })();
+    this.loaded ??= this.change((doc) => doc).catch((err: unknown) => {
+      this.loaded = undefined;
+      console.warn('[players] the list of players could not be read', err);
+      throw err;
+    });
     return this.loaded;
+  }
+
+  /** The stored list, undefined before the first change; throws when it cannot be read. */
+  private async stored(): Promise<PlayersDoc | undefined> {
+    if (!(await this.store.list('players')).some((e) => e.id === PLAYERS_ID)) return undefined;
+    const doc = await this.store.get<PlayersDoc>('players', PLAYERS_ID);
+    return doc && checkPlayers(doc);
+  }
+
+  /** Applies `fn` to the list as stored now and writes the result when `fn` changed it. */
+  private change(fn: (doc: PlayersDoc) => PlayersDoc): Promise<void> {
+    const run = this.queue.then(async () => {
+      const latest = (await this.stored()) ?? this.doc;
+      const next = fn(latest);
+      if (next !== latest) await this.store.put('players', PLAYERS_ID, next);
+      const changed = JSON.stringify(next) !== JSON.stringify(this.doc);
+      this.doc = next;
+      if (changed) this.emit();
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 
   /** Calls `fn` when the list or the driver changes; returns the unsubscribe. */
@@ -203,40 +223,36 @@ export class LocalPlayers {
     return this.doc.players.length >= PLAYER_LIMITS.players;
   }
 
-  private async save(next: PlayersDoc): Promise<void> {
-    if (next === this.doc) return;
-    await this.store.put('players', PLAYERS_ID, next);
-    this.doc = next;
-    this.emit();
-  }
-
   choose(id: string): Promise<void> {
-    return this.save(choosePlayer(this.doc, id));
+    return this.change((doc) => choosePlayer(doc, id));
   }
 
   /** The next player in the list becomes the driver; returns them. */
   async next(): Promise<Player> {
-    await this.choose(nextPlayer(this.doc));
+    await this.change((doc) => choosePlayer(doc, nextPlayer(doc)));
     return this.current;
   }
 
   /** Adds a player (the driver from now on); undefined when the name is empty or the list is full. */
   async add(name: string): Promise<Player | undefined> {
-    const r = addPlayer(this.doc, name);
-    if (!r) return undefined;
-    await this.save(r.doc);
-    return r.player;
+    let player: Player | undefined;
+    await this.change((doc) => {
+      const r = addPlayer(doc, name);
+      player = r?.player;
+      return r?.doc ?? doc;
+    });
+    return player;
   }
 
   rename(id: string, name: string): Promise<void> {
-    return this.save(renamePlayer(this.doc, id, name));
+    return this.change((doc) => renamePlayer(doc, id, name));
   }
 
   /** Merges player `from` into `into`: `moveResults` gives `from`'s results to `into` first, then `from` leaves the list. */
   async merge(from: string, into: string, moveResults: (from: string, into: string) => Promise<void>): Promise<void> {
-    const next = mergePlayers(this.doc, from, into);
-    if (next === this.doc) return;
+    await this.change((doc) => doc);
+    if (mergePlayers(this.doc, from, into) === this.doc) return;
     await moveResults(from, into);
-    await this.save(next);
+    await this.change((doc) => mergePlayers(doc, from, into));
   }
 }

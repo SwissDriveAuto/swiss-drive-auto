@@ -15,7 +15,7 @@ export interface PlayersDialogHost {
   /** Merges player `from` into `into`: their results, then the list. */
   merge(from: string, into: string): Promise<void>;
   /** A yes / no question (confirm-dialog.ts); `onNo` runs on no. */
-  ask(question: string, onYes: () => void, opts: { yes: string; no: string; onNo?(): void }): void;
+  ask(question: string, onYes: () => void, opts: { yes: string; no: string; onNo?(): void; keepOnDismiss?: boolean }): void;
   note(text: string): void;
 }
 
@@ -61,6 +61,7 @@ export class PlayersDialog {
     this.unsubscribe = this.host.players.subscribe(() => this.render());
     this.onToggle?.(true);
     this.render();
+    void this.change(() => this.host.players.load());
     this.box.querySelector<HTMLElement>('.players-add input')?.focus();
   }
 
@@ -199,6 +200,6 @@ export class PlayersDialog {
     this.host.ask(t('races.players.didYouMean', { name: near.name }), () => {
       this.typed = '';
       void this.change(() => players.choose(near.id));
-    }, { yes: t('races.players.driveAs', { name: near.name }), no: t('races.players.addAnyway', { name: name.trim() }), onNo: added });
+    }, { yes: t('races.players.driveAs', { name: near.name }), no: t('races.players.addAnyway', { name: name.trim() }), onNo: added, keepOnDismiss: true });
   }
 }

@@ -151,12 +151,12 @@ export interface GameFeatures {
   xr: boolean;
   /** The package's address layer: the location line, building addresses as map destinations and removal labels; off: the layer is ignored even when the package has it. Optional (added in 0.1.1, default on), so features typed against 0.1.0 still compile. */
   addresses?: boolean;
-  /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept. Off: one player, no names. Optional (added in 0.3.0, default on). */
+  /** Several players on one computer (players.ts): a driver in the race start panel, the "Players" dialog, results per player and a local leaderboard of them; needs a user store, where the names are kept: turn it on only for a store that stays on the player's computer. Off: one player, no names. Optional (added in 0.3.0, default off). */
   localPlayers?: boolean;
 }
 
 /** The local defaults of the features. */
-export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: true };
+export const DEFAULT_FEATURES: Readonly<Required<GameFeatures>> = { imagery: true, removals: true, xr: true, addresses: true, localPlayers: false };
 
 /** The loading screen the engine reports to (splash.ts `Splash` is one). */
 export interface LoadingScreen {
@@ -582,7 +582,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     };
     container.appendChild(playersDialog.root);
     players.subscribe(() => races?.driverChanged());
-    void players.load();
+    void players.load().catch((err: unknown) => hud.setNote(t('races.players.failed', { error: err instanceof Error ? err.message : String(err) })));
   }
   /** Asks a yes / no question in a dialog (Enter or the pad's A is yes); `onYes` runs on yes. */
   function askConfirm(question: string, onYes: () => void): void {
@@ -1970,7 +1970,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.design = !!designer?.on;
-    const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!nav?.mapOpen, desktop.design);
+    const change = gamepad.poll(mode, settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen, desktop.design);
     hideIdleCursor();
     if (change.activated) {
       container.classList.add('gamepad');
@@ -2224,7 +2224,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (walker && !renderer.xr.isPresenting) pollGamepad();
     settingsPage.update(performance.now());
     confirmDialog.update();
-    if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen || boardDialog.isOpen;
+    if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
     nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;

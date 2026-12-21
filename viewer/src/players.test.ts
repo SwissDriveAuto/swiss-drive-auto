@@ -102,4 +102,27 @@ describe('the players in the user store', () => {
     await assert.rejects(players.merge('player-3', FIRST_PLAYER, () => Promise.reject(new Error('disk full'))), /disk full/);
     assert.equal(players.list.length, 2);
   });
+
+  it('changes the list as stored now, so another tab loses nothing and ids stay apart', async () => {
+    const store = new MemoryUserStore();
+    const one = new LocalPlayers(store, 'Player 1');
+    const two = new LocalPlayers(store, 'Player 1');
+    await Promise.all([one.load(), two.load()]);
+    await one.add('Sample B');
+    assert.equal((await two.add('Sample C'))!.id, 'player-3');
+    assert.deepEqual(two.list.map((p) => p.name), ['Player 1', 'Sample B', 'Sample C']);
+  });
+
+  it('changes nothing while the list cannot be read, and reads it again later', async () => {
+    const store = new MemoryUserStore();
+    await new LocalPlayers(store, 'Player 1').add('Sample B');
+    const get = store.get.bind(store);
+    store.get = () => Promise.reject(new Error('offline'));
+    const players = new LocalPlayers(store, 'Player 1');
+    await assert.rejects(players.load(), /offline/);
+    await assert.rejects(players.add('Sample C'), /offline/);
+    store.get = get;
+    await players.load();
+    assert.deepEqual(players.list.map((p) => p.name), ['Player 1', 'Sample B']);
+  });
 });
