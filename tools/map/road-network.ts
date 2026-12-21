@@ -513,6 +513,9 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   const made = (srcs: readonly RoadLine[]): number[] => srcs.flatMap((s) => madeFrom.get(s) ?? []);
   for (const t of merged.tapers) for (const a of made([...t.pieces, t.tail])) for (const b of made(t.hosts)) meet(a, b);
   for (const node of junctions.keys()) for (const a of node.ends) for (const b of node.ends) meet(a.line, b.line);
+  // the tip where two roads part can lie beside the line either goes on as
+  const goesOnAs = (i: number): number[] => net.lines[i]!.nodes.flatMap((n) => (n >= 0 && net.nodes[n]!.kind === 'join' ? net.nodes[n]!.ends.map((e) => e.line) : [])).filter((j) => j !== i);
+  for (const [a, others] of [...merging].map(([i, o]) => [i, [...o]] as const)) for (const b of others) for (const c of goesOnAs(b)) if (!goesOnAs(a).includes(c)) meet(a, c);
   for (const [i, others] of merging) {
     const openings = openingsOf(net.lines[i]!, [...others].map((o) => net.lines[o]!));
     if (openings.length) net.lines[i]!.openings = openings;

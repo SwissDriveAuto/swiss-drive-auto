@@ -275,6 +275,25 @@ describe('swissTLM3D connectors', () => {
     }
   });
 
+  it('keeps the edge lines open up to the tip where the two roads part', () => {
+    const n = net(exit);
+    const ramps = ofKind(n, 'Ausfahrt');
+    // the painted edge of the motorway's shoulder line and of the ramp's left line never lies on the other road's lanes
+    const painted = (l: NetLine, u: number, others: NetLine[]) => {
+      for (let s = 0.5; s < l.length; s += 0.5) {
+        if (l.openings?.some((o) => s > o.s0 - 0.5 && s < o.s1 + 0.5 && u > o.u0 && u < o.u1)) continue;
+        const [c, d] = [pointAt(l, s), directionAt(l, s)];
+        const p: [number, number] = [c[0] - d[1] * u, c[1] + d[0] * u];
+        for (const o of others) {
+          const at = projectOnLine(o, p);
+          assert.ok(at.s < 0.01 || at.s > o.length - 0.01 || at.d > o.hw - 0.3, `a line ${(o.hw - at.d).toFixed(2)} m inside the other road`);
+        }
+      }
+    };
+    for (const l of ofKind(n, 'Autobahn')) painted(l, l.hw - 8.1, ramps);
+    for (const l of ramps) painted(l, Math.sign(l.pts[1]![0] - l.pts[0]![0]) * (l.hw - 0.25), ofKind(n, 'Autobahn'));
+  });
+
   it('leaves the edge lines of a road that crosses above or runs apart', () => {
     const n = net([feature('8m Strasse', [[-100, 0], [100, 0]]), feature('8m Strasse', [[-100, 9], [100, 9]]), feature('6m Strasse', [[0, -100, 520], [0, 100, 520]], { kunstbaute: 'Bruecke' })]);
     assert.ok(n.lines.every((l) => !l.openings));

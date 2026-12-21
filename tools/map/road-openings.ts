@@ -5,7 +5,7 @@
  * the lanes: this finds the stretches of each road's edges that lie on the
  * other road. The road mesh paves them over (road-mesh.ts).
  */
-import { projectOnLine, stationAt, surfaceAt, type NetLine, type P2 } from './road-network.ts';
+import { pointAt, projectOnLine, stationAt, surfaceAt, type NetLine, type P2 } from './road-network.ts';
 
 /** A band of a road without its markings and verge: arc length s0 to s1, lateral offset u0 to u1 (left positive), m. */
 export interface Opening {
@@ -22,8 +22,15 @@ const MOTORWAY_LEFT_LINE = 0.6;
 const MOTORWAY_SHOULDER_LINE = 8.1;
 /** Half the width paved over a line, m: the widest line and a margin. */
 const HALF_BAND = 0.25;
-/** A line opens where it lies at least this far inside the other road, m: there the other road also covers this one's verge, and its own edge line takes over. */
-const INSIDE = 0.8;
+/**
+ * A line opens where it lies this far inside the other road, m. Beside the
+ * other road's far edge (a ramp that starts on its carriageway's edge) the
+ * other road must also cover this one's verge, so that its own edge line can
+ * take over; beside its near edge (the tip where the two part) the lines
+ * open until they cross.
+ */
+const INSIDE_FAR = 0.8;
+const INSIDE_NEAR = EDGE_LINE;
 /** Roads further apart in height are not one surface, m. */
 const LEVEL = 0.3;
 /** Shorter stretches are left as they are, and shorter gaps between two closed, m. */
@@ -64,8 +71,11 @@ export function openingsOf(line: NetLine, others: readonly NetLine[]): Opening[]
       return near.some(({ o, minE, maxE, minN, maxN }) => {
         if (p[0] < minE || p[0] > maxE || p[1] < minN || p[1] > maxN) return false;
         const at = projectOnLine(o, p);
+        const q = pointAt(o, at.s);
+        // whether p is on the other road's half towards this road's own middle
+        const nearHalf = ((p[0] - q[0]) * off[0] + (p[1] - q[1]) * off[1]) * u < 0;
         // beside the other road, not past its end or on a junction patch
-        return at.s >= o.trim[0] && at.s <= o.length - o.trim[1] && at.d < o.hw - INSIDE && Math.abs(Math.abs(at.u) - at.d) < 0.05 && Math.abs(surfaceAt(o, at.s, at.u) - surfaceAt(line, s, u)) < LEVEL;
+        return at.s >= o.trim[0] && at.s <= o.length - o.trim[1] && at.d < o.hw - (nearHalf ? INSIDE_NEAR : INSIDE_FAR) && Math.abs(Math.abs(at.u) - at.d) < 0.05 && Math.abs(surfaceAt(o, at.s, at.u) - surfaceAt(line, s, u)) < LEVEL;
       });
     };
     let last: Opening | undefined;
