@@ -404,6 +404,13 @@ test('a block whose manifest cannot be merged is left out and the world stays as
   assert.ok(s.route('terrain/0/0_0.bin'));
 });
 
+test('joined blocks list every dataset of other open data by its name', () => {
+  const blocks = readBlocks(corner.mapDir).slice(0, 2);
+  const sources = ['Copernicus DEM GLO-30', 'OpenStreetMap buildings'].map((dataset) => ({ dataset, collection: 'open-data', dates: ['2020'], tiles: 2 }));
+  const s = new Stitch(blocks.map((b) => ({ id: b.id, manifest: { ...b.manifest, sources } })), blocks[0]!.id);
+  assert.deepEqual(s.manifest.sources, sources.map((x) => ({ ...x, tiles: 4 })));
+});
+
 test('without a map or address layer in the start block, tile numbers do not depend on the blocks that joined or their order', () => {
   const blocks = readBlocks(corner.mapDir);
   const start = blocks.find((b) => b.id === '2608-1184')!;

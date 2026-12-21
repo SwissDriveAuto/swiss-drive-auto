@@ -52,7 +52,8 @@ export const cutOf = (manifest: Manifest | undefined, block: string): ManifestEn
 export async function cutBlocks(osm: string, blocks: readonly Block[], dir: string, log: (line: string) => void = () => {}, run: Osmium = osmium): Promise<ManifestEntry[]> {
   await stat(osm);
   const before = await readManifest(dir);
-  if (!before && (await readdir(dir).catch(() => [])).length) throw new Error(`${dir} holds files but no manifest: name a new folder with --out, e.g. data/osm-<name>`);
+  // (an empty folder of this tool alone: an earlier cut that failed)
+  if (!before && (await readdir(dir).catch((): string[] => [])).some((n) => n !== EXTRACT_COLLECTION)) throw new Error(`${dir} holds files but no manifest: name a new folder with --out, e.g. data/osm-<name>`);
   const target = path.join(dir, EXTRACT_COLLECTION);
   await mkdir(target, { recursive: true });
   // in the same folder, so a finished cut is only renamed
@@ -64,8 +65,9 @@ export async function cutBlocks(osm: string, blocks: readonly Block[], dir: stri
       const batch = blocks.slice(i, i + BATCH);
       const config = path.join(tmp, 'extracts.json');
       await writeFile(config, JSON.stringify({ directory: tmp, extracts: batch.map((b) => ({ output: `${b.id}.osm.pbf`, bbox: frameBbox(LV95, filesRect(b)) })) }));
+      // osmium leaves the date of the large extract out of the cut, so a cut whose data did not change keeps its checksum; the manifest has the date
       // smart: whole ways, and every way of a lake, a forest or a municipality that reaches into the box
-      await run(['extract', '--config', config, '--strategy', 'smart', '-S', 'types=multipolygon,boundary', '--overwrite', '--no-progress', ...(date ? [`--output-header=osmosis_replication_timestamp=${date.replace(/\.\d+Z$/, 'Z')}`] : []), osm]);
+      await run(['extract', '--config', config, '--strategy', 'smart', '-S', 'types=multipolygon,boundary', '--overwrite', '--no-progress', osm]);
       for (const b of batch) {
         const cut = path.join(tmp, `${b.id}.osm.pbf`);
         const [sum, { size }] = [await sha256(cut), await stat(cut)];

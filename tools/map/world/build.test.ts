@@ -73,6 +73,15 @@ describe('world build', () => {
     assert.deepEqual([local.crs.horizontal, local.crs.vertical, 'projection' in local.crs && local.crs.projection], ['local', 'EGM2008', frame]);
   });
 
+  it('builds the roads again when the terrain under them changes, also where only coarse terrain exists', async () => {
+    const terrain = opts.files.terrain.map((t) => ({ ...t, gsd: 10 }));
+    const o = { ...opts, out: path.join(fx.dataDir, 'world-coarse'), files: { ...opts.files, terrain }, layers: ['roads' as const] };
+    await buildWorld(o);
+    assert.deepEqual((await buildWorld({ ...o, dryRun: true })).preview!.roads, { build: 0, skip: 1 });
+    const changed = terrain.map((t, i) => (i ? t : { ...t, entry: { ...t.entry, sha256: 'other' } }));
+    assert.deepEqual((await buildWorld({ ...o, files: { ...o.files, terrain: changed }, dryRun: true })).preview!.roads, { build: 1, skip: 0 });
+  });
+
   it('writes the imagery as a layer of its own: every tile in the low set at these coarse levels, no high set without fine imagery', async () => {
     assert.deepEqual(imageryLevels(manifest.levels), { low: [0, 1, 2, 3], high: [] });
     const im = manifest.imagery!;

@@ -53,7 +53,7 @@ const boundsOf = (rects: readonly Rect[]): Rect => boundingRect(rects.map((r) =>
 /** A square of `size` km (rounded up to an even number) round a point, in a transverse Mercator centred on it. */
 export function squareArea(lat: number, lon: number, size: number): ImportArea {
   const half = Math.ceil(size / 2);
-  if (!(half > 0)) throw new Error('--size is a number of kilometres');
+  if (!(half > 0 && Number.isFinite(half))) throw new Error('--size is a number of kilometres');
   const keys: string[] = [];
   const [e0, n0] = [ORIGIN.e0 / CELL_SIZE, ORIGIN.n0 / CELL_SIZE];
   for (let e = e0 - half; e < e0 + half; e++) for (let n = n0 - half; n < n0 + half; n++) keys.push(`${e},${n}`);

@@ -136,6 +136,10 @@ export async function run(opts: RunOptions): Promise<number> {
       log(`${err instanceof Error ? err.message : String(err)}; set aside as ${path.basename(aside)}, rebuilding from the files on disk`);
       manifest = undefined;
     }
+    if (manifest?.open) {
+      log(otherData(dir));
+      return 2;
+    }
     const known = new Set((manifest?.entries ?? []).map((e) => e.path));
     const { entries, skipped } = await reindexEntries(dir, known);
     for (const f of skipped) log(`not a known download, left out: ${f}`);
@@ -175,6 +179,11 @@ export async function run(opts: RunOptions): Promise<number> {
   }
   const dataDir = resolveDataDir(values['data-dir'], opts.env ?? process.env);
   const swisstopoDir = path.join(dataDir, 'swisstopo');
+  // (an unreadable manifest stops the download later, before it is written)
+  if ((await readManifest(swisstopoDir).catch(() => undefined))?.open) {
+    log(otherData(swisstopoDir));
+    return 2;
+  }
 
   const area = await resolveArea(profile, { fetch: fetchFn, dataDir, site: values.site, area: values.area, canton: values.canton, retry: opts.retry, cantonApiUrl: opts.cantonApiUrl }, log);
   if (!area) return 0;
@@ -213,6 +222,9 @@ export async function run(opts: RunOptions): Promise<number> {
   }
   return download(all, swisstopoDir, { fetch: fetchFn, retry: opts.retry, concurrency, log });
 }
+
+/** Files of tools/osm-import: a manifest of both would credit them to swisstopo. */
+const otherData = (dir: string): string => `${dir} holds files made from other open data (osm-import): use another data folder for swisstopo's`;
 
 async function download(
   files: PlannedFile[],

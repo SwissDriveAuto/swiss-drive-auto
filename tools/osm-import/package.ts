@@ -10,7 +10,7 @@ import path from 'node:path';
 import { zipSync } from 'fflate';
 import { writeArrayBuffer } from 'geotiff';
 import type { Polygon } from '../lib/geometry.ts';
-import type { Manifest, ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { writeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import type { Address, Row, Tables } from './features.ts';
 
 /** The WKB geometry of a row behind a GeoPackage header (no envelope: the R-tree has the box), and its box. */
@@ -119,14 +119,13 @@ export function addressCsv(list: readonly Address[]): string {
 /** A zip of one file. Its time is fixed, so the same contents give the same bytes and the build sees that nothing changed. */
 export const zipOne = (name: string, bytes: Uint8Array): Uint8Array => zipSync({ [name]: bytes }, { level: 6, mtime: new Date(1980, 0, 1) });
 
-/** Collects source files in a folder and writes their manifest, after the entries in `kept`. */
+/** Collects source files in a folder and writes their manifest. */
 export class SourcePackage {
   readonly dir: string;
-  private readonly entries: ManifestEntry[];
+  private readonly entries: ManifestEntry[] = [];
 
-  constructor(dir: string, kept: readonly ManifestEntry[] = []) {
+  constructor(dir: string) {
     this.dir = dir;
-    this.entries = [...kept];
   }
 
   async add(collection: string, dataset: string, asset: string, bytes: Uint8Array, date: string): Promise<void> {
@@ -147,8 +146,9 @@ export class SourcePackage {
     await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipOne(`osm_${id}.gpkg`, bytes), date);
   }
 
-  async finish(info: Pick<Manifest, 'source' | 'open'>): Promise<void> {
-    const manifest: Manifest = { ...info, updated: new Date().toISOString(), entries: this.entries };
-    await writeFile(path.join(this.dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  /** Writes the manifest: the entries in `kept` (files that were there before), then those added. */
+  async finish(info: Pick<Manifest, 'source' | 'open'>, kept: readonly ManifestEntry[] = []): Promise<void> {
+    const manifest: Manifest = { ...info, updated: new Date().toISOString(), entries: [...kept, ...this.entries] };
+    await writeManifest(this.dir, manifest);
   }
 }

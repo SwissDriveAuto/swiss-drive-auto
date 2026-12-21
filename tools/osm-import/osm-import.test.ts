@@ -504,6 +504,7 @@ test('an LV95 area keeps its cells apart and rings them; a square has a frame of
   assert.deepEqual(s.rect, { minE: 5498000, minN: 5198000, maxE: 5502000, maxN: 5202000 });
   assert.deepEqual(s.file, { aoi: { center_lv95_e: 5500000, center_lv95_n: 5200000, size_m: 4000 } });
   assert.throws(() => squareArea(40, -30, 0), /--size/);
+  assert.throws(() => squareArea(40, -30, Infinity), /--size/);
 });
 
 test('the box in degrees holds a wide area, also between its corners', () => {
@@ -532,7 +533,12 @@ test('extracts of neighbouring blocks merge into one, whatever their order', () 
   const m = mergeExtracts([a, b]);
   assert.equal(m.date, '2020-01-01');
   assert.deepEqual([[...m.ways.keys()], m.nodes.map((n) => n.id), m.relations.length, m.positions.size], [[7, 8], [1, 2], 1, 3]);
-  assert.deepEqual([...mergeExtracts([b, a]).ways.keys()], [7, 8]);
+  // of an object in both, the newest version, its place and its tags together
+  const moved: OsmExtract = { ...a, positions: new Map([[2, [1.5, 0]]]), nodes: [{ id: 2, tags: { ref: '9' }, lon: 1.5, lat: 0 }] };
+  for (const parts of [[moved, b], [b, moved]]) {
+    const x = mergeExtracts(parts);
+    assert.deepEqual([[...x.ways.keys()], x.positions.get(2), x.nodes.find((n) => n.id === 2)!.tags], [[7, 8], [1.5, 0], { ref: '9' }]);
+  }
 });
 
 test('a cut per block is recorded with its checksum, keeps the other entries and never replaces an older file', async () => {
@@ -557,6 +563,10 @@ test('a cut per block is recorded with its checksum, keeps the other entries and
       }
     };
     const blocks = ['2592-1200', '2608-1200'].map(parseBlockId);
+    // a cut that fails in a new folder can be run again
+    const fresh = path.join(dir, 'fresh');
+    await assert.rejects(cutBlocks(osm, blocks, fresh, undefined, () => Promise.reject(new Error('no osmium'))), /no osmium/);
+    assert.equal((await cutBlocks(osm, blocks, fresh, undefined, osmium)).length, 2);
     const [a, b] = await cutBlocks(osm, blocks, src, undefined, osmium);
     // the block and a margin round it
     const p = LV95.toWgs84({ e: 2592000, n: 1200000 });
@@ -587,9 +597,9 @@ test('the source files keep the cuts in their manifest, and a zip of the same co
   const dir = await mkdtemp(path.join(tmpdir(), 'osm-pkg-'));
   try {
     const kept = { dataset: 'openstreetmap', collection: EXTRACT_COLLECTION, item: 'osm_2592-1200', itemDate: '', asset: 'c', size: 1, path: 'c', href: '' };
-    const pkg = new SourcePackage(dir, [kept]);
+    const pkg = new SourcePackage(dir);
     await pkg.add('a', 'a', 'a.bin', Uint8Array.of(1), '2020-01-01');
-    await pkg.finish({ source: 'osm-import' });
+    await pkg.finish({ source: 'osm-import' }, [kept]);
     assert.deepEqual((await readManifest(dir))!.entries.map((e) => e.item), ['osm_2592-1200', 'a']);
     // the date and time in the zip's header: 1 January 1980, 0:00, whenever it is written
     assert.equal(Buffer.from(zipOne('a', Uint8Array.of(1, 2))).readUInt32LE(10), 0x00210000);

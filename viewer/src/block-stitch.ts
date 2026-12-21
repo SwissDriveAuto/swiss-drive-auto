@@ -406,8 +406,10 @@ function mergeSources(ms: readonly WorldManifest[]): WorldManifest['sources'] {
   const by = new Map<string, WorldManifest['sources'][number]>();
   for (const m of ms) {
     for (const s of m.sources) {
-      const o = by.get(s.collection);
-      if (!o) by.set(s.collection, { ...s, dates: [...s.dates] });
+      // the datasets of other open data share one collection
+      const key = `${s.collection} ${s.dataset}`;
+      const o = by.get(key);
+      if (!o) by.set(key, { ...s, dates: [...s.dates] });
       else {
         o.tiles += s.tiles;
         o.dates = [...new Set([...o.dates, ...s.dates])].sort();

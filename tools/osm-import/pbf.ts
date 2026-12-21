@@ -317,22 +317,28 @@ export async function extractDate(file: string): Promise<string | undefined> {
   }
 }
 
-/** Extracts of neighbouring areas as one: what several of them hold is kept once, by id, so the order of the parts does not matter. The date is the oldest. */
+/**
+ * Extracts of neighbouring areas as one, ordered by id. What several of them
+ * hold is kept once, from the newest extract, whatever their order. The date
+ * is the oldest.
+ */
 export function mergeExtracts(parts: readonly OsmExtract[]): OsmExtract {
   if (parts.length === 1) return parts[0]!;
   const out: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [] };
-  const nodes = new Set<number>();
-  const relations = new Set<number>();
-  for (const x of parts) {
-    if (x.date && (!out.date || x.date < out.date)) out.date = x.date;
+  const nodes = new Map<number, OsmNode>();
+  const relations = new Map<number, OsmRelation>();
+  const byAge = [...parts].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  const oldest = byAge.find((x) => x.date)?.date;
+  if (oldest) out.date = oldest;
+  for (const x of byAge) {
     for (const [id, p] of x.positions) out.positions.set(id, p);
     for (const [id, w] of x.ways) out.ways.set(id, w);
-    for (const n of x.nodes) if (!nodes.has(n.id)) nodes.add(n.id), out.nodes.push(n);
-    for (const r of x.relations) if (!relations.has(r.id)) relations.add(r.id), out.relations.push(r);
+    for (const n of x.nodes) nodes.set(n.id, n);
+    for (const r of x.relations) relations.set(r.id, r);
   }
   out.ways = new Map([...out.ways].sort((a, b) => a[0] - b[0]));
-  out.nodes.sort((a, b) => a.id - b.id);
-  out.relations.sort((a, b) => a.id - b.id);
+  out.nodes = [...nodes.values()].sort((a, b) => a.id - b.id);
+  out.relations = [...relations.values()].sort((a, b) => a.id - b.id);
   return out;
 }
 

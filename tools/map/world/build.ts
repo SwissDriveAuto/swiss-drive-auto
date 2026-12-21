@@ -259,11 +259,13 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         def: () => ({ kind: 'heights', cells: group }),
       });
     }
+    // without 2 m heights (other open data) the profiles follow the coarser ones
+    const fine = files.terrain.filter((t) => t.gsd <= 2);
     jobs.push({
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain.filter((t) => t.gsd <= 2), pad(area, 100))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(fine.length ? fine : files.terrain, pad(area, 100))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),

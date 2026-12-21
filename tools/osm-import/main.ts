@@ -94,11 +94,13 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const { crs, wide } = area;
   await checkOutput(sources);
   const before = await readManifest(sources);
-  const extracts = values.osm ? [path.resolve(values.osm)] : blocksOfCells(keys).map((b) => {
+  const extracts: { file: string; date?: string }[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(keys).map((b) => {
     const entry = cutOf(before, b.id);
     if (!entry) throw new Error(`no extract of block ${b.id} in ${sources}: cut it first (osm-import cut) or name one with --osm`);
-    return path.join(sources, entry.path);
+    return { file: path.join(sources, entry.path), date: entry.itemDate };
   });
+  const cutDates = [...new Set(extracts.flatMap((x) => x.date?.slice(0, 10) ?? []))].sort();
+  if (cutDates.length > 1) log(`warning: the cuts are of different days (${cutDates.join(', ')}): roads may not meet where they join; cut all blocks from one extract`);
   const bbox = frameBbox(crs, wide, 500);
 
   // ---- the imagery first: it is looked for over the network, and the extract takes minutes to read
@@ -110,7 +112,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const colour = await sentinelColours(scenes.map((s) => s.url), crs, wide);
 
   const parts: OsmExtract[] = [];
-  for (const file of extracts) parts.push(await readExtract(file, frameBbox(crs, area.rect, 300), log));
+  for (const { file, date } of extracts) parts.push({ ...(await readExtract(file, frameBbox(crs, area.rect, 300), log)), ...(date ? { date } : {}) });
   const osm = mergeExtracts(parts);
   const map = new LocalMap(osm, crs);
   const date = osm.date ?? new Date().toISOString();
@@ -157,7 +159,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);
 
   // ---- the files
-  const pkg = new SourcePackage(sources, before?.entries.filter((x) => x.collection === EXTRACT_COLLECTION));
+  const pkg = new SourcePackage(sources);
   const epsg = crs.frame ? undefined : 2056;
   // every cell gets an image, as the map build reads one wherever there are buildings: one no scene covers takes the mean colour of the area
   // the imagery of every cell first, so an area no scene holds data over stops the tool before a file is written
@@ -211,6 +213,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   for (const [k, models] of sheets) await pkg.add(BUILDINGS_COLLECTION, 'buildings', `osm_buildings_${k}.citygml.zip`, zipOne('sheet.gml', strToU8(cityGml(models))), date);
   await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipOne('addresses.csv', strToU8(addressCsv(addressList))), date);
+  // the cuts stay listed, read only now: one may have been added during the import
+  const cuts = (await readManifest(sources))?.entries.filter((x) => x.collection === EXTRACT_COLLECTION);
   await pkg.finish({
     source: 'osm-import',
     open: {
@@ -218,7 +222,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       attribution: [...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
-  });
+  }, cuts);
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);
