@@ -19,6 +19,7 @@ Maps outside Switzerland, a livelier picture and race leaderboards. Not breaking
 - An "All times" dialog for each race (an icon in the races list's rows, the start panel and the box after a counted finish): a category filter with plays and last play, one row per player with the best time and runs, the player's own row highlighted with "Jump to me", pages. Without a host it shows the player's own results. Slot `races.leaderboard` gives its `LeaderboardSource` and extra tabs.
 - New exports: `raceTable` (the races table for a host's tab, with the host's typical time in the time column), `memoryLeaderboard`, `rankBoard`, `openingClass`, `BOARD_PAGE_SIZE`, `BOARD_MANY_PLAYS` and their types; icon `board`.
 - The box after a finish (`race.finished`) shows for every counted finish, with the race's name and its "All times" icon above the plugins' content.
+- "Test from here" on a ramp after the finish of a sprint is no longer disabled: the car starts behind the ramp, and the run has no gate left to pass. `raceReady` and `raceStarted` then give `fromGate` equal to the number of run gates (`runGates(race).length`).
 - `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
 
 ## 0.2.10 — 2026-12-19
