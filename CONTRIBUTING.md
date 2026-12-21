@@ -22,6 +22,31 @@ Each commit carries the name and e-mail of your git configuration as its author.
 
 No `Signed-off-by` line is needed.
 
+## Improve the map
+
+You can improve the map directly inside the viewer using its built-in tools and designers:
+
+- **Road styles** (see [Road styles](viewer/README.md#road-styles)): change the surface and the markings of a stretch of road, from the map.
+- **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
+- **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
+
+### Where edits are saved
+
+- Races and removals are JSON files in the user folder, `USER_DIR` (default `data/user`, git-ignored): `races/<id>.json`, `removals/buildings.json` and `removals/trees.json` (see "Storage" in [Races](viewer/README.md#races)).
+- Road styles are saved in your browser, for each map, not in `USER_DIR`. They cannot be exported as a file yet.
+
+### Exporting and sending your edits
+
+To send races or removals, attach the JSON files to an issue. Road styles cannot be sent yet. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
+
+All map-data improvements you contribute are licensed under the **ODbL** (with contents under the DbCL), as described in [LICENSE-DATA.md](LICENSE-DATA.md).
+
+### What not to add
+
+- No private houses or personal data: no floor plans, measurements, photos, names, addresses, or coordinates of a private home.
+- No identifiable people or private property details.
+- Nothing derived from Google Street View, Google Photorealistic 3D Tiles, or any other source whose terms forbid ODbL / open reuse.
+
 ## Find a task
 
 - The work is planned on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones). A milestone is an outcome you can try. An epic is a parent issue; its sub-issues are the tasks.
