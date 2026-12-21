@@ -207,6 +207,24 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
         prev = next;
         prevTop = [l, r, hl, hr, s];
       }
+      // plain asphalt over the edge lines and the verge where the road runs into another (drawn after the ribbon, on its surface)
+      for (const o of line.openings ?? []) {
+        const [o0, o1] = [Math.max(s0, o.s0), Math.min(s1, o.s1)];
+        if (o1 - o0 < 0.01) continue;
+        let before: [number, number] | undefined;
+        for (const s of stations(line, o0, o1)) {
+          const st = stationAt(line, s);
+          const { h, b: bank } = profileAt(line.profile, s);
+          // as wide as the verge reaches, so none is drawn
+          const at = (u: number): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + 1, capCode, colour);
+          const pair: [number, number] = [at(o.u1), at(o.u0)];
+          if (before) {
+            tri(before[0], before[1], pair[1]);
+            tri(before[0], pair[1], pair[0]);
+          }
+          before = pair;
+        }
+      }
     }
     // round caps at dead ends
     for (const [k, atStart] of [

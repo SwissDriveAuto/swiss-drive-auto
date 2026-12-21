@@ -47,6 +47,7 @@
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
 import { mergeConnectors, type Taper } from './road-connectors.ts';
+import { openingsOf, type Opening } from './road-openings.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { tubeSection } from './tunnels.ts';
@@ -156,6 +157,8 @@ export interface NetLine {
   /** At a join: the mitred lateral unit offset (towards the line's left) at that end. */
   joinOffset: [P2 | undefined, P2 | undefined];
   profile: Profile;
+  /** Where its edges run across a road it merges with (road-openings.ts). */
+  openings?: Opening[];
 }
 
 export interface RoadNetwork {
@@ -501,6 +504,19 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
 
   // ---- junction patches
   for (const [node, g] of junctions) junctionPatch(node, g);
+
+  // ---- the edges that open where roads merge: a ramp and its carriageway, the arms of a junction
+  const merging = new Map<number, Set<number>>();
+  const meet = (a: number, b: number): void => {
+    for (const [i, j] of [[a, b], [b, a]] as const) if (i !== j) merging.set(i, (merging.get(i) ?? new Set()).add(j));
+  };
+  const made = (srcs: readonly RoadLine[]): number[] => srcs.flatMap((s) => madeFrom.get(s) ?? []);
+  for (const t of merged.tapers) for (const a of made([...t.pieces, t.tail])) for (const b of made(t.hosts)) meet(a, b);
+  for (const node of junctions.keys()) for (const a of node.ends) for (const b of node.ends) meet(a.line, b.line);
+  for (const [i, others] of merging) {
+    const openings = openingsOf(net.lines[i]!, [...others].map((o) => net.lines[o]!));
+    if (openings.length) net.lines[i]!.openings = openings;
+  }
   return net;
 }
 

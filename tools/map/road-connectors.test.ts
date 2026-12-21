@@ -249,6 +249,37 @@ describe('swissTLM3D connectors', () => {
     }
   });
 
+  it('opens the edge lines where a ramp joins, and only there', () => {
+    // the motorway's shoulder line and its right edge; nothing on its left
+    for (const [features, host, lines] of [[exit, 'Autobahn', 2], [merge, '8m Strasse', 1]] as const) {
+      const n = net([...features]);
+      const hosts = ofKind(n, host).filter((l) => l.openings);
+      const open = hosts.flatMap((l) => l.openings!.map((o) => ({ l, ...o })));
+      assert.equal(new Set(open.map((o) => o.u0.toFixed(2))).size, lines, host);
+      for (const o of open) {
+        assert.ok(o.u1 < 0.5, 'on the ramp\'s side');
+        assert.ok(o.s1 - o.s0 >= 1 && o.s1 - o.s0 < 60, `${o.s1 - o.s0} m`);
+        // the ramp lies under the whole stretch
+        for (let s = o.s0 + 0.3; s < o.s1; s += 0.5) {
+          const [c, d] = [pointAt(o.l, s), directionAt(o.l, s)];
+          const u = Math.max(o.u0, -o.l.ext + 0.05);
+          const p: [number, number] = [c[0] - d[1] * u, c[1] + d[0] * u];
+          assert.ok(ofKind(n, 'Ausfahrt').some((r) => projectOnLine(r, p).d < r.hw + 0.1), 'no hole in the edge');
+        }
+      }
+      const plain = net(features.filter((f) => f.objektart === host));
+      assert.ok(plain.lines.every((l) => !l.openings));
+      const count = (x: RoadNetwork) => roadMesh(x, area, { e0: E, n0: N }).mesh.indices.length;
+      const without = { ...n, lines: n.lines.map(({ openings: _, ...l }) => l) };
+      assert.ok(count(n) > count(without), 'paved over in the mesh');
+    }
+  });
+
+  it('leaves the edge lines of a road that crosses above or runs apart', () => {
+    const n = net([feature('8m Strasse', [[-100, 0], [100, 0]]), feature('8m Strasse', [[-100, 9], [100, 9]]), feature('6m Strasse', [[0, -100, 520], [0, 100, 520]], { kunstbaute: 'Bruecke' })]);
+    assert.ok(n.lines.every((l) => !l.openings));
+  });
+
   it('spans two bridge decks with a deck', () => {
     const deck = { kunstbaute: 'Bruecke' };
     const at = (e: number, n: number) => [e, n, 520];
