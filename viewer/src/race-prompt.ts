@@ -12,6 +12,7 @@ import { formatRaceTime, type RaceKind } from './race-model.ts';
 import { formatDistance } from './route.ts';
 import type { VehicleKind } from './vehicle.ts';
 import { t } from './locale.ts';
+import { iconButton } from './ui-buttons.ts';
 
 /** The panel shows within this of a start (horizontally), m. */
 export const PROMPT_REACH = 25;
@@ -115,15 +116,18 @@ export class RacePromptPanel {
   /**
    * Shows `p` with the action's keys (`keys`: the keyboard's, `pad`: the pad's button name), or hides the panel.
    * `extra`: content added at the bottom (plugins), rendered only when the panel is drawn again (a new race or prompt).
+   * `board`: the race's "All times" icon on the right of the title.
    */
-  show(p: Prompt | undefined, keys: { key: string; pad: string }, extra?: { id: string; render(): Node[] }): void {
-    const sig = p ? JSON.stringify([p, keys, extra?.id]) : '';
+  show(p: Prompt | undefined, keys: { key: string; pad: string }, extra?: { id: string; render(): Node[] }, board?: { id: string; open(): void }): void {
+    const sig = p ? JSON.stringify([p, keys, extra?.id, board?.id]) : '';
     if (sig === this.shown) return;
     this.shown = sig;
     this.root.hidden = !p;
     if (!p) return;
     this.root.className = `state-${p.state}`;
-    const parts: Node[] = [el('div', { className: 'race-prompt-title' }, el('span', { className: 'race-prompt-flag', textContent: '⚑' }), p.title), el('div', { className: 'race-prompt-facts', textContent: p.facts })];
+    const title = el('div', { className: 'race-prompt-title' }, el('span', { className: 'race-prompt-flag', textContent: '⚑' }), el('span', { className: 'race-prompt-name', textContent: p.title }));
+    if (board) title.append(iconButton('board', t('races.board.openTip'), () => board.open()));
+    const parts: Node[] = [title, el('div', { className: 'race-prompt-facts', textContent: p.facts })];
     if (p.reason) parts.push(el('div', { className: 'race-prompt-reason', textContent: p.reason }));
     if (p.action) {
       const id = p.action.id;

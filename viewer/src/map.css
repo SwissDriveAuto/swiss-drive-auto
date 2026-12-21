@@ -301,8 +301,18 @@
 }
 /* times stay on one line; kind and checkpoints may wrap when the panel is narrow */
 #map-screen .race-table td.rc-time,
+#map-screen .race-table td.rc-plays,
 #map-screen .race-table td.rc-best {
   white-space: nowrap;
+}
+/* the host's plays (plugins' `races.stats`): a number, right-aligned; on a phone it stays on the first line */
+#map-screen .race-table .rc-plays {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-right: 14px;
+}
+#map-screen .race-table .plays-text {
+  display: none;
 }
 #map-screen .race-table td.rc-name {
   overflow-wrap: anywhere;
@@ -363,7 +373,7 @@
   #map-screen .race-table thead {
     display: none;
   }
-  /* name, time and actions on the first line; kind, gates and best on the second */
+  /* name, time, plays and actions on the first line; kind, gates and best on the second */
   #map-screen .race-table tr {
     display: flex;
     flex-wrap: wrap;
@@ -389,6 +399,11 @@
     flex: 1 1 0;
     min-width: 6em;
   }
+  /* the actions as wide as their icons, on the right; when the line is full they go to a line of their own */
+  #map-screen .race-table td.rc-actions {
+    width: auto;
+    margin-left: auto;
+  }
   #map-screen .race-table td.rc-kind,
   #map-screen .race-table td.rc-gates,
   #map-screen .race-table td.rc-best {
@@ -400,6 +415,14 @@
   #map-screen .race-table td.rc-gates div,
   #map-screen .race-table td.rc-best > div > div {
     display: inline;
+  }
+  #map-screen .race-table .plays-number {
+    display: none;
+  }
+  #map-screen .race-table .plays-text {
+    display: inline;
+    color: #93a3ad;
+    font-size: 12px;
   }
   #map-screen .race-table td.rc-kind div + div::before,
   #map-screen .race-table td.rc-gates div + div::before,

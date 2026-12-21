@@ -1,10 +1,25 @@
 /**
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
- * settings page, a button per race, a line in the start panel, a box after a finish, a corner line and a log of every
- * finish.
+ * settings page, a button per race, a line in the start panel, a box after a finish, a corner line, a log of every
+ * finish, and made-up race stats and leaderboards (a host's server would give real ones): a Plays column in the races
+ * list, an "All times" dialog with a tab of its own, and a "Popular" tab built with the engine's `raceTable`.
  */
-import { MemoryUserStore, PackageSource, startGame, type GameHandle, type GamePlugin, type RaceFinishedEvent } from 'your-map-your-rules/engine';
+import {
+  memoryLeaderboard,
+  MemoryUserStore,
+  PackageSource,
+  RACE_CLASSES,
+  raceRow,
+  raceTable,
+  startGame,
+  type GameHandle,
+  type GamePlugin,
+  type RaceDoc,
+  type RaceFinishedEvent,
+  type RaceStats,
+  type ResultDoc,
+} from 'your-map-your-rules/engine';
 import 'your-map-your-rules/engine/style.css';
 import 'your-map-your-rules/engine/map.css';
 
@@ -51,6 +66,38 @@ const examplePlugin: GamePlugin<GameHandle> = {
     corner.textContent = 'Example host · races in memory';
     ctx.slot('hud.corner', { element: corner });
 
+    // made-up stats and leaderboards, the same for a race on every visit (a host's server gives real ones)
+    ctx.slot('races.stats', { load: async (ids) => Object.fromEntries(ids.map((id) => [id, madeUpStats(id)])) });
+    ctx.slot('races.leaderboard', {
+      source: (race) => {
+        const rows = PLAYERS.flatMap((player, i) => {
+          const seed = hash(`${race.id}:${player}`);
+          const c = RACE_CLASSES[(seed >>> 3) % (i % 3 ? 2 : 4)]!;
+          return [{ player, class: c, time: 60 + (seed % 9000) / 100, runs: 1 + (seed % 7) }];
+        });
+        const categories = RACE_CLASSES.map((c) => ({ class: c, plays: rows.filter((r) => r.class === c).reduce((n, r) => n + r.runs, 0), last: '2026-12-01T12:00:00Z' }));
+        return memoryLeaderboard(rows, categories);
+      },
+      tabs: (race) => [{ id: 'example-recent', title: 'Recent plays', content: Object.assign(document.createElement('p'), { className: 'small', textContent: `A tab of the example host for ${race.name}: a host could list the latest plays here.` }) }],
+    });
+
+    // a tab of the races list built with the engine's table: the host's typical time in the time column
+    const popular = document.createElement('div');
+    const showPopular = async () => {
+      const entries = await store.list('races');
+      const docs = (await Promise.all(entries.map((e) => store.get<RaceDoc>('races', e.id)))).filter((d): d is RaceDoc => !!d);
+      const items = await Promise.all(
+        docs.map(async (doc) => {
+          const results = await store.get<ResultDoc>('results', doc.id);
+          const row = raceRow({ race: { id: doc.id, name: doc.name, kind: doc.kind, laps: doc.laps, gates: doc.checkpoints.length, ramps: doc.ramps.length }, ...(results ? { results } : {}) });
+          return { row, stats: madeUpStats(doc.id), buttons: [{ label: 'Start', icon: 'start', onClick: () => void ctx.races.start(doc.id) }] };
+        }),
+      );
+      items.sort((a, b) => b.stats.plays - a.stats.plays);
+      popular.replaceChildren(items.length ? raceTable(items, { time: 'host', plays: true }) : Object.assign(document.createElement('p'), { className: 'small', textContent: 'No races yet.' }));
+    };
+    ctx.slot('races.tabs', { id: 'example-popular', title: 'Popular', content: popular, onShow: () => void showPopular() });
+
     ctx.on('raceFinished', (e) => {
       finishes.push(e);
       console.info('[example] raceFinished', JSON.stringify({ raceId: e.raceId, time: e.time, splits: e.splits, vehicle: e.vehicle, counts: e.counts, record: e.record, start: e.start, trees: e.trees, physicsModified: e.physicsModified }));
@@ -58,6 +105,22 @@ const examplePlugin: GamePlugin<GameHandle> = {
     ctx.on('worldReady', (e) => console.info('[example] worldReady', JSON.stringify(e)));
   },
 };
+
+/** Made-up players of the example's leaderboards. */
+const PLAYERS = ['Ada', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kai', 'Lu', 'Mo', 'Nia', 'Oz', 'Pia', 'Quin', 'Rae', 'Sol', 'Tam', 'Uma', 'Vic'];
+
+/** A number from a text, the same on every visit. */
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** Made-up stats of a race. */
+function madeUpStats(id: string): RaceStats {
+  const seed = hash(id);
+  return { plays: 3 + (seed % 240), typical: { time: 70 + (seed % 12000) / 100, class: RACE_CLASSES[seed % 4]! }, last: new Date(Date.UTC(2026, 11, 1 + (seed % 19))).toISOString() };
+}
 
 const store = new MemoryUserStore();
 const handle = await startGame({

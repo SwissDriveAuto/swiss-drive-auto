@@ -15,7 +15,7 @@ export const game: Messages<typeof en> = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Konumu kopyala',
-  'game.stats.copy.title': 'Konumu kopyala (LV95, yükseklik, yön ve görüntüleyiciyi burada açan bir bağlantı)',
+  'game.stats.copy.title': 'Konumu kopyala (harita koordinatları, yükseklik, yön ve görüntüleyiciyi burada açan bir bağlantı)',
   'game.stats.noPosition': 'henüz konum yok',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} çizim  {tris}k üçgen  gfx {quality}',

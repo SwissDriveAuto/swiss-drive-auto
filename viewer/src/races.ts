@@ -83,6 +83,8 @@ export interface RacesHost {
   onRun?(e: RunNotice): void;
   /** Extra content at the bottom of the start panel of race `id` (plugins' `race.startPanel`). */
   promptExtra?(id: string): Node[];
+  /** Opens the "All times" dialog of race `id` (the start panel's icon). */
+  openBoard?(id: string): void;
   /**
    * Asked before a counted run (not a test drive, not a restart) is put on the line, once the player is in the vehicle's
    * reach of the start; false: the run is not made (the host says why). Plugins' `beforeRun`.
@@ -970,12 +972,8 @@ export class Races {
         return hit && { x: hit.x, z: hit.z, yaw: hit.yaw };
       },
     };
+    // from a ramp after the finish no gate is left (`from.next` is the gate count): the run never finishes, the restart key brings the car back
     const from = opts.ramp !== undefined ? rampApproach(race, opts.ramp, deps) : opts.from !== undefined ? approachPose(race, opts.from, deps) : undefined;
-    if (opts.ramp !== undefined && !from) {
-      // a ramp past the last gate: nothing to drive to
-      this.host.note(t('races.button.testRampAfterTip', { n: opts.ramp + 1 }));
-      return false;
-    }
     const pose = from?.pose ?? race.start!;
     if (from) run.next = from.next;
     d.placeClear(pose.x, pose.z, pose.yaw);
@@ -992,7 +990,7 @@ export class Races {
     this.host.note(
       from
         ? opts.ramp !== undefined
-          ? t('races.run.readyTestRamp', { ...keys, n: opts.ramp + 1 })
+          ? t(from.next >= run.gates.length ? 'races.run.readyTestRampAfter' : 'races.run.readyTestRamp', { ...keys, n: opts.ramp + 1 })
           : (run.gates[from.next]?.ref ?? 0) < 0
             ? t('races.run.readyTestFinish', keys)
             : t('races.run.readyTestCheckpoint', { ...keys, n: opts.from! + 1 })
@@ -1188,7 +1186,13 @@ export class Races {
     const keys = this.host.startKeys();
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
     const at = this.atStartId;
-    this.panel.show(this.atPrompt, { key: keys.key, pad: padActs ? keys.pad : '' }, at && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined);
+    const openBoard = this.host.openBoard;
+    this.panel.show(
+      this.atPrompt,
+      { key: keys.key, pad: padActs ? keys.pad : '' },
+      at && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined,
+      at && openBoard ? { id: at, open: () => openBoard(at) } : undefined,
+    );
     // drafts
     this.retryEstimates();
     const e = this.editor;

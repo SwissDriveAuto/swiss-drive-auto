@@ -1144,3 +1144,145 @@ kbd {
   width: 16px;
   height: 16px;
 }
+
+/* a race's "All times" icon in the start panel and in the box after a finish */
+#race-prompt .race-prompt-title .icon-button,
+#race-finished .race-finished-head .icon-button {
+  margin-left: 10px;
+  vertical-align: middle;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  cursor: pointer;
+}
+#race-finished .race-finished-head {
+  margin-bottom: 0;
+}
+#race-finished .race-finished-head + * {
+  margin-top: 6px;
+}
+
+/* a race's "All times" dialog (race-board-dialog.ts), over everything */
+.board-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 2900;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  font: 14px/1.4 system-ui, sans-serif;
+  color: #e9eef1;
+}
+.board-dialog[hidden] {
+  display: none;
+}
+.board-box {
+  box-sizing: border-box;
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 12px 16px 14px;
+  background: #0e141a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+.board-box button,
+.board-box select {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: #26343d;
+  border: 1px solid #3f505b;
+  border-radius: 5px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.board-box button:hover:not(:disabled) {
+  background: #344753;
+}
+.board-box button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.board-box button:focus-visible,
+.board-box select:focus-visible {
+  outline: 2px solid #4fe3ff;
+  outline-offset: 1px;
+}
+.board-box .board-head strong {
+  overflow-wrap: anywhere;
+}
+.board-box .board-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+.board-box .board-tabs button.active {
+  background: #4b3a52;
+  border-color: #ff4fd8;
+}
+.board-box .board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.board-box .board-filter {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.board-box .board-status {
+  margin: 8px 0;
+}
+.board-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.board-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  color: #93a3ad;
+  padding: 2px 6px 4px;
+  white-space: nowrap;
+}
+.board-table td {
+  padding: 5px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.board-table td.bc-player {
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.board-table .bc-rank,
+.board-table .bc-time,
+.board-table .bc-runs {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.board-table th.bc-rank,
+.board-table th.bc-time,
+.board-table th.bc-runs {
+  text-align: right;
+}
+.board-table tr.mine td {
+  background: rgba(255, 210, 26, 0.12);
+  font-weight: 600;
+}
+.board-table .race-marker {
+  font-size: 12px;
+}
+.board-box .race-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 8px 0 0;
+}
