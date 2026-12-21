@@ -14,7 +14,7 @@ Your Map, Your Rules builds a 3D world of a Swiss canton (or any square you choo
 - **VR (experimental):** a WebXR mode with smooth locomotion for a headset browser such as the Quest 2; it is not yet tested on a device.
 - Keyboard and mouse or a gamepad, keys re-mappable in the settings.
 
-Early development: the project is defined by its [specification](docs/PROJECT_SPEC.md) and its [roadmap](docs/ROADMAP.md). The planned work is on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones): look there first if you want to help. Ideas for later (for example a destruction sandbox, [game proposal](docs/GAME_PROPOSAL.md)) are plans, not features.
+Early development: where the project is going is in the [vision](docs/VISION.md). The planned work is on the [project board](https://github.com/users/firepol-ai/projects/1) and in the [milestones](https://github.com/firepol-ai/your-map-your-rules/milestones): look there first if you want to help. Ideas that are not planned yet go to [Discussions](https://github.com/firepol-ai/your-map-your-rules/discussions).
 
 ## Run it locally
 
@@ -126,7 +126,7 @@ Everything else, including the gamepad, races, VR on the Quest 2 (open the `Netw
 
 | Path | Contents |
 |---|---|
-| `docs/` | [Specification](docs/PROJECT_SPEC.md) (the source of truth), [roadmap](docs/ROADMAP.md), [house schema](docs/house-schema.md), hosting and game notes |
+| `docs/` | [Vision](docs/VISION.md), [house schema](docs/house-schema.md) and [report on street-level data](docs/street-level-data.md) |
 | `tools/` | Command-line tools in TypeScript: [`setup`](tools/setup/main.ts), [`swisstopo-download`](tools/swisstopo-download/README.md), `house` (import, validate, build), [`map`](tools/map/README.md) (world packages), `blocks` (the 16 km block grid), [`osm-import`](tools/osm-import/README.md) (a map outside Switzerland from OpenStreetMap and Copernicus data) |
 | `viewer/` | Web viewer (three.js, WebXR, Vite), see [`viewer/README.md`](viewer/README.md) |
 | `examples/sample-house/` | Fictional sample house: documentation example and test fixture |

@@ -31,7 +31,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | Specification and design documents. `docs/PROJECT_SPEC.md` is the source of truth. |
+| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md` and `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
@@ -49,9 +49,9 @@ If personal information is found in the history, stop and tell the owner; do not
 
 ## 3. Working rules
 
-- The specification leads. When a decision changes, update `docs/PROJECT_SPEC.md` (version and status line included) in the same change.
+- Record decisions on the GitHub issue they belong to. When a change affects a format or a tool, update the README next to its code in the same change; for the engine API, `viewer/ENGINE.md` and `CHANGELOG.md`. When the direction of the project changes, update `docs/VISION.md`.
 - Tools do the real work. House models are built and edited through the project's command-line tools and the documented house schema, not by hand-editing 3D files.
-- Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. See the spec, §4.1.
+- Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. The world frame is described in `tools/map/README.md` ("Frame").
 - Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
 
 ### Texts and languages
@@ -81,7 +81,8 @@ If personal information is found in the history, stop and tell the owner; do not
 - Before you start a new feature or a larger fix, make sure a task issue exists for it. If none exists, write one first, using the task template (`.github/ISSUE_TEMPLATE/task.md`): Simplified Technical English, with Today, Steps, Done when, Needs, the suggested model, effort, Codex review and token estimate, and Agent notes for the agent that picks it up.
 - A coding agent drafts the issue and asks the owner (or the person it works for) before it posts anything to GitHub. The same applies when someone asks to note ideas or plan work for later: suggest issues, and post them only after a yes.
 - Issues are public: the rules of §1 apply to them too.
-- Assign a task to yourself only when you start it. One task per pull request; see `CONTRIBUTING.md` for how to split a large task.
+- When you start a task (for example when asked to "implement #42"), first assign it to the person you work for and set its Status on the board to "In progress" (`gh issue edit <n> --add-assignee @me`, `gh project item-edit`). If you have no write access to the repository or the board, write a comment on the issue instead: say that you are working on it, so nobody starts it twice. Never start a task that is already in progress or assigned to someone else; ask first.
+- One task per pull request; see `CONTRIBUTING.md` for how to split a large task. The pull request says `Closes #<n>`.
 
 ## 4. Never delete data
 
@@ -101,7 +102,7 @@ Everything under `data/` is the owner's private input or a long download. It is 
 - `npm run check` must pass before work is declared done or merged into `main`.
 - Merge a pull request with a merge commit (`gh pr merge <n> --merge`), never with squash or rebase, so the commits of the branch stay in the history. Merge a local branch into `main` the same way (`git merge --no-ff`). After a merge on GitHub, `git pull` the merge commit before you add commits to `main`.
 - Do not use `git stash`, `reset`, `checkout --`, `restore` or `clean` while another agent may be working in the same checkout. Parallel work goes in a git worktree.
-- When a change completes a roadmap item, tick it in `docs/ROADMAP.md` in the same commit.
+- A change that completes a task closes its issue (`Closes #<n>` in the pull request).
 
 Example:
 

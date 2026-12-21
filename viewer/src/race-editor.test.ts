@@ -125,6 +125,22 @@ describe('race editor', () => {
     checkRace(e.race);
   });
 
+  it('selects the first and the last item in the race order', () => {
+    const e = editor();
+    e.stepToEnd('first');
+    assert.equal(e.selection, undefined, 'nothing to select yet');
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    e.addCheckpoint({ x: 0, z: -100, yaw: 0 });
+    e.setFinish({ x: 0, z: -500, yaw: 0 });
+    e.stepToEnd('last');
+    assert.deepEqual(e.selection, { kind: 'finish' });
+    e.stepToEnd('first');
+    assert.deepEqual(e.selection, { kind: 'start' });
+    e.addRamp({ x: 0, z: -200, yaw: 0 });
+    e.stepToEnd('last');
+    assert.deepEqual(e.selection, { kind: 'ramp', index: 0 }, 'ramps come after the finish');
+  });
+
   it('adds ramps with the last ramp settings and clamps them', () => {
     const e = editor();
     e.addRamp({ x: 0, z: 0, yaw: 0 });
@@ -171,6 +187,15 @@ describe('test from here', () => {
     assert.deepEqual(testFrom(r, { kind: 'checkpoint', index: 1 }), { from: 1 });
     assert.deepEqual(testFrom(r, { kind: 'finish' }), { from: 2 });
     assert.deepEqual(testFrom(r, { kind: 'ramp', index: 0 }), { ramp: 0 });
+  });
+
+  it('a ramp after the finish can be tested: no checkpoint follows it', () => {
+    const e = course();
+    e.addRamp({ x: 0, z: -350, yaw: 0 });
+    const after = testTip(e.race, { kind: 'ramp', index: 1 });
+    assert.equal(after.disabled, false);
+    assert.match(after.tip, /ramp 2.*after the finish/);
+    assert.doesNotMatch(testTip(e.race, { kind: 'ramp', index: 0 }).tip, /after the finish/);
   });
 
   it("a circuit's finish is its line, after the last checkpoint", () => {

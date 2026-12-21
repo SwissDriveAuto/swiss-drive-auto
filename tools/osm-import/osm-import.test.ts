@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { fromArrayBuffer } from 'geotiff';
+import { tmercConverter } from '../lib/crs.ts';
 import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
@@ -234,7 +235,7 @@ test('a motorway exit stays joined to its carriageway after the carriageway is m
     { id: 1, refs: [1, 2, 3], tags: { highway: 'motorway', oneway: 'yes' } },
     { id: 2, refs: [2, 4], tags: { highway: 'motorway_link', oneway: 'yes' } },
   ]);
-  const { tables } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  const { tables } = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined);
   const lines = tables.tlm_strassen_strasse!.map((r) => r.line!);
   const ends = lines.flatMap((l) => [[l[0]!, l[1]!], [l[l.length - 3]!, l[l.length - 2]!]] as const);
   // node 2 is an end of all three lines: one place, 5 m left of the carriageway (north)
@@ -251,7 +252,7 @@ test('a tunnel lies deep enough for the build to leave the ground above it close
     { id: 2, refs: [2, 3], tags: { highway: 'secondary', tunnel: 'yes', layer: '-1' } },
     { id: 3, refs: [3, 4], tags: { highway: 'secondary' } },
   ]);
-  const { tables, stats } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  const { tables, stats } = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined);
   assert.equal(stats.tunnels, 1);
   const tunnel = tables.tlm_strassen_strasse!.find((r) => r.values.kunstbaute === 'Tunnel')!;
   const heights = (tunnel as { line: number[] }).line.filter((_, i) => i % 3 === 2);
@@ -267,7 +268,7 @@ test('a bridge clears the road below, its ramps come down to the ground, and the
     { id: 3, refs: [3, 4], tags: { highway: 'secondary', name: 'High Road' } },
     { id: 4, refs: [5, 6], tags: { highway: 'residential' } },
   ]);
-  const { tables, stats } = roadTables(new LocalMap(osm, FRAME), () => 100, () => undefined);
+  const { tables, stats } = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined);
   assert.deepEqual(stats, { segments: 4, bridges: 1, raised: 2, tunnels: 0 });
   const dir = await mkdtemp(path.join(tmpdir(), 'osm-import-'));
   try {
@@ -315,7 +316,7 @@ test('the roof mask covers every part of a footprint', () => {
   const d = 1 / 3600;
   const width = 40;
   const surface: Raster = { x0: sw.lon, y0: sw.lat + width * d, dx: d, dy: d, width, height: width, bands: 1, data: new Float32Array(width * width) };
-  const built = builtCover(new LocalMap(osm, FRAME), surface, FRAME.lat0);
+  const built = builtCover(new LocalMap(osm, tmercConverter(FRAME)), surface, FRAME.lat0);
   const pixelArea = d * d * 111_320 ** 2 * Math.cos((FRAME.lat0 * Math.PI) / 180);
   assert.ok(Math.abs(built.reduce((s, v) => s + v, 0) - 20_000 / pixelArea) < 1e-3);
   const at = (x: number, y: number): number => {

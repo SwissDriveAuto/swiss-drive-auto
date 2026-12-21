@@ -13,7 +13,7 @@ export const game = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Copy position',
-  'game.stats.copy.title': 'Copy the position (LV95, height, heading and a link that opens the viewer here)',
+  'game.stats.copy.title': 'Copy the position (map coordinates, height, heading and a link that opens the viewer here)',
   'game.stats.noPosition': 'no position yet',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} draws  {tris}k tris  gfx {quality}',

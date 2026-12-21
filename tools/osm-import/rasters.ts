@@ -6,7 +6,8 @@
  */
 import { fromUrl, type GeoTIFF, type GeoTIFFImage } from 'geotiff';
 import type { BboxWgs84, Rect } from '../lib/geometry.ts';
-import { localToWgs84, utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
+import type { Converter } from '../lib/crs.ts';
+import { utmOfEpsg, wgs84ToLocal, type LocalFrame } from '../lib/tmerc.ts';
 import { inRing } from './features.ts';
 
 /** A north-up raster: pixel (col, row) has its centre at x0 + (col + ½) · dx, y0 − (row + ½) · dy. */
@@ -39,9 +40,9 @@ export function sampleRaster(r: Raster, x: number, y: number, band = 0, smooth =
   return v;
 }
 
-/** The box in degrees round a rectangle of the frame. */
-export function frameBbox(f: LocalFrame, r: Rect, pad = 0): BboxWgs84 {
-  const pts = [r.minE - pad, (r.minE + r.maxE) / 2, r.maxE + pad].flatMap((e) => [r.minN - pad, r.maxN + pad].map((n) => localToWgs84(f, { e, n })));
+/** The box in degrees round a rectangle of the grid. */
+export function frameBbox(grid: Converter, r: Rect, pad = 0): BboxWgs84 {
+  const pts = [r.minE - pad, (r.minE + r.maxE) / 2, r.maxE + pad].flatMap((e) => [r.minN - pad, r.maxN + pad].map((n) => grid.toWgs84({ e, n })));
   return [Math.min(...pts.map((p) => p.lon)), Math.min(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lon)), Math.max(...pts.map((p) => p.lat))];
 }
 
@@ -336,8 +337,8 @@ export function hasData(r: Raster, x: number, y: number): boolean {
  * index in `urls`), and none where no scene has (undefined). A scene may lie
  * in any UTM zone; one that does not reach the rectangle is left out.
  */
-export async function sentinelColours(urls: readonly string[], f: LocalFrame, rect: Rect): Promise<(e: number, n: number) => SceneColour | undefined> {
-  const b = frameBbox(f, rect, 100);
+export async function sentinelColours(urls: readonly string[], grid: Converter, rect: Rect): Promise<(e: number, n: number) => SceneColour | undefined> {
+  const b = frameBbox(grid, rect, 100);
   const parts: { raster: Raster; utm: LocalFrame; index: number }[] = [];
   for (const [index, url] of urls.entries()) {
     const { raster, utm } = await retrying(async () => {
@@ -352,7 +353,7 @@ export async function sentinelColours(urls: readonly string[], f: LocalFrame, re
   }
   if (!parts.length) throw new Error('no Sentinel-2 scene reaches the area');
   return (e, n) => {
-    const g = localToWgs84(f, { e, n });
+    const g = grid.toWgs84({ e, n });
     for (const { raster, utm, index } of parts) {
       const p = wgs84ToLocal(utm, g);
       if (!hasData(raster, p.e, p.n)) continue;
@@ -395,9 +396,9 @@ export function imageCell(colour: (e: number, n: number) => SceneColour | undefi
 /** The class of ESA WorldCover that is tree cover. */
 const TREES = 10;
 
-/** Whether trees cover a point of the frame, from ESA WorldCover 2021 (10 m pixels, 3° tiles). */
-export async function treeCover(f: LocalFrame, rect: Rect): Promise<(e: number, n: number) => boolean> {
-  const bbox = frameBbox(f, rect, 100);
+/** Whether trees cover a point of the grid, from ESA WorldCover 2021 (10 m pixels, 3° tiles). */
+export async function treeCover(grid: Converter, rect: Rect): Promise<(e: number, n: number) => boolean> {
+  const bbox = frameBbox(grid, rect, 100);
   const parts: Raster[] = [];
   for (let lat = Math.floor(bbox[1] / 3) * 3; lat <= bbox[3]; lat += 3)
     for (let lon = Math.floor(bbox[0] / 3) * 3; lon <= bbox[2]; lon += 3) {
@@ -406,7 +407,7 @@ export async function treeCover(f: LocalFrame, rect: Rect): Promise<(e: number, 
       if (part) parts.push(part);
     }
   return (e, n) => {
-    const p = localToWgs84(f, { e, n });
+    const p = grid.toWgs84({ e, n });
     for (const r of parts) {
       const c = Math.floor((p.lon - r.x0) / r.dx);
       const w = Math.floor((r.y0 - p.lat) / r.dy);
