@@ -107,3 +107,16 @@ test('--imagery and --heights choose the qualities; --area replaces the canton o
   assert.equal(await go('--profile', 'canton', '--imagery', 'best'), 2);
   assert.equal(await go('--profile', 'canton', '--heights', '1m'), 2);
 });
+
+test('a data folder with other open data (osm-import) takes no swisstopo files', async () => {
+  const { dataDir, api, lines, go } = await setup();
+  await mkdir(path.join(dataDir, 'swisstopo'));
+  const file = path.join(dataDir, 'swisstopo', 'manifest.json');
+  const text = JSON.stringify({ source: 'osm-import', updated: '', open: { attribution: 'x', datasets: {} }, entries: [] });
+  await writeFile(file, text);
+  assert.equal(await go('--profile', 'canton', '--canton', 'XX', '--yes'), 2);
+  assert.equal(await go('--reindex'), 2);
+  assert.match(lines.join('\n'), /other open data/);
+  assert.equal(api.requests.length, 0);
+  assert.equal(await readFile(file, 'utf8'), text);
+});

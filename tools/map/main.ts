@@ -106,6 +106,7 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
     const areaSite = areaFile ? await readSite(areaFile) : site;
     if (!areaSite.ok) throw new Error(areaSite.reason);
     const a = areaSite.site.aoi;
+    region = areaSite.site.cells;
     const size = str('size') !== undefined ? Number(str('size')) : a.size_m;
     area = { minE: a.center_lv95_e - size / 2, minN: a.center_lv95_n - size / 2, maxE: a.center_lv95_e + size / 2, maxN: a.center_lv95_n + size / 2 };
   }

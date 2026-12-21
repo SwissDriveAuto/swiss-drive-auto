@@ -1,5 +1,5 @@
 /**
- * A selection of map: cantons, blocks and squares around points, resolved to
+ * A selection of map: cantons, blocks, squares around points and single cells, resolved to
  * the blocks it touches and, per block, the 1 km cells to build. A whole
  * block is all its 256 cells; a canton is its cells plus a margin of
  * `margin` cells around them, so a canton build ends a little past its
@@ -18,6 +18,8 @@ export interface Selection {
   blocks?: string[];
   /** Squares of side 2·radius around points (e.g. the site): whole blocks they touch. */
   around?: { e: number; n: number; radius: number }[];
+  /** Single 1 km cells ("e,n" in km). */
+  cells?: string[];
   /** Cells added around canton cells, km (default 1). */
   margin?: number;
 }
@@ -41,6 +43,7 @@ export function resolveSelection(sel: Selection): SelectedBlock[] {
     add(b, blockCells(b));
   }
   for (const a of sel.around ?? []) for (const b of blocksAround(a.e, a.n, a.radius)) add(b, blockCells(b));
+  for (const c of sel.cells ?? []) add(blockOfCell(c), [c]);
   const margin = sel.margin ?? 1;
   for (const c of sel.cantons ?? []) for (const cell of withMargin(regionCells(c.polygon), margin)) add(blockOfCell(cell), [cell]);
   return [...byBlock.values()]

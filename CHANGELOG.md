@@ -7,6 +7,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 Maps outside Switzerland, a livelier picture and race leaderboards. Not breaking: new optional manifest fields, a new look at medium and high, and new slots and exports.
 
 - A world manifest's `crs` can be a local frame with its `projection` (a transverse Mercator: `lat0`, `lon0`, `e0`, `n0`): the location line and links then show the right latitude and longitude, and the Swiss outline and the national places are left out. Packages in LV95 are read as before. The credits come from the manifest's own datasets.
+- A package made from open data can also be in LV95 (`crs` `EPSG:2056`, its `sources` all in the collection `open-data`): the map's credits then name OpenStreetMap, not swissTLM3D.
 - Facade materials `block` (code 6) and `town` (code 7) in `_FACADE_SHAPE`. An older engine does not know them, so a package that uses them needs this version; packages built from swisstopo data do not use them.
 - Medium and high quality: drifting clouds and their shadows, a haze with the sun's glow, moving water with glints, leaves on the 3D trees and a little wind. Low and lowest keep their sky and plain crowns; the game ground's grass is a little less saturated everywhere.
 - Trees have natural shapes: broadleaf crowns of several masses of leaves, close to the camera made of twigs that turn towards the eye, and conifers of drooping branch layers; the far tree cards are painted from the same shapes. Where trees stand, their size and their trunks are as before.

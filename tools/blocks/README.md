@@ -15,6 +15,7 @@ Selection (combine freely):
 - `--canton <A,B>`: the cantons' 1 km cells plus a margin of 1 km (`--margin <km>`), over the blocks they touch.
 - `--blocks <ids>`: whole blocks.
 - `--around site` or `--around E,N` with `--radius <m>` (default 8000): whole blocks of the square around a point.
+- `--area <path>`: the 1 km cells listed in a file, the `area.json` of an LV95 import of open data (`tools/osm-import`).
 
 Base and extras:
 

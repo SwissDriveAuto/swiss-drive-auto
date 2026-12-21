@@ -40,6 +40,7 @@ south-west corner in km (e.g. 2592-1200). A selection picks blocks:
   --blocks <ids>     Whole blocks by id, comma-separated.
   --around <where>   Whole blocks of the square around a point: "site" (site.json) or "E,N" (LV95 m).
   --radius <m>       Half the side of that square, m (default 8000).
+  --area <path>      The 1 km cells listed in a file (the area.json of "npm run osm:import -- --frame lv95").
   --margin <km>      Cells added around a canton, km (default 1).
 
 Commands:
@@ -73,6 +74,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       blocks: { type: 'string' },
       around: { type: 'string' },
       radius: { type: 'string' },
+      area: { type: 'string' },
       margin: { type: 'string' },
       imagery: { type: 'string', default: 'low' },
       aerial: { type: 'boolean', default: false },
@@ -107,7 +109,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (!sel) return 2;
   const blocks = resolveSelection(sel);
   if (!blocks.length) {
-    log('the selection has no blocks: give --canton, --blocks or --around');
+    log('the selection has no blocks: give --canton, --blocks, --around or --area');
     return 2;
   }
   const mapDir = path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch'));
@@ -151,6 +153,15 @@ async function selection(values: Record<string, string | boolean | undefined>, d
   const sel: Selection = {};
   if (str('margin') !== undefined) sel.margin = Number(str('margin'));
   if (list('blocks').length) sel.blocks = list('blocks');
+  const areaFile = str('area');
+  if (areaFile !== undefined) {
+    const area = await readSite(areaFile);
+    if (!area.ok || !area.site.cells) {
+      log(`--area: ${area.ok ? `no cells listed in ${areaFile}` : area.reason}`);
+      return undefined;
+    }
+    sel.cells = area.site.cells;
+  }
   const codes = list('canton');
   if (codes.length) {
     const zip = (await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 })).boundaries[0];

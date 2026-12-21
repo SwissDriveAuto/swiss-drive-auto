@@ -1,40 +1,50 @@
 #!/usr/bin/env node
 /**
  * osm-import — makes the map build's source files for a square anywhere in
- * the world from open data: OpenStreetMap (an `.osm.pbf` extract), Copernicus
+ * the world, or for cells of the Swiss grid, from open data: OpenStreetMap (an `.osm.pbf` extract), Copernicus
  * heights, Sentinel-2 imagery and ESA WorldCover. See README.md.
  */
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8 } from 'fflate';
 import type { Rect } from '../lib/geometry.ts';
-import { tmercConverter } from '../lib/crs.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
+import { readManifest } from '../swisstopo-download/manifest.ts';
+import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
+import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
-import { addressCsv, heightTiff, rgbTiff, SourcePackage } from './package.ts';
-import { readExtract } from './pbf.ts';
+import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
+import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
+       osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
+       osm-import cut --osm <file.osm.pbf> <cells> --out <data-dir>
 
-Makes the source files of a world package for a square outside Switzerland.
-Build and play it with the commands it prints at the end.
+Makes the source files of a world package from open data: a square anywhere outside Switzerland, or, with
+--frame lv95, 1 km cells on the grid and the 16 km blocks of the Swiss maps. Build and play it with the
+commands it prints at the end. "cut" takes one OpenStreetMap extract per block out of a larger one.
 
 Options:
   --osm <path>       OpenStreetMap extract that holds the area (e.g. a country from download.geofabrik.de).
+                     With --frame lv95 it may be left out: the cuts in the data folder are read then.
   --center <lat,lon> Centre of the square, WGS84 degrees.
   --size <km>        Side of the square, whole kilometres (rounded up to an even number; 16 fills one root tile).
   --out <dir>        Data folder to write (its swisstopo/ subfolder and area.json), e.g. data/osm-<name>.
+  --frame <frame>    local (default): a frame of its own, centred on the square. lv95: the Swiss grid, with heights near LN02.
   --imagery <url>    True-colour GeoTIFF of a Sentinel-2 scene; repeat it for an area across several tiles, the first
                      preferred where they overlap (default: the least cloudy of the last two summers, one per tile,
                      of the same day where it can be).
-  -h, --help         Show this help.`;
+  -h, --help         Show this help.
 
-/** Where the square's centre lies in the local frame: far from the Swiss coordinates, whole kilometres of four digits. */
-const ORIGIN = { e0: 5_500_000, n0: 5_200_000 };
+Cells (for --frame lv95 and cut; together when several are given):
+  --cells <ids>      1 km cells by their south-west corner in km, comma-separated, e.g. 2600-1200,2601-1200.
+  --box <a,b,c,d>    The cells that share ground with a box: minE,minN,maxE,maxN, LV95 metres.
+  --blocks <ids>     Whole blocks of 16 km, e.g. 2592-1200.`;
+
 /** Ground size of the height and image pixels written, m. */
 const GSD = 10;
 const KM = 1000;
@@ -53,20 +63,44 @@ const CREDITS = [
 ];
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
-  const { values } = parseArgs({ args: argv, options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } } });
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, frame: { type: 'string' }, cells: { type: 'string' }, box: { type: 'string' }, blocks: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
+  });
+  const cut = positionals[0] === 'cut';
+  if (positionals.length > (cut ? 1 : 0)) throw new Error(`unknown argument ${positionals[cut ? 1 : 0]}`);
+  if (values.frame !== undefined && values.frame !== 'local' && values.frame !== 'lv95') throw new Error('--frame is local or lv95');
+  if (cut && values.frame === 'local') throw new Error('cut works on the blocks of the Swiss grid only');
+  const lv95 = cut || values.frame === 'lv95';
+  const named = [values.cells, values.box, values.blocks].some((v) => v !== undefined);
   const [lat, lon] = (values.center ?? '').split(',').map(Number);
-  if (values.help || !values.osm || !values.out || !values.size || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+  const complete = lv95 ? named && (!cut || values.osm) : values.osm && values.size && Number.isFinite(lat) && Number.isFinite(lon);
+  if (values.help || !values.out || !complete) {
     log(USAGE);
     return values.help ? 0 : 1;
   }
-  const half = Math.ceil(Number(values.size) / 2) * KM;
-  if (!(half > 0)) throw new Error('--size is a number of kilometres');
-  const crs = tmercConverter({ kind: 'tmerc', lat0: lat!, lon0: lon!, ...ORIGIN });
-  const area: Rect = { minE: ORIGIN.e0 - half, minN: ORIGIN.n0 - half, maxE: ORIGIN.e0 + half, maxN: ORIGIN.n0 + half };
-  // one ring of 1 km cells more, so the tiles at the edge have heights on both sides
-  const wide: Rect = { minE: area.minE - KM, minN: area.minN - KM, maxE: area.maxE + KM, maxN: area.maxN + KM };
+  if (lv95 && (values.center !== undefined || values.size !== undefined)) throw new Error('--center and --size are for a square in a frame of its own; name the cells with --cells, --box or --blocks');
+  if (!lv95 && named) throw new Error('--cells, --box and --blocks need --frame lv95');
   const out = path.resolve(values.out);
-  await checkOutput(path.join(out, 'swisstopo'));
+  const sources = path.join(out, 'swisstopo');
+  const keys = lv95 ? parseCells(values) : [];
+  if (cut) {
+    const cuts = await cutBlocks(path.resolve(values.osm!), blocksOfCells(keys), sources, log);
+    log(`${cuts.length} ${cuts.length === 1 ? 'extract' : 'extracts'} -> ${path.join(sources, EXTRACT_COLLECTION)}`);
+    return 0;
+  }
+  const area = lv95 ? lv95Area(keys) : squareArea(lat!, lon!, Number(values.size));
+  const { crs, wide } = area;
+  await checkOutput(sources);
+  const before = await readManifest(sources);
+  const extracts: { file: string; date?: string }[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(keys).map((b) => {
+    const entry = cutOf(before, b.id);
+    if (!entry) throw new Error(`no extract of block ${b.id} in ${sources}: cut it first (osm-import cut) or name one with --osm`);
+    return { file: path.join(sources, entry.path), date: entry.itemDate };
+  });
+  const cutDates = [...new Set(extracts.flatMap((x) => x.date?.slice(0, 10) ?? []))].sort();
+  if (cutDates.length > 1) log(`warning: the cuts are of different days (${cutDates.join(', ')}): roads may not meet where they join; cut all blocks from one extract`);
   const bbox = frameBbox(crs, wide, 500);
 
   // ---- the imagery first: it is looked for over the network, and the extract takes minutes to read
@@ -77,24 +111,27 @@ export async function run(argv: string[], log: (line: string) => void = console.
   log(`imagery: Sentinel-2 ${scenes.length === 1 ? 'scene' : 'scenes'} ${scenes.map((s) => s.id).join(', ')}`);
   const colour = await sentinelColours(scenes.map((s) => s.url), crs, wide);
 
-  const osm = await readExtract(path.resolve(values.osm), frameBbox(crs, area, 300), log);
+  const parts: OsmExtract[] = [];
+  for (const { file, date } of extracts) parts.push({ ...(await readExtract(file, frameBbox(crs, area.rect, 300), log)), ...(date ? { date } : {}) });
+  const osm = mergeExtracts(parts);
   const map = new LocalMap(osm, crs);
   const date = osm.date ?? new Date().toISOString();
 
   // ---- the ground: the surface model without its roofs
   const surface = await copernicusHeights(bbox);
-  const built = builtCover(map, surface, lat!);
+  const built = builtCover(map, surface, crs.toWgs84({ e: (wide.minE + wide.maxE) / 2, n: (wide.minN + wide.maxN) / 2 }).lat);
   // a twentieth of the ground built over is enough to lift a 30 m pixel
   const terrain = bareGround(surface, (c, r) => built[r * surface.width + c]! / 0.05);
   // the grid the tiles hold, so roads and buildings stand on the same ground as the terrain
   const cols = (wide.maxE - wide.minE) / GSD;
-  const heights = new Float32Array(cols * cols);
-  for (let r = 0; r < cols; r++)
+  const rows = (wide.maxN - wide.minN) / GSD;
+  const heights = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       const g = crs.toWgs84({ e: wide.minE + (c + 0.5) * GSD, n: wide.maxN - (r + 0.5) * GSD });
-      heights[r * cols + c] = sampleRaster(terrain, g.lon, g.lat, 0, true);
+      heights[r * cols + c] = sampleRaster(terrain, g.lon, g.lat, 0, true) + area.lift;
     }
-  const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: cols, bands: 1, data: heights };
+  const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: rows, bands: 1, data: heights };
   const ground = (e: number, n: number): number => sampleRaster(grid, e, n);
   let [low, high] = [Infinity, -Infinity];
   for (const h of heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
@@ -110,13 +147,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
   land.tlm_areale_verkehrsareal = [...paved, ...land.tlm_areale_verkehrsareal!];
   const trees = await treeCover(crs, wide);
   const wooded: Row[] = [];
-  for (let e = area.minE; e < area.maxE; e += KM)
-    for (let n = area.minN; n < area.maxN; n += KM) {
-      const rect = { minE: e, minN: n, maxE: e + KM, maxN: n + KM };
-      const mask = new Uint8Array(COVER * COVER);
-      for (let r = 0; r < COVER; r++) for (let c = 0; c < COVER; c++) if (trees(e + ((c + 0.5) * KM) / COVER, n + KM - ((r + 0.5) * KM) / COVER)) mask[r * COVER + c] = 1;
-      for (const p of maskPolygons(maskRings(mask, COVER, rect))) wooded.push({ values: { objektart: 'Wald' }, polygons: [p] });
-    }
+  for (const rect of area.cells) {
+    const mask = new Uint8Array(COVER * COVER);
+    for (let r = 0; r < COVER; r++) for (let c = 0; c < COVER; c++) if (trees(rect.minE + ((c + 0.5) * KM) / COVER, rect.maxN - ((r + 0.5) * KM) / COVER)) mask[r * COVER + c] = 1;
+    for (const p of maskPolygons(maskRings(mask, COVER, rect))) wooded.push({ values: { objektart: 'Wald' }, polygons: [p] });
+  }
   land.tlm_bb_bodenbedeckung = [...wooded, ...land.tlm_bb_bodenbedeckung!];
   const addressList = addresses(map, municipality);
   const tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
@@ -124,71 +159,80 @@ export async function run(argv: string[], log: (line: string) => void = console.
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);
 
   // ---- the files
-  const pkg = new SourcePackage(path.join(out, 'swisstopo'));
+  const pkg = new SourcePackage(sources);
+  const epsg = crs.frame ? undefined : 2056;
   // every cell gets an image, as the map build reads one wherever there are buildings: one no scene covers takes the mean colour of the area
   // the imagery of every cell first, so an area no scene holds data over stops the tool before a file is written
   const images = new Map<string, NonNullable<ReturnType<typeof imageCell>>>();
   const sum = { rgb: [0, 0, 0], pixels: 0 };
-  for (let e = wide.minE; e < wide.maxE; e += KM)
-    for (let n = wide.minN; n < wide.maxN; n += KM) {
-      const image = imageCell(colour, e, n + KM, GSD, KM / GSD);
-      if (!image) continue;
-      images.set(`${e}-${n}`, image);
-      // the mean of the area weighs every pixel with data the same, however much of its cell is covered
-      image.mean.forEach((v, k) => (sum.rgb[k]! += v * image.covered));
-      sum.pixels += image.covered;
-    }
+  for (const { minE: e, minN: n } of area.ring) {
+    const image = imageCell(colour, e, n + KM, GSD, KM / GSD);
+    if (!image) continue;
+    images.set(`${e}-${n}`, image);
+    // the mean of the area weighs every pixel with data the same, however much of its cell is covered
+    image.mean.forEach((v, k) => (sum.rgb[k]! += v * image.covered));
+    sum.pixels += image.covered;
+  }
   if (!sum.pixels) throw new Error('the Sentinel-2 scenes hold no data over the area: name others with --imagery');
   const mean = sum.rgb.map((v) => Math.round(v / sum.pixels));
   const missing: Rect[] = [];
   let partly = 0;
   const used = new Set<number>();
   const sceneDate = (i: number): string => scenes[i]!.date || date;
-  for (let e = wide.minE; e < wide.maxE; e += KM)
-    for (let n = wide.minN; n < wide.maxN; n += KM) {
-      const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
-      await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, ground), '2021-01-01T00:00:00Z');
-      const image = images.get(`${e}-${n}`);
-      if (!image) {
-        missing.push({ minE: e, minN: n, maxE: e + KM, maxN: n + KM });
-        continue;
-      }
-      if (image.empty) partly++;
-      for (const i of image.scenes) used.add(i);
-      await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data), sceneDate(image.scenes[0]!));
+  for (const rect of area.ring) {
+    const { minE: e, minN: n } = rect;
+    const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
+    await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, ground, epsg), '2021-01-01T00:00:00Z');
+    const image = images.get(`${e}-${n}`);
+    if (!image) {
+      missing.push(rect);
+      continue;
     }
+    if (image.empty) partly++;
+    for (const i of image.scenes) used.add(i);
+    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data, epsg), sceneDate(image.scenes[0]!));
+  }
   for (const r of missing) {
     const data = new Uint8Array((KM / GSD) ** 2 * 3);
     for (let i = 0; i < data.length; i += 3) data.set(mean, i);
-    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data), sceneDate(0));
+    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(0));
   }
-  const cells = ((wide.maxE - wide.minE) / KM) ** 2;
+  const cells = area.ring.length;
   if (missing.length) log(`imagery: ${missing.length} of the ${cells} km cells lie outside every scene and take the mean colour of the area`);
   if (partly) log(`imagery: ${partly} of the ${cells} km cells lie partly outside every scene; the rest of each takes the cell's mean colour`);
   const years = [...new Set([...used].map((i) => sceneDate(i).slice(0, 4)))].sort();
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
     const [e, n] = m.roofs[0]![0]![0]!;
-    const k = `${Math.floor((e - area.minE) / SHEET)}-${Math.floor((n - area.minN) / SHEET)}`;
+    // the sheets of a square are counted from its corner, those of LV95 named by theirs in km
+    const k = crs.frame ? `${Math.floor((e - area.rect.minE) / SHEET)}-${Math.floor((n - area.rect.minN) / SHEET)}` : `${(Math.floor(e / SHEET) * SHEET) / KM}-${(Math.floor(n / SHEET) * SHEET) / KM}`;
     const list = sheets.get(k) ?? [];
     list.push(m);
     sheets.set(k, list);
   }
-  for (const [k, models] of sheets) await pkg.add(BUILDINGS_COLLECTION, 'buildings', `osm_buildings_${k}.citygml.zip`, zipSync({ 'sheet.gml': strToU8(cityGml(models)) }, { level: 6 }), date);
+  for (const [k, models] of sheets) await pkg.add(BUILDINGS_COLLECTION, 'buildings', `osm_buildings_${k}.citygml.zip`, zipOne('sheet.gml', strToU8(cityGml(models))), date);
   await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
-  if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipSync({ 'addresses.csv': strToU8(addressCsv(addressList)) }), date);
+  if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipOne('addresses.csv', strToU8(addressCsv(addressList))), date);
+  // the cuts stay listed, read only now: one may have been added during the import
+  const cuts = (await readManifest(sources))?.entries.filter((x) => x.collection === EXTRACT_COLLECTION);
   await pkg.finish({
     source: 'osm-import',
     open: {
-      frame: crs.frame,
+      ...(crs.frame ? { frame: crs.frame } : {}),
       attribution: [...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
-  });
+  }, cuts);
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
-  await writeFile(areaFile, `${JSON.stringify({ aoi: { center_lv95_e: ORIGIN.e0, center_lv95_n: ORIGIN.n0, size_m: half * 2 } }, null, 2)}\n`);
+  await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);
   const show = (p: string): string => quoted(path.relative(process.cwd(), p).replaceAll('\\', '/') || '.');
+  if (lv95) {
+    // on the block grid, so the blocks join their Swiss neighbours
+    log(`\nBuild it:  npm run blocks -- build --data-dir ${show(out)} --area ${show(areaFile)} --yes`);
+    log(`Play it:   MAP_DIR=${show(path.join(out, 'ch'))} npm run viewer:dev`);
+    return 0;
+  }
   // play looks for maps in the default data folder unless told another one
   const dataDir = path.dirname(out) === path.resolve(process.env.DATA_DIR ?? path.join(ROOT, 'data')) ? '' : ` --data-dir ${show(path.dirname(out))}`;
   log(`\nBuild it:  npm run map:world -- --data-dir ${show(out)} --area ${show(areaFile)}`);

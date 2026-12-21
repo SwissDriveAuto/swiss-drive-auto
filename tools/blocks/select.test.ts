@@ -45,3 +45,8 @@ test('cantonsOfBlock lists the cantons a block meets', () => {
   assert.deepEqual(cantonsOfBlock(parseBlockId('2608-1200'), [{ code: 'XX', polygon: SQUARE }]), [], 'only touching the border');
   assert.deepEqual(cantonsOfBlock(parseBlockId('2592-1200'), [{ code: 'XX', polygon: SQUARE }]), ['XX']);
 });
+
+test('single cells select only themselves, in the blocks that hold them', () => {
+  const sel = resolveSelection({ cells: ['2608,1203', '2607,1203', '2607,1202'] });
+  assert.deepEqual(sel.map((s) => [s.block.id, s.cells]), [['2592-1200', ['2607,1202', '2607,1203']], ['2608-1200', ['2608,1203']]]);
+});

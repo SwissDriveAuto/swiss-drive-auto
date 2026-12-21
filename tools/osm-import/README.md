@@ -12,6 +12,25 @@ The last line starts the game in the new map and opens the browser (the same as 
 
 `--osm` is an OpenStreetMap extract that holds the area, for example a country from [download.geofabrik.de](https://download.geofabrik.de). The other data is read over the network, only the part around the square (a few MB). Everything is written below `data/`, which is git-ignored: a world shows a place, so it stays private like every package.
 
+## Cells of the Swiss grid (LV95)
+
+With `--frame lv95` the tool writes 1 km cells of the Swiss grid instead of a square of its own, on the same 1 km cells and 16 km blocks as the swisstopo maps (`tools/lib/blocks.ts`). Two imports side by side then join, and a block built from them lies at its real LV95 place. It is meant for the ground near the Swiss border: the block grid ends about 20 km beyond it, and the tool refuses cells outside the grid.
+
+```sh
+npm run osm:import -- cut --osm data/osm/<country>-latest.osm.pbf --box 2600000,1200000,2603000,1202000 --out data/osm-<name>
+npm run osm:import -- --frame lv95 --box 2600000,1200000,2603000,1202000 --out data/osm-<name>
+npm run blocks -- build --data-dir data/osm-<name> --area data/osm-<name>/area.json --yes
+MAP_DIR=data/osm-<name>/ch npm run viewer:dev
+```
+
+- **Which cells:** `--box minE,minN,maxE,maxN` (every cell that shares ground with it), `--cells 2600-1200,2601-1200` (south-west corners in km), `--blocks 2592-1200` (all 256 cells), or several of them together. Cells that lie far apart cost time and memory for the ground between them, which is read but not written.
+- **The cut (needs osmium-tool):** `cut` writes one extract per 16 km block, with 2 km around it, to `swisstopo/org.openstreetmap.extract/` in the data folder. It records each with its SHA-256 in `swisstopo/manifest.json` and leaves the other entries as they are. The import reads the cuts of its blocks. The files are named after their contents: a new cut takes the place of the old one in the manifest, and the old file stays on the disk until you remove it. To import without a cut, name an extract with `--osm`.
+- **Only what changed is built again:** the same data gives the same bytes and checksums, so a second import and build skip what did not change. The roads, land cover and addresses of one import are one file, though: a change in them rebuilds those layers in every block of the import. Import blocks into folders of their own to keep them apart.
+- **Heights:** LN02 is taken as EGM2008 + 0.24 m, the mean over Switzerland of the difference between the two geoid models. The real difference runs from −0.7 m to +0.8 m, so there is a step at the seam with swisstopo terrain, on top of the errors of GLO-30 itself.
+- **Positions:** the conversion uses swisstopo's approximate formulas (`tools/lib/lv95.ts`), good to 1 or 2 metres.
+- **The manifest** says LV95 and LN02 (`crs`) and carries the credits of the open data. `area.json` lists the cells: `blocks --area` builds these and leaves the rest of each block coarse.
+- **Other cells later:** an import replaces the source files listed in its folder. Name all the cells again, or use a new folder; else a later build of the same blocks finds no data for the cells of before.
+
 ## A square across a border
 
 An extract holds one country or region. For a square that touches two of them, join their extracts into one file first. You need [osmium-tool](https://osmcode.org/osmium-tool/) (`dnf install osmium-tool`, `apt install osmium-tool` or `brew install osmium-tool`).
@@ -41,7 +60,7 @@ Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is m
 |---|---|---|
 | Where | Switzerland | Anywhere on Earth, except a square across the 180° meridian |
 | Size | A canton or the whole country, in 16 km blocks that load while you drive | One square of the size you choose (16 km fills one root tile), loaded as one world |
-| Coordinates | LV95, the Swiss grid: the `?at=` links and races match the real place | A grid of its own, centred on the square: positions do not match LV95, and every import starts at the same coordinates |
+| Coordinates | LV95, the Swiss grid: the `?at=` links and races match the real place | A grid of its own, centred on the square: positions do not match LV95, and every import starts at the same coordinates. Near Switzerland also LV95 (`--frame lv95`) |
 | Terrain | swissALTI3D, 0.5 to 2 m, bare ground | GLO-30, 30 m, a surface model: no kerbs, embankments or ditches; tree tops stay under closed forest |
 | Aerial look | SWISSIMAGE, 10 cm to 2 m | Sentinel-2, 10 m |
 | Buildings | swissBUILDINGS3D, measured walls and roofs | Footprints from OpenStreetMap; heights and roofs from tags, else estimated |
@@ -63,7 +82,7 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 
 ## What is mapped and what is estimated
 
-- **Coordinates:** a transverse Mercator centred on the square, whose centre is E 5 500 000, N 5 200 000. The viewer shows the right latitude and longitude from it (`crs.projection` in the manifest) and leaves out the Swiss outline and places. `?at=E,N` takes these coordinates.
+- **Coordinates:** (without `--frame lv95`) a transverse Mercator centred on the square, whose centre is E 5 500 000, N 5 200 000. The viewer shows the right latitude and longitude from it (`crs.projection` in the manifest) and leaves out the Swiss outline and places. `?at=E,N` takes these coordinates.
 - **Terrain:** GLO-30 is a surface model, with roofs and tree tops in it. Where buildings stand the ground is taken from the lower pixels around (`bareGround`). Under closed forest the tree tops stay. There is no finer relief than 30 m: no kerbs, embankments or ditches.
 - **Building heights:** `height` or `building:levels` where mapped, else an estimate from the kind and size of the building. Roofs follow `roof:shape` and `roof:colour`, else small and low buildings get a pitched tile roof and the others a flat one. Chimneys on houses and lift houses on flat-roofed blocks are invented.
 - **Roads:** width from the class and the number of lanes. OpenStreetMap has no heights, so bridges are raised over the roads and railways they cross and tunnels lowered, with ramps of at most 6 %. Footway underpasses and tunnels of service roads are left out, as are sidewalks mapped beside a road: instead every paved street gets a pavement on both sides where at least 7 % of the land around is built over.

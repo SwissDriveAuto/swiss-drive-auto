@@ -298,6 +298,50 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
 /** Whether a relation is an area (its ways are completed). */
 const isArea = (t: Tags): boolean => t.type === 'multipolygon' || t.type === 'boundary';
 
+/** The date (ISO) in an extract's header block, when it has one. */
+function headerDate(block: Uint8Array): string | undefined {
+  const p = new Pbf(block);
+  let date: string | undefined;
+  for (let f = p.field(); f; f = p.field()) f.no === 32 ? (date = new Date(p.varint() * 1000).toISOString()) : p.skip(f.wire);
+  return date;
+}
+
+/** The extract's own date (ISO), when the file says. */
+export async function extractDate(file: string): Promise<string | undefined> {
+  const fh = await open(file, 'r');
+  try {
+    const header = (await listBlobs(fh)).find((b) => b.type === 'OSMHeader');
+    return header && headerDate(await readBlob(fh, header));
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
+ * Extracts of neighbouring areas as one, ordered by id. What several of them
+ * hold is kept once, from the newest extract, whatever their order. The date
+ * is the oldest.
+ */
+export function mergeExtracts(parts: readonly OsmExtract[]): OsmExtract {
+  if (parts.length === 1) return parts[0]!;
+  const out: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [] };
+  const nodes = new Map<number, OsmNode>();
+  const relations = new Map<number, OsmRelation>();
+  const byAge = [...parts].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  const oldest = byAge.find((x) => x.date)?.date;
+  if (oldest) out.date = oldest;
+  for (const x of byAge) {
+    for (const [id, p] of x.positions) out.positions.set(id, p);
+    for (const [id, w] of x.ways) out.ways.set(id, w);
+    for (const n of x.nodes) nodes.set(n.id, n);
+    for (const r of x.relations) relations.set(r.id, r);
+  }
+  out.ways = new Map([...out.ways].sort((a, b) => a[0] - b[0]));
+  out.nodes = [...nodes.values()].sort((a, b) => a.id - b.id);
+  out.relations = [...relations.values()].sort((a, b) => a.id - b.id);
+  return out;
+}
+
 export async function readExtract(file: string, bbox: BboxWgs84, log: (line: string) => void = () => {}): Promise<OsmExtract> {
   const [w, s, e, n] = bbox;
   const fh = await open(file, 'r');
@@ -307,8 +351,8 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
     const kinds: number[] = [];
     for (const b of blobs) {
       if (b.type === 'OSMHeader') {
-        const p = new Pbf(await readBlob(fh, b));
-        for (let f = p.field(); f; f = p.field()) f.no === 32 ? (out.date = new Date(p.varint() * 1000).toISOString()) : p.skip(f.wire);
+        const date = headerDate(await readBlob(fh, b));
+        if (date) out.date = date;
         kinds.push(0);
         continue;
       }

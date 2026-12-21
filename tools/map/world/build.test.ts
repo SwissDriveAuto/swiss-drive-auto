@@ -61,6 +61,27 @@ describe('world build', () => {
     assert.equal(manifest.attribution, '© swisstopo');
   });
 
+  it('takes other open data in LV95 as LV95 with LN02 heights, with its own credits; only a frame of its own makes a local package', async () => {
+    const open = { attribution: '© OpenStreetMap contributors (ODbL)', datasets: { 'ch.swisstopo.swissalti3d': 'Copernicus DEM GLO-30' } };
+    const frame = { kind: 'tmerc', lat0: 40, lon0: -30, e0: 5_500_000, n0: 5_200_000 } as const;
+    const build = async (name: string, o: typeof open & { frame?: typeof frame }) => (await buildWorld({ ...opts, out: path.join(fx.dataDir, name), files: { ...opts.files, open: o }, layers: ['terrain'], levels: [0] })).manifest;
+    const swiss = await build('world-open-lv95', open);
+    assert.deepEqual([swiss.crs.horizontal, swiss.crs.vertical, swiss.attribution], ['EPSG:2056', 'LN02', open.attribution]);
+    assert.deepEqual(swiss.sources.map((x) => x.collection), ['open-data', 'open-data']);
+    assert.equal(swiss.sources[0]!.dataset, 'Copernicus DEM GLO-30');
+    const local = await build('world-open-local', { ...open, frame });
+    assert.deepEqual([local.crs.horizontal, local.crs.vertical, 'projection' in local.crs && local.crs.projection], ['local', 'EGM2008', frame]);
+  });
+
+  it('builds the roads again when the terrain under them changes, also where only coarse terrain exists', async () => {
+    const terrain = opts.files.terrain.map((t) => ({ ...t, gsd: 10 }));
+    const o = { ...opts, out: path.join(fx.dataDir, 'world-coarse'), files: { ...opts.files, terrain }, layers: ['roads' as const] };
+    await buildWorld(o);
+    assert.deepEqual((await buildWorld({ ...o, dryRun: true })).preview!.roads, { build: 0, skip: 1 });
+    const changed = terrain.map((t, i) => (i ? t : { ...t, entry: { ...t.entry, sha256: 'other' } }));
+    assert.deepEqual((await buildWorld({ ...o, files: { ...o.files, terrain: changed }, dryRun: true })).preview!.roads, { build: 1, skip: 0 });
+  });
+
   it('writes the imagery as a layer of its own: every tile in the low set at these coarse levels, no high set without fine imagery', async () => {
     assert.deepEqual(imageryLevels(manifest.levels), { low: [0, 1, 2, 3], high: [] });
     const im = manifest.imagery!;

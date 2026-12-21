@@ -13,6 +13,8 @@ export interface SiteConfig {
     center_lv95_n: number;
     size_m: number;
   };
+  /** Only these 1 km cells ("e,n" in km of their south-west corner): in the area.json of an LV95 import (tools/osm-import). */
+  cells?: string[];
 }
 
 export type SiteResult = { ok: true; site: SiteConfig } | { ok: false; reason: string };
@@ -47,6 +49,8 @@ export async function readSite(file: string): Promise<SiteResult> {
   if (!aoi || !isNum(aoi.center_lv95_e) || !isNum(aoi.center_lv95_n) || !isNum(aoi.size_m) || aoi.size_m <= 0) {
     return { ok: false, reason: 'site file is not filled in yet (aoi.center_lv95_e, aoi.center_lv95_n, aoi.size_m)' };
   }
+  const cells = (json as { cells?: unknown }).cells;
+  if (cells !== undefined && !(Array.isArray(cells) && cells.length && cells.every((c) => typeof c === 'string' && /^\d{4},\d{4}$/.test(c)))) return { ok: false, reason: `cells is not a list of "e,n" in km: ${file}` };
   return { ok: true, site: json as SiteConfig };
 }
 
