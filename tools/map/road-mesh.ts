@@ -165,6 +165,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
     const code = styleCode(line.markings, line.surface) + inTunnel;
     const capCode = styleCode('junction', line.surface) + inTunnel;
+    const openCode = styleCode(line.markings === 'motorway' ? 'opening-motorway' : 'opening', line.surface) + inTunnel;
     const sideCode = styleCode('deck-side', line.surface);
     const sideColour = colour.map((c) => c * 0.6);
     useLayer(line.carried ? 3 : line.surface === 'paved' ? 1 : 0, line.width);
@@ -216,7 +217,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
           const st = stationAt(line, s);
           const { h, b: bank } = profileAt(line.profile, s);
           // as wide as the verge reaches, so none is drawn
-          const at = (u: number): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + 1, capCode, colour);
+          const at = (u: number): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + 1, openCode, colour);
           const pair: [number, number] = [at(o.u1), at(o.u0)];
           if (before) {
             tri(before[0], before[1], pair[1]);

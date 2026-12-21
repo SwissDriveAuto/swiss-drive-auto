@@ -15,7 +15,7 @@
  *   v along the road in metres; see `ROAD_STYLE_CODES`): centre, lane, edge
  *   and hard-shoulder lines, dashed or solid, slightly worn. They are
  *   box-filtered analytically per pixel, so they neither stretch in bends
- *   nor shimmer in the distance. Junction patches and caps have none.
+ *   nor shimmer in the distance. Junction patches, caps and openings (where roads merge) have none.
  * - a soft, ragged edge: the road fades out over its shoulder (paved roads
  *   through a gravelly verge), so it blends into the aerial imagery.
  * - in a tunnel (style code plus ROAD_TUNNEL_CODE): darker, in pools of
@@ -151,7 +151,7 @@ const FRAGMENT_BODY = /* glsl */ `
       float repair = smoothstep(0.42, 0.83, mix(mid, macro, 0.38) + 0.24 * mottling);
       col = mix(vec3(0.112, 0.111, 0.109), vec3(0.083, 0.086, 0.091), repair);
       col *= 1.0 + fleck + 0.18 * mottling;
-      if (style != ${f(S.junction)}) {
+      if (style < ${f(S.junction)}) {
         // Longitudinal roller grain, broken up by the world-space paving underneath.
         float roll = texture2D(vtRoadTex, vec2(u * 0.61, vtUv.y * 0.085) + 0.12 * mid).a - 0.5;
         float lane = hw >= 2.5 ? hw * 0.5 : 0.0;
