@@ -135,7 +135,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Todas as notas',
   'settings.option.notes.choice.noKeyHints': 'Sem dicas de teclas',
   'settings.option.notes.choice.none': 'Nenhuma',
-  'settings.option.showCoords.label': 'Coordenadas: latitude e longitude, LV95 este e norte, altitude acima do nível do mar',
+  'settings.option.showCoords.label': 'Coordenadas: latitude e longitude, coordenadas do mapa este e norte, altitude acima do nível do mar',
   'settings.option.showAddress.label': 'Linha de localização: morada, rua, autoestrada e saída, ou localidade',
   'settings.option.showAddress.note': 'pacotes do mundo com a camada de moradas',
   'settings.option.minimap.label': 'Minimapa (em baixo à direita): estradas, percurso e portas das corridas',

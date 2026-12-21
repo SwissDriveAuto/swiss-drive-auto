@@ -15,7 +15,7 @@ export const game: Messages<typeof en> = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Kopiraj poziciju',
-  'game.stats.copy.title': 'Kopiraj poziciju (LV95, visina, smer i link koji otvara prikazivač na ovom mestu)',
+  'game.stats.copy.title': 'Kopiraj poziciju (koordinate mape, visina, smer i link koji otvara prikazivač na ovom mestu)',
   'game.stats.noPosition': 'još nema pozicije',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} crt.  {tris}k trougl.  graf. {quality}',

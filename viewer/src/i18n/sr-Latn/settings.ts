@@ -139,7 +139,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Sve napomene',
   'settings.option.notes.choice.noKeyHints': 'Bez saveta za tastere',
   'settings.option.notes.choice.none': 'Bez',
-  'settings.option.showCoords.label': 'Koordinate: geografska širina i dužina, LV95 istok i sever, nadmorska visina',
+  'settings.option.showCoords.label': 'Koordinate: geografska širina i dužina, koordinate mape istok i sever, nadmorska visina',
   'settings.option.showAddress.label': 'Linija lokacije: adresa, ulica, autoput i izlaz ili mesto',
   'settings.option.showAddress.note': 'paketi sveta sa slojem adresa',
   'settings.option.minimap.label': 'Mini-mapa (dole desno): putevi, ruta i kapije trke',

@@ -8,7 +8,7 @@
  * Setting that one back to the race default ("use race default") ends the
  * custom width for the ones created after it.
  */
-import { GATE_TONES, LIMITS, raceProblem, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { GATE_TONES, LIMITS, raceProblem, runGates, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
 import { rampLeg, type LegDeps } from './race-approach.ts';
 import { t } from './locale.ts';
@@ -496,7 +496,8 @@ export function testTip(race: RaceDoc, s: Selection | undefined, deps: LegDeps =
   const problem = problemText(race);
   if (problem) return { tip: t('races.button.testNotYetTip', { problem }), disabled: true };
   const f = testFrom(race, s);
-  if (f.ramp !== undefined) return rampLeg(race, f.ramp, deps) === undefined ? { tip: t('races.button.testRampAfterTip', { n: f.ramp + 1 }), disabled: true } : { tip: t('races.button.testFromRampTip', { n: f.ramp + 1 }), disabled: false };
+  // a ramp after the finish (a jump at the end) is tested too: no gate follows it
+  if (f.ramp !== undefined) return { tip: t(rampLeg(race, f.ramp, deps) === runGates(race).length ? 'races.button.testFromRampAfterTip' : 'races.button.testFromRampTip', { n: f.ramp + 1 }), disabled: false };
   if (f.from === undefined) return { tip: t('races.button.testFromStartTip'), disabled: false };
   if (f.from >= race.checkpoints.length) return { tip: t('races.button.testFromFinishTip'), disabled: false };
   return { tip: t('races.button.testFromCheckpointTip', { n: f.from + 1 }), disabled: false };

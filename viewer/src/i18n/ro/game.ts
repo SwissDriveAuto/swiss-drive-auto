@@ -15,7 +15,7 @@ export const game: Messages<typeof en> = {
 
   // the frame-rate box (hud.ts, game.ts)
   'game.stats.copy': 'Copiază poziția',
-  'game.stats.copy.title': 'Copiază poziția (LV95, altitudine, direcție și un link care deschide vizualizatorul aici)',
+  'game.stats.copy.title': 'Copiază poziția (coordonatele hărții, altitudine, direcție și un link care deschide vizualizatorul aici)',
   'game.stats.noPosition': 'încă nicio poziție',
   'game.stats.frame': '{fps} fps  {ms} ms  (cpu {cpu} ms)',
   'game.stats.render': '{draws} apeluri  {tris}k tri  gfx {quality}',
