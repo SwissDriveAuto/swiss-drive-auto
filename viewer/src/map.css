@@ -456,6 +456,15 @@
   gap: 8px;
   align-items: center;
 }
+/* First, Previous, Next, Last stay on one line, also with long words */
+#map-screen .race-steps {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+#map-screen .race-steps button {
+  flex: 1 1 auto;
+  padding-inline: 4px;
+}
 #map-screen .map-top {
   /* search results over the races panel */
   z-index: 2;
