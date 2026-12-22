@@ -26,13 +26,15 @@ const swiss = (v: number) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\
  * (swisstopo's approximate formulas, about 1 m; 5 decimals) and LV95 east and
  * north with the height above sea level (LN02). In a world outside Switzerland
  * (`projection`) the latitude and longitude come from its own local frame.
+ * The hemisphere letters are the compass letters of the active language; the
+ * E and N before the grid numbers name the grid axes and stay.
  */
 export function formatCoordinates(origin: { e0: number; n0: number }, x: number, y: number, z: number, projection?: LocalFrame): string {
   const e = origin.e0 + x;
   const n = origin.n0 - z;
   const w = projection ? localToWgs84(projection, { e, n }) : lv95ToWgs84({ e, n });
-  const lat = `${Math.abs(w.lat).toFixed(5)}° ${w.lat >= 0 ? 'N' : 'S'}`;
-  const lon = `${Math.abs(w.lon).toFixed(5)}° ${w.lon >= 0 ? 'E' : 'W'}`;
+  const lat = `${Math.abs(w.lat).toFixed(5)}° ${translate(w.lat >= 0 ? 'map.compass.n' : 'map.compass.s')}`;
+  const lon = `${Math.abs(w.lon).toFixed(5)}° ${translate(w.lon >= 0 ? 'map.compass.e' : 'map.compass.w')}`;
   return `${lat}  ${lon}  ·  E ${swiss(e)}  N ${swiss(n)}  ·  ${Math.round(y)} m`;
 }
 
