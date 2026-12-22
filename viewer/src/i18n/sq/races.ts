@@ -4,8 +4,7 @@ import type { races as en } from '../en/races.ts';
 export const races: Messages<typeof en> = {
   // the races panel on the map
   'races.panel.title': 'Garat',
-  'races.list.show': 'Shfaq garat',
-  'races.list.showCount': 'Shfaq garat ({count})',
+  'races.panel.titleCount': 'Garat ({count})',
   'races.list.showTip': 'Shfaq listën e garave dhe flamujt e nisjes në hartë',
   'races.list.hideTip': 'Fshih listën e garave dhe flamujt e nisjes',
   'races.list.newRace': 'Garë e re',

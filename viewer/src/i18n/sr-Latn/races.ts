@@ -4,8 +4,7 @@ import type { races as en } from '../en/races.ts';
 export const races: Messages<typeof en> = {
   // the races panel on the map
   'races.panel.title': 'Trke',
-  'races.list.show': 'Prikaži trke',
-  'races.list.showCount': 'Prikaži trke ({count})',
+  'races.panel.titleCount': 'Trke ({count})',
   'races.list.showTip': 'Prikaži listu trka i startne zastavice na mapi',
   'races.list.hideTip': 'Sakrij listu trka i startne zastavice',
   'races.list.newRace': 'Nova trka',

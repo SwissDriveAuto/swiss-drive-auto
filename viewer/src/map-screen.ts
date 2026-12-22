@@ -66,6 +66,8 @@ export interface MapScreenHost {
 /** A layer over the map with its own panel, drawing, pointer and keys (world coordinates; `k` the device pixel ratio). */
 export interface MapOverlay {
   readonly panel: HTMLElement;
+  /** A button of the overlay on the search's line, to its right (the races panel's). */
+  readonly topButton?: HTMLElement;
   /** Set by the map: ask for a redraw. */
   redraw?: () => void;
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void;
@@ -94,8 +96,10 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
   let pressed: MapOverlay | undefined;
   const panel = el('div', { className: 'map-overlays' }, ...list.map((o) => o.panel));
   panel.style.display = 'contents';
+  const topButton = list.find((o) => o.topButton)?.topButton;
   return {
     panel,
+    ...(topButton ? { topButton } : {}),
     set redraw(fn: (() => void) | undefined) {
       for (const o of list) o.redraw = fn;
     },
@@ -213,7 +217,7 @@ export class MapScreen {
       'div',
       { id: 'map-screen', hidden: true },
       this.canvas,
-      el('div', { className: 'map-panel map-top' }, this.search, this.results),
+      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
       el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       // the bottom right: the scale over the credits, which wrap beside the keys help instead of running under it

@@ -28,6 +28,7 @@ Maps outside Switzerland, a livelier picture, race leaderboards and several play
 - Road style codes `opening` (9) and `opening-motorway` (10): the plain strips where the lines of merging roads stop. The road designer gives them the road's surface. An older engine draws them as plain asphalt.
 - `npm run play -- [name]` starts the game in a map built on this computer, found by its name, and opens the browser; without a name it asks which map.
 - The race editor on the map moves through the points with **First**, **Previous**, **Next** and **Last** on one line (`RaceEditor.stepToEnd`).
+- The map's race list opens from a **Races** button to the right of the search (with the number of the player's races) instead of a "Show races" button in a box of its own, and **New** stands directly after the "My races" tab, on every tab. The tab bar now always shows, also without a `races.tabs` entry. Hosts have nothing to change, except tests that look for the "Show races" button. On a narrow screen the search, the races panel and the side panel no longer cover each other.
 
 ## 0.2.10 — 2026-12-19
 

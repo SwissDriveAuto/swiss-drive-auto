@@ -4,8 +4,7 @@ import type { races as en } from '../en/races.ts';
 export const races: Messages<typeof en> = {
   // the races panel on the map
   'races.panel.title': 'Lenktynės',
-  'races.list.show': 'Rodyti lenktynes',
-  'races.list.showCount': 'Rodyti lenktynes ({count})',
+  'races.panel.titleCount': 'Lenktynės ({count})',
   'races.list.showTip': 'Rodyti lenktynių sąrašą ir starto vėliavėles žemėlapyje',
   'races.list.hideTip': 'Slėpti lenktynių sąrašą ir starto vėliavėles',
   'races.list.newRace': 'Naujos lenktynės',
