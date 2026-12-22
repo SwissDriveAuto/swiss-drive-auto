@@ -31,7 +31,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md` and `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add). Formats and tools are described in the README next to their code. |
+| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help) and `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
@@ -52,7 +52,39 @@ If personal information is found in the history, stop and tell the owner; do not
 - Record decisions on the GitHub issue they belong to. When a change affects a format or a tool, update the README next to its code in the same change; for the engine API, `viewer/ENGINE.md` and `CHANGELOG.md`. When the direction of the project changes, update `docs/VISION.md`.
 - Tools do the real work. House models are built and edited through the project's command-line tools and the documented house schema, not by hand-editing 3D files.
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. The world frame is described in `tools/map/README.md` ("Frame").
-- Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
+- Google Street View and Google Photorealistic 3D Tiles are not a data source: no download, no automatic measuring or tracing, no Google image or texture in the repository or in a map.
+  - Exception, decided by the owner: the owner may share single screenshots, also from Street View, to show what a place looks like (what stands there, how a facade looks). Look at them, improve the map with our own models and textures, and do not raise the licence again. Keep the screenshots in a git-ignored folder under `data/`. For a special wall or surface, make a texture of the same type and colour (procedural, a recoloured open texture, or the owner's own photo). An object goes to OpenStreetMap only when the owner confirms from their own knowledge that it stands there today; place it from an allowed aerial image, and name the sources that were really used.
+
+### 3D models and textures: reuse first
+
+The owner wants to reuse what exists and to change it freely. Do not invent the wheel again, and do not raise licence doubts about the cases that this section allows.
+
+- **Search first.** Before you design or generate a 3D model or texture (furniture, street furniture, vehicles, animals, plants, landmarks), look for a free one. Start with `docs/open-3d-models.md` when it exists, then [Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com) (textures), [Kenney](https://kenney.nl), [Poly Pizza](https://poly.pizza) and the [3D Model Repository](https://3dmr.eu) of OpenStreetMap (landmarks). Say what you found and suggest to reuse, to change or to build. Simple shapes (a post, a kerb) need no search.
+- **Open licence: take it, change it, ship it.** This needs no question to the owner. You may cut, simplify, recolour, combine and rebuild the files into our own version.
+
+| Licence of the model or texture | What to do |
+|---|---|
+| CC0, public domain | Use and change it freely |
+| CC BY, MIT, BSD, Apache 2.0 | Use and change it freely, credit in `CREDITS.md`, keep the licence notice |
+| CC BY-SA, Free Art License | Use and change it freely, credit in `CREDITS.md`. Our changed version keeps the same licence, so keep it as its own file and do not merge it with files under other licences |
+
+- **Any other licence: take inspiration, build our own.** This covers non-commercial (NC), no-derivatives (ND), no licence at all, and commercial games. Look at the work, learn what makes it good, and make our own version of the same thing, as similar in idea and as good as you like. This also needs no question. Start from the real object, open data or an open model, not from the files of that work: a changed copy of its files keeps its licence, so do not commit one.
+- **Or ask the author.** When such a work would save much time, offer to draft a request for permission or for an open licence. With a written yes, use it like an open one. Keep drafts in `data/plans/`.
+- **Give the credit in [`CREDITS.md`](CREDITS.md).** Add each model, texture, sound or other file from others there in the same change: title, author, link, licence, files and changes. This is where we give every attribution that a licence asks for, so do not ask where it goes. MIT, BSD and Apache works also need their copyright and licence text in a file next to them. Read the licence on the page of the work itself: one site can hold several. When you remove a file, remove its line.
+- **Make it fit the game:** real size in metres, few triangles, small textures, the look of the objects around it.
+
+### Photos by the person you work for
+
+- When a place, a facade or a texture has no good open source, suggest that the person takes photos, where it is worth the walk. Give a short shot list: the place, what to take, from where and at which angle. The how-to is [`docs/photos-for-the-map.md`](docs/photos-for-the-map.md).
+- Everyone has a phone or a camera. The first time that more would help, ask once if the person has a drone, a 360° camera or an action camera, and keep the answer in your own memory, never in the repository. Do not suggest a device that the person does not have.
+- Photos stay in `data/personal/photos/` and are never committed (§1). A texture cut from the person's own photo of a public place may be, without metadata.
+
+### Give back to OpenStreetMap
+
+- We use OpenStreetMap data, so we give improvements back. When you find or add something real that OpenStreetMap lacks or has wrong (a bench, a speed table, a chicane, a missing crossing), tell the person you work for and offer to prepare the edit: the place, the tags and the source.
+- Only what stands there today goes to OpenStreetMap, and only when a person knows it from the place or sees it in a source that OpenStreetMap allows. Never send invented objects, guesses of the build (for example guessed street lamps), temporary things, or anything from Google.
+- A person checks each edit and uploads it with their own OpenStreetMap account. Never upload, and never create map notes, on your own: OpenStreetMap needs a discussion with its community before any [automated edit](https://wiki.openstreetmap.org/wiki/Automated_Edits_code_of_conduct) or [import](https://wiki.openstreetmap.org/wiki/Import/Guidelines).
+- An edit shows its place and its author in public. Prepare none for the owner's home or its surroundings unless the owner asks for it, and keep the prepared files out of git (§1).
 
 ### Texts and languages
 

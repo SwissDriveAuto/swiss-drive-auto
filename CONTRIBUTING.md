@@ -6,12 +6,13 @@ Thank you for helping. Please read `AGENTS.md` first: it holds the rules for peo
 
 - **Code and documentation** you contribute are released under the [MIT licence](LICENSE).
 - **Map data** you contribute (improvements to buildings, roads, places, addresses beyond the swisstopo base) is released under the ODbL, with its contents under the DbCL, as described in [LICENSE-DATA.md](LICENSE-DATA.md).
+- **Models, textures and sounds from others** keep their own open licence. Which ones fit is in `AGENTS.md` ("3D models and textures: reuse first"). Add each one to [CREDITS.md](CREDITS.md).
 
 ## What you confirm
 
 By contributing, you confirm that:
 
-- the work is your own, or comes from a source whose licence allows this one (for example swisstopo open data with the credit, or OpenStreetMap data under its ODbL with the credit);
+- the work is your own, or comes from a source whose licence allows this use (for example swisstopo open data with the credit, or OpenStreetMap data under its ODbL with the credit);
 - you did not use Google Street View, Google Photorealistic 3D Tiles or any other source whose terms forbid it;
 - the contribution contains no data about a private house or person: no floor plans, measurements, photos, names, addresses or coordinates of a private home;
 - you have the right to license it as stated above.
@@ -29,6 +30,8 @@ You can improve the map directly inside the viewer using its built-in tools and 
 - **Road styles** (see [Road styles](viewer/README.md#road-styles)): change the surface and the markings of a stretch of road, from the map.
 - **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
+
+You can also help with photos of real places: see [Photos for the map](docs/photos-for-the-map.md).
 
 ### Where edits are saved
 
