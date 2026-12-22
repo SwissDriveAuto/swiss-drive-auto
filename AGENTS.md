@@ -31,7 +31,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md` and `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add). Formats and tools are described in the README next to their code. |
+| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help) and `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
@@ -72,6 +72,12 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 - **Or ask the author.** When such a work would save much time, offer to draft a request for permission or for an open licence. With a written yes, use it like an open one. Keep drafts in `data/plans/`.
 - **Give the credit in [`CREDITS.md`](CREDITS.md).** Add each model, texture, sound or other file from others there in the same change: title, author, link, licence, files and changes. This is where we give every attribution that a licence asks for, so do not ask where it goes. MIT, BSD and Apache works also need their copyright and licence text in a file next to them. Read the licence on the page of the work itself: one site can hold several. When you remove a file, remove its line.
 - **Make it fit the game:** real size in metres, few triangles, small textures, the look of the objects around it.
+
+### Photos by the person you work for
+
+- When a place, a facade or a texture has no good open source, suggest that the person takes photos, where it is worth the walk. Give a short shot list: the place, what to take, from where and at which angle. The how-to is [`docs/photos-for-the-map.md`](docs/photos-for-the-map.md).
+- Everyone has a phone or a camera. The first time that more would help, ask once if the person has a drone, a 360° camera or an action camera, and keep the answer in your own memory, never in the repository. Do not suggest a device that the person does not have.
+- Photos stay in `data/personal/photos/` and are never committed (§1). A texture cut from the person's own photo of a public place may be, without metadata.
 
 ### Give back to OpenStreetMap
 

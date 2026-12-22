@@ -31,6 +31,8 @@ You can improve the map directly inside the viewer using its built-in tools and 
 - **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
 
+You can also help with photos of real places: see [Photos for the map](docs/photos-for-the-map.md).
+
 ### Where edits are saved
 
 - Races and removals are JSON files in the user folder, `USER_DIR` (default `data/user`, git-ignored): `races/<id>.json`, `removals/buildings.json` and `removals/trees.json` (see "Storage" in [Races](viewer/README.md#races)).
