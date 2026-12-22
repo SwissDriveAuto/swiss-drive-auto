@@ -144,12 +144,13 @@ const firstPoint = (xml: string): [number, number] | undefined => {
 
 /**
  * Streams the buildings of a CityGML file whose bounding-box centre lies in
- * `area` (half-open: west and south edges included).
+ * `area` (half-open: west and south edges included). With `wanted`, a building
+ * whose first point does not pass is skipped before it is parsed.
  */
-export async function* readBuildings(file: string, area: Rect, margin = 500): AsyncGenerator<CityBuilding> {
+export async function* readBuildings(file: string, area: Rect, margin = 500, wanted: (p: [number, number]) => boolean = () => true): AsyncGenerator<CityBuilding> {
   let buf = '';
   const near = (p: [number, number] | undefined) =>
-    !p || (p[0] >= area.minE - margin && p[0] <= area.maxE + margin && p[1] >= area.minN - margin && p[1] <= area.maxN + margin);
+    !p || (wanted(p) && p[0] >= area.minE - margin && p[0] <= area.maxE + margin && p[1] >= area.minN - margin && p[1] <= area.maxN + margin);
   for await (const chunk of gmlText(file)) {
     buf += chunk;
     const end = buf.lastIndexOf(MEMBER_END);

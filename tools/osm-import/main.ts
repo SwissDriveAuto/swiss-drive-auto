@@ -9,8 +9,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
 import { blockCells, parseBlockId } from '../lib/blocks.ts';
-import { boundingRect, rectsOverlap, rectToPolygon, type Polygon, type Rect, type Ring } from '../lib/geometry.ts';
-import { buildingRect, readBuildings, readEnvelope } from '../map/citygml.ts';
+import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
@@ -27,6 +26,7 @@ import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './packag
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
+import { swissBuildings } from './swiss-buildings.ts';
 import { Border, filledHeights, joinGeoPackage, mostlyOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
@@ -333,7 +333,7 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   if (lacking) log(`warning: ${lacking} cells of the country in these blocks have no swisstopo terrain and stay coarse: npm run blocks -- download --blocks ${blocks.map((b) => b.id).join(',')} --yes`);
   const tlm = await extractFirstEntry(roads.file, log);
   const footprints = rects.flatMap((r) => featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true })).flatMap((f) => parseGpkg(f.geom as Uint8Array).polygons);
-  const hasBuilding = await swissBuildings(files.buildings, footprints.filter((p) => p[0]?.some((q) => !border.inside(q))).map((p) => boundingRect([p])));
+  const hasBuilding = await swissBuildings(files.buildings.map((f) => f.file), footprints.filter((p) => p[0]?.some((q) => !border.inside(q))).map((p) => boundingRect([p])));
   const addressFile = files.addresses[0];
   const list = addressFile ? await readAddresses(addressFile.file, bounds) : [];
   log(`strip: ${cells.length} cells within ${width} km beyond the border, in ${blocks.length} blocks (${blocks.map((b) => b.id).join(', ')}) with ${own.length} cells of the country`);
@@ -342,41 +342,6 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
   const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
-}
-
-/**
- * Whether swisstopo has a 3D building where one stands, for those beyond the
- * border. swissTLM3D outlines (`spots`) say where to look only: about a third
- * of the outlines there have no model in swissBUILDINGS3D.
- */
-async function swissBuildings(sheets: SwisstopoFiles['buildings'], spots: readonly Rect[]): Promise<(p: Polygon) => boolean> {
-  const SQUARE = 100;
-  const squares = new Map<string, Ring[]>();
-  for (const { file } of spots.length ? sheets : []) {
-    const env = await readEnvelope(file);
-    const here = env ? spots.filter((r) => rectsOverlap(r, env)) : spots;
-    if (!here.length) continue;
-    for await (const b of readBuildings(file, boundingRect(here.flatMap(rectToPolygon)), 0)) {
-      const r = buildingRect(b);
-      if (!here.some((s) => rectsOverlap(r, s))) continue;
-      const ground = b.surfaces.filter((x) => x.type === 'ground');
-      for (const x of ground.length ? ground : b.surfaces.filter((y) => y.type === 'roof'))
-        for (const [outer] of x.polygons) {
-          const ring: Ring = [];
-          for (let i = 0; i < outer!.length; i += 3) ring.push([outer![i]!, outer![i + 1]!]);
-          const box = boundingRect([[ring]]);
-          for (let e = Math.floor(box.minE / SQUARE); e * SQUARE <= box.maxE; e++)
-            for (let n = Math.floor(box.minN / SQUARE); n * SQUARE <= box.maxN; n++) squares.set(`${e},${n}`, [...(squares.get(`${e},${n}`) ?? []), ring]);
-        }
-    }
-  }
-  const covered = (q: [number, number]): boolean => (squares.get(`${Math.floor(q[0] / SQUARE)},${Math.floor(q[1] / SQUARE)}`) ?? []).some((r) => inRing(q, r));
-  return (p) => {
-    const ring = p[0]!.slice(0, -1);
-    const mid: [number, number] = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
-    // a neighbour in a row shares corners, so most of them must be covered
-    return covered(mid) || ring.filter(covered).length > ring.length / 2;
-  };
 }
 
 /**
