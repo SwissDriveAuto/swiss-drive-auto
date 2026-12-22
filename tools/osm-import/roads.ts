@@ -8,6 +8,7 @@
  * connected roads at a drivable grade (the ramps). Raised lines are carried
  * like bridges; a bridge's deck spans evenly between its ends.
  */
+import { STRUCTURE_REACH } from '../map/road-heights.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { offsetLine } from '../map/world/ground.ts';
 import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
@@ -96,7 +97,7 @@ export const TUNNEL_DEPTH = tubeSection(7, 0.45).height + 2.3;
 const GRADE = { road: 0.06, foot: 0.12 };
 /** Lines raised more than this are carried at their own heights, m. */
 const CARRY_FROM = 0.2;
-/** Spacing of the points on a ramp, m. */
+/** Spacing of the points on a ramp, and on the roads near a bridge or a tunnel, m. */
 const RAMP_STEP = 10;
 
 const distance = (a: P, b: P): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -314,6 +315,10 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
   const decks = deckHeights(segs, ground);
   const up = spread(segs, bridgeRise(map, segs, decks, ground));
   const down = spread(segs, new Map(segs.filter((s) => s.tunnel).flatMap((s) => [[s.first, TUNNEL_DEPTH] as const, [s.last, TUNNEL_DEPTH] as const])));
+  // near a structure the build takes the lines' own heights, not the terrain's: they follow the ground there, not just at the way's
+  // nodes, which may lie far apart (the value that spreads is the length left; a footpath's falls faster, so it is enough for both)
+  const structures = segs.filter((s) => s.bridge || s.tunnel || (up.get(s.first) ?? 0) > CARRY_FROM || (up.get(s.last) ?? 0) > CARRY_FROM);
+  const near = spread(segs, new Map(structures.flatMap((s) => [s.first, s.last].map((n) => [n, STRUCTURE_REACH * GRADE.foot] as const))));
   const shifted = carriagewayEnds(segs);
 
   const tables: Tables = { tlm_strassen_strasse: [], tlm_strassen_strassenname: [], tlm_strassen_strassenname_strasse: [], tlm_strassen_strassenroute: [], tlm_strassen_strassenroute_strasse: [] };
@@ -329,29 +334,31 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
     const even = s.bridge || s.tunnel;
     const z0 = s.bridge ? decks.get(s.first)! : ground(s.pts[0]!);
     const z1 = s.bridge ? decks.get(s.last)! : ground(s.pts[s.pts.length - 1]!);
-    let line: number[] = [];
-    const add = (p: P, along: number): void => {
-      const share = along / s.length;
-      line.push(p[0], p[1], (even ? z0 + (z1 - z0) * share : ground(p)) + o0 + (o1 - o0) * share);
+    const moved = (i: number): P => {
+      const d = i === 0 ? shifted.get(s.first) : i === s.pts.length - 1 ? shifted.get(s.last) : undefined;
+      return d ? [s.pts[i]![0] + d[0], s.pts[i]![1] + d[1]] : s.pts[i]!;
     };
-    add(s.pts[0]!, 0);
+    // the ends at a carriageway's node move with it, whatever the line; the points in between lie on the moved line, with the height of the way itself
+    const drawn = isCarriageway(s) ? s.pts : s.pts.map((_, i) => moved(i));
+    let line: number[] = [];
+    const add = (i: number, f: number, along: number): void => {
+      const on = (pts: readonly P[]): P => (f === 0 ? pts[i]! : [pts[i]![0] + (pts[i + 1]![0] - pts[i]![0]) * f, pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * f]);
+      const share = along / s.length;
+      line.push(...on(drawn), (even ? z0 + (z1 - z0) * share : ground(on(s.pts))) + o0 + (o1 - o0) * share);
+    };
     let along = 0;
-    for (let i = 1; i < s.pts.length; i++) {
-      const [a, b] = [s.pts[i - 1]!, s.pts[i]!];
-      const l = distance(a, b);
-      const steps = raised || even ? Math.max(1, Math.ceil(l / RAMP_STEP)) : 1;
-      for (let k = 1; k < steps; k++) add([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps], along + (l * k) / steps);
+    for (let i = 0; i + 1 < s.pts.length; i++) {
+      const l = distance(s.pts[i]!, s.pts[i + 1]!);
+      const steps = raised || even || near.has(s.first) || near.has(s.last) ? Math.max(1, Math.ceil(l / RAMP_STEP)) : 1;
+      for (let k = 0; k < steps; k++) add(i, k / steps, along + (l * k) / steps);
       along += l;
-      add(b, along);
     }
-    if (isCarriageway(s)) line = offsetLine(line, CARRIAGEWAY_SHIFT);
-    // the ends at a carriageway's node move with it, whatever the line
-    for (const [node, p, at] of [
-      [s.first, s.pts[0]!, 0],
-      [s.last, s.pts[s.pts.length - 1]!, line.length - 3],
-    ] as const) {
-      const d = shifted.get(node);
-      if (d) [line[at], line[at + 1]] = [p[0] + d[0], p[1] + d[1]];
+    const last = s.pts.length - 1;
+    add(last, 0, along);
+    if (isCarriageway(s)) {
+      line = offsetLine(line, CARRIAGEWAY_SHIFT);
+      [line[0], line[1]] = moved(0);
+      [line[line.length - 3], line[line.length - 2]] = moved(last);
     }
     const closed = s.cls.foot || t.access === 'no' || t.motor_vehicle === 'no' || t.vehicle === 'no';
     const natural = t.surface ? UNPAVED.has(t.surface) : t.highway === 'track' || t.highway === 'path' || t.highway === 'bridleway';
