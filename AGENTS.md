@@ -52,7 +52,8 @@ If personal information is found in the history, stop and tell the owner; do not
 - Record decisions on the GitHub issue they belong to. When a change affects a format or a tool, update the README next to its code in the same change; for the engine API, `viewer/ENGINE.md` and `CHANGELOG.md`. When the direction of the project changes, update `docs/VISION.md`.
 - Tools do the real work. House models are built and edited through the project's command-line tools and the documented house schema, not by hand-editing 3D files.
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. The world frame is described in `tools/map/README.md` ("Frame").
-- Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
+- Google Street View and Google Photorealistic 3D Tiles are not a data source: no download, no automatic measuring or tracing, no Google image or texture in the repository or in a map.
+  - Exception, decided by the owner: the owner may share single screenshots, also from Street View, to show what a place looks like (what stands there, how a facade looks). Look at them, improve the map with our own models and textures, and do not raise the licence again. Keep the screenshots in a git-ignored folder under `data/`. What is known only from them does not go to OpenStreetMap.
 
 ### 3D models and textures: reuse first
 
