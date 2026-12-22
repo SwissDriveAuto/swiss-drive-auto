@@ -693,8 +693,8 @@
   #map-screen .map-top-line .map-search {
     flex: 1 1 100%;
   }
-  #map-screen:has(.map-top-line button) .map-side,
-  #map-screen:has(.map-top-line button) .map-races {
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-side,
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-races {
     top: 112px;
   }
   #map-screen .map-races {

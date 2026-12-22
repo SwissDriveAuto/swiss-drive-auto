@@ -25,6 +25,10 @@ export class MapMenu {
     this.list.setAttribute('aria-label', label);
     this.list.addEventListener('keydown', (e) => this.key(e));
     this.root.append(this.button, this.list);
+    // the focus moved on (Tab, a shortcut to a search field): the menu does not stay open over what it moved to
+    this.root.addEventListener('focusout', (e) => {
+      if (e.relatedTarget instanceof Node && !this.root.contains(e.relatedTarget)) this.close();
+    });
     window.addEventListener('pointerdown', (e) => {
       if (this.isOpen && !this.root.contains(e.target as Node)) this.close();
     }, { capture: true, signal });
