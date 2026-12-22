@@ -4,21 +4,21 @@ Design for [issue #125](https://github.com/firepol-ai/your-map-your-rules/issues
 
 ## Questions for the owner
 
-The owner answered questions 1 to 10 on 2026-12-22: every recommended answer is accepted, except the one of question 6. Question 11 came out of that answer and is open. The design below uses these answers.
+The owner answered on 2026-12-22: every recommended answer is accepted, except the ones of questions 6 and 11. The design below uses these answers.
 
 | # | Question | Answer |
 |---|---|---|
 | 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is GE, TI and ZH. The publish stops for every other canton until its terms are read and added (`TERMS` in `tools/blocks/publish.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
 | 2 | Is the survey on by default? | No. It is an option of the blocks tools (`--survey`) until you approve a test block. After that it is on by default for local builds. |
 | 3 | Do we ask the cantons that need an approval (JU, LU, NE, NW, OW, VD)? | Not now. These cantons use the fallback. Ask later, if the border between a free canton and one of them looks bad in the game. |
-| 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task. |
+| 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task (#144). |
 | 5 | Paved yards become paved ground in towns. Parked cars and lamps can then stand on a private forecourt beside a street. Is that good? | Yes for the first version: the viewer needs no change. If a test block shows cars at wrong places, a later task adds a pavement channel so that only pavements get cars and lamps. |
-| 6 | Are walls solid in an arcade race? | Yes by default, decided by the owner (the recommended answer was no). A wall or a fence beside the road keeps the car on the road, as the guardrails of a bridge do, so it is drawn and solid in a race. The player can turn this off (question 11). Two limits: a wall or a fence on a traffic island or in a roundabout is a part of the island, so an arcade race never has it. And the default is fixed only after a test with the saved races (#127). Later, the race editor can take single walls out of one race, for all its racers. |
+| 6 | Are walls solid in an arcade race? | Yes by default, decided by the owner (the recommended answer was no). A wall or a fence beside the road keeps the car on the road, as the guardrails of a bridge do, so it is drawn and solid in a race. The player can turn this off (question 11, #148). Two limits: a wall or a fence on a traffic island or in a roundabout is a part of the island, so an arcade race never has it. And the default is fixed only after a test with the saved races (#127). Later, the race editor can take single walls out of one race, for all its racers. |
 | 7 | Traffic islands under a drawn road are not visible in the first version. Is that good? | Yes. The first version paints islands into the ground layer: they show in roundabouts, between divided carriageways and at wide junctions. A later task can draw the others as low kerbed objects on the road. |
-| 8 | Measured widths change race times. #42 holds the step "record the map version with each race result". Do we split it out? | Yes. Make it a small task of its own. The width task needs it; the rest of #42 does not block the survey. |
-| 9 | Do we change the issues as the section "Open tasks" proposes? | Yes: split #126 into three tasks, change the source of #128, add notes to #32, #42, #111 and #127, and change #63 after questions 6 and 11. The agent shows the texts of the changed and new issues before it posts them. |
+| 8 | Measured widths change race times. #42 holds the step "record the map version with each race result". Do we split it out? | Yes. It is now #145. The width task (#146) needs it; the rest of #42 does not block the survey. |
+| 9 | Do we change the issues as the section "Open tasks" proposes? | Yes: split #126 into three tasks, change the source of #128, add notes to #32, #42, #111 and #127, and change #63 after question 6. Done on 2026-12-22, see the section "Open tasks". |
 | 10 | How often do we refresh the survey? | Only when you rebuild blocks on purpose, for example with the yearly swissTLM3D release. No automatic refresh: each refresh can change road widths, and with them race times. |
-| 11 | Open: where does the player choose walls and fences for a race? | One race setting with three levels, in place of "Realistic races" on or off (#63): **free road** (nothing but the guardrails of bridges), **barriers** (the default: walls, fences and roadside guardrails too) and **realistic** (parked cars, lamps, islands and humps too). The level is a part of the race class, as the trees are, so best times of different levels stay apart. Old results load as free road, so no saved best time changes. Two separate switches would give four classes and split the leaderboards more. |
+| 11 | Where does the player choose walls and fences for a race? | Decided by the owner: in a task of its own (#148). That task reviews the race classes of today (vehicle and trees), proposes class models and a display without emoji to the owner, and builds what the owner chooses. The recommended answer is one of its models: one race setting with three levels in place of "Realistic races" on or off. **Free road** has nothing but the guardrails of bridges. **Barriers**, the default, also has walls, fences and roadside guardrails. **Realistic** also has parked cars, lamps, islands and humps. |
 
 ## Short answer
 
@@ -228,7 +228,7 @@ The width is measured once per swissTLM3D line, in the cut step, over the whole 
 
 One width per line is the simple first version. A later task can cut a long line where its width changes.
 
-The numbers in this rule (10 m, 1.5 times, 0.6 to 2.2 times, plus 3 m) are start values. The width task tunes them on a test block and writes the final ones into `tools/map/README.md`.
+The numbers in this rule (10 m, 1.5 times, 0.6 to 2.2 times, plus 3 m) are start values. The width task (#146) tunes them on a test block and writes the final ones into `tools/map/README.md`.
 
 ## Where the data enters the build
 
@@ -284,13 +284,13 @@ Only the jobs that read the cut get it in their key, and only the checksum of th
 
 - Nothing to keep playing. Every addition is optional, and an old viewer ignores it.
 - To show walls and vineyard rows, a host takes the engine version that draws them (`viewer/ENGINE.md` and `CHANGELOG.md` in those tasks).
-- A host must show the credit text of every block on screen (`credits.attribution`), not a fixed "© swisstopo" and not only the text of the first block. Today `PublishedWorld` keeps the credits of the block it started in. The download task changes the engine so that the credits and the terms links grow as blocks join.
+- A host must show the credit text of every block on screen (`credits.attribution`), not a fixed "© swisstopo" and not only the text of the first block. Today `PublishedWorld` keeps the credits of the block it started in. The download task (#144) changes the engine so that the credits and the terms links grow as blocks join.
 - A host that publishes blocks must accept the terms of each canton in them.
 - A host that stores race results must store the map version (question 8): a rebuilt block has other road widths.
 
 ## Open tasks
 
-The owner agreed to these changes (question 9). No issue is changed yet: the texts are shown to the owner first.
+The owner agreed to these changes (question 9). The issues were changed and the new tasks were created on 2026-12-22. This section says what changed and why.
 
 **#32, design of the OpenStreetMap additions:**
 
@@ -316,12 +316,12 @@ The issue already holds these four points: it was changed while this design was 
 **#63, the settings for obstacles and races:**
 
 - Decided by the owner (question 6): what stands along the edge of a road and keeps the car on it is drawn and solid in a race by default. This covers walls, fences and roadside guardrails. The guardrails of bridges stay solid in every race, as today.
-- The player can turn these barriers off for a race. Recommended (question 11): one race setting with three levels (free road, barriers, realistic) in place of "Realistic races" on or off. The level is a part of the race class.
+- The player can turn these barriers off for a race. This is a task of its own (#148, question 11): it reviews the race classes and how a race shows its class.
 - What stands on the road or beside it as an obstacle stays hidden unless the race is realistic: parked cars, lamps, islands, humps, bollards and signs. A wall or a fence on an island or in a roundabout counts as a part of the island.
 - The free drive setting "Guardrails: solid or not solid" also covers walls and fences.
 - Later, in its own task: the race editor takes single walls or fences out of one race, where the build put one at a wrong place. The list belongs to the race, so every racer has the same road.
 
-**Roadside guardrails and fences from OpenStreetMap (new task):**
+**Roadside guardrails and fences from OpenStreetMap (#147, new):**
 
 - Neither the survey nor swissTLM3D has guardrails. OpenStreetMap has guardrails, fences, walls and noise barriers as lines (`barrier=*`).
 - The task takes the ones beside a drawn road and writes them into the same layer as the walls, each with its kind. It uses the collision of the walls task.
@@ -331,15 +331,16 @@ The issue already holds these four points: it was changed while this design was 
 
 | Task | Contents | Needs | Model, effort | Estimate |
 |---|---|---|---|---|
-| A (new, from #126) | Download and cut of the survey, the credits and the terms in the manifest, in `publish` and in the engine (the credits of every block on screen). Nothing else visible changes. | #125 | Claude Opus, high | 300k to 500k tokens |
-| B (#126, smaller) | Ground layer: pavements, islands, road areas, yards, and the fallback by coverage | A, #63, #111 (the shared pavement rule and the built-over test) | Claude Opus, high | 300k to 500k tokens |
-| C (new, from #42) | The map version with each race result | - | Claude Opus, medium | 150k to 250k tokens |
-| D (new, from #126) | Road widths: the measurement in the cut, the `roads` and `ground` jobs, the road report | A, C | Claude Opus, high | 400k to 700k tokens |
-| #127 | Walls. Add: only within 10 m of a drawn road; the walls of swissTLM3D where there is no survey; the layer `walls`, with a kind per piece so that fences and guardrails can join it later. Walls are solid in a race by default (question 6): the car slides along a wall, as `railPush` does for the rails of a bridge, and the end of a wall is round. A wall on a traffic island or in a roundabout gets the kind of the island. Before the default is fixed, the task lists where the routes and the ghosts of the saved races meet a wall, and the owner drives a few of them. | A (not all of #126), C | as in the issue | as in the issue |
-| #128 | Vineyard rows. Change: the areas come from swissTLM3D first, so the task works in every canton and can start without the survey. New title: "Vineyard rows from swissTLM3D and the cadastral survey". Add: the third plane of the ground file. | #125; A only for the survey part | as in the issue | as in the issue |
-| E (new) | Roadside guardrails, fences and noise barriers from OpenStreetMap, in the layer of the walls. A rule for motorways if the data is not good enough. | #127, #63 | Claude Opus, medium | 300k to 500k tokens |
+| #144 (new, from #126) | Download and cut of the survey, the credits and the terms in the manifest, in `publish` and in the engine (the credits of every block on screen). Nothing else visible changes. | #125 | Claude Opus, high | 300k to 500k tokens |
+| #126 (smaller) | Ground layer: pavements, islands, road areas, yards, and the fallback by coverage | #144, #63, #111 (the shared pavement rule and the built-over test) | Claude Opus, high | 300k to 500k tokens |
+| #145 (new, from #42) | The road build with each race result | - | Claude Opus, medium | 150k to 250k tokens |
+| #146 (new, from #126) | Road widths: the measurement in the cut, the `roads` and `ground` jobs, the road report | #144, #145 | Claude Opus, high | 400k to 700k tokens |
+| #127 | Walls. Add: only within 10 m of a drawn road; the walls of swissTLM3D where there is no survey; the layer `walls`, with a kind per piece so that fences and guardrails can join it later. Walls are solid in a race by default (question 6): the car slides along a wall, as `railPush` does for the rails of a bridge, and the end of a wall is round. A wall on a traffic island or in a roundabout gets the kind of the island. Before the default is fixed, the task lists where the routes and the ghosts of the saved races meet a wall, and the owner drives a few of them. | #144 (not all of #126), #145, #63 | as in the issue | as in the issue |
+| #128 | Vineyard rows. Change: the areas come from swissTLM3D first, so the task works in every canton and can start without the survey. New title: "Vineyard rows from swissTLM3D and the cadastral survey". Add: the third plane of the ground file. | #125; #144 only for the survey part | as in the issue | as in the issue |
+| #147 (new) | Roadside guardrails, fences and noise barriers from OpenStreetMap, in the layer of the walls. A rule for motorways if the data is not good enough. | #127, #63 | Claude Opus, medium | 300k to 500k tokens |
+| #148 (new) | Race classes: the levels of obstacles and barriers, and a display without emoji. The agent proposes models and mock-ups, the owner chooses. | #63 | Claude Opus, medium | 300k to 500k tokens |
 
-Order: A and #111, then B and C, then D and #127, then E. #128 can start at any time.
+Order: #144 and #111, then #126 and #145, then #146 and #127, then #147. #128 and #148 can start when what they need is done; #128 needs only this design.
 
 ## Risks
 
@@ -348,11 +349,11 @@ Order: A and #111, then B and C, then D and #127, then E. #128 can start at any 
 | A canton's terms do not allow what we do | Only cantons with read terms are published (`TERMS`). A lawyer checks before the first public service. |
 | A visible step at the border of a canton without free data | The fallback rules give pavements there too. Question 3 stays open. |
 | A measured width is wrong: a parking lane makes the road too wide, or the line is off the middle | The limits of the rule (0.8 times to plus 3 m, the 0.5 m overhang), the road report, and a test block before the default changes |
-| Race times change with each rebuild | The map version in race results (task C), and no automatic refresh (question 10) |
-| More parked cars and lamps cost frame time and stop the car in races | #63 comes first. Task B measures the frame time before and after. |
+| Race times change with each rebuild | The road build in race results (#145), and no automatic refresh (question 10) |
+| More parked cars and lamps cost frame time and stop the car in races | #63 comes first. #126 measures the frame time before and after. |
 | Cars and lamps on private forecourts | Question 5 |
 | Walls get wrong heights: the terrain model smears a wall into a slope, and a garden wall has no height in any data | #127 samples the terrain on both sides and smooths the top. A wall without a terrain step gets a low default height. |
-| Solid walls change saved races: a line that cut a corner now meets a wall | The walls task tests the saved races before the default is fixed. Barriers are a level of the race class (question 11), so old best times stay in their own class. A wall never stands on a drawn road, and none stands in a roundabout in an arcade race. The car slides along a wall. Later the race editor can take single walls out of a race. |
+| Solid walls change saved races: a line that cut a corner now meets a wall | The walls task tests the saved races before the default is fixed. The player can choose a race without barriers (#148), and a race result names its road build (#145). A wall never stands on a drawn road, and none stands in a roundabout in an arcade race. The car slides along a wall. Later the race editor can take single walls out of a race. |
 | The survey and swissTLM3D do not agree: a wall or an island on a drawn road | No wall on a drawn road (#127). Islands are never solid in the first version. |
 | The platform changes its files, or the survey moves to its new data model (DMAV) with other class names | Only the cut step knows the tables and the class names. The download checks the tables and stops with a clear message. |
 | Disk space: 5.5 GB zipped for 20 cantons, about 16 GB unzipped | Download only the cantons of the selection. The canton files can go after the cut; the owner decides. |
