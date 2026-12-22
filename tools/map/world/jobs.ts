@@ -43,6 +43,7 @@ import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
+import { STRUCTURE_REACH } from '../road-heights.ts';
 import { clipPolyline, coverBuried, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -385,8 +386,8 @@ export interface Shard {
 
 /** Lines within this distance of a road tile go into its shard, m (the terrain fit reaches ext + 1.5 · 8 m). */
 const SHARD_MARGIN = 40;
-/** The network reaches this far beyond the area, so the profiles near its edge see the roads beyond, m. */
-const NETWORK_MARGIN = 60;
+/** The network reaches this far beyond the area, so the profiles near its edge see the roads and the structures beyond, m. */
+const NETWORK_MARGIN = 60 + STRUCTURE_REACH;
 
 async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };

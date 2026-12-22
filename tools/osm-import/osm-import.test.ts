@@ -293,6 +293,50 @@ test('a bridge clears the road below, its ramps come down to the ground, and the
   }
 });
 
+test('a road follows the ground near a bridge, not only at its own nodes', () => {
+  // 300 m of road without a node in between, over a rise of 5 m, down to a footbridge at ground height
+  const osm = extract({ 1: [-300, 0], 2: [0, 0], 3: [20, 0], 4: [2000, 0], 5: [2300, 0] }, [
+    { id: 1, refs: [1, 2], tags: { highway: 'residential' } },
+    { id: 2, refs: [2, 3], tags: { highway: 'footway', bridge: 'yes' } },
+    { id: 3, refs: [4, 5], tags: { highway: 'residential' } },
+  ]);
+  const ground = (e: number): number => 100 + 5 * Math.sin((Math.PI * (e - FRAME.e0)) / 300) ** 2;
+  const { tables } = roadTables(new LocalMap(osm, tmercConverter(FRAME)), ground, () => undefined);
+  const [road, , far] = tables.tlm_strassen_strasse! as { line: number[] }[];
+  assert.equal(road!.line.length, 31 * 3);
+  for (let i = 0; i < road!.line.length; i += 3) assert.ok(Math.abs(road!.line[i + 2]! - ground(road!.line[i]!)) < 1e-6);
+  assert.equal(far!.line.length, 2 * 3, 'a road away from structures keeps its points');
+});
+
+test('a link that moves with its motorway keeps its shape near a bridge', () => {
+  // the link leaves the motorway's node to the north-east, with a point only every 10 m or more; the node moves 5 m north
+  const osm = extract({ 1: [-300, 0], 2: [0, 0], 3: [300, 0], 4: [4, 9.28], 5: [40, 92.8], 6: [60, 92.8] }, [
+    { id: 1, refs: [1, 2, 3], tags: { highway: 'motorway' } },
+    { id: 2, refs: [2, 4, 5], tags: { highway: 'motorway_link' } },
+    { id: 3, refs: [5, 6], tags: { highway: 'motorway_link', bridge: 'yes' } },
+  ]);
+  const { tables } = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined);
+  const { line } = tables.tlm_strassen_strasse!.find((r) => r.values.uuid === 'w2-2') as unknown as { line: number[] };
+  assert.ok(Math.abs(line[1]! - FRAME.n0 - 5) < 0.01, 'its end moves with the motorway');
+  for (let i = 4; i < line.length; i += 3) assert.ok(line[i]! > line[i - 3]!, 'and it never turns back');
+});
+
+test('a motorway keeps its bend when it moves to its line near a bridge', () => {
+  // 150 m east, 6 m to the north-east, then a bridge the same way: the first leg must not set the bend's direction alone
+  const osm = extract({ 1: [-150, 0], 2: [0, 0], 3: [4.24, 4.24], 4: [60, 60] }, [
+    { id: 1, refs: [1, 2, 3], tags: { highway: 'motorway', oneway: 'yes' } },
+    { id: 2, refs: [3, 4], tags: { highway: 'motorway', oneway: 'yes', bridge: 'yes' } },
+  ]);
+  const { tables } = roadTables(new LocalMap(osm, tmercConverter(FRAME)), () => 100, () => undefined);
+  const lines = tables.tlm_strassen_strasse!.map((r) => (r as unknown as { line: number[] }).line);
+  const line = lines.find((l) => l[0]! < FRAME.e0 - 100)!;
+  const turns = Array.from({ length: line.length / 3 - 2 }, (_, i) => {
+    const at = (k: number): number => Math.atan2(line[(k + 1) * 3 + 1]! - line[k * 3 + 1]!, line[(k + 1) * 3]! - line[k * 3]!);
+    return (Math.abs(at(i + 1) - at(i)) * 180) / Math.PI;
+  });
+  assert.ok(Math.max(...turns) < 60, `a turn of ${Math.max(...turns).toFixed(0)} degrees`);
+});
+
 test('a damaged extract stops with an error, not a loop', () => {
   assert.throws(() => new Pbf(Uint8Array.from([0x80])).varint(), /runs past its end/);
   assert.throws(() => new Pbf(Uint8Array.from(Array(11).fill(0xff))).varint(), /runs past its end/);

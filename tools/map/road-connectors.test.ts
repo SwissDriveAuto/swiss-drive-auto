@@ -319,6 +319,17 @@ describe('swissTLM3D connectors', () => {
     }
   });
 
+  it('brings a high ramp down to its taper over its whole length, also where a deck splits it', () => {
+    const roads = (x: number) => [motorway([[-290, 0, 500], [-200, 0, 500]]), motorway([[-200, 0, 500], [290, 0, 500]]), connector([[-200, 0, 500], [-200, -13, 507]]), feature('Ausfahrt', [[-200, -13, 507], [100, -80, 507]]), feature('6m Strasse', [[x, -200, 500], [x, -13 - (x + 200) * 0.223 + 4, 500]])];
+    for (const x of [-150, -140, -130, -120]) {
+      const n = net(roads(x), () => 500);
+      assert.ok(ofKind(n, 'Ausfahrt').some((l) => l.carried), `a deck at ${x}`);
+      const w = walk(n, 'Ausfahrt', [100, -80]);
+      const steepest = Math.max(...w.slice(1).map((q, i) => (Math.hypot(q.p[0] - w[i]!.p[0], q.p[1] - w[i]!.p[1]) < 0.5 ? 0 : Math.abs(q.h - w[i]!.h))));
+      assert.ok(steepest < 0.3, `${steepest} m per metre with the crossing at ${x}`);
+    }
+  });
+
   it('opens the edge lines of a fork the same in the next block', () => {
     const fork = [feature('8m Strasse', [[-250, 0], [-100, 0]]), feature('8m Strasse', [[-100, 0], [290, 8]]), feature('8m Strasse', [[-100, 0], [290, -8]])];
     const open = blocks(fork, 0, 60).map((n) => n.lines.filter((l) => l.openings?.some((o) => pointAt(l, o.s0)[0] < E + 1 && pointAt(l, o.s1)[0] > E - 1)).length);
