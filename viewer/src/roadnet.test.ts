@@ -272,3 +272,28 @@ describe('road tiles (world packages)', () => {
   });
 
 });
+
+describe('a junction on a bridge over a road', () => {
+  // a street at 500 m under two bridges at 506 m that meet right over it
+  const roads = RoadNetwork.fromFile({
+    ...file,
+    lines: [
+      { kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [0, 500, 60, 0, 500, -60], profile: [0, 500, 0, 120, 500, 0], shoulder: 0.5 },
+      { kind: '6m Strasse', surface: 'paved', width: 7, carried: true, points: [-60, 506, 0, -6, 506, 0], profile: [0, 506, 0, 54, 506, 0], shoulder: 0.5 },
+      { kind: '6m Strasse', surface: 'paved', width: 7, carried: true, points: [6, 506, 0, 60, 506, 0], profile: [0, 506, 0, 54, 506, 0], shoulder: 0.5 },
+    ],
+    junctions: [{ points: [0, 506, 0, 6, 506, 5, 6, 506, -5, -6, 506, -5, -6, 506, 5] }],
+  });
+
+  it('leaves the car under the bridge on its own road', () => {
+    for (let z = 20; z >= -20; z -= 0.5) assert.equal(roads.groundAt(0, z, 500, 499.9), 500, `at z ${z}`);
+  });
+
+  it('carries the car that drives on the bridge, and one put there from above', () => {
+    for (let x = -20; x <= 20; x += 0.5) for (const near of [506, 1e4]) assert.equal(roads.groundAt(x, 0, near, 499.9), 506, `at x ${x}`);
+  });
+
+  it('still lifts the car onto a junction that lies on higher ground', () => {
+    assert.equal(roads.groundAt(0, 0, 500, 505.9), 506);
+  });
+});
