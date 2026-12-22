@@ -844,6 +844,12 @@ kbd {
   flex: none;
   gap: 3px;
 }
+.removal-list .icon-button {
+  padding: 0;
+}
+.removal-list .icon-button svg {
+  flex: none;
+}
 .removal-row.restored .race-title {
   color: #a9b3c4;
 }
