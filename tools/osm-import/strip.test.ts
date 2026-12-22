@@ -8,7 +8,8 @@ import type { MultiPolygon } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { Tables } from './features.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
-import { Border, filledHeights, joinedGround, joinGeoPackage, mostlyOutside, rowsOutside, stripCells } from './strip.ts';
+import { parseTileName, type RasterTile } from '../map/sources.ts';
+import { Border, filledHeights, joinedGround, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells } from './strip.ts';
 
 /** An invented country: a square of 9.5 km with a hole (an enclave) of 1 km. */
 const box = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d], [a, b]];
@@ -141,21 +142,30 @@ test('an enclave smaller than a cell is part of the strip', () => {
 test('buildings and roads abroad stand on the swisstopo ground where the map shows it', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
   try {
-    const rect = { minE: 2609000, minN: 1202000, maxE: 2610000, maxN: 1203000 };
-    const tile = async (name: string, height: (e: number, n: number) => number) => {
-      const file = path.join(dir, name);
-      await writeFile(file, heightTiff(rect.minE, rect.maxN, 100, 10, height, 2056));
-      return { file, rect };
+    const tile = async (e: number, gsd: number, height: (e: number, n: number) => number): Promise<RasterTile> => {
+      const asset = `swissalti3d_2024_${e}-1202_${gsd}_2056_5728.tif`;
+      const file = path.join(dir, asset);
+      await writeFile(file, heightTiff(e * 1000, 1203000, gsd, 1000 / gsd, height, 2056));
+      return { ...parseTileName(asset)!, file, entry: { dataset: 'terrain', collection: '', item: '', asset, itemDate: '2024', size: 0, sha256: '', path: '', href: '' } };
     };
-    const old = await tile('old.tif', () => 1);
-    // a slope to the east, with a hole in its north
-    const now = await tile('now.tif', (e, n) => (n > 1202700 ? -9999 : (e - 2609000) / 10));
-    const ground = await joinedGround([old, now], () => 480);
-    assert.equal(ground(2609700, 1202300), 70);
-    assert.equal(ground(2609700, 1202900), 480);
-    // the next cell has no file
-    assert.equal(ground(2610100, 1202300), 480);
+    // a slope to the east, with a hole in its north; beside it finer ground
+    const ground = await joinedGround([await tile(2609, 2, (e, n) => (n > 1202700 ? -9999 : (e - 2609000) / 10)), await tile(2610, 0.5, () => 200)], () => 480);
+    const near = (e: number, n: number, h: number): void => assert.ok(Math.abs(ground(e, n) - h) < 0.01, `${ground(e, n)} at ${e},${n}, not ${h}`);
+    near(2609701, 1202301, 70.1);
+    near(2609700, 1202900, 480);
+    // on the edge of the hole, and on that of the next cell: halfway, as the terrain is drawn
+    near(2609701, 1202700, (480 + 70.1) / 2);
+    near(2610000, 1202301, (200 + 99.9) / 2);
+    near(2610500, 1202301, 200);
+    // no file
+    near(2611500, 1202300, 480);
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('the ground is kept one cell into the country, for the bridges that land there', () => {
+  assert.equal(nearOutside(border, 2609, 1202), true);
+  assert.equal(nearOutside(border, 2608, 1202), true);
+  assert.equal(nearOutside(border, 2607, 1202), false);
 });

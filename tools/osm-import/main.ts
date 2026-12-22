@@ -14,6 +14,7 @@ import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { ATTRIBUTION } from '../map/types.ts';
+import { chooseCellTile } from '../map/world/mosaic.ts';
 import { nationOutline } from '../map/world/national.ts';
 import { readAddresses } from '../map/world/address.ts';
 import { extractFirstEntry } from '../map/zip.ts';
@@ -27,7 +28,7 @@ import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 import { swissBuildings } from './swiss-buildings.ts';
-import { allInside, Border, filledHeights, joinedGround, joinGeoPackage, mostlyOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
+import { Border, filledHeights, GROUND_GSD, joinedGround, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
@@ -153,7 +154,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: rows, bands: 1, data: heights };
   const open = (e: number, n: number): number => sampleRaster(grid, e, n);
   // roads and buildings stand on the ground the map shows: swisstopo's, where its files reach beyond the border
-  const ground = strip ? await joinedGround(strip.terrainTiles.filter((t) => !allInside(strip.border, t.rect.minE / KM, t.rect.minN / KM)).sort((a, b) => a.entry.itemDate.localeCompare(b.entry.itemDate)), open) : open;
+  const ground = strip ? await joinedGround(strip.terrainTiles.filter((t) => nearOutside(strip.border, t.rect.minE / KM, t.rect.minN / KM)), open) : open;
   let [low, high] = [Infinity, -Infinity];
   for (const h of heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
   log(`terrain: ${low.toFixed(0)} to ${high.toFixed(0)} m`);
@@ -325,7 +326,11 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   const cells = stripCells(border, width, new Set(keys));
   if (!cells.length) throw new Error(`none of the cells named lies within ${width} km beyond the border`);
   const near = (list: SwisstopoFiles['terrain']) => list.filter((t) => rects.some((r) => rectsOverlap(t.rect, r)));
-  const [terrain, imagery] = [near(files.terrain), near(files.imagery)];
+  // one height file per cell, the one the map build would take, so nothing can choose another
+  const perCell = new Map<string, SwisstopoFiles['terrain']>();
+  for (const t of near(files.terrain)) perCell.set(`${t.rect.minE},${t.rect.minN}`, [...(perCell.get(`${t.rect.minE},${t.rect.minN}`) ?? []), t]);
+  const terrain = [...perCell.values()].map((list) => chooseCellTile(list, GROUND_GSD)!);
+  const imagery = near(files.imagery);
   const cellsOf = (list: SwisstopoFiles['terrain']): Set<string> => new Set(list.map((t) => `${t.rect.minE / KM},${t.rect.minN / KM}`));
   const have = cellsOf(terrain);
   const blocks = blocksOfCells(cells);

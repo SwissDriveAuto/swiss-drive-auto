@@ -16,6 +16,7 @@ import { withMargin } from '../blocks/select.ts';
 import { CELL_SIZE, GRID_EXTENT } from '../lib/blocks.ts';
 import type { MultiPolygon, Polygon, Rect } from '../lib/geometry.ts';
 import { parseGpkg } from '../map/geopackage.ts';
+import { Mosaic } from '../map/world/mosaic.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
@@ -164,7 +165,7 @@ export function stripCells(border: Border, width: number, within?: ReadonlySet<s
 }
 
 /** Whether no border runs through one of the country's cells. */
-export function allInside(border: Border, e: number, n: number): boolean {
+function allInside(border: Border, e: number, n: number): boolean {
   if (border.cornerIn(`${e},${n}`)) return false;
   const r = [e * CELL_SIZE, n * CELL_SIZE, (e + 1) * CELL_SIZE, (n + 1) * CELL_SIZE] as const;
   if (![[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].every((p) => border.inside([p[0]! + (p[0] === r[0] ? 1e-3 : -1e-3), p[1]! + (p[1] === r[1] ? 1e-3 : -1e-3)]))) return false;
@@ -201,45 +202,56 @@ export function rowsOutside(tables: Tables, border: Border): Tables {
   return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.flatMap(cut)]));
 }
 
-type HeightTile = Pick<RasterTile, 'file' | 'rect'>;
-
-/** The heights of a square tile, row by row from the north-west. */
-async function readHeights({ file, rect }: HeightTile): Promise<{ data: Float32Array; size: number; gsd: number; isHole: (v: number) => boolean }> {
-  const bytes = await readFile(file);
-  const image = await (await fromArrayBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)).getImage();
-  const data = (await image.readRasters({ interleave: true })) as unknown as Float32Array;
-  const nodata = image.getGDALNoData();
-  const size = image.getWidth();
-  const gsd = (rect.maxE - rect.minE) / size;
-  if (data.length !== size * size || gsd * size !== rect.maxN - rect.minN) throw new Error(`${file}: not a square height tile`);
-  return { data, size, gsd, isHole: (v) => !(v > -1000) || v === nodata };
-}
+/** The resolution the map build reads its finest terrain at, m. */
+export const GROUND_GSD = 2;
 
 /**
  * The ground as the map shows it: swisstopo's heights where a cell has a file
  * of them, also beyond the border, and the open data (`open`) elsewhere and in
  * their holes. Buildings and roads must stand on this one: the two sources
- * differ by several metres. Of two files of a cell the later in the list counts.
+ * differ by several metres. Read by the map build's own reader (`Mosaic`) into
+ * one lattice, holes filled pixel by pixel as in `filledHeights`, so heights
+ * between two pixels agree too, also across the edge of a cell.
  */
-export async function joinedGround(tiles: readonly HeightTile[], open: (e: number, n: number) => number): Promise<(e: number, n: number) => number> {
-  const cells = new Map<string, (e: number, n: number) => number>();
-  for (const tile of tiles) {
-    const { data, size, gsd, isHole } = await readHeights(tile);
-    const { minE, maxN } = tile.rect;
-    const at = (c: number, r: number): number => data[Math.min(size - 1, Math.max(0, r)) * size + Math.min(size - 1, Math.max(0, c))]!;
-    cells.set(keyOf(minE, tile.rect.minN), (e, n) => {
-      const [x, y] = [(e - minE) / gsd - 0.5, (maxN - n) / gsd - 0.5];
-      const [c, r] = [Math.floor(x), Math.floor(y)];
-      const near = [at(c, r), at(c + 1, r), at(c, r + 1), at(c + 1, r + 1)] as const;
-      if (near.some(isHole)) {
-        const v = at(Math.round(x), Math.round(y));
-        return isHole(v) ? open(e, n) : v;
-      }
-      const [tx, ty] = [x - c, y - r];
-      return (near[0] * (1 - tx) + near[1] * tx) * (1 - ty) + (near[2] * (1 - tx) + near[3] * tx) * ty;
-    });
+export async function joinedGround(tiles: readonly RasterTile[], open: (e: number, n: number) => number): Promise<(e: number, n: number) => number> {
+  const size = CELL_SIZE / GROUND_GSD;
+  const cells = new Map<string, Float32Array>();
+  const mosaic = new Mosaic(tiles, 'height');
+  try {
+    for (const { rect } of tiles) {
+      const key = keyOf(rect.minE, rect.minN);
+      if (cells.has(key)) continue;
+      const { grid } = await mosaic.read(rect, GROUND_GSD);
+      const heights = new Float32Array(size * size);
+      for (let r = 0; r < size; r++)
+        for (let c = 0; c < size; c++) {
+          const [e, n] = [rect.minE + (c + 0.5) * GROUND_GSD, rect.minN + (r + 0.5) * GROUND_GSD];
+          const v = grid.data[Math.floor((grid.maxN - n) / grid.res) * grid.width + Math.floor((e - grid.minE) / grid.res)]!;
+          heights[r * size + c] = Number.isNaN(v) ? open(e, n) : v;
+        }
+      cells.set(key, heights);
+    }
+  } finally {
+    await mosaic.closeAll();
   }
-  return (e, n) => (cells.get(keyOf(e, n)) ?? open)(e, n);
+  /** The height of a pixel, counted from the origin of the grid. */
+  const at = (c: number, r: number): number => {
+    const [e, n] = [Math.floor(c / size), Math.floor(r / size)];
+    return cells.get(`${e},${n}`)?.[(r - n * size) * size + c - e * size] ?? open((c + 0.5) * GROUND_GSD, (r + 0.5) * GROUND_GSD);
+  };
+  return (e, n) => {
+    const [x, y] = [e / GROUND_GSD - 0.5, n / GROUND_GSD - 0.5];
+    const [c, r] = [Math.floor(x), Math.floor(y)];
+    // no file at any of the four pixels
+    if (![0, 1].some((i) => [0, 1].some((j) => cells.has(`${Math.floor((c + i) / size)},${Math.floor((r + j) / size)}`)))) return open(e, n);
+    const [tx, ty] = [x - c, y - r];
+    return (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - ty) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * ty;
+  };
+}
+
+/** Whether a cell, or one beside it, lies at least partly beyond the border: a bridge may land in the next cell. */
+export function nearOutside(border: Border, e: number, n: number): boolean {
+  return [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => !allInside(border, e + i, n + j)));
 }
 
 /**
@@ -247,10 +259,17 @@ export async function joinedGround(tiles: readonly HeightTile[], open: (e: numbe
  * when it has none. Some swissALTI3D tiles end a little beyond the border.
  */
 export async function filledHeights(tile: Pick<RasterTile, 'file' | 'rect'>, ground: (e: number, n: number) => number): Promise<{ bytes: Uint8Array; gsd: number; holes: number } | undefined> {
-  const { data, size, gsd, isHole } = await readHeights(tile);
+  const bytes = await readFile(tile.file);
+  const image = await (await fromArrayBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)).getImage();
+  const data = (await image.readRasters({ interleave: true })) as unknown as Float32Array;
+  const nodata = image.getGDALNoData();
+  const size = image.getWidth();
+  const isHole = (v: number): boolean => !(v > -1000) || v === nodata;
   const holes = data.reduce((n, v) => n + (isHole(v) ? 1 : 0), 0);
   if (!holes) return undefined;
-  const { minE, maxN } = tile.rect;
+  const { minE, minN, maxE, maxN } = tile.rect;
+  const gsd = (maxE - minE) / size;
+  if (data.length !== size * size || gsd * size !== maxN - minN) throw new Error(`${tile.file}: not a square height tile`);
   const height = (e: number, n: number): number => {
     const v = data[Math.floor((maxN - n) / gsd) * size + Math.floor((e - minE) / gsd)]!;
     return isHole(v) ? ground(e, n) : v;
