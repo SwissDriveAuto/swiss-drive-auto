@@ -172,8 +172,8 @@ One list says what stands in the way (`viewer/src/obstacles.ts`, #63). Each new 
 | Parked cars in mapped parking | Solid | Not there | Solid |
 | Tables, humps, bumps, cushions | Lift the car | Not there, flat road | Lift the car |
 | Chicanes, narrowings, islands | Solid kerb on the drawn road | Not there, full width | Narrow the road |
-| Guardrails, fences and noise barriers along the edge | Solid, the car slides along | Drawn and solid (decided for #63) | Drawn and solid |
-| The same on an island or in a roundabout | Part of the island | Not there | Solid |
+| Guardrails, fences and noise barriers along the edge | Solid | Drawn and solid (decided for #63), the car slides along | Drawn and solid, the car slides along |
+| The same on an island or in a roundabout | Part of the island | Not there | Solid, the car slides along |
 
 - **The road layer never knows about traffic calming.** Its width, its heights and its mesh stay the same. The viewer adds a hump to the height under the wheels, and puts the kerbs of a chicane on the road. Without them the normal road is there at once: this is how an arcade race gets the free road back.
 - **A table with a crossing** (more than half of the tables): the arcade race keeps the crossing as flat paint.
