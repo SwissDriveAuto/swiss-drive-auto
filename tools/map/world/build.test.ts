@@ -11,7 +11,7 @@ import { after, before, describe, it } from 'node:test';
 import { readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
-import { buildWorld, imageryLevels, roadHeightsKey, type WorldBuildOptions } from './build.ts';
+import { buildWorld, imageryLevels, roadHeightsKey, terrainKey, type WorldBuildOptions } from './build.ts';
 import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
@@ -94,6 +94,17 @@ describe('world build', () => {
     assert.equal(roadHeightsKey([tile(2600000, 2), tile(2601000, 0.5)], cell), 'file-2601000');
     assert.equal(roadHeightsKey([tile(2600000, 10), tile(2601000, 10), tile(2603000, 10)], cell), 'file-2600000,file-2601000:edges');
     assert.equal(roadHeightsKey([tile(2600000, 2, 'all'), tile(2601000, 2)], cell), 'file-2600000,file-2601000:edges');
+  });
+
+  it('builds again only the ground of cells with files of two resolutions, whose choice of file has changed', () => {
+    const tile = (e: number, gsd: number) => ({ ...opts.files.terrain[0]!, gsd, rect: { minE: e, minN: 1200000, maxE: e + 1000, maxN: 1201000 }, entry: { ...opts.files.terrain[0]!.entry, sha256: `file-${e}-${gsd}` } });
+    const cell = { minE: 2601000, minN: 1200000, maxE: 2602000, maxN: 1201000 };
+    for (const key of [terrainKey, roadHeightsKey]) {
+      assert.equal(key([tile(2601000, 0.5), tile(2601000, 2)], cell), 'file-2601000-0.5,file-2601000-2:coarser');
+      // other cells, and neighbours of different resolutions, keep the key they had
+      assert.equal(key([tile(2600000, 0.5), tile(2600000, 2), tile(2601000, 2)], cell), 'file-2601000-2');
+      assert.equal(key([tile(2600000, 0.5), tile(2601000, 2)], { ...cell, minE: 2600000 }), 'file-2600000-0.5,file-2601000-2');
+    }
   });
 
   it('writes the imagery as a layer of its own: every tile in the low set at these coarse levels, no high set without fine imagery', async () => {
