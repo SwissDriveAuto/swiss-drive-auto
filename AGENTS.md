@@ -100,6 +100,23 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 - **Escape** closes the topmost open dialog or box first (an editor, a picked item's box), and only then what is under it (for example the map).
 - Shortcuts named by a letter (Ctrl+Z, Ctrl+S) follow the letter of the player's keyboard layout (`shortcutLetter` in `viewer/src/race-editor.ts`; QWERTZ swaps Z and Y); game controls (WASD and the like) keep the key's position.
 
+### Test in the viewer
+
+- Test with the person's own saved races, but never on their files. The viewer saves races, drafts, best times and removals in the user folder: the `USER_DIR` that the person normally uses, or `data/user` when they set none. A `data/` link in a worktree leads to the real one.
+- Before you start the viewer for a test, or give someone a command to test with, copy the whole user folder to a new name, mark the time of the copy, and start the viewer on the copy and on another port:
+
+  ```sh
+  cp -aL <user folder> data/user-test-<task> && touch data/user-test-<task>/copied-at
+  USER_DIR=data/user-test-<task> MAP_DIR=<map> npm run viewer:dev -- --port 5180
+  ```
+
+  `-L` copies the real files when the folder is, or contains, a link. Without a user folder there is nothing to copy; set `USER_DIR` anyway.
+- Use a name that does not exist yet: earlier copies stay (§4). Check that the copy has as many races as the original.
+- Road styles and settings are saved in the browser, for each address, not in the user folder. The other port keeps the test away from the person's own ones, but it also starts without them, and they cannot be copied back.
+- Tell the person that what they save in the test stays in the copy until they ask to have it copied back, and that road styles from the test stay in the browser at the test address.
+- Before you clean up after the test, list the files that changed since the copy, on both sides: `find -L <folder> -type f -cnewer data/user-test-<task>/copied-at`, once for the copy and once for the original. When the copy has new or changed things (races, drafts, removals, best times), list them by name and ask which ones to copy back to the original user folder, and whether the copy can go.
+- Copy back only what the person chose. Some files hold many things: all removed trees are in `removals/trees.json`, and all players' times for a race are in one file in `results/`. When the person chose only some of them, or the original changed too, add the chosen entries to the original file instead of replacing it. When both sides changed the same thing, ask which one to keep. Delete the copy only after a yes (§4).
+
 ### Other hosts
 
 - Other apps, including hosted clients, depend on this engine and its tools. Put shared fixes and features in the engine so every host benefits. Expose host choices through public options or hooks (`viewer/ENGINE.md`). Keep private client names and client-specific logic out of this repository.
