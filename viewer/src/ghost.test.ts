@@ -43,6 +43,17 @@ describe('ghost car', () => {
     assert.ok(isSlug(cut), `a cut id is still a slug: ${cut}`);
   });
 
+  it('keeps the ghosts of realistic races apart, and never cuts the id of a race made by the viewer', () => {
+    const realistic = { vehicle: 'bike', trees: false, realistic: true } as const;
+    const g = makeGhost('hill-climb-a1b2c', 13, [poseAt(0), poseAt(0.1)], STAMP, new Date(), realistic);
+    assert.equal(g.id, 'hill-climb-a1b2c-bike-notrees-obs');
+    assert.equal(checkGhost(g).realistic, true);
+    assert.throws(() => checkGhost({ ...g, realistic: false }), /realistic/);
+    const longest = `${'a'.repeat(40)}-abcde`;
+    assert.equal(ghostId(longest, realistic), `${longest}-bike-notrees-obs`);
+    assert.ok(isSlug(ghostId(longest, realistic)));
+  });
+
   it('records at a fixed rate from the frames it is fed', () => {
     const rec = new GhostRecorder();
     for (let i = 0; i <= 600; i++) rec.push(i / 60, poseAt(i / 60));

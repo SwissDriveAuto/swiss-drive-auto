@@ -83,6 +83,7 @@ import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { Grass, type GrassGround, type GrassSource } from './grass.ts';
+import type { ObstacleRules } from './obstacles.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
@@ -260,6 +261,9 @@ const RETRY_FIRST_MS = 2000;
 const RETRY_MAX_MS = 30000;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
 const DRIVE_LINES_REACH = 100;
+/** In a realistic race, so must the land cover within this (it places the parked cars and lamps), m; it is loaded from farther. */
+const DRIVE_COVER_REACH = 100;
+const COVER_LOAD_REACH = 400;
 
 interface Item {
   key: string;
@@ -564,6 +568,8 @@ export class WorldStreamer implements Scenery {
   private loadVersion = 0;
   /** Counts the road files loaded. */
   private linesVersion = 0;
+  /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
+  private obstaclesAwaited = false;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
   treeCollisions = true;
   /** Whether the trees (3D trees and cards) are drawn at all; off saves their planting, drawing and land-cover loads. */
@@ -625,7 +631,7 @@ export class WorldStreamer implements Scenery {
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
-    const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.plantsTrees);
+    const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
@@ -871,12 +877,43 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
+    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
+    this.street.root.visible = this.obstaclesStand;
     if (this.look !== 'game') this.grass.clear();
     return this.look;
   }
 
-  /** Whether trees are planted and drawn: the game look with trees switched on. */
+  /** The street's objects (parked cars, lamps) can stand: they are placed by the game look's land cover, with or without trees. */
+  get obstaclesStand(): boolean {
+    return this.look === 'game';
+  }
+
+  /** Which obstacles are drawn and stop the vehicle (obstacles.ts), at once; `awaited`: a vehicle waits until those near it can be placed (`drivableAt`), so every racer meets the same. */
+  setObstacles(rules: ObstacleRules, awaited = false): void {
+    this.obstaclesAwaited = awaited;
+    this.street.setRules(rules);
+    this.network.railsSolid = rules.bridgeRails.solid;
+  }
+
+  /** Places the street's objects around (x, z) now, from all that is loaded: before the camera is there, or before a vehicle that waited drives on. */
+  placeObstacles(x: number, z: number): void {
+    if (this.obstaclesStand) this.street.update(new Vector3(x, this.terrainHeightAt(x, z) ?? this.camPos.y, z), this.opts.quality(), this.streetSource, performance.now(), true);
+  }
+
+  /** The finest tiles with land cover within `reach` of (x, z): those `streetGround` reads. */
+  private coverNear(x: number, z: number, reach: number): TileNode[] {
+    const out: TileNode[] = [];
+    const visit = (list: readonly TileNode[]): void => {
+      for (const n of list) {
+        if (boxDistanceXz(n.box, x, z) > reach) continue;
+        if (n.children.length) visit(n.children);
+        else if (this.hasGroundFile(n.id)) out.push(n);
+      }
+    };
+    visit(this.tree.roots);
+    return out;
+  }
+
   /** The trees stand: drawn (the game look with trees on), so their trunks can stop a vehicle. */
   get treesStand(): boolean {
     return this.plantsTrees;
@@ -894,7 +931,7 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
+    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
   }
 
   get showTrees(): boolean {
@@ -1311,6 +1348,12 @@ export class WorldStreamer implements Scenery {
         // back in the imagery look: tiles loaded without their image are loaded again with it
         if (this.look !== 'game' && it?.state === 'ready' && it.hasImage === false) wanted.set(UPGRADE + w.id, { ...w, priority: w.priority + 1 });
       }
+      // what a realistic race's vehicle waits for (drivableAt), whatever level of the terrain is drawn
+      if (this.obstaclesAwaited && this.obstaclesStand)
+        for (const n of this.coverNear(focus.x, focus.z, COVER_LOAD_REACH)) {
+          const priority = boxDistanceXz(n.box, focus.x, focus.z) * 0.5;
+          if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
+        }
       if (this.plantsTrees) {
         // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
         const tb = TREE_BUDGETS[this.opts.quality()];
@@ -1382,8 +1425,8 @@ export class WorldStreamer implements Scenery {
       // planting shares about 2 ms per frame, the 3D trees first
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
-      this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     }
+    if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
@@ -1941,7 +1984,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels). Otherwise `failed` says whether one of them could not be loaded (the network is down?) or is only on its
+   * tunnels), in a realistic race the land cover that places its obstacles too. Otherwise `failed` says whether one of them could not be loaded (the network is down?) or is only on its
    * way. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): { ok: boolean; failed: boolean } {
@@ -1964,6 +2007,12 @@ export class WorldStreamer implements Scenery {
       if (s !== 'done') ok = false;
       if (s === 'failed') failed = true;
     }
+    if (this.obstaclesAwaited && this.obstaclesStand)
+      for (const n of this.coverNear(x, z, DRIVE_COVER_REACH)) {
+        const s = status(groundKey(n.id));
+        if (s !== 'done') ok = false;
+        if (s === 'failed') failed = true;
+      }
     return { ok, failed };
   }
 

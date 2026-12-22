@@ -41,7 +41,9 @@ export interface PromptInput {
   vehicle: VehicleKind;
   /** The trees stand now (false: the best time is the one without trees). */
   trees?: boolean;
-  /** Best time with that vehicle, with or without trees as `trees` says, s. */
+  /** The race would be a realistic one (else arcade, which the panel does not name). */
+  realistic?: boolean;
+  /** Best time in that class (`vehicle`, `trees`, `realistic`), s. */
   best?: number;
   /** Length of the race (all laps), m. */
   length?: number;
@@ -80,7 +82,7 @@ function bestText(vehicle: VehicleKind, trees: boolean, best: number | undefined
 export function startPrompt(i: PromptInput): Prompt {
   const kind = i.kind === 'circuit' ? t('races.prompt.circuit', { count: i.laps }) : t('races.prompt.sprint');
   const best = bestText(i.vehicle, i.trees !== false, i.best);
-  const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', best].filter(Boolean).join(' · ');
+  const facts = [kind, i.length !== undefined && i.length > 0 ? formatDistance(i.length) : '', i.realistic ? t('races.prompt.realistic') : '', best].filter(Boolean).join(' · ');
   const base = { title: i.name, facts, ...(i.driver ? { driver: { ...i.driver } } : {}) };
   if (!i.canDrive) return { ...base, state: 'no-roads', reason: t('races.prompt.noRoads') };
   if (i.editing) {

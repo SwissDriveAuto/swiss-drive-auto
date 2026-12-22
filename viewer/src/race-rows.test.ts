@@ -15,13 +15,14 @@ function runs(times: number[], c = RACE_CLASSES[0]!, prev?: PlayerResults): Play
 }
 
 describe('the category markers', () => {
-  it('the vehicle, with a tree when the trees stand', () => {
-    assert.deepEqual(RACE_CLASSES.map((c) => classMarker(c).text), ['🚗🌲', '🚗', '🏍️🌲', '🏍️']);
+  it('the vehicle, with a tree when the trees stand and a barrier in realistic races', () => {
+    assert.deepEqual(RACE_CLASSES.map((c) => classMarker(c).text), ['🚗🌲', '🚗', '🏍️🌲', '🏍️', '🚗🌲🚧', '🚗🚧', '🏍️🌲🚧', '🏍️🚧']);
   });
 
   it('a label in words for the tooltip', () => {
     assert.equal(classMarker({ vehicle: 'car', trees: true }).label, 'Car · with trees');
     assert.equal(classMarker({ vehicle: 'bike', trees: false }).label, 'Motorbike · without trees');
+    assert.equal(classMarker({ vehicle: 'car', trees: true, realistic: true }).label, 'Car · with trees · realistic');
   });
 });
 

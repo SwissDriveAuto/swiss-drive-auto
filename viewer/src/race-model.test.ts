@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LIMITS, RECENT_RUNS, RESULT_PLAYERS_MAX, addResult, checkRace, checkResult, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type ResultDoc, type RaceDoc, type RaceEvent } from './race-model.ts';
+import { LIMITS, RECENT_RUNS, RESULT_PLAYERS_MAX, addResult, checkRace, checkResult, classKey, crossGate, formatRaceTime, frameShift, inFrame, isSlug, newRace, playable, RaceRun, runGateLook, runGates, slugFor, stampDiffers, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type ResultDoc, type RaceDoc, type RaceEvent } from './race-model.ts';
 
+import { RACE_CLASSES } from './race-rows.ts';
 import { validateDoc } from './user-store.ts';
 
 const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0: 100000, n0: 200000 }, data: 'invented 2026' };
@@ -258,7 +259,7 @@ describe('race files', () => {
     let doc: ResultDoc | undefined;
     for (let p = 1; p <= RESULT_PLAYERS_MAX; p++) {
       const player = `player-${p}`;
-      for (const c of [{ vehicle: 'car', trees: true }, { vehicle: 'bike', trees: true }, { vehicle: 'car', trees: false }, { vehicle: 'bike', trees: false }] as const) doc = addResult(doc, 'r-1', STAMP, splits[n - 1]!, splits, new Date(), c, player).doc;
+      for (const c of RACE_CLASSES) doc = addResult(doc, 'r-1', STAMP, splits[n - 1]!, splits, new Date(), c, player).doc;
       for (let i = 0; i < 25; i++) doc = addResult(doc, 'r-1', STAMP, 9999.999, splits, new Date(), undefined, player).doc;
     }
     assert.equal(me(doc!).best!.splits[1], 1001.235, 'milliseconds');
@@ -307,6 +308,20 @@ describe('race files', () => {
     assert.throws(() => checkResult(withMine({ bike: 3 })), /bike/);
     assert.throws(() => checkResult({ ...bare.doc, players: { 'Not A Slug': { recent: [] } } }), /player id/);
     assert.throws(() => checkResult({ ...bare.doc, version: 3 }), /version/);
+  });
+
+  it('keep arcade and realistic runs apart, and read old results as arcade runs', () => {
+    const t = new Date('2026-01-01T00:00:00Z');
+    const old = addResult(undefined, 'r-1', STAMP, 60, [60], t).doc;
+    for (const c of RACE_CLASSES.filter((c) => !c.realistic)) {
+      const real = { ...c, realistic: true };
+      assert.equal(classKey({ ...c, realistic: false }), classKey(c), 'an absent realistic is arcade');
+      const doc = checkResult(structuredClone(addResult(old, 'r-1', STAMP, 90, [90], t, real).doc));
+      assert.equal(classResults(me(doc), real)!.best!.time, 90, classKey(real));
+      assert.equal(me(doc).best!.time, 60, 'the arcade best stays');
+      assert.equal(classResults(me(old), real), undefined);
+    }
+    assert.equal(new Set(RACE_CLASSES.map(classKey)).size, RACE_CLASSES.length);
   });
 
   it('read a version 1 file (one player, before the players) as player 1\'s results', () => {

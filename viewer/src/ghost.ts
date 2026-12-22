@@ -32,7 +32,8 @@ export interface GhostPose {
  * The ghost of a race's best run in one class (race-model.ts `RaceClass`),
  * as saved: the car's with trees under the race's id (as before the
  * motorbike), the others under `ghostId(race, class)`, with `vehicle: 'bike'`
- * for the motorbike and `trees: false` without trees.
+ * for the motorbike, `trees: false` without trees and `realistic: true` for
+ * a realistic race.
  */
 export interface GhostDoc {
   format: typeof GHOST_FORMAT;
@@ -43,6 +44,8 @@ export interface GhostDoc {
   vehicle?: VehicleKind;
   /** Set without trees (absent: with trees). */
   trees?: false;
+  /** Set in a realistic race (absent: arcade). */
+  realistic?: true;
   created: string;
   updated: string;
   package: PackageStamp;
@@ -130,7 +133,7 @@ export function decodeGhost(data: string, count: number): GhostPose[] {
   return out;
 }
 
-/** Where a race's ghost of a class is stored: the car's with trees under the race's id, others under `<id>-<class key>` (`-bike`, `-car-notrees`; race ids end in a five-character tail, so this never names a race), at most 63 characters. */
+/** Where a race's ghost of a class is stored: the car's with trees under the race's id, others under `<id>-<class key>` (`-bike`, `-car-notrees`, `-car-obs`; race ids end in a five-character tail, so this never names a race), at most 63 characters. */
 export function ghostId(raceId: string, c: RaceClass = DEFAULT_CLASS): string {
   const key = classKey(c);
   // ids made by the viewer (at most 46 characters) are never cut; a cut one loses its trailing hyphens (no `--`)
@@ -139,7 +142,7 @@ export function ghostId(raceId: string, c: RaceClass = DEFAULT_CLASS): string {
 
 export function makeGhost(raceId: string, time: number, samples: readonly GhostPose[], stamp: PackageStamp, now = new Date(), c: RaceClass = DEFAULT_CLASS): GhostDoc {
   const t = now.toISOString();
-  return { format: GHOST_FORMAT, version: 1, id: ghostId(raceId, c), ...(c.vehicle === 'car' ? {} : { vehicle: c.vehicle }), ...(c.trees ? {} : { trees: false as const }), created: t, updated: t, package: stamp, time, rate: GHOST_RATE, count: samples.length, data: encodeGhost(samples) };
+  return { format: GHOST_FORMAT, version: 1, id: ghostId(raceId, c), ...(c.vehicle === 'car' ? {} : { vehicle: c.vehicle }), ...(c.trees ? {} : { trees: false as const }), ...(c.realistic ? { realistic: true as const } : {}), created: t, updated: t, package: stamp, time, rate: GHOST_RATE, count: samples.length, data: encodeGhost(samples) };
 }
 
 /** The vehicle a ghost shows. */
@@ -154,6 +157,7 @@ export function checkGhost(json: unknown): GhostDoc {
   if (g.rate !== GHOST_RATE) p.add('rate', `not ${GHOST_RATE}`);
   if (g.vehicle !== undefined && g.vehicle !== 'car' && g.vehicle !== 'bike') p.add('vehicle', 'not car or bike');
   if (g.trees !== undefined && g.trees !== false) p.add('trees', 'not false');
+  if (g.realistic !== undefined && g.realistic !== true) p.add('realistic', 'not true');
   const count = g.count;
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > GHOST_MAX_SECONDS * GHOST_RATE) p.add('count', 'not a sample count');
   if (typeof g.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(g.data)) p.add('data', 'not base64');

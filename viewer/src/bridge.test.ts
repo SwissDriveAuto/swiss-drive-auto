@@ -25,6 +25,16 @@ describe('bridge edges', () => {
     }
   });
 
+  it('lets the vehicle through while the rails are not solid', () => {
+    const roads = new RoadNetwork([deck()]);
+    assert.ok(roads.railPush(3.3, 10, 0, 0.45));
+    roads.railsSolid = false;
+    assert.equal(roads.railPush(3.3, 10, 0, 0.45), undefined);
+    assert.ok(roads.bridgeTile('')!.rails.length, 'still drawn');
+    roads.railsSolid = true;
+    assert.ok(roads.railPush(3.3, 10, 0, 0.45));
+  });
+
   it('shares a mitred bend and reopens connecting lanes across streamed tiles', () => {
     const roads = new RoadNetwork([deck([0, 10, -40, 0, 10, 0, 20, 10, 40])]);
     const rails = roads.bridgeTile('')!.rails;

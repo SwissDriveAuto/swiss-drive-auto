@@ -32,6 +32,7 @@ export const RACE_FORMAT = formatId('race');
  * alters how fast a run can be (vehicle physics, `RACE_TOP_SPEED_KMH`, tree collision, gate crossing, the race clock):
  * a host that keeps leaderboards ranks only times made under the same version, so old times stay on their own board.
  * Version 1 is the rules of engine API 0.1.5: both vehicles at 300 km/h, trunks always collide, every building stands.
+ * Arcade runs keep to it (no parked cars and lamps, as before those existed); realistic runs are a class of their own.
  */
 export const RACE_RULES_VERSION = 1;
 export const RACE_VERSION = 1;
@@ -498,21 +499,30 @@ export interface VehicleResults {
  * trees. `trees`: the trees stood all through the run (drawn, so their
  * trunks stop the vehicle; races always collide with them); a run with the
  * trees switched off, or the aerial imagery's ground (no trees), at any
- * moment races without them.
+ * moment races without them. `realistic`: parked cars, street lamps and the
+ * like stood and stopped the vehicle (obstacles.ts); absent or false is an
+ * arcade run, on a clear road.
  */
 export interface RaceClass {
   vehicle: VehicleKind;
   trees: boolean;
+  realistic?: boolean;
 }
 
-/** The class of runs written before the classes (and the default): the car, with trees. */
+/** The class of runs written before the classes (and the default): the car, with trees, arcade. */
 export const DEFAULT_CLASS: Readonly<RaceClass> = { vehicle: 'car', trees: true };
 
-/** A class's key: the vehicle, `-notrees` without trees (`car`, `bike-notrees`, ...). */
-export const classKey = (c: RaceClass): string => `${c.vehicle}${c.trees ? '' : '-notrees'}`;
+/**
+ * A class's key: the vehicle, `-notrees` without trees, `-obs` with the obstacles of a realistic race (`car`,
+ * `bike-notrees`, `car-obs`, ...). Short: with a race id of the viewer it must fit a ghost's id (ghost.ts `ghostId`).
+ */
+export const classKey = (c: RaceClass): string => `${c.vehicle}${c.trees ? '' : '-notrees'}${c.realistic ? '-obs' : ''}`;
+
+/** Two classes are the same (an absent `realistic` is arcade). */
+export const sameClass = (a: RaceClass, b: RaceClass): boolean => classKey(a) === classKey(b);
 
 /** The keys a class may have in a result file's `classes`. */
-const CLASS_KEY = /^[a-z][a-z0-9]{0,15}(-notrees)?$/;
+const CLASS_KEY = /^[a-z][a-z0-9]{0,15}(-notrees)?(-obs)?$/;
 const CLASSES_MAX = 32;
 
 /**

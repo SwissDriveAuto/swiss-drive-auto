@@ -21,17 +21,20 @@
  *   changed.
  * - **Collision:** `trunksNear`, as the trees' trunks (trees.ts): upright
  *   cylinders, two per car, one per lamp post.
+ * - **Rules** (`setRules`, obstacles.ts): how many of the cars and lamps are
+ *   drawn and whether they collide; a change shows and counts at once.
  */
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, InstancedMesh, MeshLambertMaterial, MeshPhongMaterial, Matrix4, PlaneGeometry, Sphere, Vector3, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { curve, loft } from './car.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import type { Quality } from './graphics.ts';
+import type { ObstacleRules } from './obstacles.ts';
 import { hash } from './procedural.ts';
 import type { RoadNetwork, Segment } from './roadnet.ts';
 import type { TrunkSource } from './trees.ts';
 
-/** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in races too. */
+/** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in realistic races too. */
 export const STREET_REACH: Record<Quality, number> = { lowest: 80, low: 120, medium: 180, high: 280 };
 const REFRESH = 25;
 /** A parking slot, and the distance between two lamps, m. */
@@ -311,6 +314,9 @@ export interface StreetSource {
   version: () => number;
 }
 
+/** The kinds of obstacles this layer draws. */
+export type StreetRules = Pick<ObstacleRules, 'parkedCars' | 'streetLamps'>;
+
 export class StreetLife implements TrunkSource {
   readonly root = new Group();
   private readonly materials: Material[];
@@ -318,7 +324,10 @@ export class StreetLife implements TrunkSource {
   /** Paint, trim and lamps; made again with more room when full. */
   private meshes: InstancedMesh[] = [];
   private room = { cars: 0, lamps: 0, kerbs: 0, bars: 0 };
-  private items: Furniture = { cars: [], lamps: [], kerbs: [], bars: [] };
+  /** All that can stand around the camera, and what of it the rules draw. */
+  private all: Furniture = { cars: [], lamps: [], kerbs: [], bars: [] };
+  private items: Furniture = this.all;
+  private rules: StreetRules = { parkedCars: { share: 1, solid: true }, streetLamps: { share: 1, solid: true } };
   private readonly last = new Vector3(Infinity, 0, 0);
   private lastVersion = -1;
   private lastReach = 0;
@@ -349,8 +358,8 @@ export class StreetLife implements TrunkSource {
     return { cars: this.items.cars.length, lamps: this.items.lamps.length, kerbs: this.items.kerbs.length, bars: this.items.bars.length };
   }
 
-  /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded. */
-  update(eye: Vector3, quality: Quality, src: StreetSource, now: number): void {
+  /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded (`force`: in any case). */
+  update(eye: Vector3, quality: Quality, src: StreetSource, now: number, force = false): void {
     const reach = STREET_REACH[quality];
     if (!reach) {
       if (this.lastReach) this.clear();
@@ -359,15 +368,31 @@ export class StreetLife implements TrunkSource {
     const version = src.version();
     const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH || reach !== this.lastReach;
     // while tiles stream in, not after each of them
-    if (!moved && (version === this.lastVersion || now - this.lastTime < 400)) return;
+    if (!force && !moved && (version === this.lastVersion || now - this.lastTime < 400)) return;
     this.last.copy(eye);
     this.lastVersion = version;
     this.lastReach = reach;
     this.lastTime = now;
-    this.items = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain);
+    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain);
     // kerbs and crossings are detail of medium and high: they do not collide
-    if (quality === 'low' || quality === 'lowest') this.items = { ...this.items, kerbs: [], bars: [] };
-    this.fill(reach);
+    if (quality === 'low' || quality === 'lowest') this.all = { ...this.all, kerbs: [], bars: [] };
+    this.applyRules();
+  }
+
+  /** What of the cars and lamps is drawn and stops the vehicle: at once, also while the camera stands still. */
+  setRules(rules: StreetRules): void {
+    const was = this.rules;
+    this.rules = { parkedCars: rules.parkedCars, streetLamps: rules.streetLamps };
+    // nothing placed yet: the next `update` follows the rules
+    if (this.lastReach && (was.parkedCars.share !== rules.parkedCars.share || was.streetLamps.share !== rules.streetLamps.share)) this.applyRules();
+  }
+
+  private applyRules(): void {
+    const { parkedCars, streetLamps } = this.rules;
+    // picked by their place, so the same ones stay every time
+    const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => at(i.x, i.z, 983) < share));
+    this.items = { ...this.all, cars: kept(this.all.cars, parkedCars.share), lamps: kept(this.all.lamps, streetLamps.share) };
+    this.fill(this.lastReach);
   }
 
   private fill(reach: number): void {
@@ -427,15 +452,15 @@ export class StreetLife implements TrunkSource {
   }
 
   trunksNear(x: number, z: number, reach: number, visit: (x: number, z: number, y0: number, y1: number, r: number) => void): void {
-    for (const c of this.items.cars) {
+    if (this.rules.parkedCars.solid) for (const c of this.items.cars) {
       if (Math.abs(c.x - x) > reach + 3 || Math.abs(c.z - z) > reach + 3) continue;
       for (const e of [-1.15, 1.15]) visit(c.x + c.dx * e, c.z + c.dz * e, c.y, c.y + 1.45, 0.9);
     }
-    for (const l of this.items.lamps) if (Math.abs(l.x - x) <= reach + 1 && Math.abs(l.z - z) <= reach + 1) visit(l.x, l.z, l.y, l.y + 7.5, 0.14);
+    if (this.rules.streetLamps.solid) for (const l of this.items.lamps) if (Math.abs(l.x - x) <= reach + 1 && Math.abs(l.z - z) <= reach + 1) visit(l.x, l.z, l.y, l.y + 7.5, 0.14);
   }
 
   clear(): void {
-    this.items = { cars: [], lamps: [], kerbs: [], bars: [] };
+    this.items = this.all = { cars: [], lamps: [], kerbs: [], bars: [] };
     this.lastReach = 0;
     this.last.x = Infinity;
     for (const m of this.meshes) m.visible = false;

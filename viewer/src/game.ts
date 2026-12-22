@@ -44,6 +44,7 @@ import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
+import { obstacleRules } from './obstacles.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
@@ -468,6 +469,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
   function useSettings(s: Settings): void {
+    const wasRealistic = effectiveOptions(settings, urlSettings).realisticRaces;
     settings = s;
     const o = effectiveOptions(s, urlSettings);
     desktop.bindings = s.bindings;
@@ -489,7 +491,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) {
       const before = worldPkg.treesStand;
       worldPkg.showTrees = o.trees;
-      if (worldPkg.treesStand !== before) races?.treesChanged();
+      if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
     }
     if (o.quality !== storedQuality) {
@@ -652,10 +654,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The vehicle chosen in the settings. */
   const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 
-  /** Top speeds and tree collisions as `physicsOf` says (again when a race begins or ends). */
+  /** Top speeds and tree collisions as `physicsOf` says, and the obstacles that stand (again when a race begins, changes its class or ends). */
   function usePhysics(o: Options): void {
     const p = physicsOf(o, !!races?.raceRules);
-    if (worldPkg) worldPkg.treeCollisions = p.treeCollisions;
+    if (worldPkg) {
+      worldPkg.treeCollisions = p.treeCollisions;
+      const mode = races?.obstacleMode ?? 'free';
+      worldPkg.setObstacles(obstacleRules(mode, o), mode === 'realistic');
+    }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
       driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
@@ -846,6 +852,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       scenery = worldPkg = w;
       const wo = effectiveOptions(settings, urlSettings);
       w.treeCollisions = wo.treeCollisions;
+      w.setObstacles(obstacleRules('free', wo));
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
       w.roads.visible = showRoads;
@@ -1274,11 +1281,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
       startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
       trees: () => !!worldPkg?.treesStand,
-      // at once, before the vehicle is placed on the line: the race's physics, and every building standing
+      realistic: () => effectiveOptions(settings, urlSettings).realisticRaces,
+      obstaclesStand: () => !!worldPkg?.obstaclesStand,
+      // at once, before the vehicle is placed on the line: the race's physics and obstacles, and every building standing
       rulesChanged() {
         usePhysics(effectiveOptions(settings, urlSettings));
         removals?.syncPlay();
       },
+      placeObstacles: (x, z) => worldPkg?.placeObstacles(x, z),
       route(a, b) {
         const g = nav?.roads;
         const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
@@ -1291,13 +1301,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const physics: PhysicsOptions = { ...physicsOf(effectiveOptions(settings, urlSettings), true), treeCollisions: e.trees };
         if (e.type === 'ready' || e.type === 'go') {
           if (e.type === 'ready') showFinished(undefined);
-          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
+          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
           plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: !e.trees };
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: e.realistic || !e.trees };
         plugins.events.emit('raceFinished', ev);
-        showFinished(ev);
+        // told after the earlier runs are saved: the player may have left or started again meanwhile
+        if (r.run?.run.state === 'finished') showFinished(ev);
       },
       beforeRun: (race, how) => plugins.beforeRun({ raceId: race.id, race, start: how === 'teleport' ? 'teleport' : 'normal' }),
       openBoard: (id) => openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) }),
@@ -1792,6 +1803,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   function leaveCar(): void {
     if (!driving || !walker) return;
+    // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
+    if (races?.racing) races.abort(t('races.run.leftCar'));
     const yaw = driving.exit(walker);
     driveHud.visible = false;
     desktop.yaw = yaw;
@@ -2028,9 +2041,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
   function showGround(look: GroundLookId, remember: boolean): void {
     if (!worldPkg) return;
-    const before = worldPkg.treesStand;
+    const before = { trees: worldPkg.treesStand, obstacles: worldPkg.obstaclesStand };
     const shown = worldPkg.setLook(look);
-    if (worldPkg.treesStand !== before) races?.treesChanged();
+    if (worldPkg.treesStand !== before.trees || worldPkg.obstaclesStand !== before.obstacles) races?.classChanged();
     const note = groundNote(shown);
     hud.setNote(!worldPkg.hasGround ? t('game.ground.noLandCover', { note }) : !worldPkg.looks.includes('low') ? t('game.ground.oneImagery', { note }) : note);
     if (!remember) return;
@@ -2161,6 +2174,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const dataWaitRetry = $<HTMLButtonElement>('data-wait-retry');
   /** Since when the vehicle waits for the map data under it (performance.now() ms), and what the panel says. */
   let dataWait: { since: number; shown: string } | undefined;
+  /** The vehicle waited since the obstacles around it were last placed for it. */
+  let dataWaited = false;
   dataWaitRetry.addEventListener('click', () => worldPkg?.retryFailed(), { signal });
 
   /**
@@ -2174,8 +2189,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (!state || state.ok) {
       if (dataWait) dataWaitEl.hidden = true;
       dataWait = undefined;
+      if (v && dataWaited) {
+        // what stands there is placed before the vehicle drives on
+        dataWaited = false;
+        worldPkg!.placeObstacles(v.x, v.z);
+        races?.dataReady();
+      }
       return false;
     }
+    dataWaited = true;
     dataWait ??= { since: now, shown: '' };
     if (now - dataWait.since >= DATA_WAIT_SHOW_MS) {
       const text = t(state.failed ? 'game.dataWait.failed' : 'game.dataWait.loading');

@@ -41,8 +41,10 @@ export interface RaceStartedEvent {
   /** A copy of the race as it is driven. */
   race: RaceDoc;
   vehicle: VehicleKind;
-  /** The trees stand (drawn, their trunks stop the vehicle); with `vehicle` the run's class: best times and ghosts are kept per class. */
+  /** The trees stand (drawn, their trunks stop the vehicle); with `vehicle` and `realistic` the run's class: best times and ghosts are kept per class. */
   trees: boolean;
+  /** A realistic race: parked cars, street lamps and the like stand and stop the vehicle (false: arcade); the third part of the class. */
+  realistic: boolean;
   start: RaceStartKind;
   /** A test drive: the gate it starts before (undefined: from the start line; the number of run gates: from a ramp after the finish, no gate left). */
   fromGate?: number;
@@ -59,18 +61,20 @@ export interface RaceFinishedEvent {
   vehicle: VehicleKind;
   /** The trees stood all through the run (from the moment the clock started); false: the class without trees. */
   trees: boolean;
+  /** The obstacles of a realistic race stood all through the run; false: an arcade run. */
+  realistic: boolean;
   start: RaceStartKind;
   counts: boolean;
   /** s, from the moment the vehicle moved off the start line. */
   time: number;
   /** Time at each gate, s from the start (checkpoints of every lap, then the finish). */
   splits: number[];
-  /** A new best time of this player in this class, `vehicle` and `trees` (always false for a test drive). */
+  /** A new best time of this player in this class, `vehicle`, `trees` and `realistic` (always false for a test drive). */
   record: boolean;
   stamp: PackageStamp;
   /** The race's physics (the trunks collided while `trees`). */
   physics: PhysicsOptions;
-  /** Not the default class: the run was without trees for at least a moment (`!trees`). */
+  /** Not the default rules: a realistic race, or without trees for at least a moment (`realistic || !trees`). */
   physicsModified: boolean;
 }
 

@@ -795,10 +795,13 @@ export class RoadNetwork {
     return blocked;
   }
 
+  /** The guardrails of bridges stop the vehicle (obstacles.ts `bridgeRails`); they are drawn either way. */
+  railsSolid = true;
+
   /** A boost can start after the vehicle chose this frame's subdivisions. Sweep
    * the body circle at intervals shorter than its radius even in that first frame. */
   railPush(x: number, y: number, z: number, radius: number, dx = 0, dz = 0) {
-    if (!(radius > 0)) return;
+    if (!this.railsSolid || !(radius > 0)) return;
     const step = radius * 0.8;
     if (dx * dx + dz * dz <= step * step) return this.railAt(x, y, z, radius);
     const samples = Math.ceil(Math.hypot(dx, dz) / step);

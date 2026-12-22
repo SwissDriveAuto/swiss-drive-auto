@@ -23,6 +23,10 @@ describe('the start prompt', () => {
     assert.equal(startPrompt({ ...base, vehicle: 'bike', trees: false }).facts, 'Sprint · no best time with the motorbike without trees yet');
   });
 
+  it('names a realistic race', () => {
+    assert.equal(startPrompt({ ...base, realistic: true, best: 70 }).facts, 'Sprint · realistic · best car 1:10.00');
+  });
+
   it('on foot or flying: get in and start', () => {
     for (const moving of ['walk', 'fly'] as const) {
       const p = startPrompt({ ...base, moving });

@@ -41,7 +41,7 @@ const examplePlugin: GamePlugin<GameHandle> = {
       list.replaceChildren(
         ...finishes.map((f) => {
           const li = document.createElement('li');
-          li.textContent = `${f.race.name}: ${f.time.toFixed(2)} s on the ${f.vehicle}${f.counts ? '' : ' (test drive)'}${f.trees ? '' : ', without trees'}`;
+          li.textContent = `${f.race.name}: ${f.time.toFixed(2)} s on the ${f.vehicle}${f.counts ? '' : ' (test drive)'}${f.trees ? '' : ', without trees'}${f.realistic ? ', realistic' : ''}`;
           return li;
         }),
       );
@@ -103,7 +103,7 @@ const examplePlugin: GamePlugin<GameHandle> = {
 
     ctx.on('raceFinished', (e) => {
       finishes.push(e);
-      console.info('[example] raceFinished', JSON.stringify({ raceId: e.raceId, time: e.time, splits: e.splits, vehicle: e.vehicle, counts: e.counts, record: e.record, start: e.start, trees: e.trees, physicsModified: e.physicsModified }));
+      console.info('[example] raceFinished', JSON.stringify({ raceId: e.raceId, time: e.time, splits: e.splits, vehicle: e.vehicle, counts: e.counts, record: e.record, start: e.start, trees: e.trees, realistic: e.realistic, physicsModified: e.physicsModified }));
     });
     ctx.on('worldReady', (e) => console.info('[example] worldReady', JSON.stringify(e)));
   },

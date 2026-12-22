@@ -6,16 +6,20 @@
  * the same columns the same way. The category marker of a class (`classMarker`)
  * is the one every screen uses for "car with trees" and the like.
  */
-import { classResults, RECENT_RUNS, type PlayerResults, type RaceClass, type RaceDoc } from './race-model.ts';
+import { classResults, RECENT_RUNS, sameClass, type PlayerResults, type RaceClass, type RaceDoc } from './race-model.ts';
 import type { RaceEstimate } from './race-time.ts';
 import { t, type EngineKey } from './locale.ts';
 
-/** The four race classes in the order the list shows them: the car with trees (the default) first. */
+/** The race classes in the order the list shows them: the car with trees (the default) first, the realistic ones after the arcade ones. */
 export const RACE_CLASSES: readonly Readonly<RaceClass>[] = [
   { vehicle: 'car', trees: true },
   { vehicle: 'car', trees: false },
   { vehicle: 'bike', trees: true },
   { vehicle: 'bike', trees: false },
+  { vehicle: 'car', trees: true, realistic: true },
+  { vehicle: 'car', trees: false, realistic: true },
+  { vehicle: 'bike', trees: true, realistic: true },
+  { vehicle: 'bike', trees: false, realistic: true },
 ];
 
 /** A class's marker: a short sign to show (`text`) and what it means in words, in the game's language (`label`, for the tooltip and `aria-label`). */
@@ -26,14 +30,15 @@ export interface ClassMarker {
 
 /**
  * The marker of a race class: the vehicle's emoji, with a tree when the trees
- * stand (🚗🌲 car with trees, 🚗 car without, 🏍️🌲 / 🏍️ the motorbike), and
- * its label ("Car · with trees"). Emoji look a little different on each
+ * stand (🚗🌲 car with trees, 🚗 car without, 🏍️🌲 / 🏍️ the motorbike) and a
+ * barrier in realistic races (🚗🌲🚧), and its label ("Car · with trees",
+ * "Car · with trees · realistic"). Emoji look a little different on each
  * platform; a later version may draw them from the engine's icons.
  */
 export function classMarker(c: RaceClass): ClassMarker {
   const bike = c.vehicle === 'bike';
-  const label: EngineKey = bike ? (c.trees ? 'races.marker.bikeTrees' : 'races.marker.bikeNoTrees') : c.trees ? 'races.marker.carTrees' : 'races.marker.carNoTrees';
-  return { text: `${bike ? '🏍️' : '🚗'}${c.trees ? '🌲' : ''}`, label: t(label) };
+  const label: EngineKey = `races.marker.${bike ? 'bike' : 'car'}${c.trees ? 'Trees' : 'NoTrees'}${c.realistic ? 'Realistic' : ''}`;
+  return { text: `${bike ? '🏍️' : '🚗'}${c.trees ? '🌲' : ''}${c.realistic ? '🚧' : ''}`, label: t(label) };
 }
 
 /** The median of some times (the mean of the middle two for an even count); undefined for none. */
@@ -130,7 +135,7 @@ export interface BoardClass {
   mine?: number;
 }
 
-const classIndex = (c: RaceClass): number => RACE_CLASSES.findIndex((x) => x.vehicle === c.vehicle && x.trees === c.trees);
+const classIndex = (c: RaceClass): number => RACE_CLASSES.findIndex((x) => sameClass(x, c));
 /** The board's classes in `RACE_CLASSES` order. */
 const ordered = <T extends { class: RaceClass }>(list: readonly T[]): T[] => [...list].filter((c) => classIndex(c.class) >= 0).sort((a, b) => classIndex(a.class) - classIndex(b.class));
 

@@ -114,3 +114,49 @@ test('the layer collides as drawn, and keeps its obstacles on low quality', () =
   assert.deepEqual(seen(), onLow);
   life.dispose();
 });
+
+test('land cover that loads right after a refresh is waited for, but placed at once when forced', () => {
+  const life = new StreetLife();
+  let version = 1;
+  const src = { roads: new RoadNetwork([street()]), ground: (x: number, z: number) => (version > 1 ? town(x, z) : undefined), terrain: () => 10, version: () => version };
+  const eye = new Vector3(0, 12, 0);
+  life.update(eye, 'high', src, 0);
+  assert.equal(life.count.cars, 0);
+  version = 2;
+  life.update(eye, 'high', src, 100);
+  assert.equal(life.count.cars, 0);
+  life.update(eye, 'high', src, 100, true);
+  assert.ok(life.count.cars > 0);
+  life.dispose();
+});
+
+test('the rules hide and free the cars and lamps at once, with the camera still, and bring the same ones back', () => {
+  const life = new StreetLife();
+  const src = { roads: new RoadNetwork([street()]), ground: town, terrain: () => 10, version: () => 1 };
+  const seen = (): string[] => {
+    const out: string[] = [];
+    life.trunksNear(0, 0, 1000, (x, z) => out.push(`${x},${z}`));
+    return out;
+  };
+  const stands = { share: 1, solid: true };
+  const gone = { share: 0, solid: false };
+  life.update(new Vector3(0, 12, 0), 'high', src, 0);
+  const all = life.count;
+  const before = seen();
+  life.setRules({ parkedCars: gone, streetLamps: gone });
+  assert.deepEqual([life.count.cars, life.count.lamps, seen().length], [0, 0, 0]);
+  assert.equal(life.count.kerbs, all.kerbs, 'what does not collide stays');
+  for (const m of life.root.children) if (['car-paint', 'car-trim', 'lamps'].includes(m.name)) assert.equal(m.visible, false, m.name);
+  life.setRules({ parkedCars: stands, streetLamps: stands });
+  assert.deepEqual(life.count, all);
+  assert.deepEqual(seen(), before);
+  // few: some of the same cars
+  life.setRules({ parkedCars: { share: 0.3, solid: true }, streetLamps: stands });
+  assert.ok(life.count.cars > 0 && life.count.cars < all.cars, `${life.count.cars} of ${all.cars}`);
+  assert.ok(seen().every((t) => before.includes(t)));
+  // drawn, but not in the way
+  life.setRules({ parkedCars: gone, streetLamps: { share: 1, solid: false } });
+  assert.equal(life.count.lamps, all.lamps);
+  assert.equal(seen().length, 0);
+  life.dispose();
+});
