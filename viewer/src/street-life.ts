@@ -358,8 +358,8 @@ export class StreetLife implements TrunkSource {
     return { cars: this.items.cars.length, lamps: this.items.lamps.length, kerbs: this.items.kerbs.length, bars: this.items.bars.length };
   }
 
-  /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded. */
-  update(eye: Vector3, quality: Quality, src: StreetSource, now: number): void {
+  /** Puts the cars and lamps around the camera; cheap while it stays within `REFRESH` m and nothing new is loaded (`force`: in any case). */
+  update(eye: Vector3, quality: Quality, src: StreetSource, now: number, force = false): void {
     const reach = STREET_REACH[quality];
     if (!reach) {
       if (this.lastReach) this.clear();
@@ -368,7 +368,7 @@ export class StreetLife implements TrunkSource {
     const version = src.version();
     const moved = Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH || reach !== this.lastReach;
     // while tiles stream in, not after each of them
-    if (!moved && (version === this.lastVersion || now - this.lastTime < 400)) return;
+    if (!force && !moved && (version === this.lastVersion || now - this.lastTime < 400)) return;
     this.last.copy(eye);
     this.lastVersion = version;
     this.lastReach = reach;

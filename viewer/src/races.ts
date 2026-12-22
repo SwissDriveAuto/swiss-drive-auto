@@ -172,6 +172,8 @@ interface ActiveRun {
   opts: StartOptions;
   /** The run gate a test drive starts before (from a gate or behind a ramp). */
   fromGate: number | undefined;
+  /** Where the vehicle was put for the start. */
+  pose: { x: number; z: number; yaw: number };
   recorder: GhostRecorder;
   /** The vehicle the run is driven with (its best time and ghost count). */
   vehicle: VehicleKind;
@@ -567,6 +569,8 @@ export class Races {
    */
   private async dropTimes(id: string): Promise<void> {
     const s = this.host.store;
+    // a run still being saved would write its time and ghost after this
+    await this.writes;
     if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id);
     this.results.delete(id);
     this.resultIds.delete(id);
@@ -584,6 +588,8 @@ export class Races {
    */
   private async resetTimesIfOtherCourse(before: RaceDoc | undefined, after: RaceDoc): Promise<boolean> {
     const id = after.id;
+    // a run of the old course still being saved counts as one of its times
+    await this.writes;
     if (!before || (!this.results.has(id) && !this.resultIds.has(id))) return false;
     if (!timesRestart(before, after, (r) => this.courseLength(r))) return false;
     // a run of the old course (finished and waiting for a restart, too) would record its time on the new one
@@ -1065,7 +1071,7 @@ export class Races {
     this.host.placeObstacles?.(pose.x, pose.z);
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, fromGate: from?.next, recorder: new GhostRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.launches.reset();
     this.sceneDirty = true;
@@ -1086,6 +1092,16 @@ export class Races {
           : t('races.run.ready', keys),
     );
     return true;
+  }
+
+  /** The map data that the vehicle waited for is loaded: still on the line, it is cleared again of what stands there, as when all was loaded before. */
+  dataReady(): void {
+    const a = this.active;
+    const d = this.host.driving();
+    if (!a || !d?.active || a.run.state !== 'armed') return;
+    d.placeClear(a.pose.x, a.pose.z, a.pose.yaw);
+    const p = d.vehicle.position;
+    a.last = { x: p.x, z: p.z, t: a.clock };
   }
 
   /** The class of the run (its best time and ghost). */

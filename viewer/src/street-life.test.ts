@@ -115,6 +115,21 @@ test('the layer collides as drawn, and keeps its obstacles on low quality', () =
   life.dispose();
 });
 
+test('land cover that loads right after a refresh is waited for, but placed at once when forced', () => {
+  const life = new StreetLife();
+  let version = 1;
+  const src = { roads: new RoadNetwork([street()]), ground: (x: number, z: number) => (version > 1 ? town(x, z) : undefined), terrain: () => 10, version: () => version };
+  const eye = new Vector3(0, 12, 0);
+  life.update(eye, 'high', src, 0);
+  assert.equal(life.count.cars, 0);
+  version = 2;
+  life.update(eye, 'high', src, 100);
+  assert.equal(life.count.cars, 0);
+  life.update(eye, 'high', src, 100, true);
+  assert.ok(life.count.cars > 0);
+  life.dispose();
+});
+
 test('the rules hide and free the cars and lamps at once, with the camera still, and bring the same ones back', () => {
   const life = new StreetLife();
   const src = { roads: new RoadNetwork([street()]), ground: town, terrain: () => 10, version: () => 1 };

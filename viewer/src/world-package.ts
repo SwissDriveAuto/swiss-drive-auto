@@ -895,9 +895,9 @@ export class WorldStreamer implements Scenery {
     this.network.railsSolid = rules.bridgeRails.solid;
   }
 
-  /** Places the street's objects around (x, z) now, before the camera is there. */
+  /** Places the street's objects around (x, z) now, from all that is loaded: before the camera is there, or before a vehicle that waited drives on. */
   placeObstacles(x: number, z: number): void {
-    if (this.obstaclesStand) this.street.update(new Vector3(x, this.terrainHeightAt(x, z) ?? this.camPos.y, z), this.opts.quality(), this.streetSource, performance.now());
+    if (this.obstaclesStand) this.street.update(new Vector3(x, this.terrainHeightAt(x, z) ?? this.camPos.y, z), this.opts.quality(), this.streetSource, performance.now(), true);
   }
 
   /** The finest tiles with land cover within `reach` of (x, z): those `streetGround` reads. */
