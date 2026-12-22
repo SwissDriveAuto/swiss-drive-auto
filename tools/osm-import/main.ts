@@ -4,29 +4,42 @@
  * the world, or for cells of the Swiss grid, from open data: OpenStreetMap (an `.osm.pbf` extract), Copernicus
  * heights, Sentinel-2 imagery and ESA WorldCover. See README.md.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
-import type { Rect } from '../lib/geometry.ts';
-import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
-import { readManifest } from '../swisstopo-download/manifest.ts';
+import { blockCells, parseBlockId } from '../lib/blocks.ts';
+import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
+import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
+import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { ATTRIBUTION } from '../map/types.ts';
+import { chooseCellTile } from '../map/world/mosaic.ts';
+import { nationOutline } from '../map/world/national.ts';
+import { readAddresses } from '../map/world/address.ts';
+import { extractFirstEntry } from '../map/zip.ts';
+import { filesRect } from '../blocks/build.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
-import { addresses, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
+import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
+import { swissBuildings } from './swiss-buildings.ts';
+import { Border, filledHeights, GROUND_GSD, joinedGround, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
        osm-import cut --osm <file.osm.pbf> <cells> --out <data-dir>
+       osm-import strip <cells> [--width <km>] [--osm <file.osm.pbf>] --out <data-dir> [options]
 
 Makes the source files of a world package from open data: a square anywhere outside Switzerland, or, with
 --frame lv95, 1 km cells on the grid and the 16 km blocks of the Swiss maps. Build and play it with the
 commands it prints at the end. "cut" takes one OpenStreetMap extract per block out of a larger one.
+"strip" makes whole blocks across the Swiss border: the swisstopo files inside the country, open data
+beyond it. It takes its cells out of those named, and reads the swisstopo files where they are.
 
 Options:
   --osm <path>       OpenStreetMap extract that holds the area (e.g. a country from download.geofabrik.de).
@@ -38,9 +51,11 @@ Options:
   --imagery <url>    True-colour GeoTIFF of a Sentinel-2 scene; repeat it for an area across several tiles, the first
                      preferred where they overlap (default: the least cloudy of the last two summers, one per tile,
                      of the same day where it can be).
+  --width <km>       strip: how far the open data goes beyond the border, whole kilometres (default ${STRIP_WIDTH}).
+  --swiss <dir>      strip: the data folder with the swisstopo files (default data/ in the repository, or DATA_DIR).
   -h, --help         Show this help.
 
-Cells (for --frame lv95 and cut; together when several are given):
+Cells (for --frame lv95, cut and strip; together when several are given):
   --cells <ids>      1 km cells by their south-west corner in km, comma-separated, e.g. 2600-1200,2601-1200.
   --box <a,b,c,d>    The cells that share ground with a box: minE,minN,maxE,maxN, LV95 metres.
   --blocks <ids>     Whole blocks of 16 km, e.g. 2592-1200.`;
@@ -66,13 +81,16 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, frame: { type: 'string' }, cells: { type: 'string' }, box: { type: 'string' }, blocks: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
+    options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, frame: { type: 'string' }, cells: { type: 'string' }, box: { type: 'string' }, blocks: { type: 'string' }, width: { type: 'string' }, swiss: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
   });
   const cut = positionals[0] === 'cut';
-  if (positionals.length > (cut ? 1 : 0)) throw new Error(`unknown argument ${positionals[cut ? 1 : 0]}`);
+  const across = positionals[0] === 'strip';
+  const command = cut || across;
+  if (positionals.length > (command ? 1 : 0)) throw new Error(`unknown argument ${positionals[command ? 1 : 0]}`);
+  if (!across && (values.width !== undefined || values.swiss !== undefined)) throw new Error('--width and --swiss are for the strip');
   if (values.frame !== undefined && values.frame !== 'local' && values.frame !== 'lv95') throw new Error('--frame is local or lv95');
-  if (cut && values.frame === 'local') throw new Error('cut works on the blocks of the Swiss grid only');
-  const lv95 = cut || values.frame === 'lv95';
+  if (command && values.frame === 'local') throw new Error(`${positionals[0]} works on the blocks of the Swiss grid only`);
+  const lv95 = command || values.frame === 'lv95';
   const named = [values.cells, values.box, values.blocks].some((v) => v !== undefined);
   const [lat, lon] = (values.center ?? '').split(',').map(Number);
   const complete = lv95 ? named && (!cut || values.osm) : values.osm && values.size && Number.isFinite(lat) && Number.isFinite(lon);
@@ -90,11 +108,13 @@ export async function run(argv: string[], log: (line: string) => void = console.
     log(`${cuts.length} ${cuts.length === 1 ? 'extract' : 'extracts'} -> ${path.join(sources, EXTRACT_COLLECTION)}`);
     return 0;
   }
-  const area = lv95 ? lv95Area(keys) : squareArea(lat!, lon!, Number(values.size));
+  const strip = across ? await readStrip(keys, values.width === undefined ? STRIP_WIDTH : Number(values.width), path.resolve(values.swiss ?? process.env.DATA_DIR ?? path.join(ROOT, 'data')), sources, log) : undefined;
+  const area = lv95 ? lv95Area(strip?.cells ?? keys) : squareArea(lat!, lon!, Number(values.size));
+  if (strip) area.file = lv95Area(strip.build).file;
   const { crs, wide } = area;
   await checkOutput(sources);
   const before = await readManifest(sources);
-  const extracts: { file: string; date?: string }[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(keys).map((b) => {
+  const extracts: { file: string; date?: string }[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(strip?.cells ?? keys).map((b) => {
     const entry = cutOf(before, b.id);
     if (!entry) throw new Error(`no extract of block ${b.id} in ${sources}: cut it first (osm-import cut) or name one with --osm`);
     return { file: path.join(sources, entry.path), date: entry.itemDate };
@@ -122,7 +142,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const built = builtCover(map, surface, crs.toWgs84({ e: (wide.minE + wide.maxE) / 2, n: (wide.minN + wide.maxN) / 2 }).lat);
   // a twentieth of the ground built over is enough to lift a 30 m pixel
   const terrain = bareGround(surface, (c, r) => built[r * surface.width + c]! / 0.05);
-  // the grid the tiles hold, so roads and buildings stand on the same ground as the terrain
+  // the grid the tiles hold
   const cols = (wide.maxE - wide.minE) / GSD;
   const rows = (wide.maxN - wide.minN) / GSD;
   const heights = new Float32Array(cols * rows);
@@ -132,7 +152,9 @@ export async function run(argv: string[], log: (line: string) => void = console.
       heights[r * cols + c] = sampleRaster(terrain, g.lon, g.lat, 0, true) + area.lift;
     }
   const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: rows, bands: 1, data: heights };
-  const ground = (e: number, n: number): number => sampleRaster(grid, e, n);
+  const open = (e: number, n: number): number => sampleRaster(grid, e, n);
+  // roads and buildings stand on the ground the map shows: swisstopo's, where its files reach beyond the border
+  const ground = strip ? await joinedGround(strip.terrainTiles.filter((t) => nearOutside(strip.border, t.rect.minE / KM, t.rect.minN / KM)), open) : open;
   let [low, high] = [Infinity, -Infinity];
   for (const h of heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
   log(`terrain: ${low.toFixed(0)} to ${high.toFixed(0)} m`);
@@ -142,6 +164,12 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const municipality = municipalities(land);
   const roads = roadTables(map, ground, municipality);
   const volumes = buildings(map, ground);
+  if (strip) {
+    // outside the country, and not where swisstopo has the building already (it maps some just beyond the border)
+    const keep = volumes.outlines.map((p) => mostlyOutside(strip.border, p) && !strip.hasBuilding(p));
+    volumes.models = volumes.models.filter((_, i) => keep[i]);
+    volumes.outlines = volumes.outlines.filter((_, i) => keep[i]);
+  }
   const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
   // (spread into a new list: as arguments, a town's many rows would overflow the stack)
   land.tlm_areale_verkehrsareal = [...paved, ...land.tlm_areale_verkehrsareal!];
@@ -149,17 +177,22 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const wooded: Row[] = [];
   for (const rect of area.cells) {
     const mask = new Uint8Array(COVER * COVER);
-    for (let r = 0; r < COVER; r++) for (let c = 0; c < COVER; c++) if (trees(rect.minE + ((c + 0.5) * KM) / COVER, rect.maxN - ((r + 0.5) * KM) / COVER)) mask[r * COVER + c] = 1;
+    for (let r = 0; r < COVER; r++) for (let c = 0; c < COVER; c++) {
+      const p: [number, number] = [rect.minE + ((c + 0.5) * KM) / COVER, rect.maxN - ((r + 0.5) * KM) / COVER];
+      if (trees(...p) && !strip?.border.inside(p)) mask[r * COVER + c] = 1;
+    }
     for (const p of maskPolygons(maskRings(mask, COVER, rect))) wooded.push({ values: { objektart: 'Wald' }, polygons: [p] });
   }
   land.tlm_bb_bodenbedeckung = [...wooded, ...land.tlm_bb_bodenbedeckung!];
-  const addressList = addresses(map, municipality);
-  const tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  const addressList: Address[] = addresses(map, municipality).filter((a) => !strip?.border.inside([a.e, a.n]));
+  if (strip) addressList.push(...strip.addresses);
+  const all = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);
 
   // ---- the files
-  const pkg = new SourcePackage(sources);
+  const pkg = new SourcePackage(sources, !!strip);
   const epsg = crs.frame ? undefined : 2056;
   // every cell gets an image, as the map build reads one wherever there are buildings: one no scene covers takes the mean colour of the area
   // the imagery of every cell first, so an area no scene holds data over stops the tool before a file is written
@@ -182,7 +215,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   for (const rect of area.ring) {
     const { minE: e, minN: n } = rect;
     const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
-    await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, ground, epsg), '2021-01-01T00:00:00Z');
+    if (!strip?.terrain.has(`${e / KM},${n / KM}`)) await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, open, epsg), '2021-01-01T00:00:00Z');
+    if (strip?.imagery.has(`${e / KM},${n / KM}`)) continue;
     const image = images.get(`${e}-${n}`);
     if (!image) {
       missing.push(rect);
@@ -191,6 +225,18 @@ export async function run(argv: string[], log: (line: string) => void = console.
     if (image.empty) partly++;
     for (const i of image.scenes) used.add(i);
     await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data, epsg), sceneDate(image.scenes[0]!));
+  }
+  const replaced = new Set<string>();
+  if (strip) {
+    // swisstopo's height files that end near the border: a copy with open data in the holes takes their place
+    const ring = new Set(area.ring.map((r) => `${r.minE},${r.minN}`));
+    for (const tile of strip.terrainTiles.filter((t) => ring.has(`${t.rect.minE},${t.rect.minN}`))) {
+      const full = await filledHeights(tile, open);
+      if (!full) continue;
+      await pkg.add(TERRAIN_COLLECTION, 'terrain', `joined_${tile.entry.itemDate.slice(0, 10)}_${tile.rect.minE / KM}-${tile.rect.minN / KM}_${full.gsd}_2056.tif`, full.bytes, tile.entry.itemDate, 'part');
+      replaced.add(tile.entry.asset);
+    }
+    if (replaced.size) log(`terrain: ${replaced.size} swisstopo files end within their cell; open data fills the rest`);
   }
   for (const r of missing) {
     const data = new Uint8Array((KM / GSD) ** 2 * 3);
@@ -211,18 +257,25 @@ export async function run(argv: string[], log: (line: string) => void = console.
     sheets.set(k, list);
   }
   for (const [k, models] of sheets) await pkg.add(BUILDINGS_COLLECTION, 'buildings', `osm_buildings_${k}.citygml.zip`, zipOne('sheet.gml', strToU8(cityGml(models))), date);
-  await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
-  if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipOne('addresses.csv', strToU8(addressCsv(addressList))), date);
+  if (strip) {
+    const write = (file: string): void => {
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border);
+      log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
+    };
+    await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
+  } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
+  if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipOne('addresses.csv', strToU8(addressCsv(addressList))), date, strip?.addresses.length ? 'part' : 'all');
   // the cuts stay listed, read only now: one may have been added during the import
   const cuts = (await readManifest(sources))?.entries.filter((x) => x.collection === EXTRACT_COLLECTION);
   await pkg.finish({
     source: 'osm-import',
     open: {
       ...(crs.frame ? { frame: crs.frame } : {}),
-      attribution: [...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
+      ...(strip ? { mixed: true } : {}),
+      attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
-  }, cuts);
+  }, [...(cuts ?? []), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);
@@ -238,6 +291,64 @@ export async function run(argv: string[], log: (line: string) => void = console.
   log(`\nBuild it:  npm run map:world -- --data-dir ${show(out)} --area ${show(areaFile)}`);
   log(`Play it:   npm run play --${dataDir} ${quoted(path.basename(out))}`);
   return 0;
+}
+
+/** What a strip takes from the swisstopo files. */
+interface Strip {
+  border: Border;
+  /** The cells that get open data: beyond the border, and those it runs through. */
+  cells: string[];
+  /** The cells to build: these, and the country's own in the same blocks. */
+  build: string[];
+  /** Cells with a swisstopo file, which keep it, and these files. */
+  terrain: ReadonlySet<string>;
+  terrainTiles: SwisstopoFiles['terrain'];
+  imagery: ReadonlySet<string>;
+  /** The swissTLM3D GeoPackage, unzipped, and the ground it is copied for. */
+  tlm: string;
+  rects: Rect[];
+  addresses: Address[];
+  /** Whether swisstopo has a building where this one stands. */
+  hasBuilding: (p: Polygon) => boolean;
+  /** The swisstopo files, listed by their place relative to the new source folder. */
+  entries: ManifestEntry[];
+}
+
+async function readStrip(keys: readonly string[], width: number, swiss: string, sources: string, log: (line: string) => void): Promise<Strip> {
+  const dir = path.join(swiss, 'swisstopo');
+  if (path.resolve(dir) === path.resolve(sources)) throw new Error('--out is the data folder of the swisstopo files: name a new one');
+  const rects = blocksOfCells(keys).map(filesRect);
+  const bounds: Rect = { minE: Math.min(...rects.map((r) => r.minE)), minN: Math.min(...rects.map((r) => r.minN)), maxE: Math.max(...rects.map((r) => r.maxE)), maxN: Math.max(...rects.map((r) => r.maxN)) };
+  const files: SwisstopoFiles = await readSwisstopoFiles(dir, bounds);
+  const [boundaries, roads] = [files.boundaries[0], files.roads[0]];
+  if (!boundaries || !roads) throw new Error(`the strip needs swissBOUNDARIES3D and swissTLM3D in ${dir}: npm run swisstopo:download -- --profile canton --datasets boundaries,roads --yes`);
+  const border = new Border(nationOutline(await extractFirstEntry(boundaries.file, log)));
+  const cells = stripCells(border, width, new Set(keys));
+  if (!cells.length) throw new Error(`none of the cells named lies within ${width} km beyond the border`);
+  const near = (list: SwisstopoFiles['terrain']) => list.filter((t) => rects.some((r) => rectsOverlap(t.rect, r)));
+  // one height file per cell, the one the map build would take, so nothing can choose another
+  const perCell = new Map<string, SwisstopoFiles['terrain']>();
+  for (const t of near(files.terrain)) perCell.set(`${t.rect.minE},${t.rect.minN}`, [...(perCell.get(`${t.rect.minE},${t.rect.minN}`) ?? []), t]);
+  const terrain = [...perCell.values()].map((list) => chooseCellTile(list, GROUND_GSD)!);
+  const imagery = near(files.imagery);
+  const cellsOf = (list: SwisstopoFiles['terrain']): Set<string> => new Set(list.map((t) => `${t.rect.minE / KM},${t.rect.minN / KM}`));
+  const have = cellsOf(terrain);
+  const blocks = blocksOfCells(cells);
+  // whole blocks: the viewer shows one block per place, so it must hold the country's side too
+  const own = blocks.flatMap((b) => blockCells(parseBlockId(b.id))).filter((c) => border.cells.has(c));
+  const lacking = own.filter((c) => !have.has(c)).length;
+  if (lacking) log(`warning: ${lacking} cells of the country in these blocks have no swisstopo terrain and stay coarse: npm run blocks -- download --blocks ${blocks.map((b) => b.id).join(',')} --yes`);
+  const tlm = await extractFirstEntry(roads.file, log);
+  const footprints = rects.flatMap((r) => featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true })).flatMap((f) => parseGpkg(f.geom as Uint8Array).polygons);
+  const hasBuilding = await swissBuildings(files.buildings.map((f) => f.file), footprints.filter((p) => p[0]?.some((q) => !border.inside(q))).map((p) => boundingRect([p])));
+  const addressFile = files.addresses[0];
+  const list = addressFile ? await readAddresses(addressFile.file, bounds) : [];
+  log(`strip: ${cells.length} cells within ${width} km beyond the border, in ${blocks.length} blocks (${blocks.map((b) => b.id).join(', ')}) with ${own.length} cells of the country`);
+  // from the real folders, so the paths hold whichever link the build comes by (`readSwisstopoFiles` does the same)
+  await mkdir(sources, { recursive: true });
+  const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
+  const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
+  return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
 }
 
 /**

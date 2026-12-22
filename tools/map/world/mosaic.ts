@@ -66,12 +66,15 @@ export class Mosaic {
   readonly kind: RasterKind;
   private readonly byCell = new Map<string, RasterTile[]>();
   private readonly open = new Map<string, Promise<OpenTile>>();
+  /** Whether open data stands in for some cells (a strip across the border). */
+  private readonly mixed: boolean;
   /** Most files kept open at once (each holds a file handle and decoded headers). */
   private readonly maxOpen: number;
 
   constructor(tiles: readonly RasterTile[], kind: RasterKind, maxOpen = 32) {
     this.kind = kind;
     this.maxOpen = maxOpen;
+    this.mixed = tiles.some((t) => t.entry.open);
     for (const t of tiles) {
       const k = cellKey(t.rect.minE + 1, t.rect.minN + 1);
       this.byCell.set(k, [...(this.byCell.get(k) ?? []), t]);
@@ -106,7 +109,7 @@ export class Mosaic {
 
   /**
    * Reads `rect` at about `wanted` m per pixel. The grid's resolution is the
-   * one most cells give (cells of another resolution are resampled into it),
+   * one most cells give (with open data among them, the one most of the ground has; cells of another resolution are resampled into it),
    * padded by a pixel so samples at the edge interpolate. Heights without data
    * are NaN; images have four bands, the fourth 255 where there is data.
    */
@@ -119,11 +122,14 @@ export class Mosaic {
       if (tile) chosen.push({ cell, tile });
       else missing++;
     }
-    // the resolution most cells give (from the file names; a file with fewer overviews is resampled)
+    // the resolution most cells give (from the file names; a file with fewer overviews is resampled); next to open data
+    // counted by area, as a tile's margin only touches its neighbours, which are much coarser beyond the border
     const votes = new Map<number, number>();
     for (const c of chosen) {
       const r = bestLevelRes(c.tile.gsd, wanted);
-      votes.set(r, (votes.get(r) ?? 0) + 1);
+      const w = Math.min(rect.maxE, c.cell.maxE) - Math.max(rect.minE, c.cell.minE);
+      const h = Math.min(rect.maxN, c.cell.maxN) - Math.max(rect.minN, c.cell.minN);
+      votes.set(r, (votes.get(r) ?? 0) + (this.mixed ? w * h : 1));
     }
     const res = chosen.length ? [...votes.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0] : wanted;
     const minE = Math.floor(rect.minE / res - 1) * res;

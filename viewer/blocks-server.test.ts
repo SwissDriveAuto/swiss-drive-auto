@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -42,6 +42,11 @@ test('builtBlocks reads block.json of the block folders only', () => {
     mkdirSync(path.join(dir, '2608-1200'));
     assert.deepEqual(Object.keys(builtBlocks(dir)), ['2592-1200']);
     assert.deepEqual(builtBlocks(path.join(dir, 'missing')), {});
+    // a map folder that links to the blocks of another one; a link to nothing is skipped
+    mkdirSync(path.join(dir, 'linked'));
+    symlinkSync(path.join(dir, '2592-1200'), path.join(dir, 'linked', '2592-1200'));
+    symlinkSync(path.join(dir, 'gone'), path.join(dir, 'linked', '2624-1200'));
+    assert.deepEqual(Object.keys(builtBlocks(path.join(dir, 'linked'))), ['2592-1200']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

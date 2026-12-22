@@ -15,6 +15,8 @@ export interface ManifestEntry {
   /** Relative to the manifest's folder. */
   path: string;
   href: string;
+  /** In a folder with files of both (OpenDataInfo.mixed): made from open data (`all`), or joined from swisstopo's and open data (`part`). */
+  open?: 'all' | 'part';
 }
 
 /** Says that the files are not swisstopo's but made from other open data in the same formats (tools/osm-import). */
@@ -25,6 +27,8 @@ export interface OpenDataInfo {
   attribution: string;
   /** Per collection, the name of the dataset really used. */
   datasets: Record<string, string>;
+  /** The folder also lists swisstopo's own files (a strip across the border); the entries say which are open data. */
+  mixed?: boolean;
 }
 
 export interface Manifest {

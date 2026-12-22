@@ -1084,14 +1084,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
+    // (open data in LV95 has no projection of its own; its datasets say so; blocks across the border hold both)
+    const open = v.manifest.sources.filter((s) => s.collection === 'open-data').length;
     return new Navigation({
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
       attribution: attributionText,
       ...(options.source?.credits?.terms ? { terms: options.source.credits.terms } : {}),
-      // (open data in LV95 has no projection of its own; its datasets say so)
-      ...(v.manifest.sources.length && v.manifest.sources.every((s) => s.collection === 'open-data') ? { mapSource: 'OpenStreetMap' } : {}),
+      ...(open ? { mapSource: open === v.manifest.sources.length ? 'OpenStreetMap' : 'swissTLM3D and OpenStreetMap' } : {}),
       extent: v.extent,
       scene,
       player: () => {

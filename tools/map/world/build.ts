@@ -21,6 +21,7 @@ import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileS
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
+import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
 import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
@@ -142,8 +143,18 @@ function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
     .join(',');
 }
 
-function sourceOf(dataset: string, collection: string, tiles: readonly { entry: { itemDate: string; item: string } }[]): SourceDataset {
+type SourceEntry = Pick<RasterTile, 'entry'>;
+
+function sourceOf(dataset: string, collection: string, tiles: readonly SourceEntry[]): SourceDataset {
   return { dataset, collection, dates: [...new Set(tiles.map((t) => datasetYear(t.entry.itemDate)))].sort(), tiles: new Set(tiles.map((t) => t.entry.item)).size };
+}
+
+/** The source datasets of some files: swisstopo's, and in a folder with files of both also the open data's under its own name. */
+function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: string, tiles: readonly SourceEntry[]): SourceDataset[] {
+  if (!open?.mixed) return [sourceOf(dataset, collection, tiles)];
+  const swiss = tiles.filter((t) => t.entry.open !== 'all');
+  const other = tiles.filter((t) => t.entry.open);
+  return [...(swiss.length ? [sourceOf(dataset, collection, swiss)] : []), ...(other.length ? [sourceOf(open.datasets[collection] ?? dataset, 'open-data', other)] : [])];
 }
 
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
@@ -705,17 +716,17 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     totals: { terrainTiles: tiles.length, terrainTriangles, buildings: sum(buildings, 4), buildingTriangles: sum(buildings, 5), roadTriangles: sum(roads, 5), textureBytes, bytes },
     progress,
     sources: [
-      sourceOf('swissALTI3D', 'ch.swisstopo.swissalti3d', inArea(files.terrain)),
-      sourceOf('SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
-      ...(buildings ? [sourceOf('swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`)))] : []),
-      ...(files.roads[0] && (roads || groundTiles) ? [sourceOf('swissTLM3D', ROADS_COLLECTION, [files.roads[0]])] : []),
-      ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? [sourceOf('Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]])] : []),
+      ...sourcesOf(files.open, 'swissALTI3D', 'ch.swisstopo.swissalti3d', inArea(files.terrain)),
+      ...sourcesOf(files.open, 'SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
+      ...(buildings ? sourcesOf(files.open, 'swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`))) : []),
+      ...(files.roads[0] && (roads || groundTiles) ? sourcesOf(files.open, 'swissTLM3D', ROADS_COLLECTION, [files.roads[0]]) : []),
+      ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? sourcesOf(files.open, 'Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]]) : []),
       ...(plan.national && state.jobs.dhm25 && files.heightsNational[0] ? [sourceOf('DHM25', DHM25_COLLECTION, [files.heightsNational[0]])] : []),
     ],
     attribution: files.open?.attribution ?? ATTRIBUTION,
   };
   // other open data in swisstopo's formats: the sources by their own names
-  if (files.open) manifest.sources = manifest.sources.map((s) => ({ ...s, dataset: files.open!.datasets[s.collection] ?? s.dataset, collection: 'open-data' }));
+  if (files.open && !files.open.mixed) manifest.sources = manifest.sources.map((s) => ({ ...s, dataset: files.open!.datasets[s.collection] ?? s.dataset, collection: 'open-data' }));
   const map = mapManifest(plan, state);
   if (map) manifest.map = map;
   const tunnels = tunnelsManifest(plan, state);

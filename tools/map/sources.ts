@@ -2,6 +2,7 @@
  * Finds the downloaded swisstopo files (tools/swisstopo-download) that the
  * map build needs, from `<data-dir>/swisstopo/manifest.json`.
  */
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
 import { readManifest, type ManifestEntry, type OpenDataInfo } from '../swisstopo-download/manifest.ts';
@@ -59,42 +60,46 @@ export interface SwisstopoFiles {
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
+  const fileOf = (entry: ManifestEntry): string => (path.isAbsolute(entry.path) ? entry.path : path.join(swisstopoDir, entry.path));
   const raster = (collection: string): RasterTile[] =>
     entries.flatMap((entry) => {
       if (entry.collection !== collection || !entry.path.endsWith('.tif')) return [];
       const tile = parseTileName(entry.asset);
       if (!tile || !rectsOverlap(tile.rect, area)) return [];
-      return [{ entry, file: path.join(swisstopoDir, entry.path), ...tile }];
+      return [{ entry, file: fileOf(entry), ...tile }];
     });
   return {
     terrain: raster(TERRAIN_COLLECTION),
     imagery: raster(IMAGERY_COLLECTION),
     buildings: entries
       .filter((e) => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip'))
-      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+      .map((entry) => ({ entry, file: fileOf(entry) })),
     roads: entries
       .filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
-      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+      .map((entry) => ({ entry, file: fileOf(entry) })),
     addresses: entries
       .filter((e) => e.collection === ADDRESSES_COLLECTION && e.path.endsWith('.csv.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
-      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+      .map((entry) => ({ entry, file: fileOf(entry) })),
     boundaries: entries
       .filter((e) => e.collection === BOUNDARIES_COLLECTION && e.path.endsWith('.gpkg.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
-      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+      .map((entry) => ({ entry, file: fileOf(entry) })),
     heightsNational: entries
       .filter((e) => e.collection === DHM25_COLLECTION && e.path.endsWith('.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
-      .map((entry) => ({ entry, file: path.join(swisstopoDir, entry.path) })),
+      .map((entry) => ({ entry, file: fileOf(entry) })),
   };
 }
 
 export async function readSwisstopoFiles(swisstopoDir: string, area: Rect): Promise<SwisstopoFiles> {
   const manifest = await readManifest(swisstopoDir);
   if (!manifest) throw new Error(`no swisstopo manifest in ${swisstopoDir}; run npm run swisstopo:download first`);
-  return { ...selectFiles(manifest.entries, swisstopoDir, area), ...(manifest.open ? { open: manifest.open } : {}) };
+  // the files of a strip across the border lie partly in another folder: by a path from the real one, or on another drive an absolute one
+  const dir = manifest.open?.mixed ? await realpath(swisstopoDir) : swisstopoDir;
+  const files = selectFiles(manifest.entries, dir, area);
+  return { ...files, ...(manifest.open ? { open: manifest.open } : {}) };
 }
 
 /** Year of a STAC dataset date (`2024-01-01T00:00:00Z` → `2024`). */
