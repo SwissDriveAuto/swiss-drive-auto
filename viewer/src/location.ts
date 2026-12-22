@@ -78,9 +78,9 @@ export interface PositionInput {
 export function parsePosition(text: string): PositionInput | undefined {
   const at = /(?:^|[?&])at=([^&#\s]*)/i.exec(text)?.[1];
   // a link in a text: decoded as the browser does; the bracket or full stop after it does not count
-  const numbers = at === undefined ? text : (new URLSearchParams(`at=${at}`).get('at') ?? '').replace(/\D+$/, '');
+  const numbers = at === undefined ? text : (new URLSearchParams(`at=${at}`).get('at') ?? '').replace(/[)\]>.,;:!?"'»]+$/, '');
   const parts = numbers.replace(/['’]/g, '').trim().split(/\s*[,;]\s*|\s+/);
-  if (parts.length < 2 || parts.length > 4 || !parts.every((p) => /^[-+]?\d+(\.\d+)?$/.test(p) && Number.isFinite(Number(p)))) return undefined;
+  if (parts.length < 2 || parts.length > 4 || !parts.every((p) => /^[-+]?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(p) && Number.isFinite(Number(p)))) return undefined;
   const [e, n, above, heading] = parts.map(Number);
   return { e: e!, n: n!, ...(above !== undefined ? { above } : {}), ...(heading !== undefined ? { heading: heading % 360 } : {}) };
 }

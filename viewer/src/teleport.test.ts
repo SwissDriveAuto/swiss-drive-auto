@@ -216,6 +216,20 @@ describe('teleporter', () => {
     assert.equal(me.y, 120);
   });
 
+  it('flying to a pasted position that does not load in time: over the safe bound, then down', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 900 });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20 });
+    t.update(0);
+    t.update(TELEPORT.holdMs + 1);
+    assert.equal(me.y, 185);
+    loaded = true;
+    t.update(TELEPORT.holdMs + 300);
+    t.update(TELEPORT.holdMs + 600 + TELEPORT.settleMs);
+    assert.equal(me.y, 120);
+  });
+
   it('flying: a teleport that replaces one still waiting keeps the altitude from before both', () => {
     const { h, log, me } = host('fly', { loaded: () => false, y: 900 });
     h.hold = (x, y, z) => Object.assign(me, { x, y, z });

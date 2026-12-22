@@ -57,6 +57,8 @@ export interface NavigationHost {
   teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
   /** The world's map at (x, z): there, not open yet (`far`), or none. */
   mapAt?(x: number, z: number): MapAt;
+  /** Whether a teleport holds the player over its point until the world there is loaded (not arrived yet). */
+  held?(): boolean;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
 }
@@ -389,7 +391,7 @@ export class Navigation {
     t.update(p.x, p.z);
     // arrived: at the destination, or at the end of the road to it (not while the map is open: a point chosen near the
     // player stays, to teleport to its height and heading)
-    if (!this.mapOpen && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
+    if (!this.mapOpen && !this.host.held?.() && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
       this.host.note(translate('map.nav.arrived', { place: dest.label }));
       this.clearDestination();
       this.panel.hidden = true;

@@ -63,12 +63,13 @@ describe('a pasted position', () => {
     assert.deepEqual(parsePosition('2600120,1200340,20'), { e: 2600120, n: 1200340, above: 20 });
     assert.deepEqual(parsePosition(' 2600120, 1200340 '), { e: 2600120, n: 1200340 });
     assert.deepEqual(parsePosition("2'600'120.5 1’200’340"), { e: 2600120.5, n: 1200340 });
+    assert.deepEqual(parsePosition('2.60012e6,1.20034e6'), { e: 2600120, n: 1200340 });
     // a world with its own frame may have small or negative numbers
     assert.deepEqual(parsePosition('-1200,350'), { e: -1200, n: 350 });
   });
 
   it('leaves names and unfinished input to the search by name', () => {
-    for (const text of ['', '2600120', '2600120,', '12,,5', 'Dorfstrasse 12, 3000', 'Station 4', '12 34th Street', '2,600,120 1,200,340', `2600120,1200340,20,${'9'.repeat(310)}`, 'https://example.test/?at=', 'https://example.test/?at=here,there', 'https://example.test/?race=1,2']) assert.equal(parsePosition(text), undefined, text);
+    for (const text of ['', '2600120', '2600120,', '12,,5', 'Dorfstrasse 12, 3000', 'Station 4', '12 34th Street', '2,600,120 1,200,340', `2600120,1200340,20,${'9'.repeat(310)}`, 'https://example.test/?at=', 'https://example.test/?at=here,there', 'https://example.test/?race=1,2', 'https://example.test/?at=2600120,1200340,20,bad']) assert.equal(parsePosition(text), undefined, text);
   });
 });
 

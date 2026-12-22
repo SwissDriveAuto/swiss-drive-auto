@@ -1011,8 +1011,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Whether a world that grows can grow to (x, z) (a published map's block not open yet, or one open). */
   function worldReaches(x: number, z: number): boolean {
     if (!options.source?.reaches || !scenery) return false;
-    const { e, n } = lv95Of(scenery.origin, x, z);
-    return options.source.reaches(e, n);
+    // not rounded: a point just beside a seam is in its own block; a block that joined but has no ground yet counts too
+    return !!worldPkg?.loadingAt(x, z) || options.source.reaches(scenery.origin.e0 + x, scenery.origin.n0 - z);
   }
 
   /** Whether there is a map at (x, z): inside the world now, or where it can grow to. */
@@ -1020,9 +1020,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return mapAt(x, z) !== 'none';
   }
 
-  /** Whether the world has ground at (x, z), loaded or loading (its extent may have gaps between blocks). */
+  /** Whether the world has a block at (x, z) that has ground (its extent may have gaps between blocks). */
   function covers(x: number, z: number): boolean {
-    if (worldPkg) return !worldPkg.outside(x, z, 0) || worldPkg.loadingAt(x, z);
+    if (worldPkg) return !worldPkg.outside(x, z, 0);
     const e = scenery?.extent;
     return !!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
   }
@@ -1114,6 +1114,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: teleportTo,
       mapAt,
+      held: () => !!teleporter?.holding,
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
@@ -1235,7 +1236,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (r.racing) r.abort('');
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
-    const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
+    // (also while a teleport holds the player over its point: the race's own replaces it)
+    const far = teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
     if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });

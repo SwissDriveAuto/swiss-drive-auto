@@ -180,7 +180,7 @@ export interface TeleportHost {
   racing(): boolean;
   /** The area one can be in. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
-  /** Whether the world has ground at (x, z) (loaded or loading); absent: everywhere in `extent`. */
+  /** Whether the world has ground at (x, z); absent: everywhere in `extent`. */
   covers?(x: number, z: number): boolean;
   /** Whether the world can grow to (x, z) beyond `extent`, or in a gap of it (a published map's block not open yet); absent: it cannot. */
   reaches?(x: number, z: number): boolean;
@@ -359,6 +359,8 @@ export class Teleporter {
       // the way one moves now (one may have got in or out meanwhile)
       const p = placeFor(this.host.mode(), hold, { y: this.wanted(hold.x, hold.z, hold.above, hold.y), yaw: hold.yaw }, this.host.queries);
       if (p.mode === 'walk' && hold.turned) p.yaw = hold.yaw;
+      // not loaded in time: over the safe bound, down to the height wanted once it is (`follow`)
+      if (p.mode === 'fly' && !this.host.ready(hold.x, hold.z, hold.roads)) p.y = flyAltitude(p.y!, this.host.bound(hold.x, hold.z));
       this.host.place(p);
       this.host.note(placementText(p, hold.label || undefined, now - hold.since >= TELEPORT.holdMs ? [t('map.teleport.stillLoading')] : []));
       if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, above: hold.above, y: p.y!, since: now, readySince: undefined, last: -Infinity };
