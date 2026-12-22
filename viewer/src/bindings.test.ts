@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ACTIONS, assign, clearSlot, defaultBindings, findConflicts, hasRoom, invertSource, keyActions, keyName, keyText, keyValue, padText, refuseKey, resetBindings, type Bindings } from './bindings.ts';
-import { keyHelpRows, padLayoutRows } from './controls-help.ts';
+import { helpHidden, HOUSE_ACTIONS, keyHelpRows, padLayoutRows } from './controls-help.ts';
 import { PadMapper, type PadState } from './gamepad.ts';
 
 function pad(over: { axes?: number[]; pressed?: number[]; values?: Record<number, number> } = {}): PadState {
@@ -282,5 +282,20 @@ describe('help from the bindings', () => {
     assert.deepEqual(rows.find((r) => r.input === 'D-pad ↑'), { input: 'D-pad ↑', foot: ['next level'], drive: [], design: ['wider'] }, 'the race designer takes the d-pad while it is on');
     assert.deepEqual(rows[0]?.input, 'Left stick');
     assert.ok(rows.find((r) => r.input === 'Right stick')?.drive.includes('motorbike: lean (down: wheelie)'), 'the help says the right stick leans the bike');
+  });
+
+  it('names no house keys without a house, and keeps what the game hides', () => {
+    assert.deepEqual(helpHidden(['race-driver'], true), ['race-driver']);
+    const hide = helpHidden(['race-driver'], false);
+    assert.ok(hide.includes('race-driver'));
+    // a house key bound by the player is not listed either
+    const b = assign(defaultBindings(), { id: 'colours', field: 'keys', index: 0 }, 'KeyJ');
+    const labels = (skip: readonly string[]) => (['foot', 'general'] as const).flatMap((g) => keyHelpRows(b, g, undefined, skip)).map((r) => r.label);
+    const dropped = labels([]).filter((l) => !labels(HOUSE_ACTIONS).includes(l));
+    assert.equal(dropped.length, 4, `levels, stairs, roof and colours: ${dropped.join(', ')}`);
+    assert.ok(labels(hide).includes('Walk forward and back'));
+    const pad = JSON.stringify(padLayoutRows(b, hide));
+    for (const text of ['roof', 'level', 'stairs']) assert.ok(!pad.includes(text), `the pad layout names no ${text}`);
+    assert.match(JSON.stringify(padLayoutRows(b, helpHidden([], true))), /next level/);
   });
 });

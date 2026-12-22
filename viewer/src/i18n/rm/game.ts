@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Vegn chargià…',
   'game.help.look': 'Tegna smatgà in buttun da la mieur e stira per guardar enturn.',
   'game.help.vr': 'VR: il stick sanester mova, il stick dretg volva a pass. A sanester <kbd>X</kbd> tetg, <kbd>Y</kbd> proxim plaun; a dretga <kbd>A</kbd> mesiraziun da 30 s, <kbd>B</kbd> superposiziun.',
+  'game.help.vrNoHouse': 'VR: il stick sanester mova, il stick dretg volva a pass. A dretga <kbd>A</kbd> mesiraziun da 30 s, <kbd>B</kbd> superposiziun.',
   'game.help.pad': '<strong>Gamepad</strong> (nums Xbox; PlayStation: <kbd>A</kbd> = Crusch, <kbd>B</kbd> = Rudè, <kbd>X</kbd> = Quadrat, <kbd>Y</kbd> = Triangul, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Tegna smatgà <kbd>Menu</kbd> per ils parameters.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -101,6 +102,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Sgular deactivà: ti vas a pe',
   'game.fly.speed': 'Sveltezza da sgular {kmh} km/h (cun la tasta da currer fin {max} km/h)',
   'game.hint.flying': 'Sgular: {fly} per atterrar ed ir a pe, {first}…{last} per entrar en la chasa',
+  'game.hint.flyingNoHouse': 'Sgular: {fly} per atterrar ed ir a pe',
   'game.hint.onFoot': 'A pe: ti vas ({fly} per sgular, {drive} per puspè manischar)',
   'game.crouch.on': 'Plegà',
   'game.crouch.off': 'En pe',
