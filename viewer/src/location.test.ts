@@ -64,6 +64,7 @@ describe('a pasted position', () => {
     assert.deepEqual(parsePosition(' 2600120, 1200340 '), { e: 2600120, n: 1200340 });
     assert.deepEqual(parsePosition("2'600'120.5 1’200’340"), { e: 2600120.5, n: 1200340 });
     assert.deepEqual(parsePosition('2.60012e6,1.20034e6'), { e: 2600120, n: 1200340 });
+    assert.deepEqual(parsePosition('?at=2600120,1200340,.5,90'), { e: 2600120, n: 1200340, above: 0.5, heading: 90 });
     // a world with its own frame may have small or negative numbers
     assert.deepEqual(parsePosition('-1200,350'), { e: -1200, n: 350 });
   });

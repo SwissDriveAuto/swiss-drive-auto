@@ -55,6 +55,8 @@ export const TELEPORT = {
   watchMs: 20000,
   /** Flying: the altitude may go down only once the tiles have been ready this long (the trees are planted after them), ms. */
   settleMs: 1500,
+  /** Flying: moved farther than this from the point, the altitude is the player's own again, m (the world's edge may push them up to 2 m inwards on each axis). */
+  moved: 3,
   /** Kept this far inside the area, m. */
   edge: 5,
 } as const;
@@ -376,7 +378,7 @@ export class Teleporter {
     if (!w) return;
     w.since ??= now;
     const p = this.host.player();
-    if (this.host.mode() !== 'fly' || Math.hypot(p.x - w.x, p.z - w.z) > 1.5 || Math.abs(p.y - w.y) > 0.5 || now - w.since > TELEPORT.watchMs) {
+    if (this.host.mode() !== 'fly' || Math.hypot(p.x - w.x, p.z - w.z) > TELEPORT.moved || Math.abs(p.y - w.y) > 0.5 || now - w.since > TELEPORT.watchMs) {
       this.watch = undefined;
       return;
     }

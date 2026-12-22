@@ -170,6 +170,19 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying: the correction goes on when the edge of the world pushes the player a little inwards', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    void t.go(40, 0);
+    t.update(0);
+    me.x -= 1.75;
+    loaded = true;
+    t.update(300);
+    t.update(600 + TELEPORT.settleMs);
+    assert.equal(me.y, 135);
+  });
+
   it('flying: the correction stops once the player moves', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });

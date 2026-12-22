@@ -1022,7 +1022,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Whether the world has a block at (x, z) that has ground (its extent may have gaps between blocks). */
   function covers(x: number, z: number): boolean {
-    if (worldPkg) return !worldPkg.outside(x, z, 0);
+    // (a source that does not say what it reaches: a block still loading its ground counts, there is no `far` for it)
+    if (worldPkg) return !worldPkg.outside(x, z, 0) || (!options.source?.reaches && worldPkg.loadingAt(x, z));
     const e = scenery?.extent;
     return !!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
   }
@@ -1265,6 +1266,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       groundAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
+        // a run puts the car on its line: a teleport still waiting must not take it back to its point
+        if (driving?.active && teleporter?.holding) {
+          teleporter.cancel();
+          teleportHold = undefined;
+        }
         return driving?.active ? driving : t('game.race.noRoad');
       },
       leaveCar,
