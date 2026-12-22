@@ -53,11 +53,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Ussa manischeschas l\'auto',
-  'game.vehicle.now.bike': 'Ussa manischeschas la moto da motocross',
+  'game.vehicle.now.bike': 'Ussa manischeschas la moto',
   'game.vehicle.chosen.car': 'Vehichel: auto',
-  'game.vehicle.chosen.bike': 'Vehichel: moto da motocross',
+  'game.vehicle.chosen.bike': 'Vehichel: moto',
   'game.vehicle.chosenKeys.car': 'Vehichel: auto ({keys} per entrar)',
-  'game.vehicle.chosenKeys.bike': 'Vehichel: moto da motocross ({keys} per muntar)',
+  'game.vehicle.chosenKeys.bike': 'Vehichel: moto ({keys} per muntar)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Edifizis e plantas pon vegnir allontanads en ils editurs da cursas d\'in pachet dal mund; nagin n\'è chargià.',

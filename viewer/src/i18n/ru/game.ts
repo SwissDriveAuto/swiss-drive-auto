@@ -55,11 +55,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Теперь ты на машине',
-  'game.vehicle.now.bike': 'Теперь ты на кроссовом мотоцикле',
+  'game.vehicle.now.bike': 'Теперь ты на мотоцикле',
   'game.vehicle.chosen.car': 'Транспорт: машина',
-  'game.vehicle.chosen.bike': 'Транспорт: кроссовый мотоцикл',
+  'game.vehicle.chosen.bike': 'Транспорт: мотоцикл',
   'game.vehicle.chosenKeys.car': 'Транспорт: машина ({keys} — сесть)',
-  'game.vehicle.chosenKeys.bike': 'Транспорт: кроссовый мотоцикл ({keys} — сесть)',
+  'game.vehicle.chosenKeys.bike': 'Транспорт: мотоцикл ({keys} — сесть)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Здания и деревья можно убрать в редакторах гонок пакета мира; ни один пакет мира не загружен.',

@@ -14,6 +14,7 @@ import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork } from './roadnet.ts';
+import type { BikeLook } from './settings.ts';
 import { CAR, Vehicle, type DriveVehicle, type VehicleInput, type VehicleKind } from './vehicle.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
@@ -60,7 +61,8 @@ export class Driving {
   readonly car: Vehicle;
   readonly bike: Bike;
   readonly model = new CarModel();
-  readonly bikeModel = new BikeModel();
+  /** Replaced by `setBikeLook`. */
+  bikeModel = new BikeModel();
   /** The vehicle in use (`switchTo` changes it). */
   kind: VehicleKind = 'car';
   /** Called after every physics step of either vehicle (a race's gates and ramps). */
@@ -120,6 +122,17 @@ export class Driving {
         to.vz = -Math.cos(to.yaw) * speed;
       }
     }
+    this.showModels();
+    return true;
+  }
+
+  /**
+   * How the motorbike and its rider look (the physics stay). True when the look changed: `bikeModel` is then a new
+   * model in the old one's place in the scene, for the caller to light.
+   */
+  setBikeLook(look: BikeLook): boolean {
+    if (look === this.bikeModel.look) return false;
+    this.bikeModel = this.bikeModel.replaceBy(look);
     this.showModels();
     return true;
   }
@@ -210,8 +223,12 @@ export class Driving {
     const g = this.groundAt(x, z, v.position.y) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
-    // the car stays parked where it was left
+    // the car stays parked where it was left, the motorbike with its whole rider (hidden in the view over the bars)
     this.active = false;
+    if (this.bikeModel.firstPerson) {
+      this.bikeModel.firstPerson = false;
+      this.bikeModel.sync(this.bike, 0);
+    }
     return v.yaw;
   }
 

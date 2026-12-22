@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'sa plegar enavant',
   'bindings.action.driveView.label': 'Camera davos l’auto / sin il chapot (moto: sur il manubri)',
   'bindings.action.driveView.short': 'camera',
-  'bindings.action.vehicle.label': 'Midar il vehichel: auto / moto da motocross (er avant ch’entrar)',
+  'bindings.action.vehicle.label': 'Midar il vehichel: auto / moto (er avant ch’entrar)',
   'bindings.action.vehicle.short': 'auto / moto',
   'bindings.action.driveReset.label': 'Enavos sin la proxima via',
   'bindings.action.driveReset.short': 'enavos sin la via',

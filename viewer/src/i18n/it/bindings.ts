@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'in avanti',
   'bindings.action.driveView.label': 'Telecamera da dietro / dal cofano (moto: sopra il manubrio)',
   'bindings.action.driveView.short': 'telecamera',
-  'bindings.action.vehicle.label': 'Cambia veicolo: auto / moto da cross (anche prima di salire)',
+  'bindings.action.vehicle.label': 'Cambia veicolo: auto / moto (anche prima di salire)',
   'bindings.action.vehicle.short': 'auto / moto',
   'bindings.action.driveReset.label': 'Torna sulla strada più vicina',
   'bindings.action.driveReset.short': 'torna in strada',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { BIKE_LOOKS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -35,6 +35,15 @@ describe('settings storage', () => {
     s.bindings = assign(s.bindings, { id: 'fly', field: 'keys', index: 0 }, 'Digit0');
     s.options.padLook = 0.5;
     assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['Digit0'] } }, options: { padLook: 0.5 } });
+  });
+
+  it('remembers the look of the motorbike, the motocross bike by default', () => {
+    assert.equal(BIKE_LOOKS[DEFAULT_OPTIONS.bikeLook], 'motocross');
+    const s = defaultSettings();
+    s.options.bikeLook = BIKE_LOOKS.indexOf('naked');
+    assert.deepEqual(toStored(s).options, { bikeLook: 1 });
+    assert.equal(fromStored(toStored(s)).settings.options.bikeLook, 1);
+    assert.equal(fromStored({ version: 1, options: { bikeLook: 9 } }).settings.options.bikeLook, BIKE_LOOKS.length - 1);
   });
 
   it('remembers the vehicle and the top speed of the motorbike, clamped to their ranges', () => {

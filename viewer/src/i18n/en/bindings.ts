@@ -63,7 +63,7 @@ export const bindings = {
   'bindings.action.lean.neg': 'lean forward',
   'bindings.action.driveView.label': 'Chase / hood camera (motorbike: over the bars)',
   'bindings.action.driveView.short': 'camera',
-  'bindings.action.vehicle.label': 'Switch vehicle: car / motocross motorbike (also before getting in)',
+  'bindings.action.vehicle.label': 'Switch vehicle: car / motorbike (also before getting in)',
   'bindings.action.vehicle.short': 'car / motorbike',
   'bindings.action.driveReset.label': 'Back onto the nearest road',
   'bindings.action.driveReset.short': 'back on the road',

@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'nagni napred',
   'bindings.action.driveView.label': 'Kamera iza / sa haube (motor: iznad volana)',
   'bindings.action.driveView.short': 'kamera',
-  'bindings.action.vehicle.label': 'Promeni vozilo: auto / motokros motor (i pre ulaska)',
+  'bindings.action.vehicle.label': 'Promeni vozilo: auto / motor (i pre ulaska)',
   'bindings.action.vehicle.short': 'auto / motor',
   'bindings.action.driveReset.label': 'Nazad na najbliži put',
   'bindings.action.driveReset.short': 'nazad na put',

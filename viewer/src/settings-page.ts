@@ -39,7 +39,7 @@ import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Param
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
-import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
@@ -117,6 +117,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   carTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   bikeTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   vehicle: { note: true, choices: ['car', 'motorbike'] },
+  bikeLook: { note: true, choices: BIKE_LOOKS },
   sound: { note: true },
   soundVolume: { percent: true },
   carSound: { choices: [] },
@@ -135,7 +136,7 @@ function optionNote(key: keyof Options): string | undefined {
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
 const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
-const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
