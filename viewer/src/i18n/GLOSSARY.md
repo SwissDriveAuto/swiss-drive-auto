@@ -38,6 +38,9 @@ The game's terms in every language. Use these words in every namespace so the sa
 | frame rate | frame rate | images par seconde | Bildrate | fotogramas por segundo | taxa de fotogramas | cadre pe secundă | maletgs per secunda | частота кадров | kuadro për sekondë | broj frejmova | kadrų dažnis | kare hızı |
 | building | edificio | bâtiment | Gebäude | edificio | edifício | clădire | edifizi | здание | ndërtesë | zgrada | pastatas | bina |
 | tree | albero | arbre | Baum | árbol | árvore | copac | planta | дерево | pemë | drvo | medis | ağaç |
+| guardrail | guardrail | glissière de sécurité | Leitplanke | guardarraíl | guarda de segurança | parapet | saiv da protecziun | ограждение | barrierë mbrojtëse | zaštitna ograda | apsauginis atitvaras | bariyer |
+| parked car | auto parcheggiata | voiture garée | parkiertes Auto | coche aparcado | carro estacionado | mașină parcată | auto parcà | припаркованная машина | makinë e parkuar | parkiran automobil | stovintis automobilis | park etmiş araba |
+| realistic race | gara realistica | course réaliste | realistisches Rennen | carrera realista | corrida realista | cursă realistă | cursa realistica | реалистичная гонка | garë realiste | realistična trka | realistinės lenktynės | gerçekçi yarış |
 | roof | tetto | toit | Dach | tejado | telhado | acoperiș | tetg | крыша | çati | krov | stogas | çatı |
 | level (floor) | piano | étage | Stockwerk | planta | piso | etaj | plaun | этаж | kat | sprat | aukštas | kat |
 | block (map block) | blocco | bloc | Block | bloque | bloco | bloc | bloc | блок | bllok | blok | blokas | blok |

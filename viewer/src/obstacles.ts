@@ -1,0 +1,55 @@
+/**
+ * The kinds of objects that can stand in a vehicle's way, and which of them are drawn and stop it (pure, no DOM): in a
+ * free drive as the settings say, in a race as the run's class says, whatever the settings. `OBSTACLES` is the one list: a new
+ * kind joins with one line there, and the layer that draws it asks `obstacleRules`.
+ *
+ * Trees are not in this list: they have their own setting and their own part of the race class (race-model.ts `RaceClass`).
+ */
+import type { Options } from './settings.ts';
+
+/** What the vehicle drives in: a free drive, an arcade race (a clear road) or a realistic one (every object stands). */
+export type ObstacleMode = 'free' | 'arcade' | 'realistic';
+
+/** How the objects of a kind are now. */
+export interface ObstacleRule {
+  /** The share of them drawn, 0 … 1 (0: none). The same ones stay every time. */
+  readonly share: number;
+  /** Those drawn stop the vehicle. */
+  readonly solid: boolean;
+}
+
+const STANDS: ObstacleRule = { share: 1, solid: true };
+/** What does not stop the vehicle in an arcade race is not drawn either. */
+const GONE: ObstacleRule = { share: 0, solid: false };
+
+/** The `parkedCars` choices, and the share of the parking places in use that each keeps. */
+export const PARKED_CARS_CHOICES = ['many', 'few', 'none'] as const;
+export const PARKED_CARS_SHARE: Readonly<Record<(typeof PARKED_CARS_CHOICES)[number], number>> = { many: 1, few: 0.3, none: 0 };
+
+/** The settings of the free drive that the kinds follow. */
+export type ObstacleOptions = Pick<Options, 'parkedCars' | 'guardrails'>;
+
+interface ObstacleKindSpec {
+  /** In a free drive (default: it stands). */
+  free?: (o: ObstacleOptions) => ObstacleRule;
+  /** In an arcade race (default: it is gone). In a realistic race every kind stands. */
+  arcade?: ObstacleRule;
+}
+
+const SPECS = {
+  parkedCars: { free: (o) => ({ share: PARKED_CARS_SHARE[PARKED_CARS_CHOICES[o.parkedCars] ?? 'many'], solid: true }) },
+  streetLamps: {},
+  /** They keep the vehicle on the bridge in every race. */
+  bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
+} satisfies Record<string, ObstacleKindSpec>;
+
+export type ObstacleKind = keyof typeof SPECS;
+export const OBSTACLES: Readonly<Record<ObstacleKind, ObstacleKindSpec>> = SPECS;
+
+export type ObstacleRules = Readonly<Record<ObstacleKind, ObstacleRule>>;
+
+/** Every kind's rule in `mode`; the settings `o` count in a free drive only. */
+export function obstacleRules(mode: ObstacleMode, o: ObstacleOptions): ObstacleRules {
+  const rule = (s: ObstacleKindSpec): ObstacleRule => (mode === 'realistic' ? STANDS : mode === 'arcade' ? (s.arcade ?? GONE) : (s.free?.(o) ?? STANDS));
+  return Object.fromEntries(Object.entries(OBSTACLES).map(([kind, spec]) => [kind, rule(spec)])) as Record<ObstacleKind, ObstacleRule>;
+}

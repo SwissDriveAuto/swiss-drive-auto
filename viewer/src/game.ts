@@ -44,6 +44,7 @@ import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
+import { obstacleRules } from './obstacles.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
@@ -468,6 +469,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
   function useSettings(s: Settings): void {
+    const wasRealistic = effectiveOptions(settings, urlSettings).realisticRaces;
     settings = s;
     const o = effectiveOptions(s, urlSettings);
     desktop.bindings = s.bindings;
@@ -489,7 +491,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) {
       const before = worldPkg.treesStand;
       worldPkg.showTrees = o.trees;
-      if (worldPkg.treesStand !== before) races?.treesChanged();
+      if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
     }
     if (o.quality !== storedQuality) {
@@ -652,10 +654,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The vehicle chosen in the settings. */
   const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 
-  /** Top speeds and tree collisions as `physicsOf` says (again when a race begins or ends). */
+  /** Top speeds and tree collisions as `physicsOf` says, and the obstacles that stand (again when a race begins, changes its class or ends). */
   function usePhysics(o: Options): void {
     const p = physicsOf(o, !!races?.raceRules);
-    if (worldPkg) worldPkg.treeCollisions = p.treeCollisions;
+    if (worldPkg) {
+      worldPkg.treeCollisions = p.treeCollisions;
+      worldPkg.setObstacles(obstacleRules(races?.obstacleMode ?? 'free', o));
+    }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
       driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
@@ -846,6 +851,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       scenery = worldPkg = w;
       const wo = effectiveOptions(settings, urlSettings);
       w.treeCollisions = wo.treeCollisions;
+      w.setObstacles(obstacleRules('free', wo));
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
       w.roads.visible = showRoads;
@@ -1274,7 +1280,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ghostOn: () => effectiveOptions(settings, urlSettings).ghostCar,
       startsReach: () => raceStartsReach(effectiveOptions(settings, urlSettings)),
       trees: () => !!worldPkg?.treesStand,
-      // at once, before the vehicle is placed on the line: the race's physics, and every building standing
+      realistic: () => effectiveOptions(settings, urlSettings).realisticRaces,
+      obstaclesStand: () => !!worldPkg?.obstaclesStand,
+      // at once, before the vehicle is placed on the line: the race's physics and obstacles, and every building standing
       rulesChanged() {
         usePhysics(effectiveOptions(settings, urlSettings));
         removals?.syncPlay();
@@ -1291,11 +1299,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         const physics: PhysicsOptions = { ...physicsOf(effectiveOptions(settings, urlSettings), true), treeCollisions: e.trees };
         if (e.type === 'ready' || e.type === 'go') {
           if (e.type === 'ready') showFinished(undefined);
-          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
+          const ev: RaceStartedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, stamp, physics, ...(e.fromGate !== undefined ? { fromGate: e.fromGate } : {}) };
           plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: !e.trees };
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: e.realistic || !e.trees };
         plugins.events.emit('raceFinished', ev);
         showFinished(ev);
       },
@@ -2028,9 +2036,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Shows a ground look on the world package and says so; `remember` keeps it in the settings. */
   function showGround(look: GroundLookId, remember: boolean): void {
     if (!worldPkg) return;
-    const before = worldPkg.treesStand;
+    const before = { trees: worldPkg.treesStand, obstacles: worldPkg.obstaclesStand };
     const shown = worldPkg.setLook(look);
-    if (worldPkg.treesStand !== before) races?.treesChanged();
+    if (worldPkg.treesStand !== before.trees || worldPkg.obstaclesStand !== before.obstacles) races?.classChanged();
     const note = groundNote(shown);
     hud.setNote(!worldPkg.hasGround ? t('game.ground.noLandCover', { note }) : !worldPkg.looks.includes('low') ? t('game.ground.oneImagery', { note }) : note);
     if (!remember) return;

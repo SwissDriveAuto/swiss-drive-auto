@@ -5,7 +5,7 @@
  * dialog's source is the results of the players of this computer (`localLeaderboard`); `memoryLeaderboard` ranks any list of rows the same
  * way, for a host that has its rows at hand.
  */
-import { classKey, classResults, formatRaceTime, type RaceClass, type ResultDoc } from './race-model.ts';
+import { classKey, classResults, formatRaceTime, sameClass, type RaceClass, type ResultDoc } from './race-model.ts';
 import type { Player } from './players.ts';
 import { RACE_CLASSES, classMarker, type RaceRow } from './race-rows.ts';
 import { activeLocale, t } from './locale.ts';
@@ -23,7 +23,7 @@ export interface RaceStats {
 /** A `races.stats` loader: the stats of the races of one drawn page, by race id (a race left out has none). */
 export type RaceStatsLoader = (ids: readonly string[]) => Promise<Readonly<Record<string, RaceStats>>>;
 
-const isClass = (c: unknown): c is RaceClass => !!c && typeof c === 'object' && ((c as RaceClass).vehicle === 'car' || (c as RaceClass).vehicle === 'bike') && typeof (c as RaceClass).trees === 'boolean';
+const isClass = (c: unknown): c is RaceClass => !!c && typeof c === 'object' && ((c as RaceClass).vehicle === 'car' || (c as RaceClass).vehicle === 'bike') && typeof (c as RaceClass).trees === 'boolean' && ['boolean', 'undefined'].includes(typeof (c as RaceClass).realistic);
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 /** A host's stats as the list uses them: plays a whole number from 0, a typical time with its category, a last play that is a date; undefined when it is not stats at all. */
@@ -31,7 +31,7 @@ export function cleanStats(v: unknown): RaceStats | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const s = v as Partial<RaceStats>;
   if (typeof s.plays !== 'number' || !Number.isFinite(s.plays) || s.plays < 0) return undefined;
-  const typical = s.typical && isTime(s.typical.time) && isClass(s.typical.class) ? { time: s.typical.time, class: { vehicle: s.typical.class.vehicle, trees: s.typical.class.trees } } : undefined;
+  const typical = s.typical && isTime(s.typical.time) && isClass(s.typical.class) ? { time: s.typical.time, class: { vehicle: s.typical.class.vehicle, trees: s.typical.class.trees, ...(s.typical.class.realistic ? { realistic: true } : {}) } } : undefined;
   const last = typeof s.last === 'string' && !Number.isNaN(Date.parse(s.last)) ? s.last : undefined;
   return { plays: Math.floor(s.plays), ...(typical ? { typical } : {}), ...(last ? { last } : {}) };
 }
@@ -175,7 +175,6 @@ export const BOARD_PAGE_SIZE = 20;
 /** From this many plays on, the dialog opens on the category played most, else on "All categories". */
 export const BOARD_MANY_PLAYS = 10;
 
-const sameClass = (a: RaceClass, b: RaceClass): boolean => a.vehicle === b.vehicle && a.trees === b.trees;
 const classOrder = (c: RaceClass): number => RACE_CLASSES.findIndex((x) => sameClass(x, c));
 
 /** The category the dialog opens on: undefined ("All categories") below `BOARD_MANY_PLAYS` plays, else the one played most (ties: `RACE_CLASSES` order). */

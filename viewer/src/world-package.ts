@@ -83,6 +83,7 @@ import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { Grass, type GrassGround, type GrassSource } from './grass.ts';
+import type { ObstacleRules } from './obstacles.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
@@ -625,7 +626,7 @@ export class WorldStreamer implements Scenery {
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
-    const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.plantsTrees);
+    const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     // the terrain collides as a height field: one part over the whole area
     const big = 1e5;
@@ -871,9 +872,21 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
+    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
+    this.street.root.visible = this.obstaclesStand;
     if (this.look !== 'game') this.grass.clear();
     return this.look;
+  }
+
+  /** The street's objects (parked cars, lamps) can stand: they are placed by the game look's land cover, with or without trees. */
+  get obstaclesStand(): boolean {
+    return this.look === 'game';
+  }
+
+  /** Which obstacles are drawn and stop the vehicle (obstacles.ts), at once. */
+  setObstacles(rules: ObstacleRules): void {
+    this.street.setRules(rules);
+    this.network.railsSolid = rules.bridgeRails.solid;
   }
 
   /** Whether trees are planted and drawn: the game look with trees switched on. */
@@ -894,7 +907,7 @@ export class WorldStreamer implements Scenery {
       this.trees.clear();
       this.cards.clear();
     }
-    this.trees.root.visible = this.cards.root.visible = this.street.root.visible = this.plantsTrees;
+    this.trees.root.visible = this.cards.root.visible = this.plantsTrees;
   }
 
   get showTrees(): boolean {
@@ -1382,8 +1395,8 @@ export class WorldStreamer implements Scenery {
       // planting shares about 2 ms per frame, the 3D trees first
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
-      this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     }
+    if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {

@@ -7,8 +7,8 @@
  * is open it takes the key presses, so the game does not act on them.
  */
 import { BOARD_PAGE_SIZE, formatDay, openingClass, type BoardCategory, type BoardEntry, type BoardPage, type LeaderboardSource } from './race-board.ts';
-import { formatRaceTime, type RaceClass } from './race-model.ts';
-import { classMarker } from './race-rows.ts';
+import { classKey, formatRaceTime, type RaceClass } from './race-model.ts';
+import { classMarker, RACE_CLASSES } from './race-rows.ts';
 import { button, el, markerOf, pageOf } from './race-map.ts';
 import type { PluginPage } from './plugins.ts';
 import { activeLocale, t } from './locale.ts';
@@ -24,8 +24,8 @@ export interface BoardDialogInput {
 /** The engine's own tab. */
 const TIMES = '';
 const ALL = 'all';
-const classValue = (c: RaceClass): string => `${c.vehicle}:${c.trees ? 1 : 0}`;
-const classOf = (v: string): RaceClass | undefined => (v === ALL ? undefined : { vehicle: v.startsWith('bike') ? 'bike' : 'car', trees: v.endsWith('1') });
+/** The class of a filter option (its `classKey`); undefined for "All categories". */
+const classOf = (v: string): RaceClass | undefined => RACE_CLASSES.find((c) => classKey(c) === v);
 
 /** Calls a host's source; a throw becomes a rejection. */
 const ask = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -256,7 +256,7 @@ export class LeaderboardDialog {
     return parts;
   }
 
-  /** "All categories" and the four categories, each with its plays and last play. */
+  /** "All categories" and the categories, each with its plays and last play. */
   private filter(categories: readonly BoardCategory[]): HTMLSelectElement {
     const option = (value: string, category: string, plays: number, last: string | undefined, marker = '') => {
       const text = !plays
@@ -274,12 +274,12 @@ export class LeaderboardDialog {
       option(ALL, t('races.board.allCategories'), plays, last),
       ...categories.map((c) => {
         const marker = classMarker(c.class);
-        return option(classValue(c.class), marker.label, c.plays, c.last, marker.text);
+        return option(classKey(c.class), marker.label, c.plays, c.last, marker.text);
       }),
     );
     select.setAttribute('aria-label', t('races.board.filterTip'));
     select.dataset.focus = 'filter';
-    select.value = this.only ? classValue(this.only) : ALL;
+    select.value = this.only ? classKey(this.only) : ALL;
     select.addEventListener('change', () => {
       this.only = classOf(select.value);
       this.page = 0;

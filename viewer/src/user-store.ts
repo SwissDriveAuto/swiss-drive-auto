@@ -19,7 +19,7 @@ export const COLLECTIONS = {
   /** Autosaved drafts of races being edited (same format, saved without asking). */
   drafts: { check: checkRace, maxBytes: 512 * 1024 },
   /** Best time, splits and the last runs of a race per local player (id: the race's id). */
-  results: { check: checkResult, maxBytes: 4 * 1024 * 1024 },
+  results: { check: checkResult, maxBytes: 8 * 1024 * 1024 },
   /** The ghost of a race's best run with a vehicle (id: the race's id for the car, see ghost.ts `ghostId`). */
   ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
   /** Objects removed from the world, one document per kind (id: buildings, trees; removals.ts). */

@@ -37,6 +37,7 @@ import {
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
+import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
 import { cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
@@ -105,6 +106,9 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   minimap: { note: true },
   compass: {},
   treeCollisions: { note: true },
+  parkedCars: { note: true, choices: PARKED_CARS_CHOICES },
+  guardrails: { note: true },
+  realisticRaces: { note: true },
   ghostCar: { note: true },
   raceStarts: { note: true, choices: ['near', 'everywhere'] },
   raceStartsRange: { note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
@@ -130,11 +134,11 @@ function optionNote(key: keyof Options): string | undefined {
 }
 const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSpeed'];
-const RACE_OPTIONS: (keyof Options)[] = ['ghostCar', 'raceStarts', 'raceStartsRange'];
+const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
-const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions'];
+const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'parkedCars', 'guardrails'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
 /** Key groups shown open on the keyboard and gamepad pages (the others fold away). */
