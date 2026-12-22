@@ -16,7 +16,6 @@ import { withMargin } from '../blocks/select.ts';
 import { CELL_SIZE, GRID_EXTENT } from '../lib/blocks.ts';
 import type { MultiPolygon, Polygon, Rect } from '../lib/geometry.ts';
 import { parseGpkg } from '../map/geopackage.ts';
-import { Mosaic } from '../map/world/mosaic.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
@@ -200,53 +199,6 @@ export function rowsOutside(tables: Tables, border: Border): Tables {
     return polygons.length ? [{ ...row, polygons }] : [];
   };
   return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.flatMap(cut)]));
-}
-
-/** The resolution the map build reads its finest terrain at, m. */
-export const GROUND_GSD = 2;
-
-/**
- * The ground as the map shows it: swisstopo's heights where a cell has a file
- * of them, also beyond the border, and the open data (`open`) elsewhere and in
- * their holes. Buildings and roads must stand on this one: the two sources
- * differ by several metres. Read by the map build's own reader (`Mosaic`) into
- * one lattice, holes filled pixel by pixel as in `filledHeights`, so heights
- * between two pixels agree too, also across the edge of a cell.
- */
-export async function joinedGround(tiles: readonly RasterTile[], open: (e: number, n: number) => number): Promise<(e: number, n: number) => number> {
-  const size = CELL_SIZE / GROUND_GSD;
-  const cells = new Map<string, Float32Array>();
-  const mosaic = new Mosaic(tiles, 'height');
-  try {
-    for (const { rect } of tiles) {
-      const key = keyOf(rect.minE, rect.minN);
-      if (cells.has(key)) continue;
-      const { grid } = await mosaic.read(rect, GROUND_GSD);
-      const heights = new Float32Array(size * size);
-      for (let r = 0; r < size; r++)
-        for (let c = 0; c < size; c++) {
-          const [e, n] = [rect.minE + (c + 0.5) * GROUND_GSD, rect.minN + (r + 0.5) * GROUND_GSD];
-          const v = grid.data[Math.floor((grid.maxN - n) / grid.res) * grid.width + Math.floor((e - grid.minE) / grid.res)]!;
-          heights[r * size + c] = Number.isNaN(v) ? open(e, n) : v;
-        }
-      cells.set(key, heights);
-    }
-  } finally {
-    await mosaic.closeAll();
-  }
-  /** The height of a pixel, counted from the origin of the grid. */
-  const at = (c: number, r: number): number => {
-    const [e, n] = [Math.floor(c / size), Math.floor(r / size)];
-    return cells.get(`${e},${n}`)?.[(r - n * size) * size + c - e * size] ?? open((c + 0.5) * GROUND_GSD, (r + 0.5) * GROUND_GSD);
-  };
-  return (e, n) => {
-    const [x, y] = [e / GROUND_GSD - 0.5, n / GROUND_GSD - 0.5];
-    const [c, r] = [Math.floor(x), Math.floor(y)];
-    // no file at any of the four pixels
-    if (![0, 1].some((i) => [0, 1].some((j) => cells.has(`${Math.floor((c + i) / size)},${Math.floor((r + j) / size)}`)))) return open(e, n);
-    const [tx, ty] = [x - c, y - r];
-    return (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - ty) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * ty;
-  };
 }
 
 /** Whether a cell, or one beside it, lies at least partly beyond the border: a bridge may land in the next cell. */

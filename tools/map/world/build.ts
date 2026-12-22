@@ -143,6 +143,21 @@ function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
     .join(',');
 }
 
+/**
+ * The height files the road heights of the cells in `rect` come from, as one
+ * string. With coarse open data among them each cell is read with a margin
+ * (`roadHeights`), so the files beside it count too, and the mark at the end
+ * builds again what was read without one. With swisstopo's files alone the
+ * string is that of the files in `rect`.
+ */
+export function roadHeightsKey(tiles: readonly RasterTile[], rect: Rect): string {
+  const margin = tiles.reduce((m, t) => (t.gsd > 2 || t.entry.open ? Math.max(m, t.gsd) : m), 0);
+  if (!margin) return rasterKey(tiles, rect);
+  // the cells are read whole
+  const cells = { minE: Math.floor(rect.minE / 1000) * 1000, minN: Math.floor(rect.minN / 1000) * 1000, maxE: Math.ceil(rect.maxE / 1000) * 1000, maxN: Math.ceil(rect.maxN / 1000) * 1000 };
+  return `${rasterKey(tiles, pad(cells, margin))}:edges`;
+}
+
 type SourceEntry = Pick<RasterTile, 'entry'>;
 
 function sourceOf(dataset: string, collection: string, tiles: readonly SourceEntry[]): SourceDataset {
@@ -264,7 +279,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       jobs.push({
         id,
         kind: 'heights',
-        key: `heights:${JOB_VERSIONS.heights}:${JSON.stringify(group)}:${rasterKey(files.terrain, r)}`,
+        key: `heights:${JOB_VERSIONS.heights}:${JSON.stringify(group)}:${roadHeightsKey(files.terrain, r)}`,
         deps: [],
         priority: -2.5,
         def: () => ({ kind: 'heights', cells: group }),
@@ -274,7 +289,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       id: 'roads',
       after: heightIds,
       kind: 'roads',
-      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${rasterKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
+      key: `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}`,
       deps: [],
       priority: -2,
       def: () => ({ kind: 'roads', cells: cellsDef }),
@@ -285,7 +300,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
         // its profiles read the region's 2 m heights where it has them
         after: heightIds,
         kind: 'roads-national',
-        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(rasterKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
         deps: ['fill'],
         priority: -2,
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),

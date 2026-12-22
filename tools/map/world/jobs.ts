@@ -415,7 +415,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     try {
       grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
     } catch {
-      grid = (await heights.read(cell, 2)).grid;
+      grid = await roadHeights(heights, cell);
     }
     cells.set(`${e / 1000},${n / 1000}`, grid);
   }
@@ -634,6 +634,17 @@ async function writeShards(ctx: JobContext, net: RoadNetwork, cells: readonly { 
   return shards;
 }
 
+/**
+ * The heights of a 1 km cell for the road network. Where open data is among
+ * the files they are read with a pixel of the cells beside it: else a road
+ * along or across the edge takes its height from half a pixel (up to 5 m)
+ * away. `roadHeightsKey` (build.ts) names the same files.
+ */
+export async function roadHeights(heights: Mosaic, cell: Rect): Promise<Grid> {
+  const { grid } = await heights.read(cell, 2);
+  return grid.res > 2 || heights.mixed ? (await heights.read(pad(cell, grid.res), 2)).grid : grid;
+}
+
 /** The 2 m height grids of some 1 km cells for the road network (cache files; the roads job reads them). */
 async function heightsJob(def: Extract<JobDef, { kind: 'heights' }>, ctx: JobContext): Promise<JobResult> {
   const { heights } = worker(ctx);
@@ -641,7 +652,7 @@ async function heightsJob(def: Extract<JobDef, { kind: 'heights' }>, ctx: JobCon
   for (const c of def.cells) {
     const cell = { minE: c.e, minN: c.n, maxE: c.e + 1000, maxN: c.n + 1000 };
     if (!heights.covers(cell)) continue;
-    await put(heightsFile(ctx, c.e, c.n), serialize((await heights.read(cell, 2)).grid));
+    await put(heightsFile(ctx, c.e, c.n), serialize(await roadHeights(heights, cell)));
     cells++;
   }
   return { files: [], bytes: 0, cells };

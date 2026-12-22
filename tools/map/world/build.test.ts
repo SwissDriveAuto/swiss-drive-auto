@@ -11,7 +11,7 @@ import { after, before, describe, it } from 'node:test';
 import { readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, writeFixture, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
-import { buildWorld, imageryLevels, type WorldBuildOptions } from './build.ts';
+import { buildWorld, imageryLevels, roadHeightsKey, type WorldBuildOptions } from './build.ts';
 import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
@@ -85,6 +85,15 @@ describe('world build', () => {
     assert.deepEqual((await buildWorld({ ...o, dryRun: true })).preview!.roads, { build: 0, skip: 1 });
     const changed = terrain.map((t, i) => (i ? t : { ...t, entry: { ...t.entry, sha256: 'other' } }));
     assert.deepEqual((await buildWorld({ ...o, files: { ...o.files, terrain: changed }, dryRun: true })).preview!.roads, { build: 1, skip: 0 });
+  });
+
+  it('knows the height files beside a cell that its road heights come from, only next to open data', () => {
+    const tile = (e: number, gsd: number, open?: 'all') => ({ ...opts.files.terrain[0]!, gsd, rect: { minE: e, minN: 1200000, maxE: e + 1000, maxN: 1201000 }, entry: { ...opts.files.terrain[0]!.entry, sha256: `file-${e}`, ...(open ? { open } : {}) } });
+    const cell = { minE: 2601000, minN: 1200000, maxE: 2602000, maxN: 1201000 };
+    // the key of Swiss maps stays as it was, so they are not built again
+    assert.equal(roadHeightsKey([tile(2600000, 2), tile(2601000, 0.5)], cell), 'file-2601000');
+    assert.equal(roadHeightsKey([tile(2600000, 10), tile(2601000, 10), tile(2603000, 10)], cell), 'file-2600000,file-2601000:edges');
+    assert.equal(roadHeightsKey([tile(2600000, 2, 'all'), tile(2601000, 2)], cell), 'file-2600000,file-2601000:edges');
   });
 
   it('writes the imagery as a layer of its own: every tile in the low set at these coarse levels, no high set without fine imagery', async () => {
