@@ -9,6 +9,8 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Pirmiausia pasirink tašką: spustelėk žemėlapį arba ieškok',
   'map.button.centre.title': 'Centruoti į tavo padėtį (C; pultas Y)',
   'map.button.close.title': 'Uždaryti žemėlapį (M arba Esc; pultas B)',
+  'map.button.edit': 'Redaguoti žemėlapį',
+  'map.button.edit.title': 'Įrankiai, kurie keičia žemėlapį',
   'map.button.copy': 'Kopijuoti',
   'map.binding.keyPad': '{key}; pultas {pad}',
   'map.binding.pad': 'pultas {pad}',

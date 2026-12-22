@@ -1,7 +1,7 @@
 /**
- * Races on the full-screen map: a "Races" panel whose list (search by name,
- * pages, start, new, rename, duplicate, delete, route to a start, edit) shows
- * on "Show races", the start flags of the listed races while it shows (a
+ * Races on the full-screen map: a "Races" button beside the map's search that
+ * opens the panel with the race list (search by name, pages, start, new,
+ * rename, duplicate, delete, route to a start, edit), the start flags of the listed races while it shows (a
  * click on one shows the race with Start, Route there, Teleport there and
  * Edit) and the 2D race designer drawn
  * over the map. Editing: a click on the map adds the current tool's item
@@ -16,7 +16,7 @@
  */
 import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
-import type { MapOverlay } from './map-screen.ts';
+import type { MapOverlay, MapTool } from './map-screen.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
@@ -447,6 +447,8 @@ type Drag = { kind: 'move'; sel: Selection; x: number; z: number; dx: number; dz
 
 export class RaceMap implements MapOverlay {
   readonly panel: HTMLElement;
+  /** "Races" beside the map's search: shows and hides the list. */
+  readonly topButton: HTMLButtonElement;
   redraw?: () => void;
   tool: Tool = 'checkpoint';
   private readonly host: RaceMapHost;
@@ -461,9 +463,6 @@ export class RaceMap implements MapOverlay {
   private listOpen = false;
   /** The list's search field and filters (kept, so they keep the focus while the list is drawn again). */
   private readonly search: HTMLInputElement;
-  /** The search and New on one line; it stays mounted between renders, so typing in the search is never interrupted. */
-  private readonly searchRow = el('div', { className: 'race-new' });
-  private newButton: HTMLElement | undefined;
   private readonly timeFilter: HTMLSelectElement;
   private readonly lapFilter: HTMLSelectElement;
   private page = 0;
@@ -491,6 +490,8 @@ export class RaceMap implements MapOverlay {
       this.redraw?.();
     };
     this.panel = el('div', { className: 'map-panel map-races' });
+    this.topButton = button('', '', () => this.toggleList());
+    this.topButton.classList.add('map-races-button');
     this.stats = host.loadStats
       ? new PageStats(host.loadStats, () => {
           if (this.listShown) this.render();
@@ -667,13 +668,9 @@ export class RaceMap implements MapOverlay {
     const races = this.host.races;
     const e = this.editor;
     const list = this.own();
-    // the title row: "Races" with its × while the list or the editor is open, else the button that shows the list
-    const head = titleRow(
-      t('races.panel.title'),
-      e ? closeButton(t('races.button.stopEditingTip'), () => races.closeEditor()) : this.listOpen ? closeButton(t('races.list.hideTip'), () => this.toggleList(false)) : undefined,
-      'race-head',
-    );
-    if (!e && !this.listOpen) head.append(button(list.length ? t('races.list.showCount', { count: list.length }) : t('races.list.show'), t('races.list.showTip'), () => this.toggleList()));
+    this.updateTopButton(list.length);
+    // the title row: "Races" with its × while the list or the editor is open
+    const close = e ? closeButton(t('races.button.stopEditingTip'), () => races.closeEditor()) : this.listOpen ? closeButton(t('races.list.hideTip'), () => this.toggleList(false)) : undefined;
     if (!e) this.nameField = undefined;
     const tabs = this.tabs();
     if (!tabs.some((tab) => tab.id === this.tab)) this.tab = MY_RACES;
@@ -689,7 +686,7 @@ export class RaceMap implements MapOverlay {
     const onPage = shown.slice(span.from, span.to);
     const rows = onPage.map((r) => this.tableRow(r, cols));
     const roads = this.host.roadEditor;
-    const parts: Node[] = roads?.open && !e && !races.racing ? [] : [head];
+    const parts: HTMLElement[] = close ? [titleRow(t('races.panel.title'), close, 'race-head')] : [];
     if (roads && !this.listOpen && !e && !races.racing) parts.push(roads.panel);
     if (races.racing) parts.push(this.runBox());
     if (picked) parts.push(this.pickedBox(picked));
@@ -705,13 +702,12 @@ export class RaceMap implements MapOverlay {
     const table = this.listShown && (!page || !!tabRaces);
     if (this.listShown) parts.push(this.tabBar(tabs, table));
     if (table) {
-      // the search and (on "My races") New on one line, New on the right
-      const mine = !page;
-      if (all.length || mine) parts.push(this.updateSearchRow(all.length > 0, mine));
+      // the field itself stays mounted between renders, so typing in it is never interrupted
+      if (all.length) parts.push(this.search);
       if (rows.length) parts.push(tableOf(rows, cols));
       // the host's stats of this page: one load per page (nothing while it is the same page)
       if (cols.plays) this.stats?.want(onPage.map((r) => r.id));
-      if (mine && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
+      if (!page && !list.length) parts.push(el('p', { className: 'small', textContent: t('races.list.empty') }));
       else if (all.length && !shown.length) {
         const query = this.search.value.trim();
         const filtered = !!this.timeFilter.value || !!this.lapFilter.value;
@@ -721,6 +717,8 @@ export class RaceMap implements MapOverlay {
     }
     if (visible) parts.push(visible.content);
     if (e) parts.push(this.editPanel(e));
+    // nothing to show (the list closed, no roads panel): no empty box
+    this.panel.hidden = parts.every((p) => p.hidden);
     this.panel.classList.toggle('collapsed', !roads?.open && !this.listOpen && !e && !races.racing);
     this.panel.classList.toggle('with-table', table && rows.length > 0);
     const focused = active === this.search || active === this.timeFilter || active === this.lapFilter ? active : undefined;
@@ -730,15 +728,14 @@ export class RaceMap implements MapOverlay {
     if (naming && this.nameField?.isConnected) this.nameField.focus();
   }
 
-  /** The search row with the search (when there are races) and New (on "My races"); the search itself is never moved. */
-  private updateSearchRow(withSearch: boolean, withNew: boolean): HTMLElement {
-    const row = this.searchRow;
-    if (withSearch && this.search.parentNode !== row) row.prepend(this.search);
-    else if (!withSearch) this.search.remove();
-    this.newButton?.remove();
-    this.newButton = withNew ? button(t('races.button.new'), t('races.button.newTip'), () => void this.host.races.create()) : undefined;
-    if (this.newButton) row.append(this.newButton);
-    return row;
+  /** The button beside the map's search: how many races the player has, and whether the list shows (the editor stands in its place). */
+  private updateTopButton(count: number): void {
+    const b = this.topButton;
+    b.textContent = count ? t('races.panel.titleCount', { count }) : t('races.panel.title');
+    b.title = t(this.listShown ? 'races.list.hideTip' : 'races.list.showTip');
+    b.setAttribute('aria-expanded', String(this.listShown));
+    b.classList.toggle('active', this.listShown);
+    b.disabled = !!this.editor;
   }
 
   /** A race's row of the table: name (a click shows its box), kind, gates, time, plays, best times and the actions used most. */
@@ -810,34 +807,41 @@ export class RaceMap implements MapOverlay {
     }
   }
 
-  /** The tabs (when a plugin adds one) and, with the table, the filters by time and by kind, on one line. */
+  /** The tabs, with New directly after "My races", and, with the table, the filters by time and by kind, on one line. */
   private tabBar(tabs: readonly { id: string; title: string }[], filters: boolean): HTMLElement {
     const line = el('div', { className: 'race-tab-line' });
-    if (tabs.length > 1) {
-      const bar = el('div', { className: 'race-tabs' });
-      bar.setAttribute('role', 'tablist');
-      for (const { id, title } of tabs) {
-        const b = button(title, title, () => {
-          if (id !== this.tab) {
-            this.page = 0;
-            this.picked = undefined;
-          }
-          this.tab = id;
-          // a click on the open page shows it again (its onShow refreshes it)
-          this.pageShown = undefined;
-          this.render();
-          this.fitPage();
-          this.redraw?.();
-        });
-        b.setAttribute('role', 'tab');
-        b.setAttribute('aria-selected', String(id === this.tab));
-        b.classList.toggle('active', id === this.tab);
-        bar.append(b);
-      }
-      line.append(bar);
+    const bar = el('div', { className: 'race-tabs' });
+    bar.setAttribute('role', 'tablist');
+    for (const { id, title } of tabs) {
+      const b = button(title, title, () => {
+        if (id !== this.tab) {
+          this.page = 0;
+          this.picked = undefined;
+        }
+        this.tab = id;
+        // a click on the open page shows it again (its onShow refreshes it)
+        this.pageShown = undefined;
+        this.render();
+        this.fitPage();
+        this.redraw?.();
+      });
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(id === this.tab));
+      b.classList.toggle('active', id === this.tab);
+      bar.append(b);
+      if (id === MY_RACES) bar.append(button(t('races.button.new'), t('races.button.newTip'), () => this.create()));
     }
+    line.append(bar);
     if (filters) line.append(el('div', { className: 'race-filters' }, this.timeFilter, this.lapFilter));
     return line;
+  }
+
+  /** Makes a new race; the list shows it on "My races" once the editor closes. */
+  private create(): void {
+    this.tab = MY_RACES;
+    this.page = 0;
+    this.picked = undefined;
+    void this.host.races.create();
   }
 
   /** The plugins' buttons for a race (`races.raceActions`): those of its row (`row`) or all of them (`box`). */
@@ -1274,6 +1278,19 @@ export class RaceMap implements MapOverlay {
   }
 
   // ---------------------------------------------------------------- MapOverlay
+
+  /** The road editor's entry of the "Edit map" menu: its panel takes the race list's place; off while a race is edited or driven. */
+  mapTools(): MapTool[] {
+    const disabled = !!this.editor || this.host.races.racing;
+    return (this.host.roadEditor?.mapTools() ?? []).map((tool) => ({
+      ...tool,
+      disabled,
+      open: () => {
+        this.toggleList(false);
+        tool.open();
+      },
+    }));
+  }
 
   down(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
     const e = this.editor;

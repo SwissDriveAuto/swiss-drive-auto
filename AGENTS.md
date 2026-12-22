@@ -31,7 +31,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
+| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
@@ -52,7 +52,39 @@ If personal information is found in the history, stop and tell the owner; do not
 - Record decisions on the GitHub issue they belong to. When a change affects a format or a tool, update the README next to its code in the same change; for the engine API, `viewer/ENGINE.md` and `CHANGELOG.md`. When the direction of the project changes, update `docs/VISION.md`.
 - Tools do the real work. House models are built and edited through the project's command-line tools and the documented house schema, not by hand-editing 3D files.
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. The world frame is described in `tools/map/README.md` ("Frame").
-- Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
+- Google Street View and Google Photorealistic 3D Tiles are not a data source: no download, no automatic measuring or tracing, no Google image or texture in the repository or in a map.
+  - Exception, decided by the owner: the owner may share single screenshots, also from Street View, to show what a place looks like (what stands there, how a facade looks). Look at them, improve the map with our own models and textures, and do not raise the licence again. Keep the screenshots in a git-ignored folder under `data/`. For a special wall or surface, make a texture of the same type and colour (procedural, a recoloured open texture, or the owner's own photo). An object goes to OpenStreetMap only when the owner confirms from their own knowledge that it stands there today; place it from an allowed aerial image, and name the sources that were really used.
+
+### 3D models and textures: reuse first
+
+The owner wants to reuse what exists and to change it freely. Do not invent the wheel again, and do not raise licence doubts about the cases that this section allows.
+
+- **Search first.** Before you design or generate a 3D model or texture (furniture, street furniture, vehicles, animals, plants, landmarks), look for a free one. Start with `docs/open-3d-models.md` when it exists, then [Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com) (textures), [Kenney](https://kenney.nl), [Poly Pizza](https://poly.pizza) and the [3D Model Repository](https://3dmr.eu) of OpenStreetMap (landmarks). Say what you found and suggest to reuse, to change or to build. Simple shapes (a post, a kerb) need no search.
+- **Open licence: take it, change it, ship it.** This needs no question to the owner. You may cut, simplify, recolour, combine and rebuild the files into our own version.
+
+| Licence of the model or texture | What to do |
+|---|---|
+| CC0, public domain | Use and change it freely |
+| CC BY, MIT, BSD, Apache 2.0 | Use and change it freely, credit in `CREDITS.md`, keep the licence notice |
+| CC BY-SA, Free Art License | Use and change it freely, credit in `CREDITS.md`. Our changed version keeps the same licence, so keep it as its own file and do not merge it with files under other licences |
+
+- **Any other licence: take inspiration, build our own.** This covers non-commercial (NC), no-derivatives (ND), no licence at all, and commercial games. Look at the work, learn what makes it good, and make our own version of the same thing, as similar in idea and as good as you like. This also needs no question. Start from the real object, open data or an open model, not from the files of that work: a changed copy of its files keeps its licence, so do not commit one.
+- **Or ask the author.** When such a work would save much time, offer to draft a request for permission or for an open licence. With a written yes, use it like an open one. Keep drafts in `data/plans/`.
+- **Give the credit in [`CREDITS.md`](CREDITS.md).** Add each model, texture, sound or other file from others there in the same change: title, author, link, licence, files and changes. This is where we give every attribution that a licence asks for, so do not ask where it goes. MIT, BSD and Apache works also need their copyright and licence text in a file next to them. Read the licence on the page of the work itself: one site can hold several. When you remove a file, remove its line.
+- **Make it fit the game:** real size in metres, few triangles, small textures, the look of the objects around it.
+
+### Photos by the person you work for
+
+- When a place, a facade or a texture has no good open source, suggest that the person takes photos, where it is worth the walk. Give a short shot list: the place, what to take, from where and at which angle. The how-to is [`docs/photos-for-the-map.md`](docs/photos-for-the-map.md).
+- Everyone has a phone or a camera. The first time that more would help, ask once if the person has a drone, a 360° camera or an action camera, and keep the answer in your own memory, never in the repository. Do not suggest a device that the person does not have.
+- Photos stay in `data/personal/photos/` and are never committed (§1). A texture cut from the person's own photo of a public place may be, without metadata.
+
+### Give back to OpenStreetMap
+
+- We use OpenStreetMap data, so we give improvements back. When you find or add something real that OpenStreetMap lacks or has wrong (a bench, a speed table, a chicane, a missing crossing), tell the person you work for and offer to prepare the edit: the place, the tags and the source.
+- Only what stands there today goes to OpenStreetMap, and only when a person knows it from the place or sees it in a source that OpenStreetMap allows. Never send invented objects, guesses of the build (for example guessed street lamps), temporary things, or anything from Google.
+- A person checks each edit and uploads it with their own OpenStreetMap account. Never upload, and never create map notes, on your own: OpenStreetMap needs a discussion with its community before any [automated edit](https://wiki.openstreetmap.org/wiki/Automated_Edits_code_of_conduct) or [import](https://wiki.openstreetmap.org/wiki/Import/Guidelines).
+- An edit shows its place and its author in public. Prepare none for the owner's home or its surroundings unless the owner asks for it, and keep the prepared files out of git (§1).
 
 ### Texts and languages
 
@@ -67,6 +99,23 @@ If personal information is found in the history, stop and tell the owner; do not
 - **Actions** on an item (start, route, duplicate, edit, delete, …) are small **icon buttons** on the **right** of the item's row (`iconButton`, icons in `ICONS`), each with a tooltip and `aria-label` naming the action; a dangerous one (delete) asks once more in words. Text buttons stay for the few main commands of a panel.
 - **Escape** closes the topmost open dialog or box first (an editor, a picked item's box), and only then what is under it (for example the map).
 - Shortcuts named by a letter (Ctrl+Z, Ctrl+S) follow the letter of the player's keyboard layout (`shortcutLetter` in `viewer/src/race-editor.ts`; QWERTZ swaps Z and Y); game controls (WASD and the like) keep the key's position.
+
+### Test in the viewer
+
+- Test with the person's own saved races, but never on their files. The viewer saves races, drafts, best times and removals in the user folder: the `USER_DIR` that the person normally uses, or `data/user` when they set none. A `data/` link in a worktree leads to the real one.
+- Before you start the viewer for a test, or give someone a command to test with, copy the whole user folder to a new name, mark the time of the copy, and start the viewer on the copy and on another port:
+
+  ```sh
+  cp -aL <user folder> data/user-test-<task> && touch data/user-test-<task>/copied-at
+  USER_DIR=data/user-test-<task> MAP_DIR=<map> npm run viewer:dev -- --port 5180
+  ```
+
+  `-L` copies the real files when the folder is, or contains, a link. Without a user folder there is nothing to copy; set `USER_DIR` anyway.
+- Use a name that does not exist yet: earlier copies stay (§4). Check that the copy has as many races as the original.
+- Road styles and settings are saved in the browser, for each address, not in the user folder. The other port keeps the test away from the person's own ones, but it also starts without them, and they cannot be copied back.
+- Tell the person that what they save in the test stays in the copy until they ask to have it copied back, and that road styles from the test stay in the browser at the test address.
+- Before you clean up after the test, list the files that changed since the copy, on both sides: `find -L <folder> -type f -cnewer data/user-test-<task>/copied-at`, once for the copy and once for the original. When the copy has new or changed things (races, drafts, removals, best times), list them by name and ask which ones to copy back to the original user folder, and whether the copy can go.
+- Copy back only what the person chose. Some files hold many things: all removed trees are in `removals/trees.json`, and all players' times for a race are in one file in `results/`. When the person chose only some of them, or the original changed too, add the chosen entries to the original file instead of replacing it. When both sides changed the same thing, ask which one to keep. Delete the copy only after a yes (§4).
 
 ### Other hosts
 

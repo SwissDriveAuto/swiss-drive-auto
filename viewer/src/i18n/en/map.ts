@@ -8,6 +8,8 @@ export const map = {
   'map.button.teleport.choose': 'Choose a point first: click the map or search',
   'map.button.centre.title': 'Centre on your position (C; pad Y)',
   'map.button.close.title': 'Close the map (M or Esc; pad B)',
+  'map.button.edit': 'Edit map',
+  'map.button.edit.title': 'Tools that change the map',
   'map.button.copy': 'Copy',
   'map.binding.keyPad': '{key}; pad {pad}',
   'map.binding.pad': 'pad {pad}',

@@ -4,8 +4,7 @@ import type { races as en } from '../en/races.ts';
 export const races: Messages<typeof en> = {
   // the races panel on the map
   'races.panel.title': 'Curse',
-  'races.list.show': 'Arată cursele',
-  'races.list.showCount': 'Arată cursele ({count})',
+  'races.panel.titleCount': 'Curse ({count})',
   'races.list.showTip': 'Arată lista curselor și steagurile de start pe hartă',
   'races.list.hideTip': 'Ascunde lista curselor și steagurile de start',
   'races.list.newRace': 'Cursă nouă',

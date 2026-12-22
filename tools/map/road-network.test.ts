@@ -282,10 +282,10 @@ describe('road network', () => {
     const valley = (e: number) => (e < 100 ? 510 - 0.1 * (e - E) : e > 140 ? 500 : 491);
     const n = net(
       [
-        road([[0, 50], [98, 50]]),
-        road([[98, 50], [100, 50]]),
+        road([[0, 50, 510], [98, 50, 500.2]]),
+        road([[98, 50, 500.2], [100, 50, 500.2]]),
         road([[100, 50, 500.2], [140, 50, 500.2]], { carried: true }),
-        road([[98, 50], [98, 120]], { kind: '3m Strasse', width: 3.4, markings: 'none' }),
+        road([[98, 50, 500.2], [98, 52, 500.2], [98, 120, 520.6]], { kind: '3m Strasse', width: 3.4, markings: 'none' }),
       ],
       (e, nn) => valley(e) + (nn > N + 52 ? 0.3 * (nn - N - 52) : 0),
     );

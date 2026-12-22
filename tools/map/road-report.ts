@@ -100,6 +100,9 @@ const percentile = (v: number[], q: number): number => {
   return s[Math.min(s.length - 1, Math.floor(q * s.length))]!;
 };
 
+/** The largest value, 0 without any (a whole block has too many samples to spread into Math.max). */
+const largest = (v: readonly number[]): number => v.reduce((a, b) => (b > a ? b : a), 0);
+
 /** Counts sign flips of the bank (in one frame) sampled every `step` m: from ≤ −2 % to ≥ +2 % or back within 10 m. */
 function flips(b: number[], step: number): number {
   let count = 0;
@@ -224,7 +227,7 @@ export function roadReport(lines: readonly RoadCentreline[], junctions: readonly
       if (near && far && kind === 'join') report.bank.nodeJump = Math.max(report.bank.nodeJump, Math.abs(near.b - far.b));
     }
   }
-  report.curvature = { crossing: Math.max(0, ...crossing), crossingP95: percentile(crossing, 0.95), crossingOver: crossing.filter((k) => k > 0.02).length, inside: Math.max(0, ...inside), insideP99: percentile(inside, 0.99) };
+  report.curvature = { crossing: largest(crossing), crossingP95: percentile(crossing, 0.95), crossingOver: crossing.filter((k) => k > 0.02).length, inside: largest(inside), insideP99: percentile(inside, 0.99) };
   report.acceleration = { crossing: report.curvature.crossing * v2, inside: report.curvature.inside * v2 };
   return report;
 }
