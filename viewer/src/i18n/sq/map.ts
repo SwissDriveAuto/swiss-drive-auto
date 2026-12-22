@@ -9,6 +9,8 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Zgjidh fillimisht një pikë: kliko në hartë ose kërko',
   'map.button.centre.title': 'Përqendro në pozicionin tënd (C; levë loje Y)',
   'map.button.close.title': 'Mbyll hartën (M ose Esc; levë loje B)',
+  'map.button.edit': 'Ndrysho hartën',
+  'map.button.edit.title': 'Mjete që ndryshojnë hartën',
   'map.button.copy': 'Kopjo',
   'map.binding.keyPad': '{key}; levë loje {pad}',
   'map.binding.pad': 'levë loje {pad}',

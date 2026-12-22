@@ -4,8 +4,7 @@ import type { races as en } from '../en/races.ts';
 export const races: Messages<typeof en> = {
   // the races panel on the map
   'races.panel.title': 'Cursas',
-  'races.list.show': 'Mussar cursas',
-  'races.list.showCount': 'Mussar cursas ({count})',
+  'races.panel.titleCount': 'Cursas ({count})',
   'races.list.showTip': 'Mussar la glista da cursas e las bandieras da partenza sin la charta',
   'races.list.hideTip': 'Zuppentar la glista da cursas e las bandieras da partenza',
   'races.list.newRace': 'Nova cursa',

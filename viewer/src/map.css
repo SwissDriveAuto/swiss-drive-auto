@@ -30,11 +30,49 @@
 #map-screen .map-top {
   top: 14px;
   left: 14px;
-  width: min(420px, calc(100vw - 28px));
+  /* beside the side panel (286 px with its padding, at the right) */
+  width: min(600px, calc(100vw - 328px));
+  box-sizing: border-box;
   padding: 6px;
 }
+/* the search and, to its right, the "Edit map" menu and the overlay's button (Races) */
+#map-screen .map-top-line {
+  display: flex;
+  gap: 6px;
+}
+#map-screen .map-top-line button {
+  flex: none;
+  white-space: nowrap;
+}
+#map-screen .map-top-line button.active {
+  background: #4b3a52;
+  border-color: #ff4fd8;
+}
+#map-screen .map-menu {
+  position: relative;
+  display: flex;
+}
+#map-screen .map-menu[hidden],
+#map-screen .map-menu-list[hidden] {
+  display: none;
+}
+#map-screen .map-menu-list {
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  background: #0c1116;
+}
+#map-screen .map-menu-list button {
+  text-align: left;
+}
 #map-screen .map-search {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   box-sizing: border-box;
   padding: 9px 11px;
   font: inherit;
@@ -239,18 +277,6 @@
   padding: 4px 7px;
   user-select: text;
 }
-#map-screen .race-new {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 0;
-}
-#map-screen .race-new .race-search {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
 /* the edited race's name: a click on it changes it in place (race-map.ts `nameHead`) */
 #map-screen .race-name-view {
   display: flex;
@@ -278,7 +304,8 @@
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
-  width: min(960px, calc(100vw - 320px));
+  width: min(982px, calc(100vw - 328px));
+  box-sizing: border-box;
   /* never narrower than the table at its narrowest (names and kinds wrapped, the actions on one line) */
   min-width: min-content;
 }
@@ -629,4 +656,48 @@
 }
 #map-screen .map-attribution a {
   color: #b8c7cf;
+}
+
+/* a narrow screen: the search line over the whole width, the side panel under it; an open races panel takes the side panel's place */
+@media (max-width: 840px) {
+  #map-screen .map-top {
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+  #map-screen .map-side {
+    top: 74px;
+    right: 8px;
+    width: min(260px, calc(100vw - 190px));
+  }
+  #map-screen .map-races,
+  #map-screen .map-races.with-table {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    min-width: 0;
+  }
+  #map-screen .map-races.collapsed {
+    right: auto;
+    max-width: 130px;
+  }
+  #map-screen:has(.map-races:not(.collapsed, [hidden])) .map-side {
+    display: none;
+  }
+}
+/* a phone: the buttons on a second line under the search, the panels below them */
+@media (max-width: 560px) {
+  #map-screen .map-top-line {
+    flex-wrap: wrap;
+  }
+  #map-screen .map-top-line .map-search {
+    flex: 1 1 100%;
+  }
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-side,
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-races {
+    top: 112px;
+  }
+  #map-screen .map-races {
+    max-height: calc(100vh - 190px);
+  }
 }

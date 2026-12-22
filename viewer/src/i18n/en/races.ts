@@ -2,8 +2,7 @@
 export const races = {
   // the races panel on the map
   'races.panel.title': 'Races',
-  'races.list.show': 'Show races',
-  'races.list.showCount': 'Show races ({count})',
+  'races.panel.titleCount': 'Races ({count})',
   'races.list.showTip': 'Show the race list and the start flags on the map',
   'races.list.hideTip': 'Hide the race list and the start flags',
   'races.list.newRace': 'New race',

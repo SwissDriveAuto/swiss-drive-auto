@@ -4,8 +4,7 @@ import type { races as en } from '../en/races.ts';
 export const races: Messages<typeof en> = {
   // the races panel on the map
   'races.panel.title': 'Rennen',
-  'races.list.show': 'Rennen zeigen',
-  'races.list.showCount': 'Rennen zeigen ({count})',
+  'races.panel.titleCount': 'Rennen ({count})',
   'races.list.showTip': 'Rennliste und Startflaggen auf der Karte zeigen',
   'races.list.hideTip': 'Rennliste und Startflaggen ausblenden',
   'races.list.newRace': 'Neues Rennen',
