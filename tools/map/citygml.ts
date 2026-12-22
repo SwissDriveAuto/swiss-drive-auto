@@ -148,15 +148,23 @@ const firstPoint = (xml: string): [number, number] | undefined => {
  * whose first point does not pass is skipped before it is parsed.
  */
 export async function* readBuildings(file: string, area: Rect, margin = 500, wanted: (p: [number, number]) => boolean = () => true): AsyncGenerator<CityBuilding> {
-  let buf = '';
+  // the text since the last whole member, in pieces: joined only when a member ends in it, as a member can span hundreds of pieces
+  let pieces: string[] = [];
+  let tail = '';
   const near = (p: [number, number] | undefined) =>
     !p || (wanted(p) && p[0] >= area.minE - margin && p[0] <= area.maxE + margin && p[1] >= area.minN - margin && p[1] <= area.maxN + margin);
   for await (const chunk of gmlText(file)) {
-    buf += chunk;
-    const end = buf.lastIndexOf(MEMBER_END);
-    if (end < 0) continue;
-    const complete = buf.slice(0, end + MEMBER_END.length);
-    buf = buf.slice(end + MEMBER_END.length);
+    pieces.push(chunk);
+    // the end tag may be split between two pieces
+    const recent = tail + chunk;
+    tail = recent.slice(1 - MEMBER_END.length);
+    if (!recent.includes(MEMBER_END)) continue;
+    const buf = pieces.join('');
+    const end = buf.lastIndexOf(MEMBER_END) + MEMBER_END.length;
+    const complete = buf.slice(0, end);
+    const rest = buf.slice(end);
+    pieces = [rest];
+    tail = rest.slice(1 - MEMBER_END.length);
     let from = 0;
     for (;;) {
       const start = complete.indexOf('<core:cityObjectMember', from);
