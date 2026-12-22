@@ -73,7 +73,8 @@ If personal information is found in the history, stop and tell the owner; do not
 - Test with the person's own saved races, but never on their files. The viewer saves races, best times and removals in the user folder (`USER_DIR`, default `data/user`), and a `data/` link in a worktree leads to the real one.
 - Before you start the viewer for a test, or give someone a command to test with, copy the whole user folder to a new name and point `USER_DIR` at the copy: `cp -a data/user data/user-test-<task>`, then `USER_DIR=data/user-test-<task> MAP_DIR=<map> npm run viewer:dev`. Without a user folder there is nothing to copy; set `USER_DIR` anyway.
 - Use a name that does not exist yet: earlier copies stay (§4). Check that the copy has as many races as the original.
-- Tell the person that what they save in the test stays in the copy.
+- Tell the person that what they save in the test stays in the copy until they ask to have it copied back.
+- Before you clean up after the test, compare the two folders (`diff -rq data/user data/user-test-<task>`). When the copy has new or changed things (races, drafts, removals, best times), list them by name and ask which ones to copy back to the main user folder, and whether the copy can go. Copy back only what the person chose. When the original of a file has changed since the copy was made too, say so and ask before you replace it. Delete the copy only after a yes (§4).
 
 ### Other hosts
 
