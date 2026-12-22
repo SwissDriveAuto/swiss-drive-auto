@@ -14,7 +14,7 @@
  * git-ignored personal folder.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Connect } from 'vite';
@@ -66,12 +66,12 @@ export function downloadsByBlock(entries: readonly ManifestEntry[]): Record<stri
   return out;
 }
 
-/** The block.json of every block folder in the map folder. */
+/** The block.json of every block folder in the map folder (also one linked from another map folder). */
 export function builtBlocks(mapDir: string): Record<string, BlockState> {
   const out: Record<string, BlockState> = {};
   if (!existsSync(mapDir)) return out;
   for (const d of readdirSync(mapDir, { withFileTypes: true })) {
-    if (!d.isDirectory()) continue;
+    if (!d.isDirectory() && !(d.isSymbolicLink() && statSync(path.join(mapDir, d.name), { throwIfNoEntry: false })?.isDirectory())) continue;
     try {
       const s = JSON.parse(readFileSync(path.join(mapDir, d.name, 'block.json'), 'utf8')) as BlockState;
       if (s.id === d.name) out[s.id] = s;

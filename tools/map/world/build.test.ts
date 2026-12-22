@@ -69,6 +69,11 @@ describe('world build', () => {
     assert.deepEqual([swiss.crs.horizontal, swiss.crs.vertical, swiss.attribution], ['EPSG:2056', 'LN02', open.attribution]);
     assert.deepEqual(swiss.sources.map((x) => x.collection), ['open-data', 'open-data']);
     assert.equal(swiss.sources[0]!.dataset, 'Copernicus DEM GLO-30');
+    // a folder with files of both, as a strip across the border: each under its own name
+    const [first, ...rest] = opts.files.terrain;
+    const terrain = [{ ...first!, entry: { ...first!.entry, open: 'all' as const } }, ...rest];
+    const both = (await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-mixed'), files: { ...opts.files, terrain, open: { ...open, mixed: true } }, layers: ['terrain'], levels: [0] })).manifest;
+    assert.deepEqual(both.sources.map((x) => [x.dataset, x.collection]), [['swissALTI3D', 'ch.swisstopo.swissalti3d'], ['Copernicus DEM GLO-30', 'open-data'], ['SWISSIMAGE', 'ch.swisstopo.swissimage-dop10']]);
     const local = await build('world-open-local', { ...open, frame });
     assert.deepEqual([local.crs.horizontal, local.crs.vertical, 'projection' in local.crs && local.crs.projection], ['local', 'EGM2008', frame]);
   });
