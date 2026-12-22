@@ -31,6 +31,27 @@ MAP_DIR=data/osm-<name>/ch npm run viewer:dev
 - **The manifest** says LV95 and LN02 (`crs`) and carries the credits of the open data. `area.json` lists the cells: `blocks --area` builds these and leaves the rest of each block coarse.
 - **Other cells later:** an import replaces the source files listed in its folder. Name all the cells again, or use a new folder; else a later build of the same blocks finds no data for the cells of before.
 
+## Blocks across the Swiss border (strip)
+
+`strip` lets a Swiss map go on beyond the border. It makes the source files of whole 16 km blocks: the swisstopo files inside the country, open data outside it. The blocks take the place of the Swiss blocks of the same name, because the viewer shows one block per place.
+
+```sh
+npm run osm:import -- cut --osm data/osm/<neighbour>.osm.pbf --blocks 2592-1200 --out data/ch-border-<name>
+npm run osm:import -- strip --blocks 2592-1200 --width 3 --out data/ch-border-<name>
+npm run blocks -- build --data-dir data/ch-border-<name> --area data/ch-border-<name>/area.json --yes
+MAP_DIR=data/ch-border-<name>/ch npm run viewer:dev
+```
+
+- **The extract:** only the ground outside Switzerland is read from it, so the extract of the neighbouring region is enough. Where two countries meet at the Swiss border, join theirs (see the next section).
+- **What you need:** swissBOUNDARIES3D, swissTLM3D and the terrain, imagery and buildings of the blocks in the normal data folder (`npm run blocks -- download`; another folder with `--swiss`). They are read where they are and never changed: the new `manifest.json` lists them by relative path, so do not move one of the two folders alone.
+- **Which cells:** `--blocks`, `--box` or `--cells` say where to look. Of these, the strip takes the 1 km cells up to `--width` km (default 3) beyond the border, and those the border runs through. An enclave counts as outside. `area.json` lists them together with the country's own cells in the same blocks.
+- **Terrain and imagery** are chosen per cell: a cell with a swisstopo file keeps it, also where the border runs through it (these files are full squares).
+- **Roads, streams and railways** are cut at the border line. swissTLM3D lines that lie wholly beyond it are left out, as OpenStreetMap has them too.
+- **Areas and buildings** of OpenStreetMap are kept when most of their corners lie outside, water when any does. A building that swisstopo has already is not added again.
+- **One GeoPackage** (`osm_<id>.gpkg.zip`) holds both sides. The manifest of the built map credits swisstopo and the open data, and the block falls under the ODbL when you publish it.
+- **Not done yet:** the ground has a step where the two terrains meet ([#59](https://github.com/firepol-ai/your-map-your-rules/issues/59)), and a road ends at the border on both sides, up to some metres apart, without a link for the route planner ([#60](https://github.com/firepol-ai/your-map-your-rules/issues/60)).
+- **Next to other Swiss blocks:** to see the blocks with their neighbours, put them in one map folder, for example with links to the blocks of `data/ch`.
+
 ## A square across a border
 
 An extract holds one country or region. For a square that touches two of them, join their extracts into one file first. You need [osmium-tool](https://osmcode.org/osmium-tool/) (`dnf install osmium-tool`, `apt install osmium-tool` or `brew install osmium-tool`).
@@ -54,7 +75,7 @@ Then run the three commands at the top with `--osm data/osm/<name>.osm.pbf`. `os
 
 ## OpenStreetMap world or swisstopo world
 
-Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is much more exact. Outside it, OpenStreetMap is the only source this project can use. A world is made from one source or the other: the two are not mixed yet. A design for adding OpenStreetMap details to the Swiss maps is [at the end of this page](#design-openstreetmap-additions-to-the-swiss-maps).
+Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is much more exact. Outside it, OpenStreetMap is the only source this project can use. A world is made from one source or the other; only blocks across the border hold both, each on its own side ([strip](#blocks-across-the-swiss-border-strip)). A design for adding OpenStreetMap details to the Swiss maps is [at the end of this page](#design-openstreetmap-additions-to-the-swiss-maps).
 
 | | swisstopo world | OpenStreetMap world (this tool) |
 |---|---|---|
