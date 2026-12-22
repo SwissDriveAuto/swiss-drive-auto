@@ -146,7 +146,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `userStore` | The user store the game runs with (undefined: none). |
 | `races` | Shared races and going to a start, see "Shared races" below. |
 | `beforeRun(hook)` | Registers a hook asked before every counted run is put on the line; returns its removal. See "Shared races". |
-| `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. |
+| `settings` | `get()` a copy of the stored settings, `options()` the options in effect, `apply(settings)` applies and saves them (as the settings page does). Changing a copy changes nothing until it is applied. For example `options.xmasEdition` lays snow on the land in the game look (off by default, the picture only). |
 | `note(text)` | Shows a note at the top of the screen. |
 | `locale` | The language the game runs in (fixed for the game's life). A plugin shows its own texts in it. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |

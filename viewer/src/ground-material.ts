@@ -322,7 +322,8 @@ vec3 vtGroundColour() {
   ac *= mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), slabs);
   // winter: the snow takes its part of the open ground (no texture lookups in the branch)
   if (vtSnow > 0.0) {
-    float lie = vtSnow * vtSnowLie(macro, mid, dB1.a, gd, k) * smoothstep(0.55, 0.8, n.y);
+    // (the blades stick out close by only: from afar their fine pattern would shimmer)
+    float lie = vtSnow * vtSnowLie(macro, mid, dB1.a, mix(gd, 0.5, smoothstep(30.0, 200.0, dist)), k) * smoothstep(0.55, 0.8, n.y);
     // from afar the forest is its crowns, which hold less than the floor
     float lieForest = lie * mix(0.75, 0.35, smoothstep(120.0, 700.0, dist));
     vec4 taken = vec4(grass, wet, gravel, scree) * lie * vec4(1.0, 0.75, 0.8, 0.7);
