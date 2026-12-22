@@ -349,6 +349,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let floors: Floor[] = [];
   let roof: Object3D | undefined;
   let house: Group | undefined;
+  /** Whether the house loaded to the end: only then the help names its keys (a failed load leaves `house` half built). */
+  let houseReady = false;
   /** The scenery around the house: the world package (streamed by distance). */
   let scenery: Scenery | undefined;
   /** The same, when it is a world package. */
@@ -535,13 +537,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
   }
 
-  /** The help and the pad layout; without a house (also: not loaded yet) they name none of its keys. */
+  /** The help and the pad layout; without a house (also: not loaded yet, or failed to load) they name none of its keys. */
   function renderHelpPanels(b: Bindings): void {
-    const hide = helpHidden(hiddenActions, !!house);
+    const hide = helpHidden(hiddenActions, houseReady);
     renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), b, keyLayout, hide);
     renderPadLayout($<HTMLTableElement>('help-pad-keys'), b, hide);
     // the engine's own catalog text, with its <kbd> tags
-    $('help-vr').innerHTML = t(house ? 'game.help.vr' : 'game.help.vrNoHouse');
+    $('help-vr').innerHTML = t(houseReady ? 'game.help.vr' : 'game.help.vrNoHouse');
   }
 
   /** Applies and saves settings (the settings page, plugins) and tells the plugins. */
@@ -924,6 +926,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       splash.step(t('game.loading.house'), 0.7, 0.8);
       const surfaces = await loadHouse(houseFiles, plan, loader, !!options.house?.interior);
       alive();
+      houseReady = true;
       renderHelpPanels(settings.bindings);
       info.push(t(roof ? 'game.status.houseRoof' : 'game.status.house', { floors: floors.length, surfaces }));
     }
@@ -995,7 +998,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      showHint(house ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
+      showHint(houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
     } else {
       const start = spawns[0]!;
       walker.respawnTo.set(start.x, start.y, start.z);
