@@ -9,6 +9,8 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Escolhe primeiro um ponto: clica no mapa ou pesquisa',
   'map.button.centre.title': 'Centrar na tua posição (C; comando Y)',
   'map.button.close.title': 'Fechar o mapa (M ou Esc; comando B)',
+  'map.button.edit': 'Editar mapa',
+  'map.button.edit.title': 'Ferramentas que alteram o mapa',
   'map.button.copy': 'Copiar',
   'map.binding.keyPad': '{key}; comando {pad}',
   'map.binding.pad': 'comando {pad}',

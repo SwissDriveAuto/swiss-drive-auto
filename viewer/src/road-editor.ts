@@ -2,7 +2,7 @@ import { DesignLayer, edit, layouts, markings, selection, surfaces, type Span, t
 import { RibbonDesign } from './road-ribbon.ts';
 import type { NavGraph, Snap } from './route.ts';
 import { t } from './locale.ts';
-import type { MapOverlay } from './map-screen.ts';
+import type { MapOverlay, MapTool } from './map-screen.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
 
 const colours = ['#414852', '#807b72', '#a77145', '#bcb8a9', '#99806b', '#848e99', '#bea994', '#d5c7ad'];
@@ -50,6 +50,16 @@ export class RoadEditor implements MapOverlay {
     this.via = false;
     this.message = message;
     this.refresh();
+  }
+  /** The editor's entry of the "Edit map" menu (none when the layer is read-only). */
+  mapTools(): MapTool[] {
+    if (!this.layer.writable) return [];
+    return [{ id: 'roads', label: this.stale ? t('edit.road.openStale', { count: this.stale }) : t('edit.road.open'), open: () => this.openPanel() }];
+  }
+  private openPanel() {
+    if (this.open) return;
+    this.open = true;
+    this.clear();
   }
   close() {
     if (!this.open) return;
@@ -121,16 +131,9 @@ export class RoadEditor implements MapOverlay {
       panel.hidden = !panel.textContent;
       return;
     }
-    if (!this.open) {
-      // closed: the button that opens it
-      panel.append(
-        button(this.stale ? t('edit.road.openStale', { count: this.stale }) : t('edit.road.open'), () => {
-          this.open = true;
-          this.clear();
-        }),
-      );
-      return;
-    }
+    // closed: nothing here, the map's "Edit map" menu opens it (`mapTools`)
+    panel.hidden = !this.open;
+    if (!this.open) return;
     // open: its title with the × on the right (AGENTS.md "User interface")
     panel.append(titleRow(t('edit.road.open'), closeButton(t('edit.road.close'), () => this.close())));
     const hint = document.createElement('small');

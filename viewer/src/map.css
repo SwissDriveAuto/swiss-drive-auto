@@ -31,11 +31,11 @@
   top: 14px;
   left: 14px;
   /* beside the side panel (286 px with its padding, at the right) */
-  width: min(480px, calc(100vw - 328px));
+  width: min(600px, calc(100vw - 328px));
   box-sizing: border-box;
   padding: 6px;
 }
-/* the search and, to its right, the overlay's button (Races) */
+/* the search and, to its right, the "Edit map" menu and the overlay's button (Races) */
 #map-screen .map-top-line {
   display: flex;
   gap: 6px;
@@ -47,6 +47,28 @@
 #map-screen .map-top-line button.active {
   background: #4b3a52;
   border-color: #ff4fd8;
+}
+#map-screen .map-menu {
+  position: relative;
+  display: flex;
+}
+#map-screen .map-menu[hidden],
+#map-screen .map-menu-list[hidden] {
+  display: none;
+}
+#map-screen .map-menu-list {
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  background: #0c1116;
+}
+#map-screen .map-menu-list button {
+  text-align: left;
 }
 #map-screen .map-search {
   flex: 1;
@@ -661,5 +683,21 @@
   }
   #map-screen:has(.map-races:not(.collapsed, [hidden])) .map-side {
     display: none;
+  }
+}
+/* a phone: the buttons on a second line under the search, the panels below them */
+@media (max-width: 560px) {
+  #map-screen .map-top-line {
+    flex-wrap: wrap;
+  }
+  #map-screen .map-top-line .map-search {
+    flex: 1 1 100%;
+  }
+  #map-screen:has(.map-top-line button) .map-side,
+  #map-screen:has(.map-top-line button) .map-races {
+    top: 112px;
+  }
+  #map-screen .map-races {
+    max-height: calc(100vh - 190px);
   }
 }

@@ -246,7 +246,9 @@ Since spec v0.12 the road meshes carry road coordinates (see `tools/map/README.m
 
 ### Road styles
 
-Open Road styles on the map and click two road points. The highlighted path follows the shortest connected graph geometry in either direction, including partial first and last edges. Via point steers it through one branch. A tie at a crossing needs a click farther along the desired road. Disconnected or retraced selections are rejected.
+**Edit map**, to the right of the map's search, is the menu of the tools that change the map (`MapTool` in `src/map-screen.ts`; an overlay gives its entries with `mapTools`). It is off while a race is edited or driven. Its first entry is Road styles.
+
+Open Road styles there and click two road points. The highlighted path follows the shortest connected graph geometry in either direction, including partial first and last edges. Via point steers it through one branch. A tie at a crossing needs a click farther along the desired road. Disconnected or retraced selections are rejected.
 
 Cantonal, village, worn rural, country and two or three lane motorway presets set initial markings and surface. Change either independently. Choose fresh or worn asphalt, compacted dirt, gravel, rounded cobbles, straight or fan setts, or slabs. Close the map to inspect the preview while driving. Reopen it to apply, reset the selected span to map style or cancel. Apply, reset, undo and redo save the layer. Undo history lasts for the visit.
 

@@ -8,6 +8,7 @@
  * default: the `map-teleport` binding) takes the player to the destination
  * (teleport.ts). M or Esc closes it.
  */
+import { MapMenu } from './map-menu.ts';
 import { choosePad, type PadState } from './gamepad.ts';
 import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles.ts';
 import { pointFallback, type LabelKind } from './place-label.ts';
@@ -63,11 +64,24 @@ export interface MapScreenHost {
   overlay?: MapOverlay;
 }
 
+/** An entry of the map's "Edit map" menu: a tool that changes the map (road styles, …). */
+export interface MapTool {
+  /** Stable, e.g. `roads`. */
+  id: string;
+  label: string;
+  /** Cannot be used now (a race is edited or driven). */
+  disabled?: boolean;
+  /** Opens the tool's panel. */
+  open(): void;
+}
+
 /** A layer over the map with its own panel, drawing, pointer and keys (world coordinates; `k` the device pixel ratio). */
 export interface MapOverlay {
   readonly panel: HTMLElement;
   /** A button of the overlay on the search's line, to its right (the races panel's). */
   readonly topButton?: HTMLElement;
+  /** The overlay's entries of the "Edit map" menu, asked for each time the map is drawn or the menu opens (without any there is no menu). */
+  mapTools?(): readonly MapTool[];
   /** Set by the map: ask for a redraw. */
   redraw?: () => void;
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void;
@@ -100,6 +114,7 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
   return {
     panel,
     ...(topButton ? { topButton } : {}),
+    mapTools: () => list.flatMap((o) => o.mapTools?.() ?? []),
     set redraw(fn: (() => void) | undefined) {
       for (const o of list) o.redraw = fn;
     },
@@ -153,6 +168,8 @@ export class MapScreen {
   private readonly pointCoords = el('span', { className: 'map-coords-text' });
   private readonly pointRow: HTMLElement;
   private readonly scale: HTMLElement;
+  /** "Edit map" beside the search: the tools that change the map. */
+  private readonly editMenu: MapMenu;
   private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
   private open = false;
   private dirty = true;
@@ -175,6 +192,7 @@ export class MapScreen {
     this.painter = new MapPainter(host.data);
     host.data.onLoad = () => (this.dirty = true);
     this.search = el('input', { type: 'search', placeholder: t('map.search.placeholder'), className: 'map-search', spellcheck: false, autocomplete: 'off' });
+    this.editMenu = new MapMenu(t('map.button.edit'), t('map.button.edit.title'), () => host.overlay?.mapTools?.() ?? [], this.listening.signal);
     this.results = el('ul', { className: 'map-results' });
     this.status = el('div', { className: 'map-status' });
     this.here = el('div', { className: 'map-here' });
@@ -217,7 +235,7 @@ export class MapScreen {
       'div',
       { id: 'map-screen', hidden: true },
       this.canvas,
-      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
+      el('div', { className: 'map-panel map-top' }, el('div', { className: 'map-top-line' }, this.search, this.editMenu.root, ...(host.overlay?.topButton ? [host.overlay.topButton] : [])), this.results),
       el('div', { className: 'map-panel map-side' }, close, this.here, youRow, this.pointRow, this.status, el('div', { className: 'map-buttons' }, this.teleportButton, this.clearButton, centre)),
       (this.keysHelp = el('div', { className: 'map-panel map-keys' })),
       // the bottom right: the scale over the credits, which wrap beside the keys help instead of running under it
@@ -271,6 +289,7 @@ export class MapScreen {
     if (!this.open) return;
     this.open = false;
     this.root.hidden = true;
+    this.editMenu.close();
     this.search.blur();
     this.drag = undefined;
     this.host.onClose();
@@ -443,6 +462,7 @@ export class MapScreen {
         this.pointCoords.textContent = `E ${pt.e} N ${pt.n}`;
       }
     }
+    this.editMenu.update();
     this.clearButton.disabled = !dest;
     this.teleportButton.disabled = !dest;
     this.teleportButton.title = dest ? this.teleportTitle(dest.label) : t('map.button.teleport.choose');
@@ -804,6 +824,11 @@ export class MapScreen {
     // keys while the map is open (the viewer's own keys are paused)
     window.addEventListener('keydown', (e) => {
       if (!this.open || e.target === this.search || e.timeStamp < this.openedAt) return;
+      // the open menu is on top: Escape closes it first
+      if (e.code === 'Escape' && this.editMenu.isOpen) {
+        e.preventDefault();
+        return this.editMenu.close();
+      }
       // typing in a field of the overlay's panel
       if ((e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) && !this.host.overlay?.keyInField?.(e)) return;
       if (this.host.overlay?.key?.(e)) {

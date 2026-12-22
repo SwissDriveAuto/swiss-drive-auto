@@ -16,7 +16,7 @@
  */
 import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
-import type { MapOverlay } from './map-screen.ts';
+import type { MapOverlay, MapTool } from './map-screen.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
@@ -1278,6 +1278,19 @@ export class RaceMap implements MapOverlay {
   }
 
   // ---------------------------------------------------------------- MapOverlay
+
+  /** The road editor's entry of the "Edit map" menu: its panel takes the race list's place; off while a race is edited or driven. */
+  mapTools(): MapTool[] {
+    const disabled = !!this.editor || this.host.races.racing;
+    return (this.host.roadEditor?.mapTools() ?? []).map((tool) => ({
+      ...tool,
+      disabled,
+      open: () => {
+        this.toggleList(false);
+        tool.open();
+      },
+    }));
+  }
 
   down(x: number, z: number, ev: PointerEvent, mpp: number): boolean {
     const e = this.editor;

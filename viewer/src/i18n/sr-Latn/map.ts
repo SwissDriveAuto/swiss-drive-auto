@@ -9,6 +9,8 @@ export const map: Messages<typeof en> = {
   'map.button.teleport.choose': 'Prvo izaberi tačku: klikni na mapu ili pretraži',
   'map.button.centre.title': 'Centriraj na svoj položaj (C; gejmped Y)',
   'map.button.close.title': 'Zatvori mapu (M ili Esc; gejmped B)',
+  'map.button.edit': 'Uredi mapu',
+  'map.button.edit.title': 'Alatke koje menjaju mapu',
   'map.button.copy': 'Kopiraj',
   'map.binding.keyPad': '{key}; gejmped {pad}',
   'map.binding.pad': 'gejmped {pad}',
