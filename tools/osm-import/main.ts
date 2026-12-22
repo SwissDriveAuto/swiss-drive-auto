@@ -28,7 +28,8 @@ import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 import { swissBuildings } from './swiss-buildings.ts';
-import { Border, filledHeights, GROUND_GSD, joinedGround, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
+import { GROUND_GSD, joinHeights, shareAround, stillWater, SwissGround, type Seam } from './seam.ts';
+import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
@@ -146,15 +147,31 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const cols = (wide.maxE - wide.minE) / GSD;
   const rows = (wide.maxN - wide.minN) / GSD;
   const heights = new Float32Array(cols * rows);
+  const lakes = strip ? stillWater(surface) : undefined;
+  const lakeShare = new Float32Array(strip ? cols * rows : 0);
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       const g = crs.toWgs84({ e: wide.minE + (c + 0.5) * GSD, n: wide.maxN - (r + 0.5) * GSD });
       heights[r * cols + c] = sampleRaster(terrain, g.lon, g.lat, 0, true) + area.lift;
+      if (lakes) lakeShare[r * cols + c] = sampleRaster(lakes, g.lon, g.lat);
     }
   const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: rows, bands: 1, data: heights };
-  const open = (e: number, n: number): number => sampleRaster(grid, e, n);
+  const trees = await treeCover(crs, wide);
+  let open = (e: number, n: number): number => sampleRaster(grid, e, n);
   // roads and buildings stand on the ground the map shows: swisstopo's, where its files reach beyond the border
-  const ground = strip ? await joinedGround(strip.terrainTiles.filter((t) => nearOutside(strip.border, t.rect.minE / KM, t.rect.minN / KM)), open) : open;
+  let ground = open;
+  let seam: Seam | undefined;
+  if (strip) {
+    const mask = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (trees(wide.minE + (c + 0.5) * GSD, wide.maxN - (r + 0.5) * GSD)) mask[r * cols + c] = 1;
+    // the files near the border, and those beside a cell without one, where the open data goes on
+    const swiss = await SwissGround.read(strip.terrainTiles.filter(({ rect: t }) => nearOutside(strip.border, t.minE / KM, t.minN / KM) || [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => !strip.terrain.has(`${t.minE / KM + i},${t.minN / KM + j}`)))));
+    seam = joinHeights({ heights: grid, trees: shareAround(mask, cols, rows), lakes: lakeShare }, swiss, strip.terrain);
+    open = seam.open;
+    ground = swiss.joined(open);
+    const span = (v: [number, number] | undefined): string => (v ? `${v[0].toFixed(1)} to ${v[1].toFixed(1)} m` : 'not measured');
+    log(`seam: ${seam.length.toFixed(0)} km; the open heights move by ${span(seam.offset.open)} on open ground and ${span(seam.offset.forest)} in forest; the median difference along it goes from ${seam.difference[0].toFixed(1)} to ${seam.difference[1].toFixed(1)} m, and is blended out`);
+  }
   let [low, high] = [Infinity, -Infinity];
   for (const h of heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
   log(`terrain: ${low.toFixed(0)} to ${high.toFixed(0)} m`);
@@ -173,7 +190,6 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
   // (spread into a new list: as arguments, a town's many rows would overflow the stack)
   land.tlm_areale_verkehrsareal = [...paved, ...land.tlm_areale_verkehrsareal!];
-  const trees = await treeCover(crs, wide);
   const wooded: Row[] = [];
   for (const rect of area.cells) {
     const mask = new Uint8Array(COVER * COVER);
@@ -215,7 +231,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
   for (const rect of area.ring) {
     const { minE: e, minN: n } = rect;
     const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
-    if (!strip?.terrain.has(`${e / KM},${n / KM}`)) await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, open, epsg), '2021-01-01T00:00:00Z');
+    if (!strip?.terrain.has(`${e / KM},${n / KM}`)) {
+      // beside the Swiss heights as fine as these. In a strip with a pixel more on each side: the build resamples a file that is coarser than its neighbour on its own, and would leave steps between two of them
+      const [gsd, more] = [seam?.fine.has(`${e / KM},${n / KM}`) ? GROUND_GSD : GSD, seam ? 1 : 0];
+      await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${e / KM}-${n / KM}_${gsd}_2056.tif`, heightTiff(e - more * gsd, n + KM + more * gsd, gsd, KM / gsd + 2 * more, open, epsg), '2021-01-01T00:00:00Z');
+    }
     if (strip?.imagery.has(`${e / KM},${n / KM}`)) continue;
     const image = images.get(`${e}-${n}`);
     if (!image) {
