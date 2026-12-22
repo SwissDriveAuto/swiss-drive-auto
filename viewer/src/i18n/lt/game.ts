@@ -55,11 +55,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Dabar vairuoji automobilį',
-  'game.vehicle.now.bike': 'Dabar važiuoji motokroso motociklu',
+  'game.vehicle.now.bike': 'Dabar važiuoji motociklu',
   'game.vehicle.chosen.car': 'Transporto priemonė: automobilis',
-  'game.vehicle.chosen.bike': 'Transporto priemonė: motokroso motociklas',
+  'game.vehicle.chosen.bike': 'Transporto priemonė: motociklas',
   'game.vehicle.chosenKeys.car': 'Transporto priemonė: automobilis ({keys} – įsėsti)',
-  'game.vehicle.chosenKeys.bike': 'Transporto priemonė: motokroso motociklas ({keys} – užsėsti)',
+  'game.vehicle.chosenKeys.bike': 'Transporto priemonė: motociklas ({keys} – užsėsti)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Pastatus ir medžius galima pašalinti pasaulio paketo lenktynių kūrimo įrankiuose; nė vienas pasaulio paketas neįkeltas.',

@@ -285,7 +285,7 @@ With a gamepad: RT throttle, LT brake and reverse, left stick steers (all analog
 
 ### Motorbike
 
-A motocross bike is the second vehicle (spec §12, v0.26; `src/bike.ts`, `src/bike-model.ts`). **F3** (pad **LB**, walking or driving) switches between the car and the bike, in place and at the same speed; before getting in it picks the vehicle V gives you. The choice is remembered (settings page, "Vehicles and speed": vehicle and the top speeds of the car and the motorbike, both 300 km/h by default since spec v0.32; 120 and 100 km/h are the built-in models' own).
+A motorbike is the second vehicle (spec §12, v0.26; `src/bike.ts`). It has two looks, chosen with the setting "Motorbike" (`bikeLook`, applied at once, also to the ghost): the blue and white motocross bike (default) and a red naked street bike whose rider wears a Santa hat. A look is only a look: physics, race class and leaderboards are the same. `src/bike-model.ts` poses the bike and the rider for every look; a look (`BikeDesign`: `src/bike-motocross.ts`, `src/bike-naked.ts`) gives the places of the seat, pegs and grips and builds the meshes with the helpers of `src/bike-parts.ts`. To add one: a design, its name in `BIKE_LOOKS` (`src/settings.ts`) and `BIKE_DESIGNS`, and its choice text in every language. **F3** (pad **LB**, walking or driving) switches between the car and the bike, in place and at the same speed; before getting in it picks the vehicle V gives you. The choice is remembered (settings page, "Vehicles and speed": vehicle and the top speeds of the car and the motorbike, both 300 km/h by default since spec v0.32; 120 and 100 km/h are the built-in models' own).
 
 | Key (on the bike) | Pad | Action |
 |---|---|---|

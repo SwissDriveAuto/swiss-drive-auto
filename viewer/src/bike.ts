@@ -1,5 +1,5 @@
 /**
- * The motocross motorbike of the driving mode: a pure arcade model with no
+ * The motorbike of the driving mode (its looks are in bike-model.ts): a pure arcade model with no
  * rendering, stepped at the car's fixed rate (vehicle.ts) and used through
  * the same `DriveVehicle` interface, so the driving mode, races, ramps,
  * ghosts and the HUD work with either.

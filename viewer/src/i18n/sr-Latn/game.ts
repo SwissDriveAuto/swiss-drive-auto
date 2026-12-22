@@ -54,11 +54,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Sada voziš auto',
-  'game.vehicle.now.bike': 'Sada voziš motokros motor',
+  'game.vehicle.now.bike': 'Sada voziš motor',
   'game.vehicle.chosen.car': 'Vozilo: auto',
-  'game.vehicle.chosen.bike': 'Vozilo: motokros motor',
+  'game.vehicle.chosen.bike': 'Vozilo: motor',
   'game.vehicle.chosenKeys.car': 'Vozilo: auto ({keys} da uđeš)',
-  'game.vehicle.chosenKeys.bike': 'Vozilo: motokros motor ({keys} da sedneš)',
+  'game.vehicle.chosenKeys.bike': 'Vozilo: motor ({keys} da sedneš)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Zgrade i drveće mogu da se uklone u editorima trka paketa sveta; nijedan paket sveta nije učitan.',

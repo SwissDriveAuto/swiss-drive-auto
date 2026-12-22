@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'anohu përpara',
   'bindings.action.driveView.label': 'Kamera pas makinës / mbi kapak (motor: mbi timon)',
   'bindings.action.driveView.short': 'kamera',
-  'bindings.action.vehicle.label': 'Ndrysho mjetin: makinë / motor motokrosi (edhe para se të hysh)',
+  'bindings.action.vehicle.label': 'Ndrysho mjetin: makinë / motor (edhe para se të hysh)',
   'bindings.action.vehicle.short': 'makinë / motor',
   'bindings.action.driveReset.label': 'Kthehu në rrugën më të afërt',
   'bindings.action.driveReset.short': 'kthehu në rrugë',

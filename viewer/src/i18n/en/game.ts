@@ -51,11 +51,11 @@ export const game = {
 
   // vehicles
   'game.vehicle.now.car': 'Now on the car',
-  'game.vehicle.now.bike': 'Now on the motocross motorbike',
+  'game.vehicle.now.bike': 'Now on the motorbike',
   'game.vehicle.chosen.car': 'Vehicle: car',
-  'game.vehicle.chosen.bike': 'Vehicle: motocross motorbike',
+  'game.vehicle.chosen.bike': 'Vehicle: motorbike',
   'game.vehicle.chosenKeys.car': 'Vehicle: car ({keys} gets on)',
-  'game.vehicle.chosenKeys.bike': 'Vehicle: motocross motorbike ({keys} gets on)',
+  'game.vehicle.chosenKeys.bike': 'Vehicle: motorbike ({keys} gets on)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Buildings and trees can be removed in the race designers of a world package; none is loaded.',

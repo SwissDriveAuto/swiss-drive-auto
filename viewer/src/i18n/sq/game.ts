@@ -53,11 +53,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Tani je në makinë',
-  'game.vehicle.now.bike': 'Tani je në motorin e motokrosit',
+  'game.vehicle.now.bike': 'Tani je në motor',
   'game.vehicle.chosen.car': 'Mjeti: makinë',
-  'game.vehicle.chosen.bike': 'Mjeti: motor motokrosi',
+  'game.vehicle.chosen.bike': 'Mjeti: motor',
   'game.vehicle.chosenKeys.car': 'Mjeti: makinë ({keys} për të hipur)',
-  'game.vehicle.chosenKeys.bike': 'Mjeti: motor motokrosi ({keys} për të hipur)',
+  'game.vehicle.chosenKeys.bike': 'Mjeti: motor ({keys} për të hipur)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Ndërtesat dhe pemët mund të hiqen te projektuesit e garave të një pakete bote; asnjë nuk është ngarkuar.',
