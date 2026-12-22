@@ -2,17 +2,19 @@
  * The ground of a strip across the border, without a step where swisstopo's
  * heights end and the open data begins. Only the open data changes:
  *
- * 1. Its height offset is measured against swissALTI3D where both exist, for
- *    each square kilometre, once for open ground and once for forest: GLO-30
- *    shows the tree tops there, about 10 m above the ground.
+ * 1. It is moved by its offset to swissALTI3D, measured where both exist
+ *    (`measureOffsets`): per square kilometre, once for open ground and once
+ *    for forest, as GLO-30 shows the tree tops there, about 10 m above the
+ *    ground; and per lake.
  * 2. What still differs along the edge of the Swiss heights is added in full
- *    beside it and fades out over `SEAM_BLEND` m.
+ *    beside it and fades out over `SEAM_BLEND` m (`joinHeights`).
  */
 import { CELL_SIZE } from '../lib/blocks.ts';
+import type { Converter } from '../lib/crs.ts';
 import type { Rect } from '../lib/geometry.ts';
 import type { RasterTile } from '../map/sources.ts';
 import { Mosaic } from '../map/world/mosaic.ts';
-import { sampleRaster, type Raster } from './rasters.ts';
+import { bareGround, BUILT_UP, sampleRaster, TREES, type Raster } from './rasters.ts';
 
 /** The resolution the map build reads its finest terrain at, m. */
 export const GROUND_GSD = 2;
@@ -63,18 +65,6 @@ export class SwissGround {
     return this.cells.get(`${e},${n}`)?.[(r - n * SIDE) * SIDE + c - e * SIDE] ?? Number.NaN;
   }
 
-  /** Every `step`-th pixel with data, in both directions. */
-  *points(step: number): Generator<EdgePoint> {
-    for (const key of this.cells.keys()) {
-      const [e, n] = key.split(',').map((v) => Number(v) * SIDE) as [number, number];
-      for (let r = step >> 1; r < SIDE; r += step)
-        for (let c = step >> 1; c < SIDE; c += step) {
-          const h = this.at(e + c, n + r);
-          if (!Number.isNaN(h)) yield [(e + c + 0.5) * GROUND_GSD, (n + r + 0.5) * GROUND_GSD, h];
-        }
-    }
-  }
-
   /** The pixels where the open data goes on: beside a hole, or beside one of the cells it fills (`beyond`). */
   edge(beyond: ReadonlySet<string>): EdgePoint[] {
     const out: EdgePoint[] = [];
@@ -118,14 +108,15 @@ export class SwissGround {
   }
 }
 
-/** Half the side of the square the share of trees is taken over, pixels of the open heights: GLO-30 blurs the edge of a forest. */
-const TREE_REACH = 3;
+/** Half the side of the square the share of trees is taken over, m: GLO-30 blurs the edge of a forest. */
+const TREE_REACH = 30;
 
-/** The share of set pixels in the square round each pixel of a mask. */
-export function shareAround(mask: Uint8Array, width: number, height: number, reach = TREE_REACH): Float32Array {
+/** The share (0–255) of set pixels in the square of `TREE_REACH` round each pixel of a mask; `gsd`: the size of a pixel, m. */
+export function treeShare(mask: Uint8Array, width: number, height: number, gsd: number): Uint8Array {
+  const reach = Math.round(TREE_REACH / gsd);
   // sums over the rectangle from the corner to each pixel
   const w = width + 1;
-  const sums = new Float64Array(w * (height + 1));
+  const sums = new Uint32Array(w * (height + 1));
   for (let r = 0; r < height; r++) {
     let row = 0;
     for (let c = 0; c < width; c++) {
@@ -133,24 +124,25 @@ export function shareAround(mask: Uint8Array, width: number, height: number, rea
       sums[(r + 1) * w + c + 1] = sums[r * w + c + 1]! + row;
     }
   }
-  const out = new Float32Array(width * height);
+  const out = new Uint8Array(width * height);
   for (let r = 0; r < height; r++) {
     const [r0, r1] = [Math.max(0, r - reach), Math.min(height, r + reach + 1)];
     for (let c = 0; c < width; c++) {
       const [c0, c1] = [Math.max(0, c - reach), Math.min(width, c + reach + 1)];
-      out[r * width + c] = (sums[r1 * w + c1]! - sums[r0 * w + c1]! - sums[r1 * w + c0]! + sums[r0 * w + c0]!) / ((c1 - c0) * (r1 - r0));
+      out[r * width + c] = Math.round((255 * (sums[r1 * w + c1]! - sums[r0 * w + c1]! - sums[r1 * w + c0]! + sums[r0 * w + c0]!)) / ((c1 - c0) * (r1 - r0)));
     }
   }
   return out;
 }
 
 /**
- * Where a surface model shows a lake (1, else 0), with one pixel of its shore:
- * GLO-30 gives still water one exact height, which no other ground has.
+ * The lakes of a surface model: the height of the lake at its pixels and at
+ * those of its shore, else NaN. GLO-30 gives still water one exact height,
+ * which no other ground has.
  */
 export function stillWater(surface: Raster): Raster {
   const { width, height, data } = surface;
-  const out = new Uint8Array(width * height);
+  const out = new Float32Array(width * height).fill(Number.NaN);
   for (let r = 1; r + 1 < height; r++)
     for (let c = 1; c + 1 < width; c++) {
       const h = data[r * width + c]!;
@@ -158,16 +150,52 @@ export function stillWater(surface: Raster): Raster {
       for (let y = -1; y <= 1 && flat; y++) for (let x = -1; x <= 1; x++) if (data[(r + y) * width + c + x] !== h) flat = false;
       if (!flat) continue;
       // the flat square is water to its edge; the next pixel is the shore
-      for (let y = Math.max(0, r - 2); y <= Math.min(height - 1, r + 2); y++) for (let x = Math.max(0, c - 2); x <= Math.min(width - 1, c + 2); x++) out[y * width + x] = 1;
+      for (let y = Math.max(0, r - 2); y <= Math.min(height - 1, r + 2); y++) for (let x = Math.max(0, c - 2); x <= Math.min(width - 1, c + 2); x++) out[y * width + x] = h;
     }
   return { ...surface, bands: 1, data: out };
 }
 
-/** The open heights, with the share of trees and of lakes at each of their pixels (0–1). */
-export interface OpenGround {
-  heights: Raster;
-  trees: Float32Array;
-  lakes: Float32Array;
+/** How much of a point is lake (0–1, falling to 0 over one pixel beside the shore), and the height of that lake in the surface model. */
+export interface LakePoint {
+  share: number;
+  level: number;
+}
+
+export function lakeAt(lakes: Raster, x: number, y: number): LakePoint {
+  const [fx, fy] = [(x - lakes.x0) / lakes.dx - 0.5, (lakes.y0 - y) / lakes.dy - 0.5];
+  const [c, r] = [Math.floor(fx), Math.floor(fy)];
+  let [share, level, most] = [0, Number.NaN, 0];
+  for (let j = 0; j <= 1; j++)
+    for (let i = 0; i <= 1; i++) {
+      if (c + i < 0 || r + j < 0 || c + i >= lakes.width || r + j >= lakes.height) continue;
+      const v = lakes.data[(r + j) * lakes.width + c + i]!;
+      const w = Math.abs(1 - i - (fx - c)) * Math.abs(1 - j - (fy - r));
+      if (Number.isNaN(v) || w === 0) continue;
+      share += w;
+      if (w > most) [level, most] = [v, w];
+    }
+  return { share: Math.min(1, share), level };
+}
+
+/** The open data the offsets are measured on. */
+export interface OpenSources {
+  crs: Converter;
+  /** The surface model as it comes, and its lakes (`stillWater`). */
+  surface: Raster;
+  lakes: Raster;
+  /** Added to its heights to come near LN02, m. */
+  lift: number;
+  /** The class of ESA WorldCover at a point. */
+  cover: (e: number, n: number) => number;
+}
+
+export interface Offsets {
+  /** What to add to the open height at a point with this share of trees and of lake, m. */
+  at(e: number, n: number, trees: number, lake: LakePoint): number;
+  /** The open height without an offset, m. */
+  raw: Heights;
+  /** Smallest and largest offset used so far, m; undefined where none was measured. */
+  range(kind: 'open' | 'forest'): [number, number] | undefined;
 }
 
 /** Distance between the points the offset is measured at, m. */
@@ -175,35 +203,118 @@ const OFFSET_STEP = 50;
 /** Ground with a share of trees up to the first counts as open, from the second on as forest. */
 const OPEN_SHARE = 0.1;
 const FOREST_SHARE = 0.9;
-/** The offset of a square kilometre is the median of the points this far round it, km; farther where they are too few. */
-const OFFSET_REACH = 3;
+/** The offset of a square kilometre is the median of the points within the first of these distances that has enough of them, km. */
+const OFFSET_REACHES = [3, 6];
 const OFFSET_POINTS = 100;
+/** The Swiss files this far from a cell can change its height, km: the offset at a point lies between those of the next cells. */
+export const OFFSET_MARGIN = Math.max(...OFFSET_REACHES) + 1;
 
 const median = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1]!;
 
-/** The offset (Swiss height less open height) per square kilometre of the open heights' rectangle, from the differences found in each. */
-function offsetGrid(rect: Rect, found: ReadonlyMap<string, readonly number[]>): Raster {
-  const [e0, n1] = [Math.floor(rect.minE / CELL_SIZE), Math.ceil(rect.maxN / CELL_SIZE)];
-  const width = Math.ceil(rect.maxE / CELL_SIZE) - e0;
-  const height = n1 - Math.floor(rect.minN / CELL_SIZE);
-  const data = new Float32Array(width * height);
-  const cells = [...found].map(([key, list]) => ({ at: key.split(',').map(Number) as [number, number], list }));
-  const total = cells.reduce((s, c) => s + c.list.length, 0);
-  if (total)
-    for (let r = 0; r < height; r++)
-      for (let c = 0; c < width; c++) {
-        let near: number[] = [];
-        for (let reach = OFFSET_REACH; near.length < Math.min(total, OFFSET_POINTS); reach *= 2) near = cells.filter(({ at }) => Math.hypot(at[0] - e0 - c, n1 - 1 - r - at[1]) <= reach).flatMap((x) => x.list);
-        data[r * width + c] = median(near);
+/**
+ * Measures how far the open heights lie from the Swiss ones, in all of
+ * `tiles`. The offset at a place depends only on what lies within
+ * `OFFSET_MARGIN` of it, so blocks imported one by one get the same: hence
+ * nothing from the OpenStreetMap extract is used here, and built-up ground,
+ * whose roofs are taken off with it, is left out.
+ */
+export async function measureOffsets(tiles: readonly RasterTile[], { crs, surface, lakes, lift, cover }: OpenSources): Promise<Offsets> {
+  const smooth = bareGround(surface, () => 0);
+  const raw: Heights = (e, n) => {
+    const g = crs.toWgs84({ e, n });
+    return sampleRaster(smooth, g.lon, g.lat, 0, true) + lift;
+  };
+  const found = { open: new Map<string, number[]>(), forest: new Map<string, number[]>() };
+  const water = new Map<number, number[]>();
+  const put = <K>(map: Map<K, number[]>, key: K, v: number): void => {
+    const list = map.get(key);
+    if (list) list.push(v);
+    else map.set(key, [v]);
+  };
+  const classify = (e: number, n: number): 'open' | 'forest' | undefined => {
+    let [trees, all] = [0, 0];
+    for (let y = -TREE_REACH; y <= TREE_REACH; y += TREE_REACH / 2)
+      for (let x = -TREE_REACH; x <= TREE_REACH; x += TREE_REACH / 2) {
+        const c = cover(e + x, n + y);
+        if (c === BUILT_UP) return undefined;
+        if (c === TREES) trees++;
+        all++;
       }
-  return { x0: e0 * CELL_SIZE, y0: n1 * CELL_SIZE, dx: CELL_SIZE, dy: CELL_SIZE, width, height, bands: 1, data };
+    return trees <= all * OPEN_SHARE ? 'open' : trees >= all * FOREST_SHARE ? 'forest' : undefined;
+  };
+  const mosaic = new Mosaic(tiles, 'height');
+  try {
+    for (const { rect } of tiles) {
+      const { grid } = await mosaic.read(rect, 10);
+      for (let n = rect.minN + OFFSET_STEP / 2; n < rect.maxN; n += OFFSET_STEP)
+        for (let e = rect.minE + OFFSET_STEP / 2; e < rect.maxE; e += OFFSET_STEP) {
+          const h = grid.data[Math.floor((grid.maxN - n) / grid.res) * grid.width + Math.floor((e - grid.minE) / grid.res)]!;
+          const g = crs.toWgs84({ e, n });
+          const lake = lakeAt(lakes, g.lon, g.lat);
+          const d = h - raw(e, n);
+          if (!Number.isFinite(d)) continue;
+          if (lake.share > 0) {
+            // on the water itself, not on its shore
+            if (lake.share === 1 && Math.abs(h - d - lift - lake.level) < 0.01) put(water, lake.level, d);
+            continue;
+          }
+          const kind = classify(e, n);
+          if (kind) put(found[kind], keyOf(e, n), d);
+        }
+    }
+  } finally {
+    await mosaic.closeAll();
+  }
+  const ofLake = new Map([...water].map(([level, list]) => [level, median(list)]));
+
+  /** The offset measured round a cell, undefined with too few points. */
+  const measured = (kind: 'open' | 'forest', e: number, n: number): number | undefined => {
+    for (const reach of OFFSET_REACHES) {
+      const near: number[] = [];
+      for (let y = -reach; y <= reach; y++) for (let x = -reach; x <= reach; x++) if (Math.hypot(x, y) <= reach) for (const v of found[kind].get(`${e + x},${n + y}`) ?? []) near.push(v);
+      if (near.length >= OFFSET_POINTS) return median(near);
+    }
+    return undefined;
+  };
+  const ranges: { open?: [number, number]; forest?: [number, number] } = {};
+  const note = (kind: 'open' | 'forest', v: number | undefined): number | undefined => {
+    const r = ranges[kind];
+    if (v !== undefined) ranges[kind] = r ? [Math.min(r[0], v), Math.max(r[1], v)] : [v, v];
+    return v;
+  };
+  const cells = new Map<string, readonly [open: number, forest: number]>();
+  const ofCell = (e: number, n: number): readonly [number, number] => {
+    const key = `${e},${n}`;
+    let v = cells.get(key);
+    if (!v) {
+      const open = note('open', measured('open', e, n)) ?? 0;
+      cells.set(key, (v = [open, note('forest', measured('forest', e, n)) ?? open]));
+    }
+    return v;
+  };
+  return {
+    at: (e, n, trees, { share, level }) => {
+      const lake = share > 0 ? share * (ofLake.get(level) ?? 0) : 0;
+      if (share === 1) return lake;
+      // between the middles of the four cells round the point
+      const [x, y] = [e / CELL_SIZE - 0.5, n / CELL_SIZE - 0.5];
+      const [c, r] = [Math.floor(x), Math.floor(y)];
+      let land = 0;
+      for (let j = 0; j <= 1; j++)
+        for (let i = 0; i <= 1; i++) {
+          const w = Math.abs(1 - i - (x - c)) * Math.abs(1 - j - (y - r));
+          const [open, forest] = ofCell(c + i, r + j);
+          land += w * (open * (1 - trees) + forest * trees);
+        }
+      return lake + (1 - share) * land;
+    },
+    raw,
+    range: (kind) => ranges[kind],
+  };
 }
 
 /** Side of the squares the points of the edge are kept in, m. */
 const BIN = 100;
-/** A cell of the open data this near to the edge gets heights as fine as the Swiss ones, m. */
-const FINE_REACH = 20;
-
 /** What differs along the edge of the Swiss heights, spread over the ground beside it. */
 class EdgeDifference {
   private readonly bins = new Map<number, number[]>();
@@ -262,81 +373,48 @@ class EdgeDifference {
 }
 
 export interface Seam {
-  /** The open heights as the map takes them: moved by the offset and joined to the Swiss ones. */
+  /** The open heights as the map takes them: joined to the Swiss ones. */
   open: Heights;
-  /** The cells of the open data beside the edge, whose heights must be written as fine as the Swiss ones. */
+  /** The cells of the open data within `SEAM_BLEND` of the edge: their heights must be written as fine as the Swiss ones. */
   fine: ReadonlySet<string>;
   /** Length of the edge, km. */
   length: number;
-  /** Smallest and largest offset measured, m; undefined where there is no such ground. */
-  offset: { open?: [number, number]; forest?: [number, number] };
   /** Median size of the height difference along the edge, m: as the sources come, and with the offset. */
   difference: [before: number, after: number];
 }
 
-/** Fits the open heights to the Swiss ones; `beyond` lists the cells that get open data. The Swiss heights stay as they are. */
-export function joinHeights(ground: OpenGround, swiss: SwissGround, beyond: ReadonlySet<string>): Seam {
-  const { heights } = ground;
-  const raw: Heights = (e, n) => sampleRaster(heights, e, n);
-  const trees = { ...heights, data: ground.trees };
-  const lakes = { ...heights, data: ground.lakes };
-  // no trees on a lake, so its surface moves as one
-  const forest: Heights = (e, n) => sampleRaster(trees, e, n) * (1 - sampleRaster(lakes, e, n));
+/**
+ * Joins the open heights to the Swiss ones, which stay as they are.
+ * `heights`: the open heights with their offset; `lakes`: the share of lake
+ * (0–255) at each of its pixels; `raw`: the open heights without the offset;
+ * `beyond`: the cells that get open data.
+ */
+export function joinHeights(heights: Raster, lakes: Uint8Array, raw: Heights, swiss: SwissGround, beyond: ReadonlySet<string>): Seam {
+  const base: Heights = (e, n) => sampleRaster(heights, e, n);
+  const lakeRaster = { ...heights, data: lakes };
+  const lakeShare: Heights = (e, n) => sampleRaster(lakeRaster, e, n) / 255;
   const rect: Rect = { minE: heights.x0, maxE: heights.x0 + heights.width * heights.dx, minN: heights.y0 - heights.height * heights.dy, maxN: heights.y0 };
-  const inRect = (e: number, n: number): boolean => e > rect.minE && e < rect.maxE && n > rect.minN && n < rect.maxN;
-
-  // ---- the offset
-  const found = { open: new Map<string, number[]>(), forest: new Map<string, number[]>() };
-  for (const [e, n, h] of swiss.points(OFFSET_STEP / GROUND_GSD)) {
-    if (!inRect(e, n)) continue;
-    const share = forest(e, n);
-    const list = share <= OPEN_SHARE ? found.open : share >= FOREST_SHARE ? found.forest : undefined;
-    if (!list) continue;
-    const key = keyOf(e, n);
-    const cell = list.get(key);
-    if (cell) cell.push(h - raw(e, n));
-    else list.set(key, [h - raw(e, n)]);
-  }
-  // a kind of ground that lies nowhere in the Swiss part takes the offset of the other
-  const grids = { open: offsetGrid(rect, found.open.size ? found.open : found.forest), forest: offsetGrid(rect, found.forest.size ? found.forest : found.open) };
-  const moved: Raster = { ...heights, data: new Float32Array(heights.data.length) };
-  for (let r = 0, i = 0; r < heights.height; r++)
-    for (let c = 0; c < heights.width; c++, i++) {
-      const [e, n] = [heights.x0 + (c + 0.5) * heights.dx, heights.y0 - (r + 0.5) * heights.dy];
-      const share = ground.trees[i]! * (1 - ground.lakes[i]!);
-      moved.data[i] = heights.data[i]! + sampleRaster(grids.open, e, n) * (1 - share) + sampleRaster(grids.forest, e, n) * share;
-    }
-  const base: Heights = (e, n) => sampleRaster(moved, e, n);
-
-  // ---- the rest, along the edge
   const [all, water]: [number[], number[]] = [[], []];
   const fine = new Set<string>();
   const sizes: [number[], number[]] = [[], []];
   for (const [e, n, h] of swiss.edge(beyond)) {
-    if (!inRect(e, n)) continue;
     const rest = h - base(e, n);
+    if (e < rect.minE || e > rect.maxE || n < rect.minN || n > rect.maxN || !Number.isFinite(rest)) continue;
     all.push(e, n, rest);
-    if (sampleRaster(lakes, e, n) > 0.5) water.push(e, n, rest);
+    if (lakeShare(e, n) > 0.5) water.push(e, n, rest);
     sizes[0].push(Math.abs(h - raw(e, n)));
     sizes[1].push(Math.abs(rest));
-    for (const x of [-FINE_REACH, FINE_REACH]) for (const y of [-FINE_REACH, FINE_REACH]) if (beyond.has(keyOf(e + x, n + y))) fine.add(keyOf(e + x, n + y));
+    for (const x of [-SEAM_BLEND, SEAM_BLEND]) for (const y of [-SEAM_BLEND, SEAM_BLEND]) if (beyond.has(keyOf(e + x, n + y))) fine.add(keyOf(e + x, n + y));
   }
   const [land, lake] = [new EdgeDifference(all), new EdgeDifference(water)];
-  const range = ({ data }: Raster, map: ReadonlyMap<string, unknown>): [number, number] | undefined => {
-    let [least, most] = [Infinity, -Infinity];
-    for (const v of data) [least, most] = [Math.min(least, v), Math.max(most, v)];
-    return map.size ? [least, most] : undefined;
-  };
-  const [open, wooded] = [range(grids.open, found.open), range(grids.forest, found.forest)];
   return {
     open: (e, n) => {
-      const share = sampleRaster(lakes, e, n);
+      const share = lakeShare(e, n);
       // a lake follows its own difference only: that of its shore would bend the water
       return base(e, n) + (share < 1 ? land.at(e, n) * (1 - share) : 0) + (share > 0 ? lake.at(e, n) * share : 0);
     },
     fine,
-    length: (all.length / 3) * GROUND_GSD / 1000,
-    offset: { ...(open ? { open } : {}), ...(wooded ? { forest: wooded } : {}) },
+    length: ((all.length / 3) * GROUND_GSD) / 1000,
     difference: sizes[0].length ? [median(sizes[0]), median(sizes[1])] : [0, 0],
   };
 }

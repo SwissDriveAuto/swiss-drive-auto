@@ -3,11 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import type { Converter } from '../lib/crs.ts';
 import { parseTileName, type RasterTile } from '../map/sources.ts';
 import { Mosaic } from '../map/world/mosaic.ts';
 import { heightTiff } from './package.ts';
-import { sampleRaster, type Raster } from './rasters.ts';
-import { GROUND_GSD, joinHeights, SEAM_BLEND, shareAround, stillWater, SwissGround, type OpenGround } from './seam.ts';
+import { BUILT_UP, TREES, type Raster } from './rasters.ts';
+import { GROUND_GSD, joinHeights, lakeAt, measureOffsets, SEAM_BLEND, stillWater, SwissGround, treeShare, type Offsets, type Seam } from './seam.ts';
 
 type Heights = (e: number, n: number) => number;
 
@@ -27,19 +28,34 @@ async function withTiles(run: (tile: (cell: string, gsd: number, height: Heights
   }
 }
 
-/** Open data of 10 m over two cells: the Swiss one in the west, and the one beyond its eastern edge. */
+/** The Swiss cell ends here in the east. */
 const EDGE = 2610000;
-const [WIDTH, HEIGHT] = [200, 100];
-function openGround(height: Heights, trees: (e: number, n: number) => boolean = () => false, lake: (e: number, n: number) => boolean = () => false): OpenGround {
-  const heights: Raster = { x0: 2609000, y0: 1203000, dx: 10, dy: 10, width: WIDTH, height: HEIGHT, bands: 1, data: new Float32Array(WIDTH * HEIGHT) };
-  const [wooded, lakes] = [new Uint8Array(WIDTH * HEIGHT), new Float32Array(WIDTH * HEIGHT)];
-  for (let i = 0; i < WIDTH * HEIGHT; i++) {
-    const [e, n] = [heights.x0 + ((i % WIDTH) + 0.5) * 10, heights.y0 - (Math.floor(i / WIDTH) + 0.5) * 10];
-    heights.data[i] = height(e, n);
-    wooded[i] = Number(trees(e, n));
-    lakes[i] = Number(lake(e, n));
+/** Degrees that are the metres of the grid, so the surface model can be written in them. */
+const crs: Converter = { id: 'test', fromWgs84: (g) => ({ e: g.lon, n: g.lat }), toWgs84: (p) => ({ lon: p.e, lat: p.n }) };
+
+/** A raster round the middle cell, 3 km a side. */
+function raster(height: Heights, gsd = 10): Raster {
+  const side = 3000 / gsd;
+  const data = Float32Array.from({ length: side * side }, (_, i) => height(2608000 + ((i % side) + 0.5) * gsd, 1204000 - (Math.floor(i / side) + 0.5) * gsd));
+  return { x0: 2608000, y0: 1204000, dx: gsd, dy: gsd, width: side, height: side, bands: 1, data };
+}
+
+/** As the import does it: the offset measured, the open heights moved by it and joined. */
+async function join(tiles: RasterTile[], height: Heights, cover: Heights = () => 0): Promise<{ seam: Seam; offsets: Offsets }> {
+  const surface = raster(height);
+  const lakes = stillWater(surface);
+  const offsets = await measureOffsets(tiles, { crs, surface, lakes, lift: 0, cover });
+  const { width, height: rows } = surface;
+  const share = treeShare(Uint8Array.from(raster((e, n) => (cover(e, n) === TREES ? 1 : 0)).data), width, rows, 10);
+  const lake = new Uint8Array(width * rows);
+  const moved = raster(offsets.raw);
+  for (let i = 0; i < lake.length; i++) {
+    const [e, n] = [moved.x0 + ((i % width) + 0.5) * 10, moved.y0 - (Math.floor(i / width) + 0.5) * 10];
+    const at = lakeAt(lakes, e, n);
+    lake[i] = at.share * 255;
+    moved.data[i]! += offsets.at(e, n, share[i]! / 255, at);
   }
-  return { heights, trees: shareAround(wooded, WIDTH, HEIGHT), lakes };
+  return { offsets, seam: joinHeights(moved, lake, offsets.raw, await SwissGround.read(tiles), BEYOND) };
 }
 
 /** The cells round the only Swiss one. */
@@ -51,14 +67,13 @@ const near = (value: number, wanted: number, within: number, what = ''): void =>
 test('two height grids with a known offset join without a step, and the Swiss side stays as it is', async () => {
   await withTiles(async (tile) => {
     const swissTile = await tile('2609-1202', 2, hill);
-    const swiss = await SwissGround.read([swissTile]);
     // 7 m too high, and a wave of ±4 m along the edge on top, which no offset can take away
     const wave = (n: number): number => 4 * Math.sin(((n - 1202000) * 2 * Math.PI) / 250);
-    const seam = joinHeights(openGround((e, n) => hill(e, n) + 7 + wave(n)), swiss, BEYOND);
+    const { seam, offsets } = await join([swissTile], (e, n) => hill(e, n) + 7 + wave(n));
     // also across the corners
     assert.deepEqual([...seam.fine].sort(), [...BEYOND]);
-    near(seam.offset.open![0], -7, 0.6, 'offset');
-    assert.equal(seam.offset.forest, undefined);
+    near(offsets.range('open')![0], -7, 0.6, 'offset');
+    assert.equal(offsets.range('forest'), undefined);
     assert.ok(seam.difference[1] < seam.difference[0]);
 
     // as the map build reads it: the Swiss file, and beside it the open data as fine
@@ -75,30 +90,46 @@ test('two height grids with a known offset join without a step, and the Swiss si
     }
     // farther away only the offset is left
     const far = EDGE + SEAM_BLEND + 5;
-    near(seam.open(far, 1202505), hill(far, 1202505) + 7 + wave(1202505) + seam.offset.open![0], 0.6, 'far away');
+    near(seam.open(far, 1202505), hill(far, 1202505) + 7 + wave(1202505) + offsets.range('open')![0], 0.6, 'far away');
   });
 });
 
 test('forest and open ground each get their own offset', async () => {
   await withTiles(async (tile) => {
-    const swiss = await SwissGround.read([await tile('2609-1202', 2, hill)]);
     // the southern half is wooded on both sides: the open data shows the tree tops
     const wooded = (_e: number, n: number): boolean => n < 1202500;
-    const seam = joinHeights(openGround((e, n) => hill(e, n) + (wooded(e, n) ? 15 : 1), wooded), swiss, BEYOND);
-    near(seam.offset.open![0], -1, 0.1, 'open ground');
-    near(seam.offset.forest![0], -15, 0.1, 'forest');
+    const cover: Heights = (e, n) => (wooded(e, n) ? TREES : e > 2609700 && e < 2609900 ? BUILT_UP : 0);
+    // the roofs of built-up ground do not count
+    const { seam, offsets } = await join([await tile('2609-1202', 2, hill)], (e, n) => hill(e, n) + (wooded(e, n) ? 15 : cover(e, n) === BUILT_UP ? 9 : 1), cover);
+    near(offsets.range('open')![0], -1, 0.1, 'open ground');
+    near(offsets.range('forest')![0], -15, 0.1, 'forest');
     for (const n of [1202205, 1202805]) near(seam.open(EDGE + 600, n), hill(EDGE + 600, n), 0.1, `beyond the blend at ${n}:`);
   });
 });
 
-test('a lake stays level where its shore is moved', async () => {
+test('a lake stays level and joins its Swiss part, whatever the ground round it does', async () => {
   await withTiles(async (tile) => {
-    // the lake lies beyond the edge only; along the edge the open data is 12 m too high in the north
-    const lake = (e: number): boolean => e > EDGE + 40;
-    const swiss = await SwissGround.read([await tile('2609-1202', 2, () => 300)]);
-    const seam = joinHeights(openGround((e, n) => (lake(e) ? 300 : n > 1202700 ? 312 : 300), undefined, lake), swiss, BEYOND);
-    for (let n = 1202055; n < 1202950; n += 50) near(seam.open(EDGE + 65, n), 300, 0.01, `the lake at ${n}:`);
-    near(seam.open(EDGE + 1, 1202850), 300, 0.2, 'the shore');
+    // a lake across the edge, 0.4 m lower in the open data, with a hillside to its north that the open data shows 12 m too high
+    const lake = (n: number): boolean => n < 1202600;
+    const land: Heights = (e, n) => 300 + (n - 1202600) / 4 + (e - 2609000) / 50;
+    const { seam } = await join([await tile('2609-1202', 2, (e, n) => (lake(n) ? 300.4 : land(e, n)))], (e, n) => (lake(n) ? 300 : land(e, n) + 12));
+    for (const e of [EDGE + 1, EDGE + 151, EDGE + 501, EDGE + 901]) for (let n = 1202055; n < 1202450; n += 50) near(seam.open(e, n), 300.4, 0.05, `the lake at ${e},${n}:`);
+    near(seam.open(EDGE + 1, 1202850), land(EDGE + 1, 1202850), 0.3, 'the hillside');
+  });
+});
+
+test('the offset of a place does not change with the cells imported', async () => {
+  await withTiles(async (tile) => {
+    // eastward ever higher, so another choice of files would give another median
+    const cells = Array.from({ length: 12 }, (_, i) => 2600 + i);
+    const tiles = await Promise.all(cells.map((c) => tile(`${c}-1202`, 10, () => 500)));
+    const surface: Raster = { x0: 2600000, y0: 1203000, dx: 50, dy: 50, width: 240, height: 20, bands: 1, data: Float32Array.from({ length: 4800 }, (_, i) => 500 + (i % 240) / 10 + (i % 7) / 100) };
+    const measure = (files: RasterTile[]) => measureOffsets(files, { crs, surface, lakes: stillWater(surface), lift: 0, cover: () => 0 });
+    const [all, west] = [await measure(tiles), await measure(tiles.slice(0, 8))];
+    const at = (o: Offsets, e: number): number => o.at(e, 1202500, 0, { share: 0, level: NaN });
+    // nothing farther away than the margin counts
+    assert.equal(at(all, 2603200), at(west, 2603200));
+    assert.notEqual(at(all, 2606900), at(west, 2606900));
   });
 });
 
@@ -135,8 +166,21 @@ test('still water is found by its one height', () => {
   const data = Float32Array.from({ length: width * height }, (_, i) => (i % width >= 5 ? 270.5 : 280 + i / 7));
   const lakes = stillWater({ x0: 0, y0: 0, dx: 1, dy: 1, width, height, bands: 1, data });
   // from one pixel of the shore on
-  assert.deepEqual([3, 4, 5, 11].map((c) => lakes.data[5 * width + c]), [0, 1, 1, 1]);
-  assert.equal(sampleRaster(lakes, 1.5, -5.5), 0);
+  assert.deepEqual([3, 4, 5, 11].map((c) => lakes.data[5 * width + c]), [NaN, 270.5, 270.5, 270.5]);
+  assert.deepEqual(lakeAt(lakes, 7.5, -5.5), { share: 1, level: 270.5 });
+  assert.equal(lakeAt(lakes, 4, -5.5).share, 0.5);
+  assert.equal(lakeAt(lakes, 2, -5.5).share, 0);
+});
+
+test('an open height that is missing does not spread along the edge', async () => {
+  await withTiles(async (tile) => {
+    const heights = raster(() => 300);
+    const gap = 150 * 300 + 200;
+    heights.data[gap] = NaN;
+    const seam = joinHeights(heights, new Uint8Array(heights.data.length), () => 300, await SwissGround.read([await tile('2609-1202', 2, () => 303)]), BEYOND);
+    near(seam.open(EDGE + 60, 1202495), 303, 0.6);
+    near(seam.open(EDGE + 1, 1202700), 303, 0.01);
+  });
 });
 
 test('buildings and roads abroad stand on the swisstopo ground where the map shows it', async () => {

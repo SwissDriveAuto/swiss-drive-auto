@@ -399,11 +399,12 @@ export function imageCell(colour: (e: number, n: number) => SceneColour | undefi
   return { data, scenes: [...uses].sort((a, b) => b[1] - a[1]).map(([i]) => i), empty: size * size - covered, covered, mean };
 }
 
-/** The class of ESA WorldCover that is tree cover. */
-const TREES = 10;
+/** The classes of ESA WorldCover for trees and for built-up ground. */
+export const TREES = 10;
+export const BUILT_UP = 50;
 
-/** Whether trees cover a point of the grid, from ESA WorldCover 2021 (10 m pixels, 3° tiles). */
-export async function treeCover(grid: Converter, rect: Rect): Promise<(e: number, n: number) => boolean> {
+/** The land cover at a point of the grid, a class of ESA WorldCover 2021 (10 m pixels, 3° tiles); 0 without data. */
+export async function landCover(grid: Converter, rect: Rect): Promise<(e: number, n: number) => number> {
   const bbox = frameBbox(grid, rect, 100);
   const parts: Raster[] = [];
   for (let lat = Math.floor(bbox[1] / 3) * 3; lat <= bbox[3]; lat += 3)
@@ -417,8 +418,8 @@ export async function treeCover(grid: Converter, rect: Rect): Promise<(e: number
     for (const r of parts) {
       const c = Math.floor((p.lon - r.x0) / r.dx);
       const w = Math.floor((r.y0 - p.lat) / r.dy);
-      if (c >= 0 && w >= 0 && c < r.width && w < r.height) return r.data[w * r.width + c] === TREES;
+      if (c >= 0 && w >= 0 && c < r.width && w < r.height) return r.data[w * r.width + c]!;
     }
-    return false;
+    return 0;
   };
 }
