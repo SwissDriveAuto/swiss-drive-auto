@@ -4,19 +4,19 @@ Design for [issue #125](https://github.com/firepol-ai/your-map-your-rules/issues
 
 ## Questions for the owner
 
-Each question has a recommended answer. The design below assumes these answers.
+The owner answered on 2026-12-22: every recommended answer is accepted, except the one of question 6. The owner decided that walls are solid in every race. The design below uses these answers.
 
-| # | Question | Recommended answer |
+| # | Question | Answer |
 |---|---|---|
 | 1 | May published blocks contain data made from the survey? | Yes, but only for cantons whose terms were read and allow it with a credit. Today that is GE, TI and ZH. The publish stops for every other canton until its terms are read and added (`TERMS` in `tools/blocks/publish.ts`). A lawyer checks the mix of sources before the first public service, as `LICENSE-DATA.md` already says. |
 | 2 | Is the survey on by default? | No. It is an option of the blocks tools (`--survey`) until you approve a test block. After that it is on by default for local builds. |
 | 3 | Do we ask the cantons that need an approval (JU, LU, NE, NW, OW, VD)? | Not now. These cantons use the fallback. Ask later, if the border between a free canton and one of them looks bad in the game. |
 | 4 | SG gives free downloads but no open data statement. Do we use it? | Build it on this computer, do not publish it. Read its terms (`sg.ch/bauen/geoinformation/datenbezug/agb.html`) in the download task. |
 | 5 | Paved yards become paved ground in towns. Parked cars and lamps can then stand on a private forecourt beside a street. Is that good? | Yes for the first version: the viewer needs no change. If a test block shows cars at wrong places, a later task adds a pavement channel so that only pavements get cars and lamps. |
-| 6 | Are walls solid in an arcade race? | No. Walls follow the guardrail setting of #63: solid in free drive and in realistic races, not solid in arcade races. |
+| 6 | Are walls solid in an arcade race? | Yes, decided by the owner (the recommended answer was no). A wall beside the road keeps the car on the road, as the guardrails of a bridge do. Walls are drawn and solid in every race, arcade or realistic. The car slides along a wall and does not stop dead. In a free drive, the guardrail setting of #63 also covers walls. Fences and roadside guardrails get the same rule when the game has them, so #63 changes (section "Open tasks"). |
 | 7 | Traffic islands under a drawn road are not visible in the first version. Is that good? | Yes. The first version paints islands into the ground layer: they show in roundabouts, between divided carriageways and at wide junctions. A later task can draw the others as low kerbed objects on the road. |
 | 8 | Measured widths change race times. #42 holds the step "record the map version with each race result". Do we split it out? | Yes. Make it a small task of its own. The width task needs it; the rest of #42 does not block the survey. |
-| 9 | Do we change the issues as the section "Open tasks" proposes? | Yes: split #126 into three tasks, change the source of #128, add notes to #32, #42, #111 and #127. I change nothing before you agree. |
+| 9 | Do we change the issues as the section "Open tasks" proposes? | Yes: split #126 into three tasks, change the source of #128, add notes to #32, #42, #111 and #127, and change #63 after question 6. The agent shows the texts of the changed and new issues before it posts them. |
 | 10 | How often do we refresh the survey? | Only when you rebuild blocks on purpose, for example with the yearly swissTLM3D release. No automatic refresh: each refresh can change road widths, and with them race times. |
 
 ## Short answer
@@ -288,7 +288,7 @@ Only the jobs that read the cut get it in their key, and only the checksum of th
 
 ## Open tasks
 
-Nothing here is changed yet (question 9).
+The owner agreed to these changes (question 9). No issue is changed yet: the texts are shown to the owner first.
 
 **#32, design of the OpenStreetMap additions:**
 
@@ -309,6 +309,12 @@ Nothing here is changed yet (question 9).
 - The rule becomes the last fallback. Give it a test "is this place decided by another source?", so that the survey (#126) and OpenStreetMap (#42) can switch it off per place.
 - Share the 7% built-over test with the yards of this design.
 
+**#63, the settings for obstacles and races:**
+
+- Decided by the owner (question 6): what stands along the edge of a road and keeps the car on it is drawn and solid in every race. This covers walls, fences and roadside guardrails, as it already covers the guardrails of bridges. Take "roadside guardrails" and "fences" out of the list of objects that an arcade race hides.
+- What stands on the road or beside it as an obstacle stays hidden in an arcade race: parked cars, lamps, islands, humps, bollards and signs.
+- The free drive setting "Guardrails: solid or not solid" also covers walls and fences.
+
 **The build tasks.** #126 is too large for one task: it holds a download tool, the ground layer and the road network, and its parts have different risks and different needs. Proposed split:
 
 | Task | Contents | Needs | Model, effort | Estimate |
@@ -317,10 +323,10 @@ Nothing here is changed yet (question 9).
 | B (#126, smaller) | Ground layer: pavements, islands, road areas, yards, and the fallback by coverage | A, #63, #111 (the shared pavement rule and the built-over test) | Claude Opus, high | 300k to 500k tokens |
 | C (new, from #42) | The map version with each race result | - | Claude Opus, medium | 150k to 250k tokens |
 | D (new, from #126) | Road widths: the measurement in the cut, the `roads` and `ground` jobs, the road report | A, C | Claude Opus, high | 400k to 700k tokens |
-| #127 | Walls. Add: only within 10 m of a drawn road; the walls of swissTLM3D where there is no survey; the guardrail setting of #63; the layer `walls`. | A (not all of #126) | as in the issue | as in the issue |
+| #127 | Walls. Add: only within 10 m of a drawn road; the walls of swissTLM3D where there is no survey; the layer `walls`. Walls are solid in every race (question 6): the car slides along a wall, as `railPush` does for the rails of a bridge, and the end of a wall is round. The pull request says what the walls mean for old best times. | A (not all of #126), C | as in the issue | as in the issue |
 | #128 | Vineyard rows. Change: the areas come from swissTLM3D first, so the task works in every canton and can start without the survey. New title: "Vineyard rows from swissTLM3D and the cadastral survey". Add: the third plane of the ground file. | #125; A only for the survey part | as in the issue | as in the issue |
 
-Order: A and #111, then B and C, then D, then #127. #128 can start at any time.
+Order: A and #111, then B and C, then D and #127. #128 can start at any time.
 
 ## Risks
 
@@ -333,6 +339,7 @@ Order: A and #111, then B and C, then D, then #127. #128 can start at any time.
 | More parked cars and lamps cost frame time and stop the car in races | #63 comes first. Task B measures the frame time before and after. |
 | Cars and lamps on private forecourts | Question 5 |
 | Walls get wrong heights: the terrain model smears a wall into a slope, and a garden wall has no height in any data | #127 samples the terrain on both sides and smooths the top. A wall without a terrain step gets a low default height. |
+| Solid walls change saved races: a line that cut a corner now meets a wall | The map version in race results (task C). A wall never stands on a drawn road, so the road itself stays free. The car slides along a wall. |
 | The survey and swissTLM3D do not agree: a wall or an island on a drawn road | No wall on a drawn road (#127). Islands are never solid in the first version. |
 | The platform changes its files, or the survey moves to its new data model (DMAV) with other class names | Only the cut step knows the tables and the class names. The download checks the tables and stops with a clear message. |
 | Disk space: 5.5 GB zipped for 20 cantons, about 16 GB unzipped | Download only the cantons of the selection. The canton files can go after the cut; the owner decides. |
