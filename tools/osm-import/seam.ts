@@ -177,26 +177,31 @@ export function stillWater(surface: Raster): Lakes {
   return { raster: { ...surface, bands: 1, data: ids }, levels };
 }
 
-/** How much of a point is lake (0–1, falling to 0 over one pixel beside the shore), and the number of that lake. */
+/** How much of a point is lake (0–1, falling to 0 over one pixel beside the shore), and how much of it each lake, by its number: between two that lie close together both count. */
 export interface LakePoint {
   share: number;
-  id: number;
+  of: ReadonlyMap<number, number>;
 }
+
+/** A point without a lake. */
+export const NO_LAKE: LakePoint = { share: 0, of: new Map() };
 
 export function lakeAt({ raster }: Lakes, x: number, y: number): LakePoint {
   const [fx, fy] = [(x - raster.x0) / raster.dx - 0.5, (raster.y0 - y) / raster.dy - 0.5];
   const [c, r] = [Math.floor(fx), Math.floor(fy)];
-  let [share, id, most] = [0, 0, 0];
+  let share = 0;
+  let of: Map<number, number> | undefined;
   for (let j = 0; j <= 1; j++)
     for (let i = 0; i <= 1; i++) {
       if (c + i < 0 || r + j < 0 || c + i >= raster.width || r + j >= raster.height) continue;
-      const v = raster.data[(r + j) * raster.width + c + i]!;
+      const id = raster.data[(r + j) * raster.width + c + i]!;
       const w = Math.abs(1 - i - (fx - c)) * Math.abs(1 - j - (fy - r));
-      if (!v || w === 0) continue;
+      if (!id || w === 0) continue;
       share += w;
-      if (w > most) [id, most] = [v, w];
+      of ??= new Map();
+      of.set(id, (of.get(id) ?? 0) + w);
     }
-  return { share: Math.min(1, share), id };
+  return of ? { share: Math.min(1, share), of } : NO_LAKE;
 }
 
 /** The open data the offsets are measured on. */
@@ -277,7 +282,8 @@ export async function measureOffsets(tiles: readonly RasterTile[], { crs, surfac
           if (!Number.isFinite(d)) continue;
           if (lake.share > 0) {
             // on the water itself, not on its shore
-            if (lake.share === 1 && Math.abs(h - d - lift - lakes.levels[lake.id]!) < 0.01) put(water, lake.id, d);
+            const [id] = lake.of.keys();
+            if (lake.share > 0.999 && lake.of.size === 1 && Math.abs(h - d - lift - lakes.levels[id!]!) < 0.01) put(water, id!, d);
             continue;
           }
           const kind = classify(e, n);
@@ -315,8 +321,9 @@ export async function measureOffsets(tiles: readonly RasterTile[], { crs, surfac
     return v;
   };
   return {
-    at: (e, n, trees, { share, id }) => {
-      const lake = share > 0 ? share * (ofLake.get(id) ?? 0) : 0;
+    at: (e, n, trees, { share, of }) => {
+      let lake = 0;
+      for (const [id, part] of of) lake += part * (ofLake.get(id) ?? 0);
       if (share === 1) return lake;
       // between the middles of the four cells round the point
       const [x, y] = [e / CELL_SIZE - 0.5, n / CELL_SIZE - 0.5];

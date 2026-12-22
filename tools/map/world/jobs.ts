@@ -635,13 +635,14 @@ async function writeShards(ctx: JobContext, net: RoadNetwork, cells: readonly { 
 }
 
 /**
- * The heights of a 1 km cell for the road network. Coarse open data is read
- * with a pixel of the cells beside it: else a road along or across the edge
- * takes its height from half a pixel (5 m) away.
+ * The heights of a 1 km cell for the road network. Where open data is among
+ * the files they are read with a pixel of the cells beside it: else a road
+ * along or across the edge takes its height from half a pixel (up to 5 m)
+ * away. `roadHeightsKey` (build.ts) names the same files.
  */
 export async function roadHeights(heights: Mosaic, cell: Rect): Promise<Grid> {
   const { grid } = await heights.read(cell, 2);
-  return grid.res > 2 ? (await heights.read(pad(cell, grid.res), 2)).grid : grid;
+  return grid.res > 2 || heights.mixed ? (await heights.read(pad(cell, grid.res), 2)).grid : grid;
 }
 
 /** The 2 m height grids of some 1 km cells for the road network (cache files; the roads job reads them). */

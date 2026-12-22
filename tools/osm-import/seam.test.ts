@@ -8,7 +8,7 @@ import { parseTileName, type RasterTile } from '../map/sources.ts';
 import { Mosaic } from '../map/world/mosaic.ts';
 import { heightTiff } from './package.ts';
 import { BUILT_UP, TREES, type Raster } from './rasters.ts';
-import { GROUND_GSD, joinHeights, lakeAt, measureOffsets, SEAM_BLEND, stillWater, SwissGround, treeShare, type Offsets, type Seam } from './seam.ts';
+import { GROUND_GSD, joinHeights, lakeAt, measureOffsets, NO_LAKE, SEAM_BLEND, stillWater, SwissGround, treeShare, type Offsets, type Seam } from './seam.ts';
 
 type Heights = (e: number, n: number) => number;
 
@@ -118,6 +118,20 @@ test('a lake stays level and joins its Swiss part, whatever the ground round it 
   });
 });
 
+test('between two lakes close together the ground goes from one offset to the other without a step', async () => {
+  await withTiles(async (tile) => {
+    // the same height in the open data, one pixel of land between them, and 1.5 m apart in the Swiss heights
+    const land = (e: number): boolean => e > 2609500 && e < 2609510;
+    const height: Heights = (e) => (land(e) ? 305 : 300);
+    const lakes = stillWater(raster(height));
+    const offsets = await measureOffsets([await tile('2609-1202', 2, (e) => (land(e) ? 305 : e < 2609500 ? 300.8 : 299.3))], { crs, surface: raster(height), lakes, lift: 0, cover: () => 0 });
+    const at = (e: number): number => offsets.at(e, 1202500, 0, lakeAt(lakes, e, 1202500));
+    near(at(2609400), 0.8, 0.01, 'the western lake');
+    near(at(2609600), -0.7, 0.01, 'the eastern lake');
+    for (let e = 2609480; e < 2609530; e += 0.5) near(at(e + 0.5) - at(e), 0, 0.1, `the step at ${e}:`);
+  });
+});
+
 test('the offset of a place does not change with the cells imported', async () => {
   await withTiles(async (tile) => {
     // eastward ever higher, so another choice of files would give another median
@@ -126,7 +140,7 @@ test('the offset of a place does not change with the cells imported', async () =
     const surface: Raster = { x0: 2600000, y0: 1203000, dx: 50, dy: 50, width: 240, height: 20, bands: 1, data: Float32Array.from({ length: 4800 }, (_, i) => 500 + (i % 240) / 10 + (i % 7) / 100) };
     const measure = (files: RasterTile[]) => measureOffsets(files, { crs, surface, lakes: stillWater(surface), lift: 0, cover: () => 0 });
     const [all, west] = [await measure(tiles), await measure(tiles.slice(0, 8))];
-    const at = (o: Offsets, e: number): number => o.at(e, 1202500, 0, { share: 0, id: 0 });
+    const at = (o: Offsets, e: number): number => o.at(e, 1202500, 0, NO_LAKE);
     // nothing farther away than the margin counts
     assert.equal(at(all, 2603200), at(west, 2603200));
     assert.notEqual(at(all, 2606900), at(west, 2606900));
@@ -167,7 +181,7 @@ test('still water is found by its one height', () => {
   const lakes = stillWater({ x0: 0, y0: 0, dx: 1, dy: 1, width, height, bands: 1, data });
   // from one pixel of the shore on
   assert.deepEqual([3, 4, 5, 11].map((c) => lakes.raster.data[5 * width + c]), [0, 1, 1, 1]);
-  assert.deepEqual(lakeAt(lakes, 7.5, -5.5), { share: 1, id: 1 });
+  assert.deepEqual(lakeAt(lakes, 7.5, -5.5), { share: 1, of: new Map([[1, 1]]) });
   assert.equal(lakes.levels[1], 270.5);
   assert.equal(lakeAt(lakes, 4, -5.5).share, 0.5);
   assert.equal(lakeAt(lakes, 2, -5.5).share, 0);

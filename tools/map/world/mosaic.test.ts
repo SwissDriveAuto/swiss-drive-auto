@@ -45,3 +45,20 @@ test('a road at the edge of two coarse cells gets the height of the ground there
     await rm(dir, { recursive: true });
   }
 });
+
+test('a road where a coarse cell of open data meets a fine Swiss one gets one height from both', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mosaic-'));
+  try {
+    const tiles: RasterTile[] = [];
+    for (const [e, gsd, more] of [[2600000, 2, 0], [2601000, 10, 1]] as const) {
+      const file = path.join(dir, `${e}.tif`);
+      await writeFile(file, heightTiff(e - more * gsd, 1201000 + more * gsd, gsd, 1000 / gsd + 2 * more, (x) => 300 + (x - 2601000), 2056));
+      tiles.push({ entry: { dataset: '', collection: '', item: '', itemDate: '', asset: '', size: 0, path: '', href: '', ...(gsd === 10 ? { open: 'all' as const } : {}) }, file, rect: { minE: e, minN: 1200000, maxE: e + 1000, maxN: 1201000 }, gsd });
+    }
+    const m = new Mosaic(tiles, 'height');
+    for (const { rect } of tiles) assert.ok(Math.abs(sample(await roadHeights(m, rect), 2601000, 1200500) - 300) < 0.01);
+    await m.closeAll();
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});

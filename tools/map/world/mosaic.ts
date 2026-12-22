@@ -67,7 +67,7 @@ export class Mosaic {
   private readonly byCell = new Map<string, RasterTile[]>();
   private readonly open = new Map<string, Promise<OpenTile>>();
   /** Whether open data stands in for some cells (a strip across the border). */
-  private readonly mixed: boolean;
+  readonly mixed: boolean;
   /** Most files kept open at once (each holds a file handle and decoded headers). */
   private readonly maxOpen: number;
 
