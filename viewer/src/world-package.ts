@@ -1972,6 +1972,8 @@ export class WorldStreamer implements Scenery {
    * counts as loaded).
    */
   readyAt(x: number, z: number, roads = false): boolean {
+    // a joined block counts as part of the world only once its root has ground (`outside`)
+    if (this.loadingAt(x, z)) return false;
     const done = (key: string) => ['ready', 'missing', 'failed'].includes(this.items.get(key)?.state ?? '');
     const t = this.readyTileAt(x, z);
     const level = t ? (this.tree.byId.get(t.id)?.level ?? 0) : -1;

@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Поиск мест, станций, остановок, улиц',
+  'map.search.placeholder': 'Поиск мест, станций, улиц, координат',
   'map.button.clear.title': 'Сбросить пункт назначения (Delete; геймпад X)',
   'map.button.teleport.title': 'Телепортироваться: {place}',
   'map.button.teleport.titleKeys': 'Телепортироваться: {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'пристань',
   'map.kind.lift': 'канатная дорога',
   'map.kind.street': 'улица',
+  'map.kind.position': 'координаты карты',
 
   'map.compass.n': 'С',
   'map.compass.ne': 'СВ',

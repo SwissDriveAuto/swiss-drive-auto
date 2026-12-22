@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Tschertgar lieus, staziuns, fermadas, vias',
+  'map.search.placeholder': 'Tschertgar lieus, staziuns, vias, coordinatas',
   'map.button.clear.title': 'Stizzar la destinaziun (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportar a {place}',
   'map.button.teleport.titleKeys': 'Teleportar a {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'debarcader',
   'map.kind.lift': 'pendiculara',
   'map.kind.street': 'via',
+  'map.kind.position': 'coordinatas da la charta',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NO',

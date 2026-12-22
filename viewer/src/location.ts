@@ -39,6 +39,9 @@ export function formatCoordinates(origin: { e0: number; n0: number }, x: number,
 /** A world point (x, z) in LV95, rounded to the metre. */
 export const lv95Of = (origin: { e0: number; n0: number }, x: number, z: number): { e: number; n: number } => ({ e: Math.round(origin.e0 + x), n: Math.round(origin.n0 - z) });
 
+/** The yaw of a compass heading in degrees (`headingOf` the other way round). */
+export const yawOf = (heading: number): number => -(heading * Math.PI) / 180;
+
 /** The compass heading of a yaw (0 looks north, −z; positive turns left), degrees 0–359. */
 export const headingOf = (yaw: number): number => ((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360;
 
@@ -56,6 +59,30 @@ export function positionText(origin: { e0: number; n0: number }, p: { x: number;
   if (heading !== undefined) parts.push(translate('map.position.heading', { degrees: heading }));
   parts.push(`${base}?at=${e},${n},${above}${heading !== undefined ? `,${heading}` : ''}`);
   return parts.join(' · ');
+}
+
+/** A position read from text: LV95 (or the world's own frame) east and north, m; height above the ground, m; heading in degrees from north. */
+export interface PositionInput {
+  e: number;
+  n: number;
+  above?: number;
+  heading?: number;
+}
+
+/**
+ * The position in a text somebody pasted: a link of the viewer or a text with
+ * one (`?at=E,N[,height[,heading]]`, as `positionText` writes it), or only
+ * these numbers, separated by commas, semicolons or spaces, thousands with or
+ * without apostrophes. Undefined when the text is anything else (a name).
+ */
+export function parsePosition(text: string): PositionInput | undefined {
+  const at = /(?:^|[?&])at=([^&#\s]*)/i.exec(text)?.[1];
+  // a link in a text: decoded as the browser does; the bracket or full stop after it does not count
+  const numbers = at === undefined ? text : (new URLSearchParams(`at=${at}`).get('at') ?? '').replace(/[)\]>.,;:!?"'»]+$/, '');
+  const parts = numbers.replace(/['’]/g, '').trim().split(/\s*[,;]\s*|\s+/);
+  if (parts.length < 2 || parts.length > 4 || !parts.every((p) => /^[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(p) && Number.isFinite(Number(p)))) return undefined;
+  const [e, n, above, heading] = parts.map(Number);
+  return { e: e!, n: n!, ...(above !== undefined ? { above } : {}), ...(heading !== undefined ? { heading: heading % 360 } : {}) };
 }
 
 /** Copies `text` to the clipboard and shows "Copied" on `button` for a moment. */

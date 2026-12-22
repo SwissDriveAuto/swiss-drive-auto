@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildAddressTiles, type AddressInput } from '../../tools/map/world/address.ts';
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
-import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, LocationTracker, type AddressTile, type Where } from './location.ts';
+import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, headingOf, LocationTracker, parsePosition, positionText, yawOf, type AddressTile, type Where } from './location.ts';
 import { jsonBytes } from './test-source.ts';
 
 describe('coordinates', () => {
@@ -40,6 +40,39 @@ const input: AddressInput = {
 };
 const built = buildAddressTiles(input, { originE: E, originN: N + 1000, size: 1000 }, { minE: E, minN: N, maxE: E + 1000, maxN: N + 1000 }, origin);
 const tiles: AddressTile[] = [...built.values()].map((t) => decodeAddressTile(JSON.parse(JSON.stringify(t.tile))));
+
+describe('a pasted position', () => {
+  const full = { e: 2600120, n: 1200340, above: 20, heading: 107 };
+
+  it('reads a link of the viewer, alone or in a text, also with encoded commas and other options', () => {
+    assert.deepEqual(parsePosition('https://localhost:5181/?at=2600120,1200340,20,107'), full);
+    assert.deepEqual(parsePosition('https://example.test/play?quality=low&at=2600120%2C1200340%2C20%2C107&roads=0#x'), full);
+    assert.deepEqual(parsePosition('look here (https://example.test/?at=2600120,1200340,20,107).'), full);
+    assert.deepEqual(parsePosition('https://example.test/?at=2600120,1200340,20,%2B467'), full);
+  });
+
+  it('reads back what the copy button writes', () => {
+    const origin = { e0: 2600000, n0: 1200000 };
+    const text = positionText(origin, { x: 120, z: -340, y: 560, aboveGround: 20, yaw: yawOf(107) }, 'https://example.test/');
+    assert.deepEqual(parsePosition(text), full);
+    assert.equal(headingOf(yawOf(107)), 107);
+  });
+
+  it('reads only the numbers: two, three or four, with spaces and apostrophes', () => {
+    assert.deepEqual(parsePosition('2600120,1200340,20,107'), full);
+    assert.deepEqual(parsePosition('2600120,1200340,20'), { e: 2600120, n: 1200340, above: 20 });
+    assert.deepEqual(parsePosition(' 2600120, 1200340 '), { e: 2600120, n: 1200340 });
+    assert.deepEqual(parsePosition("2'600'120.5 1’200’340"), { e: 2600120.5, n: 1200340 });
+    assert.deepEqual(parsePosition('2.60012e6,1.20034e6'), { e: 2600120, n: 1200340 });
+    assert.deepEqual(parsePosition('?at=2600120,1200340,.5,90'), { e: 2600120, n: 1200340, above: 0.5, heading: 90 });
+    // a world with its own frame may have small or negative numbers
+    assert.deepEqual(parsePosition('-1200,350'), { e: -1200, n: 350 });
+  });
+
+  it('leaves names and unfinished input to the search by name', () => {
+    for (const text of ['', '2600120', '2600120,', '12,,5', 'Dorfstrasse 12, 3000', 'Station 4', '12 34th Street', '2,600,120 1,200,340', `2600120,1200340,20,${'9'.repeat(310)}`, 'https://example.test/?at=', 'https://example.test/?at=here,there', 'https://example.test/?race=1,2', 'https://example.test/?at=2600120,1200340,20,bad']) assert.equal(parsePosition(text), undefined, text);
+  });
+});
 
 describe('the location line', () => {
   it('names the street with the nearest number on it, postcode and locality', () => {
