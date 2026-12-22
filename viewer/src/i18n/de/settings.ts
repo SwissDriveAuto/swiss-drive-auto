@@ -123,6 +123,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.facades': 'Fassaden: Fenster, Wände und Dachziegel',
   'settings.option.buildingLook.choice.coloured': 'Farbig: Dächer aus den Luftbildern, verputzte Wände',
   'settings.option.buildingLook.choice.plain': 'Schlicht: eine Wand- und eine Dachfarbe',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'in der Spielansicht liegt Schnee auf dem Land; die Luftbilder bleiben ohne Schnee, und das Fahren ändert sich nicht',
   'settings.option.showStats.label': 'Bildrate-Box (oben links)',
   'settings.option.showStats.note': 'auch ihr ×',
   'settings.option.helpLevel.label': 'Tastenhilfe auf dem Bildschirm',

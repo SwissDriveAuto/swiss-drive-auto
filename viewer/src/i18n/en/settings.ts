@@ -121,6 +121,8 @@ export const settings = {
   'settings.option.buildingLook.choice.facades': 'Facades: windows, walls and roof tiles',
   'settings.option.buildingLook.choice.coloured': 'Coloured: roofs from the imagery, plaster walls',
   'settings.option.buildingLook.choice.plain': 'Plain: one wall and one roof colour',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'snow lies on the land in the game look; the aerial imagery stays without snow, and driving is the same',
   'settings.option.showStats.label': 'Frame-rate box (top left)',
   'settings.option.showStats.note': 'also its ×',
   'settings.option.helpLevel.label': 'Key help on screen',

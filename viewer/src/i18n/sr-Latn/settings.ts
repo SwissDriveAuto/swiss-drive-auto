@@ -127,6 +127,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.facades': 'Fasade: prozori, zidovi i crep',
   'settings.option.buildingLook.choice.coloured': 'Obojene: krovovi iz snimaka, malterisani zidovi',
   'settings.option.buildingLook.choice.plain': 'Jednostavne: jedna boja zidova i jedna boja krova',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'u izgledu igre sneg prekriva predeo; snimci iz vazduha ostaju bez snega, a vožnja se ne menja',
   'settings.option.showStats.label': 'Okvir sa brojem frejmova (gore levo)',
   'settings.option.showStats.note': 'i njegov ×',
   'settings.option.helpLevel.label': 'Pomoć za tastere na ekranu',

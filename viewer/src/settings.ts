@@ -33,6 +33,8 @@ export interface Options {
   groundLook: number;
   /** The building look (toggled with its key, not on the page): 0 facades, 1 coloured, 2 plain (BUILDING_LOOKS). */
   buildingLook: number;
+  /** Snow on the land in the game look ("Xmas Edition"); the look only, grip and collisions stay. */
+  xmasEdition: boolean;
   /** The frame-rate box at the top left (H does not touch it; its own key and its × do). */
   showStats: boolean;
   /** How much key help is on screen (H steps through it): 2 the full help, 1 only the driving keys line, 0 none . */
@@ -127,7 +129,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -142,6 +144,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   deadZone: { min: 0.05, max: 0.4, step: 0.01 },
   groundLook: { min: 0, max: 2, step: 1 },
   buildingLook: { min: 0, max: 2, step: 1 },
+  xmasEdition: 'boolean',
   showStats: 'boolean',
   helpLevel: { min: 0, max: 2, step: 1 },
   notes: { min: 0, max: 2, step: 1 },

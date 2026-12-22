@@ -127,6 +127,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.facades': 'Fațade: ferestre, pereți și țigle',
   'settings.option.buildingLook.choice.coloured': 'Colorate: acoperișuri din imagini, pereți tencuiți',
   'settings.option.buildingLook.choice.plain': 'Simple: o culoare pentru pereți și una pentru acoperiș',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'zăpada acoperă peisajul în aspectul de joc; imaginile aeriene rămân fără zăpadă, iar condusul nu se schimbă',
   'settings.option.showStats.label': 'Caseta cu cadre pe secundă (stânga sus)',
   'settings.option.showStats.note': 'și butonul ei ×',
   'settings.option.helpLevel.label': 'Ajutorul pentru taste pe ecran',

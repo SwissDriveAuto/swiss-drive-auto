@@ -318,6 +318,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
+  graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
 
   const rig = new Group(); // at the feet; the camera is the head
   const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -502,6 +503,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
     }
     graphics.setShadows(o.shadows);
+    graphics.setSnow(o.xmasEdition ? 1 : 0);
     if (o.resolution !== resolution) {
       resolution = o.resolution;
       // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it

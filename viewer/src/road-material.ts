@@ -18,6 +18,8 @@
  *   nor shimmer in the distance. Junction patches, caps and openings (where roads merge) have none.
  * - a soft, ragged edge: the road fades out over its shoulder (paved roads
  *   through a gravelly verge), so it blends into the aerial imagery.
+ * - with snow on the land (`vtSnow` of lighting.ts) a thin white edge outside
+ *   the lanes and their lines; the lanes stay clear.
  * - in a tunnel (style code plus ROAD_TUNNEL_CODE): darker, in pools of
  *   light under the tube's lamps (tunnel-mesh.ts).
  *
@@ -30,6 +32,7 @@ import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, 
 import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { LAMP_SPACING } from './tunnel-mesh.ts';
 import { pavingData, pavingShader } from './paving.ts';
+import { SNOW_GLSL } from './ground-material.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture } from './procedural.ts';
 
 /** Side of the road texture, px; RGBA8 with mipmaps is about 1.4 MB of GPU memory. */
@@ -187,6 +190,13 @@ const FRAGMENT_BODY = /* glsl */ `
     // in a tunnel: dark, brighter under each lamp
     float lampD = abs(mod(vtUv.y, ${LAMP_SPACING.toFixed(1)}) - ${(LAMP_SPACING / 2).toFixed(1)});
     col *= mix(1.0, 0.4 + 0.45 * (1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD)), tunnel);
+    // snow on the edges, box-filtered like the paint; on tracks some on the strip between the wheels too
+    if (vtSnow > 0.0 && shoulder > 0.0) {
+      float from = hw - 0.1 + 0.3 * (fine2.a - 0.5);
+      float lie = 0.85 * vtBand(au, from, from + 2.0);
+      if (surface > 0.5 && surface < 1.5) lie = max(lie, 0.45 * smoothstep(0.45, 0.2, au) * smoothstep(0.35, 0.6, mid));
+      col = mix(col, ${SNOW_GLSL} * (0.9 + 0.2 * mid), vtSnow * lie * (1.0 - tunnel));
+    }
     float alpha = 1.0;
     if (shoulder > 0.0) {
       // soft, ragged edge over the shoulder

@@ -19,7 +19,10 @@
  *   rock is projected from three sides on steep faces;
  * - draws water dark, with small drifting ripples that reflect the sky by a
  *   Fresnel term and glint in the sun (the time and the sun's direction are
- *   lighting.ts's shared uniforms).
+ *   lighting.ts's shared uniforms);
+ * - with the shared snow amount `vtSnow` (the setting "Xmas Edition") gives
+ *   part of the grass, forest floor, wetland, gravel and scree to the snow
+ *   share; steep faces, water and paving keep theirs.
  *
  * The tiles' own vertex normals are computed from their height grid when the
  * material is first used (`gridNormals`); their uv (north-west at 0, 0) maps
@@ -175,6 +178,23 @@ const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join('
 /** The colour of the ground between a forest's trunks. */
 export const FOREST_FLOOR_GLSL = vec3(PALETTE.forestFloor);
 
+/** The colour of snow. */
+export const SNOW_GLSL = vec3(PALETTE.snow);
+
+/**
+ * `vtSnowLie(macro, mid, fine, blades, k)`: how much of open, level ground the
+ * snow covers (0 … 1) at full snow, thinner in patches where grass and earth
+ * show. From the ground's noise: `macro` (730 m), `mid` (83 m) and `fine`
+ * (11 m) of `vtDetB`, and the grass detail `blades` (blades stick out of the
+ * snow). `k`: 0 near … 1 far, where the patches fade into their mean.
+ * Shared with the blades of grass.ts, so tufts and ground agree.
+ */
+export const SNOW_LIE_GLSL = /* glsl */ `
+float vtSnowLie(float macro, float mid, float fine, float blades, float k) {
+  float n = 0.45 * mid + 0.35 * fine + 0.2 * macro - 0.35 * (blades - 0.5);
+  return mix(0.12 + 0.83 * smoothstep(0.3, 0.52, n), 0.78, 0.6 * k);
+}`;
+
 /**
  * `vtGrassTint(p, y, k)`: the colour of grass at `p` (plan, m) and height `y`
  * without its fine detail: meadow colour drifting with the fields and hill
@@ -223,6 +243,7 @@ float vtSharp(float w, float n, float width, float k) {
   return mix(smoothstep(0.5 - width, 0.5 + width, w + (n - 0.5) * 0.6 * width * 2.0), w, k);
 }
 ${GRASS_TINT_GLSL}
+${SNOW_LIE_GLSL}
 vec3 vtGroundColour() {
   vec2 p = vtGP.xz;
   vec3 n = normalize(vtGN);
@@ -288,7 +309,7 @@ vec3 vtGroundColour() {
   }
   vec3 rc = ${vec3(PALETTE.rock)} * (0.5 + 1.0 * rd) * (0.85 + 0.3 * macro2);
   vec3 sc = ${vec3(PALETTE.scree)} * (0.55 + 0.9 * dB1.r);
-  vec3 snc = ${vec3(PALETTE.snow)} * (0.9 + 0.2 * dB2.a);
+  vec3 snc = ${SNOW_GLSL} * (0.9 + 0.2 * dB2.a);
   vec3 wc = ${vec3(PALETTE.water)} * (0.9 + 0.2 * macro);
   vec3 wlc = mix(${vec3(PALETTE.wetland)} * (0.7 + 0.6 * dA1.r), wc, smoothstep(0.62, 0.7, dB2.a) * 0.7);
   vec3 grc = ${vec3(PALETTE.gravel)} * (0.6 + 0.8 * dA1.a) * (0.9 + 0.2 * mid);
@@ -299,6 +320,16 @@ vec3 vtGroundColour() {
   float tone = fract(sin(dot(floor(slab), vec2(12.9898, 78.233))) * 43758.5453);
   vec3 ac = ${vec3(PALETTE.asphalt)} * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro);
   ac *= mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), slabs);
+  // winter: the snow takes its part of the open ground (no texture lookups in the branch)
+  if (vtSnow > 0.0) {
+    float lie = vtSnow * vtSnowLie(macro, mid, dB1.a, gd, k) * smoothstep(0.55, 0.8, n.y);
+    // from afar the forest is its crowns, which hold less than the floor
+    float lieForest = lie * mix(0.75, 0.35, smoothstep(120.0, 700.0, dist));
+    vec4 taken = vec4(grass, wet, gravel, scree) * lie * vec4(1.0, 0.75, 0.8, 0.7);
+    grass -= taken.x; wet -= taken.y; gravel -= taken.z; scree -= taken.w;
+    snow += taken.x + taken.y + taken.z + taken.w + forest * lieForest;
+    forest *= 1.0 - lieForest;
+  }
   vec3 col = gc * grass + fc * forest + rc * rock + sc * scree + snc * snow + wc * water + wlc * wet + grc * gravel + ac * asphalt;
 
   // water: the sky reflected in small waves (Fresnel), which smooth out with distance, and the sun's glints

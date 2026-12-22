@@ -11,12 +11,13 @@
  * - **Look:** the same colours as the ground under them (`GRASS_TINT_GLSL` of
  *   ground-material.ts, read in the vertex shader), darker at the root, lit
  *   like the ground (an upright normal), swaying a little. Towards the edge
- *   of the reach the tufts shrink into the ground, so nothing pops.
+ *   of the reach the tufts shrink into the ground, so nothing pops. With snow
+ *   (`vtSnow`) they stand lower in it where it lies, with white tips.
  * - **Cost:** one draw call; no shadows cast.
  */
 import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshLambertMaterial, DoubleSide, Vector3, type Material, type Texture } from 'three';
 import type { Quality } from './graphics.ts';
-import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL } from './ground-material.ts';
+import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL, SNOW_GLSL, SNOW_LIE_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 
 /** How far the grass stands, m (0: none), and tufts per square metre. */
@@ -95,9 +96,11 @@ const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTuft;
 uniform vec2 vtGrassReach;
 uniform float vtTime;
+uniform float vtSnow;
 uniform sampler2D vtDetB;
 varying vec3 vtBlade;
-${GRASS_TINT_GLSL}`;
+${GRASS_TINT_GLSL}
+${SNOW_LIE_GLSL}`;
 
 const VERTEX_BODY = /* glsl */ `
   {
@@ -105,6 +108,13 @@ const VERTEX_BODY = /* glsl */ `
     float a = s * 251.3;
     float dist = distance(vtTuft.xz, cameraPosition.xz);
     float size = (0.11 + 0.13 * fract(s * 17.0)) * (1.0 - smoothstep(vtGrassReach.x * 0.55, vtGrassReach.x, dist));
+    // the snow at the tuft, from the ground's own noise
+    float lie = 0.0;
+    if (vtSnow > 0.0) {
+      vec2 p = vtTuft.xz;
+      lie = vtSnow * vtSnowLie(texture2D(vtDetB, p * (1.0 / 730.0)).b, texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53).a, texture2D(vtDetB, p * (1.0 / 11.3)).a, 0.5, 0.0);
+      size *= 1.0 - 0.35 * lie;
+    }
     float c = cos(a), n = sin(a);
     vec3 q = vec3(c * position.x - n * position.z, position.y, n * position.x + c * position.z) * vec3(size * 1.1, size, size * 1.1);
     // gusts run over the lawn
@@ -115,6 +125,8 @@ const VERTEX_BODY = /* glsl */ `
     // a few blades are dry
     tint = mix(tint, vec3(0.17, 0.16, 0.08), step(0.94, fract(s * 91.0)) * 0.4);
     vtBlade = tint * mix(0.62, 1.5, position.y) * (0.82 + 0.36 * fract(s * 53.0));
+    // white tips, green below; on some tufts more than on others
+    vtBlade = mix(vtBlade, ${SNOW_GLSL}, smoothstep(0.3, 1.0, position.y) * vtSnow * (0.45 + 0.3 * lie + 0.25 * fract(s * 29.0)));
   }`;
 
 export interface GrassSource {

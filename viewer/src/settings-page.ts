@@ -98,6 +98,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   invertY: {},
   groundLook: { note: true, choices: ['game', 'imageryLow', 'imageryHigh'] },
   buildingLook: { note: true, choices: ['facades', 'coloured', 'plain'] },
+  xmasEdition: { note: true },
   showStats: { note: true },
   helpLevel: { note: true, choices: ['none', 'driving', 'full'] },
   notes: { note: true, choices: ['all', 'noKeyHints', 'none'] },
@@ -138,7 +139,7 @@ const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carTopSpeed', 'bikeTopSp
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
-const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'parkedCars', 'guardrails'];
 /** On the "Removed objects" page, above the list. */
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
