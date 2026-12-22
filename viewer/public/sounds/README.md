@@ -60,6 +60,8 @@ The sound of an engine is nobody's work; a recording you make yourself is yours,
 
 ## Shipped packs
 
+Add each pack to [`CREDITS.md`](../../../CREDITS.md) too; the details of how it was made stay here.
+
 - `oga-car/`: "racing car engine sound loops" by domasx2, https://opengameart.org/content/racing-car-engine-sound-loops, CC0, cut from a public-domain pdsounds.org recording. The six files are the original WAVs, renamed `loop_0` … `loop_5`; they differ in pitch only. Their rpm in `packs.json` comes from the measured firing pitch (about 43 Hz for `loop_0`, 60–76 Hz for the others), scaled so the lowest loop is 1700 rpm.
 - `oga-car-2/`: "Car Engine Loop 96kHz, 4s" by qubodup, https://opengameart.org/content/car-engine-loop-96khz-4s, CC-BY 3.0 (credit required; also GPL 2.0 / 3.0). `engine-loop-1.wav` is the author's normalized 44.1 kHz version mixed down to mono (changed: mono). One 4 s loop; its main tone is about 87 Hz, set as 2600 rpm.
 - `fs-car-4cyl/`: a Mercedes-Benz 190E-16V (four cylinders) by Chippy569, https://freesound.org/people/Chippy569/packs/9658/, CC0. Loopable clips at steady speeds, the D6 microphone behind the exhaust: `idle.wav` is "21_500_D6" (sound 162515, no load), `low.wav` "19_500_D6" (162506), `mid.wav` "19_2500_D6" (162509) and `high.wav` "20_6500_D6" (162512), all three at full load. Made from the Freesound MP3 previews: 20 ms cut from each end, looped with an equal-power crossfade (60–150 ms), mono, 44.1 kHz, levelled to about -10 dBFS RMS. The rpm in `packs.json` is the measured firing pitch × 30 (34, 43, 85 and 207 Hz); the uploader's labels (500, 2500, 6500) are approximate.

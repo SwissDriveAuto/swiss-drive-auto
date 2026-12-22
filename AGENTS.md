@@ -65,12 +65,12 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 | Licence of the model or texture | What to do |
 |---|---|
 | CC0, public domain | Use and change it freely |
-| CC BY, MIT, BSD, Apache 2.0 | Use and change it freely, keep the credit and the licence notice |
-| CC BY-SA, Free Art License | Use and change it freely, keep the credit. Our changed version keeps the same licence, so keep it as its own file and do not merge it with files under other licences |
+| CC BY, MIT, BSD, Apache 2.0 | Use and change it freely, credit in `CREDITS.md`, keep the licence notice |
+| CC BY-SA, Free Art License | Use and change it freely, credit in `CREDITS.md`. Our changed version keeps the same licence, so keep it as its own file and do not merge it with files under other licences |
 
 - **Any other licence: take inspiration, build our own.** This covers non-commercial (NC), no-derivatives (ND), no licence at all, and commercial games. Look at the work, learn what makes it good, and make our own version of the same thing, as similar in idea and as good as you like. This also needs no question. Start from the real object, open data or an open model, not from the files of that work: a changed copy of its files keeps its licence, so do not commit one.
 - **Or ask the author.** When such a work would save much time, offer to draft a request for permission or for an open licence. With a written yes, use it like an open one. Keep drafts in `data/plans/`.
-- **Write down the source.** For each file from others, note link, author, licence and changes in a README next to it (example: `viewer/public/sounds/README.md`). Read the licence on the page of the model itself: one site can hold several.
+- **Give the credit in [`CREDITS.md`](CREDITS.md).** Add each model, texture, sound or other file from others there in the same change: title, author, link, licence, files and changes. This is where we give every attribution that a licence asks for, so do not ask where it goes. MIT, BSD and Apache works also need their copyright and licence text in a file next to them. Read the licence on the page of the work itself: one site can hold several. When you remove a file, remove its line.
 - **Make it fit the game:** real size in metres, few triangles, small textures, the look of the objects around it.
 
 ### Give back to OpenStreetMap

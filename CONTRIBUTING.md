@@ -6,7 +6,7 @@ Thank you for helping. Please read `AGENTS.md` first: it holds the rules for peo
 
 - **Code and documentation** you contribute are released under the [MIT licence](LICENSE).
 - **Map data** you contribute (improvements to buildings, roads, places, addresses beyond the swisstopo base) is released under the ODbL, with its contents under the DbCL, as described in [LICENSE-DATA.md](LICENSE-DATA.md).
-- **Models, textures and sounds from others** keep their own open licence. Which ones fit, and how to note the source, is in `AGENTS.md` ("3D models and textures: reuse first").
+- **Models, textures and sounds from others** keep their own open licence. Which ones fit is in `AGENTS.md` ("3D models and textures: reuse first"). Add each one to [CREDITS.md](CREDITS.md).
 
 ## What you confirm
 
