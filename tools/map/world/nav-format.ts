@@ -21,7 +21,8 @@ export const MAP_TILE_FORMAT = formatId('map-tile');
  * Road classes of the graph, by code (the index). From swissTLM3D `objektart`:
  * motorway Autobahn, expressway Autostrasse, ramp Einfahrt / Ausfahrt,
  * road10 / road8 / road6 / road4 / road3 the "10m" … "3m Strasse",
- * link Verbindung, access Zufahrt / Dienstzufahrt, square Platz / Raststaette,
+ * link Verbindung, access Zufahrt / Dienstzufahrt (a motorway access road, a
+ * `Zufahrt` of a Hochleistungsstrasse, is road6), square Platz / Raststaette,
  * path2 "2m Weg", path1 "1m Weg" and the path fragments, trail Markierte Spur.
  */
 export const NAV_CLASSES = ['motorway', 'expressway', 'ramp', 'road10', 'road8', 'road6', 'road4', 'link', 'road3', 'access', 'square', 'path2', 'path1', 'trail'] as const;

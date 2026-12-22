@@ -33,7 +33,7 @@ One or two sentences: what the player or the build gets.
 
 - Model: Claude Opus, medium effort
 - Codex review: gpt-6.2-sol, medium effort
-- Estimate: about 300k to 500k tokens
+- Estimate: about 300k to 500k new tokens (ccusage total about 4M to 15M, about $4 to $9 on Opus)
 
 ## Agent notes
 
