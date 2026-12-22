@@ -126,36 +126,40 @@ function openRuns(p0: P2, p1: P2, open: (t: number, p: P2) => boolean): [number,
   return out;
 }
 
+/** A corner of a drawn triangle in plan, with the road's height there. */
+type Corner = readonly [e: number, n: number, h: number];
+
 /** A piece of road as drawn (a line's ribbon with its caps, or a junction patch), to tell whether a deck side stands on it. */
 interface DrawnSurface {
   box: Rect;
   /** On a bridge. */
   carried: boolean;
-  /** Its triangles in plan. */
-  triangles: [P2, P2, P2][];
-  /** Its round caps at dead ends. */
-  caps: { p: P2; r: number }[];
-  heightAt: (p: P2) => number;
+  triangles: (readonly [Corner, Corner, Corner])[];
+  /** The outer edges of a patch (not where its arms go on): it counts only from EDGE_INSET inside them. A ribbon's triangles are that much narrower instead. */
+  edges: [P2, P2][];
 }
 
 /** A surface counts only from this far inside its edge, so a deck side along the edge of another road stays, m. */
 const EDGE_INSET = 0.05;
 
-const inTriangle = (p: P2, [a, b, c]: readonly [P2, P2, P2]): boolean => {
-  const side = (q: P2, r: P2): number => (r[0] - q[0]) * (p[1] - q[1]) - (r[1] - q[1]) * (p[0] - q[0]);
-  const [x, y, z] = [side(a, b), side(b, c), side(c, a)];
-  return (x > 0 && y > 0 && z > 0) || (x < 0 && y < 0 && z < 0);
-};
-
-/** The height at p in the plane of a triangle with heights `h` at its corners. */
-const heightIn = (p: P2, [a, b, c]: readonly [P2, P2, P2], h: readonly [number, number, number]): number => {
+/** The height of a drawn triangle at p, or undefined when p is outside it (its edges belong to it) or it has no area. */
+function heightIn(p: P2, [a, b, c]: readonly [Corner, Corner, Corner]): number | undefined {
   const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+  if (Math.abs(d) < 1e-9) return undefined;
   const wa = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / d;
   const wb = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / d;
-  return wa * h[0] + wb * h[1] + (1 - wa - wb) * h[2];
+  const wc = 1 - wa - wb;
+  return Math.min(wa, wb, wc) >= -1e-9 ? wa * a[2] + wb * b[2] + wc * c[2] : undefined;
+}
+
+const distanceToSegment = (p: P2, [a, b]: readonly [P2, P2]): number => {
+  const [x, y] = [b[0] - a[0], b[1] - a[1]];
+  const l2 = x * x + y * y;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y);
 };
 
-const boxOf = (points: readonly P2[], pad = 0): Rect => {
+const boxOf = (points: readonly (readonly [number, number, ...number[]])[], pad = 0): Rect => {
   const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
   for (const [e, n] of points) {
     r.minE = Math.min(r.minE, e - pad);
@@ -167,47 +171,68 @@ const boxOf = (points: readonly P2[], pad = 0): Rect => {
 };
 const overlap = (a: Rect, b: Rect): boolean => a.minE <= b.maxE && a.maxE >= b.minE && a.minN <= b.maxN && a.maxN >= b.minN;
 
+/** The rim of a line's round cap at an end, from its left edge round to its right one (seen going out): plan offsets from the end and the lateral coordinate on the line. */
+function capRim(line: NetLine, atStart: boolean, radius: number, segments: number): { o: P2; u: number }[] {
+  const n = stationAt(line, atStart ? 0 : line.length).off;
+  const nu = Math.hypot(n[0], n[1]);
+  const left: P2 = [n[0] / nu, n[1] / nu];
+  const from = atStart ? Math.atan2(left[1], left[0]) : Math.atan2(-left[1], -left[0]);
+  return Array.from({ length: segments + 1 }, (_, j) => {
+    const ang = from + (Math.PI * j) / segments;
+    const o: P2 = [Math.cos(ang) * radius, Math.sin(ang) * radius];
+    return { o, u: o[0] * left[0] + o[1] * left[1] };
+  });
+}
+
 /** The ribbon of a line between its trims, mitred as it is drawn, and its caps. */
-function ribbonSurface(net: RoadNetwork, line: NetLine): DrawnSurface {
+function ribbonSurface(net: RoadNetwork, line: NetLine, capSegments: number): DrawnSurface {
   const half = line.ext - EDGE_INSET;
   const triangles: DrawnSurface['triangles'] = [];
-  let prev: [P2, P2] | undefined;
+  let prev: [Corner, Corner] | undefined;
   const [from, to] = [line.trim[0], line.length - line.trim[1]];
   for (const s of to - from < 0.01 ? [] : stations(line, from, to)) {
     const { c, off } = stationAt(line, s);
-    const next: [P2, P2] = [[c[0] + off[0] * half, c[1] + off[1] * half], [c[0] - off[0] * half, c[1] - off[1] * half]];
+    const corner = (u: number): Corner => [c[0] + off[0] * u, c[1] + off[1] * u, surfaceAt(line, s, u)];
+    const next: [Corner, Corner] = [corner(half), corner(-half)];
     if (prev) triangles.push([prev[0], prev[1], next[1]], [prev[0], next[1], next[0]]);
     prev = next;
   }
-  const caps = [line.pts[0]!, line.pts[line.pts.length - 1]!].filter((_, k) => net.nodes[line.nodes[k]!]?.kind === 'end').map((p) => ({ p, r: half }));
-  const heightAt = (p: P2): number => {
-    const at = projectOnLine(line, p);
-    return surfaceAt(line, at.s, at.u);
-  };
-  return { box: boxOf([...triangles.flat(), ...caps.map((c) => c.p)], half), carried: line.carried, triangles, caps, heightAt };
+  for (const atStart of [true, false]) {
+    if (net.nodes[line.nodes[atStart ? 0 : 1]]?.kind !== 'end') continue;
+    const s = atStart ? 0 : line.length;
+    const c = pointAt(line, s);
+    const rim = capRim(line, atStart, half, capSegments).map(({ o, u }): Corner => [c[0] + o[0], c[1] + o[1], surfaceAt(line, s, u)]);
+    for (let j = 0; j < capSegments; j++) triangles.push([[c[0], c[1], surfaceAt(line, s, 0)], rim[j]!, rim[j + 1]!]);
+  }
+  return { box: boxOf(triangles.flat()), carried: line.carried, triangles, edges: [] };
+}
+
+/** A junction inside a tunnel: all its lines in the shard are tunnel lines. */
+const tunnelJunction = (net: RoadNetwork, node: NetNode): boolean => {
+  const known = node.ends.filter((e) => e.line >= 0);
+  return known.length > 0 && known.every((e) => net.lines[e.line]?.tunnel);
+};
+
+function patchSurface(net: RoadNetwork, node: NetNode, ring: NonNullable<NetNode['patch']>): DrawnSurface {
+  const next = (k: number) => ring[(k + 1) % ring.length]!;
+  const triangles = ring.map((q, k): [Corner, Corner, Corner] => [[...node.p, node.h], [...q.p, q.h], [...next(k).p, next(k).h]]);
+  // an arm goes on across the two edges at its centre point (u = 0)
+  const edges = ring.flatMap((q, k): [P2, P2][] => (q.u === 0 || next(k).u === 0 ? [] : [[q.p, next(k).p]]));
+  return { box: boxOf(triangles.flat()), carried: node.ends.some((e) => net.lines[e.line]?.carried), triangles, edges };
 }
 
 /** Per bridge line (by its index), the drawn surfaces of the other roads around it, tunnels apart. */
-function drawnSurfaces(net: RoadNetwork): (self: number) => DrawnSurface[] {
+function drawnSurfaces(net: RoadNetwork, capSegments: number): (self: number) => DrawnSurface[] {
   const boxes = net.lines.map((l) => boxOf(l.pts, 2 * l.ext));
   const ribbons = new Map<number, DrawnSurface>();
   let patches: DrawnSurface[] | undefined;
   return (self) => {
-    patches ??= net.nodes.flatMap((node) => {
-      const ring = node.patch;
-      if (!ring) return [];
-      const triangles = ring.map((q, k): [P2, P2, P2] => [node.p, q.p, ring[(k + 1) % ring.length]!.p]);
-      const heightAt = (p: P2): number => {
-        const k = triangles.findIndex((t) => inTriangle(p, t));
-        return k < 0 ? node.h : heightIn(p, triangles[k]!, [node.h, ring[k]!.h, ring[(k + 1) % ring.length]!.h]);
-      };
-      return [{ box: boxOf(triangles.flat()), carried: node.ends.some((e) => net.lines[e.line]?.carried), triangles, caps: [], heightAt }];
-    });
+    patches ??= net.nodes.flatMap((node) => (node.patch && !tunnelJunction(net, node) ? [patchSurface(net, node, node.patch)] : []));
     const near = patches.filter((o) => overlap(o.box, boxes[self]!));
     net.lines.forEach((line, i) => {
       if (i === self || line.tunnel || !overlap(boxes[i]!, boxes[self]!)) return;
       let o = ribbons.get(i);
-      if (!o) ribbons.set(i, (o = ribbonSurface(net, line)));
+      if (!o) ribbons.set(i, (o = ribbonSurface(net, line, capSegments)));
       near.push(o);
     });
     return near;
@@ -217,9 +242,11 @@ function drawnSurfaces(net: RoadNetwork): (self: number) => DrawnSurface[] {
 /** Whether a deck side at p, with its top at height h, would stand inside another deck at about that height or on a road on the ground: it would close that road off. */
 function standsOn(o: DrawnSurface, p: P2, h: number): boolean {
   if (p[0] < o.box.minE || p[0] > o.box.maxE || p[1] < o.box.minN || p[1] > o.box.maxN) return false;
-  if (!o.triangles.some((t) => inTriangle(p, t)) && !o.caps.some((c) => Math.hypot(p[0] - c.p[0], p[1] - c.p[1]) < c.r)) return false;
-  const above = o.heightAt(p) - h;
-  return above < SIDE_BY_SIDE && above > -(o.carried ? SIDE_BY_SIDE : BRIDGE_DECK);
+  if (o.edges.some((e) => distanceToSegment(p, e) < EDGE_INSET)) return false;
+  return o.triangles.some((t) => {
+    const at = heightIn(p, t);
+    return at !== undefined && at - h < SIDE_BY_SIDE && at - h > -(o.carried ? SIDE_BY_SIDE : BRIDGE_DECK);
+  });
 }
 
 /** Half-open, so a cap or patch on a chunk edge belongs to one chunk only. */
@@ -258,7 +285,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     else layer.push(a, c, b);
   };
 
-  const surfaces = drawnSurfaces(net);
+  const surfaces = drawnSurfaces(net, capSegments);
 
   for (const [index, line] of net.lines.entries()) {
     const beside = line.carried ? surfaces(index) : [];
@@ -338,17 +365,8 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
       const s = atStart ? 0 : line.length;
       const c = atStart ? line.pts[0]! : line.pts[line.pts.length - 1]!;
       if (!inRect(c, rect)) continue;
-      const n = stationAt(line, s).off;
-      const nu = Math.hypot(n[0], n[1]);
-      const left: P2 = [n[0] / nu, n[1] / nu];
-      const from0 = atStart ? Math.atan2(left[1], left[0]) : Math.atan2(-left[1], -left[0]);
       const centre = vertex(c, surfaceAt(line, s, 0), 0, s, line.hw, capCode, colour);
-      const rim: number[] = [];
-      for (let j = 0; j <= capSegments; j++) {
-        const ang = from0 + (Math.PI * j) / capSegments;
-        const o: P2 = [Math.cos(ang) * line.ext, Math.sin(ang) * line.ext];
-        rim.push(vertex([c[0] + o[0], c[1] + o[1]], surfaceAt(line, s, o[0] * left[0] + o[1] * left[1]), line.ext, s, line.hw, capCode, colour));
-      }
+      const rim = capRim(line, atStart, line.ext, capSegments).map(({ o, u }) => vertex([c[0] + o[0], c[1] + o[1]], surfaceAt(line, s, u), line.ext, s, line.hw, capCode, colour));
       for (let j = 0; j < capSegments; j++) tri(centre, rim[j]!, rim[j + 1]!);
     }
   }
@@ -358,9 +376,8 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     if (!node.patch || !inRect(node.p, rect)) continue;
     const surface = node.surface ?? 'paved';
     const colour = hexColour(SURFACE_COLOURS[surface]);
-    // a junction inside a tunnel (all its lines in the shard are tunnel lines) is lit like the tunnel
-    const known = node.ends.filter((e) => e.line >= 0);
-    const inTunnel = known.length > 0 && known.every((e) => net.lines[e.line]?.tunnel);
+    // a junction inside a tunnel is lit like the tunnel
+    const inTunnel = tunnelJunction(net, node);
     const code = styleCode('junction', surface) + (inTunnel ? ROAD_TUNNEL_CODE : 0);
     const widest = Math.max(...node.patch.map((p) => p.hw));
     useLayer(2, widest * 2);

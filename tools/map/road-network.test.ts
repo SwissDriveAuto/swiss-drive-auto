@@ -300,6 +300,26 @@ describe('road network', () => {
       for (let x = 60; x <= 90; x += 0.5) assert.ok(sideAt(n, x, -1), `${x} m`);
     });
 
+    /** A T-junction at (75, `north`) whose through road runs east and west, its side road south. */
+    const tee = (north: number, over: Partial<RoadLine> = {}, h = 500) => [road([[20, north, h], [75, north, h]], over), road([[75, north, h], [130, north, h]], over), road([[75, north, h], [75, north - 40, h]], over)];
+    const southEdge = 50 - (3.5 + 0.45);
+
+    it('has none across a junction, also exactly along the centreline of its through road', () => {
+      const n = net([bridge, ...tee(southEdge)]);
+      for (let x = 65; x <= 85; x += 0.5) assert.ok(!sideAt(n, x, -1), `${x} m`);
+    });
+
+    it('keeps them along the outer edge of a junction, as along the roads that meet there', () => {
+      // the through road's north shoulder reaches 2 cm past the deck's edge
+      const n = net([bridge, ...tee(southEdge - 3.95 + 0.02)]);
+      for (let x = 60; x <= 90; x += 0.5) assert.ok(sideAt(n, x, -1), `${x} m`);
+    });
+
+    it('keeps them over a junction inside a tunnel', () => {
+      const n = net([bridge, ...tee(southEdge - 2, { tunnel: true }, 499.5)]);
+      for (let x = 60; x <= 90; x += 0.5) assert.ok(sideAt(n, x, -1), `${x} m`);
+    });
+
     it('keeps them over a road that passes under the deck', () => {
       const n = net([bridge, road([[75, 0, 494], [75, 100, 494]])], () => 494);
       for (const x of [70, 75, 80]) for (const sign of [1, -1] as const) assert.ok(sideAt(n, x, sign), `${x} m`);
