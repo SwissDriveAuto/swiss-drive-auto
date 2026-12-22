@@ -1334,7 +1334,7 @@ export class TreeLayer implements TrunkSource {
   private readonly fade: ((m: Material) => void) | undefined;
   /** The broadleaf trees stand without leaves. */
   private bare = false;
-  /** Their shapes and materials, made when first needed. */
+  /** Their shapes and materials, made with the first cell that shows them. */
   private winter: { geometry: readonly BufferGeometry[]; material: MeshLambertMaterial; depth: MeshDepthMaterial; twig: DataTexture } | undefined;
 
   /** `fade`: patches the leaf material like the rest of the world (the edge fade of lighting.ts). */
@@ -1372,7 +1372,6 @@ export class TreeLayer implements TrunkSource {
   setBare(bare: boolean): void {
     if (bare === this.bare) return;
     this.bare = bare;
-    if (bare) this.winter ??= this.makeWinter();
     this.cells.rebuild();
   }
 
@@ -1494,7 +1493,7 @@ export class TreeLayer implements TrunkSource {
       const list = cell.planted[s];
       if (!list.length) continue;
       const instances = new InstancedInterleavedBuffer(list, STRIDE, 1);
-      const look = s === 'broadleaf' && this.bare && this.winter ? this.winter : { geometry: this.geometry[s], material: this.material, depth: this.depth };
+      const look = s === 'broadleaf' && this.bare ? (this.winter ??= this.makeWinter()) : { geometry: this.geometry[s], material: this.material, depth: this.depth };
       look.geometry.forEach((base, lod) => {
         const geo = new InstancedBufferGeometry();
         // the shape's attributes are shared by every cell, the instances by all shapes (each uploaded once)

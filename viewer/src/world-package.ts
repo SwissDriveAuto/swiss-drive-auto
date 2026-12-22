@@ -955,8 +955,6 @@ export class WorldStreamer implements Scenery {
 
   private showSeason(): void {
     const bare = this.season === 'winter';
-    // (nothing is made for a season nobody sees: the aerial imagery has no trees)
-    if (this.look !== 'game') return;
     this.trees.setBare(bare);
     this.cards.setBare(bare);
     if (this.groundLook) this.groundLook.bare.value = bare ? 1 : 0;

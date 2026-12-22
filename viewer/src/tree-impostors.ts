@@ -394,7 +394,12 @@ const MAP_BODY = /* glsl */ `
     vec2 p = vtUv - 0.5;
     p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
     vtTopUv = vec2(vtSpecies * 0.5, 0.5) + (vec2(p.x, -p.y) + 0.5) * 0.5;
-    vec4 vtC = mix(texture2D(vtAtlasC, vtSideUv), texture2D(vtAtlasC, vtTopUv), vtTop);
+    vec4 vtCt = texture2D(vtAtlasC, vtTopUv);
+    #ifdef VT_BARE_TREES
+      // the corners of the turned card lie outside its picture, in another tree's
+      vtCt.a *= step(max(abs(p.x), abs(p.y)), 0.5);
+    #endif
+    vec4 vtC = mix(texture2D(vtAtlasC, vtSideUv), vtCt, vtTop);
     vec4 vtNs = texture2D(vtAtlasN, vtSideUv);
     vec4 vtNt = texture2D(vtAtlasN, vtTopUv);
     // the top picture's normal back into the card's frame (turned against the picture)

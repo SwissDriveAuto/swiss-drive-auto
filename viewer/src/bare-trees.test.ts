@@ -76,6 +76,7 @@ test('a change of season keeps every planted tree, what is drawn, the fades and 
   const box = { minX: 0, maxX: 200, minZ: 0, maxZ: 200 };
   const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
   const view = (now: number): TreeView => ({ eye: new Vector3(50, 500, 100), ahead: { x: 50, z: 100 }, now });
+  // winter chosen before anything is planted (or while no trees show) makes nothing yet
   const layer = new TreeLayer();
   const inside = layer as unknown as { cells: { cells: Map<string, { planted: unknown; fade: Float32Array }> }; winter: unknown };
   const state = () => {
@@ -86,6 +87,9 @@ test('a change of season keeps every planted tree, what is drawn, the fades and 
     return { planted: cell.planted, trunks, count: layer.count, fades: fades.length, fade: fades[0], drawn: (layer.root.children as Mesh[]).map((m) => (m.geometry as InstancedBufferGeometry).instanceCount) };
   };
   const materials = () => new Set((layer.root.children as Mesh[]).filter((m) => m.userData.species === 'broadleaf').map((m) => (m.material as { name: string }).name));
+  layer.setBare(true);
+  assert.equal(inside.winter, undefined);
+  layer.setBare(false);
   layer.update(view(0), TREE_BUDGETS.high, src);
   layer.update(view(300), TREE_BUDGETS.high, src);
   const summer = state();
