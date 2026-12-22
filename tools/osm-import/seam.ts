@@ -114,67 +114,89 @@ const TREE_REACH = 30;
 /** The share (0–255) of set pixels in the square of `TREE_REACH` round each pixel of a mask; `gsd`: the size of a pixel, m. */
 export function treeShare(mask: Uint8Array, width: number, height: number, gsd: number): Uint8Array {
   const reach = Math.round(TREE_REACH / gsd);
-  // sums over the rectangle from the corner to each pixel
-  const w = width + 1;
-  const sums = new Uint32Array(w * (height + 1));
-  for (let r = 0; r < height; r++) {
-    let row = 0;
-    for (let c = 0; c < width; c++) {
-      row += mask[r * width + c]!;
-      sums[(r + 1) * w + c + 1] = sums[r * w + c + 1]! + row;
-    }
-  }
   const out = new Uint8Array(width * height);
+  // per column the set pixels in the rows round the current one, moved on row by row
+  const column = new Uint32Array(width);
+  const add = (row: number, sign: number): void => {
+    if (row >= 0 && row < height) for (let c = 0; c < width; c++) column[c]! += sign * mask[row * width + c]!;
+  };
+  for (let r = 0; r < reach; r++) add(r, 1);
   for (let r = 0; r < height; r++) {
-    const [r0, r1] = [Math.max(0, r - reach), Math.min(height, r + reach + 1)];
+    add(r + reach, 1);
+    add(r - reach - 1, -1);
+    const rows = Math.min(height, r + reach + 1) - Math.max(0, r - reach);
+    let sum = 0;
+    for (let c = 0; c < reach; c++) sum += column[c] ?? 0;
     for (let c = 0; c < width; c++) {
-      const [c0, c1] = [Math.max(0, c - reach), Math.min(width, c + reach + 1)];
-      out[r * width + c] = Math.round((255 * (sums[r1 * w + c1]! - sums[r0 * w + c1]! - sums[r1 * w + c0]! + sums[r0 * w + c0]!)) / ((c1 - c0) * (r1 - r0)));
+      sum += (column[c + reach] ?? 0) - (column[c - reach - 1] ?? 0);
+      out[r * width + c] = Math.round((255 * sum) / (rows * (Math.min(width, c + reach + 1) - Math.max(0, c - reach))));
     }
   }
   return out;
 }
 
-/**
- * The lakes of a surface model: the height of the lake at its pixels and at
- * those of its shore, else NaN. GLO-30 gives still water one exact height,
- * which no other ground has.
- */
-export function stillWater(surface: Raster): Raster {
+/** The lakes of a surface model: a raster with the number of the lake at its pixels and at those of its shore (0: none), and the height of each by its number. */
+export interface Lakes {
+  raster: Raster;
+  levels: readonly number[];
+}
+
+/** Finds the lakes of a surface model: GLO-30 gives still water one exact height, which no other ground has. */
+export function stillWater(surface: Raster): Lakes {
   const { width, height, data } = surface;
-  const out = new Float32Array(width * height).fill(Number.NaN);
+  const water = new Uint8Array(width * height);
   for (let r = 1; r + 1 < height; r++)
     for (let c = 1; c + 1 < width; c++) {
       const h = data[r * width + c]!;
       let flat = true;
       for (let y = -1; y <= 1 && flat; y++) for (let x = -1; x <= 1; x++) if (data[(r + y) * width + c + x] !== h) flat = false;
-      if (!flat) continue;
-      // the flat square is water to its edge; the next pixel is the shore
-      for (let y = Math.max(0, r - 2); y <= Math.min(height - 1, r + 2); y++) for (let x = Math.max(0, c - 2); x <= Math.min(width - 1, c + 2); x++) out[y * width + x] = h;
+      // the whole flat square is water
+      if (flat) for (let y = -1; y <= 1; y++) water.fill(1, (r + y) * width + c - 1, (r + y) * width + c + 2);
     }
-  return { ...surface, bands: 1, data: out };
+  // lakes apart can have the same height, so each gets a number of its own
+  const ids = new Float32Array(width * height);
+  const levels = [Number.NaN];
+  for (let start = 0; start < water.length; start++) {
+    if (!water[start] || ids[start]) continue;
+    const id = levels.push(data[start]!) - 1;
+    const todo = [start];
+    ids[start] = id;
+    for (let i = todo.pop(); i !== undefined; i = todo.pop())
+      for (const [k, inside] of [[i - 1, i % width > 0], [i + 1, i % width < width - 1], [i - width, true], [i + width, true]] as const)
+        if (inside && water[k] && !ids[k] && data[k] === levels[id]) {
+          ids[k] = id;
+          todo.push(k);
+        }
+  }
+  // and one pixel of its shore
+  for (let r = 0, i = 0; r < height; r++)
+    for (let c = 0; c < width; c++, i++) {
+      if (!water[i]) continue;
+      for (let y = Math.max(0, r - 1); y <= Math.min(height - 1, r + 1); y++) for (let x = Math.max(0, c - 1); x <= Math.min(width - 1, c + 1); x++) if (!water[y * width + x]) ids[y * width + x] = ids[i]!;
+    }
+  return { raster: { ...surface, bands: 1, data: ids }, levels };
 }
 
-/** How much of a point is lake (0–1, falling to 0 over one pixel beside the shore), and the height of that lake in the surface model. */
+/** How much of a point is lake (0–1, falling to 0 over one pixel beside the shore), and the number of that lake. */
 export interface LakePoint {
   share: number;
-  level: number;
+  id: number;
 }
 
-export function lakeAt(lakes: Raster, x: number, y: number): LakePoint {
-  const [fx, fy] = [(x - lakes.x0) / lakes.dx - 0.5, (lakes.y0 - y) / lakes.dy - 0.5];
+export function lakeAt({ raster }: Lakes, x: number, y: number): LakePoint {
+  const [fx, fy] = [(x - raster.x0) / raster.dx - 0.5, (raster.y0 - y) / raster.dy - 0.5];
   const [c, r] = [Math.floor(fx), Math.floor(fy)];
-  let [share, level, most] = [0, Number.NaN, 0];
+  let [share, id, most] = [0, 0, 0];
   for (let j = 0; j <= 1; j++)
     for (let i = 0; i <= 1; i++) {
-      if (c + i < 0 || r + j < 0 || c + i >= lakes.width || r + j >= lakes.height) continue;
-      const v = lakes.data[(r + j) * lakes.width + c + i]!;
+      if (c + i < 0 || r + j < 0 || c + i >= raster.width || r + j >= raster.height) continue;
+      const v = raster.data[(r + j) * raster.width + c + i]!;
       const w = Math.abs(1 - i - (fx - c)) * Math.abs(1 - j - (fy - r));
-      if (Number.isNaN(v) || w === 0) continue;
+      if (!v || w === 0) continue;
       share += w;
-      if (w > most) [level, most] = [v, w];
+      if (w > most) [id, most] = [v, w];
     }
-  return { share: Math.min(1, share), level };
+  return { share: Math.min(1, share), id };
 }
 
 /** The open data the offsets are measured on. */
@@ -182,7 +204,7 @@ export interface OpenSources {
   crs: Converter;
   /** The surface model as it comes, and its lakes (`stillWater`). */
   surface: Raster;
-  lakes: Raster;
+  lakes: Lakes;
   /** Added to its heights to come near LN02, m. */
   lift: number;
   /** The class of ESA WorldCover at a point. */
@@ -255,7 +277,7 @@ export async function measureOffsets(tiles: readonly RasterTile[], { crs, surfac
           if (!Number.isFinite(d)) continue;
           if (lake.share > 0) {
             // on the water itself, not on its shore
-            if (lake.share === 1 && Math.abs(h - d - lift - lake.level) < 0.01) put(water, lake.level, d);
+            if (lake.share === 1 && Math.abs(h - d - lift - lakes.levels[lake.id]!) < 0.01) put(water, lake.id, d);
             continue;
           }
           const kind = classify(e, n);
@@ -265,7 +287,7 @@ export async function measureOffsets(tiles: readonly RasterTile[], { crs, surfac
   } finally {
     await mosaic.closeAll();
   }
-  const ofLake = new Map([...water].map(([level, list]) => [level, median(list)]));
+  const ofLake = new Map([...water].map(([id, list]) => [id, median(list)]));
 
   /** The offset measured round a cell, undefined with too few points. */
   const measured = (kind: 'open' | 'forest', e: number, n: number): number | undefined => {
@@ -293,8 +315,8 @@ export async function measureOffsets(tiles: readonly RasterTile[], { crs, surfac
     return v;
   };
   return {
-    at: (e, n, trees, { share, level }) => {
-      const lake = share > 0 ? share * (ofLake.get(level) ?? 0) : 0;
+    at: (e, n, trees, { share, id }) => {
+      const lake = share > 0 ? share * (ofLake.get(id) ?? 0) : 0;
       if (share === 1) return lake;
       // between the middles of the four cells round the point
       const [x, y] = [e / CELL_SIZE - 0.5, n / CELL_SIZE - 0.5];

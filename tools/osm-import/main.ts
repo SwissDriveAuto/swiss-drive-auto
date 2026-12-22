@@ -155,7 +155,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   // the cells of a strip that get open data
   const beyond = new Set(strip ? area.ring.map((c) => `${c.minE / KM},${c.minN / KM}`).filter((c) => !strip.terrain.has(c)) : []);
   const filesWithin = (margin: number): SwisstopoFiles['terrain'] => {
-    const cells = new Set(withMargin([...beyond], margin));
+    // (a file may have holes in a cell of the strip)
+    const cells = new Set(withMargin([...beyond, ...(strip?.cells ?? [])], margin));
     return strip?.aroundTiles.filter(({ rect: t }) => cells.has(`${t.minE / KM},${t.minN / KM}`)) ?? [];
   };
   const lakes = strip ? stillWater(surface) : undefined;

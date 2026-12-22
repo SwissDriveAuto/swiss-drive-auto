@@ -126,7 +126,7 @@ test('the offset of a place does not change with the cells imported', async () =
     const surface: Raster = { x0: 2600000, y0: 1203000, dx: 50, dy: 50, width: 240, height: 20, bands: 1, data: Float32Array.from({ length: 4800 }, (_, i) => 500 + (i % 240) / 10 + (i % 7) / 100) };
     const measure = (files: RasterTile[]) => measureOffsets(files, { crs, surface, lakes: stillWater(surface), lift: 0, cover: () => 0 });
     const [all, west] = [await measure(tiles), await measure(tiles.slice(0, 8))];
-    const at = (o: Offsets, e: number): number => o.at(e, 1202500, 0, { share: 0, level: NaN });
+    const at = (o: Offsets, e: number): number => o.at(e, 1202500, 0, { share: 0, id: 0 });
     // nothing farther away than the margin counts
     assert.equal(at(all, 2603200), at(west, 2603200));
     assert.notEqual(at(all, 2606900), at(west, 2606900));
@@ -166,10 +166,26 @@ test('still water is found by its one height', () => {
   const data = Float32Array.from({ length: width * height }, (_, i) => (i % width >= 5 ? 270.5 : 280 + i / 7));
   const lakes = stillWater({ x0: 0, y0: 0, dx: 1, dy: 1, width, height, bands: 1, data });
   // from one pixel of the shore on
-  assert.deepEqual([3, 4, 5, 11].map((c) => lakes.data[5 * width + c]), [NaN, 270.5, 270.5, 270.5]);
-  assert.deepEqual(lakeAt(lakes, 7.5, -5.5), { share: 1, level: 270.5 });
+  assert.deepEqual([3, 4, 5, 11].map((c) => lakes.raster.data[5 * width + c]), [0, 1, 1, 1]);
+  assert.deepEqual(lakeAt(lakes, 7.5, -5.5), { share: 1, id: 1 });
+  assert.equal(lakes.levels[1], 270.5);
   assert.equal(lakeAt(lakes, 4, -5.5).share, 0.5);
   assert.equal(lakeAt(lakes, 2, -5.5).share, 0);
+  // two lakes of the same height are two
+  const two = stillWater({ x0: 0, y0: 0, dx: 1, dy: 1, width, height, bands: 1, data: data.map((_, i) => (i % width < 4 || i % width > 7 ? 270.5 : 300 + i)) });
+  assert.deepEqual([two.raster.data[5 * width], two.raster.data[5 * width + 11]], [1, 2]);
+});
+
+test('the share of trees is that of the square round a pixel, also at the edge', () => {
+  const [width, height] = [9, 8];
+  const mask = Uint8Array.from({ length: width * height }, (_, i) => Number(i % 3 === 0 || i > 50));
+  const share = treeShare(mask, width, height, 10);
+  for (let r = 0; r < height; r++)
+    for (let c = 0; c < width; c++) {
+      let [set, all] = [0, 0];
+      for (let y = Math.max(0, r - 3); y <= Math.min(height - 1, r + 3); y++) for (let x = Math.max(0, c - 3); x <= Math.min(width - 1, c + 3); x++, all++) set += mask[y * width + x]!;
+      assert.equal(share[r * width + c], Math.round((255 * set) / all), `${c},${r}`);
+    }
 });
 
 test('an open height that is missing does not spread along the edge', async () => {
