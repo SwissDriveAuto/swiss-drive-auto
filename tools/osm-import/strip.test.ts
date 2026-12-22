@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fromArrayBuffer } from 'geotiff';
 import type { MultiPolygon } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { Tables } from './features.ts';
-import { writeGeoPackage } from './package.ts';
-import { Border, joinGeoPackage, mostlyOutside, rowsOutside, stripCells } from './strip.ts';
+import { heightTiff, writeGeoPackage } from './package.ts';
+import { Border, filledHeights, joinGeoPackage, mostlyOutside, rowsOutside, stripCells } from './strip.ts';
 
 /** An invented country: a square of 9.5 km with a hole (an enclave) of 1 km. */
 const box = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d], [a, b]];
@@ -88,6 +89,29 @@ test('the joined file holds the Swiss side with its names and the open data outs
     const db = new DatabaseSync(file, { readOnly: true });
     assert.deepEqual(db.prepare('SELECT name FROM tlm_strassen_strassenname ORDER BY name').all().map((r) => r.name), ['Fictional Road', 'Via Inventata']);
     db.close();
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('the holes of a height tile are filled and its own heights stay; a full tile is left alone', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const rect = { minE: 2609000, minN: 1202000, maxE: 2610000, maxN: 1203000 };
+    const tile = async (name: string, height: (e: number, n: number) => number) => {
+      const file = path.join(dir, name);
+      await writeFile(file, heightTiff(rect.minE, rect.maxN, 100, 10, height, 2056));
+      return { file, rect };
+    };
+    assert.equal(await filledHeights(await tile('full.tif', () => 400), () => 1), undefined);
+    const full = (await filledHeights(await tile('part.tif', (e, n) => (e > 2609500 ? -9999 : n - 1202000)), (e, n) => e - 2609000 + (n - 1202000) / 1000))!;
+    assert.deepEqual([full.gsd, full.holes], [100, 0.5]);
+    const image = await (await fromArrayBuffer(full.bytes.buffer as ArrayBuffer)).getImage();
+    const data = (await image.readRasters({ interleave: true })) as unknown as Float32Array;
+    // the top row: its own height in the west, the other ground in the east
+    assert.equal(data[0], 950);
+    assert.ok(Math.abs(data[9]! - 950.95) < 0.01);
+    assert.equal(data[90], 50);
   } finally {
     await rm(dir, { recursive: true });
   }

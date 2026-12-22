@@ -5,17 +5,21 @@
  * the border is built from.
  *
  * Terrain and imagery are chosen per cell: a cell with a swisstopo file keeps
- * it (these files are full squares, also where the border runs through one).
+ * it. Most of these files are full squares, also where the border runs
+ * through one; the holes of the others are filled (`filledHeights`).
  * Lines, areas, buildings and addresses are cut at the border itself.
  */
+import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { fromArrayBuffer } from 'geotiff';
 import { withMargin } from '../blocks/select.ts';
 import { CELL_SIZE, GRID_EXTENT } from '../lib/blocks.ts';
 import type { MultiPolygon, Polygon, Rect } from '../lib/geometry.ts';
 import { parseGpkg } from '../map/geopackage.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
-import { insertRows } from './package.ts';
+import type { RasterTile } from '../map/sources.ts';
+import { heightTiff, insertRows } from './package.ts';
 
 type P = readonly [number, number];
 type Edge = readonly [number, number, number, number];
@@ -162,6 +166,29 @@ export function rowsOutside(tables: Tables, border: Border): Tables {
     return polygons.length ? [{ ...row, polygons }] : [];
   };
   return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.flatMap(cut)]));
+}
+
+/**
+ * A height tile with its holes filled from `ground`, as a new file; undefined
+ * when it has none. Some swissALTI3D tiles end a little beyond the border.
+ */
+export async function filledHeights(tile: Pick<RasterTile, 'file' | 'rect'>, ground: (e: number, n: number) => number): Promise<{ bytes: Uint8Array; gsd: number; holes: number } | undefined> {
+  const file = await readFile(tile.file);
+  const image = await (await fromArrayBuffer(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer)).getImage();
+  const data = (await image.readRasters({ interleave: true })) as unknown as Float32Array;
+  const nodata = image.getGDALNoData();
+  const size = image.getWidth();
+  const isHole = (v: number): boolean => !(v > -1000) || v === nodata;
+  const holes = data.reduce((n, v) => n + (isHole(v) ? 1 : 0), 0);
+  if (!holes) return undefined;
+  const { minE, minN, maxE, maxN } = tile.rect;
+  const gsd = (maxE - minE) / size;
+  if (data.length !== size * size || gsd * size !== maxN - minN) throw new Error(`${tile.file}: not a square height tile`);
+  const height = (e: number, n: number): number => {
+    const v = data[Math.floor((maxN - n) / gsd) * size + Math.floor((e - minE) / gsd)]!;
+    return isHole(v) ? ground(e, n) : v;
+  };
+  return { bytes: heightTiff(minE, maxN, gsd, size, height, 2056), gsd, holes: holes / data.length };
 }
 
 /** The swissTLM3D tables the map build reads: those with a geometry, then the lists they point to. */

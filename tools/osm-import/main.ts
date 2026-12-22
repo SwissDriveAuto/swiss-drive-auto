@@ -26,7 +26,7 @@ import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './packag
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
-import { Border, joinGeoPackage, mostlyOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
+import { Border, filledHeights, joinGeoPackage, mostlyOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
@@ -222,6 +222,18 @@ export async function run(argv: string[], log: (line: string) => void = console.
     for (const i of image.scenes) used.add(i);
     await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${cell}.tif`, rgbTiff(e, n + KM, GSD, KM / GSD, image.data, epsg), sceneDate(image.scenes[0]!));
   }
+  const replaced = new Set<string>();
+  if (strip) {
+    // swisstopo's height files that end near the border: a copy with open data in the holes takes their place
+    const ring = new Set(area.ring.map((r) => `${r.minE},${r.minN}`));
+    for (const tile of strip.terrainTiles.filter((t) => ring.has(`${t.rect.minE},${t.rect.minN}`))) {
+      const full = await filledHeights(tile, ground);
+      if (!full) continue;
+      await pkg.add(TERRAIN_COLLECTION, 'terrain', `joined_${tile.rect.minE / KM}-${tile.rect.minN / KM}_${full.gsd}_2056.tif`, full.bytes, tile.entry.itemDate, 'part');
+      replaced.add(tile.entry.asset);
+    }
+    if (replaced.size) log(`terrain: ${replaced.size} swisstopo files end within their cell; open data fills the rest`);
+  }
   for (const r of missing) {
     const data = new Uint8Array((KM / GSD) ** 2 * 3);
     for (let i = 0; i < data.length; i += 3) data.set(mean, i);
@@ -259,7 +271,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
-  }, [...(cuts ?? []), ...(strip?.entries ?? [])]);
+  }, [...(cuts ?? []), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);
@@ -284,8 +296,9 @@ interface Strip {
   cells: string[];
   /** The cells to build: these, and the country's own in the same blocks. */
   build: string[];
-  /** Cells with a swisstopo file, which keep it. */
+  /** Cells with a swisstopo file, which keep it, and these files. */
   terrain: ReadonlySet<string>;
+  terrainTiles: SwisstopoFiles['terrain'];
   imagery: ReadonlySet<string>;
   /** The swissTLM3D GeoPackage, unzipped, and the ground it is copied for. */
   tlm: string;
@@ -332,7 +345,7 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   const list = addressFile ? await readAddresses(addressFile.file, bounds) : [];
   log(`strip: ${cells.length} cells within ${width} km beyond the border, in ${blocks.length} blocks (${blocks.map((b) => b.id).join(', ')}) with ${own.length} cells of the country`);
   const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(sources, file).replaceAll('\\', '/') }));
-  return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
+  return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
 }
 
 /**
