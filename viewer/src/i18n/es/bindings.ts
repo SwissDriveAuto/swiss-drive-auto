@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'inclinarse adelante',
   'bindings.action.driveView.label': 'Cámara trasera / de capó (moto: sobre el manillar)',
   'bindings.action.driveView.short': 'cámara',
-  'bindings.action.vehicle.label': 'Cambiar de vehículo: coche / moto de motocross (también antes de subir)',
+  'bindings.action.vehicle.label': 'Cambiar de vehículo: coche / moto (también antes de subir)',
   'bindings.action.vehicle.short': 'coche / moto',
   'bindings.action.driveReset.label': 'Volver a la carretera más cercana',
   'bindings.action.driveReset.short': 'volver a la carretera',

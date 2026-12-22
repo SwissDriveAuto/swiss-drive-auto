@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'înclinare în față',
   'bindings.action.driveView.label': 'Cameră din spate / de pe capotă (motocicletă: deasupra ghidonului)',
   'bindings.action.driveView.short': 'cameră',
-  'bindings.action.vehicle.label': 'Schimbă vehiculul: mașină / motocicletă de motocros (și înainte de a urca)',
+  'bindings.action.vehicle.label': 'Schimbă vehiculul: mașină / motocicletă (și înainte de a urca)',
   'bindings.action.vehicle.short': 'mașină / motocicletă',
   'bindings.action.driveReset.label': 'Înapoi pe cel mai apropiat drum',
   'bindings.action.driveReset.short': 'înapoi pe drum',

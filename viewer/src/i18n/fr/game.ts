@@ -53,11 +53,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Tu es maintenant en voiture',
-  'game.vehicle.now.bike': 'Tu es maintenant sur la moto de motocross',
+  'game.vehicle.now.bike': 'Tu es maintenant sur la moto',
   'game.vehicle.chosen.car': 'Véhicule : voiture',
-  'game.vehicle.chosen.bike': 'Véhicule : moto de motocross',
+  'game.vehicle.chosen.bike': 'Véhicule : moto',
   'game.vehicle.chosenKeys.car': 'Véhicule : voiture ({keys} pour monter)',
-  'game.vehicle.chosenKeys.bike': 'Véhicule : moto de motocross ({keys} pour monter)',
+  'game.vehicle.chosenKeys.bike': 'Véhicule : moto ({keys} pour monter)',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Les bâtiments et les arbres peuvent être supprimés dans les éditeurs de courses d’un paquet de monde ; aucun n’est chargé.',

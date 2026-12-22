@@ -53,11 +53,11 @@ export const game: Messages<typeof en> = {
 
   // vehicles
   'game.vehicle.now.car': 'Şimdi arabadasın',
-  'game.vehicle.now.bike': 'Şimdi motokros motosikletindesin',
+  'game.vehicle.now.bike': 'Şimdi motosiklettesin',
   'game.vehicle.chosen.car': 'Araç: araba',
-  'game.vehicle.chosen.bike': 'Araç: motokros motosikleti',
+  'game.vehicle.chosen.bike': 'Araç: motosiklet',
   'game.vehicle.chosenKeys.car': 'Araç: araba (binmek için {keys})',
-  'game.vehicle.chosenKeys.bike': 'Araç: motokros motosikleti (binmek için {keys})',
+  'game.vehicle.chosenKeys.bike': 'Araç: motosiklet (binmek için {keys})',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Binalar ve ağaçlar bir dünya paketinin yarış tasarımcılarında kaldırılabilir; yüklü dünya paketi yok.',

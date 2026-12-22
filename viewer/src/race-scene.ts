@@ -36,6 +36,7 @@ import {
 } from 'three';
 import { beaconOpacity, columnGeometry } from './beacon.ts';
 import { BikeModel } from './bike-model.ts';
+import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
 import type { GhostPose } from './ghost.ts';
@@ -246,30 +247,44 @@ interface RampSet {
   pads: PadObject[];
 }
 
+/** Makes a vehicle's model translucent and bluish. */
+function makeGhostly(root: Object3D): void {
+  const tint = new Color(0x9fd8ff);
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh) return;
+    const m = mesh.material as MeshBasicMaterial;
+    m.transparent = true;
+    m.opacity = m.opacity < 1 ? 0.12 : 0.38;
+    m.depthWrite = false;
+    m.color?.lerp(tint, 0.55);
+    mesh.castShadow = false;
+    mesh.renderOrder = 4;
+  });
+}
+
 /** A translucent copy of the car (or the motorbike) that replays the best run. */
 export class GhostCar {
   readonly model = new CarModel();
-  readonly bike = new BikeModel();
+  /** Replaced by `setBikeLook`. */
+  bike = new BikeModel();
 
   constructor() {
     this.model.root.name = 'ghost-car';
     this.model.root.visible = false;
     this.bike.root.name = 'ghost-bike';
     this.bike.root.visible = false;
-    const tint = new Color(0x9fd8ff);
-    for (const root of [this.model.root, this.bike.root]) {
-      root.traverse((o) => {
-        const mesh = o as Mesh;
-        if (!mesh.isMesh) return;
-        const m = mesh.material as MeshBasicMaterial;
-        m.transparent = true;
-        m.opacity = m.opacity < 1 ? 0.12 : 0.38;
-        m.depthWrite = false;
-        m.color?.lerp(tint, 0.55);
-        mesh.castShadow = false;
-        mesh.renderOrder = 4;
-      });
-    }
+    makeGhostly(this.model.root);
+    makeGhostly(this.bike.root);
+  }
+
+  /** The motorbike's look: the player's own choice. */
+  setBikeLook(look: BikeLook): void {
+    if (look === this.bike.look) return;
+    this.bike = this.bike.replaceBy(look);
+    makeGhostly(this.bike.root);
+    // not posed yet: shown by the next `show`
+    this.bike.root.visible = false;
   }
 
   show(p: GhostPose | undefined, vehicle: VehicleKind = 'car'): void {

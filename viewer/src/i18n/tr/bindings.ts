@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'öne yaslan',
   'bindings.action.driveView.label': 'Takip / kaput kamerası (motosiklet: gidonun üstünden)',
   'bindings.action.driveView.short': 'kamera',
-  'bindings.action.vehicle.label': 'Araç değiştir: araba / motokros motosikleti (binmeden önce de)',
+  'bindings.action.vehicle.label': 'Araç değiştir: araba / motosiklet (binmeden önce de)',
   'bindings.action.vehicle.short': 'araba / motosiklet',
   'bindings.action.driveReset.label': 'En yakın yola geri dön',
   'bindings.action.driveReset.short': 'yola dön',

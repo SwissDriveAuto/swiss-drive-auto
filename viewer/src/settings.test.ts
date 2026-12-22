@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { BIKE_LOOKS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -37,6 +37,15 @@ describe('settings storage', () => {
     assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['Digit0'] } }, options: { padLook: 0.5 } });
   });
 
+  it('remembers the look of the motorbike, the motocross bike by default', () => {
+    assert.equal(BIKE_LOOKS[DEFAULT_OPTIONS.bikeLook], 'motocross');
+    const s = defaultSettings();
+    s.options.bikeLook = BIKE_LOOKS.indexOf('naked');
+    assert.deepEqual(toStored(s).options, { bikeLook: 1 });
+    assert.equal(fromStored(toStored(s)).settings.options.bikeLook, 1);
+    assert.equal(fromStored({ version: 1, options: { bikeLook: 9 } }).settings.options.bikeLook, BIKE_LOOKS.length - 1);
+  });
+
   it('remembers the vehicle and the top speed of the motorbike, clamped to their ranges', () => {
     assert.equal(DEFAULT_OPTIONS.vehicle, 0, 'the car by default');
     assert.equal(DEFAULT_OPTIONS.bikeTopSpeed, 300);
@@ -63,6 +72,18 @@ describe('settings storage', () => {
     assert.deepEqual([o.quality, o.resolution, o.trees, o.farBuildings, o.shadows, o.antialias], [3, 0.25, false, false, false, false]);
     assert.deepEqual(toStored(settings).options, { resolution: 0.25, trees: false, farBuildings: false, shadows: false, antialias: false });
     assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
+  });
+
+  it('has the Xmas Edition off by default, also in settings stored before it, and keeps it', () => {
+    assert.equal(DEFAULT_OPTIONS.xmasEdition, false);
+    assert.equal(fromStored({ version: 1, options: { trees: false } }).settings.options.xmasEdition, false);
+    const s = defaultSettings();
+    s.options.xmasEdition = true;
+    assert.deepEqual(toStored(s).options, { xmasEdition: true });
+    assert.equal(fromStored(toStored(s)).settings.options.xmasEdition, true);
+    const { settings, warnings } = fromStored({ version: 1, options: { xmasEdition: 1 } });
+    assert.equal(settings.options.xmasEdition, false);
+    assert.equal(warnings.length, 1);
   });
 
   it('reads a numeric ?quality= as an option and leaves a level name to the game (it parses names itself)', () => {
