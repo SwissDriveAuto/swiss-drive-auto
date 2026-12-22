@@ -126,6 +126,102 @@ function openRuns(p0: P2, p1: P2, open: (t: number, p: P2) => boolean): [number,
   return out;
 }
 
+/** A piece of road as drawn (a line's ribbon with its caps, or a junction patch), to tell whether a deck side stands on it. */
+interface DrawnSurface {
+  box: Rect;
+  /** On a bridge. */
+  carried: boolean;
+  /** Its triangles in plan. */
+  triangles: [P2, P2, P2][];
+  /** Its round caps at dead ends. */
+  caps: { p: P2; r: number }[];
+  heightAt: (p: P2) => number;
+}
+
+/** A surface counts only from this far inside its edge, so a deck side along the edge of another road stays, m. */
+const EDGE_INSET = 0.05;
+
+const inTriangle = (p: P2, [a, b, c]: readonly [P2, P2, P2]): boolean => {
+  const side = (q: P2, r: P2): number => (r[0] - q[0]) * (p[1] - q[1]) - (r[1] - q[1]) * (p[0] - q[0]);
+  const [x, y, z] = [side(a, b), side(b, c), side(c, a)];
+  return (x > 0 && y > 0 && z > 0) || (x < 0 && y < 0 && z < 0);
+};
+
+/** The height at p in the plane of a triangle with heights `h` at its corners. */
+const heightIn = (p: P2, [a, b, c]: readonly [P2, P2, P2], h: readonly [number, number, number]): number => {
+  const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+  const wa = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / d;
+  const wb = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / d;
+  return wa * h[0] + wb * h[1] + (1 - wa - wb) * h[2];
+};
+
+const boxOf = (points: readonly P2[], pad = 0): Rect => {
+  const r = { minE: Infinity, minN: Infinity, maxE: -Infinity, maxN: -Infinity };
+  for (const [e, n] of points) {
+    r.minE = Math.min(r.minE, e - pad);
+    r.maxE = Math.max(r.maxE, e + pad);
+    r.minN = Math.min(r.minN, n - pad);
+    r.maxN = Math.max(r.maxN, n + pad);
+  }
+  return r;
+};
+const overlap = (a: Rect, b: Rect): boolean => a.minE <= b.maxE && a.maxE >= b.minE && a.minN <= b.maxN && a.maxN >= b.minN;
+
+/** The ribbon of a line between its trims, mitred as it is drawn, and its caps. */
+function ribbonSurface(net: RoadNetwork, line: NetLine): DrawnSurface {
+  const half = line.ext - EDGE_INSET;
+  const triangles: DrawnSurface['triangles'] = [];
+  let prev: [P2, P2] | undefined;
+  const [from, to] = [line.trim[0], line.length - line.trim[1]];
+  for (const s of to - from < 0.01 ? [] : stations(line, from, to)) {
+    const { c, off } = stationAt(line, s);
+    const next: [P2, P2] = [[c[0] + off[0] * half, c[1] + off[1] * half], [c[0] - off[0] * half, c[1] - off[1] * half]];
+    if (prev) triangles.push([prev[0], prev[1], next[1]], [prev[0], next[1], next[0]]);
+    prev = next;
+  }
+  const caps = [line.pts[0]!, line.pts[line.pts.length - 1]!].filter((_, k) => net.nodes[line.nodes[k]!]?.kind === 'end').map((p) => ({ p, r: half }));
+  const heightAt = (p: P2): number => {
+    const at = projectOnLine(line, p);
+    return surfaceAt(line, at.s, at.u);
+  };
+  return { box: boxOf([...triangles.flat(), ...caps.map((c) => c.p)], half), carried: line.carried, triangles, caps, heightAt };
+}
+
+/** Per bridge line (by its index), the drawn surfaces of the other roads around it, tunnels apart. */
+function drawnSurfaces(net: RoadNetwork): (self: number) => DrawnSurface[] {
+  const boxes = net.lines.map((l) => boxOf(l.pts, 2 * l.ext));
+  const ribbons = new Map<number, DrawnSurface>();
+  let patches: DrawnSurface[] | undefined;
+  return (self) => {
+    patches ??= net.nodes.flatMap((node) => {
+      const ring = node.patch;
+      if (!ring) return [];
+      const triangles = ring.map((q, k): [P2, P2, P2] => [node.p, q.p, ring[(k + 1) % ring.length]!.p]);
+      const heightAt = (p: P2): number => {
+        const k = triangles.findIndex((t) => inTriangle(p, t));
+        return k < 0 ? node.h : heightIn(p, triangles[k]!, [node.h, ring[k]!.h, ring[(k + 1) % ring.length]!.h]);
+      };
+      return [{ box: boxOf(triangles.flat()), carried: node.ends.some((e) => net.lines[e.line]?.carried), triangles, caps: [], heightAt }];
+    });
+    const near = patches.filter((o) => overlap(o.box, boxes[self]!));
+    net.lines.forEach((line, i) => {
+      if (i === self || line.tunnel || !overlap(boxes[i]!, boxes[self]!)) return;
+      let o = ribbons.get(i);
+      if (!o) ribbons.set(i, (o = ribbonSurface(net, line)));
+      near.push(o);
+    });
+    return near;
+  };
+}
+
+/** Whether a deck side at p, with its top at height h, would stand inside another deck at about that height or on a road on the ground: it would close that road off. */
+function standsOn(o: DrawnSurface, p: P2, h: number): boolean {
+  if (p[0] < o.box.minE || p[0] > o.box.maxE || p[1] < o.box.minN || p[1] > o.box.maxN) return false;
+  if (!o.triangles.some((t) => inTriangle(p, t)) && !o.caps.some((c) => Math.hypot(p[0] - c.p[0], p[1] - c.p[1]) < c.r)) return false;
+  const above = o.heightAt(p) - h;
+  return above < SIDE_BY_SIDE && above > -(o.carried ? SIDE_BY_SIDE : BRIDGE_DECK);
+}
+
 /** Half-open, so a cap or patch on a chunk edge belongs to one chunk only. */
 const inRect = (p: P2, r: Rect): boolean => p[0] >= r.minE && p[0] < r.maxE && p[1] > r.minN && p[1] <= r.maxN;
 
@@ -162,38 +258,10 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     else layer.push(a, c, b);
   };
 
-  // the roads around a bridge, for its side faces: one would stand inside a deck alongside (two carriageways or ramps on one
-  // structure) or across a road that leaves the bridge (a ramp beside it)
-  const boxes = net.lines.map((l): Rect => {
-    const es = l.pts.map((q) => q[0]);
-    const ns = l.pts.map((q) => q[1]);
-    return { minE: Math.min(...es) - l.ext, maxE: Math.max(...es) + l.ext, minN: Math.min(...ns) - l.ext, maxN: Math.max(...ns) + l.ext };
-  });
-  const roadsBeside = (self: number): { line: NetLine; box: Rect }[] => {
-    const a = boxes[self]!;
-    return net.lines.flatMap((line, i) => {
-      const box = boxes[i]!;
-      return i !== self && !line.tunnel && a.minE <= box.maxE && a.maxE >= box.minE && a.minN <= box.maxN && a.maxN >= box.minN ? [{ line, box }] : [];
-    });
-  };
-  /**
-   * Whether p, on the edge of the deck `self` at height h, lies on another road: a deck at about that height, or a road on the
-   * ground that the side face would stand on. Past an end the distance to the end counts, but not where `self` itself goes on
-   * from that end (a bridge narrower than the road it leads to keeps its sides up to there).
-   */
-  const onOtherRoad = (self: NetLine, beside: readonly { line: NetLine; box: Rect }[], p: P2, h: number): boolean =>
-    beside.some(({ line: o, box }) => {
-      if (p[0] < box.minE || p[0] > box.maxE || p[1] < box.minN || p[1] > box.maxN) return false;
-      const at = projectOnLine(o, p);
-      if (at.d >= o.ext - 0.05) return false;
-      const node = at.s <= 0 ? o.nodes[0] : at.s >= o.length ? o.nodes[1] : -1;
-      if (node >= 0 && self.nodes.includes(node)) return false;
-      const above = surfaceAt(o, at.s, at.u) - h;
-      return above < SIDE_BY_SIDE && above > -(o.carried ? SIDE_BY_SIDE : BRIDGE_DECK);
-    });
+  const surfaces = drawnSurfaces(net);
 
   for (const [index, line] of net.lines.entries()) {
-    const beside = line.carried ? roadsBeside(index) : [];
+    const beside = line.carried ? surfaces(index) : [];
     const colour = hexColour(SURFACE_COLOURS[line.surface]);
     // inside a tunnel the viewer lights the road like the tube
     const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
@@ -232,7 +300,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
             [pr, phr, r, hr, -line.ext],
           ] as const) {
             const side = (t: number, down: number): number => vertex([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t], h0 + (h1 - h0) * t - down, u, ps + (s - ps) * t, line.hw, sideCode, sideColour);
-            for (const [t0, t1] of openRuns(p0, p1, (t, p) => !onOtherRoad(line, beside, p, h0 + (h1 - h0) * t))) {
+            for (const [t0, t1] of openRuns(p0, p1, (t, p) => !beside.some((o) => standsOn(o, p, h0 + (h1 - h0) * t)))) {
               const [a0, a1, b0, b1] = [side(t0, 0), side(t1, 0), side(t0, BRIDGE_DECK), side(t1, BRIDGE_DECK)];
               layer.push(a0, a1, b1, a0, b1, b0);
             }

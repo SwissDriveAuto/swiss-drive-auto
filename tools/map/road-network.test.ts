@@ -288,6 +288,18 @@ describe('road network', () => {
       assert.ok(across > 20 && beside > 20, `${across} m across the ramp, ${beside} m beside it`);
     });
 
+    it('has none across the outer corner of a bend in the ramp', () => {
+      const n = net([approach, bridge, road([[0, 50], [20, 58.43], [40, 58.43], [70, 108.36]], { kind: 'Zufahrt', width: 9, markings: 'edges' })]);
+      // the mitred corner reaches over the deck's edge further than half the ramp's width from its centreline
+      assert.ok(!sideAt(n, 42.25, 1));
+      assert.ok(sideAt(n, 50, 1));
+    });
+
+    it('keeps them beside a road that ends at a junction before the deck', () => {
+      const n = net([road([[75, 10], [75, 43.2]]), road([[20, 43.2], [75, 43.2]], { width: 3.4 }), road([[75, 43.2], [130, 43.2]], { width: 3.4 }), bridge]);
+      for (let x = 60; x <= 90; x += 0.5) assert.ok(sideAt(n, x, -1), `${x} m`);
+    });
+
     it('keeps them over a road that passes under the deck', () => {
       const n = net([bridge, road([[75, 0, 494], [75, 100, 494]])], () => 494);
       for (const x of [70, 75, 80]) for (const sign of [1, -1] as const) assert.ok(sideAt(n, x, sign), `${x} m`);
