@@ -532,6 +532,11 @@ export class RaceMap implements MapOverlay {
     this.render();
   }
 
+  /** Whether the "Remove object" tool of a race being edited is in use. */
+  get removing(): boolean {
+    return !!this.editor && this.tool === 'remove';
+  }
+
   private get editor(): RaceEditor | undefined {
     return this.host.races.editor;
   }
@@ -1169,6 +1174,8 @@ export class RaceMap implements MapOverlay {
       }
     }
     this.render();
+    // the markers of the removed objects come and go with their tool
+    this.redraw?.();
   }
 
   /** Changes the selection with `move` and centres the map on it. */

@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minikarte (unten rechts): Strassen, Route und Renntore',
   'settings.option.minimap.note': 'beim Fahren nah, beim Fliegen herausgezoomt',
   'settings.option.compass.label': 'Kompass (oben) beim Fliegen',
+  'settings.option.showRemoved.label': 'Entfernte Objekte immer auf der Karte zeigen',
+  'settings.option.showRemoved.note': 'aus: die Karte markiert sie nur, während du ein Rennen bearbeitest und es beim Werkzeug «Objekt entfernen» einschaltest',
   'settings.option.treeCollisions.label': 'Baumkollisionen: Stämme halten den Fussgänger und das Auto auf',
   'settings.option.treeCollisions.note': 'Spielansicht der Weltpakete; beim Fliegen nie; in Rennen immer',
   'settings.option.parkedCars.label': 'Parkierte Autos an den Strassen',

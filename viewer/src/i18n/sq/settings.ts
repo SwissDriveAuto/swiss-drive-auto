@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minihartë (poshtë djathtas): rrugët, itinerari dhe portat e garës',
   'settings.option.minimap.note': 'gjatë ngasjes nga afër, gjatë fluturimit e zvogëluar',
   'settings.option.compass.label': 'Busulla (lart) gjatë fluturimit',
+  'settings.option.showRemoved.label': 'Shfaq gjithmonë objektet e hequra në hartë',
+  'settings.option.showRemoved.note': 'joaktive: harta i shënon vetëm ndërsa redakton një garë, kur e kërkon te vegla «Hiq objekt»',
   'settings.option.treeCollisions.label': 'Përplasjet me pemët: trungjet ndalojnë këmbësorin dhe makinën',
   'settings.option.treeCollisions.note': 'pamja e lojës e paketave të botës; kur fluturon nuk përplasesh kurrë; në gara përplasesh gjithmonë me to',
   'settings.option.parkedCars.label': 'Makina të parkuara përgjatë rrugëve',

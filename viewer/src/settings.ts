@@ -47,6 +47,8 @@ export interface Options {
   minimap: boolean;
   /** The compass tape at the top while flying. */
   compass: boolean;
+  /** The map always marks the removed trees and buildings; off: only on request, with the race designer's "Remove object" tool. */
+  showRemoved: boolean;
   /** The trunks of the game look's trees stop the walker and the car (flying never collides); in races they always do. */
   treeCollisions: boolean;
   /** Free drives: how many of the parked cars stand along town streets: 0 many, 1 few, 2 none (obstacles.ts `PARKED_CARS_CHOICES`). */
@@ -125,7 +127,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, treeCollisions: true, parkedCars: 0, guardrails: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -147,6 +149,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   showAddress: 'boolean',
   minimap: 'boolean',
   compass: 'boolean',
+  showRemoved: 'boolean',
   treeCollisions: 'boolean',
   parkedCars: { min: 0, max: 2, step: 1 },
   guardrails: 'boolean',
