@@ -115,7 +115,9 @@ On 2026-12-22, in the pull request of this design:
 
 ### Decisions per kind
 
-"Later" means: not in the first version, with the task that can take it. The counts are for the whole country.
+**This table is only for the Swiss maps.** "Never" means: not from OSM in Switzerland, because swisstopo has it better, or because of privacy. The worlds of this tool, for other countries, keep taking everything they take today from OSM, for example buildings with churches, and trees.
+
+"Later" means: not in the first version, with the task that can take it. The counts are for the whole of Switzerland.
 
 | Kind | Count | Take it? | Reason | Task |
 |---|---:|---|---|---|
@@ -140,7 +142,7 @@ On 2026-12-22, in the pull request of this design:
 | Bollards | 12,400 | Later | 45% stand on the drawn road, where they would block cars. | - |
 | Wall colour of buildings | 9,600 | **Now** | The game invents this colour today. The build has the place for a known one (`wallColour` in `tools/map/citygml.ts`). | #159 |
 | Roof colour | 22,600 | **Never** | The build measures it in the aerial image. | - |
-| Churches and bell towers | 6,600 / 1,100 | **Never from OSM** | swissTLM3D marks more: 11,746 churches, 4,512 chapels and 4,457 church towers (`tlm_bauten_gebaeude_footprint`). | #160, without OSM |
+| Churches and bell towers | 6,600 / 1,100 | **Never from OSM** in Switzerland | swissTLM3D marks more: 11,746 churches, 4,512 chapels and 4,457 church towers (`tlm_bauten_gebaeude_footprint`). Abroad they come from OSM. | #160 |
 | Single trees, tree rows | 1,072,000 / 8,700 | **Never** | 62% have a tree of swissTLM3D within 5 m (11% by chance). The rest is not worth double trees. | - |
 | Wayside crosses and shrines | 4,500 | **Never** for now | swissTLM3D has 5,080 (`Bildstock`). | #54 |
 | 3D models (`3dmr`) | 2 | **Never** | Only two in the country. | #85, #131 |
@@ -295,7 +297,7 @@ The issues say the same since 2026-12-22.
 | **#157** (new): benches, fountains and bus stops in the viewer | Draws what #43 writes. Needs #43, #57, #131 (models). Claude Opus, medium. About 200k to 350k new tokens. |
 | **#158** (new): traffic calming | Step 1: tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
 | **#159** (new): wall colours from OSM | Table `building_look` and the `buildings` job. Needs #43. Claude Opus, medium. About 100k to 200k new tokens. |
-| **#160** (new): churches look like churches | Church windows, stone or plaster, a clock on the tower. From swissTLM3D, so for the whole country and without the ODbL. Needs nothing. Claude Opus, medium. About 200k to 400k new tokens. |
+| **#160** (new): churches look like churches | Church windows, stone or plaster, a clock on the tower. In Switzerland from swissTLM3D, so for the whole country and without the ODbL. Abroad from OSM, with the same style. Needs nothing. Claude Opus, medium. About 250k to 450k new tokens. |
 
 ### What was measured
 
