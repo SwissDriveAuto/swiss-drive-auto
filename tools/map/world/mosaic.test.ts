@@ -7,7 +7,7 @@ import { heightTiff } from '../../osm-import/package.ts';
 import type { RasterTile } from '../sources.ts';
 import { sample } from '../raster.ts';
 import { roadHeights } from './jobs.ts';
-import { Mosaic } from './mosaic.ts';
+import { chooseCellTile, Mosaic } from './mosaic.ts';
 
 test('a fine tile keeps its resolution next to more, coarser neighbours of open data', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'mosaic-'));
@@ -60,5 +60,46 @@ test('a road where a coarse cell of open data meets a fine Swiss one gets one he
     await m.closeAll();
   } finally {
     await rm(dir, { recursive: true });
+  }
+});
+
+/** A tile of the cell 2600-1200, for the choice between files. */
+const cellTile = (gsd: number, file = `${gsd}.tif`): RasterTile => ({ entry: { dataset: '', collection: '', item: '', itemDate: '', asset: '', size: 0, path: '', href: '' }, file, rect: { minE: 2600000, minN: 1200000, maxE: 2601000, maxN: 1201000 }, gsd });
+
+test('a cell with a 2 m and a 0.5 m terrain file takes the 2 m file, in any order', () => {
+  const [fine, coarse] = [cellTile(0.5), cellTile(2)];
+  for (const wanted of [2, 4, 8, 16]) {
+    assert.equal(chooseCellTile([fine, coarse], wanted), coarse, `${wanted} m, 0.5 m file first`);
+    assert.equal(chooseCellTile([coarse, fine], wanted), coarse, `${wanted} m, 2 m file first`);
+    assert.equal(chooseCellTile([fine], wanted), fine, `${wanted} m, only a 0.5 m file`);
+  }
+  // finer than 2 m, only the 0.5 m file is fine enough
+  for (const list of [[fine, coarse], [coarse, fine]]) assert.equal(chooseCellTile(list, 1), fine);
+});
+
+test('the heights come from the 2 m file, and from the 0.5 m file where it is alone', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mosaic-'));
+  try {
+    // each file's heights are its own resolution, so a height tells the file
+    const [fine, coarse] = [cellTile(0.5, path.join(dir, 'fine.tif')), cellTile(2, path.join(dir, 'coarse.tif'))];
+    for (const t of [fine, coarse]) await writeFile(t.file, heightTiff(2600000, 1201000, t.gsd, 1000 / t.gsd, () => t.gsd, 2056));
+    for (const [tiles, height] of [[[fine, coarse], 2], [[coarse, fine], 2], [[fine], 0.5]] as const) {
+      const m = new Mosaic(tiles, 'height');
+      const { grid, info } = await m.read({ minE: 2600400, minN: 1200400, maxE: 2600500, maxN: 1200500 }, 2);
+      assert.equal(info.res, 2);
+      assert.equal(sample(grid, 2600450, 1200450), height);
+      await m.closeAll();
+    }
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('aerial images of 10 cm and 2 m never give the same level, so the coarsest fine enough wins in any order', () => {
+  const [fine, coarse] = [cellTile(0.1), cellTile(2)];
+  // the pixel sizes of the world build's levels: 3.9 m is 3.2 m from the 10 cm file, but only 2 m from the 2 m file
+  for (const [wanted, expected] of [[0.244, fine], [0.977, fine], [2, coarse], [3.906, fine]] as const) {
+    assert.equal(chooseCellTile([fine, coarse], wanted), expected, `${wanted} m`);
+    assert.equal(chooseCellTile([coarse, fine], wanted), expected, `${wanted} m`);
   }
 });
