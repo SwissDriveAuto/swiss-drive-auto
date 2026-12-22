@@ -68,27 +68,42 @@ export function geometryBlob(row: Row): { blob: Uint8Array; box: [number, number
   return { blob, box };
 }
 
-/** Writes the tables with their R-tree indexes. A table without rows is left out (the build takes it as missing). */
+/**
+ * Inserts the tables with their R-tree indexes, and returns the number of
+ * rows. A table that is there already gets the rows (and columns) added. A
+ * table without rows is left out (the build takes it as missing).
+ */
+export function insertRows(db: DatabaseSync, tables: Tables): number {
+  let count = 0;
+  for (const [name, rows] of Object.entries(tables)) {
+    if (!rows.length) continue;
+    const columns = Object.keys(rows[0]!.values);
+    const spatial = !!(rows[0]!.polygons ?? rows[0]!.line ?? rows[0]!.point);
+    const have = new Set((db.prepare(`PRAGMA main.table_info("${name}")`).all() as { name: string }[]).map((c) => c.name));
+    if (!have.size) {
+      db.exec(`CREATE TABLE ${name} (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL${spatial ? ', geom BLOB' : ''}${columns.map((c) => `, ${c} TEXT`).join('')})`);
+      if (spatial) db.exec(`CREATE VIRTUAL TABLE rtree_${name}_geom USING rtree(id, minx, maxx, miny, maxy)`);
+    } else for (const c of columns) if (!have.has(c)) db.exec(`ALTER TABLE ${name} ADD COLUMN ${c} TEXT`);
+    const all = [...(spatial ? ['geom'] : []), ...columns];
+    const insert = db.prepare(`INSERT INTO ${name} (${all.join(', ')}) VALUES (${all.map(() => '?').join(', ')})`);
+    const index = spatial ? db.prepare(`INSERT INTO rtree_${name}_geom VALUES (?, ?, ?, ?, ?)`) : undefined;
+    for (const row of rows) {
+      const g = spatial ? geometryBlob(row) : undefined;
+      if (spatial && !g) continue;
+      const { lastInsertRowid } = insert.run(...(g ? [g.blob] : []), ...columns.map((c) => row.values[c] ?? null));
+      if (g) index!.run(lastInsertRowid, ...g.box);
+      count++;
+    }
+  }
+  return count;
+}
+
+/** Writes the tables into a new GeoPackage (`insertRows`). */
 export function writeGeoPackage(file: string, tables: Tables): void {
   const db = new DatabaseSync(file);
   try {
     db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN');
-    for (const [name, rows] of Object.entries(tables)) {
-      if (!rows.length) continue;
-      const columns = Object.keys(rows[0]!.values);
-      const spatial = !!(rows[0]!.polygons ?? rows[0]!.line ?? rows[0]!.point);
-      db.exec(`CREATE TABLE ${name} (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL${spatial ? ', geom BLOB' : ''}${columns.map((c) => `, ${c} TEXT`).join('')})`);
-      if (spatial) db.exec(`CREATE VIRTUAL TABLE rtree_${name}_geom USING rtree(id, minx, maxx, miny, maxy)`);
-      const all = [...(spatial ? ['geom'] : []), ...columns];
-      const insert = db.prepare(`INSERT INTO ${name} (${all.join(', ')}) VALUES (${all.map(() => '?').join(', ')})`);
-      const index = spatial ? db.prepare(`INSERT INTO rtree_${name}_geom VALUES (?, ?, ?, ?, ?)`) : undefined;
-      for (const row of rows) {
-        const g = spatial ? geometryBlob(row) : undefined;
-        if (spatial && !g) continue;
-        const { lastInsertRowid } = insert.run(...(g ? [g.blob] : []), ...columns.map((c) => row.values[c] ?? null));
-        if (g) index!.run(lastInsertRowid, ...g.box);
-      }
-    }
+    insertRows(db, tables);
     db.exec('COMMIT');
   } finally {
     db.close();
@@ -123,27 +138,30 @@ export const zipOne = (name: string, bytes: Uint8Array): Uint8Array => zipSync({
 export class SourcePackage {
   readonly dir: string;
   private readonly entries: ManifestEntry[] = [];
+  /** Whether the entries say that they are open data: the folder also lists files that are not. */
+  private readonly mixed: boolean;
 
-  constructor(dir: string) {
+  constructor(dir: string, mixed = false) {
     this.dir = dir;
+    this.mixed = mixed;
   }
 
-  async add(collection: string, dataset: string, asset: string, bytes: Uint8Array, date: string): Promise<void> {
+  async add(collection: string, dataset: string, asset: string, bytes: Uint8Array, date: string, open: ManifestEntry['open'] = 'all'): Promise<void> {
     await mkdir(path.join(this.dir, collection), { recursive: true });
     await writeFile(path.join(this.dir, collection, asset), bytes);
-    this.entries.push({ dataset, collection, item: asset.replace(/\..*$/, ''), itemDate: date, asset, size: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), path: `${collection}/${asset}`, href: '' });
+    this.entries.push({ dataset, collection, item: asset.replace(/\..*$/, ''), itemDate: date, asset, size: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex'), path: `${collection}/${asset}`, href: '', ...(this.mixed ? { open } : {}) });
   }
 
-  /** Adds a GeoPackage, named after its contents: the build unpacks it once per name. */
-  async addTables(collection: string, dataset: string, tables: Tables, date: string): Promise<void> {
+  /** Adds a GeoPackage of the tables (or one that `write` makes), named after its contents: the build unpacks it once per name. */
+  async addTables(collection: string, dataset: string, tables: Tables, date: string, write: (file: string) => void = (file) => writeGeoPackage(file, tables), open: ManifestEntry['open'] = 'all'): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     const tmp = path.join(this.dir, 'tables.tmp.gpkg');
     await rm(tmp, { force: true });
-    writeGeoPackage(tmp, tables);
+    write(tmp);
     const bytes = new Uint8Array(await readFile(tmp));
     await rm(tmp);
     const id = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-    await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipOne(`osm_${id}.gpkg`, bytes), date);
+    await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipOne(`osm_${id}.gpkg`, bytes), date, open);
   }
 
   /** Writes the manifest: the entries in `kept` (files that were there before), then those added. */

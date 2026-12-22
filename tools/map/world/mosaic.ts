@@ -106,7 +106,7 @@ export class Mosaic {
 
   /**
    * Reads `rect` at about `wanted` m per pixel. The grid's resolution is the
-   * one most cells give (cells of another resolution are resampled into it),
+   * one most of the rectangle's ground has (cells of another resolution are resampled into it),
    * padded by a pixel so samples at the edge interpolate. Heights without data
    * are NaN; images have four bands, the fourth 255 where there is data.
    */
@@ -119,11 +119,14 @@ export class Mosaic {
       if (tile) chosen.push({ cell, tile });
       else missing++;
     }
-    // the resolution most cells give (from the file names; a file with fewer overviews is resampled)
+    // the resolution of most of the ground (from the file names; a file with fewer overviews is resampled): counted by area, as a
+    // tile's margin only touches its neighbours, which may be coarser (open data beyond the border)
     const votes = new Map<number, number>();
     for (const c of chosen) {
       const r = bestLevelRes(c.tile.gsd, wanted);
-      votes.set(r, (votes.get(r) ?? 0) + 1);
+      const w = Math.min(rect.maxE, c.cell.maxE) - Math.max(rect.minE, c.cell.minE);
+      const h = Math.min(rect.maxN, c.cell.maxN) - Math.max(rect.minN, c.cell.minN);
+      votes.set(r, (votes.get(r) ?? 0) + w * h);
     }
     const res = chosen.length ? [...votes.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0] : wanted;
     const minE = Math.floor(rect.minE / res - 1) * res;

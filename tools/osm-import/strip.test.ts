@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import type { MultiPolygon } from '../lib/geometry.ts';
+import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
+import type { Tables } from './features.ts';
+import { writeGeoPackage } from './package.ts';
+import { Border, joinGeoPackage, mostlyOutside, rowsOutside, stripCells } from './strip.ts';
+
+/** An invented country: a square of 9.5 km with a hole (an enclave) of 1 km. */
+const box = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d], [a, b]];
+const country: MultiPolygon = [[box(2600000, 1200000, 2609500, 1209500), box(2604000, 1204000, 2605000, 1205000)]];
+const border = new Border(country);
+const flat = (...p: [number, number, number][]): number[] => p.flat();
+
+test('the border tells inside from outside, also in an enclave', () => {
+  assert.equal(border.inside([2602000, 1202000]), true);
+  assert.equal(border.inside([2609400, 1209400]), true);
+  assert.equal(border.inside([2609600, 1202000]), false);
+  assert.equal(border.inside([2604500, 1204500]), false);
+  assert.equal(border.inside([2590000, 1202000]), false);
+});
+
+test('a line is cut where it crosses the border, with its height there', () => {
+  assert.deepEqual(border.outside(flat([2609000, 1202000, 100], [2610000, 1202000, 200])), [flat([2609500, 1202000, 150], [2610000, 1202000, 200])]);
+  // through the enclave and out at the far side
+  assert.deepEqual(border.outside(flat([2603000, 1204500, 0], [2610000, 1204500, 0])).map((l) => [l[0], l.at(-3)]), [[2604000, 2605000], [2609500, 2610000]]);
+  assert.deepEqual(border.outside(flat([2601000, 1201000, 0], [2602000, 1201000, 0])), []);
+  const away = flat([2611000, 1202000, 1], [2612000, 1202000, 2], [2612000, 1203000, 3]);
+  assert.deepEqual(border.outside(away), [away]);
+});
+
+test('the strip holds the cells beyond the border and those it runs through, never those wholly inside', () => {
+  const cells = new Set(stripCells(border, 2));
+  assert.ok(cells.has('2609,1202'), 'the border runs through it');
+  assert.ok(cells.has('2610,1202') && cells.has('2611,1202'));
+  assert.ok(!cells.has('2612,1202'), 'too far');
+  assert.ok(cells.has('2598,1202') && !cells.has('2597,1202'));
+  assert.ok(cells.has('2604,1204'), 'the enclave');
+  assert.ok(!cells.has('2602,1202') && !cells.has('2608,1202'));
+  assert.deepEqual(stripCells(border, 2, new Set(['2610,1202', '2602,1202', '2630,1202'])), ['2610,1202']);
+  assert.throws(() => stripCells(border, 0), /--width/);
+});
+
+test('rows are kept outside the country: areas by most of their ground, water by any of it', () => {
+  const across = box(2609400, 1202000, 2609600, 1202100);
+  const mostly = [[2609400, 1202000], [2609600, 1202000], [2609700, 1202050], [2609600, 1202100], [2609400, 1202000]] as [number, number][];
+  const row = (objektart: string, polygon = [across]) => ({ values: { objektart }, polygons: [polygon] });
+  assert.equal(mostlyOutside(border, [across]), false);
+  assert.equal(mostlyOutside(border, [mostly]), true);
+  const out = rowsOutside({ a: [row('Wald'), row('Wald', [mostly]), row('Stehende Gewaesser')], p: [{ values: {}, point: [2602000, 1202000] }, { values: {}, point: [2611000, 1202000] }], list: [{ values: { uuid: 'x' } }] }, border);
+  assert.deepEqual(out.a!.map((r) => r.values.objektart), ['Wald', 'Stehende Gewaesser']);
+  assert.equal(out.p!.length, 1);
+  assert.equal(out.list!.length, 1);
+});
+
+test('the joined file holds the Swiss side with its names and the open data outside', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const road = (uuid: string, line: number[]) => ({ values: { uuid, objektart: '6m Strasse', stufe: '1' }, line });
+    const swiss: Tables = {
+      tlm_strassen_strasse: [
+        road('in', flat([2608000, 1202000, 1], [2609501, 1202000, 1])),
+        road('beyond', flat([2609600, 1202000, 1], [2609700, 1202000, 1])),
+        road('far', flat([2601000, 1202000, 1], [2601100, 1202000, 1])),
+      ],
+      tlm_strassen_strassenname: [{ values: { uuid: 'n1', name: 'Fictional Road' } }, { values: { uuid: 'n2', name: 'Far Road' } }],
+      tlm_strassen_strassenname_strasse: [{ values: { tlm_strasse_uuid: 'in', tlm_strassenname_uuid: 'n1' } }, { values: { tlm_strasse_uuid: 'far', tlm_strassenname_uuid: 'n2' } }],
+    };
+    const tlm = path.join(dir, 'tlm.gpkg');
+    writeGeoPackage(tlm, swiss);
+    const open: Tables = {
+      tlm_strassen_strasse: [{ values: { uuid: 'w1', objektart: '4m Strasse', extra: 'x' }, line: flat([2609500, 1202000, 1], [2611000, 1202000, 1]) }],
+      tlm_strassen_strassenname: [{ values: { uuid: 's0', name: 'Via Inventata' } }],
+      tlm_strassen_strassenname_strasse: [{ values: { tlm_strasse_uuid: 'w1', tlm_strassenname_uuid: 's0' } }],
+    };
+    const file = path.join(dir, 'joined.gpkg');
+    const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
+    // rectangles that overlap copy a feature once
+    const stats = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border);
+    assert.deepEqual(stats, { swiss: 1, open: 3, left: 1 });
+    const roads = featuresInRect(file, 'tlm_strassen_strasse', ['uuid', 'stufe', 'extra'], rect);
+    assert.deepEqual(roads.map((r) => [r.uuid, r.stufe, r.extra]), [['in', '1', null], ['w1', null, 'x']]);
+    assert.equal(parseGpkg(roads[1]!.geom as Uint8Array).lines[0]![0], 2609500);
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(file, { readOnly: true });
+    assert.deepEqual(db.prepare('SELECT name FROM tlm_strassen_strassenname ORDER BY name').all().map((r) => r.name), ['Fictional Road', 'Via Inventata']);
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
