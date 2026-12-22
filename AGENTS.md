@@ -54,13 +54,23 @@ If personal information is found in the history, stop and tell the owner; do not
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. The world frame is described in `tools/map/README.md` ("Frame").
 - Do not use Google Street View or Google Photorealistic 3D Tiles as a source for anything.
 
-### 3D models: search before you design
+### 3D models and textures: reuse first
 
-- Before you design or generate a new 3D model or texture (furniture, street furniture, vehicles, animals, plants, landmarks), search for a free one that fits. Start with `docs/open-3d-models.md` when it exists, then the well-known sources: [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) for textures, Poly Haven, [Kenney](https://kenney.nl) and [Poly Pizza](https://poly.pizza) for models, and the [3D Model Repository](https://3dmr.eu) of OpenStreetMap for landmarks. Tell the person you work for what you found, and suggest to reuse, to adapt or to build. If you cannot search, say so and suggest the search.
-- Build your own when nothing fits, or when a few lines of procedural geometry do the job (a post, a kerb, a fence). Do not spend long on the search for such a shape.
-- Check the licence of each model on its own page; one site can hold several licences. CC0 fits. CC BY fits with its credit. Ask the owner before you use any other licence. Never use a non-commercial (NC) or no-derivatives (ND) licence, a model without a licence, or files taken out of a commercial game.
-- For each file you add, write its source link, author, licence and changes in a README next to it (example: `viewer/public/sounds/README.md`).
-- A model must fit the game: real size in metres, few triangles, small textures, the look of the objects around it.
+The owner wants to reuse what exists and to change it freely. Do not invent the wheel again, and do not raise licence doubts about the cases that this section allows.
+
+- **Search first.** Before you design or generate a 3D model or texture (furniture, street furniture, vehicles, animals, plants, landmarks), look for a free one. Start with `docs/open-3d-models.md` when it exists, then [Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com) (textures), [Kenney](https://kenney.nl), [Poly Pizza](https://poly.pizza) and the [3D Model Repository](https://3dmr.eu) of OpenStreetMap (landmarks). Say what you found and suggest to reuse, to change or to build. Simple shapes (a post, a kerb) need no search.
+- **Open licence: take it, change it, ship it.** This needs no question to the owner. You may cut, simplify, recolour, combine and rebuild the files into our own version.
+
+| Licence of the model or texture | What to do |
+|---|---|
+| CC0, public domain | Use and change it freely |
+| CC BY, MIT, BSD, Apache 2.0 | Use and change it freely, keep the credit and the licence notice |
+| CC BY-SA, Free Art License | Use and change it freely, keep the credit. Our changed version keeps the same licence, so keep it as its own file and do not merge it with files under other licences |
+
+- **Any other licence: take inspiration, build our own.** This covers non-commercial (NC), no-derivatives (ND), no licence at all, and commercial games. Look at the work, learn what makes it good, and make our own version of the same thing, as similar in idea and as good as you like. This also needs no question. Start from the real object, open data or an open model, not from the files of that work: a changed copy of its files keeps its licence, so do not commit one.
+- **Or ask the author.** When such a work would save much time, offer to draft a request for permission or for an open licence. With a written yes, use it like an open one. Keep drafts in `data/plans/`.
+- **Write down the source.** For each file from others, note link, author, licence and changes in a README next to it (example: `viewer/public/sounds/README.md`). Read the licence on the page of the model itself: one site can hold several.
+- **Make it fit the game:** real size in metres, few triangles, small textures, the look of the objects around it.
 
 ### Give back to OpenStreetMap
 

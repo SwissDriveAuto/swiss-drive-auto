@@ -6,12 +6,13 @@ Thank you for helping. Please read `AGENTS.md` first: it holds the rules for peo
 
 - **Code and documentation** you contribute are released under the [MIT licence](LICENSE).
 - **Map data** you contribute (improvements to buildings, roads, places, addresses beyond the swisstopo base) is released under the ODbL, with its contents under the DbCL, as described in [LICENSE-DATA.md](LICENSE-DATA.md).
+- **Models, textures and sounds from others** keep their own open licence. Which ones fit, and how to note the source, is in `AGENTS.md` ("3D models and textures: reuse first").
 
 ## What you confirm
 
 By contributing, you confirm that:
 
-- the work is your own, or comes from a source whose licence allows this one (for example swisstopo open data with the credit, or OpenStreetMap data under its ODbL with the credit);
+- the work is your own, or comes from a source whose licence allows this use (for example swisstopo open data with the credit, or OpenStreetMap data under its ODbL with the credit);
 - you did not use Google Street View, Google Photorealistic 3D Tiles or any other source whose terms forbid it;
 - the contribution contains no data about a private house or person: no floor plans, measurements, photos, names, addresses or coordinates of a private home;
 - you have the right to license it as stated above.
