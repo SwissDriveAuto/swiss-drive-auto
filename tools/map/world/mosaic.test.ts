@@ -7,14 +7,14 @@ import { heightTiff } from '../../osm-import/package.ts';
 import type { RasterTile } from '../sources.ts';
 import { Mosaic } from './mosaic.ts';
 
-test('a fine tile keeps its resolution next to more, coarser neighbours', async () => {
+test('a fine tile keeps its resolution next to more, coarser neighbours of open data', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'mosaic-'));
   try {
     const tiles: RasterTile[] = [];
     for (const [e, n, gsd] of [[2600000, 1200000, 2], [2601000, 1200000, 10], [2600000, 1201000, 10], [2601000, 1201000, 10]] as const) {
       const file = path.join(dir, `${e}-${n}.tif`);
       await writeFile(file, heightTiff(e, n + 1000, gsd, 1000 / gsd, () => gsd, 2056));
-      tiles.push({ entry: { dataset: '', collection: '', item: '', itemDate: '', asset: '', size: 0, path: '', href: '' }, file, rect: { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 }, gsd });
+      tiles.push({ entry: { dataset: '', collection: '', item: '', itemDate: '', asset: '', size: 0, path: '', href: '', ...(gsd === 10 ? { open: 'all' as const } : {}) }, file, rect: { minE: e, minN: n, maxE: e + 1000, maxN: n + 1000 }, gsd });
     }
     const m = new Mosaic(tiles, 'height');
     // the corner tile of the fine cell, with a margin into the three others

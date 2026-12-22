@@ -51,6 +51,8 @@ test('rows are kept outside the country: areas by most of their ground, water by
   const row = (objektart: string, polygon = [across]) => ({ values: { objektart }, polygons: [polygon] });
   assert.equal(mostlyOutside(border, [across]), false);
   assert.equal(mostlyOutside(border, [mostly]), true);
+  // wherever its ring starts
+  assert.equal(mostlyOutside(border, [[...mostly.slice(1), mostly[1]!]]), true);
   const out = rowsOutside({ a: [row('Wald'), row('Wald', [mostly]), row('Stehende Gewaesser')], p: [{ values: {}, point: [2602000, 1202000] }, { values: {}, point: [2611000, 1202000] }], list: [{ values: { uuid: 'x' } }] }, border);
   assert.deepEqual(out.a!.map((r) => r.values.objektart), ['Wald', 'Stehende Gewaesser']);
   assert.equal(out.p!.length, 1);
@@ -81,9 +83,11 @@ test('the joined file holds the Swiss side with its names and the open data outs
     const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
     // rectangles that overlap copy a feature once
     const stats = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border);
-    assert.deepEqual(stats, { swiss: 1, open: 3, left: 1 });
+    assert.deepEqual(stats, { swiss: 1, open: 3, cut: 1, left: 1 });
     const roads = featuresInRect(file, 'tlm_strassen_strasse', ['uuid', 'stufe', 'extra'], rect);
     assert.deepEqual(roads.map((r) => [r.uuid, r.stufe, r.extra]), [['in', '1', null], ['w1', null, 'x']]);
+    // both end at the border itself
+    assert.equal(parseGpkg(roads[0]!.geom as Uint8Array).lines[0]!.at(-3), 2609500);
     assert.equal(parseGpkg(roads[1]!.geom as Uint8Array).lines[0]![0], 2609500);
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(file, { readOnly: true });
@@ -115,4 +119,21 @@ test('the holes of a height tile are filled and its own heights stay; a full til
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('the Swiss side of a line keeps short excursions and loses the rest', () => {
+  const winding = flat([2609000, 1202000, 0], [2609510, 1202000, 0], [2609510, 1202010, 0], [2609000, 1202010, 0]);
+  assert.equal(border.within(winding).length, 2);
+  assert.deepEqual(border.within(winding, 50).length, 1);
+  assert.equal(border.within(winding, 50)[0]!.at(-3), 2609000);
+  // abroad at both ends, but across a corner of the country
+  assert.deepEqual(border.within(flat([2609600, 1209300, 0], [2609300, 1209600, 0]), 50).map((l) => [l[0], l.at(-3)]), [[2609500, 2609400]]);
+  assert.deepEqual(border.within(flat([2610000, 1202000, 0], [2611000, 1202000, 0]), 50), []);
+});
+
+test('an enclave smaller than a cell is part of the strip', () => {
+  const small = new Border([[box(2600000, 1200000, 2610000, 1210000), box(2604300, 1204300, 2604600, 1204600)]]);
+  assert.deepEqual(stripCells(small, 1, new Set(['2604,1204', '2605,1204'])), ['2604,1204']);
+  assert.equal(small.inside([2604400, 1204400]), false);
+  assert.equal(small.inside([2604100, 1204100]), true);
 });

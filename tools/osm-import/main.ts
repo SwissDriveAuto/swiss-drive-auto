@@ -4,12 +4,13 @@
  * the world, or for cells of the Swiss grid, from open data: OpenStreetMap (an `.osm.pbf` extract), Copernicus
  * heights, Sentinel-2 imagery and ESA WorldCover. See README.md.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
 import { blockCells, parseBlockId } from '../lib/blocks.ts';
-import { rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { boundingRect, rectsOverlap, rectToPolygon, type Polygon, type Rect, type Ring } from '../lib/geometry.ts';
+import { buildingRect, readBuildings, readEnvelope } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
@@ -229,7 +230,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     for (const tile of strip.terrainTiles.filter((t) => ring.has(`${t.rect.minE},${t.rect.minN}`))) {
       const full = await filledHeights(tile, ground);
       if (!full) continue;
-      await pkg.add(TERRAIN_COLLECTION, 'terrain', `joined_${tile.rect.minE / KM}-${tile.rect.minN / KM}_${full.gsd}_2056.tif`, full.bytes, tile.entry.itemDate, 'part');
+      await pkg.add(TERRAIN_COLLECTION, 'terrain', `joined_${tile.entry.itemDate.slice(0, 10)}_${tile.rect.minE / KM}-${tile.rect.minN / KM}_${full.gsd}_2056.tif`, full.bytes, tile.entry.itemDate, 'part');
       replaced.add(tile.entry.asset);
     }
     if (replaced.size) log(`terrain: ${replaced.size} swisstopo files end within their cell; open data fills the rest`);
@@ -256,7 +257,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (strip) {
     const write = (file: string): void => {
       const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border);
-      log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.left} Swiss lines wholly beyond the border left out)`);
+      log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
     };
     await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
@@ -332,20 +333,50 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   if (lacking) log(`warning: ${lacking} cells of the country in these blocks have no swisstopo terrain and stay coarse: npm run blocks -- download --blocks ${blocks.map((b) => b.id).join(',')} --yes`);
   const tlm = await extractFirstEntry(roads.file, log);
   const footprints = rects.flatMap((r) => featuresInRect(tlm, 'tlm_bauten_gebaeude_footprint', [], r, 'geom', { optional: true })).flatMap((f) => parseGpkg(f.geom as Uint8Array).polygons);
-  // only those with a part beyond the border can meet a building there; by 100 m squares
-  const squares = new Map<string, Polygon[]>();
-  const square = (e: number, n: number): string => `${Math.floor(e / 100)},${Math.floor(n / 100)}`;
-  for (const p of footprints) if (p[0]?.some((q) => !border.inside(q))) for (const k of new Set(p[0].map((q) => square(...q)))) squares.set(k, [...(squares.get(k) ?? []), p]);
-  const hasBuilding = (p: Polygon): boolean => {
-    const ring = p[0]!;
-    const mid: [number, number] = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
-    return [mid, ...ring].some((q) => (squares.get(square(...q)) ?? []).some((f) => inRing(mid, f[0]!) || inRing(q, f[0]!)));
-  };
+  const hasBuilding = await swissBuildings(files.buildings, footprints.filter((p) => p[0]?.some((q) => !border.inside(q))).map((p) => boundingRect([p])));
   const addressFile = files.addresses[0];
   const list = addressFile ? await readAddresses(addressFile.file, bounds) : [];
   log(`strip: ${cells.length} cells within ${width} km beyond the border, in ${blocks.length} blocks (${blocks.map((b) => b.id).join(', ')}) with ${own.length} cells of the country`);
-  const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(sources, file).replaceAll('\\', '/') }));
+  // from the real folders, so the paths hold whichever link the build comes by (`readSwisstopoFiles` does the same)
+  await mkdir(sources, { recursive: true });
+  const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
+  const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
+}
+
+/**
+ * Whether swisstopo has a 3D building where one stands, for those beyond the
+ * border. swissTLM3D outlines (`spots`) say where to look only: about a third
+ * of the outlines there have no model in swissBUILDINGS3D.
+ */
+async function swissBuildings(sheets: SwisstopoFiles['buildings'], spots: readonly Rect[]): Promise<(p: Polygon) => boolean> {
+  const SQUARE = 100;
+  const squares = new Map<string, Ring[]>();
+  for (const { file } of spots.length ? sheets : []) {
+    const env = await readEnvelope(file);
+    const here = env ? spots.filter((r) => rectsOverlap(r, env)) : spots;
+    if (!here.length) continue;
+    for await (const b of readBuildings(file, boundingRect(here.flatMap(rectToPolygon)), 0)) {
+      const r = buildingRect(b);
+      if (!here.some((s) => rectsOverlap(r, s))) continue;
+      const ground = b.surfaces.filter((x) => x.type === 'ground');
+      for (const x of ground.length ? ground : b.surfaces.filter((y) => y.type === 'roof'))
+        for (const [outer] of x.polygons) {
+          const ring: Ring = [];
+          for (let i = 0; i < outer!.length; i += 3) ring.push([outer![i]!, outer![i + 1]!]);
+          const box = boundingRect([[ring]]);
+          for (let e = Math.floor(box.minE / SQUARE); e * SQUARE <= box.maxE; e++)
+            for (let n = Math.floor(box.minN / SQUARE); n * SQUARE <= box.maxN; n++) squares.set(`${e},${n}`, [...(squares.get(`${e},${n}`) ?? []), ring]);
+        }
+    }
+  }
+  const covered = (q: [number, number]): boolean => (squares.get(`${Math.floor(q[0] / SQUARE)},${Math.floor(q[1] / SQUARE)}`) ?? []).some((r) => inRing(q, r));
+  return (p) => {
+    const ring = p[0]!.slice(0, -1);
+    const mid: [number, number] = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
+    // a neighbour in a row shares corners, so most of them must be covered
+    return covered(mid) || ring.filter(covered).length > ring.length / 2;
+  };
 }
 
 /**

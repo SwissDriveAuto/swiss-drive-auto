@@ -19,13 +19,16 @@ import { parseGpkg } from '../map/geopackage.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
-import { heightTiff, insertRows } from './package.ts';
+import { geometryBlob, heightTiff, insertRows } from './package.ts';
 
 type P = readonly [number, number];
 type Edge = readonly [number, number, number, number];
 
 /** Width of the strip, km, unless another one is asked for. */
 export const STRIP_WIDTH = 3;
+
+/** Length of a line in plan, m. */
+const lengthOf = (l: readonly number[]): number => l.reduce((s, v, i) => (i > 2 && i % 3 === 0 ? s + Math.hypot(v - l[i - 3]!, l[i + 1]! - l[i - 2]!) : s), 0);
 
 const keyOf = (e: number, n: number): string => `${Math.floor(e / CELL_SIZE)},${Math.floor(n / CELL_SIZE)}`;
 
@@ -36,9 +39,10 @@ export class Border {
   /** Edges by the 1 km row they pass (for the even–odd test) and by the cell their box meets (for crossings). */
   private readonly rows = new Map<number, Edge[]>();
   private readonly near = new Map<string, Edge[]>();
+  /** The side of the cells without an edge, once asked for. */
+  private readonly whole = new Map<string, boolean>();
 
   constructor(outline: MultiPolygon) {
-    this.cells = new Set(polygonCells(outline));
     const put = <K>(map: Map<K, Edge[]>, key: K, edge: Edge): void => {
       const list = map.get(key);
       if (list) list.push(edge);
@@ -54,25 +58,55 @@ export class Border {
           for (let e = e0; e <= e1; e++) put(this.near, `${e},${n}`, edge);
         }
       }
+    // (polygonCells samples the edges, so it can miss a corner they cut)
+    this.cells = new Set([...polygonCells(outline), ...this.near.keys()]);
   }
 
   /** Whether a point lies in the country. */
-  inside([e, n]: P): boolean {
-    const key = keyOf(e, n);
-    if (!this.cells.has(key)) return false;
+  inside(p: P): boolean {
+    const key = keyOf(...p);
+    if (this.near.has(key)) return this.test(p);
+    // no border near: the whole cell lies on one side
+    let side = this.whole.get(key);
+    if (side === undefined) this.whole.set(key, (side = this.test(p)));
+    return side;
+  }
+
+  private test([e, n]: P): boolean {
     let odd = false;
     for (const [ae, an, be, bn] of this.rows.get(Math.floor(n / CELL_SIZE)) ?? []) if (an > n !== bn > n && e < ((be - ae) * (n - an)) / (bn - an) + ae) odd = !odd;
     return odd;
   }
 
+  /** Whether the border has a corner in a cell (an enclave may lie wholly in one). */
+  cornerIn(key: string): boolean {
+    return (this.near.get(key) ?? []).some(([ae, an]) => keyOf(ae, an) === key);
+  }
+
   /** The parts of a line ([E, N, H, …]) outside the country, cut where it crosses the border. */
   outside(line: readonly number[]): number[][] {
+    return this.parts(line).filter((p) => !p.inside).map((p) => p.line);
+  }
+
+  /** The parts of a line in the country; it may leave it for up to `gap` m between two of them (a road that winds along the border). */
+  within(line: readonly number[], gap = 0): number[][] {
     const out: number[][] = [];
-    let part: number[] = [];
-    const close = (): void => {
-      if (part.length >= 6) out.push(part);
-      part = [];
-    };
+    let away: number[] | undefined;
+    for (const p of this.parts(line)) {
+      if (!p.inside) away = p.line;
+      else {
+        const last = out.at(-1);
+        if (last && away && lengthOf(away) <= gap) last.push(...away.slice(3), ...p.line.slice(3));
+        else out.push(p.line);
+        away = undefined;
+      }
+    }
+    return out;
+  }
+
+  /** A line in its parts on either side of the border, in order. */
+  private parts(line: readonly number[]): { inside: boolean; line: number[] }[] {
+    const out: { inside: boolean; line: number[] }[] = [];
     for (let i = 0; i + 5 < line.length; i += 3) {
       const [ae, an, ah, be, bn, bh] = line.slice(i, i + 6) as [number, number, number, number, number, number];
       const at = (t: number): [number, number, number] => (t === 0 ? [ae, an, ah] : t === 1 ? [be, bn, bh] : [ae + (be - ae) * t, an + (bn - an) * t, ah + (bh - ah) * t]);
@@ -80,15 +114,12 @@ export class Border {
       for (let k = 0; k + 1 < cuts.length; k++) {
         const [t0, t1] = [cuts[k]!, cuts[k + 1]!];
         const mid = at((t0 + t1) / 2);
-        if (this.inside([mid[0], mid[1]])) {
-          close();
-          continue;
-        }
-        if (!part.length) part.push(...at(t0));
-        part.push(...at(t1));
+        const inside = this.inside([mid[0], mid[1]]);
+        const last = out.at(-1);
+        if (last?.inside === inside) last.line.push(...at(t1));
+        else out.push({ inside, line: [...at(t0), ...at(t1)] });
       }
     }
-    close();
     return out;
   }
 
@@ -134,6 +165,7 @@ export function stripCells(border: Border, width: number, within?: ReadonlySet<s
 
 /** Whether no border runs through one of the country's cells. */
 function allInside(border: Border, e: number, n: number): boolean {
+  if (border.cornerIn(`${e},${n}`)) return false;
   const r = [e * CELL_SIZE, n * CELL_SIZE, (e + 1) * CELL_SIZE, (n + 1) * CELL_SIZE] as const;
   if (![[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]].every((p) => border.inside([p[0]! + (p[0] === r[0] ? 1e-3 : -1e-3), p[1]! + (p[1] === r[1] ? 1e-3 : -1e-3)]))) return false;
   const sides = [[r[0], r[1], 0, r[2], r[1], 0], [r[2], r[1], 0, r[2], r[3], 0], [r[2], r[3], 0, r[0], r[3], 0], [r[0], r[3], 0, r[0], r[1], 0]];
@@ -142,7 +174,8 @@ function allInside(border: Border, e: number, n: number): boolean {
 
 /** Share of a ring's corners that lie outside the country. */
 const shareOutside = (border: Border, p: Polygon): number => {
-  const ring = p[0] ?? [];
+  // without the closing point, which repeats the first
+  const ring = (p[0] ?? []).slice(0, -1);
   return ring.length ? ring.filter((q) => !border.inside(q)).length / ring.length : 0;
 };
 
@@ -198,17 +231,20 @@ const SPATIAL = [
   'tlm_oev_eisenbahn', 'tlm_oev_uebrige_bahn', 'tlm_oev_haltestelle',
 ];
 const LISTS = ['tlm_strassen_strassenname', 'tlm_strassen_strassenroute'];
-/** The lines OpenStreetMap has outside too: a Swiss one that never enters the country is left to it. */
+/** The lines OpenStreetMap has outside too: a Swiss one is cut at the border, and one that never enters the country left out. */
 const LINES = ['tlm_strassen_strasse', 'tlm_gewaesser_fliessgewaesser', 'tlm_oev_eisenbahn', 'tlm_oev_uebrige_bahn'];
+
+/** A Swiss line may leave the country for this far and come back, m: roads along the border stay whole. */
+const EXCURSION = 50;
 
 /**
  * Writes one GeoPackage of both sides: the swissTLM3D features (from `tlm`)
  * that meet one of `rects`, and the rows of `open`, which must lie outside
  * the country already (`rowsOutside`).
  */
-export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border): { swiss: number; open: number; left: number } {
+export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border): { swiss: number; open: number; cut: number; left: number } {
   const db = new DatabaseSync(file);
-  const stats = { swiss: 0, open: 0, left: 0 };
+  const stats = { swiss: 0, open: 0, cut: 0, left: 0 };
   try {
     db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF');
     db.prepare('ATTACH ? AS tlm').run(tlm);
@@ -232,15 +268,23 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
         db.prepare(`INSERT OR IGNORE INTO main."${index}" SELECT id, minx, maxx, miny, maxy FROM tlm."${index}" WHERE ${where}`).run(...box);
       }
       if (LINES.includes(name)) {
-        const drop = (db.prepare(`SELECT id, geom FROM main."${name}"`).all() as { id: number; geom: Uint8Array }[]).filter(({ geom }) => {
+        const rows = db.prepare(`SELECT id, geom FROM main."${name}"`).all() as { id: number; geom: Uint8Array }[];
+        const rest = cols.filter((c) => c !== 'id' && c !== 'geom').map((c) => `"${c}"`).join(', ');
+        const copy = db.prepare(`INSERT INTO main."${name}" (geom, ${rest}) SELECT ?, ${rest} FROM main."${name}" WHERE id = ?`);
+        const place = db.prepare(`INSERT INTO main."${index}" VALUES (?, ?, ?, ?, ?)`);
+        const drop = [name, index].map((t) => db.prepare(`DELETE FROM main."${t}" WHERE id = ?`));
+        for (const { id, geom } of rows) {
           const lines = parseGpkg(geom).lines;
-          return lines.length > 0 && lines.every((l) => l.every((_, i) => i % 3 !== 0 || !border.inside([l[i]!, l[i + 1]!])));
-        });
-        for (const t of [name, index]) {
-          const del = db.prepare(`DELETE FROM main."${t}" WHERE id = ?`);
-          for (const d of drop) del.run(d.id);
+          const kept = lines.map((l) => border.within(l, EXCURSION));
+          // wholly in the country (but for short excursions): as it is
+          if (kept.every((k, i) => k.length === 1 && Math.abs(lengthOf(k[0]!) - lengthOf(lines[i]!)) < 0.01)) continue;
+          for (const line of kept.flat()) {
+            const g = geometryBlob({ values: {}, line })!;
+            place.run(copy.run(g.blob, id).lastInsertRowid, ...g.box);
+          }
+          for (const d of drop) d.run(id);
+          stats[kept.flat().length ? 'cut' : 'left']++;
         }
-        stats.left += drop.length;
       }
       stats.swiss += (db.prepare(`SELECT count(*) AS n FROM main."${name}"`).get() as { n: number }).n;
     }
