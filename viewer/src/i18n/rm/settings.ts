@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minicharta (giudim a dretga): vias, itinerari e portas da las cursas',
   'settings.option.minimap.note': 'durant manischar da datiers, durant sgular pli lontan',
   'settings.option.compass.label': 'Bussola (sisum) durant sgular',
+  'settings.option.showRemoved.label': 'Mussar adina ils objects allontanads sin la charta',
+  'settings.option.showRemoved.note': 'deactivà: la charta als marca mo durant che ti modifitgeschas ina cursa, sche ti activeschas quai tar l\'utensil «Allontanar in object»',
   'settings.option.treeCollisions.label': 'Collisiuns cun plantas: ils troncs ferman il pedun e l’auto',
   'settings.option.treeCollisions.note': 'aspect dal gieu dals pachets dal mund; sgulond mai; en las cursas adina',
   'settings.option.parkedCars.label': 'Autos parcads lung las vias',

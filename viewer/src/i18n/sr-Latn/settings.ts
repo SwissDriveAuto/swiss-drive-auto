@@ -145,6 +145,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Mini-mapa (dole desno): putevi, ruta i kapije trke',
   'settings.option.minimap.note': 'pri vožnji izbliza, u letu udaljeno',
   'settings.option.compass.label': 'Kompas (gore) u letu',
+  'settings.option.showRemoved.label': 'Uvek prikaži uklonjene objekte na mapi',
+  'settings.option.showRemoved.note': 'isključeno: mapa ih označava samo dok uređuješ trku, kad to zatražiš u alatki „Ukloni objekat“',
   'settings.option.treeCollisions.label': 'Sudari sa drvećem: stabla zaustavljaju pešaka i auto',
   'settings.option.treeCollisions.note': 'izgled igre paketa sveta; u letu nema sudara; u trkama su sudari uvek uključeni',
   'settings.option.parkedCars.label': 'Parkirani automobili duž ulica',

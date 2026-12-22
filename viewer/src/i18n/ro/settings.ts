@@ -145,6 +145,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minihartă (dreapta jos): drumuri, traseu și porțile cursei',
   'settings.option.minimap.note': 'la condus de aproape, în zbor de departe',
   'settings.option.compass.label': 'Busolă (sus) în zbor',
+  'settings.option.showRemoved.label': 'Arată mereu obiectele eliminate pe hartă',
+  'settings.option.showRemoved.note': 'oprit: harta le marchează doar cât timp editezi o cursă, dacă ceri asta în instrumentul „Elimină obiect”',
   'settings.option.treeCollisions.label': 'Coliziuni cu copacii: trunchiurile opresc pietonul și mașina',
   'settings.option.treeCollisions.note': 'aspectul de joc al pachetelor de lume; în zbor nu există coliziuni; în curse coliziunile sunt mereu active',
   'settings.option.parkedCars.label': 'Mașini parcate de-a lungul străzilor',

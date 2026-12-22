@@ -139,6 +139,8 @@ export const settings = {
   'settings.option.minimap.label': 'Minimap (bottom right): roads, route and race gates',
   'settings.option.minimap.note': 'while driving close up, while flying zoomed out',
   'settings.option.compass.label': 'Compass (top) while flying',
+  'settings.option.showRemoved.label': 'Always show removed objects on the map',
+  'settings.option.showRemoved.note': 'off: the map marks them only while you edit a race, when you ask for it in the “Remove object” tool',
   'settings.option.treeCollisions.label': 'Tree collisions: trunks stop the walker and the car',
   'settings.option.treeCollisions.note': 'game look of world packages; flying never collides; races always collide with them',
   'settings.option.parkedCars.label': 'Parked cars along the streets',

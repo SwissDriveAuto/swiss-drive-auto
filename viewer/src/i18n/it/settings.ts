@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minimappa (in basso a destra): strade, percorso e porte delle gare',
   'settings.option.minimap.note': 'alla guida ravvicinata, in volo più ampia',
   'settings.option.compass.label': 'Bussola (in alto) in volo',
+  'settings.option.showRemoved.label': 'Mostra sempre gli oggetti rimossi sulla mappa',
+  'settings.option.showRemoved.note': 'spento: la mappa li segna solo mentre modifichi una gara, se lo chiedi nello strumento «Rimuovi oggetto»',
   'settings.option.treeCollisions.label': 'Collisioni con gli alberi: i tronchi fermano chi cammina e l’auto',
   'settings.option.treeCollisions.note': 'aspetto di gioco dei pacchetti del mondo; in volo mai collisioni; nelle gare le collisioni ci sono sempre',
   'settings.option.parkedCars.label': 'Auto parcheggiate lungo le strade',

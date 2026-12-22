@@ -509,7 +509,7 @@
   z-index: 2;
 }
 
-/* removed buildings and trees on the map (removal-tool.ts) */
+/* the box of a removed building or tree picked on the map (removal-tool.ts) */
 #map-screen .map-removals {
   right: 14px;
   bottom: 72px;

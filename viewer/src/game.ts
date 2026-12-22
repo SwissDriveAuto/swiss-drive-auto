@@ -469,9 +469,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
   function useSettings(s: Settings): void {
-    const wasRealistic = effectiveOptions(settings, urlSettings).realisticRaces;
+    const before = effectiveOptions(settings, urlSettings);
+    const wasRealistic = before.realisticRaces;
     settings = s;
     const o = effectiveOptions(s, urlSettings);
+    if (o.showRemoved !== before.showRemoved) removals?.refresh();
     desktop.bindings = s.bindings;
     desktop.sensitivity = MOUSE_SENSITIVITY * o.mouseLook;
     desktop.invertY = o.invertMouseY;
@@ -1108,6 +1110,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (open && document.pointerLockElement) document.exitPointerLock();
         if (open && roadEditor?.open) roadEditor.render();
         desktop.setPaused(open);
+        if (!open) removals?.closePicked();
       },
       onGraph: (graph) => roadEditor?.setGraph(graph),
       ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : roadEditor ? { overlay: roadEditor } : {}),
@@ -1437,7 +1440,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return kind === 'building' ? (addressText(tiles, x, z, 40) ?? where) : where;
       },
       mapBuildingAt: (x, z) => nav?.mapScreen?.data.buildingAt(x, z),
-      teleport: (x, z, label) => teleportTo(x, z, label),
+      showRemoved: () => effectiveOptions(settings, urlSettings).showRemoved,
+      removeTool: () => !!raceMap?.removing,
+      roadTool: () => !!roadEditor?.open,
+      teleport(x, z, label) {
+        settingsPage.close();
+        teleportTo(x, z, label);
+      },
       showOnMap(x, z) {
         settingsPage.close();
         if (!nav) return;

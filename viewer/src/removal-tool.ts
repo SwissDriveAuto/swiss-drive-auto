@@ -16,12 +16,14 @@
  *   from the map before still hide outside races, and are listed, restored
  *   and removed again like trees.
  * - Right after a removal, "Undo removal" takes it back exactly.
- * - **On the map**: removed objects are marked (buildings by their outline,
- *   trees by a ringed cross; race-only trees orange; restored ones dim,
- *   behind a switch); a click on a marker shows it with Restore / Remove again.
- *   The markers are on while a race is edited, else off, unless switched.
- * - **Settings page**: the list of removed objects, filtered by type and
- *   state, with Restore, Remove again and Show on map.
+ * - **On the map** removed objects are not marked, so that the map stays
+ *   clear. The "Remove object" tool has a checkbox that marks them while the
+ *   tool is in use, and a setting marks them always (`markersShown`):
+ *   buildings by their outline, trees by a ringed cross, race-only trees
+ *   orange. A click on a marker opens its box with Restore and Teleport.
+ * - **Settings page**: that setting, and the list of removed objects,
+ *   filtered by type and state, with Restore or Remove again, Show on map
+ *   (marks that one and opens its box) and Teleport.
  *
  * What applies now: trees removed from the map, buildings removed from the
  * map while no race is in play, and, while any race is edited, test-driven
@@ -39,6 +41,7 @@ import type { Races } from './races.ts';
 import { activeLocale, t } from './locale.ts';
 import { appliesTo, isActive, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
 import { CROWN_RADIUS, TREE_HEIGHT, TREE_SPACING, type Box2, type PickedTree, type TreeRemoval } from './trees.ts';
+import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 import type { PickedBuilding, WorldStreamer } from './world-package.ts';
 
 export interface RemovalHost {
@@ -54,7 +57,13 @@ export interface RemovalHost {
   mapBuildingAt(x: number, z: number): [number, number][] | undefined;
   /** Opens the map centred on (x, z). */
   showOnMap(x: number, z: number): void;
-  /** Teleports there (and closes the map), teleport.ts. */
+  /** The setting "Show removed objects on the map" is on. */
+  showRemoved(): boolean;
+  /** The map designer's "Remove object" tool is in use. */
+  removeTool(): boolean;
+  /** The road style editor has the map's clicks. */
+  roadTool(): boolean;
+  /** Teleports there (and closes the settings page and the map), teleport.ts. */
   teleport?(x: number, z: number, label: string): void;
   /** The designers' panels need drawing again. */
   changed(): void;
@@ -71,6 +80,23 @@ const UNDO_S = 60;
 export const TREE_REMOVAL_RADIUS = 0.6;
 /** Rows of the settings list shown at first, and added by "Show more". */
 const PAGE = 100;
+
+/**
+ * Whether the map marks the removed objects: always with the setting, else only while the "Remove object" tool of a race
+ * being edited is in use and its checkbox is ticked. With any other tool, and without a race, the map stays clear.
+ */
+export const markersShown = (o: { always: boolean; removeTool: boolean; ticked: boolean }): boolean => o.always || (o.removeTool && o.ticked);
+
+/** The radius of a tree's crown, as its marker and its highlight draw it [m]. */
+const crownRadius = (t: { species: keyof typeof CROWN_RADIUS; scale: number }): number => CROWN_RADIUS[t.species] * t.scale;
+
+/**
+ * Whether a click `distance` metres from the tree asked about says yes to its removal. Around the tree there is some room
+ * for a click beside it; on a marker (`marker`: how far its middle is) only a click on the tree's own highlight counts,
+ * and only nearer to the tree than to the marker.
+ */
+export const confirmsTree = (o: { distance: number; radius: number; mpp: number; marker?: number }): boolean =>
+  o.marker === undefined ? o.distance <= Math.max(3, 8 * o.mpp) : o.distance <= Math.max(7 * o.mpp, o.radius) && o.distance <= o.marker;
 
 type Target =
   | { kind: 'building'; x: number; z: number; ref?: string; ring: Vec2[]; w: number; d: number; min?: Vector3; max?: Vector3 }
@@ -125,7 +151,7 @@ const SELECTED_COLOUR = 0x4fe3ff;
 const ASKING_COLOUR = 0xff3b30;
 
 export class RemovalTool implements MapOverlay, WorldObjects {
-  /** The map's panel: the markers switch and the chosen marker. */
+  /** The map's box of the picked record (hidden without one). */
   readonly panel: HTMLElement;
   redraw?: () => void;
   /** The settings page's section (kept and drawn again on changes). */
@@ -136,10 +162,10 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   private readonly highlight: LineSegments<BufferGeometry, LineBasicMaterial>;
   private racingInSync: boolean | null = null;
   private treesApplied: TreeRemoval[] = [];
-  /** Markers on the map: undefined follows the editing (on while a race is edited). */
-  private markers: boolean | undefined;
-  private showRestored = false;
-  private selected: string | undefined;
+  /** "Show removed objects" of the "Remove object" tool (for the visit). */
+  private ticked = false;
+  /** The record whose box is open on the map: always marked, also without the other markers. */
+  private picked: string | undefined;
   private filter = { kind: 'all', state: 'all', shown: PAGE };
 
   constructor(host: RemovalHost) {
@@ -157,7 +183,6 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       this.renderAll();
     });
     host.world.onBuildingResolved = (key, ref) => void host.book.resolve(key, ref).catch(() => undefined);
-    host.races.subscribe(() => this.renderPanel());
     this.renderAll();
   }
 
@@ -211,7 +236,6 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   syncPlay(): void {
     if (this.inPlay() !== this.racingInSync) {
       this.sync();
-      this.renderPanel();
     }
   }
 
@@ -230,7 +254,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     }
     if (this.lastUndo && now > this.lastUndo.until) {
       this.lastUndo = undefined;
-      this.renderPanel();
+      this.host.changed();
     }
   }
 
@@ -332,20 +356,28 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   /** The map designer's tool: a click at (x, z) asks about the tree there; a second click on it removes it. */
   mapClick(x: number, z: number, mpp: number): void {
     const a = this.ask;
-    if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp)) {
+    const marker = this.recordAt(x, z, mpp);
+    if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp, marker?.distance)) {
       void this.commit(a.target.kind === 'building' ? 'map' : 'race');
       return;
     }
     const w = this.host.world;
     const tree = w.pickTree(new Vector3(x, 9000, z), new Vector3(0, -1, 0), 20000);
-    if (tree && Math.hypot(tree.x - x, tree.z - z) <= Math.max(3, 8 * mpp)) return this.setAsk({ kind: 'tree', x: tree.x, y: tree.y, z: tree.z, tree }, 'map');
+    const treeDistance = tree ? Math.hypot(tree.x - x, tree.z - z) : Infinity;
+    // a marker nearer to the click than a standing tree: its box, to restore it
+    if (marker && marker.distance < treeDistance) {
+      this.cancel();
+      return this.pickRecord(marker.id);
+    }
+    this.closePicked();
+    if (tree && treeDistance <= Math.max(3, 8 * mpp)) return this.setAsk({ kind: 'tree', x: tree.x, y: tree.y, z: tree.z, tree }, 'map');
     this.cancel();
     if (w.buildingAt(x, z) || (this.host.mapBuildingAt(x, z)?.length ?? 0) >= 3) return this.host.note(t('edit.removal.noBuildings'));
     this.host.note(t('edit.removal.noTree'));
   }
 
-  private targetHit(t: Target, x: number, z: number, mpp: number): boolean {
-    if (t.kind === 'tree') return Math.hypot(t.x - x, t.z - z) <= Math.max(3, 8 * mpp);
+  private targetHit(t: Target, x: number, z: number, mpp: number, marker?: number): boolean {
+    if (t.kind === 'tree') return confirmsTree({ distance: Math.hypot(t.x - x, t.z - z), radius: crownRadius(t.tree), mpp, marker });
     return insideRing(t.ring, x, z);
   }
 
@@ -434,6 +466,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       );
     } else if (where === 'map' && toolOn) parts.push(el('small', { textContent: t('edit.removal.toolHint') }));
     if (this.lastUndo) parts.push(el('div', { className: 'map-buttons' }, button(t('edit.removal.undo'), t('edit.removal.undoTitle', { label: this.lastUndo.label }), () => void this.undoLast())));
+    const markers = where === 'map' && toolOn ? this.markersSwitch() : undefined;
+    if (markers) parts.push(markers);
     if (this.host.book.error) parts.push(el('small', { className: 'warn', textContent: bookError(this.host.book) }));
     return parts.length ? el('div', { className: 'race-selection removal-ask' }, ...parts) : undefined;
   }
@@ -447,13 +481,15 @@ export class RemovalTool implements MapOverlay, WorldObjects {
 
   // ---------------------------------------------------------------- the map
 
-  /** Whether the markers are shown: as switched, else while a race is edited. */
+  /** Whether the removed objects are marked on the map now. */
   get markersOn(): boolean {
-    return this.markers ?? !!this.host.races.editor;
+    return markersShown({ always: this.host.showRemoved(), removeTool: this.host.removeTool(), ticked: this.ticked });
   }
 
+  /** The records drawn on the map: the objects gone now while the markers are on, and the picked one (also when it was restored). */
   private shownRecords(): RemovalRecord[] {
-    return this.host.book.records().filter((r) => isActive(r) || this.showRestored);
+    const on = this.markersOn;
+    return this.host.book.records().filter((r) => r.id === this.picked || (on && isActive(r)));
   }
 
   private scopeText(r: RemovalRecord): string {
@@ -462,60 +498,79 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     return name ? t('edit.removal.scope.racesNamed', { race: name }) : t('edit.removal.scope.races');
   }
 
+  /** The picked record's box on the map; without one the map shows no panel. */
   private renderPanel(): void {
-    const on = this.markersOn;
-    const box = el('input', { type: 'checkbox', checked: on });
-    box.addEventListener('change', () => {
-      this.markers = box.checked;
-      this.renderPanel();
-      this.redraw?.();
-    });
-    const restored = el('input', { type: 'checkbox', checked: this.showRestored, disabled: !on });
-    restored.addEventListener('change', () => {
-      this.showRestored = restored.checked;
-      this.redraw?.();
-    });
-    const n = this.host.book.records().filter(isActive).length;
-    const parts: Node[] = [el('label', { className: 'race-field' }, box, el('span', { textContent: t('edit.removal.markers', { count: n }) })), el('label', { className: 'race-field' }, restored, el('span', { textContent: t('edit.removal.showRestored') }))];
-    const r = this.selected ? this.host.book.get(this.selected) : undefined;
-    if (r && on) parts.push(this.details(r, false));
-    this.panel.replaceChildren(...parts);
+    const r = this.picked ? this.host.book.get(this.picked) : undefined;
+    this.panel.hidden = !r;
+    if (!r) return this.panel.replaceChildren();
+    const title = el('div', { className: 'race-title', textContent: t('edit.removal.recordTitle', { kind: kindLabel(r.kind), label: r.label }) });
+    this.panel.replaceChildren(titleRow(title, closeButton(t('races.button.closeBox'), () => this.closePicked())), el('small', { textContent: this.facts(r) }), this.actions(r, false));
   }
 
-  /** A record's details and its buttons. */
-  private details(r: RemovalRecord, mapButton: boolean): HTMLElement {
-    const active = isActive(r);
+  /** Marks one record on the map and opens its box there. */
+  private pickRecord(id: string): void {
+    this.picked = id;
+    this.renderPanel();
+    this.redraw?.();
+  }
+
+  /** Closes the picked record's box (its ×, Escape, and when the map closes). */
+  closePicked(): void {
+    if (!this.picked) return;
+    this.picked = undefined;
+    this.renderPanel();
+    this.redraw?.();
+  }
+
+  /** The setting that always shows the markers, or the tool in use, may have changed: draws again. */
+  refresh(): void {
+    this.host.changed();
+    this.redraw?.();
+  }
+
+  /** The checkbox of the "Remove object" tool that shows the markers; none when there is nothing to show or the setting shows them anyway. */
+  private markersSwitch(): HTMLElement | undefined {
+    const count = this.host.book.records().filter(isActive).length;
+    if (!count || this.host.showRemoved()) return undefined;
+    const box = el('input', { type: 'checkbox', checked: this.ticked });
+    box.addEventListener('change', () => {
+      this.ticked = box.checked;
+      this.redraw?.();
+    });
+    return el('label', { className: 'race-field' }, box, el('span', { textContent: t('edit.removal.showMarkers', { count }) }));
+  }
+
+  /** Where a record applies, and when it was removed and restored. */
+  private facts(r: RemovalRecord): string {
+    return [this.scopeText(r), t('edit.removal.removedOn', { date: fmtTime(r.deletedAt) }), ...(r.restoredAt ? [t('edit.removal.restoredOn', { date: fmtTime(r.restoredAt) })] : [])].join(' · ');
+  }
+
+  /** A record's icon buttons: Restore or Remove again, whichever applies; Show on map (the settings list); Teleport there. */
+  private actions(r: RemovalRecord, mapButton: boolean): HTMLElement {
+    const p = this.toWorld(r);
     return el(
       'div',
-      { className: `removal-row${active ? '' : ' restored'}` },
-      el('div', { className: 'race-title', textContent: t('edit.removal.recordTitle', { kind: kindLabel(r.kind), label: r.label }) }),
-      el('small', { textContent: [this.scopeText(r), t('edit.removal.removedOn', { date: fmtTime(r.deletedAt) }), ...(r.restoredAt ? [t('edit.removal.restoredOn', { date: fmtTime(r.restoredAt) })] : [])].join(' · ') }),
-      el(
-        'div',
-        { className: 'map-buttons' },
-        button(t('edit.removal.restore'), t('edit.removal.restoreTitle'), () => void this.restore(r.id), !active),
-        button(t('edit.removal.removeAgain'), t('edit.removal.removeAgainTitle'), () => void this.redo(r.id), active),
-        ...(mapButton
-          ? [
-              button(t('edit.removal.showOnMap'), t('edit.removal.showOnMapTitle'), () => {
-                const p = this.toWorld(r);
-                this.selected = r.id;
-                this.markers = true;
-                if (!active) this.showRestored = true;
-                this.host.showOnMap(p.x, p.z);
-                this.renderPanel();
-              }),
-            ]
-          : []),
-        ...(!mapButton && this.host.teleport
-          ? [
-              button(t('edit.removal.teleport'), t('edit.removal.teleportTitle'), () => {
-                const p = this.toWorld(r);
-                this.host.teleport!(p.x, p.z, r.label);
-              }),
-            ]
-          : []),
-      ),
+      { className: 'race-actions' },
+      isActive(r) ? iconButton('restore', t('edit.removal.restore'), () => void this.restore(r.id)) : iconButton('delete', t('edit.removal.removeAgain'), () => void this.redo(r.id)),
+      ...(mapButton
+        ? [
+            iconButton('centre', t('edit.removal.showOnMap'), () => {
+              this.host.showOnMap(p.x, p.z);
+              this.pickRecord(r.id);
+            }),
+          ]
+        : []),
+      ...(this.host.teleport ? [iconButton('teleport', t('edit.removal.teleport'), () => this.host.teleport!(p.x, p.z, r.label))] : []),
+    );
+  }
+
+  /** A record's row of the settings list. */
+  private row(r: RemovalRecord): HTMLElement {
+    return el(
+      'li',
+      { className: `removal-row${isActive(r) ? '' : ' restored'}` },
+      el('div', {}, el('div', { className: 'race-title', textContent: t('edit.removal.recordTitle', { kind: kindLabel(r.kind), label: r.label }) }), el('small', { textContent: this.facts(r) })),
+      this.actions(r, true),
     );
   }
 
@@ -535,41 +590,39 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       c.lineTo(x - s, y + s);
       c.stroke();
     };
-    if (this.markersOn) {
-      const W = c.canvas.width;
-      const H = c.canvas.height;
-      for (const r of this.shownRecords()) {
-        const p = this.toWorld(r);
-        const X = sx(p.x);
-        const Y = sy(p.z);
-        if (X < -50 || Y < -50 || X > W + 50 || Y > H + 50) continue;
-        const active = isActive(r);
-        const selected = r.id === this.selected;
-        const colour = selected ? '#4fe3ff' : !active ? '#8a949b' : r.scope === 'race' ? '#ff9f1a' : '#ff3b30';
-        c.globalAlpha = active ? 1 : 0.6;
-        c.strokeStyle = colour;
-        c.fillStyle = `${colour}55`;
-        c.lineWidth = 2 * k;
-        c.setLineDash(active ? [] : [4 * k, 3 * k]);
-        if (r.kind === 'building') {
-          const pts = r.building?.ring?.map(([e, n]): Vec2 => [e - this.origin.e0, this.origin.n0 - n]);
-          if (pts && pts.length >= 3 && (r.building?.w ?? 0) / mpp > 6) {
-            ring(pts);
-            c.fill();
-            c.stroke();
-          }
-          cross(X, Y, 6 * k);
-        } else {
-          c.beginPath();
-          c.arc(X, Y, Math.max(6 * k, ((r.tree ? CROWN_RADIUS[r.tree.species] * r.tree.scale : 3) / mpp) * k), 0, Math.PI * 2);
+    const W = c.canvas.width;
+    const H = c.canvas.height;
+    for (const r of this.shownRecords()) {
+      const p = this.toWorld(r);
+      const X = sx(p.x);
+      const Y = sy(p.z);
+      if (X < -50 || Y < -50 || X > W + 50 || Y > H + 50) continue;
+      const active = isActive(r);
+      const selected = r.id === this.picked;
+      const colour = selected ? '#4fe3ff' : !active ? '#8a949b' : r.scope === 'race' ? '#ff9f1a' : '#ff3b30';
+      c.globalAlpha = active ? 1 : 0.6;
+      c.strokeStyle = colour;
+      c.fillStyle = `${colour}55`;
+      c.lineWidth = 2 * k;
+      c.setLineDash(active ? [] : [4 * k, 3 * k]);
+      if (r.kind === 'building') {
+        const pts = r.building?.ring?.map(([e, n]): Vec2 => [e - this.origin.e0, this.origin.n0 - n]);
+        if (pts && pts.length >= 3 && (r.building?.w ?? 0) / mpp > 6) {
+          ring(pts);
           c.fill();
           c.stroke();
-          cross(X, Y, 3.5 * k);
         }
+        cross(X, Y, 6 * k);
+      } else {
+        c.beginPath();
+        c.arc(X, Y, Math.max(6 * k, ((r.tree ? crownRadius(r.tree) : 3) / mpp) * k), 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+        cross(X, Y, 3.5 * k);
       }
-      c.globalAlpha = 1;
-      c.setLineDash([]);
     }
+    c.globalAlpha = 1;
+    c.setLineDash([]);
     // the object asked about on the map
     const a = this.ask;
     if (a?.where === 'map') {
@@ -579,7 +632,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       if (a.target.kind === 'building') ring(a.target.ring);
       else {
         c.beginPath();
-        c.arc(sx(a.target.x), sy(a.target.z), Math.max(7 * k, ((CROWN_RADIUS[a.target.tree.species] * a.target.tree.scale) / mpp) * k), 0, Math.PI * 2);
+        c.arc(sx(a.target.x), sy(a.target.z), Math.max(7 * k, (crownRadius(a.target.tree) / mpp) * k), 0, Math.PI * 2);
       }
       c.fill();
       c.stroke();
@@ -587,24 +640,43 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     c.restore();
   }
 
-  /** A click on a marker shows it (when the markers are on). */
-  click(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
-    if (!this.markersOn) return false;
-    let best: RemovalRecord | undefined;
-    let bestD = 10 * mpp;
+  /** The marked record under (x, z), nearest first, and how far its marker is. */
+  private recordAt(x: number, z: number, mpp: number): { id: string; distance: number } | undefined {
+    let best: { id: string; distance: number } | undefined;
     for (const r of this.shownRecords()) {
       const p = this.toWorld(r);
-      let d = Math.hypot(p.x - x, p.z - z);
+      let distance = Math.hypot(p.x - x, p.z - z);
       const pts = r.building?.ring?.map(([e, n]): Vec2 => [e - this.origin.e0, this.origin.n0 - n]);
-      if (pts && insideRing(pts, x, z)) d = Math.min(d, 2 * mpp);
-      if (d < bestD) {
-        bestD = d;
-        best = r;
-      }
+      if (pts && insideRing(pts, x, z)) distance = Math.min(distance, 2 * mpp);
+      // the whole drawn circle of a tree counts, also when it is large on a near map
+      const reach = Math.max(10 * mpp, r.tree ? crownRadius(r.tree) : 0);
+      if (distance <= reach && distance < (best?.distance ?? Infinity)) best = { id: r.id, distance };
     }
-    if (!best) return false;
-    this.selected = best.id;
-    this.renderPanel();
+    return best;
+  }
+
+  /** A click on a marker opens its box. While a race is edited or road styles are painted the click is that tool's (`mapClick` for "Remove object"). */
+  click(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
+    return this.pick(x, z, mpp);
+  }
+
+  /** The pad's A at the cross, as a click. */
+  pick(x: number, z: number, mpp: number): boolean {
+    if (this.host.races.editor || this.host.roadTool()) return false;
+    const hit = this.recordAt(x, z, mpp);
+    if (hit) this.pickRecord(hit.id);
+    return !!hit;
+  }
+
+  /** Escape while a record's box is open is the box's, also with the focus in a field of the panel (the markers' checkbox). */
+  keyInField(e: KeyboardEvent): boolean {
+    return !!this.picked && e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+  }
+
+  /** Escape closes the picked record's box first. */
+  key(e: KeyboardEvent): boolean {
+    if (!this.keyInField(e)) return false;
+    this.closePicked();
     return true;
   }
 
@@ -633,7 +705,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       select(f.state, states, (v) => (f.state = v)),
       el('span', { className: 'small', textContent: t('edit.removal.shownOf', { shown: rows.length, total: all.length }) }),
     );
-    const list = el('ul', { className: 'removal-list' }, ...rows.slice(0, f.shown).map((r) => el('li', {}, this.details(r, true))));
+    const list = el('ul', { className: 'removal-list' }, ...rows.slice(0, f.shown).map((r) => this.row(r)));
     const parts: Node[] = [
       el('p', { className: 'small' }, t('edit.removal.listIntro', { files: 'removals/buildings.json, removals/trees.json' })),
       head,

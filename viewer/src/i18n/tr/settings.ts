@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Mini harita (sağ altta): yollar, rota ve yarış kapıları',
   'settings.option.minimap.note': 'sürerken yakından, uçarken uzaklaştırılmış',
   'settings.option.compass.label': 'Uçarken pusula (üstte)',
+  'settings.option.showRemoved.label': 'Kaldırılan nesneleri haritada her zaman göster',
+  'settings.option.showRemoved.note': 'kapalı: harita onları yalnızca bir yarışı düzenlerken, “Nesne kaldır” aracında istediğinde işaretler',
   'settings.option.treeCollisions.label': 'Ağaç çarpışmaları: gövdeler yayayı ve arabayı durdurur',
   'settings.option.treeCollisions.note': 'dünya paketlerinin oyun görünümü; uçarken asla çarpışılmaz; yarışlarda ağaçlarla her zaman çarpışılır',
   'settings.option.parkedCars.label': 'Sokak kenarına park etmiş arabalar',

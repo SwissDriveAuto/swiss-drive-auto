@@ -146,6 +146,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Mini žemėlapis (apačioje dešinėje): keliai, maršrutas ir lenktynių vartai',
   'settings.option.minimap.note': 'vairuojant – iš arti, skrendant – nutolintas',
   'settings.option.compass.label': 'Kompasas (viršuje) skrendant',
+  'settings.option.showRemoved.label': 'Visada rodyti pašalintus objektus žemėlapyje',
+  'settings.option.showRemoved.note': 'išjungta: žemėlapis juos žymi tik redaguojant lenktynes, kai to paprašai įrankyje „Pašalinti objektą“',
   'settings.option.treeCollisions.label': 'Susidūrimai su medžiais: kamienai sustabdo pėsčiąjį ir automobilį',
   'settings.option.treeCollisions.note': 'pasaulio paketų žaidimo išvaizda; skrendant susidūrimų niekada nėra; lenktynėse su medžiais susiduriama visada',
   'settings.option.parkedCars.label': 'Prie gatvių stovintys automobiliai',
