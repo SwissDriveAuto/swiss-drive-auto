@@ -33,7 +33,8 @@ import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
 import { boostLabel } from './race-map.ts';
 import type { ObstacleMode } from './obstacles.ts';
-import { RACE_TOP_SPEED_KMH, VEHICLE_CHOICES } from './settings.ts';
+import { RACE_TOP_SPEED_KMH } from './settings.ts';
+import { RACE_CLASSES } from './race-rows.ts';
 import type { UserStore } from './user-store.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
@@ -86,6 +87,8 @@ export interface RacesHost {
   obstaclesStand(): boolean;
   /** The race rules (`Races.obstacleMode`, `raceRules`) began, changed or ended: called at once, before the vehicle is placed on the line. */
   rulesChanged?(): void;
+  /** Places the street's obstacles around (x, z) now: the vehicle is about to be put there, the camera follows later. */
+  placeObstacles?(x: number, z: number): void;
   /** The road route from `a` to `b` (when the road graph is loaded), for the start of a test drive "from here". */
   route?: ApproachDeps['route'];
   /** A run began or finished (the game turns these into the plugin events). */
@@ -567,11 +570,10 @@ export class Races {
     if (this.results.has(id) || this.resultIds.has(id)) await s.remove('results', id);
     this.results.delete(id);
     this.resultIds.delete(id);
-    for (const vehicle of VEHICLE_CHOICES)
-      for (const trees of [true, false]) {
-        const g = ghostId(id, { vehicle, trees });
-        if (this.ghostIds.delete(g)) await s.remove('ghosts', g).catch(() => undefined);
-      }
+    for (const c of RACE_CLASSES) {
+      const g = ghostId(id, c);
+      if (this.ghostIds.delete(g)) await s.remove('ghosts', g).catch(() => undefined);
+    }
   }
 
   /**
@@ -1059,6 +1061,8 @@ export class Races {
     const from = opts.ramp !== undefined ? rampApproach(race, opts.ramp, deps) : opts.from !== undefined ? approachPose(race, opts.from, deps) : undefined;
     const pose = from?.pose ?? race.start!;
     if (from) run.next = from.next;
+    // the obstacles there, not those around where the player was: the start is cleared of the same ones for every racer
+    this.host.placeObstacles?.(pose.x, pose.z);
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
     this.active = { race, run, counts, opts, fromGate: from?.next, recorder: new GhostRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
@@ -1199,14 +1203,14 @@ export class Races {
   }
 
   private finish(a: ActiveRun, time: number): void {
+    // the finish ends the race rules at once (the summary stays), also while an earlier run is still being saved
+    this.syncRules();
     this.writes = this.writes.then(() => this.record(a, time)).catch((err: unknown) => console.error('[races] finish', err));
   }
 
   /** Shows the finish and, for a run that counts, adds it to the race's results. */
   private async record(a: ActiveRun, time: number): Promise<void> {
     this.host.rumble(0.6, 1, 450);
-    // the finish ends the race rules (the summary stays)
-    this.syncRules();
     const finished = t('races.finish.time', { time: formatRaceTime(time) });
     const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record });
     if (!a.counts) {

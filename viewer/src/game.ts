@@ -659,7 +659,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const p = physicsOf(o, !!races?.raceRules);
     if (worldPkg) {
       worldPkg.treeCollisions = p.treeCollisions;
-      worldPkg.setObstacles(obstacleRules(races?.obstacleMode ?? 'free', o));
+      const mode = races?.obstacleMode ?? 'free';
+      worldPkg.setObstacles(obstacleRules(mode, o), mode === 'realistic');
     }
     if (driving) {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
@@ -1287,6 +1288,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         usePhysics(effectiveOptions(settings, urlSettings));
         removals?.syncPlay();
       },
+      placeObstacles: (x, z) => worldPkg?.placeObstacles(x, z),
       route(a, b) {
         const g = nav?.roads;
         const from = g?.nearest(a.x, a.z, 'car', 300, a.yaw);
@@ -1800,6 +1802,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   function leaveCar(): void {
     if (!driving || !walker) return;
+    // the run ends first: the walker is put clear of the free drive's obstacles, not of the race's
+    if (races?.racing) races.abort(t('races.run.leftCar'));
     const yaw = driving.exit(walker);
     driveHud.visible = false;
     desktop.yaw = yaw;
