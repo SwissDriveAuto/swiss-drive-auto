@@ -121,11 +121,11 @@ What the numbers say:
 
 | Canton | What the terms say | Credit |
 |---|---|---|
-| GE | Data of level A (open data): private and commercial use, copying, publishing, changing and combining are allowed. The source must be named, with the date of the extract and, where it applies, how the data was processed. | "Données SITG", the date of the download, "modified" |
+| GE | Data of level A (open data): private and commercial use, copying, publishing, changing and combining are allowed. The source must be named, with the date of the extract and, where it applies, how the data was processed. | "Données SITG", the full date of the extract (the date of the asset in the catalogue, not the day of the download), "modified" |
 | TI | Public geodata (access level A) may be used and distributed, enriched, processed and used commercially. The source must be named, also when the data is passed on. | "Fonte: Amministrazione cantonale - Canton Ticino" |
 | ZH | Open geodata have no limits of use, also for commercial use. A source credit is recommended. | "Amtliche Vermessung, Kanton Zürich" |
 
-**Published blocks.** For these three cantons the terms allow a published block that contains data made from the survey, with the credit. The block index names each canton in `credits` (`attribution`, `datasets`, `terms`), next to "© swisstopo".
+**Published blocks.** For these three cantons the terms allow a published block that contains data made from the survey, with the credit. The block index names each canton in `credits` (`attribution`, `datasets`, `terms`), next to "© swisstopo". The survey keeps the full date of each extract from the download to the published credit; the other sources keep their year.
 
 **Not clear:**
 
@@ -170,14 +170,14 @@ The order of the sources is the same for every kind:
 3. **OpenStreetMap** gives the attributes and the point objects that the two others do not have (#32, #42), and the pavements where the survey has no data.
 4. **A rule** fills what is left (#111).
 
-**Matching rule: the place decides.** The cut of the survey (below) has a coverage grid of 100 m cells. A cell is covered when the survey has any land cover in it. In a covered cell the survey decides for its kinds, also when it says "nothing here". In a cell that is not covered, the next source decides. So no object of one source is compared with an object of another, and nothing is added twice. The one exception is the road width, which belongs to a swissTLM3D line by the line's `uuid`.
+**Matching rule: the place decides.** The cut of the survey (below) has a coverage grid of 10 m cells. A cell is covered when its centre lies in a land cover area of the survey, whatever the class. So the grid follows a canton border and a hole in the data to 10 m. In a covered cell the survey decides for its kinds, also when it says "nothing here". In a cell that is not covered, the next source decides. So no object of one source is compared with an object of another, and nothing is added twice. The one exception is the road width: there the line decides, not the cell. A width belongs to a swissTLM3D line by the line's `uuid`, and a line that the survey could not measure takes the next source.
 
 | Kind | Take it? | Covered by the survey | Not covered | Where it goes |
 |---|---|---|---|---|
 | Pavements | Yes | `Trottoir` areas. No rule and no OpenStreetMap pavement there. | OpenStreetMap where it says something, also "no" (#42). Else the rule of #111. | Ground layer, as asphalt. The viewer then places kerbs, parked cars, lamps and crossings as it does now. |
 | Traffic islands | Yes | `Verkehrsinsel` areas | None | Ground layer: stone up to 100 m², grass above. Never asphalt, so no car parks on an island. |
-| Road widths | Yes | Measured per swissTLM3D line in the road areas (rule below). Motorways, expressways and their ramps are not measured. | OpenStreetMap `width`, else lanes × 3.5 m (#42), else the class width of today | Road layer: the width of the line. Everything that reads the width follows: the mesh, the ground, the clearance, the tunnel tube. |
-| Road areas | Yes | `Strasse_Weg` areas within 15 m of a paved road line become asphalt. Other road areas (farm and forest tracks) stay as the line draws them. | The drawn line only, as today | Ground layer. Shows squares, bays and wide junctions beyond the drawn road. |
+| Road widths | Yes | Measured per swissTLM3D line in the road areas (rule below) | For a line that is not measured, with or without survey data around it: OpenStreetMap `width`, else lanes × 3.5 m (#42), else the class width of today | Road layer: the width of the line. Everything that reads the width follows: the mesh, the ground, the clearance, the tunnel tube. |
+| Road areas | Yes | `Strasse_Weg` areas within 15 m of a paved road line become asphalt. Other road areas (farm and forest tracks) stay as the line draws them. | The drawn line only, as today | Ground layer. Shows squares, bays and wide junctions beyond the drawn road. The clearance plane counts these areas as road, so the viewer puts no parked car, lamp or tree into a bus bay or the mouth of a junction. |
 | Paved yards | Yes | `uebrige_befestigte` areas: asphalt where the land is built over (the 7% test of the pavement rule), gravel elsewhere. The 3 m gravel ring around buildings is left out. | The 3 m gravel ring, as today | Ground layer |
 | Walls | Yes, first only beside roads | `Mauer` areas and lines within 10 m of a drawn road or track of 2 m or wider | `tlm_bauten_mauer` of swissTLM3D (few) | A new optional layer of wall meshes (#127). Heights come from the terrain. |
 | Vineyards | Yes | `Reben` of swissTLM3D, plus `Reben` of the survey | `Reben` of swissTLM3D | Ground layer, a new channel (#128) |
@@ -195,7 +195,7 @@ Not taken now: buildings (swissBUILDINGS3D stays), parcels, addresses and buildi
 
 ## Where there is no free data
 
-The fallback is decided per 100 m cell, not per canton. So it also works in the parts of NE, TI and VS that have no data, in a block that lies across a canton border, and in a canton that was not downloaded.
+The fallback is decided per 10 m cell of the coverage grid, not per canton. So it also works in the parts of NE, TI and VS that have no data, in a block that lies across a canton border, and in a canton that was not downloaded.
 
 | Kind | Fallback |
 |---|---|
@@ -210,16 +210,16 @@ The cantons without free data are JU, LU, NE, NW, OW and VD. SG is built but not
 
 ## Road widths
 
-The width is measured once per swissTLM3D line, in the cut step, over the whole line. So two blocks that share a line get the same width, and no road changes its width at a block edge.
+The width is measured once per swissTLM3D line, in the cut step, over the whole line. So two blocks that share a line get the same width, and no road changes its width at a block edge. The cut uses every canton file on disk that the line touches. When a neighbour canton is downloaded later, the blocks at that border are cut again (the manifest entry of a cut shows which canton files it used).
 
-1. **Which lines:** paved lines of the classes "3m Strasse" to "10m Strasse". Motorways, expressways, ramps, access roads, squares and rest areas keep the class width.
+1. **Which lines:** paved lines of the classes "3m Strasse" to "10m Strasse". Motorways, expressways, ramps, access roads, squares and rest areas are never measured.
 2. **Road mask:** the `Strasse_Weg` areas. For a line that is not one carriageway of a divided road (`richtungsgetrennt`) and not a roundabout (`kreisel`), the `Verkehrsinsel` areas count as road too, so an island in the middle does not cut the width in half.
 3. **Stations:** one every 5 m, counted from the start of the line. The first and the last 10 m are not used, because a road gets wider at a junction. A line shorter than 30 m uses its middle third.
 4. **Rays:** from each station one ray to the left and one to the right, square to the line, until it leaves the mask. A ray stops after 1.5 times the class width.
 5. **Station width:** with the two distances `l` and `r`: `2 × min(l, r) + min(|l − r|, 1 m)`. So a line that is off the middle does not push the drawn road more than 0.5 m over the real edge. A station is valid when both rays found an edge and `l + r` is between 0.6 and 2.2 times the class width.
-6. **Line width:** a line is measured when it has 4 or more valid stations, and they are half or more of its stations. Its width is the median of the station widths, rounded to 0.1 m, not less than 0.8 times the class width and not more than the class width plus 3 m. In the samples 59% to 93% of the road length is measured this way; the widths inside one line differ by about 1 m (median).
-7. **Gaps:** a line that is not measured keeps the class width. This covers private roads on other paved land, squares, and places without data.
-8. **Bridges:** a station on a bridge also uses the bridge objects (`Bruecke_Passerelle`) as mask, less 0.3 m on each side for the parapets. A bridge measured this way is not wider than the narrower road at its two ends plus 1 m, and not narrower than that road. A bridge that is not measured takes the width of the narrower road at its two ends. Tunnels, galleries and underpasses do the same.
+6. **Line width:** a line is measured when it has 4 or more valid stations, and they are half or more of its stations. Its width is the median of the station widths, rounded to 0.1 m, not less than 0.8 times the class width and not more than the class width plus 3 m. Where the lower limit and the 0.5 m of point 5 disagree, the limit wins: a road is never drawn narrower than 0.8 times its class width, also when it then lies over the real edge. The road report lists these lines. In the samples 59% to 93% of the road length is measured this way; the widths inside one line differ by about 1 m (median).
+7. **Gaps:** a line that is not measured takes the next source: OpenStreetMap (#42), then the class width. This is one rule for every such line: the classes of point 1 that are never measured, private roads on other paved land, and places without data.
+8. **Bridges:** a station on a bridge also uses the bridge objects (`Bruecke_Passerelle`) as mask, less 0.3 m on each side for the parapets. A bridge measured this way is not wider than the narrower road at its two ends plus 1 m, and not narrower than that road. A bridge that is not measured takes the width of the narrower road at its two ends. Lines on a bridge that follow each other are one structure: all of them get one width, from the roads at the two ends of the chain. A structure with no measured road at either end takes the next source, as in point 7. Tunnels, galleries and underpasses do the same.
 9. **No short neck:** a line shorter than 30 m between two wider lines takes the width of the narrower of the two.
 10. **Junctions:** the junction patch is made from the widths of its arms, as today.
 11. **Markings:** the marking style still comes from the class width. Lane lines come with #42.
@@ -241,19 +241,21 @@ The survey is **an input next to swissTLM3D**. It adds no rows to the swissTLM3D
 - The file goes to `data/swisstopo/ch.geodienste.av/<canton>/` and into `swisstopo/manifest.json`, with its SHA-256, the date of the asset and the canton's terms page.
 - Size: 30 to 760 MB zipped per canton, 5.5 GB for the 20 free cantons, about three times that unzipped.
 
-**Cut.** `npm run blocks -- survey-cut` writes one file per block, `data/swisstopo/ch.geodienste.av.cut/<block>.gpkg`, from the canton files and swissTLM3D:
+**Cut.** `npm run blocks -- survey-cut` writes one file per block from the canton files and swissTLM3D. The file is named after its contents, `data/swisstopo/ch.geodienste.av.cut/<block>-<first 12 characters of its SHA-256>.gpkg`, as the OpenStreetMap cut of `tools/osm-import` is. A new cut never replaces the file of an older one; the manifest entry of the block changes only after the new file is complete, so a build that runs at the same time reads the bytes that its job keys name.
 
 | Table | Contents |
 |---|---|
 | `cover` | Areas of the block plus 100 m, with `kind` (`road`, `pavement`, `island`, `paved`, `vineyard`) and `canton` |
 | `wall_area`, `wall_line` | The valid walls of the block plus 100 m |
-| `road_width` | `uuid` of the swissTLM3D line, `width`, and the share of its stations that were valid. One row per measured line that meets the block. |
-| `covered` | The covered 100 m cells |
-| `meta` | The canton files (canton, date, SHA-256) and the swissTLM3D release it was made from |
+| `road_width` | `uuid` of the swissTLM3D line, `width`, and the share of its stations that were valid. One row per measured line that meets the block plus the margin that the `roads` job reads around it (the same constant), so a junction at the block edge has the same arm widths in both blocks. |
+| `coverage` | The coverage grid of the block plus 100 m: one bit per 10 m cell (about 320 kB) |
+| `meta` | The fingerprint of the swissTLM3D file that the widths were measured on, and the version of the cut tool. No dates and no checksums of the canton files. |
 
-The file is a GeoPackage, written with `node:sqlite` as the tests already do, in LV95. It has no building numbers, no municipality numbers and no parcels. The rows are written in a fixed order and without a time stamp, so the same data gives the same checksum. The file is recorded in `swisstopo/manifest.json` like the OpenStreetMap cut of `tools/osm-import`.
+The file is a GeoPackage, written with `node:sqlite` as the tests already do, in LV95. It has no building numbers, no municipality numbers and no parcels. The rows are written in a fixed order and without a time stamp, so the same data gives the same bytes. The manifest entry of the cut (`swisstopo/manifest.json`) holds what the file leaves out: per canton the date of the extract and the checksum of the canton file, the terms page, and one checksum per table.
 
-Why a cut and not the canton file: a canton file changes every day or week. A job that names the canton file in its key would build every tile of the canton again after each download. With the cut, only the blocks whose data changed are built again.
+The build checks the cut before it uses it: when the swissTLM3D fingerprint in `meta` is not the one of the swissTLM3D file that the build reads, the build stops and asks for a new cut. A width measured on an older line is never put on a new one.
+
+Why a cut and not the canton file: a canton file changes every day or week. A job that names the canton file in its key would build every tile of the canton again after each download. With the cut, only the blocks whose data changed are built again, and of them only the layers that read the changed table.
 
 **Build jobs:**
 
@@ -262,24 +264,25 @@ Why a cut and not the canton file: a canton file changes every day or week. A jo
 | `roads` | Reads `road_width` and gives each line its width (`classifyRoad` gets the measured width) | Raise |
 | `roads-tile` | No code change; built again through the `roads` job | - |
 | `terrain` | No code change; the tiles fitted under changed roads are built again | - |
-| `ground` | Paints `cover` (road areas, pavements, islands, yards), uses the measured widths for the road strips and the clearance, uses `covered` for the fallback | Raise |
+| `ground` | Paints `cover` (road areas, pavements, islands, yards), uses the measured widths for the road strips and the clearance, uses `coverage` for the fallback, and counts the painted road areas as road in the clearance plane | Raise |
 | `walls` (new) | One wall mesh file per 1 km tile, `walls/<x>_<y>.glb`; the manifest gets a `walls` key | New |
 | `roads-national` | No change: the roads of the national base keep the class width | - |
 
-The key of each job gets the checksum of the block's cut, or `none`. A block without a cut gives the same files as before, byte for byte.
+Only the jobs that read the cut get it in their key, and only the checksum of the tables they read, or `none`: `roads` the one of `road_width`; `ground` the ones of `cover`, `coverage` and `road_width`; `walls` the ones of the wall tables. So a changed pavement builds the ground tiles of its block again and nothing else, and a new download whose data did not change for a block builds nothing. The jobs after them (`roads-tile`, the fitted terrain) follow through the hashes of what they depend on, as today. A block without a cut gives the same files as before, byte for byte.
 
 **Formats:**
 
 - Road files: no change. `width` is already a number per line.
-- Ground files: no change for pavements, islands and yards. Vineyards (#128) add an optional third plane with four new channels, the first of them `vineyard`, behind a new header flag (2). Older readers ignore the extra bytes, as they do for the clearance plane.
+- Ground files: no change for pavements, islands and yards. Vineyards (#128) add an optional third plane with four new channels, the first of them `vineyard`, behind a new header flag (2). The plane is a trailer: it comes after the trees and after the clearance plane, where there is one. The channel count in the header stays 8 and no existing byte moves, because the reader of today refuses another count and reads what follows the two planes as trees. Older readers then ignore the extra bytes, as they do for the clearance plane.
 - Walls: a new optional layer. A package without the `walls` key has no walls.
-- Publishing: `walls` becomes a layer in `MANIFEST_FIELDS` and in the default layers of `publish`. `TERMS` gets one entry per canton whose terms were read (`ch.geodienste.av.<canton>`). A block with survey data of another canton stops the publish, as an unknown source does today.
+- Publishing: `walls` becomes a layer in `MANIFEST_FIELDS`, in the default layers and in the file list of `publish` (`manifestFiles`), and in the stitched world of several blocks. `TERMS` gets one entry per canton whose terms were read (`ch.geodienste.av.<canton>`). A block with survey data of another canton stops the publish, as an unknown source does today.
+- What a package really holds: the world manifest gets a `survey` key that names, per layer made with the survey (`roads`, `ground`, `walls`), the cantons and the dates of their extracts. A build keeps the layers of an earlier build that it does not make again, so a build that makes no walls removes the `walls` key, and `publish` checks `TERMS` against the `survey` record of the layers it uploads, not only against the source list of the last build. Without this, walls from a canton that must not be published could stay in a block after a build without the survey.
 
 **What a host must change:**
 
 - Nothing to keep playing. Every addition is optional, and an old viewer ignores it.
 - To show walls and vineyard rows, a host takes the engine version that draws them (`viewer/ENGINE.md` and `CHANGELOG.md` in those tasks).
-- A host must show the credit text of the block (`credits.attribution`), not a fixed "© swisstopo". The text gets longer.
+- A host must show the credit text of every block on screen (`credits.attribution`), not a fixed "© swisstopo" and not only the text of the first block. Today `PublishedWorld` keeps the credits of the block it started in. The download task changes the engine so that the credits and the terms links grow as blocks join.
 - A host that publishes blocks must accept the terms of each canton in them.
 - A host that stores race results must store the map version (question 8): a rebuilt block has other road widths.
 
@@ -290,7 +293,7 @@ Nothing here is changed yet (question 9).
 **#32, design of the OpenStreetMap additions:**
 
 - Use the order of the sources of this design: swissTLM3D, then the survey, then OpenStreetMap, then a rule.
-- Use the same pattern: a cut per block next to swissTLM3D, and the coverage grid to decide the place.
+- Use the same pattern: a cut per block next to swissTLM3D, and the coverage grid of 10 m cells to decide the place.
 - In covered cells, do not take pavements, squares and paved areas from OpenStreetMap (also #112).
 - State how the credit and the share-alike terms of the ODbL work in a block that also holds survey data.
 
@@ -310,14 +313,14 @@ Nothing here is changed yet (question 9).
 
 | Task | Contents | Needs | Model, effort | Estimate |
 |---|---|---|---|---|
-| A (new, from #126) | Download and cut of the survey, the credits and the terms in the manifest and in `publish`. Nothing visible changes. | #125 | Claude Opus, high | 300k to 500k tokens |
-| B (#126, smaller) | Ground layer: pavements, islands, road areas, yards, and the fallback by coverage | A, #63 | Claude Opus, high | 300k to 500k tokens |
+| A (new, from #126) | Download and cut of the survey, the credits and the terms in the manifest, in `publish` and in the engine (the credits of every block on screen). Nothing else visible changes. | #125 | Claude Opus, high | 300k to 500k tokens |
+| B (#126, smaller) | Ground layer: pavements, islands, road areas, yards, and the fallback by coverage | A, #63, #111 (the shared pavement rule and the built-over test) | Claude Opus, high | 300k to 500k tokens |
 | C (new, from #42) | The map version with each race result | - | Claude Opus, medium | 150k to 250k tokens |
 | D (new, from #126) | Road widths: the measurement in the cut, the `roads` and `ground` jobs, the road report | A, C | Claude Opus, high | 400k to 700k tokens |
 | #127 | Walls. Add: only within 10 m of a drawn road; the walls of swissTLM3D where there is no survey; the guardrail setting of #63; the layer `walls`. | A (not all of #126) | as in the issue | as in the issue |
 | #128 | Vineyard rows. Change: the areas come from swissTLM3D first, so the task works in every canton and can start without the survey. New title: "Vineyard rows from swissTLM3D and the cadastral survey". Add: the third plane of the ground file. | #125; A only for the survey part | as in the issue | as in the issue |
 
-Order: A, then B and C, then D, then #127. #128 can start at any time.
+Order: A and #111, then B and C, then D, then #127. #128 can start at any time.
 
 ## Risks
 
