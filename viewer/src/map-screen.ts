@@ -14,10 +14,11 @@ import { MAP_COLOURS, MapPainter, type MapData, type MapView } from './map-tiles
 import { pointFallback, type LabelKind } from './place-label.ts';
 import type { OutlineLayer } from './map-overview.ts';
 import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
-import { copyWithFeedback, lv95Of, positionText } from './location.ts';
+import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './location.ts';
 import type { Route } from './route.ts';
 import { t } from './locale.ts';
 import { iconButton } from './ui-buttons.ts';
+import type { Arrival } from './teleport.ts';
 
 /** The terms of use pages as links (http and https only), each after a middle dot. */
 function termsLinks(urls: readonly string[] | undefined): (Node | string)[] {
@@ -26,23 +27,28 @@ function termsLinks(urls: readonly string[] | undefined): (Node | string)[] {
     .flatMap((url) => [' · ', Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: t('game.credits.terms') })]);
 }
 
+/** A search result: a place, or the position written in the field (a pasted link or coordinates). */
+type SearchHit = Omit<PlaceHit, 'kind'> & ({ kind: PlaceHit['kind'] } | { kind: 'position'; arrival: Arrival });
+
 export interface MapScreenHost {
   data: MapData;
   places(): PlaceIndex | undefined;
   /** The player now: position and view direction (yaw: 0 looks north, −z). */
   player(): { x: number; z: number; yaw: number };
   house(): { x: number; z: number } | undefined;
-  destination(): { x: number; z: number; label: string } | undefined;
+  destination(): { x: number; z: number; label: string; arrival?: Arrival } | undefined;
   route(): Route | undefined;
   /** What the route panel says (mode, distance, time, or why there is none). */
   routeStatus(): string;
   /** The player's location line ('' when off or unknown), shown above the route status. */
   location(): string;
-  /** Sets the destination; `resolve` names it from the address layer once loaded (place-label.ts). */
-  setDestination(x: number, z: number, label: string, resolve?: LabelKind): void;
+  /** Sets the destination; `resolve` names it from the address layer once loaded (place-label.ts); `arrival`: how a teleport arrives there. */
+  setDestination(x: number, z: number, label: string, resolve?: LabelKind, arrival?: Arrival): void;
   clearDestination(): void;
   /** Teleports the player to the destination (and closes the map); undefined: no teleport here. */
-  teleport?(x: number, z: number, label: string): void;
+  teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
+  /** Whether the world has a map at (x, z) or can open one there (a pasted position beyond the loaded area). */
+  hasMap?(x: number, z: number): boolean;
   /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
   /** The keys that toggle the map (the `map` binding). */
@@ -173,7 +179,7 @@ export class MapScreen {
   private view: MapView = { cx: 0, cz: 0, mpp: 6, width: 1, height: 1, dpr: 1 };
   private open = false;
   private dirty = true;
-  private hits: PlaceHit[] = [];
+  private hits: SearchHit[] = [];
   private selected = 0;
   private drag: { x: number; y: number; moved: boolean; id: number; overlay?: boolean } | undefined;
   /** Pad: buttons held since before (they act only once released and pressed again), when the pad was last used. */
@@ -312,7 +318,7 @@ export class MapScreen {
   teleport(): boolean {
     const d = this.host.destination();
     if (!d || !this.host.teleport) return false;
-    this.host.teleport(d.x, d.z, d.label);
+    this.host.teleport(d.x, d.z, d.label, d.arrival);
     return true;
   }
 
@@ -663,8 +669,8 @@ export class MapScreen {
     return { x: v.cx + (px - v.width / 2) * v.mpp, z: v.cz + (py - v.height / 2) * v.mpp };
   }
 
-  /** Sets the destination at a point: named by the address there once the address tiles are loaded (else after a place within 40 pixels, else "Point on the map"). */
-  pick(x: number, z: number): void {
+  /** Sets the destination at a point: named by the address there once the address tiles are loaded (else after a place within 40 pixels, else "Point on the map"); `arrival`: how a teleport arrives there. */
+  pick(x: number, z: number, arrival?: Arrival): void {
     let label = pointFallback();
     let best = (40 * this.view.mpp) ** 2;
     for (const p of this.host.places()?.places ?? []) {
@@ -675,12 +681,12 @@ export class MapScreen {
         label = t('map.near', { place: p.name });
       }
     }
-    this.host.setDestination(x, z, label, { point: label });
+    this.host.setDestination(x, z, label, { point: label }, arrival);
     this.dirty = true;
   }
 
   /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
-  private choose(hit: PlaceHit): void {
+  private choose(hit: SearchHit): void {
     const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
     // nothing published there: shown on the country outline, no destination (no map or route there)
     if (hit.noMap) {
@@ -693,6 +699,16 @@ export class MapScreen {
       this.search.blur();
       this.notice = { text: t('map.noMap', { place: name }), until: performance.now() + 6000 };
       this.redraw();
+      return;
+    }
+    if (hit.kind === 'position') {
+      // named like a clicked point (after the address or a place there), never by its numbers
+      this.show(hit.x, hit.z, 1.5);
+      this.search.value = hit.far ? '' : hit.name;
+      this.showResults([]);
+      this.search.blur();
+      this.pick(hit.x, hit.z, hit.arrival);
+      if (hit.far) this.teleport();
       return;
     }
     this.host.setDestination(hit.x, hit.z, name, { named: name });
@@ -709,7 +725,20 @@ export class MapScreen {
     this.search.blur();
   }
 
-  private showResults(hits: PlaceHit[]): void {
+  /** The position written in the search field (a link, or coordinates), as its one result; undefined: a name. */
+  private positionHit(text: string): SearchHit | undefined {
+    const origin = this.host.origin;
+    const p = origin && parsePosition(text);
+    if (!p) return undefined;
+    const x = p.e - origin.e0;
+    const z = origin.n0 - p.n;
+    const e = this.host.extent;
+    const loaded = x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
+    const arrival: Arrival = { ...(p.above !== undefined ? { above: p.above } : {}), ...(p.heading !== undefined ? { yaw: yawOf(p.heading) } : {}) };
+    return { name: `${p.e}, ${p.n}`, kind: 'position', x, z, rank: 0, arrival, ...(loaded ? {} : this.host.hasMap?.(x, z) ? { far: true } : { noMap: true }) };
+  }
+
+  private showResults(hits: SearchHit[]): void {
     this.hits = hits;
     this.selected = 0;
     this.results.replaceChildren(
@@ -725,8 +754,9 @@ export class MapScreen {
   }
 
   /** The kind, area and state of a search result ("station, Area · not loaded yet"). */
-  private resultNote(h: PlaceHit): string {
-    const what = h.area ? `${kindLabel(h.kind)}, ${h.area}` : kindLabel(h.kind);
+  private resultNote(h: SearchHit): string {
+    const kind = h.kind === 'position' ? t('map.kind.position') : kindLabel(h.kind);
+    const what = h.area ? `${kind}, ${h.area}` : kind;
     const state = h.far ? t(this.host.teleport ? 'map.result.farTeleport' : 'map.result.far') : h.noMap ? t('map.result.noMap') : '';
     return state ? `${what} · ${state}` : what;
   }
@@ -801,6 +831,8 @@ export class MapScreen {
       { passive: false },
     );
     this.search.addEventListener('input', () => {
+      const position = this.positionHit(this.search.value);
+      if (position) return this.showResults([position]);
       const p = this.host.player();
       this.showResults(this.host.places()?.search(this.search.value, 8, p) ?? []);
     });

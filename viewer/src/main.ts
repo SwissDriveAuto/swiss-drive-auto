@@ -20,6 +20,7 @@ import { SavedMaps } from './saved-maps.ts';
 import { savedMapsPlugin } from './saved-maps-page.ts';
 import { HttpUserStore, MemoryUserStore } from './user-store.ts';
 import { PackageSource, type TileSource } from './world-package.ts';
+import { parsePosition } from './location.ts';
 import { gameLocale, t, useLocale } from './locale.ts';
 
 const HOUSE_URL = './house/';
@@ -28,9 +29,8 @@ const BLOCK_PICKER_URL = './blocks.html';
 
 /** `?at=E,N[,height[,heading]]`: start over this LV95 point (height above the ground, m, default 180; heading in degrees from north, default 0). */
 function startPoint(params: URLSearchParams): StartPoint | undefined {
-  const v = (params.get('at') ?? '').split(',').map(Number);
-  if (v.length < 2 || v.some((x) => !Number.isFinite(x))) return undefined;
-  return { e: v[0]!, n: v[1]!, height: v[2] ?? 180, heading: v[3] ?? 0 };
+  const p = parsePosition(params.get('at') ?? '');
+  return p && { e: p.e, n: p.n, height: p.above ?? 180, heading: p.heading ?? 0 };
 }
 
 function numberParam(params: URLSearchParams, name: string): number | undefined {

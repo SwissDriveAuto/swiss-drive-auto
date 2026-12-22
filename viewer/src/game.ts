@@ -81,9 +81,9 @@ import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText } from './location.ts';
+import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
 import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
-import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
@@ -965,7 +965,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walker.fly = true;
       if (atParam) {
         // yaw 0 looks north (−z); a heading turns clockwise seen from above
-        teleport(c.x, ground + atParam.height, c.z, -(atParam.heading * Math.PI) / 180);
+        teleport(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
         desktop.pitch = -0.15;
       } else {
         teleport(c.x, ground + 180, c.z + back, 0);
@@ -1015,6 +1015,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return options.source.reaches(e, n);
   }
 
+  /** Whether there is a map at (x, z): inside the world now, or where it can grow to. */
+  function hasMap(x: number, z: number): boolean {
+    const e = scenery?.extent;
+    return (!!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ) || worldReaches(x, z);
+  }
+
   /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
   let lastNear = -Infinity;
   function reportPosition(time: number): void {
@@ -1057,12 +1063,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const file = checkPlaces(await res.json());
       if (!file.origin) throw new Error('a places file without an origin');
-      // reached: inside the world now, or where it can grow to (a published map's blocks)
-      const reaches = (x: number, z: number): boolean => {
-        const e = scenery?.extent;
-        return (!!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ) || worldReaches(x, z);
-      };
-      if (!disposed) n.setCountryPlaces({ file: placesInFrame(file, origin), reaches });
+      if (!disposed) n.setCountryPlaces({ file: placesInFrame(file, origin), reaches: hasMap });
     } catch (err) {
       if (!disposed) console.warn('[map] the country places could not be loaded; the search covers the map only', err);
     }
@@ -1101,7 +1102,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : roadEditor ? { overlay: roadEditor } : {}),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
-      teleport: (x, z, label) => teleportTo(x, z, label),
+      teleport: teleportTo,
+      hasMap,
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
@@ -1164,6 +1166,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           w.fly = true;
           w.position.set(p.x, p.y!, p.z);
           w.velocityY = 0;
+          desktop.yaw = p.yaw;
         } else {
           w.fly = false;
           w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
@@ -1186,14 +1189,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. */
-  function teleportTo(x: number, z: number, label: string): void {
+  function teleportTo(x: number, z: number, label: string, arrival?: Arrival): void {
     if (!teleporter) return;
     if (races?.racing) {
       hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
       return;
     }
     if (nav?.mapOpen) nav.toggleMap();
-    void teleportGo(x, z, { label });
+    void teleportGo(x, z, { ...arrival, label });
   }
 
   /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
@@ -1560,7 +1563,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       case 'map-teleport': {
         // outside the map: to the destination chosen on it
         const d = nav?.state.destination;
-        if (d) teleportTo(d.x, d.z, d.label);
+        if (d) teleportTo(d.x, d.z, d.label, d.arrival);
         else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
         break;
       }

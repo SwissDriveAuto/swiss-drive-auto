@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Caută localități, gări, stații, străzi',
+  'map.search.placeholder': 'Caută localități, gări, străzi, coordonate',
   'map.button.clear.title': 'Șterge destinația (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportează-te la {place}',
   'map.button.teleport.titleKeys': 'Teleportează-te la {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'debarcader',
   'map.kind.lift': 'telecabină',
   'map.kind.street': 'stradă',
+  'map.kind.position': 'coordonatele hărții',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NE',

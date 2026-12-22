@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Pretraži mesta, stanice, stajališta, ulice',
+  'map.search.placeholder': 'Pretraži mesta, stanice, ulice, koordinate',
   'map.button.clear.title': 'Obriši odredište (Delete; gejmped X)',
   'map.button.teleport.title': 'Teleportuj se: {place}',
   'map.button.teleport.titleKeys': 'Teleportuj se: {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'pristanište',
   'map.kind.lift': 'žičara',
   'map.kind.street': 'ulica',
+  'map.kind.position': 'koordinate mape',
 
   'map.compass.n': 'S',
   'map.compass.ne': 'SI',

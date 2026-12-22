@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Yer, istasyon, durak, sokak ara',
+  'map.search.placeholder': 'Yer, istasyon, sokak, koordinat ara',
   'map.button.clear.title': 'Hedefi temizle (Delete; kumanda X)',
   'map.button.teleport.title': 'Işınlan: {place}',
   'map.button.teleport.titleKeys': 'Işınlan: {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'iskele',
   'map.kind.lift': 'teleferik',
   'map.kind.street': 'sokak',
+  'map.kind.position': 'harita koordinatları',
 
   'map.compass.n': 'K',
   'map.compass.ne': 'KD',

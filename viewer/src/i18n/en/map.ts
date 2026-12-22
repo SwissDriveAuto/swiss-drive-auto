@@ -1,7 +1,7 @@
 /** English texts of the `map` namespace (see viewer/src/i18n/README.md). */
 export const map = {
   // the full-screen map (map-screen.ts)
-  'map.search.placeholder': 'Search places, stations, stops, streets',
+  'map.search.placeholder': 'Search places, stations, streets, coordinates',
   'map.button.clear.title': 'Clear the destination (Delete; pad X)',
   'map.button.teleport.title': 'Teleport to {place}',
   'map.button.teleport.titleKeys': 'Teleport to {place} ({keys})',
@@ -37,6 +37,7 @@ export const map = {
   'map.kind.pier': 'boat pier',
   'map.kind.lift': 'cable car',
   'map.kind.street': 'street',
+  'map.kind.position': 'map coordinates',
 
   // compass points (compass.ts, minimap.ts)
   'map.compass.n': 'N',

@@ -183,6 +183,37 @@ describe('teleporter', () => {
     assert.equal(me.y, 185);
   });
 
+  it('flying to a pasted position: its height above the ground and its heading, not the altitude before', () => {
+    const { h, log, me } = host('fly', { y: 900 });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20, yaw: 1.2 });
+    assert.equal(log.placed[0]!.y, 120);
+    assert.equal(log.placed[0]!.yaw, 1.2);
+    // it stays there while the tiles settle
+    t.update(0);
+    t.update(TELEPORT.settleMs + 300);
+    assert.equal(me.y, 120);
+  });
+
+  it('flying to a pasted position over a building: still clear of its roof', () => {
+    const { h, log } = host('fly', { y: 900 });
+    void new Teleporter(h).go(40, 0, { above: 20 });
+    assert.equal(log.placed[0]!.y, 135);
+  });
+
+  it('flying to a pasted position whose ground is not known yet: down to its height once it is', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 900 });
+    h.ground = () => (loaded ? 100 : undefined);
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20 });
+    assert.equal(me.y, 900);
+    loaded = true;
+    t.update(0);
+    t.update(TELEPORT.settleMs + 300);
+    assert.equal(me.y, 120);
+  });
+
   it('keeps the target inside the area', () => {
     const { h, log } = host('fly');
     void new Teleporter(h).go(9000, -9000);
@@ -219,6 +250,17 @@ describe('teleporter', () => {
     assert.equal(t.update(TELEPORT.holdMs + 500), false);
     assert.equal(await done, true);
     assert.deepEqual([log.placed[0]!.x, log.placed[0]!.z], [20000, 0]);
+  });
+
+  it('flying to a pasted position in a block not open yet: at its height above the ground that arrived', async () => {
+    const { h, log, state } = farHost('fly');
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0, { above: 30, yaw: -0.5 });
+    t.update(0);
+    state.joined = state.loaded = true;
+    t.update(500);
+    assert.equal(await done, true);
+    assert.deepEqual([log.placed[0]!.y, log.placed[0]!.yaw], [130, -0.5]);
   });
 
   it('a far point whose block never loads: back where the player was', async () => {
