@@ -44,7 +44,7 @@ import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { STRUCTURE_REACH } from '../road-heights.ts';
-import { clipPolyline, coverBuried, readRoads, ROAD_WIDTHS, roadsOf } from '../roads.ts';
+import { clipPolyline, coverBuried, readRoads, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
@@ -437,7 +437,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const tunnelsFile = 'roads/tunnels.json';
   const tunnelsJson = JSON.stringify(tunnels);
   await put(path.join(ctx.out, tunnelsFile), tunnelsJson);
-  // per class: line features and their length inside the area
+  // per class and width: line features and their length inside the area
   const classes = new Map<string, { kind: string; width: number; segments: number; length: number }>();
   for (const l of read.lines) {
     if (l.connector) continue;
@@ -445,10 +445,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     for (const piece of clipPolyline(l.points, ctx.area))
       for (let i = 3; i < piece.points.length; i += 3) length += Math.hypot(piece.points[i]! - piece.points[i - 3]!, piece.points[i + 1]! - piece.points[i - 2]!);
     if (length === 0) continue;
-    const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
+    const key = `${l.kind}:${l.width}`;
+    const c = classes.get(key) ?? { kind: l.kind, width: l.width, segments: 0, length: 0 };
     c.segments++;
     c.length += length;
-    classes.set(l.kind, c);
+    classes.set(key, c);
   }
   return {
     files: [tunnelsFile],
@@ -548,10 +549,11 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     if (l.connector) continue;
     let length = 0;
     for (let i = 3; i < l.points.length; i += 3) length += Math.hypot(l.points[i]! - l.points[i - 3]!, l.points[i + 1]! - l.points[i - 2]!);
-    const c = classes.get(l.kind) ?? { kind: l.kind, width: ROAD_WIDTHS[l.kind]!, segments: 0, length: 0 };
+    const key = `${l.kind}:${l.width}`;
+    const c = classes.get(key) ?? { kind: l.kind, width: l.width, segments: 0, length: 0 };
     c.segments++;
     c.length += length;
-    classes.set(l.kind, c);
+    classes.set(key, c);
   }
   return {
     files: [tunnelsFile],

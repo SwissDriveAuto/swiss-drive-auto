@@ -30,7 +30,7 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 11, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 5, far: 2, nav: 2, map: 2, ground: 4, address: 1, dhm25: 1, 'roads-national': 12, 'address-national': 1 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 12, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 3, ground: 5, address: 2, dhm25: 1, 'roads-national': 13, 'address-national': 2 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address'];

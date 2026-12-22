@@ -76,6 +76,19 @@ describe('roads', () => {
     assert.equal(markingStyle({ objektart: '8m Strasse', belagsart: 'Hart', kunstbaute: null }, 'track', 9), 'none');
   });
 
+  it('gives motorway access roads a carriageway width and markings, other access roads neither', () => {
+    const access = (more: object) => {
+      const c = classifyRoad({ objektart: 'Zufahrt', belagsart: 'Hart', kunstbaute: 'Keine', verkehrsbedeutung: 'Hochleistungsstrasse', ...more });
+      assert.ok(typeof c !== 'string');
+      return [c.width, c.markings];
+    };
+    assert.deepEqual(access({ richtungsgetrennt: 'Falsch' }), [9, 'centre-dashed-edges']);
+    assert.deepEqual(access({ richtungsgetrennt: 'Wahr' }), [7, 'edges']);
+    assert.deepEqual(access({ richtungsgetrennt: 'Wahr', kreisel: 'Wahr' }), [7, 'none']);
+    assert.deepEqual(access({ verkehrsbedeutung: 'k_W' }), [4, 'none'], 'a service road of an OpenStreetMap import');
+    assert.deepEqual(access({ objektart: 'Dienstzufahrt' }), [4, 'none']);
+  });
+
   it('clips a line to a rectangle and marks the cut ends', () => {
     const pieces = clipPolyline([E - 50, N + 50, 400, E + 50, N + 50, 410, E + 50, N + 150, 420], rect);
     assert.equal(pieces.length, 1);
