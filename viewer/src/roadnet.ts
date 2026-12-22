@@ -506,8 +506,10 @@ export class RoadNetwork {
    * plus cross-fall), blending into the terrain over ROAD_BLEND m beside it;
    * on a junction patch the patch as drawn; where roads overlap, the one
    * drawn on top (paved over unpaved, then the wider; else the nearest). A bridge deck within
-   * `reach` above the wheels wins over the ground below it. Without profiles
-   * (older packages): the terrain, or a bridge deck above it.
+   * `reach` above the wheels wins over the ground below it. A junction or a
+   * road that is not marked as a bridge, but stands more than `reach` above
+   * the wheels and the terrain, is overhead: the car drives under it. Without
+   * profiles (older packages): the terrain, or a bridge deck above it.
    */
   groundAt(x: number, z: number, nearY: number, terrain: number | undefined, reach = 1.5): number | undefined {
     // in a tunnel the deck is the ground, whatever the terrain far above
@@ -519,7 +521,8 @@ export class RoadNetwork {
     }
     let deck: number | undefined;
     let best: { w: number; d: number; y: number; top: number } | undefined;
-    const patch = this.junctionAt(x, z);
+    const overhead = (y: number): boolean => terrain !== undefined && y > nearY + reach && y > terrain + reach;
+    const patch = this.junctionAt(x, z, overhead);
     if (patch !== undefined) best = { w: 1, d: 0, y: patch, top: Infinity };
     this.forEachNear(x, z, 0, (s) => {
       const surf = this.surfaces[s.line];
@@ -536,7 +539,7 @@ export class RoadNetwork {
         if (y <= nearY + reach && (deck === undefined || y > deck)) deck = y;
         return;
       }
-      if (patch !== undefined) return;
+      if (patch !== undefined || overhead(y)) return;
       const w = d <= surf.ext ? 1 : 1 - (d - surf.ext) / ROAD_BLEND;
       // where roads overlap the car is on the one drawn on top (paved over unpaved, then the wider), else the nearest
       const top = w === 1 ? (s.surface === 'paved' ? 1000 : 0) + s.half : 0;
@@ -662,8 +665,8 @@ export class RoadNetwork {
     return inside || !push ? undefined : { x: push.x, z: push.z };
   }
 
-  /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined. */
-  junctionAt(x: number, z: number): number | undefined {
+  /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined; patches at a height that `skip` refuses are left out. */
+  junctionAt(x: number, z: number, skip?: (y: number) => boolean): number | undefined {
     for (const i of this.junctionGrid.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) ?? []) {
       const p = this.junctions[i];
       if (!p) continue;
@@ -677,7 +680,9 @@ export class RoadNetwork {
         const w0 = ((p[b + 2]! - p[c + 2]!) * (x - p[c]!) + (p[c]! - p[b]!) * (z - p[c + 2]!)) / d;
         const w1 = ((p[c + 2]! - p[a + 2]!) * (x - p[c]!) + (p[a]! - p[c]!) * (z - p[c + 2]!)) / d;
         const w2 = 1 - w0 - w1;
-        if (w0 >= -1e-9 && w1 >= -1e-9 && w2 >= -1e-9) return w0 * p[a + 1]! + w1 * p[b + 1]! + w2 * p[c + 1]!;
+        if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
+        const y = w0 * p[a + 1]! + w1 * p[b + 1]! + w2 * p[c + 1]!;
+        if (!skip?.(y)) return y;
       }
     }
     return undefined;
