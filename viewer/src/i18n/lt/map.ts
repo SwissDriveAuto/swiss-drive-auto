@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Ieškok vietų, stočių, stotelių, gatvių',
+  'map.search.placeholder': 'Ieškok vietų, stočių, gatvių, koordinačių',
   'map.button.clear.title': 'Išvalyti tikslą (Delete; pultas X)',
   'map.button.teleport.title': 'Teleportuotis: {place}',
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'prieplauka',
   'map.kind.lift': 'lynų keltuvas',
   'map.kind.street': 'gatvė',
+  'map.kind.position': 'žemėlapio koordinatės',
 
   'map.compass.n': 'Š',
   'map.compass.ne': 'ŠR',

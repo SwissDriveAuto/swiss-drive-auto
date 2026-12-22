@@ -78,12 +78,12 @@ import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
-import { stackOverlays } from './map-screen.ts';
+import { stackOverlays, type MapAt } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
-import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText } from './location.ts';
+import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
 import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
-import { Teleporter, type MoveMode, type PlaceQueries } from './teleport.ts';
+import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
 import type { Locale } from './i18n.ts';
@@ -967,7 +967,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walker.fly = true;
       if (atParam) {
         // yaw 0 looks north (−z); a heading turns clockwise seen from above
-        teleport(c.x, ground + atParam.height, c.z, -(atParam.heading * Math.PI) / 180);
+        teleport(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
         desktop.pitch = -0.15;
       } else {
         teleport(c.x, ground + 180, c.z + back, 0);
@@ -1013,8 +1013,25 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Whether a world that grows can grow to (x, z) (a published map's block not open yet, or one open). */
   function worldReaches(x: number, z: number): boolean {
     if (!options.source?.reaches || !scenery) return false;
-    const { e, n } = lv95Of(scenery.origin, x, z);
-    return options.source.reaches(e, n);
+    // not rounded: a point just beside a seam is in its own block; a block that joined but has no ground yet counts too
+    return !!worldPkg?.loadingAt(x, z) || options.source.reaches(scenery.origin.e0 + x, scenery.origin.n0 - z);
+  }
+
+  /** Whether there is a map at (x, z): inside the world now, or where it can grow to. */
+  function hasMap(x: number, z: number): boolean {
+    return mapAt(x, z) !== 'none';
+  }
+
+  /** Whether the world has a block at (x, z) that has ground (its extent may have gaps between blocks). */
+  function covers(x: number, z: number): boolean {
+    // (a source that does not say what it reaches: a block still loading its ground counts, there is no `far` for it)
+    if (worldPkg) return !worldPkg.outside(x, z, 0) || (!options.source?.reaches && worldPkg.loadingAt(x, z));
+    const e = scenery?.extent;
+    return !!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
+  }
+
+  function mapAt(x: number, z: number): MapAt {
+    return covers(x, z) ? 'here' : worldReaches(x, z) ? 'far' : 'none';
   }
 
   /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
@@ -1059,12 +1076,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const file = checkPlaces(await res.json());
       if (!file.origin) throw new Error('a places file without an origin');
-      // reached: inside the world now, or where it can grow to (a published map's blocks)
-      const reaches = (x: number, z: number): boolean => {
-        const e = scenery?.extent;
-        return (!!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ) || worldReaches(x, z);
-      };
-      if (!disposed) n.setCountryPlaces({ file: placesInFrame(file, origin), reaches });
+      if (!disposed) n.setCountryPlaces({ file: placesInFrame(file, origin), reaches: hasMap });
     } catch (err) {
       if (!disposed) console.warn('[map] the country places could not be loaded; the search covers the map only', err);
     }
@@ -1089,7 +1101,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       house: () => (house ? { x: placement.x, z: placement.z } : undefined),
       origin: v.origin,
-      playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: walker?.fly ? heightAboveGround() : 5 },
+      playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },
       terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
       note: (text) => hud.setNote(text),
       location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
@@ -1104,7 +1116,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : roadEditor ? { overlay: roadEditor } : {}),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
-      teleport: (x, z, label) => teleportTo(x, z, label),
+      teleport: teleportTo,
+      mapAt,
+      held: () => !!teleporter?.holding,
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
@@ -1145,6 +1159,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       racing: () => !!races?.racing,
       extent: v.extent,
+      covers,
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
       ...tw,
       hold(x, y, z, yaw) {
@@ -1167,6 +1182,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           w.fly = true;
           w.position.set(p.x, p.y!, p.z);
           w.velocityY = 0;
+          desktop.yaw = p.yaw;
         } else {
           w.fly = false;
           w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
@@ -1189,14 +1205,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Teleports to (x, z) (the map's Teleport here, a race start, a removed object) and closes the map. */
-  function teleportTo(x: number, z: number, label: string): void {
+  function teleportTo(x: number, z: number, label: string, arrival?: Arrival): void {
     if (!teleporter) return;
     if (races?.racing) {
       hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));
       return;
     }
     if (nav?.mapOpen) nav.toggleMap();
-    void teleportGo(x, z, { label });
+    void teleportGo(x, z, { ...arrival, label });
   }
 
   /** A teleport (teleport.ts `go`); tells the plugins when it arrived. */
@@ -1224,7 +1240,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (r.racing) r.abort('');
     const p = driving?.active ? driving.vehicle.position : walker!.position;
     // far away: the world at the start is loaded first (and the roads, to put the vehicle on the line)
-    const far = Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
+    // (also while a teleport holds the player over its point: the race's own replaces it)
+    const far = teleporter.holding || Math.hypot(p.x - race.start.x, p.z - race.start.z) > 200;
     if (far && !(await teleportGo(race.start.x, race.start.z, { yaw: race.start.yaw, roads: true, force: true, label: t('races.dest.teleport', { name: race.name }) }))) return;
     if (disposed) return;
     await r.start(race, { how: far ? 'teleport' : 'normal' });
@@ -1252,6 +1269,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       groundAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
+        // a run puts the car on its line: a teleport still waiting must not take it back to its point
+        if (driving?.active && teleporter?.holding) {
+          teleporter.cancel();
+          teleportHold = undefined;
+        }
         return driving?.active ? driving : t('game.race.noRoad');
       },
       leaveCar,
@@ -1569,7 +1591,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       case 'map-teleport': {
         // outside the map: to the destination chosen on it
         const d = nav?.state.destination;
-        if (d) teleportTo(d.x, d.z, d.label);
+        if (d) teleportTo(d.x, d.z, d.label, d.arrival);
         else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
         break;
       }
@@ -2115,8 +2137,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   hud.copyText = () => {
     const p = playerPosition();
     if (!p || !scenery) return t('game.stats.noPosition');
-    return positionText(scenery.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
+    return positionText(scenery.origin, { ...p, aboveGround: heightToCopy() });
   };
+
+  /** The height above the ground in a copied link: the player's own over the terrain, as the start and the teleport read it. */
+  function heightToCopy(): number {
+    const p = playerPosition();
+    if (!p || !walker?.fly || driving?.active) return 5;
+    const g = scenery?.terrainHeightAt(p.x, p.z);
+    return g === undefined ? heightAboveGround() : p.y - g;
+  }
 
   function heightAboveGround(): number {
     if (!scenery || !walker?.fly) return 0;

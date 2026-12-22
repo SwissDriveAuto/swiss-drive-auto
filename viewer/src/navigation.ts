@@ -13,8 +13,9 @@ import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.t
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
-import { MapScreen, type MapOverlay } from './map-screen.ts';
+import { MapScreen, type MapAt, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
+import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
 import { t as translate } from './locale.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
@@ -53,7 +54,11 @@ export interface NavigationHost {
   /** The label of a destination from the address layer (undefined, or an empty text: none known there). */
   label?(x: number, z: number, kind: LabelKind): Promise<string>;
   /** Teleports to a point chosen on the map (teleport.ts). */
-  teleport?(x: number, z: number, label: string): void;
+  teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
+  /** The world's map at (x, z): there, not open yet (`far`), or none. */
+  mapAt?(x: number, z: number): MapAt;
+  /** Whether a teleport holds the player over its point until the world there is loaded (not arrived yet). */
+  held?(): boolean;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
 }
@@ -74,6 +79,8 @@ interface Destination {
   x: number;
   z: number;
   label: string;
+  /** How a teleport arrives there (a pasted position's height and heading). */
+  arrival?: Arrival;
 }
 
 export class Navigation {
@@ -155,9 +162,10 @@ export class Navigation {
         route: () => this.route,
         routeStatus: () => this.status(),
         location: () => this.host.location(),
-        setDestination: (x, z, label, resolve) => this.setDestination(x, z, label, resolve),
+        setDestination: (x, z, label, resolve, arrival) => this.setDestination(x, z, label, resolve, arrival),
         clearDestination: () => this.clearDestination(),
         ...(this.host.teleport ? { teleport: this.host.teleport } : {}),
+        ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names ${this.host.mapSource ?? 'swissTLM3D'}`,
@@ -270,8 +278,8 @@ export class Navigation {
   }
 
   /** Sets the destination; `resolve` names it from the address layer when that has loaded (the label meanwhile: `label`). */
-  setDestination(x: number, z: number, label: string, resolve?: LabelKind): void {
-    const dest = { x, z, label };
+  setDestination(x: number, z: number, label: string, resolve?: LabelKind, arrival?: Arrival): void {
+    const dest: Destination = { x, z, label, ...(arrival ? { arrival } : {}) };
     this.dest = dest;
     this.plan();
     if (resolve && this.host.label)
@@ -381,8 +389,9 @@ export class Navigation {
     }
     const p = this.host.player();
     t.update(p.x, p.z);
-    // arrived: at the destination, or at the end of the road to it
-    if (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED)) {
+    // arrived: at the destination, or at the end of the road to it (not while the map is open: a point chosen near the
+    // player stays, to teleport to its height and heading)
+    if (!this.mapOpen && !this.host.held?.() && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
       this.host.note(translate('map.nav.arrived', { place: dest.label }));
       this.clearDestination();
       this.panel.hidden = true;

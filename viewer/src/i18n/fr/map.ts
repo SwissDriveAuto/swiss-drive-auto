@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Rechercher lieux, gares, arrêts, rues',
+  'map.search.placeholder': 'Rechercher lieux, gares, rues, coordonnées',
   'map.button.clear.title': 'Effacer la destination (Suppr ; manette X)',
   'map.button.teleport.title': 'Se téléporter à {place}',
   'map.button.teleport.titleKeys': 'Se téléporter à {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'débarcadère',
   'map.kind.lift': 'téléphérique',
   'map.kind.street': 'rue',
+  'map.kind.position': 'coordonnées de la carte',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NE',

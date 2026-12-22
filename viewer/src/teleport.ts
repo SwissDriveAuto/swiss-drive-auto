@@ -14,6 +14,8 @@
  *   used (the tallest building of the buildings tile, the highest terrain of
  *   the finest terrain tile); once they are loaded the altitude is corrected
  *   to the real rule, as long as the player has not moved.
+ *   A teleport with a height (`above`, from a pasted link) takes that height
+ *   above the ground there instead of the altitude; the same margin holds.
  * - **Walking**: on the ground at the point; inside a building's plan, just
  *   outside its nearest wall (the nearest free spot), else on the nearest road.
  *
@@ -53,6 +55,8 @@ export const TELEPORT = {
   watchMs: 20000,
   /** Flying: the altitude may go down only once the tiles have been ready this long (the trees are planted after them), ms. */
   settleMs: 1500,
+  /** Flying: moved farther than this from the point, the altitude is the player's own again, m (the world's edge may push them up to 2 m inwards on each axis). */
+  moved: 3,
   /** Kept this far inside the area, m. */
   edge: 5,
 } as const;
@@ -178,7 +182,9 @@ export interface TeleportHost {
   racing(): boolean;
   /** The area one can be in. */
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
-  /** Whether the world can grow to (x, z) beyond `extent` (a published map's block not open yet); absent: it cannot. */
+  /** Whether the world has ground at (x, z); absent: everywhere in `extent`. */
+  covers?(x: number, z: number): boolean;
+  /** Whether the world can grow to (x, z) beyond `extent`, or in a gap of it (a published map's block not open yet); absent: it cannot. */
   reaches?(x: number, z: number): boolean;
   /** Whether what a placement at (x, z) stands on is loaded; `roads`: also the road centrelines around it. */
   ready(x: number, z: number, roads: boolean): boolean;
@@ -196,9 +202,15 @@ export interface TeleportHost {
   note(text: string): void;
 }
 
-export interface TeleportOptions {
-  /** Preferred heading (a race start), else the player's. */
+/** How one wants to arrive at a point (a position with a height and a heading: a pasted link). */
+export interface Arrival {
+  /** Preferred heading (a race start, a link's), else the player's. */
   yaw?: number;
+  /** Flying: this far above the ground, m (still clear of what stands there), else the player's altitude is kept. */
+  above?: number;
+}
+
+export interface TeleportOptions extends Arrival {
   /** Wait for the road centrelines too (a race start needs them to put the car on the line). */
   roads?: boolean;
   /** Also during a race (starting another race from the list aborts the run first). */
@@ -214,20 +226,26 @@ interface Hold {
   y: number;
   hy: number;
   yaw: number;
+  /** The heading was asked for (not only the player's). */
+  turned: boolean;
+  above: number | undefined;
   roads: boolean;
   /** The place's name for the notes, '' when none. */
   label: string;
   since: number | undefined;
-  /** Beyond the extent when it started: where the player was, to go back to if the area never loads. */
-  far?: { x: number; y: number; z: number; yaw: number; mode: MoveMode };
+  /** Beyond the extent (or in a gap) when it started: the player goes back if the area never loads. */
+  far: boolean;
+  /** Where the player was before (before the first of teleports that replaced each other). */
+  from: { x: number; y: number; z: number; yaw: number; mode: MoveMode };
   resolve: (ok: boolean) => void;
 }
 
 interface Watch {
   x: number;
   z: number;
-  /** The altitude kept (before the teleport) and the one set now. */
+  /** The altitude kept (before the teleport), or the height above the ground asked for instead, and the altitude set now. */
   kept: number;
+  above: number | undefined;
   y: number;
   since: number | undefined;
   readySince: number | undefined;
@@ -255,6 +273,12 @@ export class Teleporter {
     return !!this.pending;
   }
 
+  /** The altitude wanted at (x, z): `above` the ground there once it is known, else `kept`. */
+  private wanted(x: number, z: number, above: number | undefined, kept: number): number {
+    const g = above === undefined ? undefined : this.host.ground(x, z);
+    return g === undefined ? kept : g + above!;
+  }
+
   /** Teleports to (x, z); resolves with whether it happened (false: refused, or replaced by another). */
   go(x: number, z: number, opts: TeleportOptions = {}): Promise<boolean> {
     const h = this.host;
@@ -265,10 +289,12 @@ export class Teleporter {
     const e = h.extent;
     const m = TELEPORT.edge;
     const outside = x < e.minX + m || x > e.maxX - m || z < e.minZ + m || z > e.maxZ - m;
-    const far = outside && !!h.reaches?.(x, z);
+    // inside the extent, but no block there
+    const gap = !outside && h.covers?.(x, z) === false;
+    const far = (outside || gap) && !!h.reaches?.(x, z);
     // a world that knows what it can reach (a published map) has no map there: said, not kept at the edge far away
     const beyond = Math.max(e.minX - x, x - e.maxX, e.minZ - z, z - e.maxZ);
-    if (!far && h.reaches && beyond > TELEPORT.noMapBeyond) {
+    if (!far && (gap || (h.reaches && beyond > TELEPORT.noMapBeyond))) {
       h.note(opts.label ? t('map.noMap', { place: opts.label }) : t('map.noMapThere'));
       return Promise.resolve(false);
     }
@@ -280,26 +306,27 @@ export class Teleporter {
     const p = h.player();
     const yaw = opts.yaw ?? p.yaw;
     const label = opts.label ?? '';
-    // a teleport that replaces a far one still waiting: the player is held over a point not loaded, so the way back is
-    // where they were before that one
-    const back = this.pending?.far ?? { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode };
+    // a teleport that replaces one still waiting: the player is held over its point, so the way back (and the altitude
+    // kept) is from before that one
+    const back = this.pending?.from ?? { x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode };
     this.pending?.resolve(false);
     this.pending = undefined;
     this.watch = undefined;
     // the safe bound until the tiles there are loaded
     const safe = highest(h.bound(x, z), h.queries.top(x, z), h.ground(x, z));
-    if (mode === 'fly' && !opts.roads && !far) {
-      const y = flyAltitude(p.y, safe);
+    // (a height above the ground needs the ground: held until it is loaded)
+    if (mode === 'fly' && !opts.roads && !far && opts.above === undefined) {
+      const y = flyAltitude(back.y, safe);
       h.place({ mode, x, z, yaw, y, how: 'point' });
-      this.watch = { x, z, kept: p.y, y, since: undefined, readySince: undefined, last: -Infinity };
-      h.note(teleportedText('fly', label || undefined, y > p.y + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - p.y) })] : []));
+      this.watch = { x, z, kept: back.y, above: undefined, y, since: undefined, readySince: undefined, last: -Infinity };
+      h.note(teleportedText('fly', label || undefined, y > back.y + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - back.y) })] : []));
       return Promise.resolve(true);
     }
-    // walking and driving: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded
+    // walking, driving and flying to a height above the ground: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: p.y, hy, yaw, roads: !!opts.roads || mode === 'drive', label, since: undefined, ...(far ? { far: back } : {}), resolve };
+      this.pending = { x, z, y: back.y, hy, yaw, turned: opts.yaw !== undefined, above: opts.above, roads: !!opts.roads || mode === 'drive', label, since: undefined, far, from: back, resolve };
       h.hold(x, hy, z, yaw);
       if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(label ? t('map.teleport.loadingTo', { place: label }) : t('map.teleport.loading'));
     });
@@ -324,7 +351,7 @@ export class Teleporter {
       this.pending = undefined;
       // a far point whose area never loaded: back where the player was
       if (hold.far && this.host.ground(hold.x, hold.z) === undefined) {
-        const b = hold.far;
+        const b = hold.from;
         this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'point' });
         this.host.note(hold.label ? t('map.teleport.failedTo', { place: hold.label }) : t('map.teleport.failed'));
         hold.resolve(false);
@@ -332,10 +359,13 @@ export class Teleporter {
         return false;
       }
       // the way one moves now (one may have got in or out meanwhile)
-      const p = placeFor(this.host.mode(), hold, { y: hold.y, yaw: hold.yaw }, this.host.queries);
+      const p = placeFor(this.host.mode(), hold, { y: this.wanted(hold.x, hold.z, hold.above, hold.y), yaw: hold.yaw }, this.host.queries);
+      if (p.mode === 'walk' && hold.turned) p.yaw = hold.yaw;
+      // not loaded in time: over the safe bound, down to the height wanted once it is (`follow`)
+      if (p.mode === 'fly' && !this.host.ready(hold.x, hold.z, hold.roads)) p.y = flyAltitude(p.y!, this.host.bound(hold.x, hold.z));
       this.host.place(p);
       this.host.note(placementText(p, hold.label || undefined, now - hold.since >= TELEPORT.holdMs ? [t('map.teleport.stillLoading')] : []));
-      if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, y: p.y!, since: now, readySince: undefined, last: -Infinity };
+      if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: hold.y, above: hold.above, y: p.y!, since: now, readySince: undefined, last: -Infinity };
       hold.resolve(true);
     }
     this.follow(now);
@@ -348,7 +378,7 @@ export class Teleporter {
     if (!w) return;
     w.since ??= now;
     const p = this.host.player();
-    if (this.host.mode() !== 'fly' || Math.hypot(p.x - w.x, p.z - w.z) > 1.5 || Math.abs(p.y - w.y) > 0.5 || now - w.since > TELEPORT.watchMs) {
+    if (this.host.mode() !== 'fly' || Math.hypot(p.x - w.x, p.z - w.z) > TELEPORT.moved || Math.abs(p.y - w.y) > 0.5 || now - w.since > TELEPORT.watchMs) {
       this.watch = undefined;
       return;
     }
@@ -356,7 +386,7 @@ export class Teleporter {
     w.last = now;
     if (!this.host.ready(w.x, w.z, false)) return;
     w.readySince ??= now;
-    const y = flyAltitude(w.kept, this.host.queries.top(w.x, w.z));
+    const y = flyAltitude(this.wanted(w.x, w.z, w.above, w.kept), this.host.queries.top(w.x, w.z));
     // up at once; down (from the safe bound to the rule) only once the trees there have had time to appear
     if (y > w.y + 0.3 || (y < w.y - 0.3 && now - w.readySince >= TELEPORT.settleMs)) {
       this.host.setFlyY(y);

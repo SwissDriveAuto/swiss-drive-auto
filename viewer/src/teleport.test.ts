@@ -170,6 +170,19 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying: the correction goes on when the edge of the world pushes the player a little inwards', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
+    const t = new Teleporter(h);
+    void t.go(40, 0);
+    t.update(0);
+    me.x -= 1.75;
+    loaded = true;
+    t.update(300);
+    t.update(600 + TELEPORT.settleMs);
+    assert.equal(me.y, 135);
+  });
+
   it('flying: the correction stops once the player moves', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
@@ -181,6 +194,84 @@ describe('teleporter', () => {
     t.update(5000);
     assert.equal(t.watching, false);
     assert.equal(me.y, 185);
+  });
+
+  it('flying to a pasted position: its height above the ground and its heading, not the altitude before', () => {
+    const { h, log, me } = host('fly', { y: 900 });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20, yaw: 1.2 });
+    t.update(0);
+    assert.equal(log.placed[0]!.y, 120);
+    assert.equal(log.placed[0]!.yaw, 1.2);
+    // it stays there while the tiles settle
+    t.update(TELEPORT.settleMs + 300);
+    assert.equal(me.y, 120);
+  });
+
+  it('flying to a pasted position over a building: still clear of its roof', () => {
+    const { h, log } = host('fly', { y: 900 });
+    const t = new Teleporter(h);
+    void t.go(40, 0, { above: 20 });
+    t.update(0);
+    assert.equal(log.placed[0]!.y, 135);
+  });
+
+  it('flying to a pasted position whose ground is not known yet: held until it is, then at its height', () => {
+    let loaded = false;
+    const { h, log, me } = host('fly', { loaded: () => loaded, y: 900 });
+    h.ground = () => (loaded ? 100 : undefined);
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20 });
+    assert.equal(t.update(0), true);
+    assert.equal(log.placed.length, 0);
+    loaded = true;
+    t.update(100);
+    assert.equal(me.y, 120);
+  });
+
+  it('flying to a pasted position that does not load in time: over the safe bound, then down', () => {
+    let loaded = false;
+    const { h, me } = host('fly', { loaded: () => loaded, y: 900 });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20 });
+    t.update(0);
+    t.update(TELEPORT.holdMs + 1);
+    assert.equal(me.y, 185);
+    loaded = true;
+    t.update(TELEPORT.holdMs + 300);
+    t.update(TELEPORT.holdMs + 600 + TELEPORT.settleMs);
+    assert.equal(me.y, 120);
+  });
+
+  it('flying: a teleport that replaces one still waiting keeps the altitude from before both', () => {
+    const { h, log, me } = host('fly', { loaded: () => false, y: 900 });
+    h.hold = (x, y, z) => Object.assign(me, { x, y, z });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20 });
+    t.update(0);
+    assert.equal(me.y, 102);
+    void t.go(-300, 0);
+    assert.equal(log.placed[0]!.y, 900);
+  });
+
+  it('walking to a pasted position inside a building: outside its wall, with the heading asked for', () => {
+    const { h, log } = host('walk');
+    const t = new Teleporter(h);
+    void t.go(32, 0, { yaw: Math.PI });
+    t.update(0);
+    assert.deepEqual([log.placed[0]!.how, log.placed[0]!.yaw], ['outside', Math.PI]);
+  });
+
+  it('a gap inside the extent: refused without a map there, held when the world can open it', () => {
+    const { h, log } = host('fly');
+    h.covers = (x) => x < 2000;
+    void new Teleporter(h).go(3000, 0);
+    assert.equal(log.placed.length, 0);
+    assert.match(log.notes.at(-1)!, /No map there yet/);
+    h.reaches = () => true;
+    const t = new Teleporter(h);
+    void t.go(3000, 0);
+    assert.ok(t.holding);
   });
 
   it('keeps the target inside the area', () => {
@@ -219,6 +310,17 @@ describe('teleporter', () => {
     assert.equal(t.update(TELEPORT.holdMs + 500), false);
     assert.equal(await done, true);
     assert.deepEqual([log.placed[0]!.x, log.placed[0]!.z], [20000, 0]);
+  });
+
+  it('flying to a pasted position in a block not open yet: at its height above the ground that arrived', async () => {
+    const { h, log, state } = farHost('fly');
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0, { above: 30, yaw: -0.5 });
+    t.update(0);
+    state.joined = state.loaded = true;
+    t.update(500);
+    assert.equal(await done, true);
+    assert.deepEqual([log.placed[0]!.y, log.placed[0]!.yaw], [130, -0.5]);
   });
 
   it('a far point whose block never loads: back where the player was', async () => {
