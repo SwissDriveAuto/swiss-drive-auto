@@ -87,6 +87,17 @@ const PAGE = 100;
  */
 export const markersShown = (o: { always: boolean; removeTool: boolean; ticked: boolean }): boolean => o.always || (o.removeTool && o.ticked);
 
+/** The radius of a tree's crown, as its marker and its highlight draw it [m]. */
+const crownRadius = (t: { species: keyof typeof CROWN_RADIUS; scale: number }): number => CROWN_RADIUS[t.species] * t.scale;
+
+/**
+ * Whether a click `distance` metres from the tree asked about says yes to its removal. Around the tree there is some room
+ * for a click beside it; on a marker (`marker`: how far its middle is) only a click on the tree's own highlight counts,
+ * and only nearer to the tree than to the marker.
+ */
+export const confirmsTree = (o: { distance: number; radius: number; mpp: number; marker?: number }): boolean =>
+  o.marker === undefined ? o.distance <= Math.max(3, 8 * o.mpp) : o.distance <= Math.max(7 * o.mpp, o.radius) && o.distance <= o.marker;
+
 type Target =
   | { kind: 'building'; x: number; z: number; ref?: string; ring: Vec2[]; w: number; d: number; min?: Vector3; max?: Vector3 }
   | { kind: 'tree'; x: number; y: number; z: number; tree: PickedTree };
@@ -346,9 +357,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   mapClick(x: number, z: number, mpp: number): void {
     const a = this.ask;
     const marker = this.recordAt(x, z, mpp);
-    // a marker nearer to the click than the object asked about is meant instead of it: never a yes to the question
-    const nearer = !!a && !!marker && marker.distance < Math.hypot(a.target.x - x, a.target.z - z);
-    if (a?.where === 'map' && a.asking && !nearer && this.targetHit(a.target, x, z, mpp)) {
+    if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp, marker?.distance)) {
       void this.commit(a.target.kind === 'building' ? 'map' : 'race');
       return;
     }
@@ -367,8 +376,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     this.host.note(t('edit.removal.noTree'));
   }
 
-  private targetHit(t: Target, x: number, z: number, mpp: number): boolean {
-    if (t.kind === 'tree') return Math.hypot(t.x - x, t.z - z) <= Math.max(3, 8 * mpp);
+  private targetHit(t: Target, x: number, z: number, mpp: number, marker?: number): boolean {
+    if (t.kind === 'tree') return confirmsTree({ distance: Math.hypot(t.x - x, t.z - z), radius: crownRadius(t.tree), mpp, marker });
     return insideRing(t.ring, x, z);
   }
 
@@ -606,7 +615,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
         cross(X, Y, 6 * k);
       } else {
         c.beginPath();
-        c.arc(X, Y, Math.max(6 * k, ((r.tree ? CROWN_RADIUS[r.tree.species] * r.tree.scale : 3) / mpp) * k), 0, Math.PI * 2);
+        c.arc(X, Y, Math.max(6 * k, ((r.tree ? crownRadius(r.tree) : 3) / mpp) * k), 0, Math.PI * 2);
         c.fill();
         c.stroke();
         cross(X, Y, 3.5 * k);
@@ -623,7 +632,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       if (a.target.kind === 'building') ring(a.target.ring);
       else {
         c.beginPath();
-        c.arc(sx(a.target.x), sy(a.target.z), Math.max(7 * k, ((CROWN_RADIUS[a.target.tree.species] * a.target.tree.scale) / mpp) * k), 0, Math.PI * 2);
+        c.arc(sx(a.target.x), sy(a.target.z), Math.max(7 * k, (crownRadius(a.target.tree) / mpp) * k), 0, Math.PI * 2);
       }
       c.fill();
       c.stroke();
@@ -639,7 +648,9 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       let distance = Math.hypot(p.x - x, p.z - z);
       const pts = r.building?.ring?.map(([e, n]): Vec2 => [e - this.origin.e0, this.origin.n0 - n]);
       if (pts && insideRing(pts, x, z)) distance = Math.min(distance, 2 * mpp);
-      if (distance < (best?.distance ?? 10 * mpp)) best = { id: r.id, distance };
+      // the whole drawn circle of a tree counts, also when it is large on a near map
+      const reach = Math.max(10 * mpp, r.tree ? crownRadius(r.tree) : 0);
+      if (distance <= reach && distance < (best?.distance ?? Infinity)) best = { id: r.id, distance };
     }
     return best;
   }

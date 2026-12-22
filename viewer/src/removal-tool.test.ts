@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { markersShown } from './removal-tool.ts';
+import { confirmsTree, markersShown } from './removal-tool.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 
 describe('the markers of the removed objects on the map', () => {
@@ -18,5 +18,21 @@ describe('the markers of the removed objects on the map', () => {
 
   it('always show with the setting', () => {
     assert.equal(markersShown({ always: true, removeTool: false, ticked: false }), true);
+  });
+});
+
+describe('a click that confirms the removal of the tree asked about', () => {
+  it('may be a little beside the tree', () => {
+    assert.equal(confirmsTree({ distance: 2.9, radius: 2.64, mpp: 0.35 }), true);
+    assert.equal(confirmsTree({ distance: 3.1, radius: 2.64, mpp: 0.35 }), false);
+  });
+
+  it('is never one on the marker of another tree, beside the highlight', () => {
+    assert.equal(confirmsTree({ distance: 2.9, radius: 2.64, mpp: 0.35, marker: 3.2 }), false);
+  });
+
+  it('where the highlight and a marker overlap, is one nearer to the tree', () => {
+    assert.equal(confirmsTree({ distance: 1, radius: 2.64, mpp: 0.35, marker: 2 }), true);
+    assert.equal(confirmsTree({ distance: 2, radius: 2.64, mpp: 0.35, marker: 1 }), false);
   });
 });
