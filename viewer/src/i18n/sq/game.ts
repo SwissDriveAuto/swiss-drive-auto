@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Po ngarkohet…',
   'game.help.look': 'Mbaj shtypur një buton të miut dhe tërhiq për të parë përreth.',
   'game.help.vr': 'VR: leva e majtë të lëviz, leva e djathtë rrotullon me hapa. Majtas <kbd>X</kbd> çatia, <kbd>Y</kbd> kati tjetër; djathtas <kbd>A</kbd> matje 30 s, <kbd>B</kbd> mbishtresa.',
+  'game.help.vrNoHouse': 'VR: leva e majtë të lëviz, leva e djathtë rrotullon me hapa. Djathtas <kbd>A</kbd> matje 30 s, <kbd>B</kbd> mbishtresa.',
   'game.help.pad': '<strong>Leva e lojës</strong> (emrat e Xbox; PlayStation: <kbd>A</kbd> = Kryq, <kbd>B</kbd> = Rreth, <kbd>X</kbd> = Katror, <kbd>Y</kbd> = Trekëndësh, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Mbaj shtypur <kbd>Menu</kbd> për cilësimet.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -101,6 +102,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Fluturimi joaktiv: në këmbë',
   'game.fly.speed': 'Shpejtësia e fluturimit {kmh} km/h (me tastin e vrapimit deri në {max} km/h)',
   'game.hint.flying': 'Fluturim: {fly} për t’u ulur dhe për të ecur, {first}…{last} për të hyrë në shtëpi',
+  'game.hint.flyingNoHouse': 'Fluturim: {fly} për t’u ulur dhe për të ecur',
   'game.hint.onFoot': 'Në këmbë: po ecën ({fly} për të fluturuar, {drive} për të ngarë sërish)',
   'game.crouch.on': 'I përkulur',
   'game.crouch.off': 'Në këmbë',

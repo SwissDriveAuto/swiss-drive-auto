@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Cargando…',
   'game.help.look': 'Mantén pulsado un botón del ratón y arrastra para mirar alrededor.',
   'game.help.vr': 'VR: el stick izquierdo mueve, el derecho gira por pasos. Izquierdo <kbd>X</kbd> tejado, <kbd>Y</kbd> planta siguiente; derecho <kbd>A</kbd> medición de 30 s, <kbd>B</kbd> superposición.',
+  'game.help.vrNoHouse': 'VR: el stick izquierdo mueve, el derecho gira por pasos. Derecho <kbd>A</kbd> medición de 30 s, <kbd>B</kbd> superposición.',
   'game.help.pad': '<strong>Mando</strong> (nombres de Xbox; PlayStation: <kbd>A</kbd> = Equis, <kbd>B</kbd> = Círculo, <kbd>X</kbd> = Cuadrado, <kbd>Y</kbd> = Triángulo, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Mantén pulsado <kbd>Menu</kbd> para los ajustes.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -101,6 +102,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Vuelo desactivado: a pie',
   'game.fly.speed': 'Velocidad de vuelo {kmh} km/h (con la tecla de correr hasta {max} km/h)',
   'game.hint.flying': 'Volando: {fly} para aterrizar y caminar, {first}…{last} para entrar en la casa',
+  'game.hint.flyingNoHouse': 'Volando: {fly} para aterrizar y caminar',
   'game.hint.onFoot': 'A pie: caminando ({fly} para volar, {drive} para volver a conducir)',
   'game.crouch.on': 'Agachado',
   'game.crouch.off': 'De pie',

@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Įkeliama…',
   'game.help.look': 'Laikyk nuspaudęs pelės mygtuką ir tempk, kad apsidairytum.',
   'game.help.vr': 'VR: kairė svirtelė – judėjimas, dešinė – posūkis šuoliais. Kairėje <kbd>X</kbd> – stogas, <kbd>Y</kbd> – kitas aukštas; dešinėje <kbd>A</kbd> – 30 s matavimas, <kbd>B</kbd> – perdanga.',
+  'game.help.vrNoHouse': 'VR: kairė svirtelė – judėjimas, dešinė – posūkis šuoliais. Dešinėje <kbd>A</kbd> – 30 s matavimas, <kbd>B</kbd> – perdanga.',
   'game.help.pad': '<strong>Žaidimų pultas</strong> (Xbox pavadinimai; PlayStation: <kbd>A</kbd> = Kryžiukas, <kbd>B</kbd> = Apskritimas, <kbd>X</kbd> = Kvadratas, <kbd>Y</kbd> = Trikampis, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Laikyk <kbd>Menu</kbd>, kad atvertum nustatymus.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -103,6 +104,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Skrydis išjungtas: eini pėsčiomis',
   'game.fly.speed': 'Skrydžio greitis {kmh} km/h (su bėgimo klavišu iki {max} km/h)',
   'game.hint.flying': 'Skrendi: {fly} – nusileisti ir eiti, {first}…{last} – įeiti į namą',
+  'game.hint.flyingNoHouse': 'Skrendi: {fly} – nusileisti ir eiti',
   'game.hint.onFoot': 'Pėsčiomis: eini ({fly} – skristi, {drive} – vėl vairuoti)',
   'game.crouch.on': 'Tupi',
   'game.crouch.off': 'Stovi',

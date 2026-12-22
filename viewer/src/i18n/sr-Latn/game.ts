@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Učitavanje…',
   'game.help.look': 'Drži dugme miša i povlači da gledaš okolo.',
   'game.help.vr': 'VR: levi džojstik pomera, desni okreće u koracima. Levo <kbd>X</kbd> krov, <kbd>Y</kbd> sledeći sprat; desno <kbd>A</kbd> merenje od 30 s, <kbd>B</kbd> overlej.',
+  'game.help.vrNoHouse': 'VR: levi džojstik pomera, desni okreće u koracima. Desno <kbd>A</kbd> merenje od 30 s, <kbd>B</kbd> overlej.',
   'game.help.pad': '<strong>Gejmped</strong> (Xbox nazivi; PlayStation: <kbd>A</kbd> = Krstić, <kbd>B</kbd> = Kružić, <kbd>X</kbd> = Kvadrat, <kbd>Y</kbd> = Trougao, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Drži <kbd>Menu</kbd> za podešavanja.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -102,6 +103,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Letenje isključeno: hodaš',
   'game.fly.speed': 'Brzina letenja {kmh} km/h (sa tasterom za trčanje do {max} km/h)',
   'game.hint.flying': 'Letiš: {fly} da sletiš i hodaš, {first}…{last} da uđeš u kuću',
+  'game.hint.flyingNoHouse': 'Letiš: {fly} da sletiš i hodaš',
   'game.hint.onFoot': 'Peške: hodaš ({fly} da letiš, {drive} da opet voziš)',
   'game.crouch.on': 'Čučiš',
   'game.crouch.off': 'Stojiš',

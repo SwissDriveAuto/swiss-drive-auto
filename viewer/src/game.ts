@@ -38,7 +38,7 @@ import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
-import { actionSpec, keyText, padText, type ActionId } from './bindings.ts';
+import { actionSpec, keyText, padText, type ActionId, type Bindings } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
@@ -48,7 +48,7 @@ import { obstacleRules } from './obstacles.ts';
 import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
-import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
+import { helpHidden, noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
@@ -170,6 +170,8 @@ export interface LoadingScreen {
 export interface GameOptions {
   /** The element the game builds its screen in (it gets the class `yourmap-game`; the HUD is fixed to the window). */
   container: HTMLElement;
+  /** The game's name at the top of the help, shown as text; undefined: "Your Map, Your Rules". */
+  gameName?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
   source?: TileSource;
   /** The house package; undefined: no house. */
@@ -265,6 +267,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const statusEl = $('status');
   const splash: LoadingScreen = options.loading ?? { step() {}, done() {}, fail() {} };
   const helpEl = $('help');
+  if (options.gameName !== undefined) $('help-title').textContent = options.gameName;
   const driveKeysEl = $('drive-keys');
   const attributionEl = $('attribution');
   const hud = new Hud($('stats'), $('stats-box'), $('message'), $('location'));
@@ -346,6 +349,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let floors: Floor[] = [];
   let roof: Object3D | undefined;
   let house: Group | undefined;
+  /** Whether the house loaded to the end: only then the help names its keys (a failed load leaves `house` half built). */
+  let houseReady = false;
   /** The scenery around the house: the world package (streamed by distance). */
   let scenery: Scenery | undefined;
   /** The same, when it is a world package. */
@@ -528,9 +533,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     gamepad.mapper.bindings = s.bindings;
     Object.assign(gamepad.mapper.options, padOptions(o));
-    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), s.bindings, keyLayout, [...hiddenActions]);
-    renderPadLayout($<HTMLTableElement>('help-pad-keys'), s.bindings, [...hiddenActions]);
+    renderHelpPanels(s.bindings);
     renderDriveKeys(driveKeysEl, s.bindings, keyLayout);
+  }
+
+  /** The help and the pad layout; without a house (also: not loaded yet, or failed to load) they name none of its keys. */
+  function renderHelpPanels(b: Bindings): void {
+    const hide = helpHidden(hiddenActions, houseReady);
+    renderHelp($<HTMLTableElement>('help-keys'), $('help-drive'), $('help-lock'), b, keyLayout, hide);
+    renderPadLayout($<HTMLTableElement>('help-pad-keys'), b, hide);
+    // the engine's own catalog text, with its <kbd> tags
+    $('help-vr').innerHTML = t(houseReady ? 'game.help.vr' : 'game.help.vrNoHouse');
   }
 
   /** Applies and saves settings (the settings page, plugins) and tells the plugins. */
@@ -913,6 +926,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       splash.step(t('game.loading.house'), 0.7, 0.8);
       const surfaces = await loadHouse(houseFiles, plan, loader, !!options.house?.interior);
       alive();
+      houseReady = true;
+      renderHelpPanels(settings.bindings);
       info.push(t(roof ? 'game.status.houseRoof' : 'game.status.house', { floors: floors.length, surfaces }));
     }
 
@@ -983,7 +998,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      showHint(t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }));
+      showHint(houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
     } else {
       const start = spawns[0]!;
       walker.respawnTo.set(start.x, start.y, start.z);

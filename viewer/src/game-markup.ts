@@ -38,12 +38,12 @@ export const gameMarkup = (): string => `
     <div id="drive-keys" class="panel small"></div>
   </div>
   <div id="help" class="panel">
-    <strong>Your Map, Your Rules</strong>
+    <strong id="help-title">Your Map, Your Rules</strong>
     <p id="status">${t('game.help.loading')}</p>
     <p>${t('game.help.look')} <span id="help-lock"></span></p>
     <table id="help-keys"></table>
     <p id="help-drive" class="small"></p>
-    <p class="small">${t('game.help.vr')}</p>
+    <p id="help-vr" class="small"></p>
   </div>
   <div id="help-pad" class="panel pad-only">
     <p>${t('game.help.pad')}</p>

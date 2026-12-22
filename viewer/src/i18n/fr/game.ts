@@ -11,6 +11,7 @@ export const game: Messages<typeof en> = {
   'game.help.loading': 'Chargement…',
   'game.help.look': 'Maintiens un bouton de la souris et fais glisser pour regarder autour de toi.',
   'game.help.vr': 'VR : le stick gauche déplace, le stick droit pivote par crans. Gauche <kbd>X</kbd> toit, <kbd>Y</kbd> étage suivant ; droit <kbd>A</kbd> mesure de 30 s, <kbd>B</kbd> superposition.',
+  'game.help.vrNoHouse': 'VR : le stick gauche déplace, le stick droit pivote par crans. Droit <kbd>A</kbd> mesure de 30 s, <kbd>B</kbd> superposition.',
   'game.help.pad': '<strong>Manette</strong> (noms Xbox ; PlayStation : <kbd>A</kbd> = Croix, <kbd>B</kbd> = Rond, <kbd>X</kbd> = Carré, <kbd>Y</kbd> = Triangle, <kbd>View</kbd> = Share / Create, <kbd>Menu</kbd> = Options). Maintiens <kbd>Menu</kbd> pour les réglages.',
 
   // the frame-rate box (hud.ts, game.ts)
@@ -101,6 +102,7 @@ export const game: Messages<typeof en> = {
   'game.fly.off': 'Vol désactivé : à pied',
   'game.fly.speed': 'Vitesse de vol {kmh} km/h (avec la touche de course jusqu’à {max} km/h)',
   'game.hint.flying': 'En vol : {fly} pour atterrir et marcher, {first}…{last} pour entrer dans la maison',
+  'game.hint.flyingNoHouse': 'En vol : {fly} pour atterrir et marcher',
   'game.hint.onFoot': 'À pied : tu marches ({fly} pour voler, {drive} pour conduire à nouveau)',
   'game.crouch.on': 'Accroupi',
   'game.crouch.off': 'Debout',
