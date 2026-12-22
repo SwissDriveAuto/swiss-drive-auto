@@ -158,6 +158,8 @@ interface WorldUniforms {
   vtCloudShade: { value: number };
   /** The sun's glow in the haze (display colour). */
   vtGlow: { value: Vector3 };
+  /** The snow on the land, 0 (none) … 1 (the setting "Xmas Edition"). */
+  vtSnow: { value: number };
 }
 
 /**
@@ -176,7 +178,7 @@ function patchWorldMaterial(material: Material, uniforms: WorldUniforms, mode: '
       // (an instance's own place counts too: the parked cars and lamps are instances)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 vtLocal = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nvtLocal = instanceMatrix * vtLocal;\n#endif\nvtWorldPos = (modelMatrix * vtLocal).xyz;');
     let fragment = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;${CLOUD_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vtWorldPos;\nuniform vec4 vtEdge;\nuniform float vtEdgeWidth;\nuniform float vtCloudShade;\nuniform vec3 vtGlow;\nuniform float vtSnow;${CLOUD_GLSL}`)
       .replace(
         '#include <fog_fragment>',
         `#include <fog_fragment>
@@ -331,6 +333,7 @@ export interface FrameState {
   heightAboveGround: number;
   /** Whether the camera is inside the house. */
   indoor: boolean;
+  /** Whether the ground shows the game look (not the aerial imagery). */
   gameGround: boolean;
 }
 
@@ -358,6 +361,7 @@ export class Graphics {
     vtSunDir: { value: new Vector3(0, 1, 0) },
     vtCloudShade: { value: 0 },
     vtGlow: { value: srgb(ATMOS.sunColour).multiplyScalar(0.18) },
+    vtSnow: { value: 0 },
   };
   /** The map area: centre and half-sizes, once known. */
   private square: { cx: number; cz: number; hx: number; hz: number } | undefined;
@@ -372,6 +376,8 @@ export class Graphics {
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
   private indoor = 0;
+  /** The snow asked for, 0 … 1; it lies only in the game look (`update`). */
+  private snow = 0;
   private readonly renderer: WebGLRenderer;
   private readonly scene: Scene;
 
@@ -407,6 +413,11 @@ export class Graphics {
     if (on === this.shadowsOn) return;
     this.shadowsOn = on;
     this.apply();
+  }
+
+  /** How much snow lies on the land, 0 … 1. The aerial imagery stays as photographed: snow shows in the game look only. */
+  setSnow(amount: number): void {
+    this.snow = MathUtils.clamp(amount, 0, 1);
   }
 
   /** Entering or leaving a WebXR session: the session always gets the cheap path. */
@@ -543,6 +554,7 @@ export class Graphics {
   update(camera: Camera & { far: number }, state: FrameState, dt: number): void {
     const s = this.settings;
     this.uniforms.vtTime.value += dt;
+    this.uniforms.vtSnow.value = state.gameGround ? this.snow : 0;
     if (this.sky.visible) {
       // Keep the package's visibility for aerial imagery and high flight.
       const ground = state.gameGround ? 1 - MathUtils.smoothstep(state.heightAboveGround, 30, 500) : 0;

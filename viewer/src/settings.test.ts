@@ -74,6 +74,18 @@ describe('settings storage', () => {
     assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
   });
 
+  it('has the Xmas Edition off by default, also in settings stored before it, and keeps it', () => {
+    assert.equal(DEFAULT_OPTIONS.xmasEdition, false);
+    assert.equal(fromStored({ version: 1, options: { trees: false } }).settings.options.xmasEdition, false);
+    const s = defaultSettings();
+    s.options.xmasEdition = true;
+    assert.deepEqual(toStored(s).options, { xmasEdition: true });
+    assert.equal(fromStored(toStored(s)).settings.options.xmasEdition, true);
+    const { settings, warnings } = fromStored({ version: 1, options: { xmasEdition: 1 } });
+    assert.equal(settings.options.xmasEdition, false);
+    assert.equal(warnings.length, 1);
+  });
+
   it('reads a numeric ?quality= as an option and leaves a level name to the game (it parses names itself)', () => {
     assert.deepEqual(urlOptions(new URLSearchParams('quality=1')), { quality: 1 });
     assert.deepEqual(urlOptions(new URLSearchParams('quality=lowest')), {});

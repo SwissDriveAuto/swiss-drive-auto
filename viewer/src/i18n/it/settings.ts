@@ -123,6 +123,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.facades': 'Facciate: finestre, muri e tegole',
   'settings.option.buildingLook.choice.coloured': 'Colorati: tetti dalle immagini aeree, muri intonacati',
   'settings.option.buildingLook.choice.plain': 'Semplici: un colore per i muri e uno per il tetto',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'la neve copre il paesaggio nell’aspetto di gioco; le immagini aeree restano senza neve e la guida non cambia',
   'settings.option.showStats.label': 'Riquadro del frame rate (in alto a sinistra)',
   'settings.option.showStats.note': 'anche la sua ×',
   'settings.option.helpLevel.label': 'Aiuto tasti sullo schermo',

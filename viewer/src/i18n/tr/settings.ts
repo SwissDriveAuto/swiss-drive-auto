@@ -123,6 +123,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.facades': 'Cepheler: pencereler, duvarlar ve kiremitler',
   'settings.option.buildingLook.choice.coloured': 'Renkli: hava fotoğrafından çatılar, sıvalı duvarlar',
   'settings.option.buildingLook.choice.plain': 'Sade: tek duvar ve tek çatı rengi',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'oyun görünümünde araziyi kar kaplar; hava fotoğrafı karsız kalır ve sürüş değişmez',
   'settings.option.showStats.label': 'Kare hızı kutusu (sol üstte)',
   'settings.option.showStats.note': 'ayrıca onun × düğmesi',
   'settings.option.helpLevel.label': 'Ekranda tuş yardımı',

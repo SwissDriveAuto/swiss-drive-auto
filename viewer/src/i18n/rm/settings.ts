@@ -123,6 +123,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.facades': 'Fatschadas: fanestras, paraids e quadrels dal tetg',
   'settings.option.buildingLook.choice.coloured': 'Colurads: tetgs dals maletgs aerials, paraids smaltadas',
   'settings.option.buildingLook.choice.plain': 'Simpels: ina colur per las paraids ed ina per il tetg',
+  'settings.option.xmasEdition.label': 'Xmas Edition',
+  'settings.option.xmasEdition.note': 'la naiv cuvra la cuntrada en l’aspect dal gieu; ils maletgs aerials restan senza naiv ed il manischar na sa mida betg',
   'settings.option.showStats.label': 'Chascha dals maletgs per secunda (sisum a sanestra)',
   'settings.option.showStats.note': 'er ses ×',
   'settings.option.helpLevel.label': 'Agid da las tastas sin il visur',
