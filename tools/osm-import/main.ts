@@ -19,6 +19,7 @@ import { nationOutline } from '../map/world/national.ts';
 import { readAddresses } from '../map/world/address.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { filesRect } from '../blocks/build.ts';
+import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
@@ -164,9 +165,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (strip) {
     const mask = new Uint8Array(cols * rows);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (trees(wide.minE + (c + 0.5) * GSD, wide.maxN - (r + 0.5) * GSD)) mask[r * cols + c] = 1;
-    // the files near the border, and those beside a cell without one, where the open data goes on
-    const swiss = await SwissGround.read(strip.terrainTiles.filter(({ rect: t }) => nearOutside(strip.border, t.minE / KM, t.minN / KM) || [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => !strip.terrain.has(`${t.minE / KM + i},${t.minN / KM + j}`)))));
-    seam = joinHeights({ heights: grid, trees: shareAround(mask, cols, rows), lakes: lakeShare }, swiss, strip.terrain);
+    // the cells that get open data, and the Swiss files beside them or near the border
+    const beyond = new Set(area.ring.map((c) => `${c.minE / KM},${c.minN / KM}`).filter((c) => !strip.terrain.has(c)));
+    const beside = new Set(withMargin([...beyond], 1));
+    const swiss = await SwissGround.read(strip.terrainTiles.filter(({ rect: t }) => beside.has(`${t.minE / KM},${t.minN / KM}`) || nearOutside(strip.border, t.minE / KM, t.minN / KM)));
+    seam = joinHeights({ heights: grid, trees: shareAround(mask, cols, rows), lakes: lakeShare }, swiss, beyond);
     open = seam.open;
     ground = swiss.joined(open);
     const span = (v: [number, number] | undefined): string => (v ? `${v[0].toFixed(1)} to ${v[1].toFixed(1)} m` : 'not measured');

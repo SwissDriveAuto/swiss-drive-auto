@@ -42,7 +42,8 @@ function openGround(height: Heights, trees: (e: number, n: number) => boolean = 
   return { heights, trees: shareAround(wooded, WIDTH, HEIGHT), lakes };
 }
 
-const COVERED = new Set(['2609,1202']);
+/** The cells round the only Swiss one. */
+const BEYOND = new Set(['2608,1201', '2608,1202', '2608,1203', '2609,1201', '2609,1203', '2610,1201', '2610,1202', '2610,1203']);
 /** A hillside, 20% to the east and a little to the north. */
 const hill: Heights = (e, n) => 400 + (e - 2609000) / 5 + (n - 1202000) / 20;
 const near = (value: number, wanted: number, within: number, what = ''): void => assert.ok(Math.abs(value - wanted) <= within, `${what} ${value}, not ${wanted} ± ${within}`);
@@ -53,9 +54,9 @@ test('two height grids with a known offset join without a step, and the Swiss si
     const swiss = await SwissGround.read([swissTile]);
     // 7 m too high, and a wave of ±4 m along the edge on top, which no offset can take away
     const wave = (n: number): number => 4 * Math.sin(((n - 1202000) * 2 * Math.PI) / 250);
-    const seam = joinHeights(openGround((e, n) => hill(e, n) + 7 + wave(n)), swiss, COVERED);
-    // the cells round the only Swiss one, also across its corners
-    assert.deepEqual([...seam.fine].sort(), ['2608,1201', '2608,1202', '2608,1203', '2609,1201', '2609,1203', '2610,1201', '2610,1202', '2610,1203']);
+    const seam = joinHeights(openGround((e, n) => hill(e, n) + 7 + wave(n)), swiss, BEYOND);
+    // also across the corners
+    assert.deepEqual([...seam.fine].sort(), [...BEYOND]);
     near(seam.offset.open![0], -7, 0.6, 'offset');
     assert.equal(seam.offset.forest, undefined);
     assert.ok(seam.difference[1] < seam.difference[0]);
@@ -83,7 +84,7 @@ test('forest and open ground each get their own offset', async () => {
     const swiss = await SwissGround.read([await tile('2609-1202', 2, hill)]);
     // the southern half is wooded on both sides: the open data shows the tree tops
     const wooded = (_e: number, n: number): boolean => n < 1202500;
-    const seam = joinHeights(openGround((e, n) => hill(e, n) + (wooded(e, n) ? 15 : 1), wooded), swiss, COVERED);
+    const seam = joinHeights(openGround((e, n) => hill(e, n) + (wooded(e, n) ? 15 : 1), wooded), swiss, BEYOND);
     near(seam.offset.open![0], -1, 0.1, 'open ground');
     near(seam.offset.forest![0], -15, 0.1, 'forest');
     for (const n of [1202205, 1202805]) near(seam.open(EDGE + 600, n), hill(EDGE + 600, n), 0.1, `beyond the blend at ${n}:`);
@@ -95,7 +96,7 @@ test('a lake stays level where its shore is moved', async () => {
     // the lake lies beyond the edge only; along the edge the open data is 12 m too high in the north
     const lake = (e: number): boolean => e > EDGE + 40;
     const swiss = await SwissGround.read([await tile('2609-1202', 2, () => 300)]);
-    const seam = joinHeights(openGround((e, n) => (lake(e) ? 300 : n > 1202700 ? 312 : 300), undefined, lake), swiss, COVERED);
+    const seam = joinHeights(openGround((e, n) => (lake(e) ? 300 : n > 1202700 ? 312 : 300), undefined, lake), swiss, BEYOND);
     for (let n = 1202055; n < 1202950; n += 50) near(seam.open(EDGE + 65, n), 300, 0.01, `the lake at ${n}:`);
     near(seam.open(EDGE + 1, 1202850), 300, 0.2, 'the shore');
   });
@@ -104,12 +105,11 @@ test('a lake stays level where its shore is moved', async () => {
 test('the edge runs round the holes of a file, and not along a cell whose file was not read', async () => {
   await withTiles(async (tile) => {
     const swiss = await SwissGround.read([await tile('2609-1202', 10, (e, n) => (e > 2609400 && e < 2609600 && n > 1202400 && n < 1202600 ? -9999 : 5))]);
-    const all = new Set(['2608,1202', '2610,1202', '2609,1201', '2609,1203', '2609,1202']);
-    const edge = swiss.edge(all);
+    const edge = swiss.edge(new Set());
     assert.equal(edge.length, 400);
     assert.ok(edge.every(([e, n, h]) => h === 5 && e > 2609390 && e < 2609610 && n > 1202390 && n < 1202610));
-    // the eastern neighbour has none
-    assert.equal(swiss.edge(new Set([...all].filter((c) => c !== '2610,1202'))).length, 900);
+    // open data in the cell to the east
+    assert.equal(swiss.edge(new Set(['2610,1202'])).length, 900);
   });
 });
 

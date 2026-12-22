@@ -75,15 +75,16 @@ export class SwissGround {
     }
   }
 
-  /** The pixels beside one without data; a cell in `covered` has a file, also when it was not read. */
-  edge(covered: ReadonlySet<string>): EdgePoint[] {
+  /** The pixels where the open data goes on: beside a hole, or beside one of the cells it fills (`beyond`). */
+  edge(beyond: ReadonlySet<string>): EdgePoint[] {
     const out: EdgePoint[] = [];
     for (const [key, heights] of this.cells) {
       const [e, n] = key.split(',').map((v) => Number(v) * SIDE) as [number, number];
       const empty = (c: number, r: number): boolean => {
         if (c >= 0 && r >= 0 && c < SIDE && r < SIDE) return Number.isNaN(heights[r * SIDE + c]!);
         const beside = `${Math.floor((e + c) / SIDE)},${Math.floor((n + r) / SIDE)}`;
-        return this.cells.has(beside) ? Number.isNaN(this.at(e + c, n + r)) : !covered.has(beside);
+        // another cell of the country may only not have been read
+        return this.cells.has(beside) ? Number.isNaN(this.at(e + c, n + r)) : beyond.has(beside);
       };
       for (let r = 0; r < SIDE; r++)
         for (let c = 0; c < SIDE; c++) {
@@ -200,7 +201,7 @@ function offsetGrid(rect: Rect, found: ReadonlyMap<string, readonly number[]>): 
 
 /** Side of the squares the points of the edge are kept in, m. */
 const BIN = 100;
-/** A cell without a Swiss file this near to the edge gets heights as fine as the Swiss ones, m. */
+/** A cell of the open data this near to the edge gets heights as fine as the Swiss ones, m. */
 const FINE_REACH = 20;
 
 /** What differs along the edge of the Swiss heights, spread over the ground beside it. */
@@ -263,7 +264,7 @@ class EdgeDifference {
 export interface Seam {
   /** The open heights as the map takes them: moved by the offset and joined to the Swiss ones. */
   open: Heights;
-  /** The cells without a Swiss file beside the edge, whose heights must be written as fine as the Swiss ones. */
+  /** The cells of the open data beside the edge, whose heights must be written as fine as the Swiss ones. */
   fine: ReadonlySet<string>;
   /** Length of the edge, km. */
   length: number;
@@ -273,8 +274,8 @@ export interface Seam {
   difference: [before: number, after: number];
 }
 
-/** Fits the open heights to the Swiss ones; `covered` lists the cells with a Swiss file. The Swiss heights stay as they are. */
-export function joinHeights(ground: OpenGround, swiss: SwissGround, covered: ReadonlySet<string>): Seam {
+/** Fits the open heights to the Swiss ones; `beyond` lists the cells that get open data. The Swiss heights stay as they are. */
+export function joinHeights(ground: OpenGround, swiss: SwissGround, beyond: ReadonlySet<string>): Seam {
   const { heights } = ground;
   const raw: Heights = (e, n) => sampleRaster(heights, e, n);
   const trees = { ...heights, data: ground.trees };
@@ -311,14 +312,14 @@ export function joinHeights(ground: OpenGround, swiss: SwissGround, covered: Rea
   const [all, water]: [number[], number[]] = [[], []];
   const fine = new Set<string>();
   const sizes: [number[], number[]] = [[], []];
-  for (const [e, n, h] of swiss.edge(covered)) {
+  for (const [e, n, h] of swiss.edge(beyond)) {
     if (!inRect(e, n)) continue;
     const rest = h - base(e, n);
     all.push(e, n, rest);
     if (sampleRaster(lakes, e, n) > 0.5) water.push(e, n, rest);
     sizes[0].push(Math.abs(h - raw(e, n)));
     sizes[1].push(Math.abs(rest));
-    for (const x of [-FINE_REACH, FINE_REACH]) for (const y of [-FINE_REACH, FINE_REACH]) if (!covered.has(keyOf(e + x, n + y))) fine.add(keyOf(e + x, n + y));
+    for (const x of [-FINE_REACH, FINE_REACH]) for (const y of [-FINE_REACH, FINE_REACH]) if (beyond.has(keyOf(e + x, n + y))) fine.add(keyOf(e + x, n + y));
   }
   const [land, lake] = [new EdgeDifference(all), new EdgeDifference(water)];
   const range = ({ data }: Raster, map: ReadonlyMap<string, unknown>): [number, number] | undefined => {
