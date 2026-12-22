@@ -1231,7 +1231,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function setupRaces(v: Scenery, store: UserStore): void {
     const groundAt = (x: number, z: number): number | undefined => {
       const t = v.terrainHeightAt(x, z);
-      return t === undefined ? undefined : (driving?.groundAt(x, z, t) ?? t);
+      if (t === undefined) return undefined;
+      // a junction on a bridge is meant, not the road under it
+      return driving?.groundAt(x, z, Math.max(t, driving.world.roads.junctionAt(x, z) ?? t)) ?? t;
     };
     const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({

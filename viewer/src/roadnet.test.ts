@@ -293,6 +293,10 @@ describe('a junction on a bridge over a road', () => {
     for (let x = -20; x <= 20; x += 0.5) for (const near of [506, 1e4]) assert.equal(roads.groundAt(x, 0, near, 499.9), 506, `at x ${x}`);
   });
 
+  it('gives the height on the bridge to who asks from the junction (race gates)', () => {
+    assert.equal(roads.groundAt(0, 0, Math.max(499.9, roads.junctionAt(0, 0)!), 499.9), 506);
+  });
+
   it('still lifts the car onto a junction that lies on higher ground', () => {
     assert.equal(roads.groundAt(0, 0, 500, 505.9), 506);
   });
