@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
-import { BIKE_LOOKS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage } from './settings.ts';
+import { BIKE_LOOKS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -84,6 +84,17 @@ describe('settings storage', () => {
     const { settings, warnings } = fromStored({ version: 1, options: { xmasEdition: 1 } });
     assert.equal(settings.options.xmasEdition, false);
     assert.equal(warnings.length, 1);
+  });
+
+  it('shows bare trees with the Xmas Edition unless a season is chosen, also with settings stored before', () => {
+    const season = (options: object) => treeSeason(fromStored({ version: 1, options }).settings.options);
+    assert.equal(DEFAULT_OPTIONS.treeSeason, 0);
+    assert.equal(season({}), 'summer');
+    assert.equal(season({ xmasEdition: true }), 'winter');
+    assert.equal(season({ xmasEdition: true, treeSeason: 1 }), 'summer');
+    assert.equal(season({ treeSeason: 2 }), 'winter');
+    // a choice of a later version is kept in range
+    assert.equal(fromStored({ version: 1, options: { treeSeason: 9 } }).settings.options.treeSeason, TREE_SEASONS.length - 1);
   });
 
   it('reads a numeric ?quality= as an option and leaves a level name to the game (it parses names itself)', () => {

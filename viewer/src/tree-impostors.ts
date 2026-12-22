@@ -11,6 +11,10 @@
  *   and a little occlusion in the other, so the cards are lit by the sun and
  *   the sky like the 3D trees and fade into the haze. Mipmaps keep each
  *   picture's coverage, so a tree of a few pixels does not dissolve.
+ * - **Winter** (`ImpostorLayer.setBare`): pictures of their own, painted when
+ *   first needed, with the bare broadleaf of bare-trees.ts. A twig is far
+ *   thinner than a texel, so their alpha is the share the twigs cover, in
+ *   every mip level, and is drawn as such instead of as a crisp edge.
  * - **Cards** (`ImpostorLayer`): per cell one instanced quad mesh (both
  *   species), the same trees (position, size, turn, tint, rank) as the 3D
  *   step plants, so a tree that changes step stays where it was. The card
@@ -36,7 +40,9 @@ import {
   Vector3,
   type Material,
   type WebGLProgramParametersWithUniforms,
+  type WebGLRenderer,
 } from 'three';
+import { BARE_ALPHA_GLSL, bareCrown, crownStrokes, paintStrokes, twigColour } from './bare-trees.ts';
 import { hash } from './procedural.ts';
 import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
 
@@ -169,8 +175,28 @@ export interface ImpostorAtlas {
   normal: Uint8Array[];
 }
 
-/** Paints the four pictures: (0, 0) broadleaf side, (1, 0) conifer side, (0, 1) broadleaf from above, (1, 1) conifer from above. Rows run top-down. */
-export function impostorAtlas(cell = IMPOSTOR_CELL): ImpostorAtlas {
+/** Paints the bare broadleaf from the side or from above into one cell, whose first texel is (x0, y0). */
+function paintBare(top: boolean, colour: Uint8Array, normal: Uint8Array, size: number, cell: number, x0: number, y0: number): void {
+  const { height, crownR } = CARD.broadleaf;
+  const strokes = crownStrokes(bareCrown(CROWN_LOBES), top);
+  // the trunk, from the ground into the crown
+  if (!top) strokes.push({ a: [0, 0, 0, 0.33], b: [0, 5.5, 0, 0.2], shade: 0.8, normal: [0, 0, 1] });
+  const p = top ? paintStrokes(strokes, cell, 2 * crownR, -crownR, 8) : paintStrokes(strokes, cell, height, 0, 8);
+  const byte = (v: number) => Math.min(255, Math.max(0, Math.round(v * 255)));
+  for (let j = 0; j < cell; j++)
+    for (let i = 0; i < cell; i++) {
+      const k = j * cell + i;
+      const o = ((y0 + j) * size + x0 + i) * 4;
+      const covered = p.cover[k]! > 0;
+      // the gaps carry the twigs' mean colour, so filtering keeps it
+      const c = twigColour(covered ? p.shade[k]! : 1);
+      colour.set([...c.map((v) => byte(v * COLOUR_SCALE)), byte(p.cover[k]!)], o);
+      normal.set(covered ? [...[0, 1, 2].map((d) => byte(0.5 + 0.5 * p.normal[k * 3 + d]!)), 255] : [128, 128, 255, 255], o);
+    }
+}
+
+/** Paints the four pictures: (0, 0) broadleaf side, (1, 0) conifer side, (0, 1) broadleaf from above, (1, 1) conifer from above; `bare`: the broadleaf without leaves. Rows run top-down. */
+export function impostorAtlas(cell = IMPOSTOR_CELL, bare = false): ImpostorAtlas {
   const size = cell * 2;
   const colour = new Uint8Array(size * size * 4);
   const normal = new Uint8Array(size * size * 4);
@@ -182,6 +208,10 @@ export function impostorAtlas(cell = IMPOSTOR_CELL): ImpostorAtlas {
   ];
   const ss = 2; // supersampling per axis
   for (const [cx, cy, cast, frame] of cells) {
+    if (bare && cx === 0) {
+      paintBare(cy === 1, colour, normal, size, cell, 0, cy * cell);
+      continue;
+    }
     for (let j = 0; j < cell; j++)
       for (let i = 0; i < cell; i++) {
         let cov = 0;
@@ -225,13 +255,13 @@ export function impostorAtlas(cell = IMPOSTOR_CELL): ImpostorAtlas {
         normal[o + 3] = byte(0.7 + 0.3 * Math.max(0, facing));
       }
   }
-  return { size, colour: mips(colour, size, cell, true), normal: mips(normal, size, cell, false) };
+  return { size, colour: mips(colour, size, cell, bare ? [1] : [0, 1]), normal: mips(normal, size, cell, []) };
 }
 
-/** Mip levels of an atlas of 2 × 2 cells, box-filtered inside each cell; with `coverage`, alpha is scaled per cell so the share of texels over 0.5 stays that of level 0. */
-function mips(level0: Uint8Array, size: number, cell: number, coverage: boolean): Uint8Array[] {
+/** Mip levels of an atlas of 2 × 2 cells, box-filtered inside each cell; in the columns `keep`, alpha is scaled per cell so the share of texels over 0.5 stays that of level 0. */
+function mips(level0: Uint8Array, size: number, cell: number, keep: readonly number[]): Uint8Array[] {
   const out = [level0];
-  const target = coverage ? cellCoverage(level0, size, cell) : [];
+  const target = keep.length ? cellCoverage(level0, size, cell) : [];
   let prev = level0;
   let s = size;
   while (s > 1) {
@@ -244,7 +274,7 @@ function mips(level0: Uint8Array, size: number, cell: number, coverage: boolean)
           next[(j * n + i) * 4 + k] = (at(2 * i, 2 * j) + at(2 * i + 1, 2 * j) + at(2 * i, 2 * j + 1) + at(2 * i + 1, 2 * j + 1) + 2) >> 2;
         }
     const c = cell >> (out.length);
-    if (coverage && c >= 1) keepCoverage(next, n, c, target);
+    if (keep.length && c >= 1) keepCoverage(next, n, c, target, keep);
     out.push(next);
     prev = next;
     s = n;
@@ -263,9 +293,9 @@ function cellCoverage(data: Uint8Array, size: number, cell: number): number[] {
   return out;
 }
 
-function keepCoverage(data: Uint8Array, size: number, cell: number, target: number[]): void {
+function keepCoverage(data: Uint8Array, size: number, cell: number, target: number[], columns: readonly number[]): void {
   for (let cy = 0; cy < 2; cy++)
-    for (let cx = 0; cx < 2; cx++) {
+    for (const cx of columns) {
       const want = target[cy * 2 + cx]!;
       const alphas: number[] = [];
       for (let j = 0; j < cell; j++) for (let i = 0; i < cell; i++) alphas.push(data[((cy * cell + j) * size + cx * cell + i) * 4 + 3]!);
@@ -335,7 +365,11 @@ const VERTEX_BODY = /* glsl */ `
     // half of the trees mirrored, for variety
     vtUv = vec2(fract(vtR * 17.0) < 0.5 ? position.x : -position.x, position.y) + 0.5;
     vtTurnA = vtTree2.x;
-    vtTint = vtTreeTint(vtR);
+    #ifdef VT_BARE_TREES
+      vtTint = vtSpecies < 0.5 ? vtBareTint(vtR) : vtTreeTint(vtR);
+    #else
+      vtTint = vtTreeTint(vtR);
+    #endif
     // faded in where the 3D trees dither out, and with the cell (its new ranks only; out while it is replaced)
     vtFade = (1.0 - vtTreeSolid(vtD)) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
   }`;
@@ -369,7 +403,13 @@ const MAP_BODY = /* glsl */ `
     vtNormalAo = mix(vec4(vtNs.xyz * 2.0 - 1.0, vtNs.w), vec4(nt, vtNt.z * 2.0 - 1.0, vtNt.w), vtTop);
     // crisp edges close up, soft (alpha to coverage) far away; faded in where the 3D trees dither out
     float a = vtC.a;
-    a = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0) * vtFade;
+    float vtCrisp = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
+    #ifdef VT_BARE_TREES
+      // bare twigs: as much as they cover
+      a = vtSpecies < 0.5 ? vtBareAlpha(a * vtFade, fract(vtTurnA * 7.7)) : vtCrisp * vtFade;
+    #else
+      a = vtCrisp * vtFade;
+    #endif
     if (a < 0.02) discard;
     diffuseColor.rgb *= vtC.rgb * ${(1 / COLOUR_SCALE).toFixed(6)} * vtTint * vtNormalAo.w;
     diffuseColor.a = a;
@@ -384,7 +424,11 @@ export class ImpostorLayer {
   readonly root = new Group();
   private readonly material: MeshLambertMaterial;
   private readonly quad: InstancedBufferGeometry;
-  /** The pictures, painted when the cards are first needed (about 0.2 s). */
+  /** The pictures with and without leaves, each painted when first needed (about 0.2 s). */
+  private readonly pictures: Partial<Record<'leafy' | 'bare', { colour: DataTexture; normal: DataTexture }>> = {};
+  /** The broadleaf trees stand without leaves. */
+  private bare = false;
+  /** The pictures shown. */
   private readonly atlas: { vtAtlasC: { value: DataTexture | null }; vtAtlasN: { value: DataTexture | null } } = { vtAtlasC: { value: null }, vtAtlasN: { value: null } };
   private readonly cells: CellSet;
   private budget: TreeBudget | undefined;
@@ -397,7 +441,7 @@ export class ImpostorLayer {
     this.quad.setIndex([0, 1, 2, 0, 2, 3]);
     this.material = new MeshLambertMaterial({ color: 0xffffff, alphaToCoverage: true });
     this.material.name = 'tree-cards';
-    this.material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    this.material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
       Object.assign(shader.uniforms, uniforms, this.atlas);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>${VERTEX_HEAD}`)
@@ -407,8 +451,13 @@ export class ImpostorLayer {
         .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`)
         .replace('#include <map_fragment>', `#include <map_fragment>${MAP_BODY}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL_BODY}`);
+      if (this.bare) {
+        const msaa = renderer.getContext().getContextAttributes()?.antialias ? '#define VT_MSAA\n' : '';
+        shader.vertexShader = `#define VT_BARE_TREES\n${shader.vertexShader}`;
+        shader.fragmentShader = `${msaa}#define VT_BARE_TREES\n${shader.fragmentShader.replace('#include <common>', `#include <common>${BARE_ALPHA_GLSL}`)}`;
+      }
     };
-    this.material.customProgramCacheKey = () => 'vt-tree-cards';
+    this.material.customProgramCacheKey = () => (this.bare ? 'vt-tree-cards-bare' : 'vt-tree-cards');
     fade?.(this.material);
     this.cells = new CellSet(
       'card',
@@ -426,7 +475,27 @@ export class ImpostorLayer {
 
   /** Estimated GPU memory of the cards' instances and pictures, bytes. */
   get bytes(): number {
-    return this.cells.bytes + (this.atlas.vtAtlasC.value ? 2 * IMPOSTOR_CELL * IMPOSTOR_CELL * 4 * 4 * (4 / 3) : 0);
+    return this.cells.bytes + Object.keys(this.pictures).length * 2 * IMPOSTOR_CELL * IMPOSTOR_CELL * 4 * 4 * (4 / 3);
+  }
+
+  /** Broadleaf trees without leaves (winter) or with them, at the next update; the cards themselves stay. */
+  setBare(bare: boolean): void {
+    if (bare === this.bare) return;
+    this.bare = bare;
+    this.atlas.vtAtlasC.value = this.atlas.vtAtlasN.value = null;
+    this.material.needsUpdate = true;
+  }
+
+  /** The pictures of the season, painted at first use. */
+  private showPictures(): void {
+    const look = this.bare ? 'bare' : 'leafy';
+    let p = this.pictures[look];
+    if (!p) {
+      const atlas = impostorAtlas(IMPOSTOR_CELL, this.bare);
+      p = this.pictures[look] = { colour: atlasTexture(atlas.colour, atlas.size), normal: atlasTexture(atlas.normal, atlas.size) };
+    }
+    this.atlas.vtAtlasC.value = p.colour;
+    this.atlas.vtAtlasN.value = p.normal;
   }
 
   /** Plants, thins and drops the cells of the card step (after the 3D trees' update, which sets the shared uniforms); returns the time spent planting. */
@@ -437,11 +506,7 @@ export class ImpostorLayer {
       this.cells.clear();
       return 0;
     }
-    if (!this.atlas.vtAtlasC.value) {
-      const atlas = impostorAtlas();
-      this.atlas.vtAtlasC.value = atlasTexture(atlas.colour, atlas.size);
-      this.atlas.vtAtlasN.value = atlasTexture(atlas.normal, atlas.size);
-    }
+    if (!this.atlas.vtAtlasC.value) this.showPictures();
     const inner = b.radius * BAND;
     return this.cells.update(view, b.impostors, (near, far) => (far < inner || near >= b.impostors ? 0 : treeDensity(Math.max(near, inner), b)), src, budgetMs);
   }
@@ -499,7 +564,9 @@ export class ImpostorLayer {
     this.clear();
     this.quad.dispose();
     this.material.dispose();
-    this.atlas.vtAtlasC.value?.dispose();
-    this.atlas.vtAtlasN.value?.dispose();
+    for (const p of Object.values(this.pictures)) {
+      p.colour.dispose();
+      p.normal.dispose();
+    }
   }
 }

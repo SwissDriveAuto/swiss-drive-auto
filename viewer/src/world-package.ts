@@ -85,6 +85,7 @@ import { ImpostorLayer } from './tree-impostors.ts';
 import { Grass, type GrassGround, type GrassSource } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
+import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
@@ -559,6 +560,7 @@ export class WorldStreamer implements Scenery {
   private groundLook: GroundLook | undefined;
   private readonly trees: TreeLayer;
   private readonly cards: ImpostorLayer;
+  private season: TreeSeason = 'summer';
   private readonly street: StreetLife;
   private readonly streetSource: StreetSource;
   private readonly grass: Grass;
@@ -872,8 +874,10 @@ export class WorldStreamer implements Scenery {
   setLook(look: GroundLookId): GroundLookId {
     this.look = this.looks.includes(look) ? look : look === 'low' && this.looks.includes('high') ? 'high' : (this.looks[0] ?? 'high');
     this.tree.setLook(this.look);
-    if (this.look === 'game') this.groundLook ??= new GroundLook(this.opts.renderer.capabilities.getMaxAnisotropy());
-    else {
+    if (this.look === 'game') {
+      this.groundLook ??= new GroundLook(this.opts.renderer.capabilities.getMaxAnisotropy());
+      this.showSeason();
+    } else {
       this.trees.clear();
       this.cards.clear();
     }
@@ -936,6 +940,26 @@ export class WorldStreamer implements Scenery {
 
   get showTrees(): boolean {
     return this.treesOn;
+  }
+
+  /** The season the trees show, at once: near trees, far cards and the forest beyond. Their places, sizes and trunks stay. */
+  set treeSeason(season: TreeSeason) {
+    if (season === this.season) return;
+    this.season = season;
+    this.showSeason();
+  }
+
+  get treeSeason(): TreeSeason {
+    return this.season;
+  }
+
+  private showSeason(): void {
+    const bare = this.season === 'winter';
+    // (nothing is made for a season nobody sees: the aerial imagery has no trees)
+    if (this.look !== 'game') return;
+    this.trees.setBare(bare);
+    this.cards.setBare(bare);
+    if (this.groundLook) this.groundLook.bare.value = bare ? 1 : 0;
   }
 
   /** The tree trunks that collide now within `reach` of (x, z) (tests). */
