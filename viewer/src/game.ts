@@ -78,7 +78,7 @@ import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
-import { stackOverlays } from './map-screen.ts';
+import { stackOverlays, type MapAt } from './map-screen.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
 import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
@@ -1017,8 +1017,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Whether there is a map at (x, z): inside the world now, or where it can grow to. */
   function hasMap(x: number, z: number): boolean {
+    return mapAt(x, z) !== 'none';
+  }
+
+  /** Whether the world has ground at (x, z), loaded or loading (its extent may have gaps between blocks). */
+  function covers(x: number, z: number): boolean {
+    if (worldPkg) return !worldPkg.outside(x, z, 0) || worldPkg.loadingAt(x, z);
     const e = scenery?.extent;
-    return (!!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ) || worldReaches(x, z);
+    return !!e && x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
+  }
+
+  function mapAt(x: number, z: number): MapAt {
+    return covers(x, z) ? 'here' : worldReaches(x, z) ? 'far' : 'none';
   }
 
   /** Tells a world that grows (published-world.ts) where the player is, every half second: it opens the blocks within reach. */
@@ -1088,7 +1098,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       house: () => (house ? { x: placement.x, z: placement.z } : undefined),
       origin: v.origin,
-      playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: walker?.fly ? heightAboveGround() : 5 },
+      playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },
       terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
       note: (text) => hud.setNote(text),
       location: () => (effectiveOptions(settings, urlSettings).showAddress ? locationHud.line : ''),
@@ -1103,7 +1113,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
       teleport: teleportTo,
-      hasMap,
+      mapAt,
       teleportBinding() {
         const b = settings.bindings['map-teleport'];
         const pad = /^b(\d+)$/.exec(b.pad[0] ?? '');
@@ -1144,6 +1154,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       racing: () => !!races?.racing,
       extent: v.extent,
+      covers,
       ...(options.source?.reaches ? { reaches: worldReaches } : {}),
       ...tw,
       hold(x, y, z, yaw) {
@@ -2109,8 +2120,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   hud.copyText = () => {
     const p = playerPosition();
     if (!p || !scenery) return t('game.stats.noPosition');
-    return positionText(scenery.origin, { ...p, aboveGround: walker?.fly ? heightAboveGround() : 5 });
+    return positionText(scenery.origin, { ...p, aboveGround: heightToCopy() });
   };
+
+  /** The height above the ground in a copied link: the player's own over the terrain, as the start and the teleport read it. */
+  function heightToCopy(): number {
+    const p = playerPosition();
+    if (!p || !walker?.fly || driving?.active) return 5;
+    const g = scenery?.terrainHeightAt(p.x, p.z);
+    return g === undefined ? heightAboveGround() : p.y - g;
+  }
 
   function heightAboveGround(): number {
     if (!scenery || !walker?.fly) return 0;

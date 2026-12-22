@@ -27,6 +27,9 @@ function termsLinks(urls: readonly string[] | undefined): (Node | string)[] {
     .flatMap((url) => [' · ', Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: t('game.credits.terms') })]);
 }
 
+/** The map at a point: in the world now, in a block it can still open (`far`), or none. */
+export type MapAt = 'here' | 'far' | 'none';
+
 /** A search result: a place, or the position written in the field (a pasted link or coordinates). */
 type SearchHit = Omit<PlaceHit, 'kind'> & ({ kind: PlaceHit['kind'] } | { kind: 'position'; arrival: Arrival });
 
@@ -47,8 +50,8 @@ export interface MapScreenHost {
   clearDestination(): void;
   /** Teleports the player to the destination (and closes the map); undefined: no teleport here. */
   teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
-  /** Whether the world has a map at (x, z) or can open one there (a pasted position beyond the loaded area). */
-  hasMap?(x: number, z: number): boolean;
+  /** The world's map at (x, z), for a pasted position (absent: taken as there). */
+  mapAt?(x: number, z: number): MapAt;
   /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
   /** The keys that toggle the map (the `map` binding). */
@@ -687,6 +690,8 @@ export class MapScreen {
 
   /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
   private choose(hit: SearchHit): void {
+    // a block may have joined since the position was typed
+    if (hit.kind === 'position') hit = this.positionHit(this.search.value) ?? hit;
     const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
     // nothing published there: shown on the country outline, no destination (no map or route there)
     if (hit.noMap) {
@@ -732,10 +737,9 @@ export class MapScreen {
     if (!p) return undefined;
     const x = p.e - origin.e0;
     const z = origin.n0 - p.n;
-    const e = this.host.extent;
-    const loaded = x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ;
+    const map = this.host.mapAt?.(x, z) ?? 'here';
     const arrival: Arrival = { ...(p.above !== undefined ? { above: p.above } : {}), ...(p.heading !== undefined ? { yaw: yawOf(p.heading) } : {}) };
-    return { name: `${p.e}, ${p.n}`, kind: 'position', x, z, rank: 0, arrival, ...(loaded ? {} : this.host.hasMap?.(x, z) ? { far: true } : { noMap: true }) };
+    return { name: `${p.e}, ${p.n}`, kind: 'position', x, z, rank: 0, arrival, ...(map === 'far' ? { far: true } : map === 'none' ? { noMap: true } : {}) };
   }
 
   private showResults(hits: SearchHit[]): void {

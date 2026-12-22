@@ -48,6 +48,7 @@ describe('a pasted position', () => {
     assert.deepEqual(parsePosition('https://localhost:5181/?at=2600120,1200340,20,107'), full);
     assert.deepEqual(parsePosition('https://example.test/play?quality=low&at=2600120%2C1200340%2C20%2C107&roads=0#x'), full);
     assert.deepEqual(parsePosition('look here (https://example.test/?at=2600120,1200340,20,107).'), full);
+    assert.deepEqual(parsePosition('https://example.test/?at=2600120,1200340,20,%2B467'), full);
   });
 
   it('reads back what the copy button writes', () => {
@@ -67,7 +68,7 @@ describe('a pasted position', () => {
   });
 
   it('leaves names and unfinished input to the search by name', () => {
-    for (const text of ['', '2600120', '2600120,', '12,,5', 'Dorfstrasse 12, 3000', 'Station 4', 'https://example.test/?at=', 'https://example.test/?at=here,there', 'https://example.test/?race=1,2']) assert.equal(parsePosition(text), undefined, text);
+    for (const text of ['', '2600120', '2600120,', '12,,5', 'Dorfstrasse 12, 3000', 'Station 4', '12 34th Street', '2,600,120 1,200,340', `2600120,1200340,20,${'9'.repeat(310)}`, 'https://example.test/?at=', 'https://example.test/?at=here,there', 'https://example.test/?race=1,2']) assert.equal(parsePosition(text), undefined, text);
   });
 });
 

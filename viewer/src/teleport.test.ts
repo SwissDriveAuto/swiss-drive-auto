@@ -187,31 +187,64 @@ describe('teleporter', () => {
     const { h, log, me } = host('fly', { y: 900 });
     const t = new Teleporter(h);
     void t.go(-200, 0, { above: 20, yaw: 1.2 });
+    t.update(0);
     assert.equal(log.placed[0]!.y, 120);
     assert.equal(log.placed[0]!.yaw, 1.2);
     // it stays there while the tiles settle
-    t.update(0);
     t.update(TELEPORT.settleMs + 300);
     assert.equal(me.y, 120);
   });
 
   it('flying to a pasted position over a building: still clear of its roof', () => {
     const { h, log } = host('fly', { y: 900 });
-    void new Teleporter(h).go(40, 0, { above: 20 });
+    const t = new Teleporter(h);
+    void t.go(40, 0, { above: 20 });
+    t.update(0);
     assert.equal(log.placed[0]!.y, 135);
   });
 
-  it('flying to a pasted position whose ground is not known yet: down to its height once it is', () => {
+  it('flying to a pasted position whose ground is not known yet: held until it is, then at its height', () => {
     let loaded = false;
-    const { h, me } = host('fly', { loaded: () => loaded, y: 900 });
+    const { h, log, me } = host('fly', { loaded: () => loaded, y: 900 });
     h.ground = () => (loaded ? 100 : undefined);
     const t = new Teleporter(h);
     void t.go(-200, 0, { above: 20 });
-    assert.equal(me.y, 900);
+    assert.equal(t.update(0), true);
+    assert.equal(log.placed.length, 0);
     loaded = true;
-    t.update(0);
-    t.update(TELEPORT.settleMs + 300);
+    t.update(100);
     assert.equal(me.y, 120);
+  });
+
+  it('flying: a teleport that replaces one still waiting keeps the altitude from before both', () => {
+    const { h, log, me } = host('fly', { loaded: () => false, y: 900 });
+    h.hold = (x, y, z) => Object.assign(me, { x, y, z });
+    const t = new Teleporter(h);
+    void t.go(-200, 0, { above: 20 });
+    t.update(0);
+    assert.equal(me.y, 102);
+    void t.go(-300, 0);
+    assert.equal(log.placed[0]!.y, 900);
+  });
+
+  it('walking to a pasted position inside a building: outside its wall, with the heading asked for', () => {
+    const { h, log } = host('walk');
+    const t = new Teleporter(h);
+    void t.go(32, 0, { yaw: Math.PI });
+    t.update(0);
+    assert.deepEqual([log.placed[0]!.how, log.placed[0]!.yaw], ['outside', Math.PI]);
+  });
+
+  it('a gap inside the extent: refused without a map there, held when the world can open it', () => {
+    const { h, log } = host('fly');
+    h.covers = (x) => x < 2000;
+    void new Teleporter(h).go(3000, 0);
+    assert.equal(log.placed.length, 0);
+    assert.match(log.notes.at(-1)!, /No map there yet/);
+    h.reaches = () => true;
+    const t = new Teleporter(h);
+    void t.go(3000, 0);
+    assert.ok(t.holding);
   });
 
   it('keeps the target inside the area', () => {

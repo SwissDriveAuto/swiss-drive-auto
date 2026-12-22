@@ -76,12 +76,13 @@ export interface PositionInput {
  * without apostrophes. Undefined when the text is anything else (a name).
  */
 export function parsePosition(text: string): PositionInput | undefined {
-  const link = /(?:^|[?&])at=([^&#\s]*)/i.exec(text)?.[1]?.replace(/%2C/gi, ',');
-  // what follows the last number (a bracket, a full stop, a comma still being typed past) does not count
-  const parts = (link ?? text).replace(/['’]/g, '').replace(/[^\d]+$/, '').trim().split(/\s*[,;]\s*|\s+/);
-  if (parts.length < 2 || !parts.every((p) => /^[-+]?\d+(\.\d+)?$/.test(p))) return undefined;
+  const at = /(?:^|[?&])at=([^&#\s]*)/i.exec(text)?.[1];
+  // a link in a text: decoded as the browser does; the bracket or full stop after it does not count
+  const numbers = at === undefined ? text : (new URLSearchParams(`at=${at}`).get('at') ?? '').replace(/\D+$/, '');
+  const parts = numbers.replace(/['’]/g, '').trim().split(/\s*[,;]\s*|\s+/);
+  if (parts.length < 2 || parts.length > 4 || !parts.every((p) => /^[-+]?\d+(\.\d+)?$/.test(p) && Number.isFinite(Number(p)))) return undefined;
   const [e, n, above, heading] = parts.map(Number);
-  return { e: e!, n: n!, ...(above !== undefined ? { above } : {}), ...(heading !== undefined ? { heading } : {}) };
+  return { e: e!, n: n!, ...(above !== undefined ? { above } : {}), ...(heading !== undefined ? { heading: heading % 360 } : {}) };
 }
 
 /** Copies `text` to the clipboard and shows "Copied" on `button` for a moment. */

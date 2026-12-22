@@ -13,7 +13,7 @@ import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.t
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
 import type { OutlineLayer } from './map-overview.ts';
-import { MapScreen, type MapOverlay } from './map-screen.ts';
+import { MapScreen, type MapAt, type MapOverlay } from './map-screen.ts';
 import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
@@ -55,8 +55,8 @@ export interface NavigationHost {
   label?(x: number, z: number, kind: LabelKind): Promise<string>;
   /** Teleports to a point chosen on the map (teleport.ts). */
   teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
-  /** Whether the world has a map at (x, z) or can open one there. */
-  hasMap?(x: number, z: number): boolean;
+  /** The world's map at (x, z): there, not open yet (`far`), or none. */
+  mapAt?(x: number, z: number): MapAt;
   /** The teleport's keys, pad button and text (the `map-teleport` binding). */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
 }
@@ -163,7 +163,7 @@ export class Navigation {
         setDestination: (x, z, label, resolve, arrival) => this.setDestination(x, z, label, resolve, arrival),
         clearDestination: () => this.clearDestination(),
         ...(this.host.teleport ? { teleport: this.host.teleport } : {}),
-        ...(this.host.hasMap ? { hasMap: this.host.hasMap } : {}),
+        ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         isMapKey: (code) => this.host.isMapKey(code),
         attribution: `${this.host.attribution}; map, roads and names ${this.host.mapSource ?? 'swissTLM3D'}`,
@@ -387,8 +387,9 @@ export class Navigation {
     }
     const p = this.host.player();
     t.update(p.x, p.z);
-    // arrived: at the destination, or at the end of the road to it
-    if (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED)) {
+    // arrived: at the destination, or at the end of the road to it (not while the map is open: a point chosen near the
+    // player stays, to teleport to its height and heading)
+    if (!this.mapOpen && (Math.hypot(p.x - dest.x, p.z - dest.z) < ARRIVED || (r.length - t.s < ARRIVED && t.offset < ARRIVED))) {
       this.host.note(translate('map.nav.arrived', { place: dest.label }));
       this.clearDestination();
       this.panel.hidden = true;
