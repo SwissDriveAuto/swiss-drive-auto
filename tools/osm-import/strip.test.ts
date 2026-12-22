@@ -8,7 +8,7 @@ import type { MultiPolygon } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { Tables } from './features.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
-import { Border, filledHeights, joinGeoPackage, mostlyOutside, rowsOutside, stripCells } from './strip.ts';
+import { Border, filledHeights, joinedGround, joinGeoPackage, mostlyOutside, rowsOutside, stripCells } from './strip.ts';
 
 /** An invented country: a square of 9.5 km with a hole (an enclave) of 1 km. */
 const box = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d], [a, b]];
@@ -136,4 +136,26 @@ test('an enclave smaller than a cell is part of the strip', () => {
   assert.deepEqual(stripCells(small, 1, new Set(['2604,1204', '2605,1204'])), ['2604,1204']);
   assert.equal(small.inside([2604400, 1204400]), false);
   assert.equal(small.inside([2604100, 1204100]), true);
+});
+
+test('buildings and roads abroad stand on the swisstopo ground where the map shows it', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const rect = { minE: 2609000, minN: 1202000, maxE: 2610000, maxN: 1203000 };
+    const tile = async (name: string, height: (e: number, n: number) => number) => {
+      const file = path.join(dir, name);
+      await writeFile(file, heightTiff(rect.minE, rect.maxN, 100, 10, height, 2056));
+      return { file, rect };
+    };
+    const old = await tile('old.tif', () => 1);
+    // a slope to the east, with a hole in its north
+    const now = await tile('now.tif', (e, n) => (n > 1202700 ? -9999 : (e - 2609000) / 10));
+    const ground = await joinedGround([old, now], () => 480);
+    assert.equal(ground(2609700, 1202300), 70);
+    assert.equal(ground(2609700, 1202900), 480);
+    // the next cell has no file
+    assert.equal(ground(2610100, 1202300), 480);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });

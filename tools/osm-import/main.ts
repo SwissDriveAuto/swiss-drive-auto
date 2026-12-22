@@ -27,7 +27,7 @@ import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, treeCover, type Raster, type Scene } from './rasters.ts';
 import { pavements, roadTables } from './roads.ts';
 import { swissBuildings } from './swiss-buildings.ts';
-import { Border, filledHeights, joinGeoPackage, mostlyOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
+import { allInside, Border, filledHeights, joinedGround, joinGeoPackage, mostlyOutside, rowsOutside, STRIP_WIDTH, stripCells } from './strip.ts';
 
 const USAGE = `Usage: osm-import --osm <file.osm.pbf> --center <lat,lon> --size <km> --out <data-dir> [options]
        osm-import --frame lv95 <cells> [--osm <file.osm.pbf>] --out <data-dir> [options]
@@ -141,7 +141,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const built = builtCover(map, surface, crs.toWgs84({ e: (wide.minE + wide.maxE) / 2, n: (wide.minN + wide.maxN) / 2 }).lat);
   // a twentieth of the ground built over is enough to lift a 30 m pixel
   const terrain = bareGround(surface, (c, r) => built[r * surface.width + c]! / 0.05);
-  // the grid the tiles hold, so roads and buildings stand on the same ground as the terrain
+  // the grid the tiles hold
   const cols = (wide.maxE - wide.minE) / GSD;
   const rows = (wide.maxN - wide.minN) / GSD;
   const heights = new Float32Array(cols * rows);
@@ -151,7 +151,9 @@ export async function run(argv: string[], log: (line: string) => void = console.
       heights[r * cols + c] = sampleRaster(terrain, g.lon, g.lat, 0, true) + area.lift;
     }
   const grid = { x0: wide.minE, y0: wide.maxN, dx: GSD, dy: GSD, width: cols, height: rows, bands: 1, data: heights };
-  const ground = (e: number, n: number): number => sampleRaster(grid, e, n);
+  const open = (e: number, n: number): number => sampleRaster(grid, e, n);
+  // roads and buildings stand on the ground the map shows: swisstopo's, where its files reach beyond the border
+  const ground = strip ? await joinedGround(strip.terrainTiles.filter((t) => !allInside(strip.border, t.rect.minE / KM, t.rect.minN / KM)).sort((a, b) => a.entry.itemDate.localeCompare(b.entry.itemDate)), open) : open;
   let [low, high] = [Infinity, -Infinity];
   for (const h of heights) [low, high] = [Math.min(low, h), Math.max(high, h)];
   log(`terrain: ${low.toFixed(0)} to ${high.toFixed(0)} m`);
@@ -212,7 +214,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   for (const rect of area.ring) {
     const { minE: e, minN: n } = rect;
     const cell = `${e / KM}-${n / KM}_${GSD}_2056`;
-    if (!strip?.terrain.has(`${e / KM},${n / KM}`)) await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, ground, epsg), '2021-01-01T00:00:00Z');
+    if (!strip?.terrain.has(`${e / KM},${n / KM}`)) await pkg.add(TERRAIN_COLLECTION, 'terrain', `glo30_${cell}.tif`, heightTiff(e, n + KM, GSD, KM / GSD, open, epsg), '2021-01-01T00:00:00Z');
     if (strip?.imagery.has(`${e / KM},${n / KM}`)) continue;
     const image = images.get(`${e}-${n}`);
     if (!image) {
@@ -228,7 +230,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     // swisstopo's height files that end near the border: a copy with open data in the holes takes their place
     const ring = new Set(area.ring.map((r) => `${r.minE},${r.minN}`));
     for (const tile of strip.terrainTiles.filter((t) => ring.has(`${t.rect.minE},${t.rect.minN}`))) {
-      const full = await filledHeights(tile, ground);
+      const full = await filledHeights(tile, open);
       if (!full) continue;
       await pkg.add(TERRAIN_COLLECTION, 'terrain', `joined_${tile.entry.itemDate.slice(0, 10)}_${tile.rect.minE / KM}-${tile.rect.minN / KM}_${full.gsd}_2056.tif`, full.bytes, tile.entry.itemDate, 'part');
       replaced.add(tile.entry.asset);
