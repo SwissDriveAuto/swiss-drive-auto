@@ -52,7 +52,7 @@ test('two height grids with a known offset join without a step, and the Swiss si
     const swissTile = await tile('2609-1202', 2, hill);
     const swiss = await SwissGround.read([swissTile]);
     // 7 m too high, and a wave of ±4 m along the edge on top, which no offset can take away
-    const wave = (n: number): number => 4 * Math.sin((n - 1202000) / 60);
+    const wave = (n: number): number => 4 * Math.sin(((n - 1202000) * 2 * Math.PI) / 250);
     const seam = joinHeights(openGround((e, n) => hill(e, n) + 7 + wave(n)), swiss, COVERED);
     // the cells round the only Swiss one, also across its corners
     assert.deepEqual([...seam.fine].sort(), ['2608,1201', '2608,1202', '2608,1203', '2609,1201', '2609,1203', '2610,1201', '2610,1202', '2610,1203']);
