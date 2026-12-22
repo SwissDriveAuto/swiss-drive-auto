@@ -62,6 +62,13 @@ If personal information is found in the history, stop and tell the owner; do not
 - For each file you add, write its source link, author, licence and changes in a README next to it (example: `viewer/public/sounds/README.md`).
 - A model must fit the game: real size in metres, few triangles, small textures, the look of the objects around it.
 
+### Give back to OpenStreetMap
+
+- We use OpenStreetMap data, so we give improvements back. When you find or add something real that OpenStreetMap lacks or has wrong (a bench, a speed table, a chicane, a missing crossing), tell the person you work for and offer to prepare the edit: the place, the tags and the source.
+- Only what stands there today goes to OpenStreetMap, and only when a person knows it from the place or sees it in a source that OpenStreetMap allows. Never send invented objects, guesses of the build (for example guessed street lamps), temporary things, or anything from Google.
+- A person checks each edit and uploads it with their own OpenStreetMap account. Never upload, and never create map notes, on your own: OpenStreetMap needs a discussion with its community before any [automated edit](https://wiki.openstreetmap.org/wiki/Automated_Edits_code_of_conduct) or [import](https://wiki.openstreetmap.org/wiki/Import/Guidelines).
+- An edit shows its place and its author in public. Prepare none for the owner's home or its surroundings unless the owner asks for it, and keep the prepared files out of git (§1).
+
 ### Texts and languages
 
 - The game speaks every language in `LOCALES` (`viewer/src/i18n.ts`). Never hard-code a player-visible text, in English or any other language: add a key to the English catalog (`viewer/src/i18n/en/<namespace>.ts`) and the translated key to **every** other language in the same change, using the terms of `viewer/src/i18n/GLOSSARY.md`. `catalogs.test.ts` fails when a language misses a key or a placeholder.
