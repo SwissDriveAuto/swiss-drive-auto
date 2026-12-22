@@ -93,16 +93,16 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 
 Design for [issue #32](https://github.com/firepol-ai/your-map-your-rules/issues/32), December 2026. Nothing of it is built yet. It says which OpenStreetMap (OSM) data goes into the Swiss blocks, how it is matched with swisstopo, and under which terms. It follows the order of sources of the [cadastral survey design](../../docs/cadastral-survey.md): swissTLM3D, then the survey, then OSM, then a rule. The numbers come from the OSM extract of 2026-12-20 and swissTLM3D 2026 (see "What was measured").
 
-### Questions for the owner
+### Decided by the owner
 
-The design assumes the recommended answers.
+On 2026-12-22, in the pull request of this design:
 
-| # | Question | Recommended answer |
+| # | Question | Decision |
 |---|---|---|
-| 1 | Is the addition on by default? | Local builds: an option (`--osm`) until you approve a test block, then on, as for the survey. Published blocks: on by default too, but only after the credit and the terms are built (#58). A host can build and publish without it. |
-| 2 | A published layer that holds OSM data is under the ODbL as a whole. With this design these are the new `objects` layer, `roads`, `roadLines`, `ground`, the building layers when they use wall colours, and the barrier layer. `terrain` and `tunnels` follow when a road width comes from OSM, because both are fitted to the roads. Is that good? | Yes. It is the licence of our community map data already. The other layers keep the terms of swisstopo. |
+| 1 | Is the addition on by default? | No. It is an option (`--osm`), off by default: a build without it is the map of today. The owner looks at a test block first and then decides if it goes on. The same counts for published blocks, and these also wait for the credit and the terms (#58). |
+| 2 | May a published layer that holds OSM data be under the ODbL as a whole? With this design these are the new `objects` layer, `roads`, `roadLines`, `ground`, the building layers when they use wall colours, and the barrier layer. `terrain` and `tunnels` follow when a road width comes from OSM, because both are fitted to the roads. | Yes. It is the licence of our community map data already. The other layers keep the terms of swisstopo. |
 | 3 | Narrowings and chicanes are mapped as points, without their shape. May the game invent the shape? | Yes, but as a second step, marked as a guessed shape. Tables and humps come first, because a point is enough for them. |
-| 4 | May the agent create the new tasks and change the issues listed in "Tasks"? | Yes. |
+| 4 | May the agent create the new tasks and change the issues listed in "Tasks"? | Yes. Done on the same day. |
 
 ### Short answer
 
@@ -122,14 +122,14 @@ The design assumes the recommended answers.
 | Marked crossings (`highway=crossing`) | 69,300 of 101,600 | **Now** | Replace the guessed ones. The unmarked ones (`unmarked`, `informal`, `no`, `crossing:markings=no`) are kept as "no paint here" and are not drawn. | #43, #57 |
 | Street lamps | 84,000 | **Now** | Few, but at real places. The game guesses the other streets. | #43, #57 |
 | Traffic lights | 10,100 | **Now** | swisstopo has none. 69% say for which direction they are. | #43, #57 |
-| Benches | 114,700 | **Now** (data), drawn later | 51% stand more than 10 m from a paved road: more for a walk than for a drive. Only 2% have a direction. | #43, new task A |
-| Fountains and drinking water | 24,900 | **Now** (data), drawn later | swissTLM3D has only 272 (`Brunnen`), and the build does not read them. | #43, new task A |
-| Bus stops | 40,200 | **Now** (data), drawn later | A sign, and a shelter or a bench where tagged (44% and 37% have the tag). The stops of swissTLM3D stay for the search only: one point per stop, not per side of the road. | #43, new task A |
+| Benches | 114,700 | **Now** (data), drawn later | 51% stand more than 10 m from a paved road: more for a walk than for a drive. Only 2% have a direction. | #43, #157 |
+| Fountains and drinking water | 24,900 | **Now** (data), drawn later | swissTLM3D has only 272 (`Brunnen`), and the build does not read them. | #43, #157 |
+| Bus stops | 40,200 | **Now** (data), drawn later | A sign, and a shelter or a bench where tagged (44% and 37% have the tag). The stops of swissTLM3D stay for the search only: one point per stop, not per side of the road. | #43, #157 |
 | Give way and stop points | 38,600 / 10,800 | **Now** | About 9 in 10 have a direction. | #113 |
 | Other road signs (`traffic_sign`), speed limits | 14,800 | **Now** | As #113 says. | #113 |
-| Tables, humps, bumps, cushions | 6,700 | **Now** | They lift the car. A point on the road is enough to draw them. | New task B |
-| Chicanes and narrowings (`chicane`, `choker`) | 3,200 | Later | More than 9 in 10 are points: the side and the shape are missing. | New task B, second step |
-| Traffic islands | 2,100 points, 1,900 areas | Later | The survey has them as areas. OSM only where the survey has no data. | New task B, second step |
+| Tables, humps, bumps, cushions | 6,700 | **Now** | They lift the car. A point on the road is enough to draw them. | #158 |
+| Chicanes and narrowings (`chicane`, `choker`) | 3,200 | Later | More than 9 in 10 are points: the side and the shape are missing. | #158, second step |
+| Traffic islands | 2,100 points, 1,900 areas | Later | The survey has them as areas. OSM only where the survey has no data. | #158, second step |
 | Street-side parking (`street_side`, `lane`) | 30,700 | **Now** | Real places for parked cars. 1% to 5% lie in a car park of swissTLM3D. | #112 |
 | Squares and pedestrian areas | 4,400 | **Now**, only where the survey has no data | The survey has them as paved areas. | #112 |
 | Pavements | - | **Now**, only where the survey has no data | Order of the sources. "No" counts as an answer. | #42 |
@@ -138,9 +138,9 @@ The design assumes the recommended answers.
 | Walls | 51,600 | Later | The survey comes first, then the walls of swissTLM3D. A third source for one kind brings share-alike to all walls. | - |
 | Hedges | 100,700 | Later | Most are the edges of private gardens. Wait for the privacy rules (#140). | - |
 | Bollards | 12,400 | Later | 45% stand on the drawn road, where they would block cars. | - |
-| Wall colour of buildings | 9,600 | **Now** | The game invents this colour today. The build has the place for a known one (`wallColour` in `tools/map/citygml.ts`). | New task C |
+| Wall colour of buildings | 9,600 | **Now** | The game invents this colour today. The build has the place for a known one (`wallColour` in `tools/map/citygml.ts`). | #159 |
 | Roof colour | 22,600 | **Never** | The build measures it in the aerial image. | - |
-| Churches and bell towers | 6,600 / 1,100 | **Never from OSM** | swissTLM3D marks more: 11,746 churches, 4,512 chapels and 4,457 church towers (`tlm_bauten_gebaeude_footprint`). | New task D, without OSM |
+| Churches and bell towers | 6,600 / 1,100 | **Never from OSM** | swissTLM3D marks more: 11,746 churches, 4,512 chapels and 4,457 church towers (`tlm_bauten_gebaeude_footprint`). | #160, without OSM |
 | Single trees, tree rows | 1,072,000 / 8,700 | **Never** | 62% have a tree of swissTLM3D within 5 m (11% by chance). The rest is not worth double trees. | - |
 | Wayside crosses and shrines | 4,500 | **Never** for now | swissTLM3D has 5,080 (`Bildstock`). | #54 |
 | 3D models (`3dmr`) | 2 | **Never** | Only two in the country. | #85, #131 |
@@ -221,7 +221,7 @@ OSM is an input next to swissTLM3D, as the survey is. It adds **no rows to the s
 
 1. **Extract per block:** exists (`cut`, see above). Cut from an extract of the whole country into the data folder of the Swiss maps.
 2. **Additions per block (new):** `npm run blocks -- osm-cut` reads the extract of the block, the roads of the whole extract and swissTLM3D, and writes `data/swisstopo/org.openstreetmap.additions/<block>-<first 12 characters of its SHA-256>.gpkg`. The extract changes with every edit in the area. This file changes only when something changes that we use, so a block is not built again for nothing.
-3. **Build:** `--osm` reads the additions. A block without them gives the same files as before, byte for byte.
+3. **Build:** the option `--osm` reads the additions. It is off by default. A block without them gives the same files as before, byte for byte.
 
 | Table | Contents | Read by |
 |---|---|---|
@@ -281,9 +281,9 @@ The test block lies in the canton of Zürich, around a city: such a block has th
 
 ### Tasks
 
-Proposed. Nothing is created or changed before the owner says yes (question 4).
+The issues say the same since 2026-12-22.
 
-| Task | Proposal |
+| Task | What this design changes or adds |
 |---|---|
 | #43 | It builds `osm-cut` and the matching of the roads, because a crossing needs its road. Start with crossings and lamps. No matching of objects with swisstopo: one source per kind. |
 | #42 | Needs the `osm-cut` and the matching of #43, and adds the attributes. Pavements also need the coverage grid of #144 and the switch per place of #111, else the rule paints a pavement where OSM says "no". Lanes and widths do not wait for these two. |
@@ -292,10 +292,10 @@ Proposed. Nothing is created or changed before the owner says yes (question 4).
 | #147 | Needs the `osm-cut` of #43. Leave `barrier=wall` out. Plan the rule for motorways from the start: OSM has a guardrail beside about 5% of their length. Decide per edge (left, right, between the directions) and per stretch: the rule fills only a stretch of an edge without a mapped barrier, and joins it to the mapped one. |
 | #57 | No change. |
 | #58 | Needs #43, not #42: the first blocks with OSM data come from there. Do it before any such block is published. |
-| **New A:** benches, fountains and bus stops in the viewer | Draws what #43 writes. Needs #43, #57, #131 (models). Claude Opus, medium. About 200k to 350k new tokens. |
-| **New B:** traffic calming | Step 1: tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
-| **New C:** wall colours from OSM | Table `building_look` and the `buildings` job. Needs #43. Claude Opus, medium. About 100k to 200k new tokens. |
-| **New D:** churches look like churches | Church windows, stone or plaster, a clock on the tower. From swissTLM3D, so for the whole country and without the ODbL. Needs nothing. Claude Opus, medium. About 200k to 400k new tokens. |
+| **#157** (new): benches, fountains and bus stops in the viewer | Draws what #43 writes. Needs #43, #57, #131 (models). Claude Opus, medium. About 200k to 350k new tokens. |
+| **#158** (new): traffic calming | Step 1: tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
+| **#159** (new): wall colours from OSM | Table `building_look` and the `buildings` job. Needs #43. Claude Opus, medium. About 100k to 200k new tokens. |
+| **#160** (new): churches look like churches | Church windows, stone or plaster, a clock on the tower. From swissTLM3D, so for the whole country and without the ODbL. Needs nothing. Claude Opus, medium. About 200k to 400k new tokens. |
 
 ### What was measured
 
