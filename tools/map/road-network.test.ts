@@ -253,6 +253,52 @@ describe('road network', () => {
     assert.deepEqual([...bottoms].sort((a, b) => a - b), [47, 57], 'the outer sides only');
   });
 
+  describe('deck sides beside a ramp', () => {
+    /** Whether a deck side stands at `x` m east on the side of the bridge (north offset 50) given by `sign`. */
+    const sideAt = (n: RoadNetwork, x: number, sign: 1 | -1): boolean => {
+      const { mesh } = roadMesh(n, area, origin, { lift: 0 });
+      const vs = vertices(mesh);
+      for (let t = 0; t < mesh.indices.length; t += 3) {
+        const tri = [0, 1, 2].map((k) => vs[mesh.indices[t + k]!]!);
+        if (style(tri[0]!.code) !== ROAD_STYLE_CODES['deck-side'] || Math.sign(tri[0]!.n - N - 50) !== sign) continue;
+        const es = tri.map((v) => v.e - E);
+        if (Math.min(...es) <= x && Math.max(...es) >= x) return true;
+      }
+      return false;
+    };
+    const bridge = road([[0, 50, 500], [150, 50, 500]], { carried: true });
+    const approach = road([[-60, 50], [0, 50]]);
+    // leaves the bridge's end at a small angle, on the ground beside it
+    const ramp = (h = 500) => road([[0, 50, h], [100, 60, h], [150, 90, h]], { kind: 'Zufahrt', markings: 'edges' });
+
+    it('has none across the ramp, and all of the rest', () => {
+      const n = net([approach, bridge, ramp()]);
+      const [deck, side] = [n.lines.find((l) => l.carried)!, n.lines.find((l) => l.kind === 'Zufahrt')!];
+      let across = 0;
+      let beside = 0;
+      for (let x = deck.trim[0] + 0.5; x < 149; x += 1) {
+        const at = projectOnLine(side, [E + x, N + 50 + deck.ext]);
+        if (Math.abs(at.d - side.ext) < 0.2) continue; // the ramp's own edge
+        const on = at.d < side.ext;
+        assert.equal(sideAt(n, x, 1), !on, `north side at ${x.toFixed(1)} m`);
+        assert.ok(sideAt(n, x, -1), `south side at ${x.toFixed(1)} m`);
+        if (on) across++;
+        else beside++;
+      }
+      assert.ok(across > 20 && beside > 20, `${across} m across the ramp, ${beside} m beside it`);
+    });
+
+    it('keeps them over a road that passes under the deck', () => {
+      const n = net([bridge, road([[75, 0, 494], [75, 100, 494]])], () => 494);
+      for (const x of [70, 75, 80]) for (const sign of [1, -1] as const) assert.ok(sideAt(n, x, sign), `${x} m`);
+    });
+
+    it('keeps them up to the end of a bridge narrower than the road it leads to', () => {
+      const n = net([road([[-60, 50], [0, 50]], { width: 11 }), bridge]);
+      for (const x of [0.2, 1, 3]) for (const sign of [1, -1] as const) assert.ok(sideAt(n, x, sign), `${x} m`);
+    });
+  });
+
   it('lays a junction in the plane of its main road, so a steep side path does not warp it', () => {
     // a 6 % main road east, a footpath climbing north from it at 25 %
     const hill = (e: number, n: number) => 500 + 0.06 * (e - E) + (n > N + 50 ? 0.25 * (n - N - 50) : 0);

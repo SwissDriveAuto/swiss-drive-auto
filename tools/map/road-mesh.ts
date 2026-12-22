@@ -109,6 +109,23 @@ function stations(line: NetLine, s0: number, s1: number): number[] {
   return fine;
 }
 
+/** Length of the pieces in which a deck side is left out along another road, m. */
+const SIDE_STEP = 0.5;
+
+/** The stretches [t0, t1] (shares of the way from p0 to p1) where `open` holds, looked at every SIDE_STEP. */
+function openRuns(p0: P2, p1: P2, open: (t: number, p: P2) => boolean): [number, number][] {
+  const n = Math.max(1, Math.ceil(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / SIDE_STEP));
+  const out: [number, number][] = [];
+  for (let k = 0; k < n; k++) {
+    const t = (k + 0.5) / n;
+    if (!open(t, [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t])) continue;
+    const last = out[out.length - 1];
+    if (last && last[1] === k / n) last[1] = (k + 1) / n;
+    else out.push([k / n, (k + 1) / n]);
+  }
+  return out;
+}
+
 /** Half-open, so a cap or patch on a chunk edge belongs to one chunk only. */
 const inRect = (p: P2, r: Rect): boolean => p[0] >= r.minE && p[0] < r.maxE && p[1] > r.minN && p[1] <= r.maxN;
 
@@ -145,21 +162,38 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     else layer.push(a, c, b);
   };
 
-  // bridge decks, for the side faces that would stand inside a deck alongside (two carriageways or ramps on one structure)
-  const decks = net.lines.filter((l) => l.carried).map((l) => {
+  // the roads around a bridge, for its side faces: one would stand inside a deck alongside (two carriageways or ramps on one
+  // structure) or across a road that leaves the bridge (a ramp beside it)
+  const boxes = net.lines.map((l): Rect => {
     const es = l.pts.map((q) => q[0]);
     const ns = l.pts.map((q) => q[1]);
-    return { line: l, minE: Math.min(...es) - l.ext, maxE: Math.max(...es) + l.ext, minN: Math.min(...ns) - l.ext, maxN: Math.max(...ns) + l.ext };
+    return { minE: Math.min(...es) - l.ext, maxE: Math.max(...es) + l.ext, minN: Math.min(...ns) - l.ext, maxN: Math.max(...ns) + l.ext };
   });
-  /** Whether p at height h lies on another bridge deck at about that height (within its drawn width; past an end only the distance to the end counts). */
-  const onOtherDeck = (self: NetLine, p: P2, h: number): boolean =>
-    decks.some(({ line: o, minE, maxE, minN, maxN }) => {
-      if (o === self || p[0] < minE || p[0] > maxE || p[1] < minN || p[1] > maxN) return false;
+  const roadsBeside = (self: number): { line: NetLine; box: Rect }[] => {
+    const a = boxes[self]!;
+    return net.lines.flatMap((line, i) => {
+      const box = boxes[i]!;
+      return i !== self && !line.tunnel && a.minE <= box.maxE && a.maxE >= box.minE && a.minN <= box.maxN && a.maxN >= box.minN ? [{ line, box }] : [];
+    });
+  };
+  /**
+   * Whether p, on the edge of the deck `self` at height h, lies on another road: a deck at about that height, or a road on the
+   * ground that the side face would stand on. Past an end the distance to the end counts, but not where `self` itself goes on
+   * from that end (a bridge narrower than the road it leads to keeps its sides up to there).
+   */
+  const onOtherRoad = (self: NetLine, beside: readonly { line: NetLine; box: Rect }[], p: P2, h: number): boolean =>
+    beside.some(({ line: o, box }) => {
+      if (p[0] < box.minE || p[0] > box.maxE || p[1] < box.minN || p[1] > box.maxN) return false;
       const at = projectOnLine(o, p);
-      return at.d < o.ext - 0.05 && Math.abs(profileAt(o.profile, at.s).h - h) < SIDE_BY_SIDE;
+      if (at.d >= o.ext - 0.05) return false;
+      const node = at.s <= 0 ? o.nodes[0] : at.s >= o.length ? o.nodes[1] : -1;
+      if (node >= 0 && self.nodes.includes(node)) return false;
+      const above = surfaceAt(o, at.s, at.u) - h;
+      return above < SIDE_BY_SIDE && above > -(o.carried ? SIDE_BY_SIDE : BRIDGE_DECK);
     });
 
-  for (const line of net.lines) {
+  for (const [index, line] of net.lines.entries()) {
+    const beside = line.carried ? roadsBeside(index) : [];
     const colour = hexColour(SURFACE_COLOURS[line.surface]);
     // inside a tunnel the viewer lights the road like the tube
     const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
@@ -197,12 +231,11 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
             [pl, phl, l, hl, line.ext],
             [pr, phr, r, hr, -line.ext],
           ] as const) {
-            if (onOtherDeck(line, p0, h0) && onOtherDeck(line, p1, h1)) continue;
-            const t0 = vertex(p0, h0, u, ps, line.hw, sideCode, sideColour);
-            const t1 = vertex(p1, h1, u, s, line.hw, sideCode, sideColour);
-            const b0 = vertex(p0, h0 - BRIDGE_DECK, u, ps, line.hw, sideCode, sideColour);
-            const b1 = vertex(p1, h1 - BRIDGE_DECK, u, s, line.hw, sideCode, sideColour);
-            layer.push(t0, t1, b1, t0, b1, b0);
+            const side = (t: number, down: number): number => vertex([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t], h0 + (h1 - h0) * t - down, u, ps + (s - ps) * t, line.hw, sideCode, sideColour);
+            for (const [t0, t1] of openRuns(p0, p1, (t, p) => !onOtherRoad(line, beside, p, h0 + (h1 - h0) * t))) {
+              const [a0, a1, b0, b1] = [side(t0, 0), side(t1, 0), side(t0, BRIDGE_DECK), side(t1, BRIDGE_DECK)];
+              layer.push(a0, a1, b1, a0, b1, b0);
+            }
           }
         }
         prev = next;

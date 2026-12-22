@@ -292,7 +292,7 @@ const NUMBERED_ROUTES = ['HLS Bund', 'HLS Kanton', 'Europastrasse', 'Hauptstrass
  * through its link table). Link tables a GeoPackage lacks are skipped.
  */
 export function readAddressRoads(gpkg: string, rect: Rect): AddressRoad[] {
-  return addressRoadsOf(gpkg, featuresInRect(gpkg, ROADS, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'strassenname'], rect, 'geom', OPTIONAL));
+  return addressRoadsOf(gpkg, featuresInRect(gpkg, ROADS, ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname'], rect, 'geom', OPTIONAL));
 }
 
 /** `readAddressRoads` for road rows read already (with `uuid`, the graph's attributes, `strassenname` and `geom`). */

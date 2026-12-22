@@ -429,7 +429,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
       // the clearance reaches further than the painting: the lines within its range
       const qc = withClearance ? { minE: rect.minE - 40, minN: rect.minN - 40, maxE: rect.maxE + 40, maxN: rect.maxN + 40 } : q;
-      for (const row of rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt'], qc)) {
+      for (const row of rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'verkehrsbedeutung'], qc)) {
         // as the road layer draws them: tunnels left out, bridges drawn, motorway lines moved to their carriageway
         const c = classifyRoad(row as unknown as RoadAttributes);
         if (typeof c === 'string' || !(row.geom instanceof Uint8Array)) continue;

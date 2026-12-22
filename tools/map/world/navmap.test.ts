@@ -45,6 +45,12 @@ describe('classifying roads for the graph and the map', () => {
     assert.equal(mapRoadClass({ objektart: 'Autobahn', kunstbaute: 'Tunnel' }), 'tunnel');
     assert.equal(mapRoadClass({ objektart: '1m Weg', kunstbaute: 'Tunnel' }), undefined);
     assert.equal(mapRoadClass({ objektart: 'Klettersteig' }), 'trail');
+    // a motorway access road is a main road for the map and the router; a service road of an OpenStreetMap import is not
+    const access = { objektart: 'Zufahrt', verkehrsbedeutung: 'Hochleistungsstrasse' };
+    assert.equal(mapRoadClass(access), 'main');
+    assert.deepEqual(classifyNavRoad({ ...access, richtungsgetrennt: 'Wahr' }), { cls: 'road6', flags: NAV_FLAG.car | NAV_FLAG.oneway | NAV_FLAG.foot });
+    assert.equal(mapRoadClass({ objektart: 'Zufahrt', verkehrsbedeutung: 'k_W' }), 'minor');
+    assert.equal(classifyNavRoad({ objektart: 'Zufahrt' })!.cls, 'access');
   });
 });
 

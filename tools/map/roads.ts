@@ -43,6 +43,23 @@ export const ROAD_WIDTHS: Readonly<Record<string, number>> = {
   Raststaette: 6,
 };
 
+/** Drawn width of a motorway access road (`isMotorwayAccess`), m: one carriageway, or both directions on one. */
+export const ACCESS_ROAD_WIDTHS = { oneWay: 7, twoWay: 9 } as const;
+
+/**
+ * Whether a line is a motorway access road: between the ramps of a junction
+ * and the normal network. swissTLM3D has the class `Zufahrt` only for those,
+ * but the service roads of an OpenStreetMap import have it too, without the
+ * importance (tools/osm-import/roads.ts).
+ */
+export const isMotorwayAccess = (a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutung'>): boolean => a.objektart === 'Zufahrt' && a.verkehrsbedeutung === 'Hochleistungsstrasse';
+
+/** The drawn width of a road, m, or undefined for what is not drawn as one (ferries, car trains, via ferratas). */
+export function roadWidth(a: Pick<RoadAttributes, 'objektart' | 'verkehrsbedeutung' | 'richtungsgetrennt'>): number | undefined {
+  if (isMotorwayAccess(a)) return a.richtungsgetrennt === 'Wahr' ? ACCESS_ROAD_WIDTHS.oneWay : ACCESS_ROAD_WIDTHS.twoWay;
+  return ROAD_WIDTHS[a.objektart];
+}
+
 /** Plain colours (sRGB) per surface, close to the tones of the aerial imagery. */
 export const SURFACE_COLOURS: Readonly<Record<RoadSurface, string>> = {
   paved: '#77777a',
@@ -121,14 +138,15 @@ const MAIN_ROADS = new Set(['Durchgangsstrasse', 'Verbindungsstrasse', 'Hochleis
  * 5 m; motorway carriageways get the motorway lines; separated carriageways
  * of 7 m and more a lane line and edge lines; two-way roads of 7 m and more
  * a dashed centre line and edge lines (solid on an Autostrasse); 5–7 m roads
- * of through or connecting traffic a dashed centre line; slip roads edge lines.
+ * of through or connecting traffic a dashed centre line; slip roads and
+ * one-way motorway access roads (whose lanes the data does not count) edge lines.
  */
 export function markingStyle(a: RoadAttributes, surface: RoadSurface, width: number): MarkingStyle {
   if (surface !== 'paved' || a.kreisel === 'Wahr') return 'none';
   const oneWay = a.richtungsgetrennt === 'Wahr';
   if (a.objektart === 'Autobahn') return oneWay ? 'motorway' : 'centre-solid-edges';
   if (a.objektart === 'Autostrasse') return oneWay ? 'lanes-edges' : 'centre-solid-edges';
-  if (a.objektart === 'Einfahrt' || a.objektart === 'Ausfahrt') return 'edges';
+  if (a.objektart === 'Einfahrt' || a.objektart === 'Ausfahrt' || (oneWay && isMotorwayAccess(a))) return 'edges';
   if (width >= 7) return oneWay ? 'lanes-edges' : 'centre-dashed-edges';
   if (width >= 5 && !oneWay && a.verkehrsbedeutung && MAIN_ROADS.has(a.verkehrsbedeutung)) return 'centre-dashed';
   return 'none';
@@ -154,7 +172,7 @@ export type RoadSkip = 'tunnel' | 'other';
 export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omit<RoadLine, 'points'> | RoadSkip {
   const tunnel = a.kunstbaute === TUNNEL;
   if ((tunnel && !opts.tunnels) || (a.kunstbaute && HIDDEN.has(a.kunstbaute))) return 'tunnel';
-  const width = ROAD_WIDTHS[a.objektart];
+  const width = roadWidth(a);
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
   const axisOffset = a.objektart === 'Autobahn' && a.richtungsgetrennt === 'Wahr' ? width / 2 - 0.5 : 0;

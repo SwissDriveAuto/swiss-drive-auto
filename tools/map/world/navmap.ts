@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Polygon, Rect, Ring } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from '../geopackage.ts';
 import { CONNECTOR_REACH, mergeConnectors, type MergeLine } from '../road-connectors.ts';
-import { clipPolyline, isConnector, ROAD_WIDTHS, roadSurface } from '../roads.ts';
+import { clipPolyline, isConnector, isMotorwayAccess, roadSurface, roadWidth } from '../roads.ts';
 import type { Origin } from '../terrain.ts';
 import {
   deltaEncode,
@@ -42,6 +42,7 @@ export interface NavRoadAttributes {
   kreisel?: string | null;
   befahrbarkeit?: string | null;
   verkehrsbeschraenkung?: string | null;
+  verkehrsbedeutung?: string | null;
 }
 
 const CLASS_OF: Readonly<Record<string, NavClass>> = {
@@ -76,10 +77,11 @@ const CLOSED = new Set(['Allgemeines Fahrverbot', 'Gesperrt']);
  * unless the line is marked not drivable, closed or a stair; one-way for cars
  * are separated carriageways (motorways, ramps, dual roads) and roundabouts,
  * both digitised in the direction of travel. Walkers may use everything but
- * motorways, expressways and their ramps.
+ * motorways, expressways and their ramps. A motorway access road counts as a
+ * 6 m road, not as a ramp: some are named streets, open to walkers.
  */
 export function classifyNavRoad(a: NavRoadAttributes): { cls: NavClass; flags: number } | undefined {
-  const cls = CLASS_OF[a.objektart];
+  const cls = isMotorwayAccess(a) ? 'road6' : CLASS_OF[a.objektart];
   if (!cls) return undefined;
   let flags = 0;
   const stairs = !!a.kunstbaute && a.kunstbaute.includes('Treppe') && !a.kunstbaute.startsWith('Bruecke');
@@ -561,7 +563,7 @@ export function readGraphLines(gpkg: string, rect: Rect): GraphLine[] {
 }
 
 /** The columns `graphLinesOf` reads. */
-export const GRAPH_COLUMNS = ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'strassenname'] as const;
+export const GRAPH_COLUMNS = ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname'] as const;
 
 /** The graph lines of road rows (with `GRAPH_COLUMNS` and `geom`); `id` is the line's uuid, so lines read twice can be merged. */
 export function graphLinesOf(rows: readonly Record<string, unknown>[]): GraphLine[] {
@@ -675,7 +677,7 @@ export function readMapFeatures(gpkg: string, rect: Rect): MapFeature[] {
   // the connectors are merged into the roads they join; with any, the roads around the rectangle are read too, so its tiles draw a ramp at the edge like the next ones do
   const roads: (MergeLine & { cls: MapLineClass; minLevel: number })[] = [];
   const reach = { minE: rect.minE - CONNECTOR_REACH, minN: rect.minN - CONNECTOR_REACH, maxE: rect.maxE + CONNECTOR_REACH, maxN: rect.maxN + CONNECTOR_REACH };
-  const readRoadRows = (r: Rect) => featuresInRect(gpkg, ROADS, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung'], r, 'geom', OPTIONAL);
+  const readRoadRows = (r: Rect) => featuresInRect(gpkg, ROADS, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung'], r, 'geom', OPTIONAL);
   const around = readRoadRows(reach);
   const merging = around.some((r) => isConnector(r as unknown as NavRoadAttributes));
   for (const row of merging ? around : readRoadRows(rect)) {
@@ -683,8 +685,8 @@ export function readMapFeatures(gpkg: string, rect: Rect): MapFeature[] {
     const cls = mapRoadClass(a);
     if (!cls || !(row.geom instanceof Uint8Array)) continue;
     // tunnels of minor roads only close up; of main roads from the overview
-    const minLevel = cls === 'tunnel' ? (['Autobahn', 'Autostrasse', '10m Strasse', '8m Strasse', '6m Strasse'].includes(a.objektart) ? 0 : 1) : LINE_MIN_LEVEL[cls];
-    const width = ROAD_WIDTHS[a.objektart] ?? 0;
+    const minLevel = cls === 'tunnel' ? (['Autobahn', 'Autostrasse', '10m Strasse', '8m Strasse', '6m Strasse'].includes(a.objektart) || isMotorwayAccess(a) ? 0 : 1) : LINE_MIN_LEVEL[cls];
+    const width = roadWidth(a) ?? 0;
     const line = { cls, minLevel, width, surface: roadSurface(a.belagsart ?? null, width), carried: false, ...(a.kunstbaute === 'Tunnel' ? { tunnel: true } : {}), ...(isConnector(a) ? { connector: true } : {}) };
     for (const points of parseGpkg(row.geom).lines) roads.push({ ...line, points });
   }
