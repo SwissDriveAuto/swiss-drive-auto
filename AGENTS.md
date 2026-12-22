@@ -53,7 +53,7 @@ If personal information is found in the history, stop and tell the owner; do not
 - Tools do the real work. House models are built and edited through the project's command-line tools and the documented house schema, not by hand-editing 3D files.
 - Coordinates are LV95 (EPSG:2056) with LN02 heights, in metres. The world frame is described in `tools/map/README.md` ("Frame").
 - Google Street View and Google Photorealistic 3D Tiles are not a data source: no download, no automatic measuring or tracing, no Google image or texture in the repository or in a map.
-  - Exception, decided by the owner: the owner may share single screenshots, also from Street View, to show what a place looks like (what stands there, how a facade looks). Look at them, improve the map with our own models and textures, and do not raise the licence again. Keep the screenshots in a git-ignored folder under `data/`. What is known only from them does not go to OpenStreetMap.
+  - Exception, decided by the owner: the owner may share single screenshots, also from Street View, to show what a place looks like (what stands there, how a facade looks). Look at them, improve the map with our own models and textures, and do not raise the licence again. Keep the screenshots in a git-ignored folder under `data/`. For a special wall or surface, make a texture of the same type and colour (procedural, a recoloured open texture, or the owner's own photo). An object goes to OpenStreetMap only when the owner confirms from their own knowledge that it stands there today; place it from an allowed aerial image, and name the sources that were really used.
 
 ### 3D models and textures: reuse first
 
