@@ -192,9 +192,18 @@ const FRAGMENT_BODY = /* glsl */ `
     col *= mix(1.0, 0.4 + 0.45 * (1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD)), tunnel);
     // snow on the edges, box-filtered like the paint; on tracks some on the strip between the wheels too
     if (vtSnow > 0.0 && shoulder > 0.0) {
-      float from = hw - 0.1 + 0.3 * (fine2.a - 0.5);
+      // (the painted edge lines end 0.175 m inside the edge)
+      float from = hw - 0.17 + 0.3 * fine2.a;
       float lie = 0.85 * vtBand(au, from, from + 2.0);
-      if (surface > 0.5 && surface < 1.5) lie = max(lie, 0.45 * smoothstep(0.45, 0.2, au) * smoothstep(0.35, 0.6, mid));
+      bool track = surface > 0.5 && surface < 1.5;
+      #ifdef ROAD_DESIGN
+        // a road style's own surface counts: earth and gravel (paving.ts)
+        if (vtStyle.z > 0.5) {
+          float kind = mod(floor(vtStyle.z + 0.5) - 1.0, 8.0);
+          track = kind > 1.5 && kind < 3.5;
+        }
+      #endif
+      if (track) lie = max(lie, 0.45 * smoothstep(0.45, 0.2, au) * smoothstep(0.35, 0.6, mid));
       col = mix(col, ${SNOW_GLSL} * (0.9 + 0.2 * mid), vtSnow * lie * (1.0 - tunnel));
     }
     float alpha = 1.0;
