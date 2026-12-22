@@ -345,7 +345,10 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   /** The map designer's tool: a click at (x, z) asks about the tree there; a second click on it removes it. */
   mapClick(x: number, z: number, mpp: number): void {
     const a = this.ask;
-    if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp)) {
+    const marker = this.recordAt(x, z, mpp);
+    // a marker nearer to the click than the object asked about is meant instead of it: never a yes to the question
+    const nearer = !!a && !!marker && marker.distance < Math.hypot(a.target.x - x, a.target.z - z);
+    if (a?.where === 'map' && a.asking && !nearer && this.targetHit(a.target, x, z, mpp)) {
       void this.commit(a.target.kind === 'building' ? 'map' : 'race');
       return;
     }
@@ -353,7 +356,6 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const tree = w.pickTree(new Vector3(x, 9000, z), new Vector3(0, -1, 0), 20000);
     const treeDistance = tree ? Math.hypot(tree.x - x, tree.z - z) : Infinity;
     // a marker nearer to the click than a standing tree: its box, to restore it
-    const marker = this.recordAt(x, z, mpp);
     if (marker && marker.distance < treeDistance) {
       this.cancel();
       return this.pickRecord(marker.id);
@@ -655,9 +657,14 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     return !!hit;
   }
 
+  /** Escape while a record's box is open is the box's, also with the focus in a field of the panel (the markers' checkbox). */
+  keyInField(e: KeyboardEvent): boolean {
+    return !!this.picked && e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+  }
+
   /** Escape closes the picked record's box first. */
   key(e: KeyboardEvent): boolean {
-    if (e.code !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !this.picked) return false;
+    if (!this.keyInField(e)) return false;
     this.closePicked();
     return true;
   }
