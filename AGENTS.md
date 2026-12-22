@@ -68,6 +68,13 @@ If personal information is found in the history, stop and tell the owner; do not
 - **Escape** closes the topmost open dialog or box first (an editor, a picked item's box), and only then what is under it (for example the map).
 - Shortcuts named by a letter (Ctrl+Z, Ctrl+S) follow the letter of the player's keyboard layout (`shortcutLetter` in `viewer/src/race-editor.ts`; QWERTZ swaps Z and Y); game controls (WASD and the like) keep the key's position.
 
+### Test in the viewer
+
+- Test with the person's own saved races, but never on their files. The viewer saves races, best times and removals in the user folder (`USER_DIR`, default `data/user`), and a `data/` link in a worktree leads to the real one.
+- Before you start the viewer for a test, or give someone a command to test with, copy the whole user folder to a new name and point `USER_DIR` at the copy: `cp -a data/user data/user-test-<task>`, then `USER_DIR=data/user-test-<task> MAP_DIR=<map> npm run viewer:dev`. Without a user folder there is nothing to copy; set `USER_DIR` anyway.
+- Use a name that does not exist yet: earlier copies stay (§4). Check that the copy has as many races as the original.
+- Tell the person that what they save in the test stays in the copy.
+
 ### Other hosts
 
 - Other apps, including hosted clients, depend on this engine and its tools. Put shared fixes and features in the engine so every host benefits. Expose host choices through public options or hooks (`viewer/ENGINE.md`). Keep private client names and client-specific logic out of this repository.
