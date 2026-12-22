@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'pasvirti pirmyn',
   'bindings.action.driveView.label': 'Kamera iš paskos / nuo variklio dangčio (motociklas: virš vairo)',
   'bindings.action.driveView.short': 'kamera',
-  'bindings.action.vehicle.label': 'Keisti transporto priemonę: automobilis / motokroso motociklas (ir prieš įlipant)',
+  'bindings.action.vehicle.label': 'Keisti transporto priemonę: automobilis / motociklas (ir prieš įlipant)',
   'bindings.action.vehicle.short': 'automobilis / motociklas',
   'bindings.action.driveReset.label': 'Grįžti į artimiausią kelią',
   'bindings.action.driveReset.short': 'atgal į kelią',

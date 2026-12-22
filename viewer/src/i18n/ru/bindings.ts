@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'наклон вперёд',
   'bindings.action.driveView.label': 'Камера сзади / с капота (мотоцикл: над рулём)',
   'bindings.action.driveView.short': 'камера',
-  'bindings.action.vehicle.label': 'Сменить транспорт: машина / кроссовый мотоцикл (и до посадки)',
+  'bindings.action.vehicle.label': 'Сменить транспорт: машина / мотоцикл (и до посадки)',
   'bindings.action.vehicle.short': 'машина / мотоцикл',
   'bindings.action.driveReset.label': 'Обратно на ближайшую дорогу',
   'bindings.action.driveReset.short': 'обратно на дорогу',

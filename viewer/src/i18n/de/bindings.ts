@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'nach vorne lehnen',
   'bindings.action.driveView.label': 'Verfolger- / Motorhaubenkamera (Motorrad: über dem Lenker)',
   'bindings.action.driveView.short': 'Kamera',
-  'bindings.action.vehicle.label': 'Fahrzeug wechseln: Auto / Motocross-Motorrad (auch vor dem Einsteigen)',
+  'bindings.action.vehicle.label': 'Fahrzeug wechseln: Auto / Motorrad (auch vor dem Einsteigen)',
   'bindings.action.vehicle.short': 'Auto / Motorrad',
   'bindings.action.driveReset.label': 'Zurück auf die nächste Strasse',
   'bindings.action.driveReset.short': 'zurück auf die Strasse',

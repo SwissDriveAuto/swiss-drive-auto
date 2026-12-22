@@ -65,7 +65,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.lean.neg': 'pencher en avant',
   'bindings.action.driveView.label': 'Caméra arrière / capot (moto : au-dessus du guidon)',
   'bindings.action.driveView.short': 'caméra',
-  'bindings.action.vehicle.label': 'Changer de véhicule : voiture / moto de cross (aussi avant de monter)',
+  'bindings.action.vehicle.label': 'Changer de véhicule : voiture / moto (aussi avant de monter)',
   'bindings.action.vehicle.short': 'voiture / moto',
   'bindings.action.driveReset.label': 'Revenir sur la route la plus proche',
   'bindings.action.driveReset.short': 'retour sur la route',

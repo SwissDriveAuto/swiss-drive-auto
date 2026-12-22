@@ -45,7 +45,7 @@ import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
-import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -512,6 +512,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (scenery) flySpeed = o.flySpeed / 3.6;
     usePhysics(o);
+    useBikeLook(o);
     if (driving) useVehicleOptions(driving, o);
     engineSound.volume = o.sound ? o.soundVolume : 0;
     engineSound.choice = { car: o.carSound, bike: o.bikeSound };
@@ -668,6 +669,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       driving.car.topSpeedScale = p.carTopSpeed / CAR_TOP_SPEED;
       driving.bike.topSpeedScale = p.bikeTopSpeed / BIKE_TOP_SPEED_KMH;
     }
+  }
+
+  /** The motorbike's look, on the player's bike and on the ghost. */
+  function useBikeLook(o: Options): void {
+    const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
+    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root);
+    races?.scene.ghost.setBikeLook(look);
   }
 
   /** The chosen vehicle (switching mid-race restarts the race with the other one). */
@@ -1343,6 +1351,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
+    useBikeLook(effectiveOptions(settings, urlSettings));
     // the finished box goes with the run (aborted, left the car, a new run)
     r.subscribe(() => !r.racing && showFinished(undefined));
     const testDrive = (sel?: Selection) => {
@@ -1805,6 +1814,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     driving = d;
     usePhysics(effectiveOptions(settings, urlSettings));
+    useBikeLook(effectiveOptions(settings, urlSettings));
     useVehicleOptions(d, effectiveOptions(settings, urlSettings));
     const msg = d.enter(walker, desktop.yaw);
     if (msg) {

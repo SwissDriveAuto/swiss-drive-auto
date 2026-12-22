@@ -469,6 +469,51 @@ describe('driving mode with the motorbike', () => {
     assert.ok(steps > before, 'the car steps it too');
   });
 
+  it('shows the whole rider again after getting off in the view over the bars', () => {
+    const d = make();
+    d.switchTo('bike');
+    const w = new Walker(ground);
+    w.position.set(5, BASE + 1, 0);
+    d.enter(w, 0);
+    d.view = 'hood';
+    d.update(1 / 60, input(0), w);
+    const hidden = () => {
+      let n = 0;
+      d.bikeModel.root.getObjectByName('rider')!.traverse((o) => void (n += o.visible ? 0 : 1));
+      return n;
+    };
+    assert.ok(hidden() > 0);
+    d.exit(w);
+    assert.equal(hidden(), 0);
+    d.setBikeLook('naked');
+    assert.equal(hidden(), 0, 'with a look chosen on foot too');
+  });
+
+  it('drives exactly the same with either look, which changes in place while driving', () => {
+    const run = (look?: 'naked') => {
+      const d = make();
+      d.switchTo('bike');
+      const w = new Walker(ground);
+      w.position.set(5, BASE + 1, 0);
+      d.enter(w, 0);
+      const poses: unknown[] = [];
+      for (let i = 0; i < 240; i++) {
+        if (i === 60 && look) {
+          assert.equal(d.setBikeLook(look), true);
+          assert.equal(d.setBikeLook(look), false, 'the look in use');
+          assert.ok(d.bikeModel.root.visible, 'still shown');
+        }
+        d.update(1 / 60, input(1, i > 120 ? 0.6 : 0, Math.sin(i / 20) * 0.3), w);
+        poses.push(d.bike.pose());
+      }
+      return { poses, look: d.bikeModel.look, kind: d.kind };
+    };
+    const moto = run();
+    const naked = run('naked');
+    assert.deepEqual(naked.poses, moto.poses);
+    assert.deepEqual([moto.look, naked.look, moto.kind, naked.kind], ['motocross', 'naked', 'bike', 'bike']);
+  });
+
   it('puts a crashed bike back upright where it fell', () => {
     const d = make();
     d.switchTo('bike');
