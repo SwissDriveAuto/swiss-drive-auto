@@ -105,6 +105,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   showAddress: { note: true },
   minimap: { note: true },
   compass: {},
+  showRemoved: { note: true },
   treeCollisions: { note: true },
   parkedCars: { note: true, choices: PARKED_CARS_CHOICES },
   guardrails: { note: true },
@@ -139,6 +140,8 @@ const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'b
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'parkedCars', 'guardrails'];
+/** On the "Removed objects" page, above the list. */
+const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
 const PAD_OPTIONS: (keyof Options)[] = ['padLook', 'padMove', 'padSteer', 'deadZone', 'moveCurve', 'lookCurve', 'invertY'];
 /** Key groups shown open on the keyboard and gamepad pages (the others fold away). */
@@ -350,7 +353,7 @@ export class SettingsPage {
     const s = this.host.settings();
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
-    else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.host.removed);
+    else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.optionsTable(s, REMOVED_OPTIONS), this.host.removed);
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
     else this.body.replaceChildren(...this.drivingTab(s));

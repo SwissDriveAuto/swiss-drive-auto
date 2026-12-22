@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minimapa (em baixo à direita): estradas, percurso e portas das corridas',
   'settings.option.minimap.note': 'a conduzir de perto, a voar mais afastado',
   'settings.option.compass.label': 'Bússola (em cima) a voar',
+  'settings.option.showRemoved.label': 'Mostrar sempre os objetos removidos no mapa',
+  'settings.option.showRemoved.note': 'desligado: o mapa só os marca enquanto editas uma corrida, se o pedires na ferramenta «Remover objeto»',
   'settings.option.treeCollisions.label': 'Colisões com árvores: os troncos param o peão e o carro',
   'settings.option.treeCollisions.note': 'aspeto do jogo dos pacotes do mundo; a voar nunca colide; nas corridas colide sempre',
   'settings.option.parkedCars.label': 'Carros estacionados ao longo das ruas',

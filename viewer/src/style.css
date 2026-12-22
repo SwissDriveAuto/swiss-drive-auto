@@ -828,18 +828,27 @@ kbd {
   margin: 4px 0;
   padding: 0;
 }
-.removal-list li {
+.removal-list .removal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 6px 4px;
   border-bottom: 1px solid #2a313d;
 }
 .removal-list small {
   color: #a9b3c4;
 }
-.removal-list .map-buttons {
+.removal-list .race-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
+  flex: none;
+  gap: 3px;
+}
+.removal-list .icon-button {
+  padding: 0;
+}
+.removal-list .icon-button svg {
+  flex: none;
 }
 .removal-row.restored .race-title {
   color: #a9b3c4;

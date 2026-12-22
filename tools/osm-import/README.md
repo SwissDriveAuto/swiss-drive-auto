@@ -54,7 +54,7 @@ Then run the three commands at the top with `--osm data/osm/<name>.osm.pbf`. `os
 
 ## OpenStreetMap world or swisstopo world
 
-Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is much more exact. Outside it, OpenStreetMap is the only source this project can use. A world is made from one source or the other: the two are not mixed yet.
+Inside Switzerland, the swisstopo world (`npm run setup`, `npm run blocks`) is much more exact. Outside it, OpenStreetMap is the only source this project can use. A world is made from one source or the other: the two are not mixed yet. A design for adding OpenStreetMap details to the Swiss maps is [at the end of this page](#design-openstreetmap-additions-to-the-swiss-maps).
 
 | | swisstopo world | OpenStreetMap world (this tool) |
 |---|---|---|
@@ -88,3 +88,240 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 - **Roads:** width from the class and the number of lanes. OpenStreetMap has no heights, so bridges are raised over the roads and railways they cross and tunnels lowered, with ramps of at most 6 %. Near a bridge or a tunnel the lines get a height every 10 m, because the map build takes a road's own heights there. Footway underpasses and tunnels of service roads are left out, as are sidewalks mapped beside a road: instead every paved street gets a pavement on both sides where at least 7 % of the land around is built over.
 - **What is read from the extract:** a way only when one of its nodes lies within 300 m of the square. A long way with no node in that margin is not read, and a lake larger than the whole square can be lost. A second pass over the extract would find them; that is planned for later.
 - **Aerial look:** at 10 m per pixel it is blurred from near the ground. The game look (the default) does not use it. Sentinel-2 comes in tiles of about 110 km that overlap by 10 km. The tool takes the least cloudy summer scene whose data covers the whole square; for a square across tiles, the scenes of one day that cover the most of it, so their colours match, and for what they leave the clearest scenes of other days. The imagery is looked for before the extract is read, so a missing scene stops the tool at once. A black patch of deep shadow larger than about 50 m is taken as a part without data, and another scene or the mean colour fills it. To choose the scenes yourself, repeat `--imagery <url of a TCI.tif>`, the first preferred where they overlap. A square kilometre no scene covers takes the mean colour of the area, and the part of one that no scene covers the mean colour of the rest of it.
+
+## Design: OpenStreetMap additions to the Swiss maps
+
+Design for [issue #32](https://github.com/firepol-ai/your-map-your-rules/issues/32), December 2026. Nothing of it is built yet. It says which OpenStreetMap (OSM) data goes into the Swiss blocks, how it is matched with swisstopo, and under which terms. It follows the order of sources of the [cadastral survey design](../../docs/cadastral-survey.md): swissTLM3D, then the survey, then OSM, then a rule. The numbers come from the OSM extract of 2026-12-20 and swissTLM3D 2026 (see "What was measured").
+
+### Decided by the owner
+
+On 2026-12-22, in the pull request of this design:
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Is the addition on by default? | No. It is an option (`--osm`), off by default: a build without it is the map of today. The owner looks at a test block first and then decides if it goes on. The same counts for published blocks, and these also wait for the credit and the terms (#58). |
+| 2 | May a published layer that holds OSM data be under the ODbL as a whole? With this design these are the new `objects` layer, `roads`, `roadLines`, `ground`, the building layers when they use wall colours, and the barrier layer. `terrain` and `tunnels` follow when a road width comes from OSM, because both are fitted to the roads. | Yes. It is the licence of our community map data already. The other layers keep the terms of swisstopo. |
+| 3 | Narrowings and chicanes are mapped as points, without their shape. May the game invent the shape? | Yes, but as a second step, marked as a guessed shape. Tables and humps come first, because a point is enough for them. |
+| 4 | May the agent create the new tasks and change the issues listed in "Tasks"? | Yes. Done on the same day. |
+
+### Short answer
+
+- OSM adds three things: **objects** beside and on the road, **attributes** of the roads, and **areas** where the survey has no data.
+- Roads, buildings, terrain, trees and churches stay from swisstopo. swissTLM3D has 11.5 million single trees, OSM 1.07 million, and more than half of these are the same trees.
+- Each object kind comes from **one source only**. So no distance rule is needed, nothing stands twice, and the share-alike terms stay in few layers.
+- The roads of the two sources fit well: 97% to 99% of the length of the roads of 4 m and wider has an OSM road within 5 m.
+- An object never changes the road layer. A hump or a chicane stands on top of the normal road, so an arcade race leaves it out and has the flat, free road back.
+- First step: crossings and street lamps in one block. The game has the models for both already.
+
+### Decisions per kind
+
+**This table is only for the Swiss maps.** "Never" means: not from OSM in Switzerland, because swisstopo has it better, or because of privacy. The worlds of this tool, for other countries, keep taking everything they take today from OSM, for example buildings with churches, and trees.
+
+"Later" means: not in the first version, with the task that can take it. The counts are for the whole of Switzerland.
+
+| Kind | Count | Take it? | Reason | Task |
+|---|---:|---|---|---|
+| Marked crossings (`highway=crossing`) | 69,300 of 101,600 | **Now** | Replace the guessed ones. The unmarked ones (`unmarked`, `informal`, `no`, `crossing:markings=no`) are kept as "no paint here" and are not drawn. | #43, #57 |
+| Street lamps | 84,000 | **Now** | Few, but at real places. The game guesses the other streets. | #43, #57 |
+| Traffic lights | 10,100 | **Now** | swisstopo has none. 69% say for which direction they are. | #43, #57 |
+| Benches | 114,700 | **Now** (data), drawn later | 51% stand more than 10 m from a paved road: more for a walk than for a drive. Only 2% have a direction. | #43, #157 |
+| Fountains and drinking water | 24,900 | **Now** (data), drawn later | swissTLM3D has only 272 (`Brunnen`), and the build does not read them. | #43, #157 |
+| Bus stops | 40,200 | **Now** (data), drawn later | A sign, and a shelter or a bench where tagged (44% and 37% have the tag). The stops of swissTLM3D stay for the search only: one point per stop, not per side of the road. | #43, #157 |
+| Give way and stop points | 38,600 / 10,800 | **Now** | About 9 in 10 have a direction. | #113 |
+| Other road signs (`traffic_sign`), speed limits | 14,800 | **Now** | As #113 says. | #113 |
+| Tables, humps, bumps, cushions | 6,700 | **Now** | They lift the car. A point on the road is enough to draw them. | #158 |
+| Chicanes and narrowings (`chicane`, `choker`) | 3,200 | Later | More than 9 in 10 are points: the side and the shape are missing. | #158, second step |
+| Traffic islands | 2,100 points, 1,900 areas | Later | The survey has them as areas. OSM only where the survey has no data. | #158, second step |
+| Street-side parking (`street_side`, `lane`) | 30,700 | **Now** | Real places for parked cars. 1% to 5% lie in a car park of swissTLM3D. | #112 |
+| Squares and pedestrian areas | 4,400 | **Now**, only where the survey has no data | The survey has them as paved areas. | #112 |
+| Pavements | - | **Now**, only where the survey has no data | Order of the sources. "No" counts as an answer. | #42 |
+| Guardrails, concrete and noise barriers | 157 / 18 / 211 km | **Now** | No other source has them. Too few for the motorways: see "What was measured". | #147 |
+| Fences | 43,600 | **Now**, only along a road | Garden fences stay out (#140). | #147 |
+| Walls | 51,600 | Later | The survey comes first, then the walls of swissTLM3D. A third source for one kind brings share-alike to all walls. | - |
+| Hedges | 100,700 | Later | Most are the edges of private gardens. Wait for the privacy rules (#140). | - |
+| Bollards | 12,400 | Later | 45% stand on the drawn road, where they would block cars. | - |
+| Wall colour of buildings | 9,600 | **Now** | The game invents this colour today. The build has the place for a known one (`wallColour` in `tools/map/citygml.ts`). | #159 |
+| Roof colour | 22,600 | **Never** | The build measures it in the aerial image. | - |
+| Churches and bell towers | 6,600 / 1,100 | **Never from OSM** in Switzerland | swissTLM3D marks more: 11,746 churches, 4,512 chapels and 4,457 church towers (`tlm_bauten_gebaeude_footprint`). Abroad they come from OSM. | #160 |
+| Single trees, tree rows | 1,072,000 / 8,700 | **Never** | 62% have a tree of swissTLM3D within 5 m (11% by chance). The rest is not worth double trees. | - |
+| Wayside crosses and shrines | 4,500 | **Never** for now | swissTLM3D has 5,080 (`Bildstock`). | #54 |
+| 3D models (`3dmr`) | 2 | **Never** | Only two in the country. | #85, #131 |
+| Private pools, garden objects | 53,100 pools | **Never** | Private gardens. | #140 |
+| Pitches, playgrounds, power lines, bins, artwork | - | Later | For the object designer, when its models exist. | #24, #49, #55 |
+
+**Road attributes.** The share is the length of the swissTLM3D roads whose OSM road has the tag.
+
+| Tag | 8-10 m roads | 6 m | 4 m | 3 m | Decision |
+|---|---:|---:|---:|---:|---|
+| `lanes` | 78% | 58% | 11% | 4% | Take it (motorways: 100%). It gives the lane lines, and the width where no better source has one. |
+| `oneway` | 29% | 19% | 13% | 6% | Take it: a one-way road has no centre line. The routes stay as they are. |
+| `width` | 1% | 3% | 4% | 3% | Take it, but only after the width of the survey. It is rare. |
+| `turn:lanes` | 11% | 2% | 0% | 0% | Later, for arrows on the road. |
+| `maxspeed` | 88% | 79% | 53% | 20% | Take it, for the signs (#113). It does not limit the car. |
+| `lit` | 60% | 42% | 30% | 12% | Take only `no` (2% to 4%): no guessed lamps there (#57). |
+| `sidewalk*` | 59% | 45% | 31% | 13% | Take it only where the survey has no data. |
+| `surface` | 92% | 86% | 66% | 41% | Later, only for paving stones. Hard or soft ground stays from swisstopo. |
+
+### Driving, arcade and realistic races
+
+One list says what stands in the way (`viewer/src/obstacles.ts`, #63). Each new kind joins it with one line.
+
+| Kind | Obstacle | Arcade race | Realistic race |
+|---|---|---|---|
+| Crossings, squares, pavements | No, paint only | Drawn | Drawn |
+| Street lamps | Post, solid | Not there by day. At night drawn and lit, not solid (#121). | Solid |
+| Traffic lights, signs, bus stops, benches, fountains | Solid | Not there | Solid |
+| Parked cars in mapped parking | Solid | Not there | Solid |
+| Tables, humps, bumps, cushions | Lift the car | Not there, flat road | Lift the car |
+| Chicanes, narrowings, islands | Solid kerb on the drawn road | Not there, full width | Narrow the road |
+| Guardrails, fences and noise barriers along the edge | Solid | Drawn and solid (decided for #63), the car slides along | Drawn and solid, the car slides along |
+| The same on an island or in a roundabout | Part of the island | Not there | Solid, the car slides along |
+
+- **The road layer never knows about traffic calming.** Its width, its heights and its mesh stay the same. The viewer adds a hump to the height under the wheels, and puts the kerbs of a chicane on the road. Without them the normal road is there at once: this is how an arcade race gets the free road back.
+- **A table with a crossing** (more than half of the tables): the arcade race keeps the crossing as flat paint.
+- **Lanes and widths change the road itself**, in every race. So #42 needs the road build in the race results (#145).
+- In a free drive, traffic calming follows the setting "Roundabouts and road humps" of #150.
+- **Every racer meets the same objects.** What collides is loaded at the same distance at every graphics quality. A vehicle also waits until the objects and barriers near it are loaded, as it waits for the road lines today (`drivableAt` in `viewer/src/world-package.ts`). A file that failed to load is handled like a failed road file.
+- **A new build can change a race without a new road.** So the id of #145 covers, for each race mode, all that can collide: roads and barriers in every race, and also `objects` and `ground` in a realistic race (`ground` decides where guessed cars and lamps stand). A kind collides in races only when #145 covers it.
+
+### Matching
+
+**Objects: one source per kind.** The table above gives each kind to one source. So this design has no "leave it out when swisstopo has one within 5 m". If a later kind needs two sources, its task sets the distance.
+
+**Position.** An OSM point fits the OSM road, not the drawn one. The `objects` job puts it right, because only the build knows the final width of each road:
+
+| Kind | Rule |
+|---|---|
+| On the road: crossings, tables, humps, chicanes | The point is a node of an OSM road. Take the swissTLM3D line that this road was matched to (below), and move the point to its middle, at most 8 m. Take the direction of the line. When the OSM road has no match, take the nearest drawn paved road only if no other one lies within 8 m. Else leave the object out. |
+| For one direction: traffic lights, give way, stop | Take the road in the same way, then place the post at the right edge, seen in the direction of travel. |
+| Beside the road: lamps, bus stops, benches, fountains | Keep the place. When it lies on a drawn road (8% of the lamps, 35% of the bus stops), move it 0.5 m beyond the nearest edge. |
+
+- **Direction:** `forward` and `backward` are relative to the OSM road, which can run against the swissTLM3D line. The cut turns them into a compass direction. `both` gives two posts. Without a direction, take the one towards the nearest junction. A point in the middle of a junction gives one post at each arm.
+- **Last check:** a solid object beside the road stands on no drawn road and in no building, also after it was moved. Else it is left out. Only traffic calming stands on the road.
+- **Block edges:** the job reads objects from 50 m around the block, places them, and then keeps those whose final place is in the block. West and south edges belong to a tile, east and north edges do not. So an object near an edge comes exactly once.
+
+An object in a tunnel is left out. The build log counts what was moved and left out, per kind.
+
+**Road attributes: the line decides.** A value belongs to a swissTLM3D line by its `uuid`, as the measured width of the survey does.
+
+1. Take a station every 10 m on the drawn line. For a motorway this is the middle of the drawn carriageway (`axisOffset`), not the line itself.
+2. Look for the nearest OSM road within 5 m that is parallel to within 20°, in either direction. Both are a bridge, both a tunnel, or both neither.
+3. Compatible classes only: motorways and expressways with `motorway` and `trunk`, ramps with `*_link`, other roads with other roads. A carriageway of a divided road takes only a road with the same direction of travel (mind `oneway=-1`). When the OSM road runs against the line, swap its left and right, and its forward and backward.
+4. **One value per line** for what shapes the road: `lanes`, `width`, `oneway`. A line takes a value when 60% of its stations have it. Else it has no value, and the next source decides.
+5. **Values per stretch** for what changes along a road: `sidewalk*`, `lit`, `maxspeed`. They are stored from station to station, so "no sidewalk" counts exactly where it is mapped.
+6. Match each line once, over its whole length, and write the result into every block that it touches. So a road has the same width on both sides of a block edge. The extract of one block is too small for this (it ends 2 km beyond the block): the step reads the roads from the extract of the whole country.
+
+The numbers 10 m, 5 m, 20° and 60% are start values. #42 tunes them on a test block.
+
+**Areas: the place decides.** Pavements, squares and pedestrian areas count only in the 10 m cells that the survey does not cover (the coverage grid of its cut). Without a cut of the survey, no cell is covered. Street-side parking is different: it says where cars stand, not what the ground is. It counts everywhere, and paints the ground only in cells that are not covered. The viewer fills the mapped places first and guesses no car within them, so no two cars stand in one place.
+
+**Buildings.** A colour goes to a swissBUILDINGS3D building when the shared area is at least half of the OSM outline **and** at least half of the building's plan. So a coloured annex does not paint the whole house. When several outlines pass, the largest shared area wins. Without a match the invented colour stays. Accept a colour name of CSS or a hex value, and mix it with the plaster tones so that no wall is pure white or black.
+
+### Where the data enters the build
+
+OSM is an input next to swissTLM3D, as the survey is. It adds **no rows to the swissTLM3D tables**: these rows would look like swisstopo data, lose their OSM id, and change the road network.
+
+1. **Extract per block:** exists (`cut`, see above). Cut from an extract of the whole country into the data folder of the Swiss maps.
+2. **Additions per block (new):** `npm run blocks -- osm-cut` reads the extract of the block, the roads of the whole extract and swissTLM3D, and writes `data/swisstopo/org.openstreetmap.additions/<block>-<first 12 characters of its SHA-256>.gpkg`. The extract changes with every edit in the area. This file changes only when something changes that we use, so a block is not built again for nothing.
+3. **Build:** the option `--osm` reads the additions. It is off by default. A block without them gives the same files as before, byte for byte.
+
+| Table | Contents | Read by |
+|---|---|---|
+| `object` | OSM id, kind, place as mapped, compass direction, the `uuid` of the matched line, the few values the viewer needs | New job `objects`, after the `roads` job |
+| `road_attr` | `uuid` of the swissTLM3D line, `lanes`, `width`, `oneway`, the ids of the OSM roads | `roads`, `ground` |
+| `road_span` | `uuid`, from and to in metres along the line, `sidewalk` left and right, `lit`, `maxspeed` | `ground` (pavements), `objects` (signs, no lamps) |
+| `area` | OSM id, kind and outline of all pavements, squares and parking. The `ground` job leaves out the cells that the survey covers. | `ground`, `objects` (parking) |
+| `barrier` | OSM id, kind, line | The job of the walls (#127, #147) |
+| `building_look` | OSM id, outline, wall colour | `buildings` |
+| `meta` | Fingerprint of the swissTLM3D file, version of the tool | The build stops when the fingerprint is not the one of its own swissTLM3D file |
+
+As for the survey: fixed order of the rows, no dates in the file, one checksum per table in `swisstopo/manifest.json`, and a job names only the tables it reads. The file has no names of people or streets, no addresses and no OSM user names.
+
+**New layer `objects`:** one file per road tile, `objects/<x>_<y>.json`, in the world frame of the block.
+
+```json
+{ "format": "yourmap-objects", "version": 1, "objects": [
+  { "kind": "crossing", "osm": "n123", "x": 12.4, "z": -80.1, "heading": 1.57 },
+  { "kind": "street-lamp", "osm": "n124", "x": 20.0, "z": -75.5, "heading": 0.2 }
+] }
+```
+
+- The kinds use the ids of the object catalogue (#24). A reader skips a kind that it does not know.
+- No height: the viewer takes it from the road or the ground.
+- A crossing without paint has `"marked": false`. A second list, `unlit`, holds the stretches of road with `lit=no` as short lines. The viewer guesses no crossing and no lamp there.
+- **Mapped or guessed:** `osm` is the id of the mapped object (`n`, `w` or `r` and the number). An object without `osm` is guessed, for example a motorway barrier made by a rule (#147). `"guessed": ["shape"]` marks a mapped object with an invented part, for example a chicane. #134 sends nothing back that is guessed.
+- The layer is optional, for the publish (`MANIFEST_FIELDS`, `manifestFiles`, the default layers) and for the stitched world of several blocks (`viewer/src/block-stitch.ts`).
+- The worlds of this tool write the same layer from the same code.
+
+**Manifest:** a new key `osm` has one entry for each layer with OSM data, also for those that only depend on such a layer (`terrain`, `tunnels`), with the date of the extract. A build that makes a layer again writes or removes its entry. A layer that it does not touch keeps its entry. A build that includes the `objects` layer, but runs without `--osm`, removes the layer together with its entry. Without this, an old layer could be published without its credit (`writeMergedManifest` keeps every key that a build does not name). Do not use the switch `open`: it renames all sources of a package. Do not add OSM to `sources` either: the race stamp is made from it (`packageStamp`), so every old time would look like one from another map. #145 decides how a new road build shows in a result.
+
+### Credits and the ODbL
+
+This is our reading of the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) and of the guidelines of the OpenStreetMap Foundation, read on 2026-12-22. It is not legal advice. `LICENSE-DATA.md` already asks for a lawyer before the first public service.
+
+| Question | Answer |
+|---|---|
+| What is a block with OSM data? | A collection. The layers without OSM data keep their own terms (ODbL 4.5a). |
+| Which part is share-alike? | The guidelines look at each [kind of feature](https://osmfoundation.org/wiki/Licence/Community_Guidelines/Horizontal_Map_Layers_-_Guideline): a kind made only from other sources stays free, a kind that mixes OSM with another source is share-alike as a whole. We take the simple and safe side: **a layer that holds any OSM data is under the ODbL as a whole.** |
+| May swisstopo data be in such a layer? | We read it so. Its terms ask for a credit, and OSM itself [accepts it as a source](https://wiki.openstreetmap.org/wiki/Swisstopo_data_use). |
+| And survey data? | The same for the cantons whose terms were read (GE, TI, ZH): they ask for a credit only. `ground` and `roads` can hold swisstopo, survey and OSM data together. Their credits all stay. The publish still stops for the other cantons. |
+| Which credit? | "© OpenStreetMap contributors (ODbL)", next to "© swisstopo" and the cantons, with a link to `https://www.openstreetmap.org/copyright`. Only for a block with OSM data in a published layer. |
+| Where? | On the map, where the credits are today. The [guidelines](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) allow the menu or the credits page for a game. In a world of several blocks, the credits of every block (#144). |
+| What must a publisher do? | Name the licence and the ODbL layers in the block index. Offer the data behind the layers free of charge in a form a machine can read (ODbL 4.6). Painted ground tiles are not enough: they lose the outlines. So `publish` also uploads the additions file of the block and names it in the index, and the block index links the open build tools. Add no terms and no technical lock that takes this right away (ODbL 4.7). A login is allowed. |
+| What about a closed game? | Its own code and its other data stay closed. The ODbL layers do not. |
+
+For #58: `TERMS` in `tools/blocks/publish.ts` gets an entry for `org.openstreetmap.`. `publish` reads the `osm` key, not only `sources`, and only for the layers it uploads. The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `TERMS`.
+
+### First step
+
+One block, two kinds, a visible result:
+
+1. **#43, first pull request:** `osm-cut` with the tables `object` and `meta`, the matching of the roads (rules 1 to 3 and 6), the job and the layer `objects`, only for crossings and street lamps. The build log shows the counts.
+2. **#57, first pull request:** the viewer draws them. Both models exist (`viewer/src/street-life.ts`). In a tile with a mapped crossing, marked or not, it guesses none: the guessed ones are random, so where OSM is mapped, no crossing is the better answer.
+
+The test block lies in the canton of Zürich, around a city: such a block has thousands of both kinds. The median block has about 150 crossings and 100 lamps. Then traffic lights and the other kinds of #43, then #42.
+
+### Tasks
+
+The issues say the same since 2026-12-22.
+
+| Task | What this design changes or adds |
+|---|---|
+| #43 | It builds `osm-cut` and the matching of the roads, because a crossing needs its road. Start with crossings and lamps. No matching of objects with swisstopo: one source per kind. |
+| #42 | Needs the `osm-cut` and the matching of #43, and adds the attributes. Pavements also need the coverage grid of #144 and the switch per place of #111, else the rule paints a pavement where OSM says "no". Lanes and widths do not wait for these two. |
+| #112 | Needs the `osm-cut` of #43, and #144 for the squares. Parking counts everywhere, squares only where the survey has no data. |
+| #145 | The id covers more than the roads: see "Driving, arcade and realistic races". |
+| #147 | Needs the `osm-cut` of #43. Leave `barrier=wall` out. Plan the rule for motorways from the start: OSM has a guardrail beside about 5% of their length. Decide per edge (left, right, between the directions) and per stretch: the rule fills only a stretch of an edge without a mapped barrier, and joins it to the mapped one. |
+| #57 | No change. |
+| #58 | Needs #43, not #42: the first blocks with OSM data come from there. Do it before any such block is published. |
+| **#157** (new): benches, fountains and bus stops in the viewer | Draws what #43 writes. Needs #43, #57, #131 (models). Claude Opus, medium. About 200k to 350k new tokens. |
+| **#158** (new): traffic calming | Step 1: tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
+| **#159** (new): wall colours from OSM | Table `building_look` and the `buildings` job. Needs #43. Claude Opus, medium. About 100k to 200k new tokens. |
+| **#160** (new): churches look like churches | Church windows, stone or plaster, a clock on the tower. In Switzerland from swissTLM3D, so for the whole country and without the ODbL. Abroad from OSM, with the same style. Needs nothing. Claude Opus, medium. About 250k to 450k new tokens. |
+
+### What was measured
+
+Throw-away scripts, not in the repository, on the whole extract and on random samples of the whole country.
+
+- **Roads:** 200 random squares of 1 km with 2,132 km of drawn paved roads, a station every 10 m, an OSM road for cars within the distance and 20°:
+
+| swissTLM3D class | km | Within 3 m | Within 5 m | Within 8 m |
+|---|---:|---:|---:|---:|
+| Motorway, expressway | 60 | 98% | 99% | 100% |
+| 8-10 m | 77 | 88% | 97% | 99% |
+| 6 m | 216 | 94% | 98% | 99% |
+| 4 m | 693 | 95% | 97% | 97% |
+| 3 m | 507 | 77% | 78% | 80% |
+
+- **Trees:** 1,500 random OSM trees. 50% have a tree of swissTLM3D within 3 m, 62% within 5 m, 76% within 10 m. The same points moved by 40 m: 11% within 5 m.
+- **Churches:** the middle of 81% of 1,000 OSM churches and chapels lies in a church outline of swissTLM3D.
+- **Objects and roads:** up to 700 random objects per kind, against the drawn paved roads. On the road: 83% of the crossings, 83% of the traffic lights, 79% of the tables, 8% of the lamps, 45% of the bollards.
+- **Barriers:** along the 60 km of motorway and expressway in the squares, a guardrail lies within 10 m of 5% of the length, a concrete barrier 2%, a fence 5%. The sample is small, but the whole extract has only 157 km of guardrails.
+- **Spread:** uneven. The five fullest blocks hold 24% of the crossings, 28% of the lamps, 47% of the traffic lights and 43% of the street-side parking.
+
+### Limits
+
+- One extract of one day. Nobody checked at the place if an object is right.
+- "Within 5 m" does not prove that two roads are the same. #42 lists the lines without a match, in both directions.
+- The conversion from WGS84 is good to 1 or 2 metres (`tools/lib/lv95.ts`). These errors are in the distances above.
+- The terms of 17 free cantons were not read, and no lawyer checked the mix of sources.

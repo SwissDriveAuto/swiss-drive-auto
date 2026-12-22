@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Minimapa (abajo a la derecha): carreteras, ruta y puertas de las carreras',
   'settings.option.minimap.note': 'de cerca al conducir, alejado al volar',
   'settings.option.compass.label': 'Brújula (arriba) al volar',
+  'settings.option.showRemoved.label': 'Mostrar siempre los objetos quitados en el mapa',
+  'settings.option.showRemoved.note': 'desactivado: el mapa solo los marca mientras editas una carrera, si lo pides en la herramienta «Quitar objeto»',
   'settings.option.treeCollisions.label': 'Colisiones con árboles: los troncos detienen al peatón y al coche',
   'settings.option.treeCollisions.note': 'aspecto del juego de los paquetes del mundo; volando nunca hay colisiones; en las carreras siempre las hay',
   'settings.option.parkedCars.label': 'Coches aparcados en las calles',

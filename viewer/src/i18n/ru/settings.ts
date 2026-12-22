@@ -146,6 +146,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Мини-карта (справа внизу): дороги, маршрут и ворота гонки',
   'settings.option.minimap.note': 'при вождении — крупно, в полёте — мельче',
   'settings.option.compass.label': 'Компас (вверху) в полёте',
+  'settings.option.showRemoved.label': 'Всегда показывать убранные объекты на карте',
+  'settings.option.showRemoved.note': 'выкл.: карта отмечает их только во время редактирования гонки, если включить это в инструменте «Убрать объект»',
   'settings.option.treeCollisions.label': 'Столкновения с деревьями: стволы останавливают пешехода и машину',
   'settings.option.treeCollisions.note': 'игровой вид пакетов мира; в полёте столкновений нет; в гонках они есть всегда',
   'settings.option.parkedCars.label': 'Припаркованные машины вдоль улиц',

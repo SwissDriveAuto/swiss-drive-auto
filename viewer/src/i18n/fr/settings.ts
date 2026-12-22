@@ -141,6 +141,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.minimap.label': 'Mini-carte (en bas à droite) : routes, itinéraire et portes des courses',
   'settings.option.minimap.note': 'rapprochée en conduite, dézoomée en vol',
   'settings.option.compass.label': 'Boussole (en haut) en vol',
+  'settings.option.showRemoved.label': 'Toujours afficher les objets retirés sur la carte',
+  'settings.option.showRemoved.note': 'désactivé : la carte ne les marque que pendant que tu modifies une course, si tu le demandes dans l\'outil « Retirer un objet »',
   'settings.option.treeCollisions.label': 'Collisions avec les arbres : les troncs arrêtent le marcheur et la voiture',
   'settings.option.treeCollisions.note': 'aspect jeu des paquets du monde ; jamais de collision en vol ; les courses ont toujours les collisions',
   'settings.option.parkedCars.label': 'Voitures garées le long des rues',

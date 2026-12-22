@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Procurar locais, estações, paragens, ruas',
+  'map.search.placeholder': 'Procurar locais, estações, ruas, coordenadas',
   'map.button.clear.title': 'Limpar o destino (Delete; comando X)',
   'map.button.teleport.title': 'Teletransportar para {place}',
   'map.button.teleport.titleKeys': 'Teletransportar para {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'cais',
   'map.kind.lift': 'teleférico',
   'map.kind.street': 'rua',
+  'map.kind.position': 'coordenadas do mapa',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NE',

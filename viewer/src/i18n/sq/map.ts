@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Kërko vende, stacione, ndalesa, rrugë',
+  'map.search.placeholder': 'Kërko vende, stacione, rrugë, koordinata',
   'map.button.clear.title': 'Fshi destinacionin (Delete; levë loje X)',
   'map.button.teleport.title': 'Teleportohu te {place}',
   'map.button.teleport.titleKeys': 'Teleportohu te {place} ({keys})',
@@ -37,6 +37,7 @@ export const map: Messages<typeof en> = {
   'map.kind.pier': 'skelë anijesh',
   'map.kind.lift': 'teleferik',
   'map.kind.street': 'rrugë',
+  'map.kind.position': 'koordinatat e hartës',
 
   'map.compass.n': 'V',
   'map.compass.ne': 'VL',
