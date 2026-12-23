@@ -13,8 +13,13 @@
  * The change is a smoothstep over SHIFT_LENGTH, along the carriageway and
  * across its nodes, so it does not matter how the data cuts the lines. A
  * carriageway between two such ends that is too short for both keeps to its
- * line. An end that meets only a connector, or nothing, keeps its offset
- * (road-connectors.ts ties the connector to the moved line).
+ * line.
+ *
+ * Where a two-way road splits, swissTLM3D ties the carriageways to it with
+ * connectors of a metre or two: such an end meets the two-way road as well. An
+ * end that meets only a longer connector (it merges into a carriageway beside
+ * it), or nothing, keeps its offset; road-connectors.ts ties the connector to
+ * the moved line.
  */
 import type { Polyline3 } from './geopackage.ts';
 
@@ -34,11 +39,14 @@ const LARGEST_OFFSET = 5;
 /**
  * Length of a change, m: V · √(offset / 3), the usual rule for a carriageway
  * that moves sideways. The curve is never tighter than 800 m at a motorway's
- * end (6 · offset / length²): 1.4 m/s² at the design speed.
+ * end (6 · offset / length²): 1.4 m/s² at the design speed. Where the class
+ * changes just before such an end, both changes add up, to 700 m at worst.
  */
 export const SHIFT_LENGTH = DESIGN_SPEED * Math.sqrt(LARGEST_OFFSET / 3);
+/** A carriageway's end meets the road at the other end of connectors up to this long, m: no longer than the offset, which would else carry it past that road. */
+const SPLIT_REACH = LARGEST_OFFSET;
 /** A place's offset depends on the lines up to this far from it, m: what must be read around an area. */
-export const SHIFT_REACH = SHIFT_LENGTH;
+export const SHIFT_REACH = SHIFT_LENGTH + SPLIT_REACH;
 /** Spacing of the points while the offset changes, m. */
 const SHIFT_STEP = 5;
 /** Two carriageways go on in each other when they turn less than this at their node. */
@@ -82,6 +90,43 @@ interface Chain {
   lines: { line: number; from: number; offset: number }[];
   length: number;
   held: [boolean, boolean];
+}
+
+/** Whether a carriageway goes on past its end, over short connectors, in a road without an offset and in no other carriageway. `heading`: the left normal of the way out of its end. */
+function splitFinder(lines: readonly ShiftLine[]): (from: string, heading: P2) => boolean {
+  const connectors = new Map<string, { to: string; length: number }[]>();
+  const add = (from: string, to: string, length: number) => void (connectors.get(from) ?? connectors.set(from, []).get(from)!).push({ to, length });
+  for (const { connector, points } of lines) {
+    if (!connector || points.length < 6) continue;
+    const length = lengthOf(points);
+    if (length > SPLIT_REACH) continue;
+    const [a, b] = [keyAt(points, 0), keyAt(points, points.length - 3)];
+    add(a, b, length);
+    add(b, a, length);
+  }
+  // the roads that leave the connectors' ends, and which way
+  const roads = new Map<string, { away: P2; shifted: boolean }[]>();
+  for (const { connector, points, axisOffset } of lines) {
+    if (connector || points.length < 6) continue;
+    const n = points.length / 3;
+    for (const [i, j] of [[0, 1], [n - 1, n - 2]] as const) {
+      const k = keyAt(points, i * 3);
+      if (connectors.has(k)) (roads.get(k) ?? roads.set(k, []).get(k)!).push({ away: normalOf(points, i, j), shifted: axisOffset !== 0 });
+    }
+  }
+  return (from, heading) => {
+    const reached = new Map([[from, 0]]);
+    let found = false;
+    for (const [k, far] of reached) {
+      for (const road of k === from ? [] : (roads.get(k) ?? [])) {
+        if (dot(road.away, heading) <= Math.cos(GOES_ON)) continue;
+        if (road.shifted) return false;
+        found = true;
+      }
+      for (const c of connectors.get(k) ?? []) if (!reached.has(c.to) && far + c.length <= SPLIT_REACH) reached.set(c.to, far + c.length);
+    }
+    return found;
+  };
 }
 
 /** The offset along a chain. */
@@ -149,6 +194,7 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
     for (const b of n.starts) if (!previous.has(b) && dot(startNormal(b), normal) > Math.cos(GOES_ON)) normals.get(b)![0] = normal;
   }
 
+  const splits = splitFinder(lines);
   const done = new Set<number>();
   const walk = (first: number): void => {
     const chain: Chain = { lines: [], length: 0, held: [false, false] };
@@ -159,8 +205,9 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
       chain.length += lengthOf(lines[i]!.points);
       last = i;
     }
-    const p = lines[last]!.points;
-    chain.held = [!previous.has(first) && nodes.get(keyAt(lines[first]!.points, 0))!.held, !next.has(last) && nodes.get(keyAt(p, p.length - 3))!.held];
+    const [start, end] = [keyAt(lines[first]!.points, 0), keyAt(lines[last]!.points, lines[last]!.points.length - 3)];
+    const back = startNormal(first);
+    chain.held = [!previous.has(first) && (nodes.get(start)!.held || splits(start, [-back[0], -back[1]])), !next.has(last) && (nodes.get(end)!.held || splits(end, endNormal(last)))];
     const offset = offsetsAlong(chain);
     chain.lines.forEach(({ line, from }, k) => {
       const to = chain.lines[k + 1]?.from ?? chain.length;

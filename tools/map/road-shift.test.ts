@@ -52,6 +52,27 @@ describe('carriageways beside their lines', () => {
     assert.ok(near(last(r), first(m)) && near(last(m), [400, -5]));
   });
 
+  it('come back to their lines where a two-way road splits over short connectors', () => {
+    for (const kind of ['Autobahn', 'Autostrasse']) {
+      const two = line('Autostrasse', [[0, 0], [300, 0]], { richtungsgetrennt: 'Falsch' });
+      const eastbound = line(kind, [[-400, -1], [0, -1]]);
+      const westbound = line(kind, [[0, 1], [-400, 1]]);
+      const ties = [connector([[0, 0], [0, -1]]), connector([[0, 1], [0, 0]])];
+      const [e, w] = shiftCarriageways([eastbound, westbound, two, ...ties]) as [RoadLine, RoadLine];
+      assert.ok(near(last(e), [0, -1]) && near(first(w), [0, 1]), `${kind}: ${last(e)} ${first(w)}`);
+      assert.ok(near(first(e), [-400, -1 - e.axisOffset]) && near(last(w), [-400, 1 + w.axisOffset]));
+      // the network: both and the two-way road in one node, and none is bent sideways for it
+      const net = buildRoadNetwork([eastbound, westbound, two, ...ties], area, { heightAt: () => 500 });
+      for (const { pts } of net.lines)
+        for (const [e, n] of [pts[0]!, pts[pts.length - 1]!] as unknown as [number, number][]) if (Math.abs(e - E) < 5) assert.ok(Math.hypot(e - E, n - N) < 1.1, `an end at ${e - E},${n - N}`);
+    }
+    // a longer connector leads into a carriageway beside: the offset stays; so it does before another carriageway
+    const beside = line('Autobahn', [[-400, -9], [400, -9]]);
+    assert.ok(near(last(shiftCarriageways([line('Autobahn', [[-400, 0], [0, 0]]), beside, connector([[0, 0], [0, -9]])])[0]!), [0, -5]));
+    const split = [line('Autobahn', [[-400, 0], [0, 0]]), line('Autobahn', [[0, -3], [400, -3]]), line('Ausfahrt', [[0, -3], [200, -9]]), connector([[0, 0], [0, -3]])];
+    assert.ok(near(last(shiftCarriageways(split)[0]!), [0, -5]));
+  });
+
   it('move the same however the data cuts the line', () => {
     const ramp = line('Ausfahrt', [[0, 0], [200, 0]]);
     const whole = shiftCarriageways([line('Autobahn', [[-400, 0], [0, 0]]), ramp])[0]!;
