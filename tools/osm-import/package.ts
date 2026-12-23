@@ -11,6 +11,7 @@ import { zipSync } from 'fflate';
 import { writeArrayBuffer } from 'geotiff';
 import type { Polygon } from '../lib/geometry.ts';
 import { changeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { IMPORT_LINES_VERSION } from '../map/roads.ts';
 import type { Address, Row, Tables } from './features.ts';
 
 /** The WKB geometry of a row behind a GeoPackage header (no envelope: the R-tree has the box), and its box. A line whose heights are NaN is written without heights. */
@@ -106,6 +107,7 @@ export function writeGeoPackage(file: string, tables: Tables): void {
   try {
     db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN');
     insertRows(db, tables);
+    db.exec(`PRAGMA user_version = ${IMPORT_LINES_VERSION}`);
     db.exec('COMMIT');
   } finally {
     db.close();

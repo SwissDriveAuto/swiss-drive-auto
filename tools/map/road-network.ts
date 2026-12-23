@@ -9,6 +9,8 @@
  *   (round cap) or a tunnel portal (square end); two ends that continue
  *   within 60° are a join (both ribbons end with the same mitred edge);
  *   anything else is a junction.
+ * - **Carriageways** are moved from their line to their middle
+ *   (road-shift.ts), and back to it before a road that is not.
  * - **Connectors** of swissTLM3D are merged into the lines they join
  *   (road-connectors.ts). A ramp shares the edge of its carriageway on a
  *   taper, a line of its own that lies on the carriageway's surface; its
@@ -52,6 +54,7 @@ import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
+import { shiftCarriageways } from './road-shift.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { tubeSection } from './tunnels.ts';
@@ -297,22 +300,6 @@ export function projectOnLine(line: NetLine, p: P2, from = 0, to = line.pts.leng
 
 // ------------------------------------------------------------------ building the network
 
-/** The line shifted `d` m to its right, with mitred vertices; `endNormals` replace the end normals (to keep shared ends together). */
-function offsetLine(pts: P2[], d: number, endNormals: [P2 | undefined, P2 | undefined]): P2[] {
-  const n = pts.length;
-  const normals = pts.map((_, k): P2 => {
-    if (k === 0 && endNormals[0]) return endNormals[0];
-    if (k === n - 1 && endNormals[1]) return endNormals[1];
-    const n0 = k > 0 ? leftOf(unit(sub(pts[k]!, pts[k - 1]!))) : undefined;
-    const n1 = k < n - 1 ? leftOf(unit(sub(pts[k + 1]!, pts[k]!))) : undefined;
-    if (!n0) return n1!;
-    if (!n1) return n0;
-    const m = unit(add(n0, n1));
-    return mul(m, 1 / Math.max(dot(m, n1), 0.5));
-  });
-  return pts.map((p, k) => sub(p, mul(normals[k]!, d)));
-}
-
 const keyOf = (p: P2): string => `${Math.round(p[0] / NODE_GRID)},${Math.round(p[1] / NODE_GRID)}`;
 
 /** Splits the lines at inner vertices where another line ends, and at bends sharper than SHARP_TURN. */
@@ -352,54 +339,11 @@ function toRaw(src: RoadLine, piece: { points: Polyline3; cutStart: boolean; cut
   return pts.length >= 2 ? { src, pts, zs, cut: [piece.cutStart, piece.cutEnd] } : undefined;
 }
 
-/** Shifts the motorway lines (axisOffset) to their carriageway's centre, keeping continuing lines joined. */
-function applyAxisOffsets(lines: RoadLine[]): RoadLine[] {
-  const shifted = lines.filter((l) => l.axisOffset !== 0);
-  if (!shifted.length) return lines;
-  const endNormal = (l: RoadLine, atStart: boolean): P2 => {
-    const p = l.points;
-    const n = p.length / 3;
-    const [i, j] = atStart ? [0, 1] : [n - 2, n - 1];
-    return leftOf(unit([p[j * 3]! - p[i * 3]!, p[j * 3 + 1]! - p[i * 3 + 1]!]));
-  };
-  const at = new Map<string, { line: RoadLine; atStart: boolean }[]>();
-  for (const l of shifted) {
-    const n = l.points.length / 3;
-    for (const [atStart, k] of [
-      [true, 0],
-      [false, n - 1],
-    ] as const) {
-      const key = keyOf([l.points[k * 3]!, l.points[k * 3 + 1]!]);
-      at.set(key, [...(at.get(key) ?? []), { line: l, atStart }]);
-    }
-  }
-  return lines.map((l) => {
-    if (l.axisOffset === 0) return l;
-    const pts: P2[] = [];
-    const zs: number[] = [];
-    for (let i = 0; i < l.points.length; i += 3) {
-      pts.push([l.points[i]!, l.points[i + 1]!]);
-      zs.push(l.points[i + 2]!);
-    }
-    const ends: [P2 | undefined, P2 | undefined] = [undefined, undefined];
-    for (const [e, atStart] of [
-      [0, true],
-      [1, false],
-    ] as const) {
-      const own = endNormal(l, atStart);
-      const others = (at.get(keyOf(atStart ? pts[0]! : pts[pts.length - 1]!)) ?? []).filter((o) => o.line !== l && o.atStart !== atStart && o.line.axisOffset === l.axisOffset);
-      if (others.length !== 1) continue;
-      const m = unit(add(own, endNormal(others[0]!.line, others[0]!.atStart)));
-      ends[e] = mul(m, 1 / Math.max(dot(m, own), 0.5));
-    }
-    const moved = offsetLine(pts, l.axisOffset, ends);
-    return { ...l, points: moved.flatMap((p, k) => [p[0], p[1], zs[k]!]) };
-  });
-}
-
 export interface NetworkOptions {
   /** Terrain height at (E, N), e.g. from a 2 m grid; NaN where unknown. */
   heightAt: (e: number, n: number) => number;
+  /** Roads that are not part of the network but that its carriageways meet: they say where a carriageway lies (road-shift.ts). */
+  beside?: readonly RoadLine[];
   /** Tunnel ends (E, N): a dead end there is square. */
   portals?: readonly P2[];
   /** How far the thinned profile may miss the smoothed one, m (default 1 cm; the national roads, on coarse heights, use more). */
@@ -409,7 +353,7 @@ export interface NetworkOptions {
 /** Builds the network of `lines` (their connectors merged into the lines they join) inside `area` (the square plus a margin, so the profiles near its edge see beyond it). */
 export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: NetworkOptions): RoadNetwork {
   const raw: RawLine[] = [];
-  const merged = mergeConnectors(lines, applyAxisOffsets([...lines]));
+  const merged = mergeConnectors(lines, shiftCarriageways([...lines, ...(opts.beside ?? [])]).slice(0, lines.length));
   for (const src of merged.lines)
     for (const piece of clipPolyline(src.points, area)) {
       const r = toRaw(src, piece);

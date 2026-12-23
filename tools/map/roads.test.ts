@@ -49,6 +49,10 @@ describe('roads', () => {
     assert.ok(typeof motorway !== 'string');
     assert.equal(motorway.markings, 'motorway');
     assert.equal(motorway.axisOffset, 5, 'the carriageway lies to the right of its line');
+    const offset = (over: object) => (classifyRoad({ objektart: 'Autostrasse', belagsart: 'Hart', kunstbaute: 'Keine', richtungsgetrennt: 'Wahr', ...over }) as { axisOffset: number }).axisOffset;
+    assert.equal(offset({}), 4, 'an expressway carriageway too');
+    assert.equal(offset({ richtungsgetrennt: 'Falsch' }), 0, 'a two-way one is drawn on its line');
+    assert.equal(offset({ kreisel: 'Wahr' }), 0, 'and so is a roundabout');
     assert.equal(classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute: 'Tunnel' }), 'tunnel');
     assert.equal(classifyRoad({ objektart: 'Faehre', belagsart: null, kunstbaute: null }), 'other');
     assert.equal(roadSurface('Natur', 3.4), 'track');
