@@ -232,3 +232,20 @@ test('a slip road goes on at the Swiss one that ends further inside', () => {
   // a road of two ways does not look that far
   assert.equal(join([road(flat([-120, 9, 107], [-24, 9, 107]))], [road(flat([0, 8, 108], [90, 8, 109]))]).joined, 0);
 });
+
+test('a street far under or over a motorway does not join it from the side', () => {
+  const one = { oneWay: true };
+  const swiss = [road(flat([-200, 0, 108], [0, 0, 108]), { ...one, width: 11 })];
+  const onward = road(flat([0, 0, 108], [200, 0, 108]), { ...one, width: 11 });
+  const street = (h: number) => road(flat([0, -9, h], [200, -9, h]), { ...one, width: 4 });
+  for (const [h, joined] of [[100, 1], [116, 1], [107, 2]] as const) assert.equal(join(swiss, [onward, street(h)]).joined, joined, `${h}`);
+});
+
+test('a bridge does not join a road under it further inside the country', () => {
+  const one = { oneWay: true };
+  const flyover = (h: number) => road(flat([90, 2, h], [0, 2, h]), { ...one, own: true });
+  const slip = (h: number, own = false) => [road(flat([-24, 0, h], [-120, 0, h]), { ...one, own })];
+  assert.equal(join(slip(100), [flyover(116)]).joined, 0);
+  assert.equal(join(slip(100, true), [flyover(116)]).joined, 0);
+  assert.equal(join(slip(114, true), [flyover(116)]).joined, 1);
+});

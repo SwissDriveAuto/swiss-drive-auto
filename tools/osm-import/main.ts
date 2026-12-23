@@ -29,7 +29,7 @@ import { buildings, cityGml, extendWalls, openBuildings, swissModel, type Buildi
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
 import { isMapped, passagesOf } from './passages.ts';
-import { edgeHeights, holdEdges, MARGIN } from './edges.ts';
+import { crossesEdge, edgeHeights, holdEdges, MARGIN } from './edges.ts';
 import { dugGround, landEnds, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
@@ -234,7 +234,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (!strip) {
     // blocks imported on their own meet at one height
     const held = holdEdges(all.tlm_strassen_strasse!, lv95 ? edgeHeights(osm, crs, area.cells, ground) : []);
-    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n));
+    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n), lv95 ? crossesEdge(area.cells) : undefined);
   }
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);

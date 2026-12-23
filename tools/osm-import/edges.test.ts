@@ -5,9 +5,9 @@ import { blockCells, parseBlockId } from '../lib/blocks.ts';
 import { buildRoadNetwork, pointAt, profileAt } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { lv95Area } from './area.ts';
-import { edgeHeights, holdEdges, MARGIN, sharedEdges } from './edges.ts';
-import { landTables, LocalMap } from './features.ts';
-import { limitGrades } from './grades.ts';
+import { crossesEdge, edgeHeights, holdEdges, MARGIN, sharedEdges } from './edges.ts';
+import { landTables, LocalMap, type Row } from './features.ts';
+import { landEnds, limitGrades } from './grades.ts';
 import { keyOf } from './joins.ts';
 import type { OsmExtract, OsmWay } from './pbf.ts';
 import { roadTables } from './roads.ts';
@@ -125,4 +125,16 @@ test('a long bridge without a node near the edge has one height there too', () =
   ];
   const [west, east] = [imported(WEST, ways, ground), imported(EAST, ways, ground)];
   assert.ok(Math.abs(west.built[0]! - east.built[0]!) < 0.05, `${west.built[0]} and ${east.built[0]}`);
+});
+
+test('two imports leave a dead-end bridge over their common edge alike', () => {
+  const [west, east] = [lv95Area(['2607,1208']).cells, lv95Area(['2608,1208']).cells];
+  const at = 2608000;
+  const n = 1208500;
+  // a ramp, and a bridge over the edge that only the east knows to end in the air
+  const rows = [[at - 900, 100, at - 400, 105], [at - 400, 105, at + 500, 105]].map(([e0, h0, e1, h1], i): Row => ({ values: { uuid: `w${i}-0`, objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Bruecke' }, line: [e0!, n, h0!, e1!, n, h1!], ...(i ? {} : { ramp: true }) }));
+  const kinds = (cells: typeof west, read: number) => landEnds(rows, () => 100, (_, e) => e > read, crossesEdge(cells)).map((r) => `${r.values.uuid} ${r.values.kunstbaute}`);
+  assert.deepEqual(kinds(west, at + 300), kinds(east, Infinity));
+  assert.equal(kinds(east, Infinity).length, 2);
+  assert.ok(!crossesEdge(east)(rows[0]!));
 });

@@ -579,38 +579,71 @@ function crossings(roads: readonly Road[], rails: readonly Row[]): Crossing[] {
   return out;
 }
 
+/** A line with a point every `step` m at least. */
+function withPoints(line: readonly number[], step: number): number[] {
+  const out = line.slice(0, 3);
+  for (let i = 3; i < line.length; i += 3) {
+    const [a, b] = [line.slice(i - 3, i), line.slice(i, i + 3)];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) / step));
+    for (let k = 1; k < n; k++) out.push(...a.map((v, c) => v + ((b[c]! - v) * k) / n));
+    out.push(...b);
+  }
+  return out;
+}
+
+/** A ramp as a road on the ground; with `down` its end there comes down as steeply as its class allows, from its other end on. */
+function grounded(row: Row, ground: Ground, down?: 'start' | 'end'): Row {
+  const { ramp: _, ...rest } = row;
+  const line = down ? withPoints(row.line!, STEP) : row.line!;
+  if (down) {
+    const at = lengthsOf(line);
+    const [top, length] = [down === 'end' ? line[2]! : line.at(-1)!, at.at(-1)!];
+    at.forEach((s, i) => {
+      const h = Math.max(ground(line[i * 3]!, line[i * 3 + 1]!), top - maxGrade(row) * (down === 'end' ? s : length - s));
+      line[i * 3 + 2] = Math.min(line[i * 3 + 2]!, h);
+    });
+  }
+  return { ...rest, line, values: { ...row.values, kunstbaute: 'Keine' } };
+}
+
 /**
  * The road rows without an end in the air: where a road ends more than
  * `IN_THE_AIR` m over the ground and nothing goes on. A ramp there becomes a
- * road on the ground, which the map build fills the terrain up to near its
- * bridge and lets down to it further on. A bridge to nowhere is left out, back
- * to where it meets a road (but not one for walkers, which often ends at a
- * building). `goesOn`: whether a road that is not among the rows can go on at
- * a node: one of the country, or one outside the area whose roads were read.
+ * road on the ground, which goes down as steeply as its class allows; the map
+ * build fills the terrain up to it. So does a ramp where only ways for walkers
+ * go on, at its height. A bridge to nowhere is left out, back to where it
+ * meets a road (but not one for walkers, which often ends at a building, nor
+ * one that goes on from a bridge outside the rows: that would then end in the
+ * air). `goesOn`: whether a road that is not among the rows can go on at a
+ * node: one of the country, or one outside the area whose roads were read.
+ * `keep`: whether a row stays as it is, as another import has it too.
  */
-export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: string, e: number, n: number) => boolean = () => false): Row[] {
+export function landEnds(rows: readonly Row[], ground: Ground, goesOn: (node: string, e: number, n: number) => boolean = () => false, keep: (row: Row) => boolean = () => false): Row[] {
   const out: (Row | undefined)[] = [...rows];
   const at = new Map<string, number[]>();
   const nodes = ({ line }: Row): [string, string] => [keyOf(line![0]!, line![1]!), keyOf(line!.at(-3)!, line!.at(-2)!)];
+  const forWalkers = (r: Row): boolean => isPath(r) || r.values.kunstbaute === 'Steg';
+  const inTheAir = (line: readonly number[], i: number): boolean => line[i + 2]! - ground(line[i]!, line[i + 1]!) > IN_THE_AIR;
   rows.forEach((r, i) => {
     if (r.line && r.line.length >= 6) for (const k of nodes(r)) at.set(k, [...(at.get(k) ?? []), i]);
   });
   const todo = [...at.keys()];
   for (const k of todo) {
     const list = at.get(k)!;
-    const row = list.length === 1 ? out[list[0]!] : undefined;
-    if (!row || !isOwn(row)) continue;
+    const roads = list.filter((i) => !forWalkers(rows[i]!));
+    const [i] = list.length === 1 ? list : roads.length === 1 ? roads : [];
+    const row = i === undefined ? undefined : out[i];
+    if (i === undefined || !row || !isOwn(row)) continue;
     const line = row.line!;
-    const from = nodes(row)[0] === k ? 0 : line.length - 3;
-    if (goesOn(k, line[from]!, line[from + 1]!)) continue;
-    if (!(line[from + 2]! - ground(line[from]!, line[from + 1]!) > IN_THE_AIR)) continue;
-    if (row.ramp) {
-      const { ramp: _, ...rest } = row;
-      out[list[0]!] = { ...rest, values: { ...row.values, kunstbaute: 'Keine' } };
-    } else if (!isPath(row)) {
-      out[list[0]!] = undefined;
-      for (const n of nodes(row)) {
-        at.set(n, at.get(n)!.filter((i) => i !== list[0]));
+    const [first, last] = nodes(row);
+    const [from, other] = first === k ? [0, line.length - 3] : [line.length - 3, 0];
+    if (goesOn(k, line[from]!, line[from + 1]!) || !inTheAir(line, from) || keep(row)) continue;
+    const alone = list.length === 1;
+    if (row.ramp) out[i] = grounded(row, ground, alone && first !== last ? (from ? 'end' : 'start') : undefined);
+    else if (alone && !forWalkers(row) && !(goesOn(from ? first : last, line[other]!, line[other + 1]!) && inTheAir(line, other))) {
+      out[i] = undefined;
+      for (const n of [first, last]) {
+        at.set(n, at.get(n)!.filter((x) => x !== i));
         todo.push(n);
       }
     }
