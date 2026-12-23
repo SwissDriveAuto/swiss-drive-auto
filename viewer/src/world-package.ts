@@ -744,7 +744,7 @@ export class WorldStreamer implements Scenery {
     });
   }
 
-  /** Reads rail files not read yet, and makes the tracks again from all; a package without any never gets the layer. */
+  /** Reads rail files not read yet and adds their tracks; a package without any never gets the layer. */
   private readRails(files: readonly string[]): void {
     const fresh = files.filter((f) => !this.railFiles.has(f));
     if (!fresh.length) return;
@@ -769,8 +769,12 @@ export class WorldStreamer implements Scenery {
         }, this.opts.renderer.capabilities.getMaxAnisotropy());
         this.root.add(this.tracks.root);
       }
-      this.rails = new RailNet([...this.railFiles.values()].filter((f): f is RailsFile => !!f));
-      this.tracks.setNet(this.rails);
+      this.rails ??= new RailNet([]);
+      for (const f of fresh) {
+        const file = this.railFiles.get(f);
+        if (file) this.rails.add(file);
+      }
+      this.tracks.grow(this.rails);
       // the grass keeps off the ballast
       this.loadVersion++;
     });

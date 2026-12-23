@@ -31,6 +31,17 @@ describe('rail paths in the viewer', () => {
     assert.throws(() => checkRails({ format: 'yourmap-tunnels', version: 1, paths: [], stations: [] }));
   });
 
+  it('adds a neighbouring block: a station on the border is one, and only the tiles with new tracks are made again', () => {
+    const net = new RailNet([file([path([[10, 10], [1000, 10]])], { stations: [{ name: 'Musterwil', number: 7, stops: [{ path: 0, at: 985 }] }] })]);
+    const tiles = trackTiles(net);
+    for (const t of tiles.values()) delete t.stale;
+    net.add(file([path([[0, 0], [600, 0]])], { x0: 1000, z0: 10, stations: [{ name: 'Musterwil', number: 7, stops: [{ path: 0, at: 5 }] }, { name: 'Musterwil', number: 8, stops: [{ path: 0, at: 500 }] }] }));
+    assert.deepEqual(net.stations.map((s) => s.stops.map((q) => q.track)), [[0, 1], [1]]);
+    trackTiles(net, tiles, 1);
+    assert.deepEqual([...tiles.values()].filter((t) => t.stale).map((t) => t.x).sort(), [3, 4, 5, 6]);
+    assert.equal(tiles.get('0,0')!.stale, undefined);
+  });
+
   it('says where the ballast lies, for the grass', () => {
     const net = new RailNet([file([path([[0, 0], [100, 0], [200, 0], [300, 0]], { spans: [[100, 200, 'bridge']] })])]);
     assert.deepEqual([[50, 2], [50, 3], [150, 0], [299, -2], [303, 0], [4000, 0]].map(([x, z]) => net.onBallast(x!, z!, 2.4)), [true, false, false, true, false, false]);

@@ -11,7 +11,7 @@ import type { Quality } from './graphics.ts';
 import { cellular, hash, tilingTexture } from './procedural.ts';
 import { placeOn, RAIL_TOP, sinkAt, spanAt, STREET_RAMP, type Place, type RailNet, type Track } from './rail-paths.ts';
 
-/** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down, so the ballast ends in the ground. */
+/** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down. */
 export const BALLAST_TOP = 0.2;
 
 const TILE = 256;
@@ -51,13 +51,14 @@ interface TrackTile {
   parts: Part[];
   bed?: Group;
   rails?: Mesh;
+  /** It got more tracks since its meshes were made. */
+  stale?: boolean;
 }
 
-/** The parts of the tracks outside the tunnels, by tile. */
-export function trackTiles(net: RailNet): Map<string, TrackTile> {
-  const tiles = new Map<string, TrackTile>();
+/** The parts of the tracks outside the tunnels, by tile; `first`: only of the tracks from this one on, added to `tiles`. */
+export function trackTiles(net: RailNet, tiles = new Map<string, TrackTile>(), first = 0): Map<string, TrackTile> {
   const p: Place = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0 };
-  for (const track of net.tracks) {
+  for (const track of net.tracks.slice(first)) {
     // cut at the points of the path and where what carries it changes
     const cuts = [...new Set([...track.s, ...track.spans.flatMap(([a, b, kind]) => (kind === 'street' ? [a - STREET_RAMP, a, b, b + STREET_RAMP] : [a, b]))].filter((d) => d >= 0 && d <= track.length))].sort((a, b) => a - b);
     for (let i = 0; i + 1 < cuts.length; i++) {
@@ -74,6 +75,7 @@ export function trackTiles(net: RailNet): Map<string, TrackTile> {
         let t = tiles.get(key);
         if (!t) tiles.set(key, (t = { x, z, parts: [] }));
         t.parts.push({ track, from, to, on });
+        t.stale = true;
       }
     }
   }
@@ -119,10 +121,10 @@ class Strip {
   }
 }
 
-/** The place of the track at `d`, as low as it lies there. */
-function trackAt(track: Track, d: number): Place {
+/** The place of the track at `d`, as low as it lies there, but at most `most` m. */
+function trackAt(track: Track, d: number, most = Infinity): Place {
   const p = placeOn(track, d);
-  p.y -= sinkAt(track.spans, d);
+  p.y -= Math.min(most, sinkAt(track.spans, d));
   return p;
 }
 
@@ -132,7 +134,9 @@ export function bedGeometry(t: TrackTile): { bed?: BufferGeometry; deck?: Buffer
   const deck = new Strip(t.x * TILE, t.z * TILE);
   for (const { track, from, to, on } of t.parts) {
     if (on === 'street') continue;
-    const [a, b] = [trackAt(track, from), trackAt(track, to)];
+    // (the ballast shows up to the road)
+    const low = BALLAST_TOP - 0.03;
+    const [a, b] = [trackAt(track, from, low), trackAt(track, to, low)];
     // (the texture starts again at each part, by whole repeats less: large numbers would lose their fractions)
     const v0 = (from / REPEAT) % 1;
     const v = { v0, v1: v0 + (to - from) / REPEAT };
@@ -210,7 +214,9 @@ const distanceTo = (t: TrackTile, x: number, z: number): number => Math.hypot(Ma
 
 export class RailTracks {
   readonly root = new Group();
-  private tiles = new Map<string, TrackTile>();
+  private readonly tiles = new Map<string, TrackTile>();
+  /** How many tracks of the net the tiles have. */
+  private known = 0;
   private readonly shown = new Set<TrackTile>();
   private readonly bedMat: MeshLambertMaterial;
   private readonly deckMat = new MeshLambertMaterial({ color: 0x9c978d, name: 'rail-decks' });
@@ -225,9 +231,10 @@ export class RailTracks {
     for (const m of [this.bedMat, this.deckMat, this.railMat]) adopt(m);
   }
 
-  setNet(net: RailNet): void {
-    this.clear();
-    this.tiles = trackTiles(net);
+  /** Takes the tracks that came to the net since the last call: only the tiles they lie in are made again. */
+  grow(net: RailNet): void {
+    trackTiles(net, this.tiles, this.known);
+    this.known = net.tracks.length;
     this.last.x = Infinity;
   }
 
@@ -254,11 +261,14 @@ export class RailTracks {
         const t = this.tiles.get(`${x},${z}`);
         if (!t) continue;
         const d = distanceTo(t, eye.x, eye.z);
-        if (d <= reach.bed && (!t.bed || (!t.rails && d <= reach.rails)) && (!next || d < next.d)) next = { t, d };
+        if (d <= reach.bed && (!t.bed || t.stale || (!t.rails && d <= reach.rails)) && (!next || d < next.d)) next = { t, d };
       }
     this.pending = !!next;
     if (!next) return;
     const { t, d } = next;
+    // (the old meshes stay until now, so nothing goes for a moment)
+    if (t.stale) this.drop(t);
+    delete t.stale;
     if (!t.bed) this.make(t);
     if (d <= reach.rails && !t.rails) {
       const g = railGeometry(t);

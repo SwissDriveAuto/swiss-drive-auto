@@ -42,6 +42,8 @@ export interface StationStop {
 
 export interface Station {
   name: string;
+  /** The number in the timetable data. */
+  number?: number;
   stops: StationStop[];
 }
 
@@ -110,9 +112,9 @@ export function spanAt(spans: RailPath['spans'], d: number): RailSpanKind | unde
   return undefined;
 }
 
-/** The top of the rail over the path (the ground at the track), m; on a street it lies flush. */
+/** The top of the rail over the path (the ground at the track), m; on a street it lies flush (a road can be some centimetres higher than the track in the data). */
 export const RAIL_TOP = 0.36;
-const STREET_TOP = 0.04;
+const STREET_TOP = 0.08;
 /** The track comes down to a street over this length, m. */
 export const STREET_RAMP = 10;
 
@@ -129,25 +131,45 @@ const CELL = 32;
 export class RailNet {
   readonly tracks: Track[] = [];
   readonly stations: Station[] = [];
-  /** The pieces of track that lie on ballast on the ground, by the squares they meet: `[x0, z0, x1, z1, …]`. */
-  private ballast: Map<string, number[]> | undefined;
+  /** The pieces of track that lie on ballast on the ground, by the squares they meet: `[x0, z0, x1, z1, …]`; of the first `laid` tracks. */
+  private readonly ballast = new Map<string, number[]>();
+  private laid = 0;
 
   constructor(files: readonly RailsFile[]) {
-    for (const f of files) {
-      const first = this.tracks.length;
-      for (const p of f.paths) {
-        const points = p.points.map((v, i) => v / 100 + (i % 3 === 0 ? f.x0 : i % 3 === 2 ? f.z0 : 0));
-        this.tracks.push({ ...lineOf(points), kind: p.kind, ...(p.narrow ? { narrow: true as const } : {}), spans: p.spans, switches: p.switches });
+    for (const f of files) this.add(f);
+  }
+
+  /** Adds the tracks of another block, after those already here; a station on the border of two blocks becomes one. */
+  add(f: RailsFile): void {
+    const first = this.tracks.length;
+    for (const p of f.paths) {
+      const points = new Float64Array(p.points.length);
+      for (let i = 0; i < points.length; i += 3) {
+        points[i] = p.points[i]! / 100 + f.x0;
+        points[i + 1] = p.points[i + 1]! / 100;
+        points[i + 2] = p.points[i + 2]! / 100 + f.z0;
       }
-      for (const st of f.stations) this.stations.push({ name: st.name, stops: st.stops.map(({ path, ...o }) => ({ track: first + path, ...o })) });
+      this.tracks.push({ ...lineOf(points), kind: p.kind, ...(p.narrow ? { narrow: true as const } : {}), spans: p.spans, switches: p.switches });
     }
+    const before = this.stations.slice();
+    for (const st of f.stations) {
+      const stops = st.stops.map(({ path, ...o }) => ({ track: first + path, ...o }));
+      const same = before.find((s) => s.name === st.name && s.number === st.number && this.near(s.stops[0]!, stops[0]!));
+      if (same) same.stops.push(...stops);
+      else this.stations.push({ name: st.name, ...(st.number ? { number: st.number } : {}), stops });
+    }
+  }
+
+  private near(a: StationStop, b: StationStop): boolean {
+    const [p, q] = [placeOn(this.tracks[a.track]!, a.at), placeOn(this.tracks[b.track]!, b.at)];
+    return Math.hypot(p.x - q.x, p.z - q.z) < 200;
   }
 
   /** Whether (x, z) lies within `reach` m (up to 5) of the middle of a track on the ground: not on a bridge, in a tunnel or in a street. */
   onBallast(x: number, z: number, reach: number): boolean {
-    if (!this.ballast) {
-      const all = (this.ballast = new Map());
-      for (const t of this.tracks)
+    if (this.laid < this.tracks.length) {
+      const all = this.ballast;
+      for (const t of this.tracks.slice(this.laid))
         for (let i = 1; i < t.s.length; i++) {
           if (spanAt(t.spans, (t.s[i - 1]! + t.s[i]!) / 2)) continue;
           const p = [t.x[i - 1]!, t.z[i - 1]!, t.x[i]!, t.z[i]!] as const;
@@ -161,6 +183,7 @@ export class RailNet {
               else all.set(key, [...p]);
             }
         }
+      this.laid = this.tracks.length;
     }
     const l = this.ballast.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
     if (!l) return false;
