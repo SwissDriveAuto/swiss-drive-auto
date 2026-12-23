@@ -269,8 +269,9 @@ export class SettingsPage {
     this.panel = el('div', { className: 'settings-panel' }, this.edges[0], this.head, this.body, this.bottom, this.edges[1]);
     this.edges.forEach((edge, i) =>
       edge.addEventListener('focus', (e) => {
-        // from inside the panel: round to the other end; from outside: in at this end
-        const inside = this.panel.contains(e.relatedTarget as Node | null);
+        // from a control of the panel: round to the other end; from outside, or the panel itself: in at this end
+        const from = e.relatedTarget as Node | null;
+        const inside = from !== this.panel && this.panel.contains(from);
         const items = this.focusable();
         this.focusFirst(inside === (i === 0) ? items.reverse() : items);
       }),
@@ -980,7 +981,12 @@ export class SettingsPage {
       return;
     }
     if (this.page) {
-      // Tab goes its own way, up to `edges`
+      // Tab goes its own way, up to `edges`; only back from the panel itself it would leave
+      if (e.code === 'Tab' && e.shiftKey && target === this.panel) {
+        e.preventDefault();
+        this.focusFirst(this.focusable().reverse());
+        return;
+      }
       const step = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
       if (!step || !(target === this.panel || target === document.body || leavesArrows(target))) return;
       e.preventDefault();

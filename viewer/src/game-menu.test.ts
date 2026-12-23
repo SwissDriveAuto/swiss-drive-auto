@@ -289,6 +289,12 @@ const node = (tag: string, props: Partial<FakeNode> = {}) => Object.assign(new F
 test('Tab goes round in a page, past a button that takes no focus; the menu does not open over the page', () => {
   const field = node('input', { type: 'text' });
   const g = openWith(field, node('button', { refuses: true }));
+  // a page opens with the focus on the panel: Tab goes in at the top, Shift+Tab at the end
+  g.first.focus();
+  assert.equal(dom.focused, g.close);
+  g.box.focus();
+  dom.press('Tab', { shiftKey: true });
+  assert.equal(dom.focused, field);
   // the browser moves on from the last control to the stop at the panel's end
   field.focus();
   g.last.focus();

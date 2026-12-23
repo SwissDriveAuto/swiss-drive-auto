@@ -11,6 +11,7 @@ export class FakeEvent {
   code = '';
   ctrlKey = false;
   metaKey = false;
+  shiftKey = false;
   /** Set for a press inside a shadow root: the element it is really on. */
   inner: FakeNode | undefined;
   defaultPrevented = false;
