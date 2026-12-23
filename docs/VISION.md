@@ -27,6 +27,8 @@ You can already import a Sweet Home 3D model of your house and walk through it, 
 
 The base map comes from official data. It is correct, but it looks generic up close. Contributors make it look like the real place: road styles, trees and gardens, street furniture, landmarks such as churches and summit crosses, and villages and landscapes that you can recognise. The designers in the game make these edits. They are saved as records, so you can export, review and share them.
 
+The map also comes alive: trains run on the real tracks, and later by the real timetable. The design is in [`trains.md`](trains.md).
+
 ## What this project is not
 
 - Not a copy of any commercial game, and not a street-view service.
