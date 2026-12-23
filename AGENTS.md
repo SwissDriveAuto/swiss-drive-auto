@@ -40,6 +40,7 @@ If personal information is found in the history, stop and tell the owner; do not
 | `tools/object/` | yes | The check of 3D objects that people make for the map, and a page that shows one (`check`, `show`); the scripts that make the vehicles of the game (`vehicles/`). See `docs/make-an-object.md`. |
 | `tools/setup/` | yes | Set up a fresh clone by downloading swisstopo data and building a world package for a canton or area. |
 | `tools/play/` | yes | `npm run play`: starts the viewer in a map built on this computer, by its name. |
+| `tools/benchmark/` | yes | `npm run benchmark`: runs the game's benchmark headless on the graphics card and prints or compares frame reports. See `viewer/README.md`, "Measuring the frame rate". |
 | `tools/storage/` | yes | Object storage adapter (S3-compatible and local folder) and its live check. See `tools/storage/README.md`. |
 | `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and map packages. See `viewer/README.md`. |
 | `examples/sample-house/` | yes | Fictional sample house; the only house tests and docs may use. |

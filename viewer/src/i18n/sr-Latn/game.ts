@@ -93,6 +93,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Merenje {seconds} s… stoj mirno ili hodaj normalno.',
   'game.measure.desktop': 'Računar {summary}; poziva crtanja: {calls}, trouglova: {triangles}',
   'game.measure.vr': 'VR {summary}; poziva crtanja: {calls}, trouglova: {triangles} (oba oka)',
+  'game.bench.step': 'Benchmark: korak {step} od {count}. Stranica podešavanja ga zaustavlja.',
+  'game.bench.saved': 'Izveštaj o frejmovima sačuvan je u korisničkoj fascikli: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Izveštaj o frejmovima je preuzet: {id}.json',
+  'game.bench.failed': 'Benchmark je zaustavljen: {reason}',
+  'game.bench.racing': 'Benchmark se ne pokreće tokom trke.',
+  'game.bench.notReady': 'Igra se još učitava.',
+  'game.record.on': 'Snimaju se broj frejmova i tvoja ruta. Snimi ponovo da zaustaviš i sačuvaš.',
+  'game.record.onKeys': 'Snimaju se broj frejmova i tvoja ruta. {keys} zaustavlja i čuva.',
 
   // the map
   'game.map.desktopOnly': 'Mapa je dostupna samo na računaru',

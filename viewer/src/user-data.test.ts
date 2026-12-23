@@ -19,7 +19,7 @@ describe('user-data entry', () => {
 
   it('imports no browser modules', () => {
     // the entry and what it pulls in must run in Node without a DOM: only these modules, value imports
-    const files = ['user-data.ts', 'user-store.ts', 'race-model.ts', 'ghost.ts', 'map-doc.ts', 'object-doc.ts', 'race-build.ts', 'removals.ts', 'ramp.ts', 'players.ts', 'road-changes.ts', 'road-place.ts', 'house-place.ts'];
+    const files = ['user-data.ts', 'user-store.ts', 'race-model.ts', 'ghost.ts', 'map-doc.ts', 'object-doc.ts', 'race-build.ts', 'removals.ts', 'ramp.ts', 'players.ts', 'road-changes.ts', 'road-place.ts', 'house-place.ts', 'benchmark-format.ts'];
     const shared = ['format-id.ts', 'nav-format.ts', 'slug.ts'];
     for (const f of files) {
       const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');

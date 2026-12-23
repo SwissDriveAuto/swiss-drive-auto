@@ -540,6 +540,51 @@ To record 30 s, press right **A** (VR). On the desktop the measurement has no de
 
 From the console: `await vt.measure(30000)` returns the same summary; `vt.stats()` gives the current values.
 
+### Benchmark
+
+The benchmark flies, drives and races the same way each time and writes a frame report (`src/benchmark-run.ts`). It finds its three parts in the map data, so the same map gives the same route (`src/benchmark-route.ts`):
+
+- **fly**: a circle of 600 m radius at 50 m/s, 120 m over the highest building, around the building tiles with the most buildings, looking at their middle;
+- **town**: a drive at 50 km/h by the fastest route across the road tile with the most street objects (the building tile with the most buildings when the map has none);
+- **fast**: a drive at the race top speed (300 km/h) on the longest road that is nearly straight (no point more than 10 m plus 1 % of the distance from its line).
+
+Each part lasts 60 s and runs twice: the first pass (cold) loads the tiles, the second (warm) has them. The camera moves along the route by time, as the ghost car does, without car physics; a route shorter than its part turns at the end and comes back. Before each pass the camera waits at the start until the tiles there are loaded. Collisions and race rules do not change, and the benchmark does not run during a race.
+
+Start it from the settings page ("Graphics", section "Benchmark"), with `?benchmark=run` (also `?benchmark=sweep`, `?benchmark=route:<id>`), or from the console with `await vt.benchmark()` (`vt.stopBenchmark()` stops it; so does the settings page). It takes about 7 minutes.
+
+The **report** (`src/benchmark-report.ts`, format `yourmap-benchmark` in `src/benchmark-format.ts`) is saved in the user folder as `benchmarks/<kind>-<time>.json`; where the game has no local server (a published map), it is offered as a download. It holds:
+
+- a header: the graphics card as the browser names it (and whether it is a software renderer), the browser, the window size, the pixel ratio, every option in effect, a short id of the map's build (the same map gives the same id), the number of blocks and the engine's version; no user name and no path;
+- per part and pass: frame rate, frame time (average, 1 % low, 99th percentile, worst), frames longer than 33 ms and 50 ms, JavaScript time, GPU time (where the browser has `EXT_disjoint_timer_query_webgl2`), draw calls, triangles, how often the car would have waited for map data, and the route's length, start and end;
+- one row per second: the same frame values, the map tiles loaded and on their way, the map's estimated GPU memory, the speed, the mode and the camera's position;
+- for the fast part, the sweep and recordings: the **shake**, the vertical acceleration of the camera and of the car (95th percentile and peak, m/s², from the height every 0.1 s) and the frames in which the car is off the ground. In the automated fast part the camera follows the road line's own heights, so the numbers of a real drive come from a recording.
+
+The browser limits the frame rate to the screen (often 60 Hz); then look at the JavaScript and GPU times. The headless start below turns the limit off.
+
+**Record while playing.** The action "Record while playing (frame rate and route)" has no default key (give it one on the settings page); from the console it is `vt.record()`. It records the same report while you play, and your route (the camera, in the ghost car format, `src/ghost.ts`) in the user folder's `routes/`. Pressing it again stops the recording and saves both. A recorded route runs again from the settings page (its row's start button) or with `?benchmark=route:<id>`, twice (cold and warm), with the camera where it was.
+
+**Sweep.** It repeats 20 s of the town drive: once to load the tiles, then the baseline, then once with each of these off, then the baseline again: trees, grass, street lamps and parked cars, small street objects (traffic lights, benches, fountains, bus stops), distant buildings, facades, sun shadows, clouds and haze, half resolution. The report's `sweep` gives the cost of each in ms per frame (the mean of the baselines minus the frame time without it; also for the JavaScript and the GPU time). What the settings already have off is not measured. Antialiasing is chosen when the game starts, so `npm run benchmark -- run --sweep` measures it in a second start of the game with `?antialias=0`; the sweep in the game leaves it empty. About 6 minutes.
+
+**Headless, on the real graphics card** (for agents measuring a change unattended; Chromium of Playwright, `npx playwright install chromium`):
+
+```sh
+cp -aL data/user data/user-test-bench && touch data/user-test-bench/copied-at   # never your own user folder
+npm run benchmark -- run --map data/ch --start 2704-1088 --user data/user-test-bench
+npm run benchmark -- run --map data/ch --start 2704-1088 --user data/user-test-bench --sweep
+```
+
+It starts the viewer's dev server on port 5190 (`--port`, or `--url` of one that runs), opens the game in a headless Chromium with `--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu` and without the frame-rate limit (`--disable-gpu-vsync --disable-frame-rate-limit`; `--capped` keeps it), checks that the browser draws on the graphics card and refuses a software renderer (SwiftShader, llvmpipe; `--angle gl-egl` is another backend that uses the card), runs the benchmark, prints the report without positions and stops the server and the browser. The header's `extra` says how it ran. `--quality <name>` (lowest, low, medium, high) and `--resolution <r>` (0.25 to 1) set the graphics quality and the render resolution of the run; without them the game's defaults hold (high, full resolution), because the browser starts without saved settings. `--seconds <n>` makes each part shorter for a quick check; its numbers compare only with runs of the same length. Other programs that use the graphics card at the same time change the numbers: run one benchmark at a time.
+
+**Read a report:**
+
+```sh
+npm run benchmark -- report data/user-test-bench/benchmarks/run-20261223-140512.json
+npm run benchmark -- report <before>.json <after>.json      # compares; * marks a change larger than the noise
+npm run benchmark -- report <file> --public [--json]         # without positions, for an issue or a pull request
+```
+
+The noise of a part is twice the standard error of its per-second frame times, at least 1 %. Reports stay in the user folder and are never committed (`AGENTS.md` §1): their rows and routes show where someone plays. Only a `--public` report goes into an issue or a pull request.
+
 ## Browser tests
 
 `npm run test:browser` plays the game in a real browser (Chromium, without a window) and tests what a script can decide: the keys, walking and driving, the map, the settings, making and driving races, road styles, the languages and the panels. What a person must see, hear or feel is not part of it. It needs its browser once; `npm install` does not download it:

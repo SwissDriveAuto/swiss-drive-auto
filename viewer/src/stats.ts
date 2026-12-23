@@ -1,6 +1,4 @@
-/** Frame-time statistics for the performance overlay and the 30 s measurement. */
-import { t } from './locale.ts';
-
+/** Frame-time statistics for the performance overlay, the 30 s measurement and the benchmark (pure, no DOM). */
 export interface FrameSummary {
   frames: number;
   seconds: number;
@@ -83,6 +81,3 @@ export class Measurement {
     return Math.min(1, this.elapsed / this.durationMs);
   }
 }
-
-export const formatSummary = (s: FrameSummary): string =>
-  t('game.stats.summary', { seconds: s.seconds.toFixed(1), count: s.frames, fps: s.avgFps.toFixed(1), ms: s.avgFrameMs.toFixed(1), low: s.low1Fps.toFixed(1), p99: s.p99FrameMs.toFixed(1), max: s.maxFrameMs.toFixed(1) });

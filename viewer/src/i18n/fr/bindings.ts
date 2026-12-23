@@ -164,6 +164,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'qualité graphique',
   'bindings.action.measure.label': 'Mesurer les images par seconde pendant 30 s',
   'bindings.action.measure.short': 'mesurer',
+  'bindings.action.record.label': 'Enregistrer en jouant (images par seconde et itinéraire)',
+  'bindings.action.record.short': 'enregistrer',
   'bindings.action.stats.label': 'Afficher / masquer le compteur d’images par seconde',
   'bindings.action.stats.short': 'compteur d’images',
   'bindings.action.coords.label': 'Afficher / masquer les coordonnées',

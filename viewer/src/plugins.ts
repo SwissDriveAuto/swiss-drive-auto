@@ -8,6 +8,7 @@
  * and the plugin is dropped (whatever it registered before the error is removed); a listener, slot callback,
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
+import type { BenchmarkReport } from './benchmark-format.ts';
 import type { Locale } from './i18n.ts';
 import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
@@ -92,6 +93,11 @@ export interface TeleportedEvent {
   mode: 'walk' | 'drive' | 'fly';
 }
 
+/** A benchmark run or a recording while playing has ended, and its report was saved or offered as a download. */
+export interface BenchmarkFinishedEvent {
+  report: BenchmarkReport;
+}
+
 export interface SettingsChangedEvent {
   /** The stored settings. */
   settings: Settings;
@@ -116,6 +122,7 @@ export interface GameEvents {
   raceFinished: RaceFinishedEvent;
   teleported: TeleportedEvent;
   settingsChanged: SettingsChangedEvent;
+  benchmarkFinished: BenchmarkFinishedEvent;
 }
 
 export type GameEventName = keyof GameEvents;
