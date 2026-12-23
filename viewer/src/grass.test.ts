@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GRASS, PATCH, plantPatch, tuftGeometry, type GrassGround } from './grass.ts';
+import { Texture, Vector3 } from 'three';
+import { bareGround, Grass, GRASS, PATCH, plantPatch, tuftGeometry, type GrassGround } from './grass.ts';
 
 const lawn: GrassGround = { grass: 1, forest: 0, clear: 5, y: 12 };
 
@@ -35,4 +36,11 @@ test('low quality has none, and a tuft is one unit high', () => {
   let top = 0;
   for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
   assert.ok(top > 0.9 && top <= 1);
+});
+
+test('the grass beside a track stays while the camera is over its ballast, high above the sea', () => {
+  const grass = new Grass();
+  const src = { detail: () => new Texture(), version: () => 1, ground: (x: number) => (Math.abs(x) < 2.4 ? bareGround(500) : { ...lawn, y: 500 }) };
+  for (let i = 0; i < 100; i++) grass.update(new Vector3(0, 502, 0), 'high', src);
+  assert.ok(grass.count > 1000, `${grass.count} tufts`);
 });

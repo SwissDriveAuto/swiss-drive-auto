@@ -243,6 +243,11 @@ export class Stitch {
         length: withTunnels.reduce((a, p) => a + p.manifest.tunnels!.length, 0),
       };
     } else delete m.tunnels;
+    const withRails = P.filter((p) => p.manifest.rails);
+    if (withRails.length) {
+      const total = (k: 'paths' | 'length' | 'tunnel' | 'stations') => withRails.reduce((a, p) => a + p.manifest.rails![k], 0);
+      m.rails = { files: withRails.flatMap((p) => p.manifest.rails!.files.map((f) => `blocks/${p.id}/${f}`)), paths: total('paths'), length: total('length'), tunnel: total('tunnel'), stations: total('stations') };
+    } else delete m.rails;
     const raceBuild = P.flatMap((p) => p.manifest.raceBuild ?? []);
     if (raceBuild.length) m.raceBuild = raceBuild;
     else delete m.raceBuild;
@@ -322,7 +327,7 @@ export class Stitch {
       const p = this.placed.find((q) => q.id === direct[1]);
       if (!p) return undefined;
       const file = direct[2]!;
-      const shift: Shift | undefined = file.endsWith('tunnels.json') ? 'tunnels' : p.manifest.map?.border?.includes(file) ? 'corner' : undefined;
+      const shift: Shift | undefined = file.endsWith('tunnels.json') ? 'tunnels' : p.manifest.map?.border?.includes(file) || p.manifest.rails?.files.includes(file) ? 'corner' : undefined;
       return { kind: 'file', block: p.id, file, ...(shift ? { shift } : {}), dx: p.dx, dz: p.dz };
     }
     // terrain, land cover, imagery: placed by the grid, used as they are

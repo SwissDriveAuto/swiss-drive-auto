@@ -341,6 +341,31 @@ The `ground` job paints squares, pedestrian areas and the ground of the parking 
 
 **In the viewer:** `viewer/src/street-objects.ts` holds the loaded objects and says where nothing may be guessed, `viewer/src/street-life.ts` draws them, `viewer/src/street-furniture.ts` has the traffic lights, benches, fountains and bus stops ([viewer/README.md](../../viewer/README.md#ground-game-look)).
 
+### Rail paths (layer `rails`)
+
+The railway tracks as long paths that a train can follow (`tools/map/rails.ts`, format in `world/rails-format.ts`). The viewer draws the tracks in 3D from them. A package without the layer loads as before. To add it to a built package: `--layers rails` (some seconds; nothing else is built).
+
+- **Source:** `tlm_oev_eisenbahn` of swissTLM3D. It has one line for **each track**, not for each route, cut at every switch, bridge end and tunnel portal, and its heights are those of the track: beside the terrain model they differ by a few centimetres, on a bridge and in a tunnel they are the height of the track there. So the heights come from these lines and are only smoothed (40 m to each side). Funiculars and lines out of use are left out. A gallery counts as a tunnel, a covered bridge as a bridge, a tram on a bridge of the road as a street; a track in an underpass or in a building counts as one on the ground.
+- **Open data:** the railway lines of an OpenStreetMap import, as in the strip across the border, have no heights, gauge, siding or street. They get the heights of the terrain, evenly from end to end in a tunnel or on a bridge, and join a surveyed line that ends within 0.5 m of them. A line where the terrain is not known is left out, and so are bridges and tunnels of which the build sees only one end (it reads 1 km beyond the area; the next block would lay them at another height); the build log says how many. Limit: a bridge that branches can still have another height in the next block, when that one sees more of its ends. The gauge counts as 1435 mm.
+- **Joining:** where lines meet, the two that go on most straight become one path, a track of the line before a siding; the third track ends there, at the height of the other. A narrow and a standard track are not joined; rails of both gauges (`Schmalspur mit Normalspur`) join either. The corners of the lines are rounded to a curve through their points, which goes up to about 0.4 m beside the lines in a curve and follows a long straight.
+- **Level crossings:** where a road's line crosses a track within 1.2 m of its height, and neither is on a bridge or in a tunnel there, the width of the road (and what the ballast needs at a slant) is a `street` span: the viewer draws only the rails there, flush with the road. The track comes to the height of the road there, as the roads of the package were built (`.cache/roads`; without it, the height of the road's line), and evenly back over 15 m or more on both sides. A crossing up to 4 m beyond the end of a path is in its `spans` too, so the track comes down to it in both blocks. A tram in a street keeps the heights of its own line.
+- **Stations:** `Haltestelle Bahn` of `tlm_oev_haltestelle`, on each main track of the same gauge within 45 m, with the part of the track beside a platform (`Perron` areas within 3.2 m of the middle of the track). A track that ends at a switch before the station has no stop, nor has one more than 7 m above or below the station where another fits better. The stops and the platforms are found on the whole track and then cut with it: a platform on the border is in the files of both blocks, each with its part, and `at` is the end of the path when the stop lies in the other block. So is a station with tracks on both sides. A reader joins them by number and name.
+- **Borders:** a path is cut exactly at the edge of the area (and of the region's 1 km cells). The lines are read 1 km beyond it, so the next block cuts the same track at the same point and height. Indices are those of the file. There is no id that is the same in both blocks: a reader joins the ends that lie on each other by place and height. `kind` is decided for each piece, so a track can be `main` in one block and `siding` in the next.
+- **File:** `rails/rails.json`, `format: "yourmap-rails"`, version 1. `x0`, `z0`: the corner the points are counted from, world frame, m.
+
+  | Key | Contents |
+  |---|---|
+  | `paths[].points` | `[x, y, z, …]` in whole centimetres; `y` is the ground at the track, not the top of the rail |
+  | `paths[].kind` | `main`, or `siding` (a track to a works or a yard) |
+  | `paths[].narrow` | `true` when the gauge is not 1435 mm |
+  | `paths[].spans` | `[from, to, kind]`: `tunnel`, `bridge` or `street`; elsewhere the track is on the ground. `street` is a track in a street, and the width of each road at a level crossing; it can begin up to 4 m before the path or end up to 4 m after it |
+  | `paths[].switches` | where another track joins or leaves, also at an end of the path |
+  | `stations[]` | `name`, `number` (of the timetable data) and `stops`: `path` (index), `at`, and `platform` (`[from, to]`) where there is one |
+
+  All distances are horizontal metres from the first point of the path.
+- **Manifest:** the key `rails` names the file and the counts (paths, metres of track and of tunnel, stations). It is not part of the race build: tracks stop no vehicle.
+- **Check:** the build log says the kilometres, the tunnels, the stations, and the steepest 100 m of the main standard-gauge tracks: a mainline climbs less than 3 %.
+
 ## Tests
 
 `npm test` runs the tests against tiny synthetic GeoTIFFs, CityGML and a GeoPackage (written with `node:sqlite`) generated at fictional coordinates around E 2'600'000 / N 1'200'000 (`test-helpers.ts`); no real tiles.

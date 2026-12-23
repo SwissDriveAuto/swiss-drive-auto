@@ -26,10 +26,10 @@ import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type Place
 export { buildPlaceOverview, OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN, PLACE_OVERVIEW_PATH, placesInFrame, type PlaceOverview } from './place-overview.ts';
 
 /** The layers of a world package a publish can include (manifest keys). */
-export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address', 'objects'] as const;
+export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address', 'objects', 'rails'] as const;
 export type Layer = (typeof LAYERS)[number];
-/** Published unless asked otherwise: everything except the aerial imagery, the address layer and the street objects of OpenStreetMap (#58). */
-export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address' && l !== 'objects');
+/** Published unless asked otherwise: everything except the aerial imagery, the address layer, the street objects of OpenStreetMap (#58) and the rail paths, which are new. */
+export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address' && l !== 'objects' && l !== 'rails');
 
 /**
  * Every top-level field of a world manifest and what the publisher does with
@@ -64,6 +64,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   tunnels: 'layer',
   address: 'layer',
   objects: 'layer',
+  rails: 'layer',
   raceBuild: 'keep', // the groups of layers not published are taken out; race results name it
 };
 
@@ -231,6 +232,7 @@ export function manifestFiles(m: WorldManifest): Map<Layer, string[]> {
   for (const k of ['buildings', 'buildingsFar', 'roads', 'roadLines', 'objects'] as const) if (m[k]) out.set(k, layerFiles(m[k]));
   if (m.map) out.set('map', [...m.map.levels.flatMap((l) => l.tiles.map(([x, y]) => fill(l.files, { x, y }))), m.map.graph, m.map.places, ...(m.map.border ?? [])]);
   if (m.tunnels) out.set('tunnels', [...m.tunnels.files]);
+  if (m.rails) out.set('rails', [...m.rails.files]);
   if (m.address) out.set('address', m.address.tiles.map(([x, y]) => fill(m.address!.files, { x, y })));
   return out;
 }
@@ -273,7 +275,7 @@ function creditsOf(m: WorldManifest, published: readonly Layer[]): Credits {
   const own = [...new Set((m.sources ?? []).flatMap((d) => termsOf(d)!))];
   const attribution = m.attribution || '© swisstopo';
   // the layers made from the roads file, whose source an older build may have left out; and no source that says share-alike by itself
-  const fromRoads = published.filter((l) => ['ground', 'roads', 'roadLines', 'map', 'tunnels', 'address'].includes(l));
+  const fromRoads = published.filter((l) => ['ground', 'roads', 'roadLines', 'map', 'tunnels', 'address', 'rails'].includes(l));
   if (lacksOpenRoads(m) && (fromRoads.length || !own.some((s) => s.shareAlike))) throw new Error(`the manifest names open data or OpenStreetMap, but not whether ${fromRoads.join(', ') || 'the terrain'} holds OpenStreetMap data: build the block again (npm run blocks -- build), which writes its sources anew`);
   const uncredited = [...new Set(datasets.flatMap((d) => termsOf(d)!.filter((s) => !s.credited(attribution, d.dates))))];
   if (uncredited.length) throw new Error(`the manifest's attribution lacks the credit of ${uncredited.map((s) => `${s.name} ("${s.credit}")`).join(', ')}: import the open data again (npm run osm:import) and build the block again`);
