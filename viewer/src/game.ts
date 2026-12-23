@@ -882,7 +882,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The data's credits on screen, of every block in the world now: its attributions and datasets, the source's own credits, and its terms pages as links. Again when the world grows. */
   function showCredits(w: WorldStreamer): MapCredits {
-    const credits = mapCredits(w.manifest, options.source?.credits);
+    const credits = mapCredits(w.manifest, options.source?.credits, features);
     attributionEl.replaceChildren(...creditElements(credits));
     // with a map the credits are on the map (M), not over the 3D view
     attributionEl.hidden = !!w.manifest.map;
@@ -1168,7 +1168,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      credits: mapCredits(v.manifest, options.source?.credits),
+      credits: mapCredits(v.manifest, options.source?.credits, features),
       extent: v.extent,
       scene,
       player: () => {
