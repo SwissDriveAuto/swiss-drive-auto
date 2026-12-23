@@ -45,7 +45,7 @@ export const FENCE: StripType = {
 
 /** Half of the width of a hedge, how much its upper edges are cut, and how far it goes on below the ground (it can stand across a slope), m. */
 const HEDGE_SIZE = { half: 0.4, cut: 0.12, foot: 0.6 } as const;
-const HEDGE_COLOURS = colourOf(GREEN, DARK_GREEN, RED);
+const HEDGE_COLOURS = colourOf(GREEN, DARK_GREEN, { ...RED, rgb: [0.14, 0.024, 0.026] });
 export const HEDGE: StripType = {
   id: 'hedge',
   name: 'edit.object.type.hedge',
@@ -77,7 +77,8 @@ function shapes(make: (rgb: Rgb) => BufferGeometry): (rgb: Rgb) => BufferGeometr
 const standing = (geometry: BufferGeometry): ObjectParts => ({ standing: [{ geometry, material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] });
 
 const BENCH_COLOURS = colourOf(WOOD, DARK_WOOD, WHITE, GREEN, RED);
-const bench = shapes(benchGeometry);
+// its feet go on below the ground, for a steep slope
+const bench = shapes((rgb) => benchGeometry(rgb, 0.7));
 export const BENCH: PlotType = {
   id: 'bench',
   name: 'edit.object.type.bench',

@@ -172,8 +172,9 @@ function leavesMaterial(): MeshLambertMaterial {
       '#include <color_fragment>',
       `#include <color_fragment>
   {
-    // (one pattern for the sides and the top)
-    vec2 p = vtLeafAt.xz + vtLeafAt.y * vec2(0.83, -0.71);
+    // the pattern lies on the plane that the side looks at most
+    vec3 side = abs(cross(dFdx(vtLeafAt), dFdy(vtLeafAt)));
+    vec2 p = side.y > max(side.x, side.z) ? vtLeafAt.xz : side.x > side.z ? vtLeafAt.zy : vtLeafAt.xy;
     float vtFar = length(vViewPosition);
     float fine = mix(vtSpeck(p * 27.0) * vtSpeck(p * 13.0 + 5.0) * 2.2, 0.55, smoothstep(6.0, 40.0, vtFar));
     float tufts = mix(vtSpeck(p * 3.1), 0.5, smoothstep(60.0, 200.0, vtFar));

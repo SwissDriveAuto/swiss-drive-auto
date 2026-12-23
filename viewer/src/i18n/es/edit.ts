@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Girar con la línea',
   'edit.object.resetSize': 'Volver al tamaño estándar: {size}',
   'edit.object.delete': 'Eliminar el objeto',
+  'edit.object.deletePoint': 'Quitar el punto',
   'edit.object.askDelete': '¿Eliminar {object}?',
   'edit.object.duplicate': 'Duplicar el objeto',
   'edit.object.undo': 'Deshacer',

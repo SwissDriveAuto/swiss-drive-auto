@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Поворачивать вместе с линией',
   'edit.object.resetSize': 'Вернуть стандартный размер: {size}',
   'edit.object.delete': 'Удалить объект',
+  'edit.object.deletePoint': 'Убрать точку',
   'edit.object.askDelete': 'Удалить {object}?',
   'edit.object.duplicate': 'Дублировать объект',
   'edit.object.undo': 'Отменить',

@@ -342,7 +342,9 @@ export class ObjectEditor implements MapOverlay {
     // a click on a point picks it, one beside the points perhaps something that lies there
     if (!moved && grab.kind !== 'point') return void this.pick(x, z);
     if (id !== this.line?.id) return;
-    if (!moved || this.changeLine({ points: savedPoints(points, this.host.origin) })) this.point = grab.kind === 'move' ? this.point : grab.index;
+    // (after a drag nothing is left picked, so that Delete is about the line)
+    this.point = moved || grab.kind !== 'point' ? undefined : grab.index;
+    if (moved) this.changeLine({ points: savedPoints(points, this.host.origin) });
     this.render();
     this.redraw?.();
   }
@@ -396,10 +398,15 @@ export class ObjectEditor implements MapOverlay {
     return false;
   }
 
-  /** Removes the picked point of a line that has more than two, else the picked item, after a question. */
+  /** A point of the picked line is picked that the line can do without. */
+  private get sparePoint(): boolean {
+    return this.point !== undefined && (this.line?.points.length ?? 0) > 2;
+  }
+
+  /** Removes the picked point, else the picked item, after a question. */
   private deletePicked(): void {
     const { line, point } = this;
-    if (!line || point === undefined || line.points.length < 3) return this.askDelete();
+    if (!line || !this.sparePoint) return this.askDelete();
     this.point = undefined;
     this.changeLine({ points: line.points.filter((_, i) => i !== point) });
   }
@@ -546,6 +553,11 @@ export class ObjectEditor implements MapOverlay {
     const writeName = writer(name);
     name.addEventListener('change', () => this.change({ name: cleanName(name.value) }));
     this.follow(() => writeName(this.item!.name ?? ''));
+    const remove = iconButton('delete', '', () => this.deletePicked());
+    this.follow(() => {
+      remove.title = t(this.sparePoint ? 'edit.object.deletePoint' : 'edit.object.delete');
+      remove.setAttribute('aria-label', remove.title);
+    });
     return [
       el(
         'div',
@@ -554,7 +566,7 @@ export class ObjectEditor implements MapOverlay {
         el('strong', { textContent: t(type.name) }),
         ...(item.kind === 'object' && !isStrip(type) ? this.resetButton(type) : []),
         iconButton('duplicate', t('edit.object.duplicate'), () => this.duplicate()),
-        iconButton('delete', t('edit.object.delete'), () => this.askDelete()),
+        remove,
       ),
       this.row(t('edit.object.name'), name),
       ...(item.kind === 'object' ? this.objectFields(type as PlotType) : this.lineFields(type as LineType)),

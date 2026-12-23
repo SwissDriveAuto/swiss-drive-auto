@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Çizgiyle birlikte döndür',
   'edit.object.resetSize': 'Standart boyuta dön: {size}',
   'edit.object.delete': 'Nesneyi sil',
+  'edit.object.deletePoint': 'Noktayı kaldır',
   'edit.object.askDelete': '{object} silinsin mi?',
   'edit.object.duplicate': 'Nesneyi çoğalt',
   'edit.object.undo': 'Geri al',

@@ -92,6 +92,7 @@ export const edit = {
   'edit.object.along': 'Turn with the line',
   'edit.object.resetSize': 'Back to the standard size: {size}',
   'edit.object.delete': 'Delete the object',
+  'edit.object.deletePoint': 'Remove the point',
   'edit.object.askDelete': 'Delete {object}?',
   'edit.object.duplicate': 'Duplicate the object',
   'edit.object.undo': 'Undo',

@@ -421,13 +421,13 @@ export function lightSignals(m: Material, cycle: { value: number }): void {
   m.customProgramCacheKey = () => 'vt-signals';
 }
 
-/** A wooden bench on two steel legs, its back to +z. `wood`: another colour of its boards. */
-export function benchGeometry(wood = BENCH_WOOD): BufferGeometry {
+/** A wooden bench on two steel legs, its back to +z. `wood`: the colour of its boards; `foot`: how far the legs go below the ground, m. */
+export function benchGeometry(wood = BENCH_WOOD, foot = 0.2): BufferGeometry {
   const l = BENCH.length;
   return mergeGeometries([
     ...[-0.2, -0.04, 0.12].map((z) => box([l, 0.04, 0.13], [0, 0.45, z], wood)),
     ...[0.64, 0.8].map((y) => box([l, 0.12, 0.035], [0, y, 0.2 + (y - 0.45) * 0.2], wood)),
-    ...[-0.65, 0.65].flatMap((x) => [box([0.06, 0.63, 0.4], [x, 0.115, -0.04], STEEL), box([0.05, 0.48, 0.04], [x, 0.63, 0.23], STEEL)]),
+    ...[-0.65, 0.65].flatMap((x) => [box([0.06, 0.43 + foot, 0.4], [x, (0.43 - foot) / 2, -0.04], STEEL), box([0.05, 0.48, 0.04], [x, 0.63, 0.23], STEEL)]),
   ])!;
 }
 

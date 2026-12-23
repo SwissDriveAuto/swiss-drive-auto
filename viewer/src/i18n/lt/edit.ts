@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Sukti pagal liniją',
   'edit.object.resetSize': 'Grįžti prie standartinio dydžio: {size}',
   'edit.object.delete': 'Ištrinti objektą',
+  'edit.object.deletePoint': 'Pašalinti tašką',
   'edit.object.askDelete': 'Ištrinti {object}?',
   'edit.object.duplicate': 'Dubliuoti objektą',
   'edit.object.undo': 'Atšaukti',

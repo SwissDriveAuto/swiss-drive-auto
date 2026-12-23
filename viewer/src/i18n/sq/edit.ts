@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Rrotullo bashkë me vijën',
   'edit.object.resetSize': 'Kthehu te madhësia standarde: {size}',
   'edit.object.delete': 'Fshi objektin',
+  'edit.object.deletePoint': 'Hiq pikën',
   'edit.object.askDelete': 'Të fshihet {object}?',
   'edit.object.duplicate': 'Dyfisho objektin',
   'edit.object.undo': 'Zhbëj',

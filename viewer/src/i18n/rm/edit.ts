@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Vieuter cun la lingia',
   'edit.object.resetSize': 'Enavos a la grondezza da standard: {size}',
   'edit.object.delete': 'Stizzar l\'object',
+  'edit.object.deletePoint': 'Allontanar il punct',
   'edit.object.askDelete': 'Stizzar {object}?',
   'edit.object.duplicate': 'Duplitgar l\'object',
   'edit.object.undo': 'Revocar',

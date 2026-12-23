@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Rotește odată cu linia',
   'edit.object.resetSize': 'Înapoi la dimensiunea standard: {size}',
   'edit.object.delete': 'Șterge obiectul',
+  'edit.object.deletePoint': 'Elimină punctul',
   'edit.object.askDelete': 'Ștergi {object}?',
   'edit.object.duplicate': 'Duplică obiectul',
   'edit.object.undo': 'Anulează',

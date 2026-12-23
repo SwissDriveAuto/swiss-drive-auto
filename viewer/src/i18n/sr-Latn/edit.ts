@@ -92,6 +92,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.along': 'Okreći sa linijom',
   'edit.object.resetSize': 'Nazad na standardnu veličinu: {size}',
   'edit.object.delete': 'Obriši objekat',
+  'edit.object.deletePoint': 'Ukloni tačku',
   'edit.object.askDelete': 'Obrisati {object}?',
   'edit.object.duplicate': 'Dupliraj objekat',
   'edit.object.undo': 'Opozovi',
