@@ -826,6 +826,11 @@ export class RoadNetwork {
     return undefined;
   }
 
+  /** Half the width of the road as drawn, with its shoulder, m: a bridge's rails stand there. */
+  drawnHalf(s: Segment): number {
+    return this.surfaces[s.line]?.ext ?? s.half;
+  }
+
   /** The road height at distance `t` (0…1) along segment `s`'s centreline: its profile, or the stored points. */
   heightOn(s: Segment, t: number): number {
     const surf = this.surfaces[s.line];
