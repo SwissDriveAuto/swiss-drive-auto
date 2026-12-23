@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { RAILS_FORMAT, type RailPath, type RailsFile } from '../../tools/map/world/rails-format.ts';
-import { checkRails, lineOf, placeOn, RailNet, spanAt } from './rail-paths.ts';
+import { checkRails, lineOf, placeOn, RailNet, sinkAt, spanAt } from './rail-paths.ts';
 import { bedGeometry, railGeometry, trackTiles } from './rail-tracks.ts';
 
 /** A path through [x, z] points in metres at 100 m height. */
@@ -29,6 +29,14 @@ describe('rail paths in the viewer', () => {
     assert.deepEqual([net.tracks[1]!.x[0], net.tracks[1]!.z[0]], [500, 20]);
     assert.deepEqual(net.stations, [{ name: 'Musterwil', stops: [{ track: 1, at: 5 }] }]);
     assert.throws(() => checkRails({ format: 'yourmap-tunnels', version: 1, paths: [], stations: [] }));
+  });
+
+  it('comes down to a street, and is level with it over its whole width', () => {
+    const at = [80, 90, 95, 100, 108, 114].map((d) => sinkAt([[100, 108, 'street'], [200, 300, 'tunnel']], d));
+    assert.deepEqual([at[0], at[1]], [0, 0]);
+    assert.ok(at[2]! > 0.1 && at[2]! < at[3]!);
+    assert.equal(at[3], at[4]);
+    assert.ok(at[5]! < at[4]! && at[5]! > 0);
   });
 
   it('says what the track lies on', () => assert.deepEqual([5, 15, 20].map((d) => spanAt([[10, 20, 'tunnel']], d)), [undefined, 'tunnel', undefined]));

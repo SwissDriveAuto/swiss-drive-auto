@@ -642,7 +642,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'rails',
       kind: 'rails',
-      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}`,
+      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}${widthsKey}${ringsKey}`,
       deps: [],
       priority: -0.5,
       def: () => ({ kind: 'rails' }),

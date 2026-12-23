@@ -11,6 +11,8 @@
 import type { Polygon, Rect } from '../lib/geometry.ts';
 import { pad } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from './geopackage.ts';
+import { readRoads } from './road-rows.ts';
+import type { ClassifyOptions, RoadLine } from './roads.ts';
 import type { Origin } from './terrain.ts';
 import { RAILS_FORMAT, RAILS_VERSION, type RailPath, type RailsFile, type RailSpanKind, type RailStation, type RailStop } from './world/rails-format.ts';
 
@@ -26,6 +28,8 @@ export interface RailSource {
   lines: RailLine[];
   stops: { name: string; number?: number; e: number; n: number }[];
   platforms: Polygon[];
+  /** The roads near the lines, for the level crossings. */
+  roads: Pick<RoadLine, 'points' | 'width' | 'carried' | 'tunnel'>[];
 }
 
 /** The lines are read this far beyond the area, m: what a point on its edge gets must not depend on where the reading stops. */
@@ -46,11 +50,16 @@ const STATION_REACH = 45;
 const PLATFORM_REACH = 3.2;
 const PLATFORM_GAP = 25;
 const PLATFORM_SEARCH = 450;
+/** A road crosses a track on the level when their lines are this near in height, m, and neither is on a bridge or in a tunnel there. */
+const LEVEL = 1.2;
+/** Half the width of the ballast, and what stays free beside the road, m. */
+const HALF_BED = 1.7;
+const CROSSING_EDGE = 0.4;
 
 const OPTIONAL = { optional: true } as const;
 
 /** The railways of an extracted swissTLM3D GeoPackage in `rect`: without funiculars and lines out of use. */
-export function readRails(gpkg: string, rect: Rect): RailSource {
+export function readRails(gpkg: string, rect: Rect, roadOpts: ClassifyOptions = {}): RailSource {
   const lines: RailLine[] = [];
   const funiculars: Polyline3[] = [];
   for (const r of featuresInRect(gpkg, 'tlm_oev_eisenbahn', ['objektart', 'kunstbaute', 'anschlussgleis', 'auf_strasse', 'ausser_betrieb', 'standseilbahn'], rect, 'geom', OPTIONAL)) {
@@ -74,7 +83,9 @@ export function readRails(gpkg: string, rect: Rect): RailSource {
     stops.push({ name: r.name, ...(typeof r.dienststellen_nummer === 'number' ? { number: r.dienststellen_nummer } : {}), e: p[0], n: p[1] });
   }
   const platforms = featuresInRect(gpkg, 'tlm_bauten_verkehrsbaute_ply', ['objektart'], rect, 'geom', OPTIONAL).flatMap((r) => (r.objektart === 'Perron' && r.geom instanceof Uint8Array ? parseGpkg(r.geom).polygons : []));
-  return { lines, stops, platforms };
+  // (no railway, no crossings)
+  const roads = lines.length ? readRoads(gpkg, rect, { ...roadOpts, tunnels: true }).lines.filter((r) => !r.connector) : [];
+  return { lines, stops, platforms, roads };
 }
 
 /** The place on a line nearest to a point: its distance and the distance along the line. */
@@ -373,6 +384,7 @@ export function buildRails(src: RailSource, area: Rect, origin: Origin, inside: 
   const { chains, isSwitch } = joinLines(src.lines);
   const within = (e: number, n: number): boolean => e > area.minE && e < area.maxE && n > area.minN && n < area.maxN && inside(e, n);
   const corner = { e: area.minE, n: area.maxN };
+  const roads = roadIndex(src.roads);
   const paths: RailPath[] = [];
   /** The points of each path as the file has them, in E and N. */
   const drawn: number[][] = [];
@@ -397,8 +409,10 @@ export function buildRails(src: RailSource, area: Rect, origin: Origin, inside: 
         if (last && last[2] === on && last[1] === round(s[i]!)) last[1] = round(s[i + 1]!);
         else spans.push([round(s[i]!), round(s[i + 1]!), on]);
       }
+      const line = v.flatMap((p) => [corner.e + p.x / 100, corner.n - p.z / 100, p.y / 100]);
+      addCrossings(spans, crossingsOf(line, roads), total);
       paths.push({ points: v.flatMap((p) => [p.x, p.y, p.z]), kind: sidings > total / 2 ? 'siding' : 'main', ...(narrow ? { narrow: true as const } : {}), spans, switches: v.flatMap((p, i) => (p.isSwitch ? [round(s[i]!)] : [])) });
-      drawn.push(v.flatMap((p) => [corner.e + p.x / 100, corner.n - p.z / 100, p.y / 100]));
+      drawn.push(line);
     }
   }
   if (!paths.length) return undefined;
@@ -416,6 +430,80 @@ export function buildRails(src: RailSource, area: Rect, origin: Origin, inside: 
   }
   const file: RailsFile = { format: RAILS_FORMAT, version: RAILS_VERSION, x0: corner.e - origin.e0, z0: origin.n0 - corner.n, paths, stations };
   return { file, counts: countRails(file, drawn) };
+}
+
+/** A piece of a road's line, with half its width. */
+interface RoadPiece {
+  a: [number, number, number];
+  b: [number, number, number];
+  half: number;
+}
+const ROAD_CELL = 100;
+
+/** The pieces of the roads on the ground, by the squares of `ROAD_CELL` m that they meet. */
+function roadIndex(roads: RailSource['roads']): Map<string, RoadPiece[]> {
+  const out = new Map<string, RoadPiece[]>();
+  for (const { points: p, width, carried, tunnel } of roads) {
+    if (carried || tunnel) continue;
+    for (let i = 3; i < p.length; i += 3) {
+      const piece: RoadPiece = { a: [p[i - 3]!, p[i - 2]!, p[i - 1]!], b: [p[i]!, p[i + 1]!, p[i + 2]!], half: width / 2 };
+      for (const k of cellsOf(piece.a, piece.b)) (out.get(k) ?? out.set(k, []).get(k)!).push(piece);
+    }
+  }
+  return out;
+}
+
+function* cellsOf(a: readonly number[], b: readonly number[]): Generator<string> {
+  const at = (v: number): number => Math.floor(v / ROAD_CELL);
+  for (let x = at(Math.min(a[0]!, b[0]!)); x <= at(Math.max(a[0]!, b[0]!)); x++) for (let y = at(Math.min(a[1]!, b[1]!)); y <= at(Math.max(a[1]!, b[1]!)); y++) yield `${x},${y}`;
+}
+
+/** Where roads cross a track on the level: the parts of the track that lie in the road, with the corners of its ballast. */
+function crossingsOf(line: readonly number[], roads: ReadonlyMap<string, RoadPiece[]>): [number, number][] {
+  const out: [number, number][] = [];
+  let s = 0;
+  for (let i = 3; i < line.length; i += 3) {
+    const [a, b] = [line.slice(i - 3, i), line.slice(i, i + 3)];
+    const [dx, dy] = [b[0]! - a[0]!, b[1]! - a[1]!];
+    const len = Math.hypot(dx, dy);
+    for (const r of new Set([...cellsOf(a, b)].flatMap((k) => roads.get(k) ?? []))) {
+      const [rx, ry] = [r.b[0] - r.a[0], r.b[1] - r.a[1]];
+      const cross = dx * ry - dy * rx;
+      const sin = Math.abs(cross) / (len * Math.hypot(rx, ry) || 1);
+      if (sin < 0.17) continue;
+      const [ox, oy] = [r.a[0] - a[0]!, r.a[1] - a[1]!];
+      const t = (ox * ry - oy * rx) / cross;
+      const u = (ox * dy - oy * dx) / cross;
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      if (Math.abs(a[2]! + (b[2]! - a[2]!) * t - r.a[2] - (r.b[2] - r.a[2]) * u) > LEVEL) continue;
+      const half = (r.half + CROSSING_EDGE + HALF_BED * Math.sqrt(1 - sin * sin)) / sin;
+      out.push([s + len * t - half, s + len * t + half]);
+    }
+    s += len;
+  }
+  return out;
+}
+
+/** Marks the level crossings as `street`, where the track is on the ground; crossings that touch are one. */
+function addCrossings(spans: RailPath['spans'], crossings: [number, number][], total: number): void {
+  const joined: [number, number][] = [];
+  for (const [a, b] of crossings.map(([a, b]): [number, number] => [Math.max(0, a), Math.min(total, b)]).sort((p, q) => p[0] - q[0])) {
+    const last = joined.at(-1);
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else joined.push([a, b]);
+  }
+  const carried = [...spans];
+  for (const [a, b] of joined) {
+    // what is left of the crossing beside the bridges, tunnels and streets of the track
+    let from = a;
+    for (const [p, q] of carried) {
+      if (q <= from || p >= b) continue;
+      if (p > from) spans.push([round(from), round(p), 'street']);
+      from = q;
+    }
+    if (from < b - 0.1) spans.push([round(from), round(b), 'street']);
+  }
+  spans.sort((p, q) => p[0] - q[0]);
 }
 
 /** Distance from a point to a polygon (0 inside). */
@@ -486,4 +574,5 @@ function countRails(file: RailsFile, drawn: readonly (readonly number[])[]): Rai
 }
 
 /** The rails of an area read from the GeoPackage. */
-export const railsOf = (gpkg: string, area: Rect, origin: Origin, inside?: (e: number, n: number) => boolean): ReturnType<typeof buildRails> => buildRails(readRails(gpkg, pad(area, RAILS_MARGIN)), area, origin, inside);
+export const railsOf = (gpkg: string, area: Rect, origin: Origin, inside?: (e: number, n: number) => boolean, roadOpts?: ClassifyOptions): ReturnType<typeof buildRails> =>
+  buildRails(readRails(gpkg, pad(area, RAILS_MARGIN), roadOpts), area, origin, inside);

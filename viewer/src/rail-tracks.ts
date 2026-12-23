@@ -9,13 +9,10 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, MeshPhongMaterial, SRGBColorSpace, type DataTexture, type Material, type Vector3 } from 'three';
 import type { Quality } from './graphics.ts';
 import { cellular, hash, tilingTexture } from './procedural.ts';
-import { placeOn, spanAt, type Place, type RailNet, type Track } from './rail-paths.ts';
+import { placeOn, RAIL_TOP, sinkAt, spanAt, STREET_RAMP, type Place, type RailNet, type Track } from './rail-paths.ts';
 
-/** Heights over the path (the ground at the track), m: the top of the ballast and of the rail. */
+/** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down, so the ballast ends in the ground. */
 export const BALLAST_TOP = 0.2;
-export const RAIL_TOP = 0.36;
-/** On a street the rails lie flush. */
-const STREET_TOP = 0.03;
 
 const TILE = 256;
 const REFRESH = 16;
@@ -60,7 +57,7 @@ export function trackTiles(net: RailNet): Map<string, TrackTile> {
   const p: Place = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0 };
   for (const track of net.tracks) {
     // cut at the points of the path and where what carries it changes
-    const cuts = [...new Set([...track.s, ...track.spans.flatMap(([a, b]) => [a, b])].filter((d) => d <= track.length))].sort((a, b) => a - b);
+    const cuts = [...new Set([...track.s, ...track.spans.flatMap(([a, b, kind]) => (kind === 'street' ? [a - STREET_RAMP, a, b, b + STREET_RAMP] : [a, b]))].filter((d) => d >= 0 && d <= track.length))].sort((a, b) => a - b);
     for (let i = 0; i + 1 < cuts.length; i++) {
       const [a, b] = [cuts[i]!, cuts[i + 1]!];
       if (b - a < 0.02) continue;
@@ -120,13 +117,20 @@ class Strip {
   }
 }
 
+/** The place of the track at `d`, as low as it lies there. */
+function trackAt(track: Track, d: number): Place {
+  const p = placeOn(track, d);
+  p.y -= sinkAt(track.spans, d);
+  return p;
+}
+
 /** The beds and the decks of a tile. */
 export function bedGeometry(t: TrackTile): { bed?: BufferGeometry; deck?: BufferGeometry } {
   const bed = new Strip(t.x * TILE, t.z * TILE);
   const deck = new Strip(t.x * TILE, t.z * TILE);
   for (const { track, from, to, on } of t.parts) {
     if (on === 'street') continue;
-    const [a, b] = [placeOn(track, from), placeOn(track, to)];
+    const [a, b] = [trackAt(track, from), trackAt(track, to)];
     // (the texture starts again at each part, by whole repeats less: large numbers would lose their fractions)
     const v0 = (from / REPEAT) % 1;
     const v = { v0, v1: v0 + (to - from) / REPEAT };
@@ -159,9 +163,9 @@ export function bedGeometry(t: TrackTile): { bed?: BufferGeometry; deck?: Buffer
 /** The rails of a tile. */
 export function railGeometry(t: TrackTile): BufferGeometry | undefined {
   const s = new Strip(t.x * TILE, t.z * TILE);
-  for (const { track, from, to, on } of t.parts) {
-    const [a, b] = [placeOn(track, from), placeOn(track, to)];
-    const [top, foot] = on === 'street' ? [STREET_TOP, -0.1] : [RAIL_TOP, BALLAST_TOP - 0.02];
+  for (const { track, from, to } of t.parts) {
+    const [a, b] = [trackAt(track, from), trackAt(track, to)];
+    const [top, foot] = [RAIL_TOP, BALLAST_TOP - 0.02];
     for (const side of [-1, 1]) {
       const o = (side * ((track.narrow ? NARROW_GAUGE : GAUGE) + 2 * RAIL.half)) / 2;
       s.quad(a, b, o - RAIL.foot, foot, o - RAIL.half, top);

@@ -319,6 +319,7 @@ The railway tracks as long paths that a train can follow (`tools/map/rails.ts`, 
 
 - **Source:** `tlm_oev_eisenbahn` of swissTLM3D. It has one line for **each track**, not for each route, cut at every switch, bridge end and tunnel portal, and its heights are those of the track: beside the terrain model they differ by a few centimetres, on a bridge and in a tunnel they are the height of the track there. So the heights come from these lines and are only smoothed (40 m to each side). Funiculars and lines out of use are left out.
 - **Joining:** where lines meet, the two that go on most straight become one path, a track of the line before a siding; the third track ends there. The corners of the lines are rounded to a curve through their points.
+- **Level crossings:** where a road's line crosses a track within 1.2 m of its height, and neither is on a bridge or in a tunnel there, the width of the road (and what the ballast needs at a slant) is a `street` span: the viewer draws only the rails there, flush with the road.
 - **Stations:** `Haltestelle Bahn` of `tlm_oev_haltestelle`, on each main track of the same gauge within 45 m, with the part of the track beside a platform (`Perron` areas within 3.2 m of the middle of the track).
 - **Borders:** a path is cut exactly at the edge of the area (and of the region's 1 km cells). The lines are read 1 km beyond it, so the next block cuts the same track at the same point and height, and a reader joins ends that lie on each other. Indices are those of the file; there is no id across blocks.
 - **File:** `rails/rails.json`, `format: "yourmap-rails"`, version 1. `x0`, `z0`: the corner the points are counted from, world frame, m.
@@ -328,7 +329,7 @@ The railway tracks as long paths that a train can follow (`tools/map/rails.ts`, 
   | `paths[].points` | `[x, y, z, …]` in whole centimetres; `y` is the ground at the track, not the top of the rail |
   | `paths[].kind` | `main`, or `siding` (a track to a works or a yard) |
   | `paths[].narrow` | `true` when the gauge is not 1435 mm |
-  | `paths[].spans` | `[from, to, kind]`: `tunnel`, `bridge` or `street`; elsewhere the track is on the ground |
+  | `paths[].spans` | `[from, to, kind]`: `tunnel`, `bridge` or `street`; elsewhere the track is on the ground. `street` is a track in a street, and the width of each road at a level crossing |
   | `paths[].switches` | where another track joins or leaves, also at an end of the path |
   | `stations[]` | `name`, `number` (of the timetable data) and `stops`: `path` (index), `at`, and `platform` (`[from, to]`) where there is one |
 

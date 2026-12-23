@@ -8,7 +8,7 @@ export const RAILS_FORMAT = formatId('rails');
 export const RAILS_VERSION = 1;
 export const RAILS_FILE = 'rails/rails.json';
 
-/** What carries the track: a tunnel, a bridge, or a street that it shares. Elsewhere it lies on the ground. */
+/** What carries the track: a tunnel, a bridge, or a street: one that it runs in, or one that crosses it on the level. Elsewhere it lies on the ground. */
 export type RailSpanKind = 'tunnel' | 'bridge' | 'street';
 
 /** One track from end to end. Distances along it (`s`) are horizontal, m, from the first point, along the points of the file. */
