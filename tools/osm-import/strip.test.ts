@@ -82,8 +82,8 @@ test('the joined file holds the Swiss side with its names and the open data outs
     const file = path.join(dir, 'joined.gpkg');
     const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
     // rectangles that overlap copy a feature once
-    const stats = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border);
-    assert.deepEqual(stats, { swiss: 1, open: 3, cut: 1, left: 1 });
+    const stats = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border, () => 1);
+    assert.deepEqual(stats, { swiss: 1, open: 3, cut: 1, left: 1, joined: 1, doubles: 0, loose: 0 });
     const roads = featuresInRect(file, 'tlm_strassen_strasse', ['uuid', 'stufe', 'extra'], rect);
     assert.deepEqual(roads.map((r) => [r.uuid, r.stufe, r.extra]), [['in', '1', null], ['w1', null, 'x']]);
     // both end at the border itself
