@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Reîncearcă',
   'game.settingsButton.title': 'Setări: taste, gamepad, viteza privirii (tasta virgulă)',
   'game.settingsButton.label': 'Setări',
+  'game.menu.label': 'Meniu',
   'game.help.loading': 'Se încarcă…',
   'game.help.look': 'Ține apăsat un buton al mouse-ului și trage pentru a privi în jur.',
   'game.help.vr': 'VR: stickul stâng te deplasează, stickul drept rotește în trepte. Stânga <kbd>X</kbd> acoperiș, <kbd>Y</kbd> etajul următor; dreapta <kbd>A</kbd> măsurare de 30 s, <kbd>B</kbd> strat suprapus.',

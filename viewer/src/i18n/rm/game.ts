@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Empruvar anc ina giada',
   'game.settingsButton.title': 'Parameters: tastas, gamepad, sveltezza da guardar (tasta coma)',
   'game.settingsButton.label': 'Parameters',
+  'game.menu.label': 'Menu',
   'game.help.loading': 'Vegn chargià…',
   'game.help.look': 'Tegna smatgà in buttun da la mieur e stira per guardar enturn.',
   'game.help.vr': 'VR: il stick sanester mova, il stick dretg volva a pass. A sanester <kbd>X</kbd> tetg, <kbd>Y</kbd> proxim plaun; a dretga <kbd>A</kbd> mesiraziun da 30 s, <kbd>B</kbd> superposiziun.',

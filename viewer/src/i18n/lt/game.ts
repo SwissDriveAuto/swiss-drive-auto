@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Bandyti dar kartą',
   'game.settingsButton.title': 'Nustatymai: klavišai, žaidimų pultas, apsidairymo greitis (kablelio klavišas)',
   'game.settingsButton.label': 'Nustatymai',
+  'game.menu.label': 'Meniu',
   'game.help.loading': 'Įkeliama…',
   'game.help.look': 'Laikyk nuspaudęs pelės mygtuką ir tempk, kad apsidairytum.',
   'game.help.vr': 'VR: kairė svirtelė – judėjimas, dešinė – posūkis šuoliais. Kairėje <kbd>X</kbd> – stogas, <kbd>Y</kbd> – kitas aukštas; dešinėje <kbd>A</kbd> – 30 s matavimas, <kbd>B</kbd> – perdanga.',
