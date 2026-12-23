@@ -23,6 +23,7 @@ import { compareBuilds, isRunBuild, isWholeBuild, type RunBuild } from './race-b
 import { checkRamp, type Ramp } from './ramp.ts';
 import type { VehicleKind } from './vehicle.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
+import { isSlug } from '../../tools/lib/slug.ts';
 
 export type { Pose };
 
@@ -173,9 +174,8 @@ export function checkRace(json: unknown): RaceDoc {
   return { ...json, format: RACE_FORMAT } as unknown as RaceDoc;
 }
 
-/** Ids of saved objects: lower-case letters, digits and single dashes, 1–64 characters, starting with a letter or digit. */
-export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
-export const isSlug = (s: string): boolean => SLUG_RE.test(s) && !s.includes('--');
+/** Ids of saved objects (tools/lib/slug.ts). */
+export { isSlug };
 
 /** A slug from a name, with a random suffix so two races of the same name do not collide. */
 export function slugFor(name: string, rand: () => number = Math.random): string {
