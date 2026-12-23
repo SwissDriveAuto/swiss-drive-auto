@@ -174,6 +174,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Nėra',
   'settings.option.guardrails.label': 'Apsauginiai atitvarai: tiltai išlaiko transporto priemonę kelyje',
   'settings.option.guardrails.note': 'laisvas važiavimas; išjungta: transporto priemonė važiuoja kiaurai; lenktynėse jie visada laiko',
+  'settings.option.roadHumps.label': 'Žiedinės sankryžos ir greičio kalneliai: medžiai ir kauburiai trukdo kelyje',
+  'settings.option.roadHumps.note': 'laisvas važiavimas; išjungta: transporto priemonė važiuoja tiesiai per juos lygiu paviršiumi; lenktynėse lemia „Realistinės lenktynės“',
   'settings.option.trains.label': 'Traukiniai',
   'settings.option.trains.note': 'laisvas važiavimas, žemėlapiuose su geležinkeliu: artimiausioje stotyje laukia traukinys; paleisk jį prie vieno iš jo galų',
   'settings.option.realisticRaces.label': 'Realistinės lenktynės: stovintys automobiliai, gatvių žibintai ir kiti gatvės objektai trukdo kelyje',

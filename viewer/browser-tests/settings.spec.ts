@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { settings as german } from '../src/i18n/de/settings.ts';
 import { DEFAULT_OPTIONS, OPTION_RANGES, type Options } from '../src/settings.ts';
 import { expect, test, text } from './game.ts';
 
-const TABS = ['settings.tab.driving', 'settings.tab.world', 'settings.tab.keys', 'settings.tab.pad'] as const;
+const TABS = ['settings.tab.graphics', 'settings.tab.driving', 'settings.tab.world', 'settings.tab.keys', 'settings.tab.pad'] as const;
 
 test.describe('settings', () => {
   test('each option is kept for the next visit, and "Reset all" sets it back', async ({ game }) => {
@@ -184,8 +185,7 @@ test.describe('settings: keys, closing, pages', () => {
     await game.settings(text('settings.tab.world'));
     await Promise.all([game.page.waitForEvent('load'), panel.locator('#opt-language').selectOption('de')]);
     await game.ready();
-    await game.press('Comma');
-    await panel.locator('.settings-tabs [role="tab"]').nth(3).click();
+    await game.settings(german['settings.tab.pad']);
     await expect(value).toHaveText(/^\d,\d$/);
   });
 });

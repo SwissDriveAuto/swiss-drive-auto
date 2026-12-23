@@ -169,6 +169,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Asnjë',
   'settings.option.guardrails.label': 'Barrierat mbrojtëse: urat e mbajnë mjetin në rrugë',
   'settings.option.guardrails.note': 'ngasje e lirë; fikur: mjeti kalon përmes tyre; në gara mbajnë gjithmonë',
+  'settings.option.roadHumps.label': 'Rrethrrotullimet dhe gungat e rrugës: pemët dhe kodrinat të dalin përpara',
+  'settings.option.roadHumps.note': 'ngasje e lirë; fikur: mjeti kalon drejt përmes tyre, në tokë të rrafshët; në gara vendos «Gara realiste»',
   'settings.option.trains.label': 'Trenat',
   'settings.option.trains.note': 'ngasje e lirë, në harta me shina hekurudhore: një tren pret në stacionin më të afërt; nise nga njëri skaj i tij',
   'settings.option.realisticRaces.label': 'Gara realiste: makinat e parkuara, llambat e rrugës dhe objekte të tjera të rrugës të dalin përpara',

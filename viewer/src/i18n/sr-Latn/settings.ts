@@ -173,6 +173,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Bez',
   'settings.option.guardrails.label': 'Zaštitne ograde: mostovi zadržavaju vozilo na putu',
   'settings.option.guardrails.note': 'slobodna vožnja; isključeno: vozilo prolazi kroz njih; u trkama uvek drže',
+  'settings.option.roadHumps.label': 'Kružni tokovi i ležeći policajci: drveće i humke stoje na putu',
+  'settings.option.roadHumps.note': 'slobodna vožnja; isključeno: vozilo prolazi pravo preko njih, po ravnom tlu; u trkama odlučuje „Realistične trke”',
   'settings.option.trains.label': 'Vozovi',
   'settings.option.trains.note': 'slobodna vožnja, na mapama sa železničkom prugom: voz čeka na najbližoj stanici; pokreni ga s jednog njegovog kraja',
   'settings.option.realisticRaces.label': 'Realistične trke: parkirani automobili, ulične lampe i drugi objekti pored ulice stoje na putu',

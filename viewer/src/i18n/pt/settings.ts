@@ -169,6 +169,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Nenhum',
   'settings.option.guardrails.label': 'Guardas de segurança: as pontes mantêm o veículo na estrada',
   'settings.option.guardrails.note': 'condução livre; desligadas: o veículo atravessa-as; nas corridas seguram sempre',
+  'settings.option.roadHumps.label': 'Rotundas e lombas: árvores e montes ficam no caminho',
+  'settings.option.roadHumps.note': 'condução livre; desligado: o veículo passa a direito por cima, em chão plano; nas corridas decide «Corridas realistas»',
   'settings.option.trains.label': 'Comboios',
   'settings.option.trains.note': 'condução livre, em mapas com vias férreas: um comboio espera na estação mais próxima; põe-no a andar numa das pontas',
   'settings.option.realisticRaces.label': 'Corridas realistas: carros estacionados, candeeiros de rua e outros objetos da rua ficam no caminho',
