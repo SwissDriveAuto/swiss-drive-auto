@@ -6,6 +6,7 @@
  * `LeaderboardSource` (a host's, or the player's own results); a host may add tabs. Escape or the × closes it; while it
  * is open it takes the key presses, so the game does not act on them.
  */
+import { inputHeld } from './input-hold.ts';
 import { BOARD_PAGE_SIZE, formatDay, openingClass, type BoardCategory, type BoardEntry, type BoardPage, type LeaderboardSource } from './race-board.ts';
 import { compareBuilds, type RunBuild } from './race-build.ts';
 import { classKey, formatRaceTime, type RaceClass } from './race-model.ts';
@@ -112,7 +113,7 @@ export class LeaderboardDialog {
   }
 
   private key(e: KeyboardEvent): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inputHeld(this.root)) return;
     // the game never sees a key while the dialog is open; Tab, Enter and the arrows keep their use in it
     e.stopImmediatePropagation();
     if (e.key === 'Escape') {
