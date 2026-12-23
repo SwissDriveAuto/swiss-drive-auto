@@ -159,6 +159,14 @@ test('a ramp far below its carriageway, and a farm track that would end, keep th
   assert.match((await keptOf(bent(60), halves))[0] ?? 'taken', /lose its connection/);
 });
 
+test('the old road does not stay beside the new one where the two lie a few metres apart before they part', async () => {
+  const map = osm({ 1: [-400, 0], 2: [-250, 0], 3: [-100, 3.9], 4: [-60, 40], 5: [60, 40], 6: [100, 3.9], 7: [250, 0], 8: [400, 0] }, { 1: [MAIN, [1, 2, 3, 4, 5, 6, 7, 8]] });
+  const [{ group, replacement }] = (await run(map, STREET)) as [GroupResult];
+  assert.equal(group.kept, undefined);
+  const long = replacement!.roads.map((r) => [r.line[0]! - E, r.line.at(-3)! - E].sort((a, b) => a - b) as [number, number]);
+  for (const x of [-150, -120, 120, 150]) assert.equal(long.filter(([a, b]) => a < x && b > x).length, 1, `one road at ${x}`);
+});
+
 test('a new bridge rises until there is room over a track, a path and a railway', async () => {
   const track = (kind: string) => at(498, 'under', [[0, -100], [0, 100]], { objektart: kind, belagsart: 'Natur', verkehrsbedeutung: 'k_W' });
   const rail = (kunstbaute: string) => ({ kunstbaute, geom: gpkgLine([[E, N - 100, 498], [E, N + 100, 498]]) });

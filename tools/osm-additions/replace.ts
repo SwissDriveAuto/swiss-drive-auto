@@ -586,14 +586,24 @@ class Net {
     return best;
   }
 
-  /** A short rest of an old road beside a new one goes: the arm that a roundabout had before, from the street to the ring. */
+  /** A rest of an old road beside a new one goes: the arm that a roundabout had before, from the street to the ring, or a longer one that lies along the new road all the way. */
   dropDoubles(): void {
     for (const e of [...this.edges]) {
       const length = lengthOf(e.pts);
-      if (e.osm || !e.tlm || !e.street || isWhole(e) || length > STUB) continue;
+      if (e.osm || !e.tlm || !e.street || isWhole(e) || (length > STUB && !this.isAlongNew(e))) continue;
       const [from, to] = endsOf(e).map(keyOf) as [string, string];
       if (this.newWay(from, to, DETOUR * length + REST)) this.remove(e);
     }
+  }
+
+  private isAlongNew(e: Edge): boolean {
+    const pts = e.pts.map((p): P => [p[0], p[1]]);
+    const added = [...this.edges].filter((o) => o.osm).map((o) => o.pts.map((p): P => [p[0], p[1]]));
+    for (let s = 0; s <= lengthOf(pts); s += STEP) {
+      const { at } = placeOn(pts, s);
+      if (!added.some((o) => footOf(o, at).d <= BESIDE)) return false;
+    }
+    return true;
   }
 
   /** Whether new roads alone lead from one node to another within `most` metres. */
