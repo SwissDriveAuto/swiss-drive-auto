@@ -2391,7 +2391,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
     markProgress();
     cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;

@@ -72,6 +72,7 @@ import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
 import { Headlights, lightAtNight, type HeadlightPose, type NightUniforms } from './headlights.ts';
 import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
+import { snowOn } from './snow-cover.ts';
 import { SKY_MIRROR_UNIFORMS } from './sky-mirror.ts';
 import { Snowfall, type Shelters } from './snowfall.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
@@ -365,7 +366,7 @@ export interface FrameState {
   heightAboveGround: number;
   /** Whether the camera is inside the house. */
   indoor: boolean;
-  /** Whether the ground shows the game look (not the aerial imagery). */
+  /** Whether the ground shows the game look (not the aerial imagery), or there is no map at all. */
   gameGround: boolean;
   /** The covered places within r of (x, z), the nearest first: no snow falls there. */
   shelters: Shelters;
@@ -437,6 +438,7 @@ export class Graphics {
   private edgeWidth: number = ATMOS.edgeWidth;
   private readonly patched = new WeakSet<Material>();
   private readonly nightly = new WeakSet<Material>();
+  private readonly snowy = new WeakSet<Material>();
   private indoor = 0;
   private inTunnel = 0;
   /** The snow asked for, 0 … 1; it lies only in the game look (`update`). */
@@ -477,6 +479,11 @@ export class Graphics {
   /** How much snow lies on the land, 0 … 1. The aerial imagery stays as photographed: snow shows in the game look only. */
   setSnow(amount: number): void {
     this.snow = MathUtils.clamp(amount, 0, 1);
+  }
+
+  /** Whether snow lies in the picture now. */
+  get snowLies(): boolean {
+    return this.uniforms.vtSnow.value > 0;
   }
 
   /** Shows another light look (the weather, by day or by night), at once. */
@@ -608,6 +615,7 @@ export class Graphics {
       mesh.castShadow = (opts.cast ?? true) && !mat.transparent;
       const kind = (mat.userData.surface as { kind?: string } | undefined)?.kind ?? '';
       if (mesh.castShadow && kind.startsWith('roof')) mat.shadowSide = DoubleSide;
+      if (kind === 'roof-top') this.snowOn(mat);
       if (opts.edge) this.patch(mat);
       else this.lightAtNight(mat, opts.lamps);
     });
@@ -642,6 +650,14 @@ export class Graphics {
   /** Lets a material fade into the haze at the edge of the area like the terrain and the buildings (it keeps its own lighting). */
   fadeAtEdge(mat: Material): void {
     this.patch(mat);
+  }
+
+  /** Lets the snow lie on a material that is not patched like the world's own (bridges, the player's house). */
+  snowOn(mat: Material, opts: { rims?: boolean } = {}): void {
+    if (this.snowy.has(mat)) return;
+    this.snowy.add(mat);
+    snowOn(mat, { ...opts, snow: this.uniforms.vtSnow });
+    mat.needsUpdate = true;
   }
 
   private patch(mat: Material, mode: 'lit' | 'ground' = 'lit'): void {

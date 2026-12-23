@@ -92,6 +92,7 @@ import type { Graphics } from './lighting.ts';
 import { LOWEST_VIEW, type Quality } from './graphics.ts';
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
+import { RIM, snowOn, snowRims } from './snow-cover.ts';
 import { bridgeMesh } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
@@ -308,6 +309,8 @@ interface Item {
   extras?: BuildingTileExtras;
   walls?: Mesh;
   roofs?: Mesh;
+  /** The roofs have their distances to the edges for the snow, or cannot have them. */
+  rims?: boolean;
   /** Buildings: each building's box (`BOX_STRIDE` values), measured on the untouched triangles. */
   boxes?: Float32Array;
   /** Buildings and far boxes: the triangles as loaded (and after the house's cut), kept once something was hidden in the tile, so a restored object comes back. */
@@ -596,6 +599,8 @@ export class WorldStreamer implements Scenery {
     this.roads.name = 'roads';
     this.root.add(this.roads);
     this.roadMats = createRoadMaterials(opts.renderer.capabilities.getMaxAnisotropy());
+    // (bound to the shared amount here: with the facades shown, no tile brings this material to `Graphics`)
+    opts.graphics.snowOn(this.roofMat, { rims: true });
     this.facadeMats = createFacadeMaterials(opts.renderer.capabilities.getMaxAnisotropy(), (m) => opts.graphics.fadeAtEdge(m));
     const m = this.manifest;
     this.origin = m.origin;
@@ -850,6 +855,21 @@ export class WorldStreamer implements Scenery {
     this.farLook.value = style === 'facades' ? 1 : 0;
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.object) this.setBuildingMaterials(it);
     return style;
+  }
+
+  /** Gives the roofs of one more building tile in view the edges its snow stops at (about a millisecond per tile, up to 14 ms for the largest, so one per frame; nothing without snow). */
+  private rimRoofs(): void {
+    for (const it of this.items.values()) {
+      if (it.kind !== 'buildings' || it.rims || it.state !== 'ready' || !it.object?.visible) continue;
+      it.rims = true;
+      const g = it.roofs?.geometry;
+      const rims = g && snowRims(g);
+      if (!rims) continue;
+      g.setAttribute(RIM, rims);
+      it.bytes += rims.array.byteLength;
+      this.loadedBytes += rims.array.byteLength;
+      return;
+    }
   }
 
   /** Whether any loaded building tile has facades (none: the package was built before v0.17). */
@@ -1448,6 +1468,7 @@ export class WorldStreamer implements Scenery {
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
     }
+    if (this.opts.graphics.snowLies) this.rimRoofs();
     if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
     if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
     this.unload(wanted, b);
@@ -1877,6 +1898,7 @@ export class WorldStreamer implements Scenery {
       }
       if (!it.bridge && data?.slabs.length) {
         const mesh = bridgeMesh(data, detail);
+        this.opts.graphics.snowOn(mesh.material, { rims: true });
         this.opts.graphics.lightAtNight(mesh.material);
         it.object.add(mesh);
         it.bridge = { data, detail, mesh };
@@ -2182,6 +2204,7 @@ function farMaterial(hide: { value: number[] }, look: { value: number }): MeshLa
       .replace('#include <project_vertex>', '#include <project_vertex>\nif (vtFarHide[int(vtCell.x + 0.5)] > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);');
   };
   m.customProgramCacheKey = () => 'vt-far-boxes';
+  snowOn(m);
   return m;
 }
 
