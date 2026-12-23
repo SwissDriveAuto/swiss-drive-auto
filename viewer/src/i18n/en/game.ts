@@ -146,8 +146,11 @@ export const game = {
   'game.sound.recorded': '{name} (recorded)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'The map data here could not be loaded (connection lost?). The vehicle waits; loading is tried again by itself.',
-  'game.dataWait.loading': 'Loading the map data here… the vehicle waits.',
+  'game.dataWait.loading': 'Loading the map ahead… The vehicle waits.',
+  'game.dataWait.block': 'Loading the map ahead: block {block}…',
+  'game.dataWait.slow': 'This takes longer than usual. The vehicle waits; the map goes on loading by itself.',
+  'game.dataWait.offline': 'Connection lost? The vehicle waits; the map goes on loading as soon as the connection is back.',
+  'game.dataWait.missing': 'A part of the map is missing here. You can drive on.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',
