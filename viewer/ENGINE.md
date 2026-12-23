@@ -414,6 +414,7 @@ Pass `placedObjects: { store }` to `startGame` to show the objects that the play
 A host that takes 3D objects from people (an upload, a page that tests a zip) uses the project's own check: `import { checkZip } from 'your-map-your-rules/tools/object-check'`. It has no Node imports and no three.js, so it runs in a page, in a worker and on a server. The standard is [docs/make-an-object.md](../docs/make-an-object.md).
 
 - `checkZip(bytes)` and `checkFiles(files, folder?)` return `{ problems, notes, object?, model?, files? }`. An object is good only when `problems` is empty; `object` (its `object.json`) and `files` are there only then. Use those `files`, never your own unpacking of the zip: another program may read a manipulated zip in another way.
+- On a server or in a build, `checkPath(path)` of `your-map-your-rules/tools/object-check-folder` checks a folder or a zip on the disk and resolves with the same report. It refuses links and looks at the number and size of the files before it reads them, and throws when there is nothing that it can check. It uses `node:fs`: never import it in a page.
 - Each problem has a `rule` (an id that stays), `where`, `problem` and `fix`. The texts are English; translate by `rule`.
 - Everything in it is a stranger's: show names as text, never as HTML. Never run or show what is in `source/`.
 - The check reads bytes, sizes and counts. It does not decode images, and it cannot see brands, faces or private homes (`LOOK_YOURSELF`): a person looks at each object.
