@@ -322,6 +322,25 @@ describe('world build', () => {
     assert.deepEqual(await roads(2000), { build: 0, skip: 1 });
   });
 
+  it('builds the road tiles again with the tunnel portals, also in a build of the terrain only or of a part', async () => {
+    const o = { ...opts, out: path.join(fx.dataDir, 'world-portals'), layers: ['terrain' as const, 'roads' as const] };
+    const tiles = (await buildWorld(o)).manifest.roadLines!.tiles.length;
+    // other heights far out: the roads job, which writes the portals, runs again
+    const beyond = { ...opts.files.terrain[0]!, rect: { minE: area.maxE + 200, maxE: area.maxE + 1200, minN: c.n, maxN: c.n + 1000 } };
+    const files = { ...opts.files, terrain: [...opts.files.terrain, beyond] };
+    const part = { minE: c.e - 100, minN: c.n - 100, maxE: c.e + 100, maxN: c.n + 100 };
+    for (const over of [{ layers: ['terrain' as const] }, { only: part }, { layers: ['terrain' as const], only: part }]) {
+      const same = (await buildWorld({ ...o, ...over, dryRun: true })).preview!;
+      assert.equal(same['roads-tile']!.build, 0, 'nothing to do while the roads stay');
+      const { preview } = await buildWorld({ ...o, ...over, files, dryRun: true });
+      assert.equal(preview!.roads!.build, 1);
+      assert.ok(preview!['roads-tile']!.build >= tiles, `${preview!['roads-tile']!.build} of ${tiles} road tiles`);
+    }
+    // a package without road tiles gets none
+    const bare = await buildWorld({ ...o, out: path.join(fx.dataDir, 'world-terrain-only'), layers: ['terrain'], dryRun: true });
+    assert.equal(bare.preview!['roads-tile'], undefined);
+  });
+
   it('draws the roads and the ground with the widths of a survey cut, and without it as before', async () => {
     const dir = path.join(fx.dataDir, 'world-widths');
     const o: WorldBuildOptions = { ...opts, out: dir, layers: ['terrain', 'roads', 'ground'] };
@@ -363,11 +382,12 @@ describe('world build', () => {
     assert.equal(recut.run.built, 0);
     assert.deepEqual(recut.manifest.survey, { roads: [{ canton: 'XX', date: '2027-01-08' }], ground: [{ canton: 'XX', date: '2027-01-08' }] });
 
-    // other layers alone, without the survey: the road tiles, and then the terrain, still have its widths
+    // the terrain alone, without the survey: the road tiles are built with it (their tunnels fit its openings), so only the ground still has the widths
     const terrain = await buildWorld({ ...o, layers: ['terrain'] });
-    assert.ok((await linesOf()).some((l) => l.width === 6.4));
-    assert.deepEqual(terrain.manifest.survey, recut.manifest.survey);
+    assert.ok(!(await linesOf()).some((l) => l.width === 6.4));
+    assert.deepEqual(terrain.manifest.survey, { ground: recut.manifest.survey!.ground });
     assert.match(terrain.manifest.attribution, /XX/);
+    // the roads and the ground alone: then the terrain still has them
     await buildWorld({ ...o, survey: { file, cut: newer } });
     const roadsOnly = await buildWorld({ ...o, layers: ['roads', 'ground'] });
     assert.deepEqual(roadsOnly.manifest.survey, { roads: [{ canton: 'XX', date: '2027-01-08' }] }, 'the terrain');
