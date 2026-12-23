@@ -291,7 +291,10 @@ function freePlace(roads: CrossingRoads, { near, own }: NonNullable<ReturnType<t
  * before the junction there. Undefined without such a place, or without its
  * road (not loaded; the build puts a crossing on the middle of one).
  */
-function crossingPlace(roads: CrossingRoads, o: MapObject): OnRoad | undefined {
+function crossingPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject): OnRoad | undefined {
+  // (on a speed table it lies in the middle of that, which the build has put before the junction)
+  const table = mapped.near('speed-table', o.x, o.z, CROSSING_SHIFT).filter((t) => t.osm === o.osm);
+  if (table.length === 1) o = { ...o, x: table[0]!.x, z: table[0]!.z };
   // (its heading: of two places as near, one that does not depend on how the road is cut or loaded)
   const [hx, hz] = facing(o.heading ?? 0);
   const road = roadUnder(roads, o.x, o.z, (s) => (Math.abs((s.bx - s.ax) * hx + (s.bz - s.az) * hz) < 0.95 * s.length ? 0 : 0.5));
@@ -318,11 +321,11 @@ const sameRoad = (p: Along, c: Pick<Along, 'x' | 'z' | 'ux' | 'uz'>, reach: numb
 /** Where a mapped crossing is painted, if it is: one that had to move gives way to another that is already where it would go; of two that moved the one mapped farther west (then north) stays. */
 function paintedPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject): OnRoad | undefined {
   if (o.marked === false) return undefined;
-  const c = crossingPlace(roads, o);
+  const c = crossingPlace(roads, mapped, o);
   if (!c?.moved) return c;
   for (const other of mapped.near('crossing', o.x, o.z, 2 * CROSSING_SHIFT + ZEBRA.length)) {
     if (other === o || other.marked === false) continue;
-    const there = crossingPlace(roads, other);
+    const there = crossingPlace(roads, mapped, other);
     if (there && Math.hypot(there.x - c.x, there.z - c.z) < ZEBRA.length + 1 && (!there.moved || (other.x - o.x || other.z - o.z) < 0)) return undefined;
   }
   return c;
@@ -344,6 +347,11 @@ const KEEPS_CARS: readonly (readonly [ObjectKind, number, number])[] = [
   ['bench', 3.2, 2],
   ['fountain', 3.2, 2],
   ['bus-stop', 12, 3.5],
+  // (nobody parks on them: half their length and the car's, and as wide as a street)
+  ['speed-table', 6.5, 5],
+  ['speed-hump', 4.5, 5],
+  ['speed-bump', 3.2, 5],
+  ['speed-cushion', 4.8, 3],
 ];
 
 /** The pieces of a bar along the road, so it lies on a road that bends, rises or leans. */
