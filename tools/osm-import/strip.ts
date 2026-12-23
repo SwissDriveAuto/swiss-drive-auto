@@ -19,6 +19,7 @@ import { parseGpkg } from '../map/geopackage.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
+import { joinRoadOf, joinRoads, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
 import { geometryBlob, heightTiff, insertRows } from './package.ts';
 
 type P = readonly [number, number];
@@ -26,9 +27,6 @@ type Edge = readonly [number, number, number, number];
 
 /** Width of the strip, km, unless another one is asked for. */
 export const STRIP_WIDTH = 3;
-
-/** Length of a line in plan, m. */
-const lengthOf = (l: readonly number[]): number => l.reduce((s, v, i) => (i > 2 && i % 3 === 0 ? s + Math.hypot(v - l[i - 3]!, l[i + 1]! - l[i - 2]!) : s), 0);
 
 const keyOf = (e: number, n: number): string => `${Math.floor(e / CELL_SIZE)},${Math.floor(n / CELL_SIZE)}`;
 
@@ -81,6 +79,28 @@ export class Border {
   /** Whether the border has a corner in a cell (an enclave may lie wholly in one). */
   cornerIn(key: string): boolean {
     return (this.near.get(key) ?? []).some(([ae, an]) => keyOf(ae, an) === key);
+  }
+
+  /** Distance of a point to the border, m; Infinity when it is more than `reach`. */
+  distance([e, n]: P, reach: number): number {
+    let best = reach;
+    let found = false;
+    for (let x = Math.floor((e - reach) / CELL_SIZE); x * CELL_SIZE <= e + reach; x++)
+      for (let y = Math.floor((n - reach) / CELL_SIZE); y * CELL_SIZE <= n + reach; y++)
+        for (const [ae, an, be, bn] of this.near.get(`${x},${y}`) ?? []) {
+          const [de, dn] = [be - ae, bn - an];
+          const t = Math.max(0, Math.min(1, ((e - ae) * de + (n - an) * dn) / (de * de + dn * dn || 1)));
+          const d = Math.hypot(e - ae - de * t, n - an - dn * t);
+          if (d <= best) [best, found] = [d, true];
+        }
+    return found ? best : Infinity;
+  }
+
+  /** Whether the box of a line meets a cell the border runs through, or one beside it. */
+  meets(line: readonly number[]): boolean {
+    const [es, ns] = [line.filter((_, i) => i % 3 === 0), line.filter((_, i) => i % 3 === 1)];
+    for (let e = Math.floor(Math.min(...es) / CELL_SIZE) - 1; e <= Math.floor(Math.max(...es) / CELL_SIZE) + 1; e++) for (let n = Math.floor(Math.min(...ns) / CELL_SIZE) - 1; n <= Math.floor(Math.max(...ns) / CELL_SIZE) + 1; n++) if (this.near.has(`${e},${n}`)) return true;
+    return false;
   }
 
   /** The parts of a line ([E, N, H, …]) outside the country, cut where it crosses the border. */
@@ -191,7 +211,7 @@ const WATER = new Set(['Stehende Gewaesser', 'Fliessgewaesser']);
  */
 export function rowsOutside(tables: Tables, border: Border): Tables {
   const cut = (row: Row): Row[] => {
-    if (row.line) return border.outside(row.line).map((line) => ({ ...row, line }));
+    if (row.line) return border.outside(row.line).filter((l) => lengthOf(l) >= SLIVER).map((line) => ({ ...row, line }));
     if (row.point) return border.inside(row.point) ? [] : [row];
     if (!row.polygons) return [row];
     const least = WATER.has(row.values.objektart ?? '') ? 0 : 0.5;
@@ -236,20 +256,37 @@ const SPATIAL = [
   'tlm_oev_eisenbahn', 'tlm_oev_uebrige_bahn', 'tlm_oev_haltestelle',
 ];
 const LISTS = ['tlm_strassen_strassenname', 'tlm_strassen_strassenroute'];
+const ROADS = 'tlm_strassen_strasse';
+/** What the joins read of a road (`joinRoadOf`). */
+const ROAD_ATTRIBUTES = ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung'];
 /** The lines OpenStreetMap has outside too: a Swiss one is cut at the border, and one that never enters the country left out. */
 const LINES = ['tlm_strassen_strasse', 'tlm_gewaesser_fliessgewaesser', 'tlm_oev_eisenbahn', 'tlm_oev_uebrige_bahn'];
 
 /** A Swiss line may leave the country for this far and come back, m: roads along the border stay whole. */
 const EXCURSION = 50;
 
+export interface JoinStats {
+  swiss: number;
+  open: number;
+  /** Swiss lines cut at the border, and those wholly beyond it, left out. */
+  cut: number;
+  left: number;
+  /** Open road ends joined to a Swiss road, open pieces left out beside a Swiss one, and ends at the border without a Swiss road. */
+  joined: number;
+  doubles: number;
+  loose: number;
+}
+
 /**
  * Writes one GeoPackage of both sides: the swissTLM3D features (from `tlm`)
  * that meet one of `rects`, and the rows of `open`, which must lie outside
- * the country already (`rowsOutside`).
+ * the country already (`rowsOutside`), with the roads joined at the border
+ * (joins.ts). `ground` is the height of the terrain the map shows.
  */
-export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border): { swiss: number; open: number; cut: number; left: number } {
+export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border, ground: (e: number, n: number) => number): JoinStats {
   const db = new DatabaseSync(file);
-  const stats = { swiss: 0, open: 0, cut: 0, left: 0 };
+  const stats: JoinStats = { swiss: 0, open: 0, cut: 0, left: 0, joined: 0, doubles: 0, loose: 0 };
+  let outside = open;
   try {
     db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF');
     db.prepare('ATTACH ? AS tlm').run(tlm);
@@ -278,17 +315,37 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
         const copy = db.prepare(`INSERT INTO main."${name}" (geom, ${rest}) SELECT ?, ${rest} FROM main."${name}" WHERE id = ?`);
         const place = db.prepare(`INSERT INTO main."${index}" VALUES (?, ?, ?, ?, ?)`);
         const drop = [name, index].map((t) => db.prepare(`DELETE FROM main."${t}" WHERE id = ?`));
-        for (const { id, geom } of rows) {
-          const lines = parseGpkg(geom).lines;
-          const kept = lines.map((l) => border.within(l, EXCURSION));
-          // wholly in the country (but for short excursions): as it is
-          if (kept.every((k, i) => k.length === 1 && Math.abs(lengthOf(k[0]!) - lengthOf(lines[i]!)) < 0.01)) continue;
-          for (const line of kept.flat()) {
+        /** Puts lines with the same attributes in the place of a row. */
+        const replace = (id: number, parts: readonly number[][]): void => {
+          for (const line of parts) {
             const g = geometryBlob({ values: {}, line })!;
             place.run(copy.run(g.blob, id).lastInsertRowid, ...g.box);
           }
           for (const d of drop) d.run(id);
+        };
+        for (const { id, geom } of rows) {
+          const lines = parseGpkg(geom).lines;
+          const kept = lines.map((l) => border.within(l, EXCURSION).filter((k) => lengthOf(k) >= SLIVER));
+          // wholly in the country (but for short excursions): as it is
+          if (kept.every((k, i) => k.length === 1 && Math.abs(lengthOf(k[0]!) - lengthOf(lines[i]!)) < 0.01)) continue;
+          replace(id, kept.flat());
           stats[kept.flat().length ? 'cut' : 'left']++;
+        }
+        if (name === ROADS && open[ROADS]?.length) {
+          const own: { id: number; road: JoinRoad }[] = [];
+          const attributes = ROAD_ATTRIBUTES.filter((c) => cols.includes(c)).map((c) => `"${c}"`).join(', ');
+          for (const row of db.prepare(`SELECT id, geom, ${attributes} FROM main."${name}"`).iterate() as Iterable<Record<string, unknown>>) {
+            const lines = parseGpkg(row.geom as Uint8Array).lines;
+            const road = lines.length === 1 && border.meets(lines[0]!) ? joinRoadOf(row, lines[0]!) : undefined;
+            if (road) own.push({ id: row.id as number, road });
+          }
+          const roads = open[ROADS].map((row) => ({ row, road: row.line && joinRoadOf(row.values, row.line) }));
+          const drawn = roads.filter((r): r is { row: Row; road: JoinRoad } => !!r.road);
+          const joins = joinRoads(own.map((o) => o.road), drawn.map((r) => r.road), (p, reach) => border.distance(p, reach), ground);
+          for (const [i, parts] of joins.split) replace(own[i]!.id, parts);
+          const lines = new Map(drawn.map(({ row }, i) => [row, joins.open[i]]));
+          outside = { ...open, [ROADS]: open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : [])) };
+          Object.assign(stats, { joined: joins.joined, doubles: joins.doubles, loose: joins.loose });
         }
       }
       stats.swiss += (db.prepare(`SELECT count(*) AS n FROM main."${name}"`).get() as { n: number }).n;
@@ -302,7 +359,7 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
       const cols = create(name, columns(name));
       db.exec(`INSERT INTO main."${name}" (${cols}) SELECT ${cols} FROM tlm."${name}" WHERE uuid IN (SELECT "${name.replace('strassen_', '')}_uuid" FROM main."${link}")`);
     }
-    stats.open = insertRows(db, open);
+    stats.open = insertRows(db, outside);
     db.exec('COMMIT');
     db.exec('DETACH tlm');
   } finally {

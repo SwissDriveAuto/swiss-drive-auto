@@ -298,8 +298,9 @@ export async function run(argv: string[], log: (line: string) => void = console.
   for (const [k, models] of sheets) await pkg.add(BUILDINGS_COLLECTION, 'buildings', `osm_buildings_${k}.citygml.zip`, zipOne('sheet.gml', strToU8(cityGml(models))), date);
   if (strip) {
     const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border);
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground);
       log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
+      log(`roads at the border: ${n.joined} ends joined to a Swiss road, ${n.doubles} pieces beside a Swiss line left out, ${n.loose} ends without a Swiss road`);
     };
     await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
@@ -391,7 +392,7 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   // from the real folders, so the paths hold whichever link the build comes by (`readSwisstopoFiles` does the same)
   await mkdir(sources, { recursive: true });
   const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
-  const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
+  const entries = [...terrain, ...imagery, ...files.buildings, boundaries].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, aroundTiles: around, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
 }
 

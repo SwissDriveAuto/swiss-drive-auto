@@ -13,7 +13,8 @@ import { parseGpkg } from '../geopackage.ts';
 import { gpkgLine } from '../test-helpers.ts';
 import { mapBlocks, writeMergedManifest } from './build.ts';
 import { deltaDecode, EDGE_FIELDS, foldName, NAV_CLASSES, NAV_FLAG, PLACE_KINDS, type MapTileFile } from './nav-format.ts';
-import { buildGraph, buildMapTiles, buildPlaces, classifyNavRoad, clipRing, componentSizes, mapRoadClass, readGraphLines, readMapFeatures, readPlaces, ringArea, simplify, simplifyRing, streetPlaces, type MapFeature } from './navmap.ts';
+import { borderLines } from './national.ts';
+import { borderFeatures, borderTile, buildGraph, buildMapTiles, buildPlaces, classifyNavRoad, clipRing, componentSizes, mapRoadClass, readGraphLines, readMapFeatures, readPlaces, ringArea, simplify, simplifyRing, streetPlaces, type MapFeature } from './navmap.ts';
 import { readState, writeState } from './schedule.ts';
 import { WORLD_FORMAT, type WorldManifest } from './types.ts';
 
@@ -299,3 +300,72 @@ describe('sharing a package with another build', () => {
     }
   });
 });
+
+describe('the national border on the map', () => {
+  // an invented country of two parts that share an edge, with an enclave; its east side winds every 40 m, across the blocks' common edge at N
+  const east: Ring = Array.from({ length: 1001 }, (_, i) => [E + 5000 + 30 * Math.sin(i / 7), N - 20000 + i * 40]);
+  const west: Ring = [[E - 20000, N + 20000], [E - 20000, N - 20000]];
+  const enclave: Ring = [[E - 6000, N + 3000], [E - 5000, N + 3000], [E - 5000, N + 4000], [E - 6000, N + 4000], [E - 6000, N + 3000]];
+  const main: Ring = [...east, ...west, east[0]!];
+  const annex: Ring = [west[1]!, west[0]!, [E - 30000, N + 20000], [E - 30000, N - 20000], west[1]!];
+  const lines = borderLines([[main, enclave], [annex]]);
+  const block = (e: number, n: number) => {
+    const rect = { minE: e, minN: n, maxE: e + 16000, maxN: n + 16000 };
+    const tiles = buildMapTiles(borderFeatures(lines, rect), rect, { originE: e, originN: n + 16000 }, { e0: e + 8000, n0: n + 8000 });
+    /** The border's points on a level, E and N. */
+    const at = (level: number): [number, number][][] =>
+      [...tiles.values()].filter((t) => t.level === level).flatMap((t) =>
+        (t.tile.lines.border ?? []).map((l) => {
+          const p = deltaDecode(l, 2, t.tile.q, [t.tile.x0, t.tile.z0]);
+          return Array.from({ length: p.length / 2 }, (_, i): [number, number] => [e + 8000 + p[i * 2]!, n + 8000 - p[i * 2 + 1]!]);
+        }),
+      );
+    return { tiles, at, tile: borderTile(lines, rect, { e0: e + 8000, n0: n + 8000 }) };
+  };
+
+  it('is the outer line of the country with its enclaves, without the edge two of its parts share', () => {
+    const has = (e: number, n: number) => lines.some((l) => l.some((v, i) => i % 2 === 0 && v === e && l[i + 1] === n));
+    assert.ok(has(E - 30000, N) === false && has(E - 30000, N + 20000) && has(E - 5000, N + 4000));
+    const length = lines.reduce((s, l) => s + l.reduce((t, v, i) => (i >= 2 && i % 2 === 0 ? t + Math.hypot(v - l[i - 2]!, l[i + 1]! - l[i - 1]!) : t), 0), 0);
+    const ring = (r: Ring) => r.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - r[i]![0], p[1] - r[i]![1]), 0);
+    assert.ok(Math.abs(length - (ring(main) + ring(annex) + ring(enclave) - 80000)) < 1e-6, 'each edge once, the shared one of 40 km not at all');
+    // the pieces follow each other
+    const pieces = lines.filter((l) => l[0]! > E + 4000);
+    assert.ok(pieces.length > 3);
+    for (let i = 1; i < pieces.length; i++) assert.deepEqual(pieces[i]!.slice(0, 2), pieces[i - 1]!.slice(-2));
+  });
+
+  it('goes on from one block to the next at every zoom level', () => {
+    const [south, north] = [block(E, N - 16000), block(E, N)];
+    for (const [level, unit] of [[0, 2], [1, 0.5], [2, 0.1]] as const) {
+      // where each block's line crosses their common edge
+      const crossing = (parts: [number, number][][]) =>
+        parts.flatMap((l) => l.slice(1).flatMap((b, i) => {
+          const a = l[i]!;
+          return a[1] <= N !== b[1] <= N ? [a[0] + ((b[0] - a[0]) * (N - a[1])) / (b[1] - a[1])] : [];
+        }));
+      const [a, b] = [crossing(south.at(level)), crossing(north.at(level))];
+      assert.deepEqual([a.length, b.length], [1, 1], `level ${level}`);
+      assert.ok(Math.abs(a[0]! - b[0]!) <= unit * 2, `level ${level}: ${a[0]} and ${b[0]}`);
+    }
+    assert.ok(south.tile?.lines.border && north.tile?.lines.border);
+    assert.deepEqual(Object.keys(north.tile.lines), ['border']);
+  });
+
+  it('is absent from the minimap file of a narrow package it passes beside', () => {
+    // 4 km wide and 8 km tall, about 1 km west of the border: only the square around it would reach the line
+    const narrow = { minE: E, minN: N, maxE: E + 4000, maxN: N + 8000 };
+    assert.equal(borderTile(lines, narrow, { e0: E, n0: N }), undefined);
+    assert.ok(borderTile(lines, { ...narrow, maxE: E + 6000 }, { e0: E, n0: N })?.lines.border);
+  });
+
+  it('is absent from a block it does not cross', () => {
+    const inside = block(E - 19000, N - 16000);
+    assert.equal(inside.tiles.size, 0);
+    assert.equal(inside.tile, undefined);
+    const beyond = block(E + 6000, N);
+    assert.equal(beyond.tiles.size, 0);
+    assert.equal(beyond.tile, undefined);
+  });
+});
+

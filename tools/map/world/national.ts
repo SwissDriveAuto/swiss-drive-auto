@@ -252,6 +252,45 @@ export function nationOutline(gpkg: string): MultiPolygon {
   }
 }
 
+/** The most edges in a piece of the border line (`borderLines`). */
+const BORDER_PIECE = 256;
+
+/**
+ * The outer border of a country outline as lines (flat E, N): its rings
+ * without the edges that two of its polygons share (Switzerland and
+ * Liechtenstein: swisstopo maps both, so the data does not change there).
+ * The lines are cut into pieces at points that depend on the outline only:
+ * neighbouring blocks simplify the same pieces and so draw the same line,
+ * and a block takes only the pieces near it.
+ */
+export function borderLines(outline: MultiPolygon): number[][] {
+  const edgeKey = (a: readonly number[], b: readonly number[]): string => {
+    const [p, q] = [`${a[0]},${a[1]}`, `${b[0]},${b[1]}`];
+    return p < q ? `${p} ${q}` : `${q} ${p}`;
+  };
+  const rings = outline.flat();
+  const count = new Map<string, number>();
+  for (const ring of rings)
+    for (let i = 0; i + 1 < ring.length; i++) {
+      const key = edgeKey(ring[i]!, ring[i + 1]!);
+      count.set(key, (count.get(key) ?? 0) + 1);
+    }
+  const out: number[][] = [];
+  for (const ring of rings) {
+    let line: number[] | undefined;
+    for (let i = 0; i + 1 < ring.length; i++) {
+      const [a, b] = [ring[i]!, ring[i + 1]!];
+      if (count.get(edgeKey(a, b))! > 1) {
+        line = undefined;
+        continue;
+      }
+      if (!line || line.length > BORDER_PIECE * 2) out.push((line = [a[0], a[1]]));
+      line.push(b[0], b[1]);
+    }
+  }
+  return out;
+}
+
 /**
  * The 1 km cells (keys "e,n" in km of their south-west corner, as region.ts)
  * that a polygon meets: the cells its edges pass through and those whose

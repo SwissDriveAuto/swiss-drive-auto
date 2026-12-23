@@ -46,7 +46,7 @@ import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
 import { findRoute, pointAlong } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
-import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, noteKeys, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
@@ -80,6 +80,7 @@ import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
 import { RemovalTool } from './removal-tool.ts';
 import { stackOverlays, type MapAt } from './map-screen.ts';
+import { BorderLine } from './border-line.ts';
 import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
 import { AddressTiles, addressText, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
@@ -503,6 +504,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldPkg.showTrees = o.trees;
       if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
+      worldPkg.treeSeason = treeSeason(o);
     }
     if (o.quality !== storedQuality) {
       storedQuality = o.quality;
@@ -883,6 +885,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       w.setObstacles(obstacleRules('free', wo));
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
+      w.treeSeason = treeSeason(wo);
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
       if (!features.imagery && !w.looks.includes('game')) throw new Error('this map package has no land cover for the game look, and this game shows no aerial imagery: build it with npm run map:world -- --layers ground');
@@ -952,6 +955,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg) {
       nav = makeNavigation(worldPkg);
+      minimap.border = new BorderLine(worldPkg.source);
+      minimap.border.add(worldPkg.manifest.map?.border);
       // with a map the credits are on the map (M), not over the 3D view
       attributionEl.hidden = !!worldPkg.manifest.map;
     }
@@ -1034,6 +1039,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
     nav?.setWorld(w.manifest.map);
+    minimap.border?.add(w.manifest.map?.border);
     attributionEl.hidden = !!w.manifest.map;
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }

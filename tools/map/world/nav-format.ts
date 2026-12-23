@@ -89,7 +89,7 @@ export interface PlacesFile {
 }
 
 /** Line classes of the map tiles, drawn in this order (later on top). */
-export const MAP_LINE_CLASSES = ['stream', 'trail', 'path', 'track', 'tunnel', 'minor', 'road', 'main', 'major', 'ramp', 'expressway', 'motorway', 'cable', 'railtunnel', 'rail'] as const;
+export const MAP_LINE_CLASSES = ['stream', 'trail', 'path', 'track', 'tunnel', 'minor', 'road', 'main', 'major', 'ramp', 'expressway', 'motorway', 'cable', 'railtunnel', 'rail', 'border'] as const;
 export type MapLineClass = (typeof MAP_LINE_CLASSES)[number];
 /** Area classes of the map tiles, drawn in this order. */
 export const MAP_AREA_CLASSES = ['rock', 'scrub', 'forest', 'water', 'building'] as const;
@@ -118,6 +118,11 @@ export interface MapManifest {
   /** The graph and the place index, relative to the package. */
   graph: string;
   places: string;
+  /**
+   * The national border on its own, for the minimap: map tile files (`MapTileFile`, only the line class `border`),
+   * relative to the package. Absent where no border runs through the package, and in older packages.
+   */
+  border?: string[];
   /** Counts for the record: graph nodes and edges, places by kind. */
   counts: { nodes: number; edges: number; places: Partial<Record<PlaceKind, number>> };
 }

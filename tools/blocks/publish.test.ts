@@ -34,7 +34,7 @@ function manifestOf(e: number): WorldManifest {
     buildings: { level: 1, files: 'buildings/{x}_{y}.glb', tiles: [[0, 0, 400, 500, 3, 30]] },
     roads: { level: 1, files: 'roads/{x}_{y}.glb', tiles: [[0, 0, 400, 500, 1, 10]] },
     roadLines: { level: 1, files: 'roads/lines/{x}_{y}.json', tiles: [[0, 0, 400, 500, 1, 10]] },
-    map: { originX: -8000, originZ: -8000, levels: [{ size: 8000, quantum: 2, minMetresPerPixel: 12, files: 'map/0/{x}_{y}.json', tiles: [[0, 0]] }], graph: 'nav/graph.json', places: 'nav/places.json', counts: { nodes: 0, edges: 0, places: {} } },
+    map: { originX: -8000, originZ: -8000, levels: [{ size: 8000, quantum: 2, minMetresPerPixel: 12, files: 'map/0/{x}_{y}.json', tiles: [[0, 0]] }], graph: 'nav/graph.json', places: 'nav/places.json', border: ['nav/border.json'], counts: { nodes: 0, edges: 0, places: {} } },
     tunnels: { files: ['roads/tunnels.json'], portals: 0, lines: 0, length: 0 },
     address: { files: 'nav/address/{x}_{y}.json', size: 1000, originX: -8000, originZ: -8000, tiles: [[0, 0]], counts: { addresses: 1, roads: 0, exits: 0, localities: 0 } },
     totals: { terrainTiles: 2, terrainTriangles: 0, buildings: 3, buildingTriangles: 30, roadTriangles: 10, textureBytes: 0, bytes: 0 },
@@ -47,7 +47,7 @@ function manifestOf(e: number): WorldManifest {
   } as unknown as WorldManifest;
 }
 
-const FILES = ['terrain/0/0_0.bin', 'terrain/1/0_0.bin', 'ground/0/0_0.bin', 'ground/1/0_0.bin', 'imagery/low/0/0_0.jpg', 'buildings/0_0.glb', 'roads/0_0.glb', 'roads/lines/0_0.json', 'map/0/0_0.json', 'nav/graph.json', 'nav/places.json', 'roads/tunnels.json', 'nav/address/0_0.json'];
+const FILES = ['terrain/0/0_0.bin', 'terrain/1/0_0.bin', 'ground/0/0_0.bin', 'ground/1/0_0.bin', 'imagery/low/0/0_0.jpg', 'buildings/0_0.glb', 'roads/0_0.glb', 'roads/lines/0_0.json', 'map/0/0_0.json', 'nav/graph.json', 'nav/places.json', 'nav/border.json', 'roads/tunnels.json', 'nav/address/0_0.json'];
 
 function writeBlock(mapDir: string, id: string, e: number, salt = ''): string {
   const dir = path.join(mapDir, id);
