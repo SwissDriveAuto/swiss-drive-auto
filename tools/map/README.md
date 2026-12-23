@@ -301,7 +301,7 @@ The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a r
 **Room** (`tools/osm-additions/road-room.ts`): a line gets no wider than there is room beside it, all along the line; at least it has the width of its class. The cut measures this, so both sides of a block border have the same width. In the way are:
 
 - A carriageway or ramp of the opposite direction, and a two-way road beside a carriageway, at any height.
-- Every other road or path that lies more than 0.3 m higher or lower: beside the road, or over or under it. Not a bridge or a tunnel with 3.5 m or more between the two, and not a road that meets this one at a node up to 150 m away, where their heights come together. When both would get wider, they share the space.
+- Every other road or path that lies more than 0.3 m higher or lower: beside the road, or over or under it. Not a bridge or a tunnel with 3.5 m or more between the two (2 m over a path, an underpass or a tunnel), nor the last 20 m before one, and not a road that meets this one at a node up to 150 m away, where their heights come together. When both would get wider, they share the space.
 
 **Changes of the width** (`lane-tapers.ts`): where the lanes or the mapped width change, the road gets wider or narrower evenly: over 155 m on a carriageway, with the same curve as the move of its middle, so the inner edge runs straight; over 20 m per metre and side on other roads. A bridge and a tunnel keep one width, so the change is beside them. Between two of them there is no room: a step stays.
 

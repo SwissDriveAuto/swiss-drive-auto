@@ -142,6 +142,11 @@ test('a road gets no wider than there is room beside a road or a path at another
   // across it
   const across = (z: number) => attributes(map, [main, at('other', [[200, -50, z], [200, 50, z]], { objektart: '3m Strasse', kunstbaute: 'Bruecke' })]).main?.room;
   assert.deepEqual([across(506), across(502)], [null, 5]);
+  // a path under it, and a street that passes the corner of the road just before its bridge
+  const under = (z: number) => attributes(map, [main, at('other', [[200, -50, z], [200, 50, z]], { objektart: '1m Weg', kunstbaute: 'Unterfuehrung' })]).main?.room;
+  assert.deepEqual([under(497.5), under(498.5)], [null, 5]);
+  const corner = (bridge: string) => attributes(map, [main, at('on', [[400, 0, 500], [450, 0, 500]], { objektart: '4m Strasse', kunstbaute: bridge }), at('other', [[395, -50, 494], [395, 50, 494]], { objektart: '3m Strasse' })]).main?.room;
+  assert.deepEqual([corner('Bruecke'), corner('Keine')], [null, 5]);
   // one that branches off: only where it is far from their node
   const branch = (length: number) => attributes(map, [main, at('other', [[0, 0, 500], [20, 3.4, 501], [length, 3.4, 501]], { objektart: '1m Weg' })]).main?.room;
   assert.deepEqual([branch(120), branch(300)], [null, 5.6]);

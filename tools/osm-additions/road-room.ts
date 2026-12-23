@@ -11,7 +11,8 @@
  *   direction may be about to join, and overlap there anyway.
  * - **Every road and path at another height**, whatever its direction: the one
  *   that gets wider would end in a step on it, or hang over it. Not one that
- *   passes over or under it on a bridge or in a tunnel with room for a car.
+ *   passes over or under it on a bridge or in a tunnel with room for a car
+ *   (or for people, on a path), also a few metres before that begins.
  *   Nor one that it meets at a node close by: there their heights come
  *   together (tools/map/road-overlaps.ts).
  */
@@ -30,10 +31,12 @@ const SHARED = 30;
 const MERGING = 150;
 /** Roads whose heights differ by more than this are not one surface, m. */
 const LEVEL = 0.3;
-/** A bridge at least this much higher than the road under it leaves room for a car, m. */
-const CLEARANCE = 3.5;
-/** The room is measured so often along a line that no street across it is missed, m. */
-const STEP = 2.5;
+/** A bridge at least this much higher than the road under it leaves room for a car, m; over a path, an underpass or a tunnel less is enough. */
+const CLEARANCE = { car: 3.5, other: 2 } as const;
+/** So close to the end of a bridge or a tunnel, m, the corner of the road before it can lie beside what passes there. */
+const ABUTMENT = 20;
+/** The room is measured so often along a line that no path across it is missed, m. */
+const STEP = 1;
 /** The places looked at beyond the edge of a road are this far apart, m. */
 const PROBE = 0.25;
 
@@ -50,8 +53,21 @@ export function fitRoom(lines: readonly TlmLine[], values: ReadonlyMap<string, R
   }
   /** Of it, how much reaches out on one side: a carriageway grows on the right only. */
   const onSide = (l: TlmLine, right: boolean): number => (l.offset ? (right ? 1 : 0) : 0.5) * (extras.get(l) ?? 0);
+  /** The bridges and tunnels that end at a node. */
+  const structures = new Map<string, TlmLine[]>();
+  const nodeOf = (p: P): string => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`;
+  for (const l of all) if (l.level !== 'open') for (const p of [l.pts[0]!, l.pts[l.pts.length - 1]!]) structures.set(nodeOf(p), [...(structures.get(nodeOf(p)) ?? []), l]);
+  /** How a line runs at a place, also as the bridge or the tunnel that it is about to go on in. */
+  const levelsAt = (l: TlmLine, near: P): Set<TlmLine['level']> => new Set([l.level, ...ends(l).flatMap((p) => (distance(p, near) < ABUTMENT ? (structures.get(nodeOf(p)) ?? []) : []).map((o) => o.level))]);
   const ends = (l: TlmLine): P[] => [l.pts[0]!, l.pts[l.pts.length - 1]!];
   const meet = (a: TlmLine, b: TlmLine, near: P, reach: number): boolean => ends(a).some((p) => distance(p, near) < reach && ends(b).some((q) => distance(p, q) < 0.1));
+  /** Whether one of the two passes over the other with room between them. `above`: how much higher the second is. */
+  const passes = (line: TlmLine, at: P, o: TlmLine, beside: P, above: number): boolean => {
+    const levels = new Set([...levelsAt(line, at), ...levelsAt(o, beside)]);
+    const low = above > 0 ? line : o;
+    const small = low.accepts.has('path') || levels.has('tunnel') || levels.has('covered');
+    return Math.abs(above) >= (small ? CLEARANCE.other : CLEARANCE.car) && levels.size > 1;
+  };
   for (const [line, extra] of extras) {
     let fits = extra;
     /** `free`: what there is between the classes of the two, on this side of the line and that side of the other. */
@@ -101,9 +117,8 @@ export function fitRoom(lines: readonly TlmLine[], values: ReadonlyMap<string, R
             const theirs = onSide(o, r > 0);
             // beside this piece of it, not past its end
             const beside = distance(p, at) - Math.abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux) < 0.01 && d <= REACH;
-            const gap = Math.abs(o.zs[k]! + t * (o.zs[k + 1]! - o.zs[k]!) - z);
-            const passes = gap >= CLEARANCE && o.level !== line.level;
-            if (beside && Math.abs(r) < o.width / 2 + theirs && gap > LEVEL && !passes) {
+            const above = o.zs[k]! + t * (o.zs[k + 1]! - o.zs[k]!) - z;
+            if (beside && Math.abs(r) < o.width / 2 + theirs && Math.abs(above) > LEVEL && !passes(line, axis, o, at, above)) {
               // where the class of the other begins, seen from this edge
               limit(reach + Math.abs(r) - o.width / 2, own, theirs);
               break;
