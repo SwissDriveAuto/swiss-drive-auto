@@ -11,7 +11,7 @@ import type { SurveyCut } from '../swisstopo-download/manifest.ts';
 
 export const CUT_FORMAT = formatId('survey-cut');
 /** Raise it when the tables or what goes into them change: the blocks are then cut again. */
-export const CUT_VERSION = 3;
+export const CUT_VERSION = 4;
 export const CUT_COLLECTION = 'ch.geodienste.av.cut';
 /** How far a cut reaches over the edge of its block, m. */
 export const CUT_MARGIN = 100;

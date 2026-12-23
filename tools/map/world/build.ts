@@ -39,10 +39,15 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 3, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 16, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 3, address: 2, dhm25: 1, 'roads-national': 15, 'address-national': 2 } as const;
 
-/** Added to the version of the roads job where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
+/** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
+/** The versions of the two jobs that make road heights, for the roads of a file. */
+export function roadsVersions(file: string): Record<'roads' | 'roads-national', string> {
+  const open = path.basename(file).startsWith('osm_') ? OPEN_ROADS : '';
+  return { roads: `${JOB_VERSIONS.roads}${open}`, 'roads-national': `${JOB_VERSIONS['roads-national']}${open}` };
+}
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address' | 'objects';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address', 'objects'];
@@ -319,7 +324,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           },
     );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  const roadsKey = tlm ? `roads:${JOB_VERSIONS.roads}${path.basename(tlm.file).startsWith('osm_') ? OPEN_ROADS : ''}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}` : '';
+  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}` : '';
   const buildsRoads = layers.has('terrain') || layers.has('roads');
   const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
@@ -363,7 +368,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         // its profiles read the region's 2 m heights where it has them
         after: heightIds,
         kind: 'roads-national',
-        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        key: `roads-national:${roadsVersions(tlm.file)['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
         deps: ['fill'],
         priority: -2,
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),
@@ -440,6 +445,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
     }
 
+  // the tunnel portals are written with the road network, the tubes behind them with the road tiles: whenever a run may
+  // build the network again (the terrain needs it), the road tiles the package has are part of the run too
+  const roadTile = (c: { id: string; rect: Rect }): boolean => (layers.has('roads') && selected(c.rect)) || (layers.has('terrain') || layers.has('roads')) && !!state.jobs[`roads:${c.id}`];
   // ---- building and road tiles
   for (const c of plan.cells) {
     if (!selected(c.rect)) continue;
@@ -463,7 +471,10 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         }),
       });
     }
-    if (layers.has('roads') && tlm)
+  }
+  if (tlm)
+    for (const c of plan.cells) {
+      if (!roadTile(c)) continue;
       jobs.push({
         id: `roads:${c.id}`,
         kind: 'roads-tile',
@@ -472,11 +483,11 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         priority: c.priority + 0.6,
         def: () => ({ kind: 'roads-tile', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id) }),
       });
-  }
+    }
   // ---- the national road tiles (the same job as the region's, on the national network's shards)
-  if (layers.has('roads') && tlm)
+  if (tlm)
     for (const c of nationalCells) {
-      if (!selected(c.rect)) continue;
+      if (!roadTile(c)) continue;
       jobs.push({
         id: `roads:${c.id}`,
         kind: 'roads-tile',

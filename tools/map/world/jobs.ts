@@ -52,6 +52,7 @@ import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
 import { inRects, tunnelPortals } from '../tunnel-portals.ts';
+import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { ADDITIONS_MARGIN, readObjects } from '../../osm-additions/format.ts';
@@ -441,8 +442,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   };
   coverBuried(read.lines, heightAt);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
+  const ownCells = inRects(def.cells.map((c) => c.rect));
+  // past the region's road tiles the national network draws the rest of a tunnel, with arches
+  const roofs = fitRoofs(net, heightAt, ctx.national ? ownCells : undefined);
   // the tunnel portals of the region's road tiles, and the terrain to open at them
-  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)) });
+  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: ownCells });
   cells.clear();
   for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
@@ -473,7 +477,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     bytes: tunnelsJson.length,
     features: read.features,
     skipped: read.skipped,
-    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length },
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length, ...roofs },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,
@@ -532,7 +536,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   const dhm = await loadDhm25(dhm25File(ctx));
   const corr = await readFill(correctionFile(ctx)).catch(() => undefined);
   const fine = new Map<string, Grid | null>();
-  const heightAt = (e: number, n: number): number => {
+  const detailedAt = (e: number, n: number): number => {
     const ce = Math.floor(e / 1000);
     const cn = Math.floor(n / 1000);
     const k = `${ce},${cn}`;
@@ -542,10 +546,11 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
       g = existsSync(f) ? (deserialize(readFileSync(f)) as Grid) : null;
       fine.set(k, g);
     }
-    if (g) {
-      const v = sample(g, e, n);
-      if (!Number.isNaN(v)) return v;
-    }
+    return g ? sample(g, e, n) : Number.NaN;
+  };
+  const heightAt = (e: number, n: number): number => {
+    const known = detailedAt(e, n);
+    if (!Number.isNaN(known)) return known;
     const v = dhmSample(dhm, e, n);
     const inCorr = !!corr && e > corr.minE && e < corr.minE + corr.width * corr.res && n < corr.maxN && n > corr.maxN - corr.height * corr.res;
     return Number.isNaN(v) || !inCorr ? v : v + sample(corr!, e, n);
@@ -554,7 +559,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   coverBuried(read.lines, heightAt);
   // the local roads a carriageway meets are not drawn here, but it lies where they are, as in the detailed build
   const beside = roadsOf(rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0).map((l) => l.points), SPLIT_REACH), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
-  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, beside, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
+  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, detailedAt, beside, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
   // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });
   fine.clear();

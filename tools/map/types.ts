@@ -58,9 +58,10 @@ export interface RoadCentreline {
    * In a tunnel (world packages since spec v0.24; absent elsewhere): the
    * profile is the tunnel's own deck under the terrain; `name` is the
    * tunnel's name where the data has one. The tube's size follows from the
-   * width and shoulder (tools/map/tunnels.ts).
+   * width and shoulder (tools/map/tunnels.ts). `roof`: a low tunnel's flat
+   * roof is this high over the deck, m (absent: an arch).
    */
-  tunnel?: { name?: string };
+  tunnel?: { name?: string; roof?: number };
   /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
   points: number[];
   /**

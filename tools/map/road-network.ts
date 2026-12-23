@@ -20,7 +20,8 @@
  *   filled with one patch polygon (arm ends, the corner points between arms,
  *   an arc where arms leave a gap of more than 210°), so nothing overlaps.
  * - **Decks:** a road over another one that the data does not mark as a
- *   bridge gets a deck there (road-decks.ts).
+ *   bridge gets a deck there (road-decks.ts), and a motorway where it lies
+ *   above the terrain (road-off-terrain.ts).
  * - **Profile:** the terrain under the centreline every ~2 m (from a 2 m
  *   height grid, so the chunks' detail does not matter), near bridges,
  *   tunnels and under decks the line's own heights (road-heights.ts), smoothed with a
@@ -55,7 +56,7 @@ import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
 import { shiftCarriageways } from './road-shift.ts';
-import { classWidthOf, clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
+import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
 import { tubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
@@ -80,7 +81,7 @@ const EQUAL_WIDTH = 0.6;
 /** Steepest change of the cross-fall where an arm turns from the junction's plane to its own, per metre. */
 const TRANSITION_BANK_RATE = 0.01;
 /** A turn sharper than this between two lines (or inside one) makes a junction patch instead of a mitre. */
-const SHARP_TURN = Math.PI / 3;
+export const SHARP_TURN = Math.PI / 3;
 const NODE_GRID = 0.02;
 /** Spacing of the profile samples, m (at most). */
 const PROFILE_STEP = 2;
@@ -149,6 +150,8 @@ export interface NetLine {
   name?: string;
   /** A road of the OpenStreetMap import (roads.ts). */
   open?: boolean;
+  /** A low tunnel's flat roof, this high over the deck, m (tunnel-roofs.ts). */
+  roof?: number;
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -323,17 +326,17 @@ function splitLines(lines: RawLine[]): RawLine[] {
       const d1 = unit(sub(l.pts[k + 1]!, l.pts[k]!));
       const turn = Math.acos(Math.max(-1, Math.min(1, dot(d0, d1))));
       if (turn > SHARP_TURN || ends.has(keyOf(l.pts[k]!))) {
-        out.push({ src: l.src, pts: l.pts.slice(from, k + 1), zs: l.zs.slice(from, k + 1), cut: [from === 0 ? l.cut[0] : false, false] });
+        out.push({ src: l.src, pts: l.pts.slice(from, k + 1), zs: l.zs.slice(from, k + 1), cut: [from === 0 ? l.cut[0] : false, false], beyond: [from === 0 ? (l.beyond?.[0] ?? 0) : 0, 0] });
         from = k;
       }
     }
-    out.push({ src: l.src, pts: l.pts.slice(from), zs: l.zs.slice(from), cut: [from === 0 ? l.cut[0] : false, l.cut[1]] });
+    out.push({ src: l.src, pts: l.pts.slice(from), zs: l.zs.slice(from), cut: [from === 0 ? l.cut[0] : false, l.cut[1]], beyond: [from === 0 ? (l.beyond?.[0] ?? 0) : 0, l.beyond?.[1] ?? 0] });
   }
   return out;
 }
 
 /** The lines as 2D points without repeats (closer than 1 cm), with their heights. */
-function toRaw(src: RoadLine, piece: { points: Polyline3; cutStart: boolean; cutEnd: boolean }): RawLine | undefined {
+function toRaw(src: RoadLine, piece: ClippedLine): RawLine | undefined {
   const pts: P2[] = [];
   const zs: number[] = [];
   for (let i = 0; i < piece.points.length; i += 3) {
@@ -342,12 +345,14 @@ function toRaw(src: RoadLine, piece: { points: Polyline3; cutStart: boolean; cut
     pts.push(p);
     zs.push(piece.points[i + 2]!);
   }
-  return pts.length >= 2 ? { src, pts, zs, cut: [piece.cutStart, piece.cutEnd] } : undefined;
+  return pts.length >= 2 ? { src, pts, zs, cut: [piece.cutStart, piece.cutEnd], beyond: piece.beyond } : undefined;
 }
 
 export interface NetworkOptions {
   /** Terrain height at (E, N), e.g. from a 2 m grid; NaN where unknown. */
   heightAt: (e: number, n: number) => number;
+  /** The same where the heights are detailed enough to tell where a motorway leaves the ground (road-off-terrain.ts), else NaN; without it all are. */
+  detailedAt?: (e: number, n: number) => number;
   /** Roads that are not part of the network but that its carriageways meet: they say where a carriageway lies (road-shift.ts). */
   beside?: readonly RoadLine[];
   /** Tunnel ends (E, N): a dead end there is square. */
@@ -365,12 +370,16 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
       const r = toRaw(src, piece);
       if (r) raw.push(r);
     }
-  const split = splitDecks(splitLines(raw), opts.heightAt, keyOf);
+  const split = splitDecks(splitLines(raw), opts.heightAt, keyOf, opts.detailedAt, new Map(merged.tapers.flatMap((t) => t.pieces.map((p) => [p, t.hosts]))));
   const net: RoadNetwork = { lines: [], nodes: [] };
   /** The lines of the network made from each source line. */
   const madeFrom = new Map<RoadLine, number[]>();
   /** Where lines of the network run under a road that the data does not mark as a bridge. */
   const under = new Map<number, Span[]>();
+  /** Where they leave the terrain. */
+  const off = new Map<number, Span[]>();
+  /** The decks of a motorway that the data does not mark. */
+  const inferred = new Set<number>();
   for (const r of split) {
     const own = r.zs.every(Number.isFinite);
     const carried = (r.src.carried || !!r.deck) && own;
@@ -381,6 +390,8 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     (line as NetLine & { cut?: [boolean, boolean] }).cut = r.cut;
     const made = net.lines.push(line) - 1;
     if (r.under) under.set(made, r.under);
+    if (r.off) off.set(made, r.off);
+    if (r.deck && line.carried && r.src.motorway) inferred.add(made);
     madeFrom.set(r.src, [...(madeFrom.get(r.src) ?? []), made]);
   }
 
@@ -445,8 +456,16 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
   for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
   const next = continuations(through);
-  const ownWeight = ownHeightWeights(net, under, opts.heightAt);
-  const ground = (i: number, s: number, w: number): [number, number] => groundAt(net.lines[i]!, s, w, ownWeight(i, s), opts.heightAt);
+  // a deck that the data does not mark is no change of the road: it is smoothed over its ends
+  for (const node of net.nodes) {
+    const [a, b] = node.ends as [LineEnd, LineEnd];
+    if (node.kind !== 'join' || node.ends.length !== 2 || !(inferred.has(a.line) || inferred.has(b.line))) continue;
+    if ([a, b].some(({ line }) => !inferred.has(line) && (ownHeights(net.lines[line]!) || !net.lines[line]!.zs.every(Number.isFinite)))) continue;
+    next.set(endId(a), b);
+    next.set(endId(b), a);
+  }
+  const ownWeight = ownHeightWeights(net, under, off, opts.heightAt);
+  const ground = (i: number, s: number, w: number): [number, number] => (ownHeights(net.lines[i]!) ? [ownHeightAt(net.lines[i]!, s), Number.NaN] : groundAt(net.lines[i]!, s, w, ownWeight(i, s), opts.heightAt));
   const dense = net.lines.map((l, i) => {
     const pad = profilePad(l);
     return denseProfile(net, i, ground, [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)]);
@@ -580,7 +599,6 @@ const profilePad = (line: NetLine): number => 3 * smoothingSigma(line) * (ownHei
 /** The roads that go on from line end e, in order, each with the end it is entered at, out to about `length` m (none where the road stops). */
 function chainBeyond(net: RoadNetwork, next: Map<string, LineEnd>, e: LineEnd, length: number): LineEnd[] {
   const out: LineEnd[] = [];
-  if (ownHeights(net.lines[e.line]!)) return out;
   let total = 0;
   let cur = next.get(endId(e));
   const seen = new Set<number>();
@@ -1437,7 +1455,7 @@ export function skirtDepths(posts: TerrainPosts, nets: RoadNetwork[], skirt: num
   for (const net of nets)
     for (const line of net.lines) {
       if (!line.tunnel) continue;
-      const sec = tubeSection(line.width, line.ext - line.hw);
+      const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
       const reach = sec.halfWidth + TUBE_OUTSIDE + spacing;
       border.forEach(([i, j], k) => {
         const p = posts.post(i, j);
