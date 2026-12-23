@@ -45,7 +45,8 @@ import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-
 import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
 import { placesInFrame } from '../../tools/blocks/place-overview.ts';
-import { findRoute, pointAlong } from './route.ts';
+import { groundOnLevel, levelByRoute, roadLevel, type Leg, type RoadLevel } from './gate-level.ts';
+import { findRoute, pointAlong, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
 import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
@@ -83,6 +84,7 @@ import { FIRST_PLAYER, LocalPlayers, PLAYER_COLOURS } from './players.ts';
 import { PlayersDialog } from './players-dialog.ts';
 import { Designer3d } from './race-design.ts';
 import { testFrom, type Selection } from './race-editor.ts';
+import type { Pose } from './race-model.ts';
 import type { UserStore } from './user-store.ts';
 import { gameMarkup } from './game-markup.ts';
 import { RemovalBook } from './removals.ts';
@@ -1332,9 +1334,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Races over the scenery: saved in the user store, the 2D and 3D designers. */
   function setupRaces(v: Scenery, store: UserStore): void {
-    const groundAt = (x: number, z: number): number | undefined => {
+    const groundAt = (x: number, z: number, on?: RoadLevel): number | undefined => {
       const t = v.terrainHeightAt(x, z);
       if (t === undefined) return undefined;
+      const d = driving;
+      if (on && d) return groundOnLevel(d.world.roads, x, z, on, (y, level) => d.groundAt(x, z, y, level));
       // a junction on a bridge is meant, not the road under it
       const near = Math.max(t, driving?.world.roads.junctionAt(x, z) ?? t);
       // over a low tunnel without a road on top, the road in the tunnel
@@ -1342,6 +1346,18 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const level = tube && !driving!.world.roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near;
       return driving?.groundAt(x, z, level) ?? t;
     };
+    // the road of a gate; the route's answers are kept, the gates near the camera ask every second
+    let routed: { graph?: NavGraph; levels: Map<string, RoadLevel | undefined> } = { levels: new Map() };
+    const levelAt = (pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined =>
+      driving &&
+      roadLevel(driving.world.roads, pose, (levels) => {
+        const graph = nav?.roads;
+        if (!graph || !leg) return undefined;
+        if (routed.graph !== graph || routed.levels.size > 600) routed = { graph, levels: new Map() };
+        const key = JSON.stringify([pose.x, pose.z, pose.yaw, leg.before, leg.after, levels.map((l) => l.y.toFixed(1))]);
+        if (!routed.levels.has(key)) routed.levels.set(key, levelByRoute(graph, levels, pose, leg));
+        return routed.levels.get(key);
+      });
     const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
       store,
@@ -1359,6 +1375,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
       keepBright: (root) => graphics.lightTree(root, 'marks'),
       groundAt,
+      levelAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
         // a run puts the car on its line: a teleport still waiting must not take it back to its point

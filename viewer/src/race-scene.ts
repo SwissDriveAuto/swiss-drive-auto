@@ -39,6 +39,7 @@ import { BikeModel } from './bike-model.ts';
 import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
+import type { Leg, RoadLevel } from './gate-level.ts';
 import type { GhostPose } from './ghost.ts';
 import { TONE_COLOURS, type GateLook, type Pose } from './race-model.ts';
 import { isPad, rampGround, rampPush, rampRise, type Ramp, type RampBase } from './ramp.ts';
@@ -53,11 +54,15 @@ export type GateState = 'next' | 'after' | 'hidden' | 'design' | 'selected';
 export interface SceneGate extends Pose {
   width: number;
   look: GateLook;
+  /** Its neighbours on the course, to choose its road where two cross over each other the same way. */
+  leg?: Leg;
 }
 
 export interface RaceSceneHost {
-  /** The road surface or terrain height at (x, z), undefined where it is not loaded. */
-  groundAt(x: number, z: number): number | undefined;
+  /** The road surface or terrain height at (x, z), undefined where it is not loaded; with `level` for something that stands on that road. */
+  groundAt(x: number, z: number, level?: RoadLevel): number | undefined;
+  /** The road that a gate (start, ramp) stands on: on a bridge, under it or in a tunnel; undefined away from the roads. */
+  levelAt?(pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined;
   /** Ramps are added here as collision parts (the walker and the car). */
   world: CompositeWorld;
   /** Lets meshes cast and receive the sun's shadows; they stay bright at night. */
@@ -397,7 +402,7 @@ export class RaceScene {
 
   /** Puts a gate on the ground as it is loaded now; where none is loaded it stays as it is. */
   private groundGate(g: GateObject): void {
-    const y = this.host.groundAt(g.gate.x, g.gate.z);
+    const y = this.host.groundAt(g.gate.x, g.gate.z, this.host.levelAt?.(g.gate, g.gate.leg));
     if (y === undefined) return;
     g.root.position.y = y;
     g.known = true;
