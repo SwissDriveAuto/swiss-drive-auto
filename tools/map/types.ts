@@ -43,6 +43,14 @@ export const ROAD_STYLE_CODES = {
  */
 export const ROAD_TUNNEL_CODE = 64;
 
+/**
+ * Added to the style code, times the number of the lanes (`lanesCode`,
+ * road-lanes.ts): the lanes in the direction of the line plus 8 times those
+ * against it. Only where they are not the ones that the style has anyway (the
+ * roads with more than two lanes of a build with OpenStreetMap data).
+ */
+export const ROAD_LANES_CODE = 128;
+
 /** One road or path centreline inside the square, world frame. */
 export interface RoadCentreline {
   /** The swissTLM3D class (`objektart`). */
@@ -50,7 +58,7 @@ export interface RoadCentreline {
   surface: RoadSurface;
   /** Drawn width, m. */
   width: number;
-  /** The width of its class, m, where the drawn one was measured in the cadastral survey or is that of a tunnel with two lanes: it says what kind of street it is (its rank, its parked cars and crossings). */
+  /** The width of its class, m, where the drawn one was measured in the cadastral survey, comes from OpenStreetMap or is that of a tunnel with two lanes: it says what kind of street it is (its rank, its parked cars and crossings). */
   classWidth?: number;
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;

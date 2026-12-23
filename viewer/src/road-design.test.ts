@@ -137,7 +137,7 @@ describe('Road design', () => {
       const road = { ...first, cls };
       const net = buildRoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, markings: 'centre-dashed-edges', axisOffset: 0, points: road.points, ...over }], area, { heightAt: () => 500 });
       const l = net.lines[0]!;
-      l.openings = [{ s0: 30, s1: 50, u0: -l.ext, u1: 0.5 - l.hw }];
+      l.openings = [{ s0: 30, s1: 50, u0: -l.ext, u1: 0.5 - l.hw, side: -1 }];
       const { mesh } = roadMesh(net, area, origin);
       const geo = new BufferGeometry();
       geo.setIndex(mesh.indices);

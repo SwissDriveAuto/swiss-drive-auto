@@ -60,7 +60,7 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
-import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets, readRoadAttributes, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
@@ -83,7 +83,7 @@ import { cutTubes, tubeBoxes } from '../tunnel-cut.ts';
 import { regionTest } from './region.ts';
 import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 import { readRoadWidths, type RoadWidth } from '../../survey/format.ts';
-import { widthStats } from '../width-stats.ts';
+import { laneStats, widthStats } from '../width-stats.ts';
 import { surveyCover, type SurveyCover } from './survey-cover.ts';
 
 export const GENERATOR = 'your-map-your-rules world build';
@@ -105,6 +105,8 @@ export interface JobContext {
   boundariesFile?: SourceFile;
   /** The block's cut of the cadastral survey, in a build with the survey. */
   survey?: { file: string };
+  /** The OpenStreetMap additions with the lanes of the roads, in a build that asks for them (`--osm`). */
+  lanes?: string[];
   /** The national base (v0.22): the zipped DHM25 and what the package covers with it. */
   national?: { zip: string; extent: Rect };
 }
@@ -166,7 +168,7 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare; decks?: Map<string, P2[][]>; cover?: SurveyCover } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; lanes?: Map<string, RoadAttributes>; built?: BuiltShare; decks?: Map<string, P2[][]>; cover?: SurveyCover } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -179,6 +181,12 @@ function worker(ctx: JobContext) {
 function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
   if (!ctx.survey) return undefined;
   return (worker(ctx).widths ??= readRoadWidths(ctx.survey.file));
+}
+
+/** The lanes, widths and directions of the roads from OpenStreetMap, in a build with them. */
+function lanesOf(ctx: JobContext): Map<string, RoadAttributes> | undefined {
+  if (!ctx.lanes) return undefined;
+  return (worker(ctx).lanes ??= readRoadAttributes(ctx.lanes));
 }
 
 /** Buildings of the data that do not make a town: greenhouses, tanks, big walls, and what lies under the ground or joins two houses. */
@@ -458,7 +466,8 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   // comes out the same in the next block; without (OpenStreetMap) as far as the profiles need. Beyond the network, the lines
   // that say where a connector or a moved carriageway in it lies
   const widths = widthsOf(ctx);
-  const opts = { tunnels: true, ...(widths ? { widths } : {}) };
+  const mapped = lanesOf(ctx);
+  const opts = { tunnels: true, ...(widths ? { widths } : {}), ...(mapped ? { lanes: mapped } : {}) };
   let read = readRoads(gpkg, pad(ctx.area, ROADS_MARGIN), opts);
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
   const more = read.lines.some((l) => l.open) ? OPEN_MARGIN : 0;
@@ -518,6 +527,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     shards,
     classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
     ...(ctx.survey ? { widths: widthStats(lengths) } : {}),
+    ...(mapped ? { laneWidths: laneStats(lengths) } : {}),
     seconds: { heights: (tHeights - t0) / 1000, network: (tNet - tHeights) / 1000, shards: (performance.now() - tNet) / 1000 },
   };
 }
@@ -1261,6 +1271,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     }
   }
   const widths = widthsOf(ctx);
+  const lanes = lanesOf(ctx);
   const survey = gpkg ? coverOf(ctx, gpkg) : undefined;
   const decks = def.pavements ? (await Promise.all(def.shards.map((f) => decksIn(ctx, f)))).flat() : [];
   const near = pad(def.rect, 30);
@@ -1270,7 +1281,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
   const areas = [...new Map((def.additions ?? []).flatMap((f) => readAreas(f, pad(def.rect, 20))).map((a) => [`${a.kind} ${a.osm}`, a])).values()];
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

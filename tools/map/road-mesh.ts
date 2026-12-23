@@ -18,11 +18,13 @@
 import type { Rect } from '../lib/geometry.ts';
 import { srgbToLinear } from '../house/gltf.ts';
 import { Mesh } from '../house/mesh.ts';
+import { wideningAt } from './lane-tapers.ts';
 import { BRIDGE_DECK, pointAt, profileAt, projectOnLine, stationAt, surfaceAt, type NetLine, type NetNode, type P2, type RoadNetwork } from './road-network.ts';
+import { lanesCode } from './road-lanes.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import { flareAt, flareStations, mostFlare } from './tunnel-lanes.ts';
-import { ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
+import { ROAD_LANES_CODE, ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
 
 export interface RoadMeshOptions {
   /** Height of the drawn road above the driving surface, m. */
@@ -294,7 +296,7 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
     const colour = hexColour(SURFACE_COLOURS[line.surface]);
     // inside a tunnel the viewer lights the road like the tube
     const inTunnel = line.tunnel ? ROAD_TUNNEL_CODE : 0;
-    const code = styleCode(line.markings, line.surface) + inTunnel;
+    const code = styleCode(line.markings, line.surface) + inTunnel + ROAD_LANES_CODE * lanesCode(line.markings, line.lanes);
     const capCode = styleCode('junction', line.surface) + inTunnel;
     const openCode = styleCode(line.markings === 'motorway' ? 'opening-motorway' : 'opening', line.surface) + inTunnel;
     const sideCode = styleCode('deck-side', line.surface);
@@ -351,7 +353,8 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
           const st = stationAt(line, s);
           const { h, b: bank } = profileAt(line.profile, s);
           // as wide as the verge reaches, so none is drawn
-          const at = (u: number): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + 1, openCode, colour);
+          const by = wideningAt(line, s);
+          const at = (v: number, u = v + by * o.side): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + by + 1, openCode, colour);
           const pair: [number, number] = [at(o.u1), at(o.u0)];
           if (before) {
             tri(before[0], before[1], pair[1]);

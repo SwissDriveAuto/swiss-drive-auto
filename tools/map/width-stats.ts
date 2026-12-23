@@ -27,7 +27,7 @@ export function widthStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'widt
     if (!s) stats.set(line.kind, (s = { kind: line.kind, width: classWidthOf(line), lines: 0, length: 0, measured: 0, limit: 0, beside: 0, change: [], changes: [] }));
     s.lines++;
     s.length += length;
-    if (!line.widthSource) continue;
+    if (!line.widthSource || line.widthSource === 'tagged' || line.widthSource === 'lanes') continue;
     s[line.widthSource === 'measured' ? 'measured' : line.widthSource === 'least' || line.widthSource === 'most' ? 'limit' : 'beside'] += length;
     s.changes.push([line.width - classWidthOf(line), length]);
   }
@@ -42,4 +42,38 @@ export function widthStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'widt
       };
       return { ...s, length: Math.round(s.length), measured: Math.round(s.measured), limit: Math.round(s.limit), beside: Math.round(s.beside), change: all ? SHARES.map((q) => Math.round(at(q) * 10) / 10) : [] };
     });
+}
+
+export interface LaneWidthStats {
+  /** The swissTLM3D class, and the width it has without OpenStreetMap, m. */
+  kind: string;
+  width: number;
+  /** Length inside the area, m; of it: with lanes that are known, with the tagged width, with a width by the lanes. */
+  length: number;
+  lanes: number;
+  tagged: number;
+  byLanes: number;
+  /** By the lanes that are painted (forward + backward): the length, m. */
+  layouts: Record<string, number>;
+}
+
+/** What OpenStreetMap changed on the roads of a package, per class. */
+export function laneStats(lines: readonly { line: Pick<RoadLine, 'kind' | 'width' | 'classWidth' | 'widthSource' | 'lanes'>; length: number }[]): LaneWidthStats[] {
+  const stats = new Map<string, LaneWidthStats>();
+  for (const { line, length } of lines) {
+    let s = stats.get(line.kind);
+    if (!s) stats.set(line.kind, (s = { kind: line.kind, width: classWidthOf(line), length: 0, lanes: 0, tagged: 0, byLanes: 0, layouts: {} }));
+    s.length += length;
+    if (line.widthSource === 'tagged') s.tagged += length;
+    if (line.widthSource === 'lanes') s.byLanes += length;
+    if (!line.lanes) continue;
+    s.lanes += length;
+    const key = `${line.lanes[0]}+${line.lanes[1]}`;
+    s.layouts[key] = (s.layouts[key] ?? 0) + length;
+  }
+  const whole = (v: number): number => Math.round(v);
+  return [...stats.values()]
+    .filter((s) => s.lanes || s.tagged || s.byLanes)
+    .sort((a, b) => b.width - a.width || (a.kind < b.kind ? -1 : 1))
+    .map((s) => ({ ...s, length: whole(s.length), lanes: whole(s.lanes), tagged: whole(s.tagged), byLanes: whole(s.byLanes), layouts: Object.fromEntries(Object.entries(s.layouts).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, whole(v)])) }));
 }

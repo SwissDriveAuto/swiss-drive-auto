@@ -264,7 +264,8 @@ const LOCAL_FILES: Record<string, string> = { 'build-state.json': 'build state (
  * The share-alike licences of the published layers. A layer that holds any data of such a source is under its licence as
  * a whole. In a block with OpenStreetMap roads or buildings that is every layer but the aerial imagery: the terrain is
  * fitted to the roads and cleared of the buildings, the tunnels follow the roads, and the ground, the map and the
- * address line are made from both. The rail paths are not, when the build says they are of surveyed tracks only. OpenStreetMap data added to a block of other sources (`osm` of the manifest) puts
+ * address line are made from both. The rail paths are not, when the build says they are of
+ * surveyed tracks only and does not name them in `osm`. OpenStreetMap data added to a block of other sources (`osm` of the manifest) puts
  * only the layers named there under it.
  */
 export function layerLicences(sources: readonly SourceTerms[], published: readonly Layer[], osm?: OsmRecord, surveyedRails = false): LayerLicence[] {
@@ -272,7 +273,11 @@ export function layerLicences(sources: readonly SourceTerms[], published: readon
   const added = published.filter((l) => Object.hasOwn(osm ?? {}, l));
   const licences = new Map<string, LayerLicence>();
   for (const [list, layers] of [[sources, all], [osmDatasets(osm).flatMap((d) => termsOf(d)!), added]] as const)
-    for (const { shareAlike: l } of list) if (l && layers.length && !licences.has(l.licence)) licences.set(l.licence, { ...l, layers: [...layers], tools: TOOLS_URL });
+    for (const { shareAlike: l } of list) {
+      if (!l || !layers.length) continue;
+      const had = licences.get(l.licence)?.layers ?? [];
+      licences.set(l.licence, { ...l, layers: published.filter((x) => had.includes(x) || layers.includes(x)), tools: TOOLS_URL });
+    }
   return [...licences.values()];
 }
 

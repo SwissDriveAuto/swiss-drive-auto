@@ -77,7 +77,7 @@ const unit = (a: P2): P2 => {
   const l = Math.hypot(...a);
   return l > 1e-12 ? [a[0] / l, a[1] / l] : [0, 0];
 };
-const smoothstep = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+export const smoothstep = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 /** The mitred mean of two normals, by the second: moved lines on both sides meet in it. */
 const mitre = (a: P2, b: P2): P2 => {
   const m = unit([a[0] + b[0], a[1] + b[1]]);

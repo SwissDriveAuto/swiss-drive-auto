@@ -5,6 +5,7 @@
  * the lanes: this finds the stretches of each road's edges that lie on the
  * other road. The road mesh paves them over (road-mesh.ts).
  */
+import { wideningAt } from './lane-tapers.ts';
 import { pointAt, projectOnLine, stationAt, surfaceAt, type NetLine, type P2 } from './road-network.ts';
 
 /** A band of a road without its markings and verge: arc length s0 to s1, lateral offset u0 to u1 (left positive), m. */
@@ -13,13 +14,17 @@ export interface Opening {
   s1: number;
   u0: number;
   u1: number;
+  /** The edge that it runs along: 1 the left one, −1 the right one. */
+  side: 1 | -1;
 }
 
 const STEP = 0.5;
 /** The edge line's distance from the road's edge, m (the viewer's road-material.ts, as the motorway's lines below). */
 const EDGE_LINE = 0.25;
 const MOTORWAY_LEFT_LINE = 0.6;
+/** With two lanes; each other lane moves it by a lane. */
 const MOTORWAY_SHOULDER_LINE = 8.1;
+const MOTORWAY_LANE = 3.75;
 /** Half the width paved over a line, m: the widest line and a margin. */
 const HALF_BAND = 0.25;
 /**
@@ -37,15 +42,16 @@ const LEVEL = 0.3;
 const SHORTEST = 1;
 
 /** The bands at a road's edges: where the line is, and what is paved over. */
-function bands(l: NetLine): { u: number; u0: number; u1: number }[] {
+function bands(l: NetLine): { u: number; u0: number; u1: number; side: 1 | -1 }[] {
   const left = l.hw - (l.markings === 'motorway' ? MOTORWAY_LEFT_LINE : EDGE_LINE);
   const right = -(l.hw - EDGE_LINE);
   const out = [
-    { u: left, u0: left - HALF_BAND, u1: l.ext },
-    { u: right, u0: -l.ext, u1: right + HALF_BAND },
+    { u: left, u0: left - HALF_BAND, u1: l.ext, side: 1 as const },
+    { u: right, u0: -l.ext, u1: right + HALF_BAND, side: -1 as const },
   ];
-  const shoulder = l.hw - MOTORWAY_SHOULDER_LINE;
-  if (l.markings === 'motorway') out.push({ u: shoulder, u0: shoulder - HALF_BAND, u1: shoulder + HALF_BAND });
+  const lanes = l.lanes ? l.lanes[0] + l.lanes[1] : 2;
+  const shoulder = l.hw - MOTORWAY_SHOULDER_LINE - (lanes - 2) * MOTORWAY_LANE;
+  if (l.markings === 'motorway') out.push({ u: shoulder, u0: shoulder - HALF_BAND, u1: shoulder + HALF_BAND, side: 1 });
   return out;
 }
 
@@ -64,9 +70,10 @@ export function openingsOf(line: NetLine, others: readonly NetLine[]): Opening[]
   const length = line.length - line.trim[1] - from;
   if (length < SHORTEST) return out;
   const n = Math.ceil(length / STEP);
-  for (const { u, u0, u1 } of bands(line)) {
+  for (const { u: edge, u0, u1, side } of bands(line)) {
     const on = (s: number): boolean => {
       const { c, off } = stationAt(line, s);
+      const u = edge + side * wideningAt(line, s);
       const p: P2 = [c[0] + off[0] * u, c[1] + off[1] * u];
       return near.some(({ o, minE, maxE, minN, maxN }) => {
         if (p[0] < minE || p[0] > maxE || p[1] < minN || p[1] > maxN) return false;
@@ -75,7 +82,7 @@ export function openingsOf(line: NetLine, others: readonly NetLine[]): Opening[]
         // whether p is on the other road's half towards this road's own middle
         const nearHalf = ((p[0] - q[0]) * off[0] + (p[1] - q[1]) * off[1]) * u < 0;
         // beside the other road, not past its end or on a junction patch
-        return at.s >= o.trim[0] && at.s <= o.length - o.trim[1] && at.d < o.hw - (nearHalf ? INSIDE_NEAR : INSIDE_FAR) && Math.abs(Math.abs(at.u) - at.d) < 0.05 && Math.abs(surfaceAt(o, at.s, at.u) - surfaceAt(line, s, u)) < LEVEL;
+        return at.s >= o.trim[0] && at.s <= o.length - o.trim[1] && at.d < o.hw + wideningAt(o, at.s) - (nearHalf ? INSIDE_NEAR : INSIDE_FAR) && Math.abs(Math.abs(at.u) - at.d) < 0.05 && Math.abs(surfaceAt(o, at.s, at.u) - surfaceAt(line, s, u)) < LEVEL;
       });
     };
     let last: Opening | undefined;
@@ -83,7 +90,7 @@ export function openingsOf(line: NetLine, others: readonly NetLine[]): Opening[]
       const [s0, s1] = [from + (length * k) / n, from + (length * (k + 1)) / n];
       if (!on((s0 + s1) / 2)) continue;
       if (last && s0 - last.s1 < SHORTEST) last.s1 = s1;
-      else out.push((last = { s0, s1, u0, u1 }));
+      else out.push((last = { s0, s1, u0, u1, side }));
     }
   }
   return out.filter((o) => o.s1 - o.s0 >= SHORTEST);

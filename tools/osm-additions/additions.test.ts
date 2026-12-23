@@ -1,7 +1,7 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
 import { copyFileSync } from 'node:fs';
-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -12,8 +12,9 @@ import { OSM_CREDIT } from '../lib/source-terms.ts';
 import { parseGpkgLines } from '../map/geopackage.ts';
 import { roadsOf, type RoadAttributes } from '../map/roads.ts';
 import { buildRoadNetwork } from '../map/road-network.ts';
+import { readLaneReport } from '../map/road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
-import { FIXTURE_CENTRE, fixtureHeight, gpkgLine, writeFixture } from '../map/test-helpers.ts';
+import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgLine, writeFixture } from '../map/test-helpers.ts';
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
@@ -26,7 +27,7 @@ import { CUT_VERSION, emptyCoverage, type RoadWidth } from '../survey/format.ts'
 import { areasOf } from './areas.ts';
 import { busStops } from './bus-stops.ts';
 import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
-import { readAreas, readObjects, readParkingStreets, type MappedObject } from './format.ts';
+import { readAreas, readObjects, readParkingStreets, readRoadAttributes, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 import { trafficLights } from './signals.ts';
 
@@ -624,6 +625,71 @@ test('a strip of parking over the edge of a tile has all its places, also when i
   const xs = tiles.flat().sort((a, b) => a - b);
   assert.equal(xs.length, 32);
   for (let i = 1; i < xs.length; i++) assert.ok(Math.abs(xs[i]! - xs[i - 1]! - 180 / 32) < 0.02);
+});
+
+test('with --osm the roads and the ground get the lanes and widths, and without it they are as before, byte for byte', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  const nodes = Object.fromEntries(fixtureRoads()[0]!.points.map(([e, n], i) => [i + 1, [e - E, n - N] as const]));
+  const cut = async (tags: Tags, day: string) => {
+    await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map: osm(nodes, [street(20, Object.keys(nodes).map(Number), tags)]), date: `${day}T00:00:00Z` }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} });
+    return read();
+  };
+  const files = await cut({ width: '6.4', lanes: '2' }, '2026-02-03');
+  assert.deepEqual(readRoadAttributes(files.additions.map((a) => a.file)).get('{ROAD 1}'), { uuid: '{ROAD 1}', lanes: 2, forward: null, width: 6.4, room: null, oneWay: 0, painted: true, share: 1, way: 20 });
+
+  const out = path.join(fx.dataDir, 'world');
+  const base: WorldBuildOptions = { files, origin: { e0: E, n0: N }, area, out, layers: ['terrain', 'roads', 'ground'], shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
+  const contents = async () => {
+    const names = (await readdir(out, { recursive: true })).filter((f) => /^(roads|ground|terrain)\/.*\.\w+$/.test(f)).sort();
+    return new Map(await Promise.all(names.map(async (f) => [f, (await readFile(path.join(out, f))).toString('base64')] as const)));
+  };
+  const plain = await buildWorld(base);
+  const before = await contents();
+  assert.equal(plain.manifest.osm, undefined);
+
+  const wide = await buildWorld({ ...base, osm: true });
+  assert.deepEqual(wide.run.failed, []);
+  const day = ['2026-02-03'];
+  assert.deepEqual(wide.manifest.osm, { ground: day, roadLines: day, roads: day, terrain: day, tunnels: day });
+  assert.match(wide.manifest.attribution, /OpenStreetMap/);
+  const changed = new Set([...(await contents())].filter(([f, x]) => before.get(f) !== x).map(([f]) => f.split('/')[0]));
+  for (const layer of ['roads', 'ground']) assert.ok(changed.has(layer), layer);
+  const report = readLaneReport(out)!;
+  assert.deepEqual(report.widths.map((w) => [w.kind, w.width, w.tagged > 590, w.byLanes, Object.keys(w.layouts)]), [['4m Strasse', 5, true, 0, ['1+1']]]);
+  assert.ok(report.matching[0]!.classes.some((c) => c.side === 'tlm' && c.kind === '4m Strasse' && c.foundLines === 1));
+  assert.equal((await buildWorld({ ...base, osm: true })).run.built, 0);
+
+  // the same lanes from a newer extract build nothing, but give the new day
+  const latest = await cut({ width: '6.4', lanes: '2' }, '2026-03-04');
+  const newer = await buildWorld({ ...base, osm: true, files: latest });
+  assert.deepEqual([newer.run.built, newer.manifest.osm!.roads], [0, ['2026-03-04']]);
+
+  // every layer with lanes names the file that they come from, also when only the roads are built
+  const file = latest.additions.map(({ entry }) => ({ path: entry.path, sha256: entry.sha256, size: entry.size }));
+  assert.equal(file.length, 1);
+  assert.deepEqual(newer.manifest.osmFiles, { ground: file, roadLines: file, roads: file, terrain: file, tunnels: file });
+  const alone: WorldBuildOptions = { ...base, files: latest, layers: ['roads'], out: path.join(fx.dataDir, 'roads-only') };
+  const { manifest: roads } = await buildWorld({ ...alone, osm: true });
+  assert.deepEqual([roads.osm, roads.osmFiles], [{ roads: ['2026-03-04'], roadLines: ['2026-03-04'], tunnels: ['2026-03-04'] }, { roads: file, roadLines: file, tunnels: file }]);
+  // a build of the terrain alone makes the road tiles of the package again, with lanes: they name the file as well
+  const mixed: WorldBuildOptions = { ...alone, out: path.join(fx.dataDir, 'terrain-later') };
+  await buildWorld(mixed);
+  const { manifest: later } = await buildWorld({ ...mixed, layers: ['terrain'], osm: true });
+  assert.deepEqual([Object.keys(later.osm!).sort(), later.osmFiles], [['roadLines', 'roads', 'terrain', 'tunnels'], { terrain: file, roads: file, roadLines: file, tunnels: file }]);
+  // the level crossings of the rail paths have the heights of these roads, also in a later build without --osm
+  for (const osm of [true, false]) {
+    const { manifest: rails } = await buildWorld({ ...alone, layers: ['rails'], osm });
+    assert.deepEqual([rails.osm!.rails, rails.osmFiles!.rails], [['2026-03-04'], file]);
+  }
+  const { manifest: bare } = await buildWorld({ ...alone, out: path.join(fx.dataDir, 'roads-bare') });
+  assert.deepEqual([bare.osm, bare.osmFiles, bare.attribution], [undefined, undefined, '© swisstopo']);
+
+  const again = await buildWorld(base);
+  assert.deepEqual(await contents(), before);
+  assert.deepEqual([again.manifest.osm, again.manifest.osmFiles, again.manifest.attribution, again.manifest.raceBuild], [undefined, undefined, plain.manifest.attribution, plain.manifest.raceBuild]);
 });
 
 test('a cut made with an older swissTLM3D does not take the place of the newer one', async (t) => {

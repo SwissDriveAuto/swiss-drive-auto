@@ -539,6 +539,10 @@ test('the rail paths of a border block are under the ODbL with their file, unles
   assert.ok(open.data.some((d) => d.name === 'osm_0123456789ab.gpkg.zip'));
   editManifest(mapDir, (m) => ((m.rails = { ...rails, surveyed: true }), (m.osmFiles = BORDER_FILES)));
   assert.deepEqual((await planBlock(mapDir, BLOCK, layers, swisstopoDir)).index.credits.licences?.map((l) => l.layers), [['terrain']]);
+  // … but on roads with lanes of OpenStreetMap their level crossings are fitted to those
+  editManifest(mapDir, (m) => ((m.osm = { rails: ['2026-02-03'] }), (m.attribution = `${MIXED_CREDITS}; ${OSM_CREDIT}`), (m.osmFiles = { ...BORDER_FILES, rails: recorded(ADDITIONS_FILE) })));
+  assert.deepEqual((await planBlock(mapDir, BLOCK, layers, swisstopoDir)).index.credits.licences?.map((l) => l.layers), [['terrain', 'rails']]);
+  editManifest(mapDir, (m) => delete m.osm);
   // swisstopo data alone: no licence at all
   editManifest(mapDir, (m) => ((m.sources = m.sources.slice(0, 2)), (m.attribution = '© swisstopo'), (m.rails = rails), delete m.osmFiles));
   assert.equal((await planBlock(mapDir, BLOCK, layers)).index.credits.licences, undefined);

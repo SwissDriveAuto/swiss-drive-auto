@@ -3,6 +3,7 @@
  * the world build takes from OpenStreetMap beside swissTLM3D
  * (tools/map/README.md, "OpenStreetMap additions").
  */
+import { DatabaseSync } from 'node:sqlite';
 import { formatId } from '../lib/format-id.ts';
 import type { Polygon, Rect } from '../lib/geometry.ts';
 import type { P } from '../lib/polyline.ts';
@@ -11,7 +12,7 @@ import type { PointKind } from '../map/world/objects-format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 3;
+export const ADDITIONS_VERSION = 4;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -38,6 +39,75 @@ export interface MappedObject {
   shelter?: boolean;
   bench?: boolean;
 }
+
+/** What OpenStreetMap says about a line of swissTLM3D: a row of the table `road_attr`. */
+export interface RoadAttributes {
+  uuid: string;
+  /** All lanes, of both directions. */
+  lanes: number | null;
+  /** Of these, the ones in the direction of the line, where the two directions are counted. */
+  forward: number | null;
+  /** As tagged, m. */
+  width: number | null;
+  /** The widest it can be drawn beside the road next to it, m, where its lanes ask for more (road-room.ts). */
+  room: number | null;
+  /** The way of the traffic: 1 with the line, −1 against it, 0 both. */
+  oneWay: -1 | 0 | 1;
+  /** Whether the lanes are painted. */
+  painted: boolean;
+  /** Share of the stations of the line that have these lanes; 0 where the value is that of the road before and after it. */
+  share: number;
+  /** The way of OpenStreetMap that gave the lanes. */
+  way: number;
+}
+
+/** How much of a class of roads the matching found: `tlm`, the lines of swissTLM3D that found a road of OpenStreetMap; `osm`, the other way round. Lines that meet the area, m. */
+export interface MatchStats {
+  side: 'tlm' | 'osm';
+  kind: string;
+  lines: number;
+  length: number;
+  /** Those that found their road along most of their length. */
+  foundLines: number;
+  foundLength: number;
+  /** Of `length`, the roads that have a lane count, and the ones that have it from the road before and after them. */
+  lanesLength: number;
+  besideLength: number;
+}
+
+/** A road that found none in the other source: the `uuid` of its line, or `w` and the number of its way. */
+export interface UnmatchedRoad {
+  side: 'tlm' | 'osm';
+  id: string;
+  kind: string;
+  length: number;
+}
+
+const readTable = <T>(file: string, sql: string): T[] => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return db.prepare(sql).all() as T[];
+  } finally {
+    db.close();
+  }
+};
+
+/** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. */
+export function readRoadAttributes(files: readonly string[]): Map<string, RoadAttributes> {
+  const out = new Map<string, RoadAttributes>();
+  for (const file of files)
+    for (const { painted, ...r } of readTable<Omit<RoadAttributes, 'painted'> & { painted: number }>(file, 'SELECT uuid, lanes, forward, width, room, one_way AS oneWay, painted, share, way FROM road_attr ORDER BY uuid')) {
+      const known = out.get(r.uuid);
+      if (!known || r.share > known.share || (r.share === known.share && r.way < known.way)) out.set(r.uuid, { ...r, painted: painted === 1 });
+    }
+  return out;
+}
+
+/** How the roads of an additions file were matched, and the longest ones without a match. */
+export const readMatching = (file: string): { classes: MatchStats[]; unmatched: UnmatchedRoad[] } => ({
+  classes: readTable<MatchStats>(file, 'SELECT side, kind, lines, length, found_lines AS foundLines, found_length AS foundLength, lanes_length AS lanesLength, beside_length AS besideLength FROM road_match ORDER BY side DESC, kind'),
+  unmatched: readTable<UnmatchedRoad>(file, 'SELECT side, id, kind, length FROM road_unmatched ORDER BY length DESC, id'),
+});
 
 /** The objects of an additions file in a rectangle. */
 export function readObjects(file: string, rect: Rect): MappedObject[] {
