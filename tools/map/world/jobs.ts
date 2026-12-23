@@ -45,6 +45,7 @@ import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { STRUCTURE_REACH } from '../road-heights.ts';
+import { OVERLAP_REACH } from '../road-overlaps.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { clipPolyline, coverBuried, readRoads, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
@@ -380,7 +381,7 @@ export interface Shard {
 /** Lines within this distance of a road tile go into its shard, m (the terrain fit reaches ext + 1.5 · 8 m). */
 const SHARD_MARGIN = 40;
 /** The network reaches this far beyond the area, so the profiles near its edge see the roads and the structures beyond, m. */
-const NETWORK_MARGIN = 60 + STRUCTURE_REACH;
+const NETWORK_MARGIN = Math.max(60 + STRUCTURE_REACH, SHARD_MARGIN + OVERLAP_REACH);
 
 async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };

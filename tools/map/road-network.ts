@@ -55,6 +55,7 @@ import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
+import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, smallerArm, surfaceOf } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -442,7 +443,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     return denseProfile(net, i, ground, [chainBeyond(net, next, { line: i, atStart: true }, pad), chainBeyond(net, next, { line: i, atStart: false }, pad)]);
   });
   pinProfiles(net, dense, through);
-  layTapers(net, dense, merged.tapers, madeFrom);
+  layTapers(net, dense, merged.tapers, madeFrom, through, next);
   net.lines.forEach((l, i) => (l.profile = thinProfile(dense[i]!, l.ext, opts.profileTolerance ?? PROFILE_TOLERANCE)));
   for (const node of net.nodes) {
     const e = node.ends[0]!;
@@ -504,7 +505,7 @@ function setJoinOffsets(net: RoadNetwork, node: NetNode): void {
 
 // ------------------------------------------------------------------ profiles
 
-interface Dense {
+export interface Dense {
   /** Sample spacing, m; samples at k · step for k = 0 … n (the last one at the line's length). */
   step: number;
   h: number[];
@@ -871,6 +872,9 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
   });
 }
 
+/** Motorways, expressways and their ramps, also those of an import; access roads are in it by `RoadLine.motorway`. */
+const MOTORWAY_KINDS = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Raststaette']);
+
 /** A ramp goes from the height of its taper to its own at no more than about this grade on top of its own, where it is long enough. */
 const RAMP_GRADE = 0.05;
 /** It does so within this distance, m: with the taper before it, that lies in the network of every block the ramp reaches (jobs.ts). */
@@ -883,7 +887,15 @@ const RAMP_REACH = 60;
  * fading out along it; one on a bridge too, as the taper must not leave the
  * road's surface while the two still overlap.
  */
-function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>): void {
+function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>, through: ReadonlyMap<NetNode, [LineEnd, LineEnd][]>, next: ReadonlyMap<string, LineEnd>): void {
+  const ofMotorway = new Set([...madeFrom].flatMap(([src, made]) => (src.motorway || MOTORWAY_KINDS.has(src.kind) ? made : [])));
+  const fixed = new Set(tapers.flatMap((t) => t.pieces.flatMap((p) => madeFrom.get(p) ?? [])));
+  /** Keeps a road on the surface of `hosts`, and of what they go on as, where it starts on it (road-overlaps.ts). */
+  const follow = (end: LineEnd, hosts: readonly number[], from = 0, on = true): void => {
+    const all = new Set(hosts.flatMap((line) => [true, false].flatMap((atStart) => chainFrom(net, { line, atStart }, FOLLOW_MAX + net.lines[line]!.length, new Set(), (e) => next.get(endId(e))).map((c) => c.line))));
+    all.delete(end.line);
+    if (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h))) followOverlap(net, dense, { end, hosts: [...all], from, on }, fixed);
+  };
   const lay = (t: Taper<RoadLine>): void => {
     const hosts = t.hosts.flatMap((h) => madeFrom.get(h) ?? []);
     const pieces = t.pieces.flatMap((p) => madeFrom.get(p) ?? []);
@@ -894,23 +906,9 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
       for (let k = 0; k < d.h.length; k++) {
         const s = Math.min(line.length, k * d.step);
         const p = pointAt(line, s);
-        let host = hosts[0]!;
-        let at = projectOnLine(net.lines[host]!, p);
-        for (const o of hosts.slice(1)) {
-          const pr = projectOnLine(net.lines[o]!, p);
-          if (pr.d < at.d) [host, at] = [o, pr];
-        }
-        const road = net.lines[host]!;
-        const bank = denseAt(dense[host]!, 'b', at.s);
-        const [s0, s1] = [Math.max(0, at.s - 2), Math.min(road.length, at.s + 2)];
-        const grade = s1 > s0 ? (denseAt(dense[host]!, 'h', s1) - denseAt(dense[host]!, 'h', s0)) / (s1 - s0) : 0;
-        const dir = directionAt(road, at.s);
-        // past the road's end its surface goes on
-        const past = at.s <= 0 || at.s >= road.length ? dot(dir, sub(p, pointAt(road, at.s))) : 0;
-        d.h[k] = denseAt(dense[host]!, 'h', at.s) + bank * at.u + grade * past;
-        // the road's slope across the taper, which runs at an angle to it
-        const left = leftOf(directionAt(line, s));
-        d.b[k] = grade * dot(left, dir) + bank * dot(left, leftOf(dir));
+        const on = surfaceOf(net, dense, hosts, p, directionAt(line, s));
+        d.h[k] = on.h;
+        d.b[k] = on.b;
       }
     }
   };
@@ -931,6 +929,11 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     // the two run on in one direction when one starts where the other ends
     return { ...b, h: last(h), grade: (last(h) - last(h, back)) / (back * step), bank: last(bank) * (a.atStart === b.atStart ? -1 : 1) };
   };
+  const starts = tapers.flatMap((t) => (meeting(t) ? [{ t, end: meeting(t)! as LineEnd }] : []));
+  const byHost = new Map<RoadLine, typeof starts>();
+  for (const x of starts) for (const h of x.t.hosts) byHost.set(h, [...(byHost.get(h) ?? []), x]);
+  /** The ramps that leave the same road as this one and keep their surface where they lie beside it. */
+  const larger = (t: Taper<RoadLine>, end: LineEnd): typeof starts => [...new Set(t.hosts.flatMap((h) => byHost.get(h) ?? []))].filter((o) => o.t.tail !== t.tail && smallerArm(net, end, o.end, () => 0)[0] === end);
   // a road that is itself a ramp is settled before the ramps that leave it
   const done = new Set<RoadLine>();
   const settle = (tail: RoadLine): void => {
@@ -938,15 +941,35 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     done.add(tail);
     const own = byTail.get(tail) ?? [];
     for (const t of own) for (const h of t.hosts) if (byTail.has(h)) settle(h);
+    for (const x of starts) if (x.t.tail === tail) for (const o of larger(x.t, x.end)) settle(o.t.tail);
     own.forEach(lay);
     const ends = own.map(meeting).filter((e) => e !== undefined);
     for (const run of deckRuns(net, madeFrom.get(tail) ?? [])) {
       const met = ends.filter((e) => run.includes(e.line));
       if (met.length) bringRun(run.map((i) => net.lines[i]!), run.map((i) => dense[i]!), met);
     }
+    // where the ramp and its road still overlap past the taper, they stay one surface
+    for (const t of own) {
+      const end = meeting(t);
+      if (!end) continue;
+      follow(end, t.hosts.flatMap((h) => madeFrom.get(h) ?? []));
+      for (const o of larger(t, end)) follow(end, [...o.t.pieces.flatMap((p) => madeFrom.get(p) ?? []), o.end.line]);
+    }
   };
   const byTail = new Map<RoadLine, Taper<RoadLine>[]>();
   for (const t of tapers) byTail.set(t.tail, [...(byTail.get(t.tail) ?? []), t]);
+  // the arms of a junction that leave it side by side; before the tapers, which lie on them
+  const outer = (e: LineEnd): boolean => net.lines[e.line]!.surface === 'paved' && !net.lines[e.line]!.tunnel;
+  net.nodes.forEach((node, n) => {
+    if (node.kind !== 'junction' || !node.ends.some((e) => ofMotorway.has(e.line))) return;
+    const order = (through.get(node) ?? []).flat().map(endId);
+    const rank = (e: LineEnd): number => (order.indexOf(endId(e)) + 1 || order.length + 1);
+    for (const [a, b] of armPairs(net, n)) {
+      if (!outer(a) || !outer(b) || dot(outward(net, a), outward(net, b)) <= 0) continue;
+      const [small, large] = smallerArm(net, a, b, rank);
+      follow(small, [large.line], net.lines[small.line]!.trim[small.atStart ? 0 : 1], false);
+    }
+  });
   for (const t of tapers) settle(t.tail);
 }
 
@@ -1034,7 +1057,7 @@ function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[]): void {
 }
 
 /** A dense profile's height or bank at arc length s. */
-function denseAt(d: Dense, arr: 'h' | 'b', s: number): number {
+export function denseAt(d: Dense, arr: 'h' | 'b', s: number): number {
   const v = d[arr];
   const x = Math.max(0, Math.min(v.length - 1, s / d.step));
   const k = Math.min(v.length - 2, Math.floor(x));
