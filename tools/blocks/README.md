@@ -92,6 +92,7 @@ npm run blocks -- build --blocks 2592-1200 --osm --yes
 - **Cut again** after a new extract, after a new edition of swissTLM3D, and when a new version of the tool takes more kinds: the build stops when the file belongs to another edition or version.
 - **Neighbouring blocks: the same extract.** An object that was moved over the edge between two days would be in both blocks, or in none. Cut the extracts of all neighbours from one country file, then `osm-cut` them all and build them again. A build warns when a neighbour is from another day.
 - **Off means off.** When you build a block again without `--osm`, the layer and the lanes go, with their credit. Give `--osm` each time to keep it.
+- **Newer roads.** Where a junction was rebuilt after the last revision of swissTLM3D, the file also has the roads of OpenStreetMap in its place ([tools/map/README.md](../map/README.md#newer-roads)). The log of `osm-cut` counts these places. Build the neighbours of such a block with `--osm` too.
 - A block without a file is not built with `--osm`; the command goes on with the next one and names it at the end.
 
 ## Publishing

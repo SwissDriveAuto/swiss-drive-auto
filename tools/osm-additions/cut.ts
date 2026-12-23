@@ -52,7 +52,7 @@ const LIGHT_REACH = 25;
 export const READ_MARGIN = Math.max(ROADS_MARGIN + ATTRIBUTES_REACH, ROADS_MARGIN + LARGEST_GROUP + AROUND);
 
 /** The columns that finding and changing the newer roads reads. */
-const CHANGE_COLUMNS = [...new Set([...MATCH_COLUMNS, ...DATE_COLUMNS, ...NEW_ROAD_COLUMNS])];
+export const CHANGE_COLUMNS = [...new Set([...MATCH_COLUMNS, ...DATE_COLUMNS, ...NEW_ROAD_COLUMNS])];
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
 /** The order of OpenStreetMap ids: nodes, then ways, by number. */

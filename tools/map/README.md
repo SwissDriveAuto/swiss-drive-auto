@@ -261,6 +261,9 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 | `road_unmatched` | For the report only: the roads without a match, by `uuid` or way number |
 | `area` | One multipolygon per area. `kind` (`parking` beside a street, `square`, `pedestrian`, or `green`: a lawn, a bed or water in one of the last two), `osm`, `gravel` (1 when the surface is mapped as gravel or the like), `orientation` (`parallel`, `diagonal` or `perpendicular`) and `capacity` of a parking, only when mapped |
 | `parking_street` | One line per OpenStreetMap road of a street whose parking is mapped: `osm` |
+| `road_new` | One line per road that the build takes from OpenStreetMap instead of swissTLM3D ("Newer roads" below), with the columns of the road table: new roads (`uuid` is `osm`, the way and where on it the piece begins), connectors of new ramps, and the rests of old lines, which keep their `uuid` |
+| `road_old` | The lines of swissTLM3D that are not built: `uuid` and both ends |
+| `road_group` | For the report only: the places where the two sources have other roads (`e`, `n` the middle, `size`, `added` and `gone` in m, `tlm` and `osm` the month each source saw it last), and in `kept` why swissTLM3D stays; empty where OpenStreetMap is taken |
 | `meta` | `format` (`yourmap-osm-additions`), `version` and `roads`, the fingerprint of the swissTLM3D file that the lines come from |
 
 - Crossings and traffic lights that are on no street for cars, objects in a tunnel, and benches, fountains and bus stops that are indoors, on another floor or private are not in the file.
@@ -273,10 +276,32 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 - **Parking** (`areas.ts`) comes from `amenity=parking` with `parking=street_side`, `lane`, `on_kerb` or `half_on_kerb`, not from car parks, which swissTLM3D has. The tags `parking:left`, `right` and `both` of the roads are not read: in the town of the test block only 2% of the length of the streets has one, and most of these say "no".
 - **Streets with mapped parking:** the road beside a parking area, and all roads of the same name that it joins. Who maps the parking of a street maps all of it, so the rest of the street has none. A road without a name counts alone. **Limit:** a cut sees 300 m beyond its block. A street whose only mapped parking is farther beyond the edge counts as mapped in the other block and not in this one, where cars are guessed beside it.
 - **Squares and pedestrian areas** come from `place=square` and `highway=pedestrian` with `area=yes`, not from parks, and not on another floor, a bridge or in a tunnel.
-- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr` only, the `ground` job that one and `area`, the `objects` job `object`, `area` and `parking_street`, so a change in another table does not build them again.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `roads` job names the table `road_attr`, the `ground` job that one and `area`, the `objects` job `object`, `area` and `parking_street`, and every job that reads roads `road_new` with `road_old`, so a change in another table does not build them again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
 **Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.
+
+### Newer roads
+
+swissTLM3D is revised area by area, every few years. A junction that was rebuilt since is still the old one there, while OpenStreetMap often has the new one. With `--osm` such a place is taken from OpenStreetMap as a whole. Without `--osm`, or without a file, all roads are as before.
+
+**Finding the places** (`tools/osm-additions/changed.ts`): both networks are compared every 10 m, by place and direction (`compare.ts`). A stretch of at least 25 m that the other source does not have within 8 m (14 m for the two carriageways of a street, 20 m along a motorway, where a building site moves the lanes) is new or gone. Stretches within 40 m of each other are one place. Only streets count: a road that OpenStreetMap has as a path or as `construction` or `proposed` is not gone, and a tunnel is never compared, as its line is a guess in OpenStreetMap. A place counts when it has at least 60 m of new main road, or of a ramp.
+
+**Which source is newer:** the last edit of the ways and nodes there, against `herkunft` and `revision` of the lines in swissTLM3D. OpenStreetMap is taken when at least half of the new length was edited after the youngest of the old lines.
+
+**Changing the network** (`replace.ts`), a whole place or nothing:
+
+- The old stretches go. Rests that lead nowhere, up to 60 m, go with them, and connectors that have lost their road.
+- The new roads come, split at their junctions, with the class, the name and the direction that `osm-import` gives such a way. A roundabout comes with its whole ring.
+- Where a new road goes on as an old one, it follows its way back until it lies on it and joins it there, at a node when one is within 10 m; its last metres move over evenly. A ramp ends beside its carriageway and gets a connector to it, as in swissTLM3D. An old road that lost its end goes on to the new road, up to 30 m.
+- New roads lie on the ground (swissALTI3D). A new bridge takes the heights of the old one within 12 m, or runs evenly from end to end.
+- The place stays as swissTLM3D has it, with the reason in `road_group`, when it changes a carriageway of a motorway or a part of a roundabout, a main road would end nowhere, a street would lose its connection, a new road finds nothing to join, the ground is too steep for it (older than the road, or a bridge that is not mapped), a new bridge has no room below it, or it is larger than 800 m.
+
+Every part of the build reads the changed table (`newer-roads.ts`, `road-rows.ts`): the roads, the terrain below them, the ground, the map, the route graph, the addresses and the objects. The lanes come from the same ways. The layers that have such roads are named in the manifest's `osm`, also `map` and `address`. The national road network of a package with the whole country (`roads-national`) keeps the roads of swissTLM3D.
+
+**Report:** `node tools/osm-additions/report.ts <block>` lists the places with both dates and the reason; `--places` adds the coordinates, which say where a road is. The same command measures how far apart the two networks are, per class, and how many kilometres get the lanes that OpenStreetMap counts.
+
+**Limits:** the terrain and the aerial imagery can be older than the road: it then runs over the ground and the picture of before. The cut needs the terrain tiles of the block (`npm run blocks -- download`); a place without them stays as it is. Two blocks beside each other change a place at their edge in the same way when both were cut from extracts of the same day and both are built with `--osm`; a neighbour built without it still has the old roads up to the edge.
 
 ### Lanes
 
