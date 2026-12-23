@@ -366,6 +366,16 @@ describe('Finding a road again after a rebuild', () => {
     const half = graph(line(0, 0, 50, 0));
     assert.equal(changePath(half, origin, saved, [whole(half, 0)], true).length, 1);
   });
+  it('follows a road that a newer build draws up to 10 m beside, when no other road like it is near', () => {
+    const saved = styled(graph(line(0, 0, 200, 0)), whole(graph(line(0, 0, 200, 0)), 0));
+    const styledEdges = (...lines: GraphLine[]) => lay(graph(...lines), saved).spans.map((s) => s.edge);
+    assert.deepEqual(styledEdges(line(0, 8, 200, 8)), [0]);
+    assert.deepEqual(styledEdges(line(0, 12, 200, 12)), []);
+    assert.deepEqual(styledEdges(line(0, 8, 200, 8), line(0, -6, 200, -6)), [], 'which of the two?');
+    assert.deepEqual(styledEdges({ ...line(0, 8, 200, 8), cls: 'road3' }), [], 'another kind of road');
+    // the road itself is there: a parallel one near it changes nothing
+    assert.deepEqual(styledEdges(line(0, 8, 200, 8), line(0, 0, 200, 0)), [1]);
+  });
   it('asks the graph once for each stretch while neither changes', () => {
     const n = graph(line(0, 0, 100, 0));
     const saved = styled(n, whole(n, 0));
