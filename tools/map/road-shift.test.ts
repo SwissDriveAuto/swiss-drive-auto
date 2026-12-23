@@ -113,6 +113,24 @@ describe('carriageways beside their lines', () => {
     assert.ok(near(first(c), first(d)), `${first(c)} ${first(d)}`);
   });
 
+  it('leave a fork in the same point whatever the order of the roads', () => {
+    const roads = [line('Autobahn', [[0, 0], [400, 60]]), line('Autostrasse', [[0, 0], [400, -60]]), line('Autostrasse', [[0, 0], [400, 0]])];
+    const starts = [[0, 1, 2], [2, 1, 0], [1, 2, 0]].map((order) => shiftCarriageways(order.map((i) => roads[i]!)).map(first));
+    for (const p of starts.flat()) assert.ok(near(p, starts[0]![0]!, 1e-6), `${starts.join(' | ')}`);
+  });
+
+  it('keep the length and the direction of a line that is short for its bend', () => {
+    for (const leg of [5, 1]) {
+      const source = line('Autobahn', [[0, 0], [leg, 0], [leg, -leg]]);
+      const p = shiftCarriageways([source])[0]!;
+      const [a, b] = [first(p), last(p)] as [number[], number[]];
+      assert.ok((b[0]! - a[0]!) * leg - (b[1]! - a[1]!) * leg > 0, `legs of ${leg} m: ${a} to ${b}`);
+      // an end it shares stays there
+      const [before, joined] = shiftCarriageways([line('Autobahn', [[-200, 0], [0, 0]]), source]) as [RoadLine, RoadLine];
+      assert.ok(near(last(before), [0, -5]) && near(first(joined), [0, -5]) && buildRoadNetwork([source], area, { heightAt: () => 500 }).lines.length > 0);
+    }
+  });
+
   it('go each to their own side where both ways of travel share a node', () => {
     const [e1, e2, w1, w2] = shiftCarriageways([line('Autostrasse', [[-400, 0], [0, 0]]), line('Autostrasse', [[0, 0], [400, 0]]), line('Autostrasse', [[400, 0], [0, 0]]), line('Autostrasse', [[0, 0], [-400, 0]])]) as [RoadLine, RoadLine, RoadLine, RoadLine];
     assert.ok(near(last(e1), [0, -4]) && near(first(e2), [0, -4]) && near(last(w1), [0, 4]) && near(first(w2), [0, 4]), `${[last(e1), first(e2), last(w1), first(w2)]}`);

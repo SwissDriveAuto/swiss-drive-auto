@@ -12,7 +12,7 @@ The last line starts the game in the new map and opens the browser (the same as 
 
 `--osm` is an OpenStreetMap extract that holds the area, for example a country from [download.geofabrik.de](https://download.geofabrik.de). The other data is read over the network, only the part around the square (a few MB). Everything is written below `data/`, which is git-ignored: a world shows a place, so it stays private like every package.
 
-The import places motorways for the build of the same version, which moves them to the middle of their carriageway (`tools/map/README.md`, "Motorways and expressways"). A build of the roads or the ground stops with a message when an area with motorways was imported by an earlier version: import it again. Where a motorway bends within a few metres of the end of a way, it can lie up to 2 m beside its place; the ways stay joined.
+The import places motorways for the build of the same version, which moves them to the middle of their carriageway (`tools/map/README.md`, "Motorways and expressways"). A build of the roads or the ground stops with a message when an area with motorways was imported by an earlier version: import it again. Where a motorway bends within a few metres of the end of a way, it can lie up to 2 m beside its place; the ways stay joined. An exit whose first way is only a few metres long and leaves at a right angle can turn back at its start.
 
 ## Cells of the Swiss grid (LV95)
 

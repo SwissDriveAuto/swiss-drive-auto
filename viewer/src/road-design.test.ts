@@ -133,7 +133,7 @@ describe('Road design', () => {
     assert.deepEqual(painted(new RibbonDesign(roads, [{ ...path[0]!, edge: 1 }]).bind(wide)!), [20, 100, 0, 80]);
   });
   it('gives the strips where roads merge the road\'s surface, without its lines', () => {
-    for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }]] as const) {
+    for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }], ['expressway', { width: 9, axisOffset: 4, markings: 'lanes-edges' as const }]] as const) {
       const road = { ...first, cls };
       const net = buildRoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, markings: 'centre-dashed-edges', axisOffset: 0, points: road.points, ...over }], area, { heightAt: () => 500 });
       const l = net.lines[0]!;

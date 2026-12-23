@@ -56,6 +56,8 @@ const SHIFT_STEP = 5;
 const GOES_ON = Math.PI / 3;
 /** Their directions are taken over this far from the node, m: a short last segment turns when it is moved, and the import and the build must agree. */
 const HEADING_REACH = 15;
+/** A moved line is longer than this, m. */
+const MIN_LENGTH = 0.1;
 const NODE_GRID = 0.02;
 
 /** Where a carriageway is drawn beside its line. */
@@ -70,6 +72,7 @@ export interface CarriagewayShift {
 
 const keyAt = (p: Polyline3, i: number): string => `${Math.round(p[i]! / NODE_GRID)},${Math.round(p[i + 1]! / NODE_GRID)}`;
 const dot = (a: P2, b: P2): number => a[0] * b[0] + a[1] * b[1];
+const cross = (a: P2, b: P2): number => a[0] * b[1] - a[1] * b[0];
 const unit = (a: P2): P2 => {
   const l = Math.hypot(...a);
   return l > 1e-12 ? [a[0] / l, a[1] / l] : [0, 0];
@@ -210,7 +213,14 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
   for (const ends of nodes.values()) {
     if (ends.length < 2) continue;
     const alike = (a: P2, b: P2): boolean => dot(a, b) > Math.cos(GOES_ON);
-    let left = ends.map((at) => ({ at, normal: normalAt(at), way: headingNormal(lines[at.line]!.points, at.end) }));
+    const arms = ends.map((at) => ({ at, normal: normalAt(at), way: headingNormal(lines[at.line]!.points, at.end) }));
+    // by the roads themselves, not by their order in the data, which is not the same in each build: the largest offset first, then from the left
+    const rank = new Map(arms.map((x) => [x, [-lines[x.at.line]!.axisOffset, arms.filter((o) => alike(o.way, x.way) && cross(x.way, o.way) > 1e-9).length, x.at.end, ...x.way, lengthOf(lines[x.at.line]!.points)]]));
+    let left = arms.sort((x, y) => {
+      const [a, b] = [rank.get(x)!, rank.get(y)!];
+      const k = a.findIndex((v, i) => v !== b[i]);
+      return k < 0 ? 0 : a[k]! - b[k]!;
+    });
     const pairs = left
       .filter((a) => a.at.end === 1)
       .flatMap((a) => left.filter((b) => b.at.end === 0 && b.at.line !== a.at.line && alike(a.way, b.way)).map((b) => ({ a, b, turn: dot(a.way, b.way) })))
@@ -236,9 +246,9 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
     // a fork without a carriageway that goes on through it
     while (left.length > 1) {
       const lead = left.shift()!;
-      const arms = left.filter((x) => alike(x.way, lead.way));
-      if (!arms.length) continue;
-      const normal = mitre(lead.normal, arms.reduce((a, b) => (dot(a.way, lead.way) < dot(b.way, lead.way) ? a : b)).normal);
+      const others = left.filter((x) => alike(x.way, lead.way));
+      if (!others.length) continue;
+      const normal = mitre(lead.normal, others.reduce((a, b) => (dot(a.way, lead.way) < dot(b.way, lead.way) ? a : b)).normal);
       normals.get(lead.at.line)![lead.at.end] = normal;
       follow(lead.at, lead.way, normal);
     }
@@ -297,8 +307,26 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
   return out;
 }
 
-/** The points of a line moved to its right by its shift (`side` −1: to its left, to come back to the line), with mitred vertices; heights are kept. */
+/**
+ * The points of a line moved to its right by its shift (`side` −1: to its
+ * left, to come back to the line), with mitred vertices; heights are kept. A
+ * line that is too short for its bend would shrink to a point or run
+ * backwards: it is moved less, but for the ends it shares.
+ */
 export function shiftPoints(points: Polyline3, shift: CarriagewayShift, side: 1 | -1 = 1): Polyline3 {
+  const chord = (p: Polyline3): P2 => [p[p.length - 3]! - p[0]!, p[p.length - 2]! - p[1]!];
+  const way = chord(points);
+  let out: Polyline3 = [];
+  for (const share of [1, 0.75, 0.5, 0.25, 0]) {
+    out = movedBy(points, shift, side, share);
+    // (a line that ends where it starts has no direction)
+    if (lengthOf(out) > MIN_LENGTH && (Math.hypot(...way) < MIN_LENGTH || dot(chord(out), way) > 0)) break;
+  }
+  return out;
+}
+
+/** `shiftPoints` with `share` of the offset where the line shares no end. */
+function movedBy(points: Polyline3, shift: CarriagewayShift, side: 1 | -1, share: number): Polyline3 {
   const n = points.length / 3;
   const out: Polyline3 = [];
   /** How many of the last points in `out` a later one may take away. */
@@ -311,7 +339,8 @@ export function shiftPoints(points: Polyline3, shift: CarriagewayShift, side: 1 
   let s = 0;
   for (let k = 0; k < n; k++) {
     const put = (at: number, t: number, [ne, nn]: P2): [number, number, number] => {
-      const d = side * shift.at(at);
+      const shared = t === 0 && ((k === 0 && shift.normals[0]) || (k === n - 1 && shift.normals[1]));
+      const d = side * shift.at(at) * (shared ? 1 : share);
       const v = (c: number): number => (t === 0 ? points[k * 3 + c]! : points[k * 3 + c]! + (points[k * 3 + 3 + c]! - points[k * 3 + c]!) * t);
       return [v(0) - ne * d, v(1) - nn * d, v(2)];
     };

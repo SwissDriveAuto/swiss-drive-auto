@@ -100,8 +100,8 @@ const styleOf = (code: number): number => Math.floor((code % ROAD_TUNNEL_CODE) /
 /** A strip over a ribbon's edge where roads merge: it takes the road's surface, but no markings. */
 const isOpening = (style: number): boolean => style === ROAD_STYLE_CODES.opening || style === ROAD_STYLE_CODES['opening-motorway'];
 const isMotorway = (style: number): boolean => style === ROAD_STYLE_CODES.motorway || style === ROAD_STYLE_CODES['opening-motorway'];
-/** Whether a ribbon may be a carriageway beside its line: a motorway's, or by its lines and width an expressway's. */
-const isDivided = (style: number, half: number): boolean => isMotorway(style) || (half >= EXPRESSWAY_WIDTH / 2 && (style === ROAD_STYLE_CODES['lanes-edges'] || style === ROAD_STYLE_CODES.opening));
+/** Whether a ribbon may be a carriageway beside its line: a motorway's, or by its lines and width an expressway's (the mesh holds the width as a Float32). */
+const isDivided = (style: number, half: number): boolean => isMotorway(style) || (half > EXPRESSWAY_WIDTH / 2 - 1e-3 && (style === ROAD_STYLE_CODES['lanes-edges'] || style === ROAD_STYLE_CODES.opening));
 
 export class RibbonDesign {
   readonly groups = new Map<number, Group>();
