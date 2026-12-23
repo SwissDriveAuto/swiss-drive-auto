@@ -6,6 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
+- The player can place the house by hand: "Your house" in the map's "Edit map" menu moves, turns and raises it with the mouse, the keys and the gamepad (new group of bindings "Placing the house", [viewer/README.md](viewer/README.md), "Map and house"). The place is saved in the new user-store collection `houses`. Only a host that passes both `house` and `userStore` has it: its store must then accept that collection (`validateDoc` checks it) and keep it private, because it holds the position of a real house. Other hosts have nothing to change.
 - The texts of the race designers no longer say that buildings can be removed: only trees can. Buildings removed earlier are still listed and can be restored. Hosts have nothing to change.
 - Numbers on the settings page are written in the player's language, whole ones without ".0", with their unit ("300 km/h", "50 m"); the labels no longer name the unit. Stored values do not change. Hosts have nothing to change.
 - On a screen up to 700 px wide the settings page shows each control under its label, at full width, also for what hosts put into its slots. Desktop stays as it is. Hosts have nothing to change.

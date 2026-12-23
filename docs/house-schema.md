@@ -65,6 +65,8 @@ When `height_ln02` is null, the viewer sets the height of house-local y = 0 (the
 - **Plinth:** the viewer adds a plain grey base under the lowest level, from inside its slab down to 0.5 m below the lowest terrain under the footprint, so the house never shows air beneath it. It collides like the house.
 - **Terrain under the house:** the terrain inside the footprint is cut away, from view and from collision, so an uphill slope never pokes through the ground floor.
 
+The player can also place the house by hand in the game ([`viewer/README.md`](../viewer/README.md#map-and-house)). That place is saved in the user folder and is used instead of `anchor` (all but `local`) and `rotation_deg`; the manifest does not change.
+
 A house with an L-shaped plan gets the hull as its footprint, so its inner corner becomes a terrace at floor level. With `height_ln02` set, the plinth and the terrain cut are made the same way.
 
 ## plan.json
