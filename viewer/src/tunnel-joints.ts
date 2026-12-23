@@ -90,6 +90,44 @@ export const leftOf = (dx: number, dz: number): [number, number] => {
   return [dz / l, -dx / l];
 };
 
+/** A tube's deck follows the road's profile this closely, m. */
+const DECK_FIT = 0.02;
+
+/** The stations with those between them that the road's height profile (flat [s, h, cross-fall, …]) needs: the wheels are on the profile, not on the line from point to point. */
+function alongProfile(stations: Station[], profile: readonly number[] | undefined): Station[] {
+  if (!profile || profile.length < 6) return stations;
+  const out: Station[] = [];
+  let first = 0;
+  stations.forEach((c, i) => {
+    const a = stations[i - 1];
+    if (a) {
+      while (first < profile.length && profile[first]! <= a.s + 0.01) first += 3;
+      const knots: Station[] = [];
+      for (let k = first; k < profile.length && profile[k]! < c.s - 0.01; k += 3) {
+        const t = (profile[k]! - a.s) / (c.s - a.s);
+        knots.push({ x: a.x + (c.x - a.x) * t, y: profile[k + 1]!, z: a.z + (c.z - a.z) * t, nx: a.nx + (c.nx - a.nx) * t, nz: a.nz + (c.nz - a.nz) * t, s: profile[k]! });
+      }
+      // (the knot farthest from the straight deck, then the same on both sides of it)
+      const fit = (p: Station, from: number, to: number, q: Station): void => {
+        let far = DECK_FIT;
+        let at = -1;
+        for (let k = from; k < to; k++) {
+          const n = knots[k]!;
+          const off = Math.abs(n.y - p.y - ((q.y - p.y) * (n.s - p.s)) / (q.s - p.s));
+          if (off > far) [far, at] = [off, k];
+        }
+        if (at < 0) return;
+        fit(p, from, at, knots[at]!);
+        out.push(knots[at]!);
+        fit(knots[at]!, at + 1, to, q);
+      };
+      fit(a, 0, knots.length, c);
+    }
+    out.push(c);
+  });
+  return out;
+}
+
 /** The stations of a centreline: its points (y is the deck with a profile), left offsets mitred at bends (at most twice), the files' end offsets where given. */
 function stationsOf(line: RoadCentreline): Station[] {
   const p = line.points;
@@ -97,7 +135,7 @@ function stationsOf(line: RoadCentreline): Station[] {
   if (n < 2) return [];
   const normals = Array.from({ length: n - 1 }, (_, i) => leftOf(p[i * 3 + 3]! - p[i * 3]!, p[i * 3 + 5]! - p[i * 3 + 2]!));
   let s = 0;
-  return Array.from({ length: n }, (_, i) => {
+  const stations = Array.from({ length: n }, (_, i) => {
     if (i > 0) s += Math.hypot(p[i * 3]! - p[i * 3 - 3]!, p[i * 3 + 2]! - p[i * 3 - 1]!);
     let o: [number, number];
     const given = i === 0 ? line.endOffsets?.[0] : i === n - 1 ? line.endOffsets?.[1] : undefined;
@@ -115,6 +153,7 @@ function stationsOf(line: RoadCentreline): Station[] {
     }
     return { x: p[i * 3]!, y: p[i * 3 + 1]!, z: p[i * 3 + 2]!, nx: o[0], nz: o[1], s };
   });
+  return alongProfile(stations, line.profile);
 }
 
 /** The station `by` m past `end`, seen from the one next to it. */
@@ -171,8 +210,8 @@ function coverOf(sec: TubeSection, stations: readonly Station[]): Cover {
   return of(parts);
 }
 
-/** Line ends closer than this, in plan and in height, are one node of the road network, m. */
-const JOINT_PLAN = 0.3;
+/** Line ends closer than this, in plan and in height, are one node of the road network, m: the file gives them the same point. Just behind a fork the edge of a road tile cuts two lines nearly as close to each other; those go on in the next tile. */
+const JOINT_PLAN = 0.015;
 const JOINT_HEIGHT = 0.5;
 /** Tubes without a mitre overlap at least this much, m. */
 const OVERLAP = 0.1;
@@ -322,7 +361,9 @@ export function wallPieces(
 /** Where a tube goes on past an end that nothing closes (its line ends there: at the edge of the loaded roads, or a dead end). */
 export function openEnd(t: Tube, k: 0 | 1): Cover {
   const [end, next] = k ? [t.stations.at(-1)!, t.stations.at(-2)!] : [t.stations[0]!, t.stations[1]!];
-  return coverOf(t.sec, [end, beyond(end, next, 2)]);
+  const past = beyond(end, next, 2);
+  // (in the line's direction, as its offsets are)
+  return coverOf(t.sec, k ? [end, past] : [past, end]);
 }
 
 /** Whether another tube, or one of the mouths' `collars`, goes on at an end of a tube. */

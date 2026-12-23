@@ -120,16 +120,25 @@ function sweep(b: Builder, sec: TubeSection, stations: Station[], kind: number, 
 
 function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stations: Station[], kind: number, others: readonly Cover[] = []): void {
   let prev: { st: Station; ids: number[] } | undefined;
+  const [u0, u1] = [Math.min(...ring.map(([u]) => u)) - 0.1, Math.max(...ring.map(([u]) => u)) + 0.1];
   for (const st of stations) {
     const ids = ring.map(([u, h]) => b.vertex(st.x + st.nx * u, st.y + h, st.z + st.nz * u, u, h, st.s, kind));
     if (prev) {
       const a = prev.st;
-      const near = others.length ? coversIn(others, boundsOf(ring.flatMap(([u]) => [a, st].map((q) => ({ x: q.x + q.nx * u, z: q.z + q.nz * u }))))) : others;
+      const boundsAt = (t0: number, t1: number) => boundsOf([lerpStation(a, st, t0), lerpStation(a, st, t1)].flatMap((q) => [u0, u1].map((u) => ({ x: q.x + q.nx * u, z: q.z + q.nz * u }))));
+      const near = others.length ? coversIn(others, boundsAt(0, 1)) : others;
+      // what can be in the wall piece by piece along it: on a long wall most of it is clear of the other bores
+      const n = near.length ? Math.max(1, Math.ceil((st.s - a.s) / CELL_S)) : 0;
+      const along = Array.from({ length: n }, (_, i) => coversIn(near, boundsAt(i / n, (i + 1) / n)));
+      const hidden = (t: number, x: number, y: number, z: number) => {
+        const covers = along[Math.min(n - 1, Math.floor(t * n))]!;
+        return covers.length > 0 && insideCover(covers, x, y, z);
+      };
       for (const [i, j] of edges) {
         const whole = () => b.quad(prev!.ids[i]!, ids[i]!, ids[j]!, prev!.ids[j]!);
         // the floor and the skirts stay (under the road, level with the other tube's)
         if (!near.length || ring[i]![1] < 0 || ring[j]![1] < 0) whole();
-        else cutQuad(b, a, st, ring[i]!, ring[j]!, kind, (x, y, z) => insideCover(near, x, y, z), whole);
+        else cutQuad(b, a, st, ring[i]!, ring[j]!, kind, n, hidden, whole);
       }
     }
     prev = { st, ids };
@@ -138,9 +147,8 @@ function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edg
 
 const boundsOf = (ps: readonly { x: number; z: number }[]) => ({ minX: Math.min(...ps.map((p) => p.x)), maxX: Math.max(...ps.map((p) => p.x)), minZ: Math.min(...ps.map((p) => p.z)), maxZ: Math.max(...ps.map((p) => p.z)) });
 
-/** Draws the part of a wall's quad (between two stations, and two points of the ring) that is not `hidden`; `whole` draws all of it. */
-function cutQuad(b: Builder, a: Station, c: Station, p: readonly [number, number], q: readonly [number, number], kind: number, hidden: (x: number, y: number, z: number) => boolean, whole: () => void): void {
-  const n = Math.max(1, Math.ceil((c.s - a.s) / CELL_S));
+/** Draws the part of a wall's quad (between two stations, in `n` pieces, and two points of the ring) that is not `hidden` (asked with how far along it a point is, 0 … 1); `whole` draws all of it. */
+function cutQuad(b: Builder, a: Station, c: Station, p: readonly [number, number], q: readonly [number, number], kind: number, n: number, hidden: (t: number, x: number, y: number, z: number) => boolean, whole: () => void): void {
   const m = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / CELL_U));
   /** The point at (t along, r across), each 0 … 1. */
   const at = (t: number, r: number) => {
@@ -149,7 +157,7 @@ function cutQuad(b: Builder, a: Station, c: Station, p: readonly [number, number
     const h = p[1] + (q[1] - p[1]) * r;
     return { pos: [st.x + st.nx * u, st.y + h, st.z + st.nz * u] as P3, u, h, s: st.s };
   };
-  const hide = (t: number, r: number) => hidden(...at(t, r).pos);
+  const hide = (t: number, r: number) => hidden(t, ...at(t, r).pos);
   const grid = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, k) => hide(i / n, k / m)));
   const flat = grid.flat();
   if (!flat.includes(true)) return whole();
@@ -187,7 +195,7 @@ function cutQuad(b: Builder, a: Station, c: Station, p: readonly [number, number
         const Q = out[(v + 1) % out.length]!;
         return ((Q[0] - P[0]) / dt) * ((y - P[1]) / dr) - ((Q[1] - P[1]) / dr) * ((x - P[0]) / dt) >= -0.02;
       });
-      const wrong = [0.125, 0.375, 0.625, 0.875].some((x) => [0.125, 0.375, 0.625, 0.875].some((y) => hide(t + dt * x, r + dr * y) === inside(t + dt * x, r + dr * y)));
+      const wrong = [0.25, 0.75].some((x) => [0.25, 0.75].some((y) => hide(t + dt * x, r + dr * y) === inside(t + dt * x, r + dr * y)));
       if (wrong) {
         const [h, k] = [dt / 2, dr / 2];
         cell(t, r, h, k, [hid[0]!, mid[0]!, mid[4]!, mid[3]!], depth - 1);
