@@ -6,6 +6,19 @@ const GLB_MAGIC = 0x46546c67; // "glTF"
 const CHUNK_JSON = 0x4e4f534a;
 
 /**
+ * The JSON of a GLB that is exactly one JSON chunk and at most one more after it, as `GLTFLoader` reads it: a file
+ * whose header or chunks say something else throws, so a check of this JSON holds for what the loader uses.
+ */
+export function glbJson(glb: ArrayBuffer): unknown {
+  const dv = new DataView(glb);
+  if (glb.byteLength < 20 || dv.getUint32(0, true) !== GLB_MAGIC || dv.getUint32(4, true) !== 2 || dv.getUint32(8, true) !== glb.byteLength || dv.getUint32(16, true) !== CHUNK_JSON) throw new Error('not a binary glTF file');
+  const jsonLength = dv.getUint32(12, true);
+  const next = 20 + jsonLength;
+  if (next !== glb.byteLength && (dv.getUint32(next + 4, true) === CHUNK_JSON || next + 8 + dv.getUint32(next, true) !== glb.byteLength)) throw new Error('not a binary glTF file');
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jsonLength)));
+}
+
+/**
  * The GLB without its images: `images`, `textures` and `samplers` removed and
  * no material refers to a texture any more, so the loader neither decodes nor
  * uploads them (the image bytes stay in the binary chunk, unused). Used for

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,30 @@ describe('house CLI', () => {
       manifest.floors.map((f: { glb: string }) => f.glb),
       ['build/floor_0.glb', 'build/floor_1.glb'],
     );
+  });
+
+  it('writes checksums on request and keeps them current in later builds', () => {
+    const dir = testFolder('vt-house-');
+    const read = () => JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    cli(['import-sh3d', fileURLToPath(SAMPLE_HOME_XML), '--out', dir, '--anchor', '2600000,1200000']);
+    assert.match(cli(['checksums', dir]).out, /build the package first/);
+    cli(['build', dir]);
+    assert.equal(read().files, undefined, 'only on request');
+
+    writeFileSync(path.join(dir, 'interior.glb'), 'furniture');
+    assert.equal(cli(['checksums', dir]).code, 0);
+    const { files } = read();
+    assert.deepEqual(Object.keys(files), ['plan.json', 'build/floor_0.glb', 'build/floor_1.glb', 'interior.glb']);
+    const plan = readFileSync(path.join(dir, 'plan.json'));
+    assert.deepEqual(files['plan.json'], { size: plan.byteLength, sha256: createHash('sha256').update(plan).digest('hex') });
+    assert.equal(cli(['validate', dir]).code, 0);
+
+    writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(JSON.parse(plan.toString())));
+    assert.equal(cli(['build', dir]).code, 0);
+    assert.notEqual(read().files['plan.json'].sha256, files['plan.json'].sha256);
+
+    writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ ...read(), plan: '../plan.json' }));
+    assert.match(cli(['checksums', dir]).out, /outside the package folder/);
   });
 
   it('needs an anchor for import and reports unknown commands', () => {
