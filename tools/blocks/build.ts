@@ -84,7 +84,7 @@ export async function readBlockState(dir: string): Promise<BlockState | undefine
 /** Whether the block's package has road widths of the cadastral survey. */
 const hasSurvey = async (dir: string): Promise<boolean> => !!(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.survey?.roads;
 
-/** Builds the selected blocks one after the other; returns the ids that failed. `survey`: with the road widths of the cadastral survey, where a block has a cut of it. */
+/** Builds the selected blocks one after the other; returns the ids that failed. `survey`: with the road widths and the areas of the cadastral survey, where a block has a cut of it. */
 export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; survey?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
   const failed: string[] = [];
   const entries = o.survey ? ((await readManifest(o.swisstopoDir))?.entries ?? []) : [];
@@ -100,9 +100,9 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
       failed.push(s.block.id);
       continue;
     }
-    if (!o.survey && (await hasSurvey(dir))) o.log(`block ${s.block.id}: it was built with --survey; this build gives its roads the width of their class again`);
+    if (!o.survey && (await hasSurvey(dir))) o.log(`block ${s.block.id}: it was built with --survey; this build gives its roads the width of their class again, and its towns the pavements of the rule`);
     const cut = surveyCutOf(entries, s.block.id);
-    if (o.survey && !cut?.cut) o.log(`block ${s.block.id}: no cut of the survey (npm run blocks -- survey-cut), so its roads get the width of their class`);
+    if (o.survey && !cut?.cut) o.log(`block ${s.block.id}: no cut of the survey (npm run blocks -- survey-cut), so its roads get the width of their class, and its towns the pavements of the rule`);
     const replaced = cut?.cut ? replacedExtracts(entries, cut.cut) : [];
     if (replaced.length) o.log(`block ${s.block.id}: its cut was made from another survey file of ${replaced.join(', ')} than the one on disk; to use that one, cut again (npm run blocks -- survey-cut), also the blocks beside it`);
     const survey = cut?.cut ? { file: path.join(o.swisstopoDir, cut.path), cut: cut.cut } : undefined;

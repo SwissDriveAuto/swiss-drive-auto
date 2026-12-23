@@ -330,7 +330,7 @@ describe('world build', () => {
     const rows: RoadWidth[] = [{ uuid: 'line-1', width: 6.4, share: 0.9, source: 'measured' }];
     writeCut(file, { features: { cover: [], wall_area: [], wall_line: [] }, coverage: emptyCoverage(area), cantons: ['XX'] }, { rows, roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] });
     assert.deepEqual([...readRoadWidths(file).values()], rows);
-    const cut = { version: CUT_VERSION, cantons: ['XX', 'YY'].map((canton) => ({ canton, date: '2026-12-02', sha256: 's', terms: 't' })), tables: { road_width: 'sum' }, widths: { roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] } };
+    const cut = { version: CUT_VERSION, cantons: ['XX', 'YY'].map((canton) => ({ canton, date: '2026-12-02', sha256: 's', terms: 't' })), tables: { road_width: 'sum', cover: 'areas', coverage: 'grid' }, widths: { roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] } };
     const contents = async () => {
       const names = (await readdir(dir, { recursive: true })).filter((f) => /^(roads|ground|terrain)\//.test(f) && /\.\w+$/.test(f)).sort();
       return new Map(await Promise.all(names.map(async (f) => [f, createHash('sha256').update(await readFile(path.join(dir, f))).digest('hex')] as const)));
@@ -351,13 +351,17 @@ describe('world build', () => {
     const after = await contents();
     const changed = [...after].filter(([f, sum]) => before.get(f) !== sum).map(([f]) => f.split('/')[0]!);
     for (const layer of ['roads', 'ground']) assert.ok(changed.includes(layer), `the ${layer} follow the width`);
-    assert.deepEqual(wide.manifest.survey, { roads: [{ canton: 'XX', date: '2026-12-02' }], ground: [{ canton: 'XX', date: '2026-12-02' }] }, 'only the canton that gave a width');
+    assert.deepEqual(wide.manifest.survey, { roads: [{ canton: 'XX', date: '2026-12-02' }], ground: ['XX', 'YY'].map((canton) => ({ canton, date: '2026-12-02' })) }, 'the roads name only the canton that gave a width');
     assert.match(wide.manifest.attribution, /XX/);
     const stats = readWidthStats(dir)!.find((s) => s.kind === '4m Strasse')!;
     assert.deepEqual([stats.width, stats.limit, stats.change], [5, 0, [1.4, 1.4, 1.4, 1.4, 1.4]]);
     assert.ok(stats.measured > 590 && stats.measured < 610);
     assert.equal((await buildWorld({ ...o, survey: { file, cut } })).run.built, 0);
 
+    for (const table of ['cover', 'coverage']) {
+      const { preview } = await buildWorld({ ...o, survey: { file, cut: { ...cut, tables: { ...cut.tables, [table]: 'other' } } }, dryRun: true });
+      assert.deepEqual([preview!.ground!.skip, preview!.roads!.build, preview!.terrain?.build ?? 0], [0, 0, 0], `other data in ${table} builds the ground again and nothing else`);
+    }
     const again = await buildWorld(o);
     assert.deepEqual(await contents(), before);
     assert.deepEqual(again.manifest.raceBuild, plain.manifest.raceBuild);
