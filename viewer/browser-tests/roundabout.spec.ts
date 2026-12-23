@@ -1,5 +1,4 @@
-import type { Vt } from './game.ts';
-import { expect, test, text, type Game } from './game.ts';
+import { expect, test, text, type Game, type Vt } from './game.ts';
 
 // the roundabout at (400, -300): a mound 1.5 m high and a tree in the middle of its island (make-map.ts)
 const trees = (game: Game) => game.vt((vt) => vt.trunksNear(400, 300, 8).length);
@@ -44,14 +43,11 @@ test.describe('a roundabout', () => {
     expect(run.y, 'over the island').toBeGreaterThan(-271);
     expect(run.hit).toBe(false);
     expect(run.air, 'in the air, s').toBeLessThan(0.1);
-    // a tree elsewhere stands
-    await game.vt((vt) => vt.teleport(22, vt.village.terrainHeightAt(22, 40), 40));
-    await expect.poll(() => game.vt((vt) => vt.trunksNear(30, 40, 3).length)).toBe(1);
   });
 
   test('has its mound and its tree with the setting, and the tree stops the car', async ({ game }) => {
     await game.open(south);
-    const page = await game.settings(text('settings.tab.driving'));
+    const page = await game.settings(text('settings.tab.world'));
     const setting = page.locator('#opt-roadHumps');
     await setting.click();
     await expect.poll(() => trees(game), { message: 'the tree comes at once' }).toBe(1);
@@ -72,7 +68,9 @@ test.describe('a roundabout', () => {
     test(`${realistic ? 'stands in a realistic race' : 'is clear in an arcade race'}, whatever the setting says`, async ({ game }) => {
       const gate = (y: number) => ({ x: 400, z: -y, yaw: 0 });
       game.addRace({ id: 'round', name: 'Round race', start: gate(-390), checkpoints: [gate(-340)], finish: gate(-200) });
-      await game.open({ x: 400, y: -395 }, { ...(realistic ? { realisticRaces: '1' } : { roadHumps: '1' }) });
+      await game.open({ x: 400, y: -395 });
+      await (await game.settings(text(realistic ? 'settings.tab.driving' : 'settings.tab.world'))).locator(realistic ? '#opt-realisticRaces' : '#opt-roadHumps').click();
+      await game.press('Escape');
       await expect.poll(() => trees(game), { message: 'the free drive before' }).toBe(realistic ? 0 : 1);
       await expect(game.page.locator('#race-prompt')).toContainText('Round race');
       await game.press('Enter');

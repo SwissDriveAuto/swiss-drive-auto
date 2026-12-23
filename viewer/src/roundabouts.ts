@@ -37,8 +37,9 @@ const ROUND = { sure: 0.94, least: 0.89 } as const;
 const NARROW = { half: 3.4, max: 110 } as const;
 /** At least this many roads of at least this width, m, meet the ring: a turning place at the end of a road has one, and paths do not count. */
 const ROADS = { least: 2, uneven: 3, width: 3 } as const;
-/** Most lines of one ring. */
+/** Most lines of one ring, and the sharpest bend between two of them, radians: elsewhere the way is given up at its first corner. */
 const LINES_MAX = 40;
+const BEND = 1.3;
 /** Distance between the points of the edge, m. */
 const EDGE_STEP = 0.5;
 /** The ground is put this far under the road's edge, m, as the map build does beside a road. */
@@ -56,7 +57,15 @@ interface End extends Way {
   angle: number;
 }
 
-const nodeKey = (x: number, z: number): string => `${Math.round(x * 50)},${Math.round(z * 50)}`;
+/** A place where lines meet. */
+interface Node {
+  x: number;
+  z: number;
+  ends: End[];
+}
+
+/** Ends this near each other meet, m: a ring that runs along the edge of a tile can lose a short piece there. */
+const SNAP = 0.3;
 
 const lengthOf = (p: ArrayLike<number>): number => {
   let l = 0;
@@ -66,25 +75,30 @@ const lengthOf = (p: ArrayLike<number>): number => {
 
 /** The road lines of the loaded tiles by the places where they meet. */
 export class RingFinder {
-  private readonly nodes = new Map<string, End[]>();
+  /** By squares of 1 m. */
+  private readonly nodes = new Map<string, Node[]>();
+  /** Where a line starts and where it ends. */
+  private readonly ends = new WeakMap<Line, readonly [Node, Node]>();
   private readonly tiles = new Map<string, Line[]>();
+  private readonly lengths = new WeakMap<Line, number>();
 
   /** Adds a tile's lines and returns the rings that they close, also with those of the tiles before. */
   addTile(id: string, lines: readonly Line[]): Ring[] {
     this.removeTile(id);
-    const mine = lines.filter((l) => l.surface === 'paved' && !l.carried && !l.tunnel && l.points.length >= 6 && lengthOf(l.points) <= LENGTH.max);
+    const mine = lines.filter((l) => l.surface === 'paved' && !l.carried && !l.tunnel && l.points.length >= 6);
+    for (const l of mine) this.lengths.set(l, lengthOf(l.points));
     this.tiles.set(id, mine);
-    for (const line of mine)
-      for (const start of [true, false]) {
-        const p = line.points;
-        const n = p.length;
+    for (const line of mine) {
+      const p = line.points;
+      const n = p.length;
+      const end = (start: boolean): Node => {
         const [a, b] = start ? [0, 3] : [n - 3, n - 6];
-        const end: End = { line, start, angle: Math.atan2(p[b + 2]! - p[a + 2]!, p[b]! - p[a]!) };
-        const key = nodeKey(p[a]!, p[a + 2]!);
-        const list = this.nodes.get(key);
-        if (list) list.push(end);
-        else this.nodes.set(key, [end]);
-      }
+        const node = this.nodeAt(p[a]!, p[a + 2]!);
+        node.ends.push({ line, start, angle: Math.atan2(p[b + 2]! - p[a + 2]!, p[b]! - p[a]!) });
+        return node;
+      };
+      this.ends.set(line, [end(true), end(false)]);
+    }
     const out: Ring[] = [];
     /** Lines of a ring found, walked from their start or their end. */
     const done = [new Set<Line>(), new Set<Line>()] as const;
@@ -101,24 +115,42 @@ export class RingFinder {
   }
 
   removeTile(id: string): void {
-    for (const line of this.tiles.get(id) ?? []) {
-      const p = line.points;
-      for (const k of [0, p.length - 3]) {
-        const key = nodeKey(p[k]!, p[k + 2]!);
-        const rest = this.nodes.get(key)?.filter((e) => e.line !== line);
+    for (const line of this.tiles.get(id) ?? [])
+      for (const node of this.ends.get(line)!) {
+        node.ends = node.ends.filter((e) => e.line !== line);
+        if (node.ends.length) continue;
+        const key = `${Math.floor(node.x)},${Math.floor(node.z)}`;
+        const rest = this.nodes.get(key)?.filter((n) => n !== node);
         if (rest?.length) this.nodes.set(key, rest);
         else this.nodes.delete(key);
       }
-    }
     this.tiles.delete(id);
+  }
+
+  /** The node at (x, z): the nearest one there, else a new one. */
+  private nodeAt(x: number, z: number): Node {
+    let best: Node | undefined;
+    let near = SNAP;
+    for (let cx = Math.floor(x - SNAP); cx <= Math.floor(x + SNAP); cx++)
+      for (let cz = Math.floor(z - SNAP); cz <= Math.floor(z + SNAP); cz++)
+        for (const n of this.nodes.get(`${cx},${cz}`) ?? []) {
+          const d = Math.hypot(n.x - x, n.z - z);
+          if (d < near) [best, near] = [n, d];
+        }
+    if (best) return best;
+    const node: Node = { x, z, ends: [] };
+    const key = `${Math.floor(x)},${Math.floor(z)}`;
+    const list = this.nodes.get(key);
+    if (list) list.push(node);
+    else this.nodes.set(key, [node]);
+    return node;
   }
 
   /** How many roads meet a closed way from outside. */
   private roadsAt(way: readonly Way[]): number {
     let count = 0;
     for (const { line, start } of way) {
-      const k = start ? 0 : line.points.length - 3;
-      for (const e of this.nodes.get(nodeKey(line.points[k]!, line.points[k + 2]!)) ?? []) if (e.line.width >= ROADS.width && !way.some((w) => w.line === e.line)) count++;
+      for (const e of this.ends.get(line)![start ? 0 : 1].ends) if (e.line.width >= ROADS.width && !way.some((w) => w.line === e.line)) count++;
     }
     return count;
   }
@@ -128,11 +160,9 @@ export class RingFinder {
     const way: Way[] = [{ line, start }];
     let length = 0;
     for (let at = way[0]!; ; ) {
-      length += lengthOf(at.line.points);
+      length += this.lengths.get(at.line)!;
       if (length > LENGTH.max) return undefined;
-      const p = at.line.points;
-      const k = at.start ? p.length - 3 : 0;
-      const ends = this.nodes.get(nodeKey(p[k]!, p[k + 2]!)) ?? [];
+      const { ends } = this.ends.get(at.line)![at.start ? 1 : 0];
       const back = ends.find((e) => e.line === at.line && e.start === !at.start);
       if (!back) return undefined;
       let next: End | undefined;
@@ -145,7 +175,7 @@ export class RingFinder {
           next = e;
         }
       }
-      if (!next) return undefined;
+      if (!next || Math.abs(least - Math.PI) > BEND) return undefined;
       if (next.line === line && next.start === start) return way;
       if (way.length === LINES_MAX) return undefined;
       at = { line: next.line, start: next.start };
