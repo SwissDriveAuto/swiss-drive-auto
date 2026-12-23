@@ -228,6 +228,9 @@ You need a map block that was built with `--survey`: [Cadastral survey](../tools
 | K1 | Drive streets that you know in a village. | Narrow and wide places are as in reality. The width changes softly. |
 | K2 | Look at a town from 50 m above. | Pavements, islands and squares have their real shape. |
 | K3 | Walk through the same town. | Pavements and yards join the road well. No car is parked on an island. |
+| K4 | Drive a road with walls on a slope, by day and at night. | The walls look like stone or concrete. Their tops run evenly, they stand in the ground, and none is on the road. |
+| K5 | Drive into a wall in a bend, slowly and at 100 km/h. Then do it with the motorbike. | You slide along the wall and lose speed. You do not stop dead, and you do not go through. |
+| K6 | Drive a saved race on a road with walls. | The walls help or disturb as on a real road. No wall blocks the way. |
 
 ## O: Streets with OpenStreetMap data
 

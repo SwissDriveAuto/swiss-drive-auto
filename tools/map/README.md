@@ -108,6 +108,7 @@ data/world/
 ├── nav/graph.json                   # the road graph for routes
 ├── nav/places.json                  # the place index for the map's search (names: private, like the whole package)
 ├── nav/border.json                  # the national border for the minimap (only where it runs through the package)
+├── walls/<x>_<y>.glb                # the walls beside the roads of a 1 km tile (only with --survey)
 ├── objects/<x>_<y>.json             # crossings and street lamps of OpenStreetMap (only with --osm)
 ├── nav/address/<x>_<y>.json         # per 1 km tile: addresses, named and numbered roads, motorway exits, settlement areas (location line; private)
 ├── ground/<level>/<x>_<y>.bin       # the land cover of one terrain tile for the viewer's game look (gzip; see below)
@@ -166,6 +167,7 @@ data/world/
   | `buildings` | the walls and roofs, without colours and facades | every race |
   | `ground` | the land cover, which places the trees and the guessed parked cars and lamps | races with trees, realistic races |
   | `objects` | the mapped lamps and the painted crossings of the street objects: places and headings, not the OpenStreetMap ids | realistic races |
+  | `walls` | the upright sides of the walls beside the roads | every race |
 
   - The ids are hashes of the contents of the files, made at the end of a build from the files on disk (about 5 to 10 s for a block). A build that writes equal files keeps them, whatever the job versions. The names of roads and tunnels, the way a JSON file is written, the road meshes, the map, the addresses, the imagery and the coarse terrain are not in them.
   - Known limit: an id covers the objects of its own block only, but a mapped lamp or crossing just across a block edge also keeps guessed lamps (up to 50 m) and parked cars away on this side; a change there does not mark the times of a race that stays in this block.
@@ -248,6 +250,19 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 - A width depends only on the roads and the areas near the line, not on the block. The cut reads each 4 km square from the files of all cantons that lie in it, however far a road leads out of the block. Two blocks with cuts from the same files give a shared line the same width. Cut and build neighbouring blocks together.
 - **Checks:** the build stops when the cut was measured on another swissTLM3D file, or made by another version of the program. It warns when the survey file of a canton on disk is not the one the cut was made from. The keys of the `roads` and the `ground` job hold the checksum of `road_width` only in a build with a cut, so all other builds keep their files. The national roads keep the class width.
 - The road report shows, for each class, how much was measured and how the widths changed.
+
+### Walls
+
+With the survey, a build makes the layer `walls` (`tools/map/walls.ts`): the walls within 10 m of the edge of a drawn road or track. One file per 1 km tile, `walls/<x>_<y>.glb`; the manifest's `walls` lists the tiles with their metres of wall and their triangles.
+
+- **Sources:** `wall_area` and `wall_line` of the cut. Most lines of the survey are not a wall but the edges of one, both sides and the ends drawn one by one: `wall-faces.ts` finds the narrow faces between them (at most 0.9 m thick in the mean), also where a side is open at a house, and makes one wall of each. A line that is left is a wall 0.3 m thick. In cells that the survey does not cover, the few large walls of swissTLM3D (`tlm_bauten_mauer`, 0.5 m) stand.
+- **Place:** a wall that runs along a road and stands up to 1.2 m on it, because the road is drawn wider than it is, is moved to the edge. Any other piece on a carriageway is left out, and so are pieces at a building (its own walls are there), on a bridge, at a tunnel mouth and shorter than 1 m.
+- **Heights:** the terrain model smears a wall into a slope. So the foot comes from the lower side and the top from the higher side, a little away from the wall, both on the terrain as it is fitted to the roads. A retaining wall ends just over the higher ground, or as a parapet up to 0.72 m over it where a road is on that side. Where both sides are equally high the wall is 0.75 to 1.2 m high. The top is smoothed along the wall, no wall is higher than 8 m, and the foot goes 0.4 m into the ground.
+- **Look:** rubble, cut stone or concrete and a tint, by a rule from the place of the wall, always the same (`lookOf`; more concrete in towns).
+- **Kinds:** a file has one mesh per kind (`WALL_KINDS` in `world/walls-format.ts`): `wall`, and `island` for a wall on a traffic island or in a roundabout, which counts as a part of the island. A viewer leaves out a kind that it does not know, so another barrier beside a road can join as a kind of its own. The format is described in that file: the triangles begin with the upright sides, which also are the collision.
+- **Tiles:** a wall is cut at the edge of the tile. Both tiles read the same walls around it, so they meet without a gap.
+- **Which build:** only one with the cut of a survey, or one that names the layer in `--layers`; else there is no layer, and one of an earlier build is taken out. `--layers walls` alone needs the road shards of an earlier build in `.cache`.
+- **Size:** in a dense block of 16 km, 980 km of walls: 2.7 million triangles, 150 MB (54 MB compressed), about 2 minutes with 5 threads.
 
 ## OpenStreetMap additions
 
