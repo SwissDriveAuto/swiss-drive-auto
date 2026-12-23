@@ -59,7 +59,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 
 ## Street objects from OpenStreetMap
 
-swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)), the other kinds not yet (#57, #157).
+swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws all of them, the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)).
 
 ```sh
 npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --out data   # once: the extract of the block, into data/swisstopo (needs osmium)

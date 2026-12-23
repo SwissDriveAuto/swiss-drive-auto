@@ -263,7 +263,7 @@ const box = (size: Rgb, at: Rgb, rgb: Rgb): BufferGeometry => coloured(new BoxGe
 
 const STEEL: Rgb = [0.2, 0.205, 0.21];
 const BLACK: Rgb = [0.02, 0.021, 0.023];
-const WOOD: Rgb = [0.3, 0.17, 0.08];
+const WOOD: Rgb = [0.21, 0.13, 0.07];
 const STONE: Rgb = [0.4, 0.385, 0.35];
 
 /** The middle of the amber light above the ground, m, and from one light to the next. */
@@ -282,7 +282,7 @@ export function signalGeometry(): BufferGeometry {
     // the dark board round the head
     part(box([0.52, 1.14, 0.02], [0, LENS.up, -0.1], BLACK), 0),
   ];
-  const glass: readonly Rgb[] = [[0.1, 0.012, 0.01], [0.1, 0.055, 0.008], [0.008, 0.07, 0.035]];
+  const glass: readonly Rgb[] = [[0.06, 0.008, 0.007], [0.055, 0.03, 0.006], [0.006, 0.04, 0.022]];
   glass.forEach((rgb, i) => {
     const y = LENS.up + (1 - i) * LENS.pitch;
     parts.push(part(coloured(new CircleGeometry(LENS.radius, 10).rotateY(Math.PI).translate(0, y, -0.265), rgb), i + 1));
@@ -330,7 +330,7 @@ export function benchGeometry(): BufferGeometry {
 export function fountainGeometry(): BufferGeometry {
   const r = FOUNTAIN_RADIUS;
   const ring = (radius: number, height: number, y: number, open: boolean): BufferGeometry => new CylinderGeometry(radius, radius, height, 8, 1, open).translate(0, y, 0);
-  const water = coloured(new CircleGeometry(r - 0.1, 8).rotateX(-Math.PI / 2).rotateY(Math.PI / 8).translate(0, 0.5, 0), [0.03, 0.09, 0.11]);
+  const water = coloured(new CircleGeometry(r - 0.1, 8).rotateX(-Math.PI / 2).rotateY(Math.PI / 8).translate(0, 0.5, 0), [0.03, 0.06, 0.07]);
   // the rim, flat
   const rim: BufferGeometry[] = [];
   for (let i = 0; i < 8; i++) {
