@@ -173,7 +173,7 @@ test.describe('races', () => {
   test('trees switched off during a run: the time counts without trees, and the list marks it', async ({ game }) => {
     await atStart(game, SHORT);
     await game.hold('KeyW', 'the clock runs', (vt) => vt.races.run.elapsed > 0);
-    await (await game.settings(text('settings.tab.world'))).locator('#opt-trees').uncheck();
+    await (await game.settings(text('settings.tab.graphics'))).locator('#opt-trees').uncheck();
     await game.press('Escape');
     await expect(run(game)).toContainText(text('races.run.treesOff'));
     await game.hold('KeyW', 'the car reaches the finish', (vt) => vt.races.run?.summary);
