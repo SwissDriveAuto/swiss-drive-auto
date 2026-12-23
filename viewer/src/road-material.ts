@@ -146,9 +146,9 @@ const FRAGMENT_BODY = /* glsl */ `
   {
     float hw = vtStyle.x;
     float code = floor(vtStyle.y + 0.5);
-    float layout = floor(code / ${ROAD_LANES_CODE.toFixed(1)} + 0.001);
-    code -= ${ROAD_LANES_CODE.toFixed(1)} * layout;
-    vec2 lanes = vec2(mod(layout, 8.0), floor(layout / 8.0 + 0.01));
+    float laneCode = floor(code / ${ROAD_LANES_CODE.toFixed(1)} + 0.001);
+    code -= ${ROAD_LANES_CODE.toFixed(1)} * laneCode;
+    vec2 lanes = vec2(mod(laneCode, 8.0), floor(laneCode / 8.0 + 0.01));
     float tunnel = step(${(ROAD_TUNNEL_CODE - 0.5).toFixed(1)}, code);
     code -= ${ROAD_TUNNEL_CODE.toFixed(1)} * tunnel;
     vtInTunnel = tunnel;
@@ -183,9 +183,9 @@ const FRAGMENT_BODY = /* glsl */ `
         float lane = hw >= 2.5 ? hw * 0.5 : 0.0;
         float d = abs(au - lane);
         if (style == ${f(S.motorway)}) {
-          float n = layout > 0.0 ? lanes.x + lanes.y : 2.0;
+          float n = laneCode > 0.0 ? lanes.x + lanes.y : 2.0;
           d = abs(u - (hw - 0.6 - 3.75 * (clamp(floor((hw - 0.6 - u) / 3.75), 0.0, n - 1.0) + 0.5)));
-        } else if (layout > 0.0) {
+        } else if (laneCode > 0.0) {
           float w = 2.0 * (hw - 0.25) / (lanes.x + lanes.y);
           d = abs(u + hw - 0.25 - w * (clamp(floor((u + hw - 0.25) / w), 0.0, lanes.x + lanes.y - 1.0) + 0.5));
         }

@@ -131,12 +131,14 @@ describe('where the lanes change', () => {
     assert.ok(Math.abs(wideningAt(after, after.length)) < 1e-9);
   });
 
-  it('beside a bridge at any place along the road (its node can lie a rounding error before the change)', () => {
-    for (let k = 0; k < 40; k++) {
-      const [a, b] = [-700.1 + k * 7.31, 13.37 + k * 0.113];
-      const net = build([line(classed(MOTORWAY, one(2)), a, b), { ...line(classed(MOTORWAY, one(2)), b, b + 97.3), carried: true }, line(classed(MOTORWAY, one(3)), b + 97.3, 900)]);
-      const after = net.lines.find((l) => !l.carried && l.lanes![0] === 3)!;
-      assert.ok(Math.abs(wideningAt(after, 0) + 1.75) < 0.01 && Math.abs(wideningAt(after, after.length)) < 1e-9);
+  it('a change right before a bridge after a long road (its node can lie a rounding error past the end of the taper)', () => {
+    for (let k = 0; k < 60; k++) {
+      const lengths = [650 + k * 1.313, 727.7 + k * 1.313, 805.4 + k * 1.313];
+      const piece = (length: number, i: number, hw: number, carried: boolean) => ({ kind: 'Autobahn', surface: 'paved', hw, length, carried, nodes: [i, i + 1], trim: [0, 0], lanes: [2, 0] });
+      const lines = [...lengths.map((l, i) => piece(l, i, 5.5, false)), piece(90, 3, 7.25, true)] as unknown as NetLine[];
+      const nodes = [0, 1, 2, 3, 4].map((n) => ({ kind: n % 4 ? 'join' : 'end', ends: [...(n ? [{ line: n - 1, atStart: false }] : []), ...(n < 4 ? [{ line: n, atStart: true }] : [])] }));
+      assert.deepEqual(taperLanes({ lines, nodes } as unknown as Parameters<typeof taperLanes>[0]), { tapers: 1, steps: 0 });
+      assert.ok(Math.abs(wideningAt(lines[2]!, lengths[2]!) - 1.75) < 1e-9);
     }
   });
 
