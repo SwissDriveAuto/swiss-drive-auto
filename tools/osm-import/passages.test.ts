@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { buildRoadNetwork, profileAt } from '../map/road-network.ts';
+import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { buildingModel, openBuildings, type BuildingModel } from './buildings.ts';
 import type { Row } from './features.ts';
-import { HEADROOM, passagesOf, posts } from './passages.ts';
+import { footprint, HEADROOM, passagesOf, posts } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -18,10 +20,10 @@ const road = (line: P2[], pass: Row['pass'], values: Record<string, string> = {}
 const main = { objektart: '6m Strasse', richtungsgetrennt: 'Wahr', verkehrsbedeutung: 'Durchgangsstrasse' };
 
 /** The volume of a building with the roads through it, and how it was opened. */
-function make(tags: Tags, outline: P2[], roads: Row[]): { model: BuildingModel; count: Record<string, number> } {
-  const plain = buildingModel('b', tags, [outline], ground)!;
+function make(tags: Tags, outline: P2[], roads: Row[], { holes = [], on = ground, covered = [] }: { holes?: P2[][]; on?: (e: number, n: number) => number; covered?: Row[] } = {}): { model: BuildingModel; count: Record<string, number> } {
+  const plain = buildingModel('b', tags, [outline, ...holes], on)!;
   const models: BuildingModel[] = [plain];
-  const count = openBuildings(models, [{ id: 'b', tags, polygon: [outline], urban: 0 }], ground, passagesOf(roads, ground));
+  const count = openBuildings(models, [{ id: 'b', tags, polygon: [outline, ...holes], urban: 0 }], on, passagesOf(roads, on, covered));
   return { model: models[0]!, count };
 }
 
@@ -113,4 +115,101 @@ test('a road that runs in and out along a wall has no piece of the wall in its l
   const { model, count } = make({ building: 'house' }, block(4, 6, 24, 12), [road(line, 'public')]);
   assert.equal(count.opening, 1);
   assert.ok(clearance(model, line) > CAR, `${clearance(model, line)}`);
+});
+
+/** The area of the undersides at the height of a passage's ceiling, seen from above, m²; and whether one lies over a point. */
+const area = (r: readonly (readonly number[])[]): number => Math.abs(r.reduce((s, p, i) => s + p[0]! * r[(i + 1) % r.length]![1]! - r[(i + 1) % r.length]![0]! * p[1]!, 0)) / 2;
+const ceilings = (model: BuildingModel): number[][][] => model.walls.slice(model.standing).filter((w) => w.every((p) => p[2] === w[0]![2]) && area(w) > 1e-6) as unknown as number[][][];
+const covers = (r: number[][], [e, n]: P2): boolean => r.reduce((odd, [x, y], i) => {
+  const [u, v] = r[(i + 1) % r.length]!;
+  return y! > n !== v! > n && e < x! + ((n - y!) / (v! - y!)) * (u! - x!) ? !odd : odd;
+}, false);
+
+test('a motorway opens a building where its lanes are drawn, not where its line is', () => {
+  // the line is the left edge of the lanes, 5 m beside their middle
+  const motorway = { objektart: 'Autobahn', richtungsgetrennt: 'Wahr', verkehrsbedeutung: 'Hochleistungsstrasse' };
+  const line: P2[] = [[-400, 5], [400, 5]];
+  const { model, count } = make({ building: 'yes' }, block(0, 0, 12, 8), [road(line, 'covered', motorway)]);
+  assert.equal(count.opening! + count.roof!, 1);
+  assert.ok(clearance(model, [[-40, 0], [40, 0]]) > 4, `${clearance(model, [[-40, 0], [40, 0]])}`);
+  // and not a house that only the line runs through
+  assert.deepEqual(make({ building: 'yes' }, block(0, 9, 12, 7.8), [road(line, 'covered', motorway)]).count, { roof: 0, opening: 0 });
+});
+
+test('a road that goes on along the building is free all the way', () => {
+  // out through the south wall, then along it
+  const line: P2[] = [[0, 40], [0, -1.5], [80, -1.5]];
+  const { model } = make({ building: 'house' }, block(20, 10, 50, 20), [road(line, 'covered')]);
+  assert.ok(clearance(model, line) > CAR, `${clearance(model, line)}`);
+});
+
+test('no post of an open roof stands on a road of the other data, which can open a building too', () => {
+  // (a Swiss road has no number of an OpenStreetMap way)
+  const swiss = road([[-40, 4], [40, 4]], 'service', { uuid: '{1}' });
+  const { model } = make({ building: 'roof' }, block(0, 0, 24, 20), [swiss]);
+  assert.ok(clearance(model, [[-40, 4], [40, 4]]) > 2.5);
+  // a drive opens a house only where its open copy is mapped as a passage
+  assert.equal(make({ building: 'house' }, block(0, 0, 24, 20), [swiss]).count.opening, 0);
+  assert.equal(make({ building: 'house' }, block(0, 0, 24, 20), [swiss], { covered: [road([[-20, 5], [20, 5]], 'covered')] }).count.opening, 1);
+  assert.equal(make({ building: 'house' }, block(0, 0, 24, 20), [swiss], { covered: [road([[2, -20], [2, 20]], 'covered')] }).count.opening, 0);
+});
+
+test('the sides of a passage have no gap where the pieces of the road meet', () => {
+  const { model } = make({ building: 'house' }, block(0, 0, 30, 20), [road([[-40, 0], [3, 0]], 'covered', { objektart: '6m Strasse' }), road([[3, 0], [40, 0]], 'covered', { objektart: '6m Strasse' })]);
+  for (const side of [-1, 1]) {
+    // the walls beside the lane, along it
+    const walls = model.walls.slice(0, model.standing).filter((w) => w.every((p) => Math.abs(p[1] - side * 3.8) < 1e-6));
+    const spans = walls.map((w) => [Math.min(...w.map((p) => p[0])), Math.max(...w.map((p) => p[0]))]).sort((a, b) => a[0]! - b[0]!);
+    assert.ok(Math.abs(spans.reduce((s, [a, b]) => s + b! - a!, 0) - 30) < 0.01, JSON.stringify(spans));
+    spans.slice(1).forEach(([a], i) => assert.ok(Math.abs(a! - spans[i]![1]!) < 0.01));
+  }
+  // one ceiling, not two in the same place
+  assert.ok(Math.abs(ceilings(model).reduce((s, r) => s + area(r), 0) - 30 * 7.6) < 0.1);
+});
+
+test('a passage has no ceiling over an open courtyard', () => {
+  const yard = block(0, 0, 12, 30).reverse();
+  const { model, count } = make({ building: 'house' }, block(0, 0, 40, 40), [road([[-60, 0], [60, 0]], 'covered', { ...main, objektart: '6m Strasse' })], { holes: [yard] });
+  // one carriageway through two wings is no customs yard
+  assert.deepEqual(count, { roof: 0, opening: 1 });
+  assert.ok(ceilings(model).some((r) => covers(r, [-13, 0.01])) && ceilings(model).some((r) => covers(r, [13, 0.01])));
+  assert.ok(!ceilings(model).some((r) => covers(r, [0.01, 0.01])));
+  assert.ok(clearance(model, [[-60, 0], [60, 0]]) > 3);
+});
+
+test('the footprint of lanes that cross is one area', () => {
+  const lanes: P2[][] = [[[-30, -3], [30, -3], [30, 3], [-30, 3]], [[-3, -30], [3, -30], [3, 30], [-3, 30]], [[-20, -3], [40, -3], [40, 3], [-20, 3]]];
+  const { sides, parts } = footprint([block(0, 0, 40, 40).slice(0, -1)], lanes);
+  assert.ok(Math.abs(parts.reduce((s, r) => s + area(r), 0) - (2 * 40 * 6 - 36)) < 1e-6);
+  // four corners, each with two sides of 17 m
+  assert.ok(Math.abs(sides.reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0) - 8 * 17) < 1e-6);
+});
+
+test('one carriageway is one, wherever its pieces end', () => {
+  for (const e of [40, 41]) {
+    const { count } = make({ building: 'house' }, block(0, 0, 20, 12), [road([[-e, 0], [e, 0]], 'public', { ...main, richtungsgetrennt: 'Falsch' })]);
+    assert.deepEqual(count, { roof: 0, opening: 1 }, `${e}`);
+  }
+});
+
+test('a road that only cuts a corner of an outline leaves the building solid', () => {
+  const house = block(5, 5, 10, 10);
+  // it touches the corner, then cuts 1.4 m, then runs through for 5.7 m
+  for (const [off, open] of [[0, 0], [-1, 0], [-4, 1]] as const) assert.equal(make({ building: 'yes' }, house, [road([[-10, off], [10, 20 + off]], 'public')]).count.opening, open, `${off}`);
+  // but not where the road is mapped as a passage
+  assert.equal(make({ building: 'yes' }, house, [road([[-10, -1], [10, 19]], 'covered')]).count.opening, 1);
+});
+
+test('a passage is high enough over a crest between its ends', () => {
+  // the middle of a stretch of 10 m is 2 m higher than its ends
+  const crest = (e: number): number => H + 2 * Math.max(0, 1 - Math.abs(e - 5) / 5);
+  const line: Row = { ...road([[-40, 0], [40, 0]], 'covered') };
+  const { model } = make({ building: 'house' }, block(5, 0, 10, 12), [line], { on: crest });
+  const top = Math.max(...[...Array(41)].map((_, i) => {
+    const net = buildRoadNetwork([{ ...(classifyRoad(line.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), points: line.line! }], { minE: -100, minN: -100, maxE: 100, maxN: 100 }, { heightAt: crest });
+    return profileAt(net.lines[0]!.profile, 40 + i / 4).h;
+  }));
+  assert.ok(top > H + 0.6, `${top}`);
+  const lowest = Math.min(...ceilings(model).flat().map((p) => p[2]!));
+  assert.ok(lowest >= top + HEADROOM - 0.01, `${lowest - top}`);
 });

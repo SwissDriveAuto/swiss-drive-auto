@@ -15,8 +15,10 @@ import { fromArrayBuffer } from 'geotiff';
 import { withMargin } from '../blocks/select.ts';
 import { CELL_SIZE, GRID_EXTENT } from '../lib/blocks.ts';
 import type { MultiPolygon, Polygon, Rect } from '../lib/geometry.ts';
-import { parseGpkg } from '../map/geopackage.ts';
+import { featuresInRect, parseGpkg, parseGpkgLines } from '../map/geopackage.ts';
 import { IMPORT_LINES_VERSION } from '../map/roads.ts';
+import { NAV_FLAG } from '../map/world/nav-format.ts';
+import { classifyNavRoad, type NavRoadAttributes } from '../map/world/navmap.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
@@ -266,6 +268,10 @@ const LINES = ['tlm_strassen_strasse', 'tlm_gewaesser_fliessgewaesser', 'tlm_oev
 
 /** A Swiss line may leave the country for this far and come back, m: roads along the border stay whole. */
 const EXCURSION = 50;
+/** The Swiss roads this near the border can run through a building of the open data, or shape a road there, m. */
+const NEAR_BORDER = 400;
+/** The classes of drives, which do not open a building. */
+const SERVICE = new Set(['Zufahrt', 'Dienstzufahrt']);
 
 export interface JoinStats {
   swiss: number;
@@ -277,6 +283,25 @@ export interface JoinStats {
   joined: number;
   doubles: number;
   loose: number;
+}
+
+/** The Swiss roads of a joined GeoPackage near the border, as rows for the passages of the buildings along it (passages.ts). */
+export function swissRoads(file: string, rects: readonly Rect[], border: Border): Row[] {
+  const seen = new Set<string>();
+  return rects.flatMap((rect) => [...featuresInRect(file, ROADS, ['uuid', ...ROAD_ATTRIBUTES], rect, 'geom', { optional: true })]).flatMap((r): Row[] => {
+    const uuid = String(r.uuid);
+    const a = r as unknown as NavRoadAttributes;
+    // (the open roads are in the file too)
+    if (/^w\d/.test(uuid)) return [];
+    return parseGpkgLines(r.geom as Uint8Array).flatMap((line): Row[] => {
+      const key = `${uuid} ${line.slice(0, 2).join()} ${line.length}`;
+      if (seen.has(key) || !line.some((_, i) => i % 3 === 0 && border.distance([line[i]!, line[i + 1]!], NEAR_BORDER) <= NEAR_BORDER)) return [];
+      seen.add(key);
+      const cars = ((classifyNavRoad(a)?.flags ?? 0) & NAV_FLAG.car) !== 0;
+      const values = Object.fromEntries(['uuid', ...ROAD_ATTRIBUTES].map((c) => [c, (r[c] ?? null) as string | null]));
+      return [{ values, line, ...(cars ? { pass: SERVICE.has(a.objektart) ? 'service' : 'public' } : {}) }];
+    });
+  });
 }
 
 /**

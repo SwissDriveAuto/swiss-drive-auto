@@ -9,7 +9,7 @@ import type { Polygon } from '../lib/geometry.ts';
 import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
 import { inRing, signedArea, type LocalMap } from './features.ts';
-import { clip, crossings, HEADROOM, isRoof, posts, split, within, type Lane, type Passage } from './passages.ts';
+import { footprint, HEADROOM, isRoof, posts, split, type Lane, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -422,19 +422,9 @@ function withOpenings(rings: readonly P2[][], z: number, ceiling: number, lanes:
       for (const [s, t] of inside) high.push([[...between(a, b, s), ceiling], [...between(a, b, t), ceiling], [...between(a, b, t), z], [...between(a, b, s), z]]);
     }
   // the sides of the passage, seen from the road, and its ceiling
-  free.forEach((ring, i) => {
-    const others = free.filter((_, k) => k !== i);
-    for (const [b, a] of sides(ring)) {
-      const cuts = [0, ...crossings(a, b, rings), 1];
-      for (let k = 1; k < cuts.length; k++) {
-        const [from, to] = [between(a, b, cuts[k - 1]!), between(a, b, cuts[k]!)];
-        if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 0.05 || !within(between(from, to, 0.5), rings)) continue;
-        for (const [s, t] of split(from, to, others).outside) wall(between(from, to, s), between(from, to, t), ceiling);
-      }
-    }
-    const lid = clip(rings[0]!, ring) as P2[];
-    if (lid.length > 2) high.push(up([...lid].reverse(), ceiling));
-  });
+  const cut = footprint(rings, free);
+  for (const [a, b] of cut.sides) wall(a, b, ceiling);
+  for (const p of cut.parts) high.push(up([...p].reverse(), ceiling));
   return { walls: [...low, ...high], standing: low.length };
 }
 
