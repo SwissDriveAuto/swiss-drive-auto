@@ -128,6 +128,25 @@ describe('plants at a tunnel', () => {
   });
 });
 
+describe('the ground at a node close to a mouth', () => {
+  it('is opened in the tubes behind the node as far as it runs through them', () => {
+    // a mouth at z = 10, 10 m before the node; behind it a wide tube north, where the hill climbs over the roof at z = -20, and a branch east under the hill
+    const ground = (x: number, z: number) => (x > 6 ? DECK + 30 : DECK + 3 + Math.max(0, -z - 10));
+    const lines: RoadCentreline[] = [{ ...arm({ w: 6, deg: 180, length: 10, into: true }) }, arm({ w: 9, deg: 0 }), arm({ w: 4, deg: 80 })];
+    const p: TunnelPortal = { x: 0, y: DECK, z: 10, dx: 0, dz: -1, grade: 0, width: 6, shoulder: 0.4, open: 10, openings: [[0, 6.5, 0, -1, 6.5, 5, DECK, 0, 1.5, 6]] };
+    const file = fileOf(lines);
+    const tunnels = new Tunnels(RoadNetwork.fromFile(file), ground);
+    tunnels.setPortals([{ format: TUNNELS_FORMAT, version: 1, portals: [p], lines: 3, length: 170 }]);
+    tunnels.addTile('t', file);
+    tunnels.update(0, 20);
+    const hidden = (x: number, z: number) => tunnels.hidesTerrain(x, ground(x, z), z);
+    for (const z of [5, 0, -5, -10]) for (const x of [-5, 0, 5]) assert.ok(z > 0 && x ? true : hidden(x, z), `open at ${x}, ${z}`);
+    assert.ok(!hidden(0, -30), 'not where the ground is over the roof');
+    assert.ok(!hidden(20, -3), 'nor over the branch under the hill');
+    assert.ok(!hidden(9, -5), 'nor beside the tube');
+  });
+});
+
 describe('a head wall', () => {
   it('has no slit around its mouth', () => {
     for (const roof of [undefined, 2.4])

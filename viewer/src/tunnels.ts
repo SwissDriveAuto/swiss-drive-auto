@@ -18,12 +18,12 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type Vector3 } from 'three';
-import { collarDeck, collarOf, collarSlab, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, collarOf, collarSlab, insideOpening, MAX_OPEN, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { Extent, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
-import { beforeMouth, collarCover, goesOn, joinTubes, meet, openEnd, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
+import { beforeMouth, collarCover, goesOn, joinTubes, meet, openEnd, openingsAlong, opensAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -35,6 +35,8 @@ export const OPEN_RADIUS = 2000;
 /** Collars and head walls are built within this distance of the camera (and dropped beyond 1.5 times it), m. */
 const MOUTH_RADIUS = 2500;
 const CELL = 1000;
+/** The ground in the tubes behind a mouth is looked at again after this many updates. */
+const GROUND_AGE = 60;
 /** Nothing grows this near to an opening in the ground, m. */
 const ROOTS = 1;
 /** Tubes and mouths this near to a mouth can be one bore with it, m. */
@@ -126,6 +128,8 @@ interface Tile {
   tubes: Tube[];
   /** What lies past the tubes' ends that have neither a mouth nor another tube. */
   onward: Cover[];
+  /** The tubes that a mouth's opening ends at though the ground may go on in them, and the openings along them. */
+  opened: { t: Tube; k: 0 | 1; boxes: OpeningBox[]; age: number }[];
   mesh?: Mesh;
   /** Bounds of its tubes, world x/z. */
   box: Extent;
@@ -199,7 +203,7 @@ export class Tunnels {
     const tubes = joinTubes(file.lines);
     if (!tubes.length) return;
     const boxes = tubes.map((t) => t.box);
-    const tile: Tile = { tubes, onward: [], box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
+    const tile: Tile = { tubes, onward: [], opened: [], box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
     this.tiles.set(id, tile);
     this.buildTile(id, tile);
     this.dropMouths(tile.box);
@@ -212,6 +216,9 @@ export class Tunnels {
     const { minX, maxX, minZ, maxZ } = tile.box;
     for (const p of this.portals) if (!p.closed && p.x > minX - NEAR_MOUTH && p.x < maxX + NEAR_MOUTH && p.z > minZ - NEAR_MOUTH && p.z < maxZ + NEAR_MOUTH) collars.push(collarCover(p));
     tile.onward = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (goesOn(t, k, collars) ? [] : openEnd(t, k))));
+    const boxes: OpeningBox[] = [];
+    for (const p of this.portals) if (!p.closed && Math.abs(p.x - (minX + maxX) / 2) < (maxX - minX) / 2 + MAX_OPEN && Math.abs(p.z - (minZ + maxZ) / 2) < (maxZ - minZ) / 2 + MAX_OPEN) boxes.push(...p.openings);
+    tile.opened = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (opensAt(t, k, boxes) ? { t, k, boxes: [], age: 0 } : [])));
     const g = tubeGeometry(tile.tubes, collars);
     if (!g) return;
     tile.mesh = tunnelMesh(g, this.material, `tunnels/${id}`);
@@ -277,6 +284,18 @@ export class Tunnels {
     for (const { p } of open) {
       if (boxes.length + p.openings.length > MAX_BOXES) break;
       boxes.push(...p.openings);
+    }
+    // ... and on into the tubes behind a node, where the ground runs through them
+    for (const { opened, box } of this.tiles.values()) {
+      if (!opened.length || !meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, OPEN_RADIUS)) continue;
+      for (const o of opened) {
+        // (finer terrain may have come)
+        if (o.age-- <= 0) {
+          o.boxes = openingsAlong(o.t, o.k, this.terrainAt);
+          o.age = GROUND_AGE;
+        }
+        if (boxes.length + o.boxes.length <= MAX_BOXES) boxes.push(...o.boxes);
+      }
     }
     this.active = boxes;
     setOpenings(this.uniforms, boxes);
