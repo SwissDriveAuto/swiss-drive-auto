@@ -4,8 +4,8 @@
  * higher than the ground over such an underpass, so it would stand out of the
  * grass and reach through the road above. A low tunnel gets a flat roof
  * (`NetLine.roof`) that fits under the lowest road over it and under the
- * ground, and tunnel-portals.ts then opens the ground only where it lies
- * lower than that box.
+ * ground, and tunnel-portals.ts then opens the ground only inside of that
+ * box's concrete.
  *
  * Low is a short tunnel (all its lines together at most MAX_LOW) that is
  * nowhere well under the ground, or that has a road over it lower than its

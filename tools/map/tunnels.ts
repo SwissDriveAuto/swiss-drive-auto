@@ -289,6 +289,14 @@ export function collarDeck(p: TunnelPortal, x: number, z: number): number | unde
   return Math.abs(u) <= tubeSection(p.width, p.shoulder).halfWidth ? deck : undefined;
 }
 
+/** The top of the roof slab of a low tunnel's collar over (x, z), or undefined outside it. */
+export function collarSlab(p: TunnelPortal, x: number, z: number): number | undefined {
+  if (p.closed || p.roof === undefined) return undefined;
+  const { a, u, deck } = portalLocal(p, x, z);
+  if (a < -collarOf(p) || a > 0.5 + (p.reach ?? 0) || Math.abs(u) > portalSection(p).halfWidth + BOX_WALL) return undefined;
+  return deck + p.roof + BOX_SLAB;
+}
+
 /**
  * Horizontal push that keeps a vertical capsule (axis at x, z from height
  * `lo` to `hi`, `radius`) out of a portal's collar walls and head wall, or
@@ -309,13 +317,17 @@ export function portalPush(p: TunnelPortal, x: number, z: number, lo: number, hi
   if (a >= -collar && a <= 0.5 + (p.reach ?? 0)) {
     if (au <= room) return undefined;
     if (au > sec.halfWidth + wing) return undefined;
-    const push = -(au - Math.max(0, room)) * side;
+    // who stands beside the collar of a low tunnel is kept out of its wall, not drawn in
+    const outside = p.roof !== undefined && au > sec.halfWidth + BOX_WALL / 2;
+    if (outside && au >= sec.halfWidth + BOX_WALL + radius) return undefined;
+    const push = (outside ? sec.halfWidth + BOX_WALL + radius - au : -(au - Math.max(0, room))) * side;
     return { x: -p.dz * push, z: p.dx * push };
   }
   // in front of the head wall: stopped by its face where it is not the mouth
   const front = -collar - radius;
   if (a < front || a > -collar + HEAD_WALL_DEPTH) return undefined;
-  if (au <= room && hi < deck + sec.height) return undefined;
+  // (a vehicle's collision balls are higher than the vehicle: at a flat roof, which may be low, their middle counts)
+  if (au <= room && hi - (p.roof === undefined ? 0 : radius) < deck + sec.height) return undefined;
   if (au > sec.halfWidth + wing + radius) return undefined;
   const push = front - a;
   return { x: p.dx * push, z: p.dz * push };

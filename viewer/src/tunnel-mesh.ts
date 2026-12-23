@@ -330,8 +330,8 @@ const FRAGMENT_BODY = /* glsl */ `
     float pool = 1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD);
     vec3 col;
     if (kind > 2.5) {
-      // the outside of a low tunnel's box: light concrete
-      col = vec3(0.55, 0.53, 0.50);
+      // the outside of a low tunnel's box: weathered concrete
+      col = vec3(0.34, 0.33, 0.31);
     } else if (kind > 1.5) {
       // the head wall: light concrete with courses
       col = vec3(0.62, 0.60, 0.56) * (0.92 + 0.08 * step(0.5, fract(h / 0.9)));

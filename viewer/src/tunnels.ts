@@ -18,7 +18,7 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type Vector3 } from 'three';
-import { collarDeck, collarOf, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, collarOf, collarSlab, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { RoadNetwork, Segment } from './roadnet.ts';
@@ -408,7 +408,11 @@ export class Tunnels {
           if (g !== undefined && g <= fromY && g >= fromY - depth && (best === undefined || g > best)) best = g;
         };
         take(this.network.tubeAt(x, z, fromY, depth)?.deck);
-        this.near(x, z, 100, (p) => take(collarDeck(p, x, z)));
+        this.near(x, z, 100, (p) => {
+          take(collarDeck(p, x, z));
+          take(collarSlab(p, x, z));
+        });
+        take(this.network.slabAt(x, z, fromY));
         take(this.roadOver(x, fromY, z));
         return best;
       },

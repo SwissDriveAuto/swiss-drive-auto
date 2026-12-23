@@ -11,7 +11,8 @@
  * dead end far below the terrain) has a closed portal: no mouth, no opening.
  * At a low tunnel (`NetLine.roof`, tunnel-roofs.ts) the boxes stay inside the
  * concrete of its walls and roof, so the ground closes against them, and they
- * end where the ground lies over the roof slab.
+ * run through the whole tunnel: the viewer's coarser terrain levels may cut
+ * through the tube also where the finest one lies over the roof.
  */
 import type { Rect } from '../lib/geometry.ts';
 import { BRIDGE_DECK, pointAt, profileAt, stationAt, surfaceAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
@@ -195,33 +196,23 @@ const BOX_SIDE = 0.2;
 const BOX_BEND = 0.15;
 /** ... up to this far under the top of the roof slab, m. */
 const BOX_UNDER = 0.05;
-/** The opening goes on this far past the last low ground, m (the terrain is a mesh of 2 m posts). */
-const BOX_PAST = 2;
 
-/**
- * How far a low tunnel is opened from one end: past the last place in that
- * half of it where the ground lies lower than the top of its roof slab. Under
- * another road the ground is that road's.
- */
-function lowOpening(line: NetLine, atStart: boolean, sec: TubeSection, over: RoadsOver, heightAt: PortalOptions['heightAt']): number {
-  const top = sec.height + BOX_SLAB;
-  const side = sec.halfWidth + BOX_WALL;
-  const n = Math.max(1, Math.ceil(line.length / 2));
-  let open = 0;
-  for (let k = 0; k <= n; k++) {
-    const s = ((line.length / 2) * k) / n;
-    const at = atStart ? s : line.length - s;
-    const { c, off } = stationAt(line, at);
-    const deck = profileAt(line.profile, at).h;
-    const low = [-1, -0.5, 0, 0.5, 1].some((u) => {
-      const p: P2 = [c[0] + off[0] * u * side, c[1] + off[1] * u * side];
-      const road = over(p, deck);
-      const ground = heightAt(p[0], p[1]);
-      return !((road && !road.line.carried ? road.h : road ? Math.min(ground, road.h - BRIDGE_DECK) : ground) >= deck + top);
-    });
-    if (low) open = s;
-  }
-  return Math.min(line.length, open + BOX_PAST);
+/** For each low tunnel line without a mouth of its own (a stretch between tunnel lines): the line with a mouth that opens it too. */
+function innerLines(net: RoadNetwork, mouths: readonly TunnelMouth[]): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  const owner = new Map<number, number>();
+  for (const { line } of mouths) if (net.lines[line]!.roof !== undefined) owner.set(line, line);
+  const queue = [...owner.keys()];
+  for (const li of queue)
+    for (const n of net.lines[li]!.nodes)
+      for (const { line } of net.nodes[n]?.ends ?? []) {
+        if (line < 0 || owner.has(line) || net.lines[line]!.roof === undefined) continue;
+        const own = owner.get(li)!;
+        owner.set(line, own);
+        out.set(own, [...(out.get(own) ?? []), line]);
+        queue.push(line);
+      }
+  return out;
 }
 
 /** The boxes along a line from `from` to `to` (measured from one end), each along its chord. */
@@ -273,10 +264,14 @@ function openingBoxes(line: NetLine, atStart: boolean, from: number, to: number,
 export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFile {
   const margin = opts.margin ?? 2;
   const boxes = openBoxes(net);
-  const over = net.lines.some((l) => l.roof !== undefined) ? roadsOver(net) : () => undefined;
   const portals: TunnelPortal[] = [];
   const tunnels = net.lines.filter((l) => l.tunnel);
-  for (const { line: li, atStart, start, at } of tunnelMouths(net, opts.heightAt, opts.origin, opts.include)) {
+  // all mouths, also those of the next block's roads, so that both blocks open a tunnel in the same way
+  const mouths = tunnelMouths(net, opts.heightAt, opts.origin);
+  const inner = innerLines(net, mouths);
+  const twoMouths = new Set(mouths.filter((m) => !m.atStart && mouths.some((o) => o.atStart && o.line === m.line)).map((m) => m.line));
+  for (const { line: li, atStart, start, at } of mouths) {
+    if (opts.include && !opts.include(net.nodes[net.lines[li]!.nodes[atStart ? 0 : 1]]!.p)) continue;
     const line = net.lines[li]!;
     const { closed, grade } = at;
     const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
@@ -287,7 +282,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
       return Number.isFinite(t) && t > a.h + sec.height + margin;
     };
     let open = 0;
-    if (!closed && line.roof !== undefined) open = lowOpening(line, atStart, sec, over, opts.heightAt);
+    if (!closed && line.roof !== undefined) open = twoMouths.has(li) ? line.length / 2 : line.length;
     else if (!closed) {
       let run = 0;
       const reach = Math.min(MAX_OPEN, line.length);
@@ -304,6 +299,12 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
     }
     const fullTop = line.roof === undefined ? HEAD_WALL_TOP : BOX_SLAB + BOX_PARAPET;
     const wallTop = closed ? fullTop : r2(wallTopAt(boxes, start, grade, sec, line));
+    const openings = closed ? [] : openingBoxes(line, atStart, -collarOf(line), open, opts.origin, sec);
+    if (!closed && (atStart || !twoMouths.has(li)))
+      for (const k of inner.get(li) ?? []) {
+        const l = net.lines[k]!;
+        openings.push(...openingBoxes(l, true, 0, l.length, opts.origin, tubeSection(l.width, l.ext - l.hw, l.roof)));
+      }
     portals.push({
       x: r2(at.x),
       y: r2(at.y),
@@ -318,7 +319,7 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
       ...(closed ? { closed: true } : {}),
       ...(wallTop < fullTop ? { wallTop } : {}),
       open: r2(open),
-      openings: closed ? [] : openingBoxes(line, atStart, -collarOf(line), open, opts.origin, sec),
+      openings,
     });
   }
   return { format: TUNNELS_FORMAT, version: 1, portals, lines: tunnels.length, length: Math.round(tunnels.reduce((sum, l) => sum + l.length, 0)) };

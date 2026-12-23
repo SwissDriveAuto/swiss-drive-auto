@@ -8,7 +8,7 @@
  */
 import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
-import { halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
+import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { exposed, railPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
@@ -182,6 +182,8 @@ export class RoadNetwork {
   private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
   private profiled = 0;
+  /** Segments of low tunnels with a flat roof. */
+  private boxes = 0;
   /** Bounds of all segments ever added, world x/z. */
   readonly min = { x: Infinity, z: Infinity };
   readonly max = { x: -Infinity, z: -Infinity };
@@ -301,7 +303,10 @@ export class RoadNetwork {
         };
         s0 += length;
         if (length === 0) continue;
-        if (tunnel) s.tunnel = tunnel;
+        if (tunnel) {
+          s.tunnel = tunnel;
+          if (tunnel.section.rise === 0) this.boxes++;
+        }
         if (q === 0 && l.caps) s.capA = l.caps[0];
         if (q === n - 2 && l.caps) s.capB = l.caps[1];
         const pad = this.padOf(s, prof ? ext : undefined);
@@ -357,6 +362,7 @@ export class RoadNetwork {
         if (at >= 0) list.splice(at, 1);
         if (!list.length) this.grid.delete(k);
       });
+      if (s.tunnel?.section.rise === 0) this.boxes--;
       this.segments[i] = undefined;
       this.free.segments.push(i);
     }
@@ -528,7 +534,29 @@ export class RoadNetwork {
     // in a tunnel the deck is the ground, whatever the terrain far above
     const tube = this.tunnelAt(x, z, nearY, terrain, reach, level, airborne);
     if (tube) return tube.deck;
-    return this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
+    const ground = this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
+    const slab = this.slabAt(x, z, nearY + LAND_REACH);
+    return slab !== undefined && (ground === undefined || ground < slab) ? slab : ground;
+  }
+
+  /** The roof slab of a low tunnel's box under (x, z), at most at height y: it carries who is on it where it stands out of the ground. */
+  slabAt(x: number, z: number, y: number): number | undefined {
+    let best: number | undefined;
+    if (this.boxes)
+      this.forEachNear(x, z, 0, (s) => {
+        if (s.tunnel?.section.rise !== 0) return;
+        const at = RoadNetwork.station(s, x, z);
+        if (!at || at.past || Math.abs(at.u) > s.tunnel.section.halfWidth + BOX_WALL) return;
+        const top = this.heightOn(s, at.t) + s.tunnel.section.height + BOX_SLAB;
+        if (top <= y && (best === undefined || top > best)) best = top;
+      });
+    return best;
+  }
+
+  /** The flat roof of a low tunnel over someone in it at (x, z), y: a jump ends there. (An arch turns a body to its middle, `tunnelPush`.) */
+  flatRoofAt(x: number, z: number, y: number): number | undefined {
+    const tube = this.boxes ? this.tubeAt(x, z, y, TUBE_BELOW, true) : undefined;
+    return tube?.segment.tunnel?.section.rise === 0 ? tube.roof : undefined;
   }
 
   /**
@@ -753,8 +781,11 @@ export class RoadNetwork {
         return;
       }
       if (au > sec.halfWidth + WALL_BAND) return;
-      const d = au - room;
-      if (push && push.d <= d) return;
+      // beside a box that stands out of the ground its wall keeps out
+      const outside = sec.rise === 0 && au > sec.halfWidth + BOX_WALL / 2;
+      const d = outside ? au - sec.halfWidth - BOX_WALL - radius : au - room;
+      if (outside && d >= 0) return;
+      if (push && Math.abs(push.d) <= Math.abs(d)) return;
       // back towards the centreline: along the station's left offset, against the side the point is on
       const ox = s.ma[0] + (s.mb[0] - s.ma[0]) * at.t;
       const oz = s.ma[1] + (s.mb[1] - s.ma[1]) * at.t;
