@@ -129,10 +129,22 @@ interface Design {
   pantographCar: number;
   /** Half the cross-section above the skirt, from the bottom to the crown: height, half width. */
   section: readonly Point[];
-  /** The higher roof of the end car, and where it ends. */
-  hood: { section: readonly Point[]; end: number };
-  /** The cab ends at `seam`; `front` is its outline from the side: height, how far the tip is back from the front end. */
-  nose: { seam: number; front: readonly Point[]; round: (y: number) => number; below: readonly Point[]; rows: readonly number[] };
+  /** The end car can have a higher roof from the cab back to `end`; the sections are the same up to the edge of the roof. */
+  hood?: { section: readonly Point[]; end: number };
+  nose: {
+    /** The cab ends here. */
+    seam: number;
+    /** Its outline from the side: height, how far the tip is back from the front end. */
+    front: readonly Point[];
+    /** How square its outline from above is, by height: 2 is an ellipse, more is squarer. */
+    round: (y: number) => number;
+    /** Where it ends below the floor, in front of the wheel: height, place. */
+    back: readonly Point[];
+    /** Its section below the floor. */
+    below: readonly Point[];
+    /** Heights with a row of corners, beside those of the section. */
+    rows: readonly number[];
+  };
   /** Half the width of the bellows zone. */
   joint: number;
   skirtBottom: number;
@@ -179,8 +191,9 @@ const REGIONAL: Design = {
     seam: 3.05,
     front: [[0.65, 0.62], [0.8, 0.36], [0.95, 0.27], [1.25, 0.2], [1.5, 0.2], [1.75, 0.25], [2, 0.34], [2.5, 0.6], [3, 0.95], [3.4, 1.3], [3.6, 1.5], [3.8, 1.78], [3.92, 2.05], [4.02, 2.5], [4.06, 3.05]],
     round: (y) => (y < 2 ? 2.9 : Math.max(2.5, 2.9 - (y - 2) * 0.25)),
-    below: [[0.65, 1.3], [0.8, 1.38]],
-    rows: [0.65, 0.8, 0.95, 1.25, 1.5, 1.8, 2.1, 2.4, 2.7, 3, 3.2, 3.43, 3.6, 3.75, 3.87, 3.95, 4.02, 4.06],
+    back: [[0.95, 3.05]],
+    below: [[0.65, 1.3]],
+    rows: [1.5, 1.8, 2.1, 2.45, 2.78],
   },
   joint: 0.25,
   skirtBottom: 0.36,
@@ -211,13 +224,13 @@ const LONG_DISTANCE: Design = {
   middleLength: 17.5,
   pantographCar: 2,
   section: [[FLOOR, 1.42], [1.25, 1.45], [2.7, 1.45], [3.42, 1.35], [3.66, 1.27], [3.86, 1.08], [4, 0.78], [4.08, 0.42], [4.1, 0]],
-  hood: { section: [[FLOOR, 1.42], [1.25, 1.45], [2.7, 1.45], [3.42, 1.35], [3.66, 1.27], [3.86, 1.08], [4, 0.78], [4.08, 0.42], [4.1, 0]], end: 5 },
   nose: {
     seam: 4.7,
     front: [[0.47, 0.9], [0.6, 0.3], [0.75, 0.06], [0.95, 0.02], [1.2, 0], [1.4, 0.07], [1.6, 0.27], [1.8, 0.5], [2.25, 1.12], [2.5, 1.5], [3, 2.25], [3.5, 3.05], [3.8, 3.62], [4, 4.1], [4.08, 4.45], [4.1, 4.7]],
     round: (y) => (y < 1.4 ? 2.7 : Math.max(2.15, 2.7 - (y - 1.4) * 0.5)),
+    back: [[0.47, 3.25], [0.75, 3.55], [0.95, 4.7]],
     below: [[0.47, 1.22], [0.6, 1.3], [0.75, 1.36]],
-    rows: [0.47, 0.6, 0.75, 0.95, 1.2, 1.4, 1.6, 1.8, 2, 2.25, 2.5, 2.7, 3, 3.25, 3.42, 3.66, 3.8, 3.9, 4, 4.08, 4.1],
+    rows: [1.1, 1.4, 1.6, 1.8, 2, 2.25, 2.5, 3, 3.2],
   },
   joint: 0.25,
   skirtBottom: 0.22,
@@ -299,6 +312,8 @@ function joint(m: TrainMesh, g: Design, d: number, into: 1 | -1): void {
   wall(m, g.section, inner, into > 0 ? -1 : 1, RUBBER);
   const { axle, radius } = g.jointBogie;
   bogieSide(m, d + into * axle, radius);
+  const [w0, w1] = into > 0 ? [d, d + g.jointBogie.well + 0.15] : [d - g.jointBogie.well - 0.15, d];
+  m.box(w0, w1, 0.22, FLOOR, 0, 0.62, RUBBER, false);
   const [f0, f1] = into > 0 ? [d, d + axle] : [d - axle, d];
   m.box(f0, f1, radius - 0.12, radius + 0.14, 0.86, 1.02, STEEL);
   m.box(into > 0 ? d : d - 0.45, into > 0 ? d + 0.45 : d, radius + 0.14, 0.95, 0.5, 1.12, RUBBER, false);
@@ -379,10 +394,11 @@ function endCar(g: Design, p: Paint): BufferGeometry {
   const { seam } = g.nose;
   const m = new TrainMesh();
   nose(m, g, p);
-  const { section, end } = g.hood;
-  hull(m, section, seam, end, p, g.edge);
-  wall(m, section, end, 1, p.roof);
-  hull(m, g.section, end, L - g.joint, p, g.edge);
+  if (g.hood) {
+    hull(m, g.hood.section, seam, g.hood.end, p, g.edge);
+    wall(m, g.hood.section.filter(([y]) => y >= g.edge[1]), g.hood.end, 1, p.roof);
+  }
+  hull(m, g.section, g.hood?.end ?? seam, L - g.joint, p, g.edge);
   m.panel(seam, L, ...g.edge, 0, p.edge);
   const { well, axles, radius } = g.cabBogie;
   skirt(m, g, well[1], L - g.jointBogie.well, p);
@@ -390,6 +406,7 @@ function endCar(g: Design, p: Paint): BufferGeometry {
   openings(m, g, 'end', p);
   g.face(m, p);
   boxes(m, g.gear.end, p.gear);
+  m.box(at(g.nose.back, 0), well[1] + 0.15, 0.22, FLOOR, 0, 0.62, RUBBER, false);
   for (const d of axles) bogieSide(m, d, radius);
   m.box(axles[0] - 0.55, axles[1] + 0.55, radius + 0.05, radius + 0.22, 0.86, 1.04, STEEL);
   m.box((axles[0] + axles[1]) / 2 - 0.65, (axles[0] + axles[1]) / 2 + 0.65, 0.25, radius + 0.05, 0.4, 1.02, RUBBER);
@@ -399,11 +416,14 @@ function endCar(g: Design, p: Paint): BufferGeometry {
 
 /** The cab: at each height a rounded outline from the side of the car to the tip. */
 function nose(m: TrainMesh, g: Design, p: Paint): void {
-  const { seam, front, round, below, rows } = g.nose;
-  const width = [...below, ...g.hood.section];
-  const steps = 12;
+  const { front, round, back, below } = g.nose;
+  const width = [...below, ...(g.hood?.section ?? g.section)];
+  // with every corner of the section, so the cab meets the body without a gap
+  const rows = [...width.map(([y]) => y), ...g.nose.rows].sort((a, b) => a - b);
+  const steps = 10;
   const point = (y: number, t: number): readonly [number, number, number] => {
     const q = 2 / round(y);
+    const seam = at(back, y);
     return [seam - (seam - at(front, y)) * Math.sin(t) ** q, y, at(width, y) * Math.cos(t) ** q];
   };
   const last = rows[rows.length - 1]!;
@@ -424,8 +444,7 @@ function nose(m: TrainMesh, g: Design, p: Paint): void {
     const s = n[2] > 0 || (Math.abs(n[2]) < 1e-9 && n[0] < 0) ? 1 : -1;
     const l = Math.hypot(...n) * s;
     // the middle of the face looks straight ahead, the seam straight to the side
-    const w = [i === 0 ? 0 : n[0] / l, n[1] / l, i === steps ? 0 : n[2] / l] as const;
-    return w;
+    return [i === 0 ? 0 : n[0] / l, n[1] / l, i === steps ? 0 : n[2] / l];
   };
   for (let j = 1; j < rows.length; j++) {
     for (let i = 1; i <= steps; i++) {
@@ -437,14 +456,36 @@ function nose(m: TrainMesh, g: Design, p: Paint): void {
   }
   // the underside of the cab and its back above the bogie
   const under = grid[0]!;
-  m.add([[seam, rows[0]!, 0], ...under], RUBBER, [0, -1, 0]);
-  const back = rows.filter((y) => y <= FLOOR).map((y) => [seam, y, at(width, y)] as const);
-  m.add([[seam, rows[0]!, 0], ...back, [seam, FLOOR, 0]], RUBBER, [1, 0, 0]);
+  m.add([[under[0]![0], rows[0]!, 0], ...under], RUBBER, [0, -1, 0]);
+  grid.slice(1, rows.indexOf(FLOOR) + 1).forEach((row, j) => {
+    const [a, b] = [grid[j]![0]!, row[0]!];
+    m.add([[a[0], a[1], 0], a, b, [b[0], b[1], 0]], RUBBER, [1, -0.1, 0]);
+  });
 }
 
-/** Everything in front of and above a line seen from the side. */
-function above(m: TrainMesh, line: readonly Point[], color: number, only: (d: number, y: number) => boolean): void {
-  m.band('side', line, line.map(([d, y]): Point => [d - 6, y + 5]), color, only);
+/** Paints the cab in front of and above a line seen from the side (from the seam to the tip), between two heights. */
+function above(m: TrainMesh, line: readonly Point[], color: number, y0: number, y1 = 9): void {
+  const seam = line[0]![0];
+  // straight up from the seam, then ever more forward: the areas fill everything over the line
+  const top = line.map(([d, y], i): Point => (i === 0 ? [seam, y + 5] : [d - 6, y + 5]));
+  for (let i = 1; i < line.length; i++) {
+    const area = between([line[i - 1]!, line[i]!, top[i]!, top[i - 1]!], y0, y1);
+    if (area.length > 2) m.paint('side', area, color, (d) => d < seam);
+  }
+}
+
+/** The part of a convex outline between two heights. */
+function between(outline: readonly Point[], y0: number, y1: number): Point[] {
+  let out = [...outline];
+  for (const side of [(p: Point) => p[1] - y0, (p: Point) => y1 - p[1]]) {
+    out = out.flatMap((a, i) => {
+      const b = out[(i + 1) % out.length]!;
+      const [sa, sb] = [side(a), side(b)];
+      const cut: Point = [a[0] + ((b[0] - a[0]) * sa) / (sa - sb), a[1] + ((b[1] - a[1]) * sa) / (sa - sb)];
+      return [...(sa >= 0 ? [a] : []), ...(sa * sb < 0 ? [cut] : [])];
+    });
+  }
+  return out;
 }
 
 const lamp = (m: TrainMesh, z: number, y: number, r: number, only: (d: number) => boolean) =>
@@ -456,25 +497,24 @@ function regionalFace(m: TrainMesh, p: Paint): void {
   const outer: Point[] = [[3.05, 3.2], [2.5, 3.16], [2, 3.02], [1.55, 2.78], [1.15, 2.42], [0.85, 2.05], [0.62, 1.6], [0.5, 1.5]];
   const inner: Point[] = [[3.05, 3.43], [2.5, 3.4], [2, 3.29], [1.6, 3.1], [1.2, 2.77], [0.88, 2.4], [0.62, 1.95], [0.5, 1.6]];
   if (p.arcs) {
-    // blue around the side window of the cab, then a white line, then green from the roof down and round under the window
-    const blue: Point[] = [[5.2, 3.43], [4.3, 3.2], [3.6, 2.85], [3.05, 2.35], [2.5, 1.95], [1.8, 1.72], [1.15, 1.6], [0.6, 1.52]];
-    m.band('side', [[5.2, 3.43], [4.3, 3.43], [3.6, 3.43], ...outer.slice(0, 5)], blue, p.arcs.near);
-    m.panel(3.05, 4.4, 3.2, 3.43, 0, p.arcs.near);
-    m.band('side', [[7.7, 3.43], [6, 3.2], [4.9, 2.85], [4.1, 2.4], [3.5, 1.95], [2.9, 1.65], [2.1, 1.54], [1.1, 1.52]], [[6.2, 3.43], [5, 3.2], [4.15, 2.85], [3.55, 2.45], [3.02, 2.05], [2.6, 1.83], [2, 1.68], [1.1, 1.54]], p.arcs.far);
+    // green from the roof down behind the side window of the cab and round under it, a white line, blue around the window
+    m.band('side', [[7.7, 3.43], [6, 3.2], [4.9, 2.85], [4.1, 2.4], [3.5, 1.95], [2.8, 1.62], [1.1, 1.52]], [[6.2, 3.43], [5, 3.2], [4.15, 2.85], [3.55, 2.45], [3.02, 2.05], [2.4, 1.77], [1.1, 1.54]], p.arcs.far);
     m.panel(7.7, 11.5, 3.32, 3.43, 0, p.arcs.far);
-    m.panel(3.05, 3.7, 3.32, 3.43, 0, p.face);
+    m.paint('side', [[3.05, 2.35], [3.6, 2.85], [4.3, 3.2], [5.2, 3.43], [3.05, 3.43]], p.arcs.near);
+    m.paint('side', [[3.05, 3.2], [3.9, 3.43], [3.05, 3.43]], p.face);
+    above(m, [[3.05, 2.35], [2.5, 1.95], [1.8, 1.72], [1.15, 1.6], [0.6, 1.52], [0.1, 1.5]], p.arcs.near, 1.5);
+    m.paint('front', [[0, 1.4], [1.05, 1.4], [1.05, 2], [0, 2]], p.body, cab);
   }
-  above(m, outer, p.face, (d, y) => cab(d) && y > 1.5);
-  above(m, inner, p.roof, (d, y) => cab(d) && y > 1.5);
+  above(m, outer, p.face, 1.52);
+  above(m, inner, p.roof, 1.98);
   // the windscreen with the display above it; below it the face is red
-  m.paint('front', [[0, 2.02], [1.25, 2.02], [1.25, 3.18], [0, 3.18]], GLASS, (d, y) => cab(d) && y > 2.0 && inWindscreen(d, y, inner));
+  above(m, [[2.4, 3.43], [2, 3.4], [1.5, 3.12], [1.1, 2.8], [0.78, 2.42], [0.56, 2.04], [0.4, 1.6]], GLASS, 2.05, 3.2);
   m.paint('front', [[0, 3.3], [0.62, 3.3], [0.56, 3.58], [0, 3.58]], BLACK, cab);
-  m.paint('front', [[0, 1.56], [1.0, 1.56], [1.2, 1.98], [0, 1.98]], p.face, cab);
   // the lamps
-  m.paint('front', [[0.66, 1.62], [0.98, 1.58], [1.27, 1.7], [1.38, 1.88], [1.1, 1.88], [0.76, 1.83]], BLACK, cab);
+  m.paint('front', [[0.66, 1.62], [0.98, 1.58], [1.24, 1.7], [1.3, 1.86], [1.08, 1.87], [0.76, 1.83]], BLACK, cab);
   lamp(m, 0.93, 1.725, 0.085, cab);
   // the side window of the cab
-  m.band('side', [[0.88, 1.86], [1.2, 2.2], [1.6, 2.5], [2.05, 2.7], [2.3, 2.76], [2.98, 2.78]], [[0.88, 1.84], [1.2, 1.8], [1.6, 1.78], [2.05, 1.77], [2.3, 1.77], [2.98, 1.77]], BLACK);
+  m.band('side', [[1, 1.94], [1.25, 2.22], [1.6, 2.5], [2.05, 2.7], [2.3, 2.76], [2.98, 2.78]], [[1, 1.9], [1.25, 1.83], [1.6, 1.78], [2.05, 1.77], [2.3, 1.77], [2.98, 1.77]], BLACK);
   m.panel(2.34, 2.9, 1.85, 2.7, 0.06, GLASS);
   // the grey below the bumper, open in the middle for the coupler
   m.panel(0, 3.05, 0.5, 0.86, 0, p.skirt);
@@ -482,32 +522,26 @@ function regionalFace(m: TrainMesh, p: Paint): void {
   m.box(0.02, 0.6, 0.86, 1.14, 0, 0.2, STEEL);
   m.box(0, 0.12, 0.8, 1.2, 0, 0.28, RUBBER);
   // buffers
-  m.box(0.1, 0.7, 0.93, 1.17, 0.8, 1.02, RUBBER);
-  m.box(0.02, 0.1, 0.84, 1.24, 0.68, 1.16, RUBBER);
+  m.box(0.1, 0.7, 0.93, 1.17, 0.8, 1.02, p.skirt);
+  m.box(0.02, 0.1, 0.84, 1.24, 0.68, 1.16, p.skirt);
   // slanted vents in the edge of the roof
-  for (const d of [4.75, 5.3, 5.85, 6.4]) m.paint('side', [[d, 3.22], [d + 0.32, 3.22], [d + 0.5, 3.6], [d + 0.18, 3.6]], BLACK);
+  for (const d of [4.75, 5.3, 5.85, 6.4]) m.paint('side', [[d + 0.18, 3.22], [d + 0.5, 3.22], [d + 0.32, 3.6], [d, 3.6]], BLACK);
   // the snow plough
-  m.box(1.2, 2.2, 0.22, 0.66, 0, 1.1, RUBBER);
+  m.box(1.4, 2.2, 0.25, 0.66, 0, 0.9, RUBBER);
 }
-
-/** Where the dark front is the windscreen: in front of the inner line, with a dark frame left. */
-const inWindscreen = (d: number, y: number, inner: readonly Point[]): boolean => {
-  const line = [...inner].map(([a, b]): Point => [b, a]).sort((a, b) => a[0] - b[0]);
-  return d < at(line, y) - 0.1;
-};
 
 function longDistanceFace(m: TrainMesh, p: Paint): void {
   const cab = (d: number) => d < 4.7;
   // the outer line of the red face, and the line of the dark roof that runs into the windscreen
   const outer: Point[] = [[4.7, 3.42], [4, 3.34], [3.3, 3.12], [2.6, 2.76], [2, 2.34], [1.5, 1.92], [1, 1.5], [0.55, 1.2], [0, 1.12]];
   const inner: Point[] = [[4.7, 3.66], [4, 3.55], [3.3, 3.32], [2.75, 3.02], [2.3, 2.68], [1.9, 2.4], [1.5, 2.26], [1.12, 2.2], [0.8, 2.18]];
-  above(m, outer, p.face, (d, y) => cab(d) && y > 1.05);
-  above(m, inner, p.roof, (d, y) => cab(d) && y > 2.1);
+  above(m, outer, p.face, 1.14);
+  above(m, inner, p.roof, 2.18);
   m.paint('front', [[0, 2.4], [0.78, 2.46], [1.02, 2.78], [0.9, 3.2], [0.62, 3.42], [0, 3.48]], GLASS, cab);
   // the edge of the hood that hides the coupler, and the lamps beside it
   m.paint('front', [[0, 1.6], [1.0, 1.52], [1.0, 1.545], [0, 1.625]], RUBBER, cab);
-  m.paint('front', [[0.8, 1.66], [1.1, 1.66], [1.3, 2.1], [1.18, 2.16], [0.92, 1.96]], BLACK, cab);
-  lamp(m, 1.02, 1.81, 0.075, cab);
+  m.paint('front', [[0.82, 1.68], [1.06, 1.66], [1.2, 1.98], [1.12, 2.1], [0.94, 2]], BLACK, cab);
+  lamp(m, 1.0, 1.82, 0.075, cab);
   // the small side window and the door of the driver
   m.paint('side', [[3.35, 2.52], [3.85, 2.52], [4.0, 3.0], [3.3, 2.95]], BLACK);
   m.panel(4.78, 5.42, 1.3, 2.98, 0, 0xc9cccc);
@@ -515,7 +549,7 @@ function longDistanceFace(m: TrainMesh, p: Paint): void {
   m.panel(4.93, 5.27, 2.5, 2.88, 0.07, GLASS);
   // dark below the nose, back to the bogie
   m.paint('side', [[0.9, 0.4], [4.8, 0.4], [4.8, 0.95], [3.2, 0.95]], p.skirt);
-  m.box(1.5, 3.4, 0.2, 0.5, 0, 1.15, RUBBER);
+  m.box(1.9, 3.2, 0.22, 0.5, 0, 1, RUBBER);
 }
 
 // The far level
@@ -526,39 +560,49 @@ function farCar(g: Design, p: Paint, end: boolean, pantograph: boolean): BufferG
   const m = new TrainMesh();
   const [low, high] = [g.band.low - 0.1, g.band.high];
   const gear = Math.max(...g.gear[end ? 'end' : pantograph ? 'pantograph' : 'middle'].map((b) => b[3]));
+  const wide = Math.max(...g.section.map((s) => s[1]));
   // height, half width, colour of the band above it
   const rows: [number, number, number][] = [
     [0.25, 1.3, p.skirt],
     [0.8, 1.42, p.body],
-    [low, 1.44, BLACK],
-    [high, 1.44, p.body],
+    [low, wide, BLACK],
+    [high, wide, p.body],
     [g.edge[0], at(g.section, g.edge[0]), p.edge],
     [g.edge[1], at(g.section, g.edge[1]), p.roof],
     [gear, 0.6, p.roof],
   ];
-  rows.forEach(([, , ], i) => (rows[i]![1] = i > 1 && i < 4 ? Math.max(...g.section.map((s) => s[1])) : rows[i]![1]));
   const tip = (y: number) => (end ? Math.min(at(g.nose.front, Math.max(y, 1.2)), g.nose.seam) : 0);
   const { seam } = g.nose;
-  const red = (y: number) => (y >= 1.2 ? p.face : y >= 0.8 ? p.body : p.skirt);
   for (let i = 1; i < rows.length; i++) {
     const [y0, z0, color] = rows[i - 1]!;
     const [y1, z1] = rows[i]!;
     const out = [0, z0 - z1, y1 - y0] as const;
     const back = end ? seam : 0;
-    m.add([[back, y0, z0], [L, y0, z0], [L, y1, z1], [back, y1, z1]], color, out);
+    m.add([[back, y0, z0], [L, y0, z0], [L, y1, z1], [back, y1, z1]], color, out, !end);
     if (!end) continue;
     // the cab: its side, then its face
-    const [a, b] = [0.62, 0.62];
     const [c0, c1] = [tip(y0), tip(y1)];
     const [e0, e1] = [c0 + (seam - c0) * 0.22, c1 + (seam - c1) * 0.22];
-    const side = i === 3 ? p.body : color;
+    if (i === 1) {
+      m.add([[seam, y0, z0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [seam, y1, z1]], color, [-0.1, 0, 1]);
+      m.add([[c0, y0, 0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [c1, y1, 0]], color, [-1, 0.2, 0]);
+      continue;
+    }
+    const side = i === 3 ? (p.arcs?.near ?? p.body) : color;
     m.add([[seam, y0, z0], [e0, y0, z0 * 0.9], [e1, y1, z1 * 0.9]], side, [-0.1, 0.1, 1]);
     m.add([[seam, y0, z0], [e1, y1, z1 * 0.9], [seam, y1, z1]], side, [-0.1, 0.1, 1]);
-    const front = y0 >= 1.9 ? p.roof : i === 3 ? BLACK : red(y0);
-    m.add([[e0, y0, z0 * 0.9], [c0, y0, z0 * a], [c1, y1, z1 * b]], front, [-1, 0.1, 0.6]);
-    m.add([[e0, y0, z0 * 0.9], [c1, y1, z1 * b], [e1, y1, z1 * 0.9]], front, [-1, 0.1, 0.6]);
-    m.add([[c0, y0, 0], [c0, y0, z0 * a], [c1, y1, z1 * b], [c1, y1, 0]], front, [-1, 0.2, 0]);
+    const front = y0 >= 1.9 ? p.roof : i === 3 ? BLACK : p.face;
+    if (i === rows.length - 1) {
+      m.add([[seam, y0, z0], [e0, y0, z0 * 0.9], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [seam, y1, z1]], color, [0, 1, 0.5]);
+      m.add([[c0, y0, 0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [c1, y1, 0]], front, [-1, 0.2, 0]);
+      continue;
+    }
+    m.add([[e0, y0, z0 * 0.9], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62]], front, [-1, 0.1, 0.6]);
+    m.add([[e0, y0, z0 * 0.9], [c1, y1, z1 * 0.62], [e1, y1, z1 * 0.9]], front, [-1, 0.1, 0.6]);
+    m.add([[c0, y0, 0], [c0, y0, z0 * 0.62], [c1, y1, z1 * 0.62], [c1, y1, 0]], front, [-1, 0.2, 0]);
   }
+  // the doors, where there are triangles left for them
+  if (!end) for (const [d0, d1] of g.doors.middle) m.panel(d0, d1, 0.8, high, 0, p.door);
   const top = rows[rows.length - 1]!;
   m.add([[end ? tip(top[0]) : 0, top[0], 0], [L, top[0], 0], [L, top[0], top[1]], [end ? tip(top[0]) : 0, top[0], top[1]]], p.roof, [0, 1, 0]);
   if (pantograph) {

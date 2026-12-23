@@ -83,7 +83,7 @@ export class TrainMesh {
       const s = a[0] * normal[0] + a[1] * normal[1] + a[2] * normal[2] < 0 ? -1 : 1;
       normal = unit(a[0] * s, a[1] * s, a[2] * s);
     }
-    const pts = points.map((p, i): Vertex => [...p, ...(smooth ? smooth[i]! : normal)]);
+    const pts = points.map((p, i): Vertex => [...p, ...(smooth ? unit(...smooth[i]!) : normal)]);
     if (area(pts) > EPS) this.pieces.push({ pts, color, shell, whole, from: this.added++ });
   }
 
@@ -152,7 +152,7 @@ export class TrainMesh {
   /** A square bar between two points in the middle plane or beside it; `w` is half its width. */
   bar(a: Vec3, b: Vec3, w: number, color: number, whole = false): void {
     const [dx, dy, dz] = unit(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    const p = Math.abs(dz) > 0.9 ? unit(-dy, dx, 0) : unit(-dz, 0, dx);
+    const p = Math.abs(dz) > 0.9 ? unit(dz, 0, -dx) : unit(-dz, 0, dx);
     const q = unit(dy * p[2] - dz * p[1], dz * p[0] - dx * p[2], dx * p[1] - dy * p[0]);
     const at = (o: Vec3, i: number, j: number): Vec3 => [o[0] + w * (p[0] * i + q[0] * j), o[1] + w * (p[1] * i + q[1] * j), o[2] + w * (p[2] * i + q[2] * j)];
     for (const [i, j] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
@@ -162,8 +162,8 @@ export class TrainMesh {
     }
   }
 
-  /** An upright wheel of radius `r` that stands on the rail, its outer face at `z`. */
-  wheel(d: number, r: number, z: number, thick: number, tyre: number, hub: number, sides = 14): void {
+  /** An upright wheel of radius `r` that stands on the rail, its outer face at `z`; open on the inside, where the bogie hides it. */
+  wheel(d: number, r: number, z: number, thick: number, tyre: number, hub: number, sides = 12): void {
     const rim = (k: number, s: number, zz: number): Vec3 => [d + Math.cos((k / sides) * 2 * Math.PI) * r * s, r + Math.sin((k / sides) * 2 * Math.PI) * r * s, zz];
     for (let k = 0; k < sides; k++) {
       const m = ((k + 0.5) / sides) * 2 * Math.PI;
@@ -172,7 +172,6 @@ export class TrainMesh {
     }
     const ring = (s: number, zz: number) => Array.from({ length: sides }, (_, k) => rim(k, s, zz));
     this.add(ring(0.8, z), hub, [0, 0, 1]);
-    this.add(ring(1, z - thick), tyre, [0, 0, -1]);
   }
 
   /** One geometry with vertex colours for a car of `length` m: x forward, the origin at its middle on the rail. */

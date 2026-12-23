@@ -92,20 +92,17 @@ describe('the train models', () => {
   it('turn the walls, the roof and the nose outwards', () => {
     for (const [name, model] of models()) {
       for (const { near } of model.shapes) {
-        const { max } = near.boundingBox!;
         for (const { p, flat } of faces(near)) {
           const m = p[0]!.clone().add(p[1]!).add(p[2]!).divideScalar(3);
           if (Math.abs(m.z) > 1.43 && m.y > 1) assert.ok(flat.z * m.z > 0, `${name}: wall at ${m.toArray()}`);
         }
-        assert.ok(max.x > 0);
       }
       // rays from in front of the nose and from above meet a face that looks back at them
       for (const [y, z] of [[1.3, 0.3], [2.3, 0.3], [3, 0.5], [1.8, 0.9]] as const) assert.ok(firstHit(model.shapes[0]!.near, new Vector3(20, y, z), new Vector3(-1, 0, 0)), `${name}: nose at ${y}, ${z}`);
     }
   });
 
-  it('are closed: no light shows through the shell of the cab', () => {
-    // straight at the face: each ray meets the shell in front of the seam
+  it('are closed: no light shows through the shell of the end car', () => {
     for (const [name, model] of models()) {
       const { near } = model.shapes[0]!;
       const list = [...faces(near)];
@@ -113,6 +110,11 @@ describe('the train models', () => {
         for (let z = 0.013; z < 0.9; z += 0.091) {
           assert.ok(firstHit(near, new Vector3(20, y, z), new Vector3(-1, 0, 0), list), `${name}: hole at y ${y.toFixed(2)}, z ${z.toFixed(2)}`);
         }
+      }
+      // from the side, close to where the cab meets the body
+      const seam = model.cars[0]!.length / 2 - (name.startsWith('regional') ? 3.05 : 4.7);
+      for (const x of [seam - 0.3, seam - 0.001, seam + 0.001, seam + 0.3]) {
+        for (let y = 1; y < 3.8; y += 0.0173) assert.ok(firstHit(near, new Vector3(x, y, 20), new Vector3(0, 0, -1), list), `${name}: hole at x ${x.toFixed(3)}, y ${y.toFixed(2)}`);
       }
     }
   });
