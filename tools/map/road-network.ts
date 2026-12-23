@@ -58,7 +58,7 @@ import { openingsOf, type Opening } from './road-openings.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
-import { flareAt, mostFlare, taperToTunnels } from './tunnel-lanes.ts';
+import { flareAt, mostFlare, taperToTunnels, type Flare } from './tunnel-lanes.ts';
 import { tubeSection, type TubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
 
@@ -155,8 +155,8 @@ export interface NetLine {
   roof?: number;
   /** In a tunnel: the room between the verge and the wall, m, where it is not TUBE_WALKWAY (tunnel-lanes.ts). */
   walkway?: number;
-  /** Per end: how much each side widens towards the tunnel that the road goes on in there, m (tunnel-lanes.ts, `flareAt`). */
-  flare?: [number, number];
+  /** Per end: how the road widens towards the tunnel that it goes on in there (tunnel-lanes.ts, `flareAt`). */
+  flare?: [Flare | undefined, Flare | undefined];
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -450,9 +450,6 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     if (walkway !== undefined) l.walkway = walkway;
   });
 
-  // ---- the roads that widen to a tunnel
-  taperToTunnels(net);
-
   // ---- junction plan views (the trims), then the profiles
   const junctions = new Map<NetNode, JunctionGeometry>();
   /** Per arm of a junction: how far it follows the junction's plane. */
@@ -466,6 +463,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     const level = node.ends.some((e) => net.lines[e.line]!.classWidth !== undefined) ? junctionGeometry(net, node, (l) => l.ext - l.hw + classWidthOf(l) / 2) : plan;
     for (const { e, line, trim } of level.arms) holds.set(endId(e), Math.min(trim, line.trim[e.atStart ? 0 : 1]));
   }
+  taperToTunnels(net);
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
   for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
   const next = continuations(through);

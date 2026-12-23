@@ -8,7 +8,7 @@ import { buildRoadNetwork, fitTerrainToRoads, profileAt, tubeOf } from './road-n
 import { classifyRoad, type RoadAttributes, type RoadLine } from './roads.ts';
 import { TerrainPosts } from './terrain.ts';
 import { fixtureRoad, tunnelHill, tunnelLines } from './tunnel-fixture.ts';
-import { BORE_WALKWAY, flareAt, flareStations, layTunnelLanes, TAPER, TWO_LANES } from './tunnel-lanes.ts';
+import { BORE_WALKWAY, flareAt, flareStations, layTunnelLanes, TAPER, TWO_LANES, type Flare } from './tunnel-lanes.ts';
 import { tunnelPortals } from './tunnel-portals.ts';
 import { mergeMouths, mouthGroups } from './tunnels.ts';
 
@@ -128,17 +128,34 @@ describe('the road in front of a wider tunnel', () => {
     assert.equal(at(-115, 3), 499);
   });
 
-  it('leaves a deck and a road that is too short as they are', () => {
+  it('hands the rest of the taper on where the road in front of the mouth is short', () => {
+    const [, tunnel, b] = lines();
+    const net = build([tunnel!, fixtureRoad([[100, 0], [104, 0]]), { ...b!, points: [E + 104, N, 500, E + 250, N, 500] }]);
+    const at = (e: number) => {
+      const l = net.lines.find((o) => !o.tunnel && o.pts[0]![0] <= E + e + 1e-6 && o.pts[o.pts.length - 1]![0] > E + e)!;
+      return flareAt(l, E + e - l.pts[0]![0]);
+    };
+    for (const d of [0, 2, 3.9, 4, 8, 14, 15, 30]) assert.ok(Math.abs(at(100 + d) - 0.5 * Math.max(0, 1 - d / TAPER)) < 1e-6, `${d} m before the mouth`);
+  });
+
+  it('leaves a path that leads into the tunnel of a street as it is', () => {
     const [a, tunnel, b] = lines();
-    const net = build([{ ...a!, carried: true }, tunnel!, { ...b!, points: b!.points.slice(0, 3).concat([E + 103, N, 500]) }]);
-    for (const l of net.lines) assert.equal(l.flare, undefined);
+    const net = build([{ ...a!, kind: '2m Weg', width: 2.2 }, tunnel!, { ...b!, kind: '3m Strasse', width: 3.4 }]);
+    assert.deepEqual(net.lines.filter((l) => l.flare).map((l) => l.kind), ['3m Strasse']);
+  });
+
+  it('ends the taper before a deck, and leaves a deck at the mouth as it is', () => {
+    const [a, tunnel, b] = lines();
+    const net = build([{ ...a!, carried: true }, tunnel!, fixtureRoad([[100, 0], [106, 0]]), { ...b!, carried: true, points: [E + 106, N, 500, E + 250, N, 500] }]);
+    assert.deepEqual(net.lines.filter((l) => l.flare).map((l) => l.length), [6]);
+    assert.equal(flareAt(net.lines.find((l) => l.flare)!, 6), 0);
   });
 
   it('meets in the middle of a short road between two tunnels', () => {
-    const l = { length: 20, flare: [0.5, 1] as [number, number] };
+    const l = { length: 20, flare: [{ by: 0.5, over: 15 }, { by: 1, over: 15 }] as [Flare, Flare] };
     const [first, cross, last] = [...flareStations(l)].sort((p, q) => p - q);
     assert.deepEqual([first, last], [5, 15]);
-    assert.ok(Math.abs(0.5 * (1 - cross! / TAPER) - (1 - (20 - cross!) / TAPER)) < 1e-9);
+    assert.ok(Math.abs(0.5 * (1 - cross! / 15) - (1 - (20 - cross!) / 15)) < 1e-9);
     assert.deepEqual([flareAt(l, 0), flareAt(l, 20)], [0.5, 1]);
   });
 });
