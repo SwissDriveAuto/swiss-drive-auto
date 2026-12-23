@@ -307,8 +307,6 @@ export async function run(argv: string[], log: (line: string) => void = console.
     await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipOne('addresses.csv', strToU8(addressCsv(addressList))), date, strip?.addresses.length ? 'part' : 'all');
-  // the cuts stay listed, read only now: one may have been added during the import
-  const cuts = (await readManifest(sources))?.entries.filter((x) => x.collection === EXTRACT_COLLECTION);
   await pkg.finish({
     source: 'osm-import',
     open: {
@@ -317,7 +315,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
       attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, sentinelCredit(years)].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
-  }, [...(cuts ?? []), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
+    // the cuts stay listed, those of the manifest as it is now: one may have been added during the import
+  }, (current) => [...current.filter((x) => x.collection === EXTRACT_COLLECTION), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);

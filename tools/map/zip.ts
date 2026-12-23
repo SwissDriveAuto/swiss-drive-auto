@@ -3,13 +3,13 @@
  * swissTLM3D GeoPackage): the first entry is read as a stream straight from
  * its local header, so archives of several GB (zip64) need no zip library.
  */
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { threadId } from 'node:worker_threads';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { createInflateRaw } from 'node:zlib';
+import { centralDirectory, inflateRange } from '../swisstopo-download/zip-check.ts';
 
 export interface ZipEntry {
   /** File name of the first entry. */
@@ -39,7 +39,7 @@ export async function firstZipEntry(file: string): Promise<ZipEntry> {
 /** The uncompressed bytes of the first file in a zip archive, as a stream. */
 export async function firstZipEntryStream(file: string): Promise<Readable> {
   const { dataOffset } = await firstZipEntry(file);
-  return createReadStream(file, { start: dataOffset }).pipe(createInflateRaw());
+  return inflateRange(file, dataOffset);
 }
 
 /**
@@ -54,15 +54,36 @@ export async function extractFirstEntry(zipFile: string, log: (line: string) => 
   await mkdir(dir, { recursive: true });
   const target = path.join(dir, path.basename(name));
   if (existsSync(target)) return target;
-  const part = `${target}.${process.pid}-${threadId}.part`;
   log(`extracting ${path.basename(name)} from ${path.basename(zipFile)} (once)…`);
+  await writeOnce(await firstZipEntryStream(zipFile), target);
+  return target;
+}
+
+/** Writes a stream to `target` through a `.part` file of this thread; the first of several writers wins. */
+async function writeOnce(from: Readable, target: string): Promise<void> {
+  const part = `${target}.${process.pid}-${threadId}.part`;
   try {
-    await pipeline(await firstZipEntryStream(zipFile), createWriteStream(part));
+    await pipeline(from, createWriteStream(part));
     await rename(part, target);
   } catch (err) {
     await rm(part, { force: true });
     // Windows refuses to replace a file another worker has open already
     if (!existsSync(target)) throw err;
   }
-  return target;
+}
+
+/**
+ * Extracts the one file of `zipFile` whose name ends with `suffix` to
+ * `target`, once, as `extractFirstEntry` does: for archives that hold more
+ * than one file. Not for zip64.
+ */
+export async function extractEntry(zipFile: string, suffix: string, target: string, log: (line: string) => void = () => {}): Promise<void> {
+  if (existsSync(target)) return;
+  const found = (await centralDirectory(zipFile)).filter((e) => e.name.endsWith(suffix));
+  const e = found[0];
+  if (!e || found.length > 1) throw new Error(`${path.basename(zipFile)}: ${found.length} files end with ${suffix}, expected one`);
+  if (e.method !== 8) throw new Error(`${path.basename(zipFile)}: unsupported zip compression method ${e.method}`);
+  if (e.compressed === 0xffffffff || e.size === 0xffffffff) throw new Error(`${path.basename(zipFile)}: zip64 archives are not supported here`);
+  log(`extracting ${path.basename(e.name)} from ${path.basename(zipFile)} (once)…`);
+  await writeOnce(inflateRange(zipFile, e.localOffset, e.localOffset + e.compressed - 1), target);
 }

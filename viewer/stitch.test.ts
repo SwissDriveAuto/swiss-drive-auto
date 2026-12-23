@@ -163,3 +163,14 @@ test('mergeGraphs joins nodes at the same point and keeps a shared edge once', (
   assert.deepEqual(g.edges.slice(6), [1, 2, 3, 1, -1, 20]);
   assert.deepEqual(g.names, ['Main']);
 });
+
+test('the credits and the survey record of a stitched world are those of every block', () => {
+  const block = (n: number, more: Partial<WorldManifest>) => ({ id: `2592-${n / 1000}`, dir: '/nonexistent', manifest: { ...blockManifest(2592000, n), ...more } });
+  const notice = 'Heights © Someone; all rights reserved';
+  const a = block(1184000, { attribution: `© swisstopo; ${notice}; Survey A 2026-01-01`, survey: { roads: [{ canton: 'TI', date: '2026-01-01' }] } });
+  const b = block(1200000, { attribution: '© swisstopo; Survey B 2026-01-02', survey: { ground: [{ canton: 'ZH', date: '2026-01-02' }], roads: [{ canton: 'GE', date: '2026-01-02' }, { canton: 'TI', date: '2026-01-01' }] } });
+  const m = new StitchedWorld([a, b], '2592-1200').manifest;
+  assert.equal(m.attribution, `© swisstopo; ${notice}; Survey A 2026-01-01; Survey B 2026-01-02`);
+  assert.deepEqual(m.survey, { ground: [{ canton: 'ZH', date: '2026-01-02' }], roads: [{ canton: 'GE', date: '2026-01-02' }, { canton: 'TI', date: '2026-01-01' }] });
+  assert.equal('survey' in new StitchedWorld([block(1184000, {}), block(1200000, {})], '2592-1200').manifest, false);
+});
