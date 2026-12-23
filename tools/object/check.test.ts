@@ -1,0 +1,339 @@
+/** The check of 3D objects: the example passes, and one broken object for each rule fails it. All broken files are made here. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { zipSync, type Zippable } from 'fflate';
+import { testFolder } from '../lib/test-folder.ts';
+import { OBJECT_KINDS } from '../map/world/objects-format.ts';
+import { checkFiles, checkZip, KINDS, LICENCES, OBJECT_JSON, PACKAGE_LIMITS, type ObjectReport, type Rule } from './check.ts';
+import { checkPath } from './files.ts';
+import { imageHeader } from './image-size.ts';
+import { run } from './main.ts';
+
+const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
+type Json = Record<string, any>;
+
+const enc = new TextEncoder();
+const fields = JSON.parse(readFileSync(path.join(EXAMPLE, 'object.json'), 'utf8')) as Json;
+const glb = new Uint8Array(readFileSync(path.join(EXAMPLE, 'model.glb')));
+const text = (o: unknown): Uint8Array => enc.encode(JSON.stringify(o));
+const folder = (o: unknown = fields, model: Uint8Array = glb, more: Record<string, Uint8Array> = {}): Map<string, Uint8Array> => new Map([['object.json', text(o)], ['model.glb', model], ...Object.entries(more)]);
+
+const u32 = (b: Uint8Array): DataView => new DataView(b.buffer, b.byteOffset, b.byteLength);
+/** The model with a changed description, and more bytes at its end. */
+function edited(change: (json: Json, bin: Uint8Array) => void, extra: Uint8Array = new Uint8Array(0)): Uint8Array {
+  const n = u32(glb).getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + n))) as Json;
+  const old = glb.slice(28 + n);
+  const bin = new Uint8Array(old.length + Math.ceil(extra.length / 4) * 4);
+  bin.set(old);
+  bin.set(extra, old.length);
+  json.buffers[0].byteLength = bin.length;
+  if (extra.length) json.bufferViews.push({ buffer: 0, byteOffset: old.length, byteLength: extra.length });
+  change(json, bin);
+  let head = JSON.stringify(json);
+  while (enc.encode(head).length % 4) head += ' ';
+  const h = enc.encode(head);
+  const out = new Uint8Array(28 + h.length + bin.length);
+  const dv = u32(out);
+  [0x46546c67, 2, out.length, h.length, 0x4e4f534a].forEach((v, i) => dv.setUint32(i * 4, v, true));
+  out.set(h, 20);
+  dv.setUint32(20 + h.length, bin.length, true);
+  dv.setUint32(24 + h.length, 0x004e4942, true);
+  out.set(bin, 28 + h.length);
+  return out;
+}
+/** The first bytes of a PNG that says it has this size. */
+function png(width: number, height: number): Uint8Array {
+  const b = new Uint8Array(33);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  u32(b).setUint32(16, width);
+  u32(b).setUint32(20, height);
+  return b;
+}
+const withImage = (bytes: Uint8Array, mimeType = 'image/png'): Uint8Array =>
+  edited((j) => {
+    j.images = [{ bufferView: j.bufferViews.length - 1, mimeType }];
+    j.textures = [{ source: 0 }];
+    j.materials[0].pbrMetallicRoughness.baseColorTexture = { index: 0 };
+  }, bytes);
+
+const rules = (r: ObjectReport): Rule[] => [...new Set(r.problems.map((p) => p.rule))];
+/** Broken in this way only, and refused. */
+function breaks(report: ObjectReport, rule: Rule, problem?: RegExp): void {
+  assert.deepEqual(rules(report), [rule], JSON.stringify(report.problems));
+  assert.equal(report.object, undefined);
+  assert.equal(report.files, undefined);
+  for (const p of report.problems) assert.ok(p.where && p.problem && p.fix);
+  if (problem) assert.match(report.problems[0]!.problem, problem);
+}
+const passes = (report: ObjectReport): void => assert.deepEqual([report.problems, !!report.object, !!report.files], [[], true, true]);
+
+test('the example object passes, as a folder and as a zip', async () => {
+  const report = await checkPath(EXAMPLE);
+  passes(report);
+  assert.deepEqual(report.notes, []);
+  assert.equal(report.object!.id, 'wooden-fountain');
+  assert.equal(report.model!.triangles, 156);
+  const inside: Zippable = { 'wooden-fountain/object.json': text(fields), 'wooden-fountain/model.glb': glb, 'wooden-fountain/source/make.mjs': enc.encode('//'), '__MACOSX/wooden-fountain/._model.glb': enc.encode('x') };
+  const zipped = checkZip(zipSync(inside));
+  passes(zipped);
+  assert.deepEqual([...zipped.files!.keys()], ['object.json', 'model.glb', 'source/make.mjs']);
+  passes(checkZip(zipSync({ 'object.json': text(fields), 'model.glb': [glb, { level: 0 }] })));
+});
+
+test("the example's script makes its model", () => {
+  const file = path.join(testFolder('object-kit-'), 'model.glb');
+  execFileSync(process.execPath, [path.join(EXAMPLE, 'source', 'make.mjs'), file]);
+  assert.ok(readFileSync(file).equals(glb));
+});
+
+test('the check has no Node imports, so a page can use it', () => {
+  const seen = new Set<string>();
+  const open = [path.join(import.meta.dirname, 'check.ts')];
+  while (open.length) {
+    const file = open.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    for (const [, from] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s(?!type)[^;]*?from '([^']+)'/gm)) {
+      if (from!.startsWith('.')) open.push(path.resolve(path.dirname(file), from!));
+      else assert.equal(from, 'fflate', `${path.basename(file)} imports ${from}`);
+    }
+  }
+  assert.ok(seen.size >= 7);
+});
+
+test('the kinds of the map are kinds of objects too, except the painted crossing', () => {
+  for (const kind of OBJECT_KINDS) assert.equal(Object.hasOwn(KINDS, kind), kind !== 'crossing');
+});
+
+test('files: a missing one, one that does not belong, two names that differ in capitals, too many bytes', () => {
+  breaks(checkFiles(new Map([['object.json', text(fields)]])), 'files', /missing/);
+  breaks(checkFiles(new Map([['model.glb', glb]])), 'files', /missing/);
+  breaks(checkFiles(folder(fields, glb, { 'run.exe': new Uint8Array(1) })), 'files', /does not belong/);
+  breaks(checkFiles(folder(fields, glb, { 'source/a.py': new Uint8Array(1), 'source/A.py': new Uint8Array(1) })), 'path');
+  breaks(checkFiles(folder(fields, glb, { 'source/big': new Uint8Array(PACKAGE_LIMITS.bytes) })), 'files', /more than/);
+  breaks(checkFiles(folder(fields, glb, Object.fromEntries(Array.from({ length: PACKAGE_LIMITS.files }, (_, i) => [`source/${i}`, new Uint8Array(1)])))), 'files', /more than/);
+  assert.match(checkFiles(folder(), 'another').notes[0]!.problem, /another/);
+});
+
+test('paths that leave the folder are refused, given as files and in a zip', () => {
+  for (const p of ['../evil', '/etc/evil', 'source/../../evil', 'C:/evil', 'source\\..\\evil', 'source//evil', 'source/./evil', 'source/evil\u0000', 'source/evil.']) {
+    breaks(checkFiles(folder(fields, glb, { [p]: new Uint8Array(1) })), 'path');
+    breaks(checkZip(zipSync({ 'object.json': text(fields), 'model.glb': glb, [p]: new Uint8Array(1) })), 'path');
+  }
+});
+
+/** Where the signature stands in the zip, the last time. */
+const lastOf = (b: Uint8Array, signature: number): number => {
+  for (let i = b.length - 4; i >= 0; i--) if (u32(b).getUint32(i, true) === signature) return i;
+  throw new Error('not found');
+};
+const LOCAL = 0x04034b50;
+const CENTRAL = 0x02014b50;
+
+test('zip: it stops at too much data, also when the zip lies about it', () => {
+  const zeros = new Uint8Array(PACKAGE_LIMITS.bytes + 1);
+  const bomb = zipSync({ 'object.json': text(fields), 'source/bomb': zeros }, { level: 9 });
+  assert.ok(bomb.length < 100_000);
+  breaks(checkZip(bomb), 'zip-size');
+  // it says that the file is small: the bytes are counted while they come
+  for (const [signature, field] of [[LOCAL, 22], [CENTRAL, 24]] as const) u32(bomb).setUint32(lastOf(bomb, signature) + field, 100, true);
+  const from = performance.now();
+  breaks(checkZip(bomb), 'zip-size');
+  assert.ok(performance.now() - from < 5000);
+  // less than the limit, but not what it says
+  const liar = zipSync({ 'object.json': text(fields), 'source/a': new Uint8Array(5000) });
+  u32(liar).setUint32(lastOf(liar, CENTRAL) + 24, 100, true);
+  breaks(checkZip(liar), 'zip');
+  breaks(checkZip(zipSync(Object.fromEntries(Array.from({ length: PACKAGE_LIMITS.files + 1 }, (_, i) => [`source/${i}`, new Uint8Array(0)])))), 'zip-size');
+  breaks(checkZip(new Uint8Array(PACKAGE_LIMITS.bytes + 1)), 'zip-size');
+});
+
+test('zip: not a zip, cut off, and a file that its list does not name', () => {
+  breaks(checkZip(enc.encode('hello')), 'zip');
+  const zip = zipSync({ 'object.json': text(fields), 'model.glb': glb });
+  breaks(checkZip(zip.subarray(0, zip.length - 60)), 'zip');
+  const hidden = zipSync({ 'object.json': text(fields), 'model.glb': glb, 'source/a': new Uint8Array(1) });
+  // the name in front of the data is another one than in the list
+  hidden.set(enc.encode('source/b'), lastOf(hidden, LOCAL) + 30);
+  breaks(checkZip(hidden), 'zip', /own list/);
+});
+
+const TAKEN = { use: 'model', title: 'A bench', author: 'Somebody', url: 'https://example.org/bench', licence: 'CC-BY-3.0' };
+const without = (field: string): Json => Object.fromEntries(Object.entries(fields).filter(([k]) => k !== field));
+const PLACE = { map: 'lv95', at: [2_600_000, 1_200_000], heading: 90 };
+
+for (const [name, rule, o] of [
+  ['not a list of fields', 'json', []],
+  ['the format', 'format', { ...fields, format: 'something' }],
+  ['a later version', 'format', { ...fields, version: 2 }],
+  ['the id', 'id', { ...fields, id: 'My Bench' }],
+  ['an unknown kind', 'kind', { ...fields, kind: 'spaceship' }],
+  ['a kind from the prototype', 'kind', { ...fields, kind: 'constructor' }],
+  ['no name', 'name', without('name')],
+  ['a name with a control character', 'name', { ...fields, name: 'a\u001b[2Jb' }],
+  ['no author', 'author', { ...fields, author: ' ' }],
+  ['no size', 'size', without('size')],
+  ['a size that is not a number', 'size', { ...fields, size: { width: '2', length: 1, height: 1 } }],
+  ['a licence that does not fit', 'licence', { ...fields, licence: 'CC-BY-NC-4.0' }],
+  ["another's licence without a source", 'licence', { ...fields, licence: 'CC-BY-3.0' }],
+  ['a source with share-alike', 'licence', { ...fields, licence: 'CC-BY-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }] }],
+  ['two share-alike licences', 'licence', { ...fields, licence: 'LAL-1.3', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }, { ...TAKEN, licence: 'LAL-1.3' }] }],
+  ['CC0 over a source that asks for a credit', 'licence', { ...fields, sources: [TAKEN] }],
+  ['MIT without its text', 'licence', { ...fields, licence: 'MIT', sources: [{ ...TAKEN, licence: 'MIT' }] }],
+  ['no sources', 'sources', without('sources')],
+  ['a source without its use', 'sources', { ...fields, sources: [{ title: 'A map' }] }],
+  ['a source without an open licence', 'sources', { ...fields, sources: [{ ...TAKEN, licence: 'all rights reserved' }] }],
+  ['a model without its author', 'sources', { ...fields, licence: 'CC-BY-4.0', sources: [{ ...TAKEN, author: undefined }] }],
+  ['an address that is no web address', 'sources', { ...fields, sources: [{ use: 'measure', title: 'A', url: 'javascript:alert(1)' }] }],
+  ['Google Maps as a source', 'sources', { ...fields, sources: [{ use: 'measure', title: 'Street View', url: 'https://www.google.ch/maps/@1,2' }] }],
+  ['real or invented', 'real', without('real')],
+  ['an invented object with a place', 'place', { ...fields, place: PLACE }],
+  ['a place outside Switzerland', 'place', { ...fields, real: true, place: { ...PLACE, at: [1_200_000, 2_600_000] } }],
+  ['a place without a heading', 'place', { ...fields, real: true, place: { map: 'lv95', at: PLACE.at } }],
+  ['no collision', 'collision', without('collision')],
+  ['an unknown shape', 'collision', { ...fields, collision: [{ shape: 'cone', at: [0, 0], radius: 1, height: 1 }] }],
+  ['a shape larger than the object', 'collision', { ...fields, collision: [{ shape: 'cylinder', at: [0, 0], radius: 20, height: 1 }] }],
+] as const satisfies readonly (readonly [string, Rule, unknown])[])
+  test(`object.json: ${name}`, () => breaks(checkFiles(folder(o)), rule));
+
+test('object.json: what may be', () => {
+  passes(checkFiles(folder({ ...fields, real: true, place: PLACE, collision: 'box' })));
+  passes(checkFiles(folder({ ...fields, collision: 'none', licence: 'CC-BY-SA-4.0', sources: [{ ...TAKEN, licence: 'CC-BY-SA-4.0' }, { use: 'measure', title: 'My own photos' }] })));
+  passes(checkFiles(folder({ ...fields, licence: 'CC-BY-4.0', sources: [TAKEN] })));
+  passes(checkFiles(folder({ ...fields, licence: 'MIT', sources: [{ ...TAKEN, licence: 'MIT' }] }, glb, { 'LICENSE.txt': enc.encode('MIT') })));
+  // a field of a later version is only noted
+  const later = checkFiles(folder({ ...fields, wheels: 4 }));
+  passes(later);
+  assert.equal(later.notes.length, 1);
+  for (const id of Object.keys(LICENCES)) assert.match(id, /^[A-Za-z0-9.-]+$/);
+});
+
+test('object.json: broken JSON, and too large', () => {
+  breaks(checkFiles(new Map([['object.json', enc.encode('{"id": ')], ['model.glb', glb]])), 'json', /not valid JSON/);
+  breaks(checkFiles(folder({ ...fields, note: 'x'.repeat(PACKAGE_LIMITS.json) })), 'json', /more than/);
+});
+
+const lie = (change: (dv: DataView, b: Uint8Array) => void): Uint8Array => {
+  const b = glb.slice();
+  change(u32(b), b);
+  return b;
+};
+for (const [name, rule, model] of [
+  ['not a GLB', 'glb', enc.encode('solid bench')],
+  ['a wrong length of the file', 'glb', lie((dv) => dv.setUint32(8, 1e9, true))],
+  ['a first part that is longer than the file', 'glb', lie((dv) => dv.setUint32(12, 0xfffffff0, true))],
+  ['a second part that is longer than the file', 'glb', lie((dv) => dv.setUint32(20 + dv.getUint32(12, true), 0xfffffff0, true))],
+  ['cut off', 'glb', glb.slice(0, 5000)],
+  ['glTF 1', 'glb', edited((j) => (j.asset.version = '1.0'))],
+  ['too many bytes', 'file-size', edited(() => {}, new Uint8Array(KINDS.fountain.bytes))],
+  ['a link to an outside image', 'outside-link', edited((j) => (j.images = [{ uri: 'https://example.org/a.png' }]))],
+  ['a link to an outside buffer', 'outside-link', edited((j) => (j.buffers[0].uri = '../../secret.bin'))],
+  ['an animation', 'content', edited((j) => (j.animations = [{ channels: [], samplers: [] }]))],
+  ['a camera', 'content', edited((j) => (j.cameras = [{ type: 'perspective' }]))],
+  ['a skeleton', 'content', edited((j) => (j.skins = [{ joints: [0] }]))],
+  ['shape keys', 'content', edited((j) => (j.meshes[0].primitives[0].targets = [{ POSITION: 0 }]))],
+  ['a light', 'content', edited((j) => (j.nodes[0].extensions = { KHR_lights_punctual: { light: 0 } }))],
+  ['copies that the file does not announce', 'content', edited((j) => (j.nodes[0].extensions = { EXT_mesh_gpu_instancing: { attributes: {} } }))],
+  ['glass that costs too much', 'content', edited((j) => (j.materials[0].extensions = { KHR_materials_transmission: {} }))],
+  ['a compressed mesh', 'compression', edited((j) => (j.extensionsUsed = ['KHR_draco_mesh_compression']))],
+  ['a part that lies outside the data', 'geometry', edited((j) => (j.bufferViews[0].byteLength = 1e9))],
+  ['more numbers than there are', 'geometry', edited((j) => (j.accessors[0].count = 1e9))],
+  ['numbers without data', 'geometry', edited((j) => delete j.accessors[0].bufferView)],
+  ['a triangle with a corner that does not exist', 'geometry', edited((j, bin) => u32(bin).setUint16(j.bufferViews[2].byteOffset, 60_000, true))],
+  ['a corner that is not a number', 'geometry', edited((_, bin) => u32(bin).setFloat32(0, NaN, true))],
+  ['nodes in a circle', 'geometry', edited((j) => (j.nodes[0].children = [0]))],
+  ['too many nodes', 'geometry', edited((j) => { j.nodes = Array.from({ length: 3000 }, () => ({ mesh: 0 })); j.scenes[0].nodes = j.nodes.map((_: unknown, i: number) => i); })],
+  ['no surface', 'geometry', edited((j) => (j.scenes[0].nodes = []))],
+  ['lines', 'geometry', edited((j) => (j.meshes[0].primitives[0].mode = 1))],
+  ['a material that does not exist', 'geometry', edited((j) => (j.meshes[0].primitives[0].material = 9))],
+  ['too many triangles, by using one mesh many times', 'triangles', edited((j) => { j.nodes = Array.from({ length: 100 }, () => ({ mesh: 0 })); j.scenes[0].nodes = j.nodes.map((_: unknown, i: number) => i); })],
+  ['too many materials', 'materials', edited((j) => { j.materials = Array.from({ length: 20 }, () => ({ pbrMetallicRoughness: { metallicFactor: 0 } })); j.meshes[0].primitives = j.materials.map((_: unknown, i: number) => ({ ...j.meshes[0].primitives[0], material: i })).concat(j.meshes[0].primitives.slice(1)); })],
+  ['an image that is huge', 'image-size', withImage(png(60_000, 60_000))],
+  ['an image that is not one', 'images', withImage(enc.encode('<svg onload="x"/>'))],
+  ['an image of another type than it says', 'images', withImage(png(64, 64), 'image/jpeg')],
+  ['too many images', 'images', edited((j) => (j.images = Array.from({ length: 20 }, () => ({ bufferView: j.bufferViews.length - 1, mimeType: 'image/png' }))), png(8, 8))],
+  ['centimetres', 'model-size', edited((j) => (j.nodes[0].scale = [100, 100, 100]))],
+  ['it floats', 'origin', edited((j) => (j.nodes[0].translation = [0, 0.5, 0]))],
+  ['its middle is not at 0', 'origin', edited((j) => (j.nodes[0].translation = [3, 0, 0]))],
+] as const satisfies readonly (readonly [string, Rule, Uint8Array])[])
+  test(`model.glb: ${name}`, () => {
+    const report = checkFiles(folder(fields, model));
+    // (what floats is also higher than it says)
+    if (name === 'it floats') assert.ok(rules(report).includes(rule));
+    else breaks(report, rule);
+  });
+
+test('model.glb: a foot in the ground for slopes, and an arm that hangs over', () => {
+  // 0.4 m of it are in the ground, 0.86 m over it
+  passes(checkFiles(folder({ ...fields, size: { ...fields.size, height: 0.86 }, collision: 'none' }, edited((j) => (j.nodes[0].translation = [0, -0.4, 0], j.nodes[0].scale = [1, 1.26 / 1.36, 1])))));
+  const deep = checkFiles(folder({ ...fields, size: { ...fields.size, height: 0.36 }, collision: 'none' }, edited((j) => (j.nodes[0].translation = [0, -1, 0]))));
+  breaks(deep, 'origin', /into the ground/);
+});
+
+test('model.glb: notes for what is allowed and looks wrong', () => {
+  const report = checkFiles(folder(fields, edited((j) => delete j.materials[0].pbrMetallicRoughness.metallicFactor)));
+  passes(report);
+  assert.match(report.notes[0]!.problem, /metal/);
+});
+
+test('nothing in a broken file makes the check throw', () => {
+  // the same changes each time
+  let seed = 7;
+  const rand = (n: number): number => (seed = (seed * 16807) % 2147483647) % n;
+  const zip = zipSync({ 'object.json': text(fields), 'model.glb': glb });
+  for (let i = 0; i < 400; i++) {
+    const [model, packed] = [glb.slice(), zip.slice()];
+    for (let k = 0; k < 4; k++) {
+      model[rand(i % 2 ? 3000 : model.length)] = rand(256);
+      packed[rand(packed.length)] = rand(256);
+    }
+    checkFiles(folder(fields, model));
+    checkZip(packed);
+  }
+  for (const v of [null, 1, 'x', [], {}, [1], { a: 1 }])
+    for (const key of ['asset', 'scenes', 'nodes', 'meshes', 'materials', 'textures', 'images', 'accessors', 'bufferViews', 'buffers', 'extensionsUsed']) checkFiles(folder(fields, edited((j) => (j[key] = v))));
+});
+
+test('the size of an image from its header', () => {
+  assert.deepEqual(imageHeader(png(640, 480)), { mimeType: 'image/png', width: 640, height: 480 });
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 1, 0xe0, 2, 0x80, 3]);
+  assert.deepEqual(imageHeader(jpeg), { mimeType: 'image/jpeg', width: 640, height: 480 });
+  const webp = (chunk: string, set: (dv: DataView) => void): Uint8Array => {
+    const b = new Uint8Array(30);
+    b.set(enc.encode('RIFF'));
+    b.set(enc.encode(`WEBP${chunk}`), 8);
+    set(u32(b));
+    return b;
+  };
+  const size = { mimeType: 'image/webp', width: 640, height: 480 };
+  assert.deepEqual(imageHeader(webp('VP8X', (dv) => (dv.setUint16(24, 639, true), dv.setUint16(27, 479, true)))), size);
+  assert.deepEqual(imageHeader(webp('VP8L', (dv) => (dv.setUint8(20, 0x2f), dv.setUint32(21, 639 | (479 << 14), true)))), size);
+  assert.deepEqual(imageHeader(webp('VP8 ', (dv) => (dv.setUint16(26, 640, true), dv.setUint16(28, 480, true)))), size);
+  for (let n = 0; n < 17; n++) assert.equal(imageHeader(jpeg.subarray(0, n)), undefined);
+});
+
+test('the command line: exit codes, how to correct it, links in a folder', async () => {
+  const lines: string[] = [];
+  const go = (...argv: string[]) => run({ argv, log: (l) => lines.push(l), show: async () => void lines.push('shown') });
+  assert.equal(await go('check', EXAMPLE), 0);
+  assert.match(lines.at(-1)!, /^OK/);
+  assert.equal(await go('show', EXAMPLE), 0);
+  assert.equal(lines.at(-1), 'shown');
+
+  const dir = path.join(testFolder('object-kit-'), 'broken');
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, OBJECT_JSON), text({ ...fields, author: '' }));
+  assert.equal(await go('check', dir), 1);
+  assert.ok(lines.some((l) => l.includes('no author')) && lines.some((l) => l.includes('Put it into the folder')));
+  lines.length = 0;
+  assert.equal(await go('show', dir), 1);
+  assert.ok(!lines.includes('shown'));
+  symlinkSync('/etc/hostname', path.join(dir, 'model.glb'));
+  assert.equal(await go('check', dir), 1);
+  assert.match(lines.at(-1)!, /is a link/);
+  for (const argv of [['check'], ['check', path.join(dir, 'nothing')], ['bake', dir], ['check', path.join(dir, OBJECT_JSON)]]) assert.equal(await go(...argv), 1);
+});

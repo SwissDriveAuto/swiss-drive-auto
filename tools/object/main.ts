@@ -25,7 +25,7 @@ export interface RunOptions {
   argv: string[];
   log?: (line: string) => void;
   /** Serves the page (replaceable in tests). */
-  show?: typeof showObject;
+  show?: (...args: Parameters<typeof showObject>) => Promise<unknown>;
 }
 
 /** The report as lines of text. */

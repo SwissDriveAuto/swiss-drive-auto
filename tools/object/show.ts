@@ -36,8 +36,8 @@ export function objectFiles(target: string): Plugin {
   };
 }
 
-/** Starts the server; it runs until the process ends. */
-export async function showObject(target: string, { port, open, log }: { port: number; open: boolean; log: (line: string) => void }): Promise<void> {
+/** Starts the server; it runs until the process ends, or until the function that it returns is called. */
+export async function showObject(target: string, { port, open, log }: { port: number; open: boolean; log: (line: string) => void }): Promise<() => Promise<void>> {
   const { createServer } = await import('vite');
   const server = await createServer({
     configFile: false,
@@ -50,4 +50,5 @@ export async function showObject(target: string, { port, open, log }: { port: nu
   });
   await server.listen();
   log(`Open http://127.0.0.1:${port}/object.html (Ctrl+C stops it).`);
+  return () => server.close();
 }

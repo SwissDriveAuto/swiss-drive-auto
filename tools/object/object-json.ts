@@ -97,7 +97,8 @@ function checkCollision(o: Record<string, unknown>, bad: Bad): void {
   const c = o.collision;
   if (c === 'none' || c === 'box') return;
   if (!Array.isArray(c) || !c.length || c.length > MAX_SHAPES) return bad('collision', 'collision', 'not a collision', `Write "none", "box" (a box of its whole size), or a list of at most ${MAX_SHAPES} shapes.`);
-  const size = isObj(o.size) ? Math.max(...[o.size.width, o.size.length, o.size.height].map((v) => (isNum(v) ? v : 0))) : 0;
+  const sides = isObj(o.size) ? [o.size.width, o.size.length, o.size.height] : [];
+  const size = sides.length && sides.every((v) => isNum(v)) ? Math.max(...(sides as number[])) : 0;
   c.forEach((s: unknown, i) => {
     const length = (v: unknown): boolean => isNum(v, 0.01, MAX_SIDE);
     const good = isObj(s) && isPair(s.at) && length(s.height) && (s.shape === 'box' ? length(s.width) && length(s.length) : s.shape === 'cylinder' && length(s.radius));
