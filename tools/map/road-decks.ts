@@ -34,6 +34,8 @@ export interface RawLine {
   zs: number[];
   /** Whether each end lies on the network's edge, not at an end of the line. */
   cut: [boolean, boolean];
+  /** How far the first and the last segment go on beyond such an edge, m. */
+  beyond?: [number, number];
   /** Carried over another road though its source line is not. */
   deck?: boolean;
   /** Where it runs under such a deck. */
@@ -209,9 +211,10 @@ function piece(l: RawLine, cum: readonly number[], s0: number, s1: number, deck:
  * their decks and the road between, and notes on the roads below where they
  * are crossed; also the motorways where they lie off the terrain, by the
  * heights of `detailedAt` (NaN where only coarse ones are known). `nodeKey` is
- * the network's key of a line end. The other lines are returned as they are.
+ * the network's key of a line end, `tapers` the lines beside each piece of a
+ * taper. The other lines are returned as they are.
  */
-export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: number) => number, nodeKey: (p: P2) => string, detailedAt = heightAt): RawLine[] {
+export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: number) => number, nodeKey: (p: P2) => string, detailedAt = heightAt, tapers: ReadonlyMap<RoadLine, readonly RoadLine[]> = new Map()): RawLine[] {
   const cums = lines.map((l) => stationsOf(l.pts));
   const crossings = crossingsOf(lines, cums, heightAt);
   const lengthOf = (i: number): number => cums[i]![cums[i]!.length - 1]!;
@@ -281,7 +284,7 @@ export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: n
     };
     note(unders, c.lower, [underUntil(-1), underUntil(1)]);
   }
-  const offs = offTerrain(lines, cums, (i) => [...(decks.get(i) ?? []), ...(unders.get(i) ?? [])], detailedAt, nodeKey);
+  const offs = offTerrain(lines, cums, (i) => [...(decks.get(i) ?? []), ...(unders.get(i) ?? [])], detailedAt, nodeKey, tapers);
   for (const [i, stretches] of offs) for (const { deck } of stretches) if (deck) note(decks, i, deck);
   return lines.flatMap((l, i) => {
     const under = unders.get(i);
