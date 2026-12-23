@@ -55,6 +55,18 @@ describe('the road of a gate', () => {
     assert.equal(height(roads, at(0, 0, NORTH), 540), 540);
   });
 
+  it('stands on a road along a steep slope, whatever the coarse terrain says there', () => {
+    const roads = new RoadNetwork([line([-100, 500, 0, 100, 500, 0])]);
+    for (const terrain of [494, 497, 500, 503, 508]) {
+      assert.equal(height(roads, at(0, 0, WEST), terrain), 500, `terrain at ${terrain}`);
+      assert.equal(height(roads, at(0, 2.5, WEST), terrain), 500, `beside the middle, terrain at ${terrain}`);
+    }
+    // two roads of a hairpin, one above the other on the slope: each gate on its own
+    const bends = new RoadNetwork([line([-100, 500, 0, 100, 500, 0]), line([-100, 506, -9, 100, 506, -9])]);
+    assert.equal(height(bends, at(0, 0, WEST), 503), 500);
+    assert.equal(height(bends, at(0, -9, WEST), 503), 506);
+  });
+
   it('follows a sloping deck, and stays level beside it', () => {
     const roads = new RoadNetwork([line([-100, 510, 0, 100, 530, 0], { carried: true })]);
     const pose = at(0, 0, WEST);
