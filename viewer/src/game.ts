@@ -1350,7 +1350,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const roads = roadsNow();
       if (t === undefined || !roads) return t;
       const at = (y: number, level?: Level) => (driving ? driving.groundAt(x, z, y, level) : roads.groundAt(x, z, y, t, undefined, level));
-      if (on) return groundOnLevel(roads, x, z, on, at);
+      if (on) return groundOnLevel(roads, x, z, on, at) ?? t;
       // a junction on a bridge is meant, not the road under it
       const near = Math.max(t, roads.junctionAt(x, z) ?? t);
       // over a low tunnel without a road on top, the road in the tunnel
