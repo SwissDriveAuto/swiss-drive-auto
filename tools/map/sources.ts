@@ -13,6 +13,8 @@ export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
 export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
 export const BOUNDARIES_COLLECTION = 'ch.swisstopo.swissboundaries3d';
+/** The OpenStreetMap additions (tools/osm-additions). */
+export const ADDITIONS_COLLECTION = 'org.openstreetmap.additions';
 export { ADDRESSES_COLLECTION, DHM25_COLLECTION };
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
@@ -29,6 +31,13 @@ export interface RasterTile {
 export interface SourceFile {
   entry: ManifestEntry;
   file: string;
+}
+
+/** The OpenStreetMap additions of a map block, or of a whole area made by tools/osm-import. */
+export interface AdditionsFile extends SourceFile {
+  rect: Rect;
+  /** SHA-256 of the contents of each table. */
+  tables: Readonly<Record<string, string>>;
 }
 
 const TILE_RE = /_(\d{4})-(\d{4})_(\d+(?:\.\d+)?)_2056/;
@@ -54,9 +63,14 @@ export interface SwisstopoFiles {
   boundaries: SourceFile[];
   /** The national heights (DHM25, zipped ASCII grid) for the national base; empty when not downloaded. */
   heightsNational: SourceFile[];
+  /** What OpenStreetMap adds (tools/osm-additions), of the areas that overlap; read only by a build that asks for it. */
+  additions: AdditionsFile[];
   /** Set when the files come from other open data than swisstopo's. */
   open?: OpenDataInfo;
 }
+
+/** What a source file's contents are known by: its checksum, else its name, size and date. Part of the keys of the build jobs that read it. */
+export const fingerprint = (f: { entry: { sha256?: string; size: number; itemDate: string }; file: string }): string => f.entry.sha256 ?? `${path.basename(f.file)}:${f.entry.size}:${f.entry.itemDate}`;
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
@@ -90,6 +104,12 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
       .filter((e) => e.collection === DHM25_COLLECTION && e.path.endsWith('.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
       .map((entry) => ({ entry, file: fileOf(entry) })),
+    additions: entries.flatMap((entry) => {
+      if (entry.collection !== ADDITIONS_COLLECTION || !entry.additions) return [];
+      const [minE, minN, maxE, maxN] = entry.additions.rect;
+      const rect = { minE, minN, maxE, maxN };
+      return rectsOverlap(rect, area) ? [{ entry, file: fileOf(entry), rect, tables: entry.additions.tables }] : [];
+    }),
   };
 }
 
