@@ -259,6 +259,8 @@ function osmFilesOf(inputs: OsmInputs, osm: OsmRecord | undefined, surveyedRails
   for (const layer of inputs.layers)
     for (const key of MANIFEST_KEYS[layer] ?? []) {
       // the tracks come from the roads file alone; surveyed tracks only hold nothing of OpenStreetMap
+      // built without `--osm` on roads that have lanes: the entry of the build that read them stays
+      if (osm?.[key] && !inputs.additions.length) continue;
       const open = key === 'rails' ? (surveyedRails ? [] : inputs.roads) : inputs.open;
       out[key] = [...open, ...(key === 'address' ? inputs.addresses : []), ...(osm?.[key] ? inputs.additions : [])].filter((f) => f.entry.sha256).map(record);
     }
@@ -308,7 +310,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
   /** What a layer needs of the additions: the objects, and with `--osm` the lanes of the roads that are drawn, cut into the terrain and painted on the ground. */
-  const readsLanes = !!opts.osm && (['objects', 'roads', 'terrain', 'ground'] as const).some((l) => layers.has(l));
+  const readsLanes = !!opts.osm && (['objects', 'roads', 'terrain', 'ground', 'rails'] as const).some((l) => layers.has(l));
   const plan = planWorld(area, origin, coverage, shape, inRegion, nationalPlan);
   // with the national base, imagery only for the region's tiles where some lies (the others show the game ground in every look)
   const imageryCells = new Set(files.imagery.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
@@ -721,7 +723,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const lanesDates = [...new Set(lanes.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
   const roadsOsm = tlm && (layers.has('terrain') || layers.has('roads')) ? lanesDates : (state.jobs.roads?.result.lanes as string[] | undefined);
   for (const j of jobs) {
-    const from = j.kind === 'ground' ? lanesDates : j.id === 'roads' || j.deps.includes('roads') ? roadsOsm : undefined;
+    const from = j.kind === 'ground' ? lanesDates : j.id === 'roads' || j.id === 'rails' || j.deps.includes('roads') ? roadsOsm : undefined;
     if (from?.length) j.notes = { ...j.notes, lanes: from, ...(j.id === 'roads' ? { matching: lanes.map((a) => readMatching(a.file)) } : {}) };
   }
 
@@ -1039,7 +1041,7 @@ function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect:
 }
 
 /** The layers whose files a job writes, of those that the lanes of OpenStreetMap can shape. */
-const LANE_LAYERS: Readonly<Record<string, readonly string[]>> = { roads: ['tunnels'], 'roads-tile': ['roads', 'roadLines'], terrain: ['terrain'], buildings: ['buildings'], ground: ['ground'] };
+const LANE_LAYERS: Readonly<Record<string, readonly string[]>> = { roads: ['tunnels'], 'roads-tile': ['roads', 'roadLines'], terrain: ['terrain'], buildings: ['buildings'], ground: ['ground'], /* its level crossings have the heights of the roads */ rails: ['rails'] };
 
 /** The manifest's `osm` entries of the layers that are made with the lanes and widths of OpenStreetMap, from the build state: the days of the extracts. */
 function lanesRecord(state: BuildState): OsmRecord {

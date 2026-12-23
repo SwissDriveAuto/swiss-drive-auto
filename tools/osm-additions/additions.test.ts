@@ -674,7 +674,12 @@ test('with --osm the roads and the ground get the lanes and widths, and without 
   const alone: WorldBuildOptions = { ...base, files: latest, layers: ['roads'], out: path.join(fx.dataDir, 'roads-only') };
   const { manifest: roads } = await buildWorld({ ...alone, osm: true });
   assert.deepEqual([roads.osm, roads.osmFiles], [{ roads: ['2026-03-04'], roadLines: ['2026-03-04'], tunnels: ['2026-03-04'] }, { roads: file, roadLines: file, tunnels: file }]);
-  const { manifest: bare } = await buildWorld(alone);
+  // the level crossings of the rail paths have the heights of these roads, also in a later build without --osm
+  for (const osm of [true, false]) {
+    const { manifest: rails } = await buildWorld({ ...alone, layers: ['rails'], osm });
+    assert.deepEqual([rails.osm!.rails, rails.osmFiles!.rails], [['2026-03-04'], file]);
+  }
+  const { manifest: bare } = await buildWorld({ ...alone, out: path.join(fx.dataDir, 'roads-bare') });
   assert.deepEqual([bare.osm, bare.osmFiles, bare.attribution], [undefined, undefined, '© swisstopo']);
 
   const again = await buildWorld(base);
