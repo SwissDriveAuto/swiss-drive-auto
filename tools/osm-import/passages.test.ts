@@ -4,7 +4,7 @@ import { buildRoadNetwork, profileAt } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { buildingModel, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
 import type { Row } from './features.ts';
-import { footprint, HEADROOM, passagesOf, posts } from './passages.ts';
+import { footprint, HEADROOM, passagesOf, posts, withoutLanes } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -23,7 +23,8 @@ const main = { objektart: '6m Strasse', richtungsgetrennt: 'Wahr', verkehrsbedeu
 function make(tags: Tags, outline: P2[], roads: Row[], { holes = [], on = ground, covered = [] }: { holes?: P2[][]; on?: (e: number, n: number) => number; covered?: Row[] } = {}): { model: BuildingModel; count: Record<string, number> } {
   const plain = buildingModel('b', tags, [outline, ...holes], on)!;
   const models: BuildingModel[] = [plain];
-  const count = openBuildings(models, [{ id: 'b', tags, polygon: [outline, ...holes], urban: 0 }], on, passagesOf(roads, on, covered));
+  const { roof, opening, ...rest } = openBuildings(models, [{ id: 'b', tags, polygon: [outline, ...holes], urban: 0 }], on, passagesOf(roads, on, covered));
+  const count = { roof, opening, ...(rest.corner || rest.left ? rest : {}) };
   return { model: models[0]!, count };
 }
 
@@ -192,12 +193,33 @@ test('one carriageway is one, wherever its pieces end', () => {
   }
 });
 
-test('a road that only cuts a corner of an outline leaves the building solid', () => {
+test('a public road that cuts a corner of a building takes the corner off, without an opening', () => {
   const house = block(5, 5, 10, 10);
-  // it touches the corner, then cuts 1.4 m, then runs through for 5.7 m
-  for (const [off, open] of [[0, 0], [-1, 0], [-4, 1]] as const) assert.equal(make({ building: 'yes' }, house, [road([[-10, off], [10, 20 + off]], 'public')]).count.opening, open, `${off}`);
-  // but not where the road is mapped as a passage
-  assert.equal(make({ building: 'yes' }, house, [road([[-10, -1], [10, 19]], 'covered')]).count.opening, 1);
+  const line = (off: number): P2[] => [[-10, off], [10, 20 + off]];
+  // it touches the corner, then cuts 1.4 m of it, then runs through for 5.7 m
+  for (const [off, count] of [[0, { roof: 0, opening: 0 }], [-1, { roof: 0, opening: 0, corner: 1, left: 0 }], [-4, { roof: 0, opening: 1 }]] as const) assert.deepEqual(make({ building: 'yes' }, house, [road(line(off), 'public')]).count, count, `${off}`);
+  const { model } = make({ building: 'yes' }, house, [road(line(-1), 'public')]);
+  // the wall ends beside the lane (5 m wide), and is a house as before: no wall over the lane, the roof on the walls
+  assert.ok(Math.abs(clearance(model, line(-1)) - 2.8) < 0.01, `${clearance(model, line(-1))}`);
+  assert.equal(model.standing, 5);
+  const over = (r: BuildingModel['roofs'][number]): boolean => covers(r[0] as unknown as number[][], [0.6, 9.4]);
+  assert.ok(!model.roofs.some(over) && model.roofs.some((r) => covers(r[0] as unknown as number[][], [6, 4])));
+  // a drive leaves it as it is, and a road mapped as a passage opens it
+  assert.deepEqual(make({ building: 'yes' }, house, [road(line(-1), 'service')]).count, { roof: 0, opening: 0 });
+  assert.equal(make({ building: 'yes' }, house, [road(line(-1), 'covered')]).count.opening, 1);
+  // a hut that would lose most of itself stays
+  assert.deepEqual(make({ building: 'yes' }, block(1.5, 8.5, 3, 3), [road(line(-1), 'public')]).count, { roof: 0, opening: 0, corner: 0, left: 1 });
+});
+
+test('a building without the lanes keeps its courtyard', () => {
+  const lane: P2[] = [[-1, 7], [4, 12], [1, 15], [-4, 10]];
+  const yard = block(5, 5, 2, 2).reverse();
+  const cut = withoutLanes([block(5, 5, 10, 10), yard], [lane])!;
+  assert.equal(cut.length, 2);
+  // the corner is a triangle of 2 m
+  assert.ok(Math.abs(area(cut[0]!.slice(0, -1)) - 98) < 1e-6 && Math.abs(area(cut[1]!.slice(0, -1)) - 4) < 1e-6);
+  // a lane through the middle would leave two buildings
+  assert.equal(withoutLanes([block(5, 5, 10, 10)], [[[-5, 4], [15, 4], [15, 5], [-5, 5]]]), undefined);
 });
 
 test('a passage is high enough over a crest between its ends', () => {

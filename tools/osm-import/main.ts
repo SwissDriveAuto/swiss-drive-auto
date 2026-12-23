@@ -320,7 +320,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
   const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => r.pass === 'covered')), look);
-  log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening`);
+  log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening, ${over.corner} without the corner in the lane${over.left ? `, ${over.left} left with it` : ''}`);
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
@@ -343,7 +343,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     },
     // the cuts stay listed, those of the manifest as it is now: one may have been added during the import
   }, (current) => [...current.filter((x) => x.collection === EXTRACT_COLLECTION), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
-  // ---- the crossings and lamps, matched with the roads just written
+  // ---- the street objects, matched with the roads just written
   const { roads: [written] } = await readSwisstopoFiles(sources, area.rect);
   // (a strip read the data round its cells only, and its blocks reach far into the country)
   const units = lv95 ? blocksOfCells(strip?.build ?? keys).map((b) => ({ name: b.id, rect: blockRect(b) })) : [{ name: 'area', rect: area.rect }];
