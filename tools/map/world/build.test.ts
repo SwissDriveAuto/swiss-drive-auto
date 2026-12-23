@@ -84,8 +84,12 @@ describe('world build', () => {
     const mapOnly = async (name: string, files: typeof opts.files) => (await buildWorld({ ...opts, out: path.join(fx.dataDir, name), files, layers: ['map'], levels: [0] })).manifest.sources.map((x) => x.dataset);
     assert.deepEqual(await mapOnly('world-map-swiss', opts.files), ['swissALTI3D', 'SWISSIMAGE', 'swissTLM3D']);
     const [tlm] = opts.files.roads;
-    const joined = { ...opts.files, terrain, roads: [{ ...tlm!, entry: { ...tlm!.entry, open: 'part' as const } }], open: { ...open, mixed: true, datasets: { ...open.datasets, 'ch.swisstopo.swisstlm3d': 'OpenStreetMap and ESA WorldCover' } } };
+    const joined = { ...opts.files, terrain, roads: [{ ...tlm!, entry: { ...tlm!.entry, open: 'part' as const, sha256: 'f'.repeat(64) } }], open: { ...open, mixed: true, datasets: { ...open.datasets, 'ch.swisstopo.swisstlm3d': 'OpenStreetMap and ESA WorldCover' } } };
     assert.deepEqual(await mapOnly('world-map-mixed', joined), ['swissALTI3D', 'Copernicus DEM GLO-30', 'SWISSIMAGE', 'swissTLM3D', 'OpenStreetMap and ESA WorldCover']);
+    // the record of the files with OpenStreetMap data, per layer: the open roads, not swisstopo's
+    const record = async (files: typeof opts.files) => (await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-record'), files, layers: ['terrain'], levels: [0] })).manifest.osmFiles;
+    assert.deepEqual(await record(joined), { terrain: [{ path: tlm!.entry.path, sha256: 'f'.repeat(64), size: tlm!.entry.size }] });
+    assert.equal(await record(opts.files), undefined, 'built again from swisstopo data alone');
     const local = await build('world-open-local', { ...open, frame });
     assert.deepEqual([local.crs.horizontal, local.crs.vertical, 'projection' in local.crs && local.crs.projection], ['local', 'EGM2008', frame]);
   });

@@ -402,7 +402,7 @@ test('cut, build, build again without it', async (t) => {
 
   const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
   const plain = (await buildWorld({ ...base, out: path.join(fx.dataDir, 'plain') })).manifest;
-  assert.deepEqual(['objects' in plain, 'osm' in plain, plain.attribution], [false, false, '© swisstopo']);
+  assert.deepEqual(['objects' in plain, 'osm' in plain, 'osmFiles' in plain, plain.attribution], [false, false, false, '© swisstopo']);
   await assert.rejects(buildWorld({ ...base, osm: true }), /no OpenStreetMap additions for all of the area/);
 
   const first = await cut();
@@ -421,6 +421,8 @@ test('cut, build, build again without it', async (t) => {
   assert.deepEqual(m.osm, { objects: ['2026-02-03'] });
   assert.equal(m.attribution, `© swisstopo; ${OSM_CREDIT}`);
   assert.deepEqual(m.sources, plain.sources);
+  // what the publisher offers with the layer
+  assert.deepEqual(m.osmFiles, { objects: [{ path: first.path, sha256: first.sha256, size: first.size }] });
   assert.ok(plain.raceBuild?.[0]?.groups.roads);
   const { objects: objectsId, ...others } = m.raceBuild![0]!.groups;
   assert.match(objectsId!, /^[0-9a-f]{8}$/);
@@ -452,6 +454,10 @@ test('cut, build, build again without it', async (t) => {
   const laterBoth = await buildWorld({ ...both, files: await read() });
   assert.deepEqual([laterBoth.run.built, laterBoth.manifest.osm, laterBoth.manifest.survey?.roads], [0, { objects: ['2026-02-09'] }, [{ canton: 'XX', date: '2026-12-02' }]]);
   assert.match(laterBoth.manifest.attribution, /XX.*OpenStreetMap/);
+  await buildWorld(opts);
+  // without --osm the record goes with the layer
+  const off = (await buildWorld({ ...base, files: await read() })).manifest;
+  assert.deepEqual(['objects' in off, 'osm' in off, 'osmFiles' in off], [false, false, false]);
   await buildWorld(opts);
   // the layer alone: on the roads of the package only
   const alone = { ...opts, layers: ['objects' as const] };

@@ -55,6 +55,9 @@ const CONTENT_TYPES: Record<string, string> = {
   jpg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
+  // the source files behind layers with OpenStreetMap data
+  gpkg: 'application/geopackage+sqlite3',
+  zip: 'application/zip',
 };
 
 /** The content type of a published file type; throws on an unknown one (the publisher must know every type it uploads). */
