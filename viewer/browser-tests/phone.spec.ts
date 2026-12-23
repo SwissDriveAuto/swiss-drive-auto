@@ -64,6 +64,7 @@ const faults = (game: Game, selector: string) =>
       const hit = e.matches('[type=checkbox], [type=radio]') ? (e.closest('label') ?? e).getBoundingClientRect() : r;
       if (hit.width < 23.5 || hit.height < 23.5) out.push(`target ${Math.round(hit.width)} × ${Math.round(hit.height)}: ${name(e)}`);
       if (e.matches(':is(.map-buttons, .settings-actions, .confirm-buttons, .map-top-line, .map-menu-list, .players-add) button, .race-prompt-action, #settings-button') && r.height < 43.5) out.push(`a main button ${Math.round(r.height)} px high: ${name(e)}`);
+      if (e.matches('.map-buttons button, #settings-button') && r.width < 43.5) out.push(`a main button ${Math.round(r.width)} px wide: ${name(e)}`);
       if (e.matches('.panel-close')) {
         const on = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         if (on && on !== e) out.push(`its × lies under ${name(on)}`);

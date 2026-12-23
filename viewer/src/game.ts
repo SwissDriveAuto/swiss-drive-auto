@@ -346,9 +346,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- settings (before the renderer: its antialiasing, resolution and quality)
 
-  /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
   /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`); a saved or a visit's quality wins. */
   const defaults = defaultOptions(deviceQuality({ coarsePointer: window.matchMedia('(pointer: coarse)').matches, width: window.screen.width, height: window.screen.height }));
+  /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
   const storedSettings = loadSettings(settingsStorage, defaults);
   let settings: Settings = storedSettings.settings;
   // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)

@@ -1795,7 +1795,8 @@ kbd {
     min-height: 24px !important;
   }
   /* what can be narrower than that: the × and the icons, the boxes to tick. Not the text buttons: a min-width would let their words be cut */
-  .yourmap-game :is(.panel-close, #stats-close, .icon-button, .clear, input[type='checkbox'], input[type='radio'], .settings-panel a) {
+  .yourmap-game :is(.panel-close, .icon-button, .clear, input[type='checkbox'], input[type='radio'], .settings-panel a),
+  .yourmap-game #stats-close {
     min-width: 24px !important;
   }
   .yourmap-game .settings-panel a {
