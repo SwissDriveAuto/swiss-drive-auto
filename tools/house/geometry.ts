@@ -68,7 +68,7 @@ export function bbox2(points: readonly Vec2[]): { min: Vec2; max: Vec2 } {
   return { min, max };
 }
 
-/** The convex ring `poly` (positive signed area) moved inwards by `d` m on every edge; outwards when `d` is negative. */
+/** The convex ring `poly` (positive signed area) moved inwards by `d` m on every edge; outwards when `d` is negative. (Also right for a ring with inner corners while `d` is small against its edges.) */
 export function insetConvex(poly: readonly Vec2[], d: number): Vec2[] {
   const n = poly.length;
   // each edge's line moved inwards: point and direction

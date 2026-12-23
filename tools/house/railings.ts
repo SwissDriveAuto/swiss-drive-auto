@@ -5,7 +5,7 @@
  * stands there). The handrail and posts stop the player; the thin balusters
  * under it do not, so nobody gets caught on them.
  */
-import { add2, distToSegment, dot2, EPS, len2, pointInPolygon, scale2, signedArea, sub2, type Vec3 } from './geometry.ts';
+import { add2, distToSegment, dot2, EPS, insetConvex, len2, orient, pointInPolygon, scale2, signedArea, sub2, type Vec3 } from './geometry.ts';
 import type { SceneNode } from './gltf.ts';
 import { Mesh } from './mesh.ts';
 import { levelMap, wallFrame, wallTopAt } from './model.ts';
@@ -151,6 +151,9 @@ function ringEdges(ring: readonly Vec2[]): { a: Vec2; b: Vec2; out: Vec2 }[] {
   });
 }
 
+/** Edges of a ring moved inwards by `d`, so that the railings on them meet at the corners. */
+const railLines = (ring: readonly Vec2[], d: number) => ringEdges(insetConvex(orient(ring, 1), d));
+
 /** Handrails and balusters of the flights and landings of a stair. */
 export function buildStairRailing(plan: Plan, stair: Stair): SceneNode[] {
   if (stair.railing === false) return [];
@@ -185,11 +188,10 @@ export function buildStairRailing(plan: Plan, stair: Stair): SceneNode[] {
       height += rise;
     } else {
       const y = height;
-      for (const e of ringEdges(part.outline)) {
-        const o = scale2(e.out, -INSET);
+      for (const e of railLines(part.outline, INSET)) {
         const joined = (p: Vec2) =>
           joints.some(([a, b]) => distToSegment(p, a, b).dist < 0.1) || landings.some((l) => l !== part && pointInPolygon(add2(p, scale2(e.out, 0.1)), l.outline));
-        guard({ a: add2(e.a, o), b: add2(e.b, o), drop: e.out, foot: () => y, rail: () => y + FLAT_RAIL }, joined);
+        guard({ a: e.a, b: e.b, drop: e.out, foot: () => y, rail: () => y + FLAT_RAIL }, joined);
       }
     }
   }
@@ -209,7 +211,7 @@ export function buildStairwellRailings(plan: Plan, level: Level): SceneNode[] {
       const own = stairs.filter((s) => s.parts.some((p) => (p.type === 'flight' ? touches(p.to) : p.outline.some(touches))));
       if (!own.some((s) => s.railing !== false)) return [];
       const railing = new Railing();
-      for (const e of edges) {
+      for (const e of railLines(hole.outline, -INSET)) {
         const dir = scale2(sub2(e.b, e.a), 1 / len2(sub2(e.b, e.a)));
         const arrives = (p: Vec2) =>
           own.some((s) => {
@@ -218,8 +220,7 @@ export function buildStairwellRailings(plan: Plan, level: Level): SceneNode[] {
             const [a, b] = crossEdge(last, 'to', last.width ?? s.width);
             return distToSegment(p, a, b).dist < 0.15 && Math.abs(dot2(flightDir(last), dir)) < 0.7;
           });
-        const o = scale2(e.out, INSET);
-        const edge: Edge = { a: add2(e.a, o), b: add2(e.b, o), drop: scale2(e.out, -1), foot: () => level.elevation, rail: () => level.elevation + FLAT_RAIL };
+        const edge: Edge = { a: e.a, b: e.b, drop: scale2(e.out, -1), foot: () => level.elevation, rail: () => level.elevation + FLAT_RAIL };
         for (const [t0, t1] of openRuns(edge, (p) => !arrives(p) && !atWall(plan, levels, p, dir, level.elevation))) railing.add(edge, t0, t1);
       }
       return railing.nodes(plan, `railing/${hole.id}`, { id: hole.id });
