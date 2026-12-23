@@ -2391,7 +2391,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels), in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
+   * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
    * is not waited for. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): DriveData {
