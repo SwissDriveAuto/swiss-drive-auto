@@ -7,6 +7,8 @@ import { describe, it } from 'node:test';
 import { gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
 import { ClassRaster, clearanceField, groundTile, nudgeTree, widenRect, type ClearLine } from './ground.ts';
 import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
+import type { CoverArea } from './survey-cover.ts';
+import type { Polygon } from '../../lib/geometry.ts';
 
 const E = 2600000;
 const N = 1200000;
@@ -189,6 +191,86 @@ describe('ground tile from swissTLM3D', () => {
       for (let n = 0; n < 99; n++) assert.ok(Math.abs(big(99, n) - (town(99, n) + town(99, n + 0.5) + town(99.5, n) + town(99.5, n + 0.5)) / 4) <= 0.26, `${n}`);
       const east = at({ minE: E + 100, minN: N, maxE: E + 200, maxN: N + 100 }, { pavements: { built } });
       for (let n = 0.25; n < 100; n += 0.5) assert.equal(east(0.2, n), town(99.8, n), `at the edge, ${n}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('paints the areas of the cadastral survey where it has data, and the rule beside it', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      // a street of 5 m along N + 50; the survey knows the land west of E + 60
+      writeRoadsGpkg(file, [{ objektart: '4m Strasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] }]);
+      const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
+      const cover: CoverArea[] = [
+        { kind: 'road', polygon: box(-50, 45, 60, 53) },
+        // a farm track goes off to the south
+        { kind: 'road', polygon: box(5, 0, 9, 45) },
+        { kind: 'pavement', polygon: box(-50, 53, 60, 56) },
+        { kind: 'island', polygon: box(20, 40, 26, 45) },
+        { kind: 'island', polygon: box(30, 20, 45, 45) },
+        { kind: 'paved', polygon: box(20, 60, 50, 80) },
+        { kind: 'vineyard', polygon: box(0, 85, 50, 100) },
+      ];
+      const at = (built: number, areas = cover, r = rect) => {
+        const { tile } = groundTile(r, 200, { gpkg: file, buildings: [{ c: [E + 10, N + 62, E + 16, N + 62, E + 16, N + 68, E + 10, N + 68].map((v, i) => v + (i % 2 ? 0 : 60)) }, { c: [E + 6, N + 62, E + 12, N + 62, E + 12, N + 68, E + 6, N + 68] }], trees: false, pavements: { built: () => built }, survey: { areas: () => areas, covered: (e) => e < E + 60, built: () => built } });
+        const share = (c: GroundChannel) => (e: number, n: number) => groundShare(tile, c, Math.floor(((E + e - r.minE) / 100) * 200), 199 - Math.floor(((N + n - r.minN) / 100) * 200));
+        return { asphalt: share('asphalt'), gravel: share('gravel'), clear: (e: number, n: number) => clearanceAt(tile, (E + e - r.minE) / 100, (r.maxN - N - n) / 100, 0)! };
+      };
+      const town = at(0.2);
+      assert.deepEqual([[15, 46], [15, 54], [15, 57], [30, 70], [7, 10]].map(([e, n]) => town.asphalt(e!, n!)), [1, 1, 0, 1, 1], 'road area, pavement, garden, yard, road area in a town');
+      assert.deepEqual([[23, 42], [38, 30]].map(([e, n]) => [town.asphalt(e!, n!), town.gravel(e!, n!)]), [[0, 1], [0, 0]], 'a small island is of stone, a large one grass');
+      assert.equal(town.asphalt(80, 47), 1, 'the pavement of the rule where the survey has no data');
+      assert.deepEqual([town.gravel(4, 65), town.gravel(78, 65)], [0, 1], 'the ring around a building only without the survey');
+      const country = at(0.01);
+      assert.deepEqual([country.asphalt(7, 40), country.asphalt(7, 10), country.asphalt(30, 70), country.gravel(30, 70), country.asphalt(80, 47)], [1, 0, 0, 1, 0], 'near the road, the track, the yard, no rule');
+      // the drawn edge with its shoulder is at N + 52.95, that of the road area in the south at N + 45
+      assert.ok(Math.abs(town.clear(15, 43) - 2) < 0.2, `${town.clear(15, 43)}`);
+      assert.ok(town.clear(15, 46) < 0 && town.clear(23, 42) < 0 && town.clear(38, 30) < 0, 'road areas and islands count as road');
+      assert.ok(country.clear(7, 10) > 5, 'the track does not');
+      const east = at(0.2, cover, { minE: E + 25, minN: N, maxE: E + 125, maxN: N + 100 });
+      for (let n = 0.25; n < 100; n += 0.5) assert.deepEqual([east.asphalt(40.25, n), east.gravel(40.25, n), east.clear(40.25, n)], [town.asphalt(40.25, n), town.gravel(40.25, n), town.clear(40.25, n)], `another tile, ${n}`);
+      const empty = at(0.2, []);
+      assert.deepEqual([empty.asphalt(15, 46), empty.asphalt(15, 54)], [0, 0], 'the survey says that there is nothing');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('gives the area of a road the surface of the road on the ground beside it, and nothing of a bridge to the ground', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      let files = 0;
+      const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
+      /** The asphalt at some places of a town. */
+      const asphalt = (roads: RoadFeature[], areas: CoverArea[], at: number[][], decks: [number, number][][] = []): number[] => {
+        const file = path.join(dir, `${files++}.gpkg`);
+        writeRoadsGpkg(file, roads);
+        const { tile } = groundTile(rect, 200, { gpkg: file, buildings: [], trees: false, pavements: { built: () => 0.2, decks }, survey: { areas: () => areas, covered: () => true, built: () => 0.2 } });
+        return at.map(([e, n]) => groundShare(tile, 'asphalt', Math.floor(e! * 2), 199 - Math.floor(n! * 2)));
+      };
+      // a track of 3.5 m from west to east, drawn from N + 48.25 to 51.75; the survey has it 7 m wide
+      const track: RoadFeature = { objektart: '3m Strasse', belagsart: 'Natur', points: [[E - 50, N + 50, 500], [E + 150, N + 50, 500]] };
+      const area: CoverArea = { kind: 'road', polygon: box(-50, 46.5, 150, 53.5) };
+      assert.deepEqual(asphalt([track], [area], [[10, 53], [50, 47], [90, 50]]), [0, 0, 0], 'no strips of asphalt beside a track in a town');
+      // a paved street of 9 m to the north, from N + 60 on: it has the part of the area that is nearer to its edge
+      const street: RoadFeature = { objektart: '8m Strasse', points: [[E - 50, N + 64.5, 500], [E + 150, N + 64.5, 500]] };
+      assert.deepEqual(asphalt([track, street], [{ kind: 'road', polygon: box(-50, 46.5, 150, 69) }], [[50, 53], [50, 58.5]]), [0, 1]);
+      assert.deepEqual(asphalt([track], [{ kind: 'road', polygon: box(0, 70, 40, 100) }], [[20, 90]]), [1], 'a square with no road near');
+
+      // a bridge of 9 m from south to north
+      const line: [number, number, number][] = [[E + 50, N - 50, 510], [E + 50, N + 150, 510]];
+      const bridge: RoadFeature = { objektart: '8m Strasse', kunstbaute: 'Bruecke', points: line };
+      const beside = [[50, 53], [57, 53], [43, 47]];
+      assert.deepEqual(asphalt([track, bridge], [area], beside).slice(1), [0, 0], 'nor where a bridge goes over it');
+      const over: CoverArea[] = [{ kind: 'road', polygon: box(43, -50, 57, 150) }, { kind: 'pavement', polygon: box(54.5, -50, 57, 150) }];
+      assert.deepEqual(asphalt([bridge], over, [[44, 20], [55.75, 20]]), [0, 0], 'the edge and the pavement of a bridge are not on the ground below it');
+      const deck: [number, number][] = [[E + 50, N], [E + 50, N + 50]];
+      assert.deepEqual(asphalt([{ objektart: '8m Strasse', points: line }], over, [[55.75, 20], [55.75, 80]], [deck]), [0, 1], 'the same on a deck that the data does not mark, but not beside it');
+      // the street of N + 64.5 goes under the bridge, with a pavement of its own from N + 57 to 60; the bridge ends at N + 90
+      const under = asphalt([street, { ...bridge, points: [line[0]!, [E + 50, N + 90, 510]] }, { objektart: '8m Strasse', points: [[E + 50, N + 90, 510], line[1]!] }], [...over, { kind: 'pavement', polygon: box(0, 57, 100, 60) }], [[52, 58], [56, 58], [80, 58], [55.75, 92], [55.75, 80]]);
+      assert.deepEqual(under, [1, 1, 1, 1, 0], 'the pavement of the street below stays, and that at the end of the bridge');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

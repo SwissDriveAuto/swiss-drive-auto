@@ -78,6 +78,7 @@ import { regionTest } from './region.ts';
 import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 import { readRoadWidths, type RoadWidth } from '../../survey/format.ts';
 import { widthStats } from '../width-stats.ts';
+import { surveyCover, type SurveyCover } from './survey-cover.ts';
 
 export const GENERATOR = 'your-map-your-rules world build';
 
@@ -158,7 +159,7 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare; decks?: Map<string, P2[][]> } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare; decks?: Map<string, P2[][]>; cover?: SurveyCover } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -179,6 +180,9 @@ const NO_TOWN = new Set(['Treibhaus', 'Lagertank', 'Mauer gross', 'Mauer gross g
 /** The built-over share of the land by the building outlines of swissTLM3D: of the whole country, so it is the same on both sides of a block's edge. */
 const builtShareOf = (ctx: JobContext, gpkg: string): BuiltShare =>
   (worker(ctx).built ??= builtShareFrom((r) => featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', ['objektart'], r, 'geom', { optional: true }).flatMap((f) => (NO_TOWN.has(f.objektart as string) || !(f.geom instanceof Uint8Array) ? [] : parseGpkg(f.geom).polygons))));
+
+/** The areas of the survey for the ground, in a build with the survey. */
+const coverOf = (ctx: JobContext, gpkg: string): SurveyCover | undefined => (ctx.survey ? (worker(ctx).cover ??= surveyCover(ctx.survey.file, builtShareOf(ctx, gpkg))) : undefined);
 
 /** The roads of a shard that a bridge or a deck carries. */
 async function decksIn(ctx: JobContext, file: string): Promise<P2[][]> {
@@ -1220,6 +1224,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     }
   }
   const widths = widthsOf(ctx);
+  const survey = gpkg ? coverOf(ctx, gpkg) : undefined;
   const decks = def.pavements ? (await Promise.all(def.shards.map((f) => decksIn(ctx, f)))).flat() : [];
   const near = pad(def.rect, 30);
   const inside = buildings.filter((b) => {
@@ -1227,7 +1232,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     const ns = [b.c[1]!, b.c[3]!, b.c[5]!, b.c[7]!];
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

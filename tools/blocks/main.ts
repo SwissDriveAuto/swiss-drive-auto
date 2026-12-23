@@ -80,8 +80,9 @@ Commands:
 Options:
   --imagery <q>      download: low (2 m, default; roof colours), high (10 cm, large) or none.
   --aerial           build: also the aerial imagery tiles (the Y key); a block keeps it once built with it.
-  --survey           build: with the road widths measured in the cadastral survey, in blocks with a cut
-                     (survey-cut); give it at every build of such a block, or its roads lose them.
+  --survey           build: with the road widths, pavements, traffic islands and yards of the cadastral
+                     survey, in blocks with a cut (survey-cut); give it at every build of such a
+                     block, or it loses them.
   --osm              build: also the objects of OpenStreetMap (osm-cut first); without it they are left out.
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
