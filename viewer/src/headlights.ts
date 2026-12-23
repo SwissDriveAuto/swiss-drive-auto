@@ -196,8 +196,9 @@ export class TailLight {
 export interface LampUniforms {
   /** Their light, × the material's colour. */
   light: { value: Vector3 };
-  /** The share of the headlights that reaches the group. */
+  /** The share of the headlights and of the street's light that reaches the group. */
   beam: { value: number };
+  street: { value: number };
 }
 
 /**
@@ -213,10 +214,10 @@ export function lightAtNight(material: Material, uniforms: NightUniforms, opts: 
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms, lamps ? { vtLamps: lamps.light, vtLampsBeam: lamps.beam } : {});
+    Object.assign(shader.uniforms, uniforms, lamps ? { vtLamps: lamps.light, vtLampsBeam: lamps.beam, vtLampsStreet: lamps.street } : {});
     // the place and the direction in the world, from the view's (every built-in lit material has them)
     const at = 'cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz';
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${HEADLIGHTS_GLSL}${LAMP_LIGHT_GLSL}\nuniform vec3 vtUnlit;${lamps ? '\nuniform vec3 vtLamps;\nuniform float vtLampsBeam;' : ''}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${HEADLIGHTS_GLSL}${LAMP_LIGHT_GLSL}\nuniform vec3 vtUnlit;${lamps ? '\nuniform vec3 vtLamps;\nuniform float vtLampsBeam;\nuniform float vtLampsStreet;' : ''}`);
     if (unlit) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -233,10 +234,14 @@ export function lightAtNight(material: Material, uniforms: NightUniforms, opts: 
     } else {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <aomap_fragment>',
-        `if (vtHeadReach > 0.0 || vtStreetLight.r > 0.0) {
+        `// (a material that is partly under ground says where: road-material.ts)
+#ifndef VT_OPEN
+#define VT_OPEN 1.0
+#endif
+  if (vtHeadReach > 0.0 || vtStreetLight.r > 0.0) {
     vec3 vtFace = (vec4(normal, 0.0) * viewMatrix).xyz;
     vec3 vtFrom = ${at};
-    reflectedLight.directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace) + vtStreetLit(vtFrom, vtFace))${lamps ? ' * vtLampsBeam' : ''};
+    reflectedLight.directDiffuse += diffuseColor.rgb * (vtHeadlights(vtFrom, vtFace)${lamps ? ' * vtLampsBeam' : ''} + vtStreetLit(vtFrom, vtFace) * VT_OPEN${lamps ? ' * vtLampsStreet' : ''});
   }
 ${lamps ? '  reflectedLight.indirectDiffuse += diffuseColor.rgb * vtLamps * (0.8 + 0.2 * (vec4(normal, 0.0) * viewMatrix).y);\n' : ''}#include <aomap_fragment>`,
       );

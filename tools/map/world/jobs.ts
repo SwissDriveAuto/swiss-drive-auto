@@ -55,9 +55,9 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { ADDITIONS_MARGIN, readObjects } from '../../osm-additions/format.ts';
-import { featuresInRect, parseGpkg, parseGpkgLines } from '../geopackage.ts';
+import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
-import { placeObjects } from './objects.ts';
+import { placeObjects, type SourceLine } from './objects.ts';
 import { OBJECTS_FILES, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectsFile } from './objects-format.ts';
 import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
@@ -940,6 +940,11 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
 /** What a tile's lines and buildings are read around it, m: farther than an object is moved. */
 const OBJECTS_REACH = ADDITIONS_MARGIN + 10;
 
+const sourceLine = (l: Polyline3): SourceLine => {
+  const at = Array.from({ length: l.length / 3 }, (_, i) => i * 3);
+  return { pts: at.map((i) => [l[i]!, l[i + 1]!] as const), zs: at.map((i) => l[i + 2]!) };
+};
+
 async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobContext): Promise<JobResult> {
   const file = OBJECTS_FILES.replace('{x}_{y}', def.id);
   const around = pad(def.rect, ADDITIONS_MARGIN);
@@ -949,10 +954,10 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const dates = [...new Set(def.additions.map((a) => a.date))].sort();
   const gpkg = objects.length && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
-  const sources = new Map<string, [number, number][][]>();
+  const sources = new Map<string, SourceLine[]>();
   if (gpkg && named.size)
     for (const row of featuresInRect(gpkg, ROADS_TABLE, ['uuid'], pad(def.rect, OBJECTS_REACH)) as { uuid: string; geom: Uint8Array }[])
-      if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map((l) => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!])));
+      if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map(sourceLine));
   const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
   const r = placeObjects({ rect: def.rect, origin: ctx.origin, objects, lines: (await loadShards([def.shard])).lines, sources, buildings });
   if (!r.objects.length) {

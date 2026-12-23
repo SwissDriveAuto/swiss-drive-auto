@@ -72,6 +72,9 @@ export interface SwisstopoFiles {
 /** What a source file's contents are known by: its checksum, else its name, size and date. Part of the keys of the build jobs that read it. */
 export const fingerprint = (f: { entry: { sha256?: string; size: number; itemDate: string }; file: string }): string => f.entry.sha256 ?? `${path.basename(f.file)}:${f.entry.size}:${f.entry.itemDate}`;
 
+/** The swissTLM3D releases, newest first: a build reads the first one. */
+export const roadEntries = (entries: readonly ManifestEntry[]): ManifestEntry[] => entries.filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip')).sort((a, b) => b.itemDate.localeCompare(a.itemDate));
+
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
   const fileOf = (entry: ManifestEntry): string => (path.isAbsolute(entry.path) ? entry.path : path.join(swisstopoDir, entry.path));
@@ -88,10 +91,7 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
     buildings: entries
       .filter((e) => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip'))
       .map((entry) => ({ entry, file: fileOf(entry) })),
-    roads: entries
-      .filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip'))
-      .sort((a, b) => b.itemDate.localeCompare(a.itemDate))
-      .map((entry) => ({ entry, file: fileOf(entry) })),
+    roads: roadEntries(entries).map((entry) => ({ entry, file: fileOf(entry) })),
     addresses: entries
       .filter((e) => e.collection === ADDRESSES_COLLECTION && e.path.endsWith('.csv.zip'))
       .sort((a, b) => b.itemDate.localeCompare(a.itemDate))

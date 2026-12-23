@@ -13,7 +13,7 @@
  *   points to those already there.
  */
 import type { Material } from 'three';
-import { FACADE_MATERIALS, FACADE_UNIT, type FacadeMaterial } from '../../tools/map/facade-style.ts';
+import { FACADE_MATERIALS, FACADE_UNIT, roomForWindows, type FacadeMaterial } from '../../tools/map/facade-style.ts';
 
 /** The share of the windows lit in the evening, per wall material, in a house as busy as most. */
 const LIT: Readonly<Record<FacadeMaterial, number>> = { plaster: 0.42, stone: 0.36, wood: 0.36, industrial: 0.2, modern: 0.46, shed: 0, block: 0.5, town: 0.46 };
@@ -112,8 +112,8 @@ export function townLightsOn(material: Material): void {
  * What the windows of a building tile's walls light on the ground, per piece
  * of wall that stands on it (lamp-light.ts `SPILL_STRIDE`): from the
  * attributes the facades are drawn from. Hidden buildings have none, and
- * neither has a wall without room for windows or one that stands on a roof.
- * `terrain`: the ground's height.
+ * neither has a wall without room for windows or one that stands on a roof,
+ * nor one where the ground's height (`terrain`) is not known yet.
  */
 export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<number>, shape: ArrayLike<number>, index: ArrayLike<number>, terrain: (x: number, z: number) => number | undefined): Float32Array {
   const out: number[] = [];
@@ -141,11 +141,12 @@ export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<numbe
     if (feet < 2) continue;
     const [ax, az, bx, bz] = [position[left * 3]!, position[left * 3 + 2]!, position[right * 3]!, position[right * 3 + 2]!];
     const length = Math.hypot(bx - ax, bz - az);
-    // (short walls have no windows)
-    if (length < 2) continue;
-    // (its eaves stand this high over the ground)
-    if ((shape[a * 4]! - facade[a * 4 + 2]!) * FACADE_UNIT < 2.6) continue;
-    if (Math.abs((terrain((ax + bx) / 2, (az + bz) / 2) ?? ground) - ground) > 2.5) continue;
+    // (a sliver of a wall)
+    if (length < 0.5) continue;
+    const line = Math.min(facade[a * 4 + 2]!, facade[b * 4 + 2]!, facade[c * 4 + 2]!);
+    if (!roomForWindows(code, facade[a * 4 + 3]! * FACADE_UNIT, shape[a * 4]! * FACADE_UNIT, shape[a * 4 + 2]! * FACADE_UNIT, line * FACADE_UNIT)) continue;
+    const land = terrain((ax + bx) / 2, (az + bz) / 2);
+    if (land === undefined || Math.abs(land - ground) > 2.5) continue;
     // out of the wall: the triangles face outwards
     const e = [position[b * 3]! - position[a * 3]!, position[b * 3 + 1]! - position[a * 3 + 1]!, position[b * 3 + 2]! - position[a * 3 + 2]!] as const;
     const g = [position[c * 3]! - position[a * 3]!, position[c * 3 + 1]! - position[a * 3 + 1]!, position[c * 3 + 2]! - position[a * 3 + 2]!] as const;

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
 import { parseBlockId } from '../lib/blocks.ts';
-import type { SwisstopoFiles } from '../map/sources.ts';
+import type { AdditionsFile, SwisstopoFiles } from '../map/sources.ts';
+import { writeFixture } from '../map/test-helpers.ts';
 import { gridFor } from '../map/world/quadtree.ts';
-import { blockBuildOptions, blockLayers, blockOrigin, filesRect } from './build.ts';
+import { blockBuildOptions, blockLayers, blockOrigin, buildBlocks, dateWarnings, filesRect } from './build.ts';
 
 const NO_FILES: SwisstopoFiles = { terrain: [], imagery: [], buildings: [], roads: [], addresses: [], boundaries: [], heightsNational: [], additions: [] };
 const B = parseBlockId('2592-1200');
@@ -28,4 +31,26 @@ test('the aerial imagery tiles are an extra', () => {
 
 test('a block reads the files of its square plus 2 km', () => {
   assert.deepEqual(filesRect(B), { minE: 2590000, minN: 1198000, maxE: 2610000, maxN: 1218000 });
+});
+
+test('--osm leaves out a block without its cut and goes on, also in a folder of open data', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const file = path.join(fx.swisstopoDir, 'manifest.json');
+  await writeFile(file, JSON.stringify({ ...(JSON.parse(await readFile(file, 'utf8')) as object), open: { mixed: true, attribution: 'x', datasets: {} } }));
+  const lines: string[] = [];
+  const blocks = ['2592-1200', '2592-1184'].map((id) => ({ block: parseBlockId(id), cells: ['2600,1200'] }));
+  const failed = await buildBlocks(blocks, { swisstopoDir: fx.swisstopoDir, mapDir: path.join(fx.dataDir, 'ch'), osm: true, log: (l) => void lines.push(l) });
+  assert.deepEqual(failed, ['2592-1200', '2592-1184']);
+  assert.equal(lines.filter((l) => /no OpenStreetMap additions, skipped/.test(l)).length, 2);
+});
+
+test('neighbours cut from extracts of different days are named', () => {
+  const cut = (id: string, date: string): AdditionsFile => {
+    const { e, n } = parseBlockId(id);
+    return { entry: { itemDate: `${date}T01:00:00Z` } as AdditionsFile['entry'], file: '', rect: { minE: e, minN: n, maxE: e + 16000, maxN: n + 16000 }, tables: {} as AdditionsFile['tables'] };
+  };
+  const own = cut('2592-1200', '2026-02-03');
+  assert.deepEqual(dateWarnings(B, [own, cut('2608-1200', '2026-02-03')]), []);
+  assert.match(dateWarnings(B, [own, cut('2608-1200', '2026-02-05')])[0]!, /block 2592-1200 .* of 2026-02-03, beside it 2608-1200 \(2026-02-05\)/);
 });

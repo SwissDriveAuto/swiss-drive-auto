@@ -223,14 +223,15 @@ One file per road tile, only for tiles that have an object:
 
 The `objects` job (`world/objects.ts`) puts each object in its place on the drawn roads:
 
-- **Crossing:** moved to the middle of its road, at most 8 m. When its road has no match, it goes to the one drawn paved road within 8 m that runs in the same direction. When there is none, or more than one, it is left out. So the crossing of a driveway, which swissTLM3D does not have, never lands on the main street beside it. Of two crossings closer than 3 m one stays (the painted one): OpenStreetMap often has two carriageways where the map draws one road.
+- **Crossing:** moved to the middle of its road, at most 8 m. When its road has no match, it goes to the one drawn paved road within 8 m that runs in the same direction. When there is none, or more than one, it is left out. So the crossing of a driveway, which swissTLM3D does not have, never lands on the main street beside it. Of two parallel crossings closer than 3 m one stays (the painted one): OpenStreetMap often has two carriageways where the map draws one road.
+  The drawn road is the one that runs where its swissTLM3D line does, in the same direction and at the same height, so never the bridge over it. Two crossings of one road closer than 3 m are one; on two roads above each other both stay.
 - **Lamp:** stays where it is mapped. On a drawn road it moves 0.5 m beyond the edge. It is left out when it then stands on another road or in a building (the building outlines of swissTLM3D).
 - **Edges of tiles and blocks:** the job reads 50 m around the tile and keeps what ends up in it. West and south edges belong to the tile, so each object comes once.
 - The log of the build has a line per kind: how many are placed, moved and left out, and why.
 
 **Manifest:** `objects` is a layer like `roads` (its tiles have the number of objects, and no heights or triangles). `osm` names the layers with OpenStreetMap data and the days of the extracts: `{ "objects": ["2026-12-20"] }`. The credit of OpenStreetMap goes into `attribution`. OpenStreetMap is not in `sources`, because the stamps of races come from there.
 
-**Switch:** the layer is built only with `--osm` (`world` and `blocks -- build`), and always in a world of `osm-import`. A build with this layer but without `--osm` takes an earlier one out, with its files, its entry and its credit. A build of other layers leaves it as it is.
+**Switch:** the layer is built only with `--osm` (`world` and `blocks -- build`), and always in a world of `osm-import`. A build with this layer but without `--osm` takes an earlier one out, with its files, its entry and its credit. A build of other layers leaves it as it is. `--layers objects` alone needs the current roads of the package and stops without them, also when a build of the terrain alone has made the road network again and the drawn roads are older.
 
 **Races:** in a realistic race the mapped lamps stop a vehicle, they keep the guessed lamps away, and no car is parked where one of them or a painted crossing is. So `objects` is a group of `raceBuild` that counts in realistic races (`standingObjects` in `world/race-build.ts`). It holds only these kinds: a package whose objects are all of other kinds, or crossings without paint, has no such group. A kind that becomes solid must join there. A package without the layer keeps its ids. When a map gets the layer, times of realistic races driven before are marked as from another build; those of arcade races are not.
 

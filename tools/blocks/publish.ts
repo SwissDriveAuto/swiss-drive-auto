@@ -179,6 +179,9 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     if (credits !== attribution) changed.push(`attribution: the credit of OpenStreetMap ${osm ? 'added' : 'taken out'}`);
     out.attribution = credits;
   }
+  // the credit, the terms and the licence of the layer come from this record only
+  const objects = out.objects as Partial<WorldLayer> | undefined;
+  if (objects?.tiles?.length && !(out.osm as OsmRecord | undefined)?.objects?.length) throw new Error('manifest: the layer objects is there, but "osm" does not say from which OpenStreetMap data: build the block again (npm run blocks -- build --osm)');
   if (typeof out.attribution === 'string') {
     const credits = currentCredits(out.attribution);
     if (credits !== out.attribution) changed.push('attribution: the credits of an earlier import in their full form');

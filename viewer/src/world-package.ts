@@ -281,6 +281,9 @@ const OBJECT_LOADS = 2;
 const DRIVE_COVER_REACH = 100;
 const COVER_LOAD_REACH = 400;
 
+/** Whether two boxes come within `reach` m of each other in plan. */
+const boxesMeet = (a: Box3Like, b: Box3Like, reach: number): boolean => a.minX - reach <= b.maxX && a.maxX + reach >= b.minX && a.minZ - reach <= b.maxZ && a.maxZ + reach >= b.minZ;
+
 interface Item {
   key: string;
   kind: ItemKind;
@@ -306,6 +309,8 @@ interface Item {
   facades?: boolean;
   /** Buildings: what their windows light on the ground at night, once worked out. */
   spill?: TileSpill;
+  /** Terrain came in near it since: to be worked out again (until then the light stays as it is). */
+  spillStale?: boolean;
   /** Far: the hide mask uniform. */
   hide?: { value: number[] };
   lines?: RoadLinesFile;
@@ -925,9 +930,12 @@ export class WorldStreamer implements Scenery {
       for (const it of this.items.values()) {
         const g = it.walls?.geometry;
         if (it.kind !== 'buildings' || it.state !== 'ready' || !it.facades || !g?.index || boxDistanceXz(it.box, this.camPos.x, this.camPos.z) > SPILL_REACH) continue;
-        if (!it.spill && !busy) {
+        if ((!it.spill || it.spillStale) && !busy) {
           busy = true;
-          it.spill = { spill: windowSpill(g.getAttribute('position').array, g.getAttribute('vtFacade').array, g.getAttribute('vtFacadeShape').array, g.index.array, (x, z) => this.terrainHeightAt(x, z)) };
+          it.spillStale = false;
+          const spill = windowSpill(g.getAttribute('position').array, g.getAttribute('vtFacade').array, g.getAttribute('vtFacadeShape').array, g.index.array, this.terrainHeightAt);
+          // (the same light: the same object, so nothing is painted again)
+          if (!it.spill || it.spill.spill.length !== spill.length || it.spill.spill.some((v, i) => v !== spill[i])) it.spill = { spill };
         }
         if (it.spill) out.push(it.spill);
       }
@@ -1783,7 +1791,11 @@ export class WorldStreamer implements Scenery {
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.loadVersion++;
-    if (it.kind === 'terrain') this.pendingRoots.delete(it.id);
+    if (it.kind === 'terrain') {
+      this.pendingRoots.delete(it.id);
+      // which walls stand on the ground: the houses' walls can reach over the edge of their tile
+      for (const b of this.items.values()) if (b.spill && boxesMeet(b.box, it.box, 100)) b.spillStale = true;
+    }
     if (it.kind === 'ground' || it.kind === 'imagery') {
       it.state = 'ready';
       this.loadedBytes += it.bytes;
