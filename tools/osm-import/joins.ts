@@ -45,7 +45,7 @@ export interface RoadJoins {
   open: (number[] | undefined)[];
   /** The Swiss lines that got a node in their middle, by index: their parts in order. */
   split: Map<number, number[][]>;
-  /** Open ends joined, pieces left out (doubles, and scraps that lead nowhere), and open ends at the border that found no road. */
+  /** Open ends joined, pieces cut off or left out (doubles, and scraps that lead nowhere), and open ends at the border that found no road. */
   joined: number;
   doubles: number;
   loose: number;
@@ -63,12 +63,16 @@ const ALONG = 25;
 const TURN = Math.PI / 4;
 /** An end without a partner joins a Swiss node or line at most this far away, m. */
 const SIDE = 6;
+/** Beside a bridge or a tunnel it joins only what lies at most this far over or under it, m (the open heights are estimates). */
+const SIDE_HEIGHT = 3;
 /** The direction of a road at its end is taken over this length, m, also across nodes. */
 const CHORD = 12;
 /** A double runs at most this far beside the Swiss line, m, in the same direction, for at least this share of its length. */
 const BESIDE = 6;
 const BESIDE_TURN = Math.PI / 6;
 const BESIDE_SHARE = 0.8;
+/** It may leave the Swiss line for this long, m; of a longer open line, only a double from this length on is cut off. */
+const BESIDE_GAP = 10;
 /** A loose piece between two cuts at the border is left out up to this length, m. */
 const SCRAP = 50;
 /** A move fades out over this many times its length, at least `MOVE_MIN` m; a height at this grade. */
@@ -172,8 +176,8 @@ class Graph {
   far = (e: End): End => ({ road: e.road, atStart: !e.atStart });
 
   drop(road: number): void {
-    for (const atStart of [true, false]) {
-      const k = this.key({ road, atStart });
+    // (a closed line has both ends at one node)
+    for (const k of new Set([this.key({ road, atStart: true }), this.key({ road, atStart: false })])) {
       const rest = this.nodes.get(k)!.filter((e) => e.road !== road);
       if (rest.length) this.nodes.set(k, rest);
       else this.nodes.delete(k);
@@ -245,6 +249,7 @@ interface Beside {
   length: number;
   distance: number;
   p: P;
+  h: number;
   dir: P;
   /** Whether it is beside the line, not before its start or after its end. */
   within: boolean;
@@ -252,7 +257,7 @@ interface Beside {
 
 /** The Swiss lines by the 50 m cells their segments meet. */
 class Lines {
-  private readonly cells = new Map<string, { road: number; s: number; length: number; a: P; b: P; first: boolean; last: boolean }[]>();
+  private readonly cells = new Map<string, { road: number; s: number; length: number; a: P; b: P; h: P; first: boolean; last: boolean }[]>();
 
   constructor(graph: Graph) {
     graph.lines.forEach((l, road) => {
@@ -261,7 +266,7 @@ class Lines {
       let s = 0;
       for (let i = 0; i + 5 < l.length; i += 3) {
         const [a, b]: [P, P] = [[l[i]!, l[i + 1]!], [l[i + 3]!, l[i + 4]!]];
-        const seg = { road, s, length, a, b, first: i === 0, last: i + 8 >= l.length };
+        const seg = { road, s, length, a, b, h: [l[i + 2]!, l[i + 5]!] as const, first: i === 0, last: i + 8 >= l.length };
         for (let x = Math.floor(Math.min(a[0], b[0]) / CELL); x * CELL <= Math.max(a[0], b[0]); x++)
           for (let y = Math.floor(Math.min(a[1], b[1]) / CELL); y * CELL <= Math.max(a[1], b[1]); y++) {
             const list = this.cells.get(`${x},${y}`);
@@ -275,7 +280,7 @@ class Lines {
 
   /** The nearest point of each segment within `reach` m. */
   near(p: P, reach: number): Beside[] {
-    const segs = new Set<{ road: number; s: number; length: number; a: P; b: P; first: boolean; last: boolean }>();
+    const segs = new Set<{ road: number; s: number; length: number; a: P; b: P; h: P; first: boolean; last: boolean }>();
     for (let x = Math.floor((p[0] - reach) / CELL); x * CELL <= p[0] + reach; x++) for (let y = Math.floor((p[1] - reach) / CELL); y * CELL <= p[1] + reach; y++) for (const s of this.cells.get(`${x},${y}`) ?? []) segs.add(s);
     const out: Beside[] = [];
     for (const g of segs) {
@@ -286,19 +291,23 @@ class Lines {
       const t = Math.max(0, Math.min(1, raw));
       const q: P = [g.a[0] + ab[0] * t, g.a[1] + ab[1] * t];
       const distance = Math.hypot(p[0] - q[0], p[1] - q[1]);
-      if (distance <= reach) out.push({ road: g.road, s: g.s + t * Math.sqrt(l2), length: g.length, distance, p: q, dir: unit(ab), within: !(g.first && raw < 0) && !(g.last && raw > 1) });
+      if (distance <= reach) out.push({ road: g.road, s: g.s + t * Math.sqrt(l2), length: g.length, distance, p: q, h: g.h[0] + (g.h[1] - g.h[0]) * t, dir: unit(ab), within: !(g.first && raw < 0) && !(g.last && raw > 1) });
     }
     return out;
   }
 }
 
-/** Whether an open piece runs beside a Swiss line for most of its length: the same road, drawn twice. */
-function isDouble(road: JoinRoad, line: readonly number[], swiss: Lines, roads: readonly JoinRoad[]): boolean {
+/**
+ * How far an open line (from its end at the border) runs beside a Swiss one,
+ * m: the same road, drawn twice; and where to `leave` that one, before the two part.
+ */
+function double(road: JoinRoad, line: readonly number[], swiss: Lines, roads: readonly JoinRoad[]): { end: number; leave: number } {
   const length = lengthOf(line);
-  const count = Math.max(2, Math.ceil(length / 2));
-  let covered = 0;
-  for (let i = 0; i < count; i++) {
-    const s = ((i + 0.5) / count) * length;
+  const step = Math.min(2, length / 2);
+  const beside: { s: number; distance: number }[] = [];
+  let [seen, last] = [0, 0];
+  let end = 0;
+  for (let s = step / 2; s < length && s - end <= BESIDE_GAP; s += step) {
     const p = pointAt(line, s);
     const [a, b] = [pointAt(line, s - 1), pointAt(line, s + 1)];
     const d = unit([b[0] - a[0], b[1] - a[1]]);
@@ -308,9 +317,16 @@ function isDouble(road: JoinRoad, line: readonly number[], swiss: Lines, roads: 
       const turn = angle(d, x.dir);
       return turn <= BESIDE_TURN || (Math.PI - turn <= BESIDE_TURN && !(o.oneWay && road.oneWay));
     };
-    if (swiss.near([p[0], p[1]], BESIDE).some(same)) covered++;
+    seen++;
+    const distance = Math.min(...swiss.near([p[0], p[1]], BESIDE).filter(same).map((x) => x.distance));
+    if (distance === Infinity) continue;
+    beside.push({ s, distance });
+    if (beside.length < BESIDE_SHARE * seen) continue;
+    end = Math.min(length, s + step / 2);
+    last = beside.length - 1;
   }
-  return covered >= BESIDE_SHARE * count;
+  while (last > 0 && beside[last]!.distance > beside[last - 1]!.distance + 0.1) last--;
+  return { end, leave: beside[last]?.s ?? 0 };
 }
 
 /** Where an open node goes. */
@@ -343,11 +359,22 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
   for (const key of ends)
     for (const e of [...(net.nodes.get(key) ?? [])]) {
       const line = net.lines[e.road];
-      if (!line || !isDouble(open[e.road]!, line, beside, swiss)) continue;
-      const far = net.key(net.far(e));
-      net.drop(e.road);
+      if (!line) continue;
+      const from = net.from(e);
+      const length = lengthOf(from);
+      const { end, leave } = double(open[e.road]!, from, beside, swiss);
+      // up to its far end, where the next road is then close enough to join
+      const whole = length - end <= 2 && end >= BESIDE_SHARE * length;
+      if (!whole && leave < BESIDE_GAP) continue;
+      let next = net.key(net.far(e));
+      if (whole) net.drop(e.road);
+      else {
+        const rest = cutAt(from, leave)[1];
+        net.change(e.road, e.atStart ? rest : reversed(rest));
+        next = keyOf(rest[0]!, rest[1]!);
+      }
       stats.doubles++;
-      if (net.nodes.has(far)) ends.add(far);
+      if (net.nodes.has(next)) ends.add(next);
     }
   for (const key of ends) if (!net.nodes.has(key)) ends.delete(key);
 
@@ -363,7 +390,7 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
   const joins = new Map<string, Join>();
   const taken = new Set<string>();
   const holds = (key: string): boolean => own.nodes.get(key)!.some((e) => swiss[e.road]!.own);
-  const pairs: { key: string; to: string; out: P; cost: number }[] = [];
+  const pairs: { key: string; to: string; out: P; same: boolean; cost: number }[] = [];
   for (const key of ends) {
     const arms = net.nodes.get(key)!.map((e) => ({ road: open[e.road]!, atStart: e.atStart, d: net.leaving(e) }));
     const p = net.point(net.nodes.get(key)![0]!);
@@ -373,7 +400,7 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
           const q = own.point(own.nodes.get(to)![0]!);
           const gap: P = [q[0] - p[0], q[1] - p[1]];
           if (Math.hypot(...gap) > ACROSS + ALONG) continue;
-          let best: { out: P; cost: number } | undefined;
+          let best: { out: P; same: boolean; cost: number } | undefined;
           for (const e of own.nodes.get(to)!) {
             const [o, d] = [swiss[e.road]!, own.leaving(e)];
             for (const a of arms) {
@@ -384,14 +411,16 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
               const along = dot(gap, out);
               const across = Math.abs(gap[0] * out[1] - gap[1] * out[0]);
               if (across > ACROSS || Math.abs(along) > ALONG) continue;
-              const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width) + (alike(a.road.width, o.width) ? 0 : 4);
-              if (!best || cost < best.cost) best = { out, cost };
+              const same = alike(a.road.width, o.width);
+              const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width);
+              if (!best || (same === best.same ? cost < best.cost : same)) best = { out, same, cost };
             }
           }
           if (best) pairs.push({ key, to, ...best });
         }
   }
-  pairs.sort((a, b) => a.cost - b.cost || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.to < b.to ? -1 : 1));
+  // a road goes on as a path only when no road is left for it
+  pairs.sort((a, b) => Number(b.same) - Number(a.same) || a.cost - b.cost || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.to < b.to ? -1 : 1));
   for (const { key, to, out } of pairs) {
     if (joins.has(key) || taken.has(to)) continue;
     taken.add(to);
@@ -405,8 +434,12 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
     const list = net.nodes.get(key)!;
     const p = net.point(list[0]!);
     const width = Math.max(...list.map((e) => open[e.road]!.width));
-    // a road never ends on a path
-    const near = beside.near([p[0], p[1]], SIDE).filter((x) => swiss[x.road]!.width >= width || alike(swiss[x.road]!.width, width));
+    const structure = list.some((e) => open[e.road]!.own);
+    // a road never ends on a path, nor one bridge on the road under it
+    const near = beside.near([p[0], p[1]], SIDE).filter((x) => {
+      const o = swiss[x.road]!;
+      return (o.width >= width || alike(o.width, width)) && (!(structure || o.own) || Math.abs(x.h - p[2]) <= SIDE_HEIGHT);
+    });
     if (!near.length) {
       stats.loose++;
       continue;
@@ -506,28 +539,22 @@ function byRoad<T extends { near: ReadonlyMap<string, number> }>(net: Graph, lis
 function moveOnto(joins: Join[], net: Graph, ground: (e: number, n: number) => number): (number[] | undefined)[] {
   const joined = new Set(joins.map((j) => j.key));
   const moves: Move[] = [];
-  /** The nodes that stay behind a gap along the road, which a straight piece closes. */
-  const behind = new Set<string>();
   for (const j of joins) {
-    const key = j.out ? withoutOverlap(j.key, j.to, j.out, net, joined) : j.key;
+    const key = j.out ? alongside(j.key, j.to, j.out, net, joined, ground) : j.key;
     if (key !== j.key) {
       joined.delete(j.key);
       joined.add(key);
     }
     const p = net.point(net.nodes.get(key)![0]!);
-    let by: P = [j.to[0] - p[0], j.to[1] - p[1]];
-    const along = j.out ? dot(by, j.out) : 0;
-    if (j.out && along < -1) {
-      by = [by[0] - along * j.out[0], by[1] - along * j.out[1]];
-      behind.add(key);
-    }
+    const by: P = [j.to[0] - p[0], j.to[1] - p[1]];
     moves.push({ join: j, key, by, reach: Math.max(MOVE_MIN, MOVE_RATE * Math.hypot(...by)), near: new Map() });
   }
   // near a Swiss bridge or tunnel the build takes the lines' own heights: they follow the ground closely there
   for (const m of moves) m.near = net.distances(m.key, m.join.own ? Math.max(m.reach, STRUCTURE_REACH) : m.reach);
   limit(moves);
-  const { rises, decks } = heights(moves, net);
-  const [movesOf, risesOf] = [byRoad(net, moves), byRoad(net, rises)];
+  const movesOf = byRoad(net, moves);
+  const { rises, decks } = heights(moves, net, movesOf, ground);
+  const risesOf = byRoad(net, rises);
   const target = new Map(moves.map((m) => [m.key, m]));
 
   return net.lines.map((line, road) => {
@@ -568,64 +595,84 @@ function moveOnto(joins: Join[], net: Graph, ground: (e: number, n: number) => n
     for (const [k, atStart] of [[keys[0], true], [keys[1], false]] as const) {
       const to = target.get(k)?.join.to;
       if (!to) continue;
-      if (!behind.has(k)) out.splice(atStart ? 0 : -3, 3, ...to);
-      else if (atStart) out.unshift(...to);
-      else out.push(...to);
+      out.splice(atStart ? 0 : -3, 3, ...to);
     }
     return lengthOf(out) >= SLIVER ? out : undefined;
   });
 }
 
-/** Cuts off what of the road from node `key` lies beside the Swiss one that ends at `to`, as far as no other road ends there; the node where it starts then. */
-function withoutOverlap(key: string, to: readonly [number, number, number], out: P, net: Graph, joined: ReadonlySet<string>): string {
+/**
+ * Makes the road from node `key` start beside `to`, where the Swiss one ends:
+ * cuts off what overlaps it, as far as no other road ends there, or carries it
+ * on straight over a gap. Returns the node where it starts then.
+ */
+function alongside(key: string, to: readonly [number, number, number], out: P, net: Graph, joined: ReadonlySet<string>, ground: (e: number, n: number) => number): string {
   for (;;) {
     const list = net.nodes.get(key)!;
     const p = net.point(list[0]!);
     const over = dot([to[0] - p[0], to[1] - p[1]], out);
-    if (over < 1 || list.length !== 1) return key;
+    if (Math.abs(over) < 1 || list.length !== 1) return key;
     const e = list[0]!;
     const line = net.from(e);
-    const far = net.key(net.far(e));
-    if (over < lengthOf(line) - 1) {
-      const rest = cutAt(line, over)[1];
-      net.change(e.road, e.atStart ? rest : reversed(rest));
-      return keyOf(rest[0]!, rest[1]!);
+    const length = lengthOf(line);
+    let rest: number[];
+    if (over < 0) {
+      const q: P = [p[0] + out[0] * over, p[1] + out[1] * over];
+      // a deck goes on at its own grade, so it stays straight
+      const h = net.roads[e.road]!.own ? p[2] + ((line.at(-1)! - p[2]) / length) * over : p[2] + ground(...q) - ground(p[0], p[1]);
+      rest = [...q, h, ...line];
+    } else if (over < length - 1) rest = cutAt(line, over)[1];
+    else {
+      const far = net.key(net.far(e));
+      if (joined.has(far) || net.nodes.get(far)!.length !== 2) return key;
+      net.drop(e.road);
+      key = far;
+      continue;
     }
-    if (joined.has(far) || net.nodes.get(far)!.length !== 2) return key;
-    net.drop(e.road);
-    key = far;
+    net.change(e.road, e.atStart ? rest : reversed(rest));
+    return keyOf(rest[0]!, rest[1]!);
   }
 }
 
 /** Where the ground roads rise, and how much each end of the bridges and tunnels does. */
-function heights(moves: readonly Move[], net: Graph): { rises: Rise[]; decks: Map<string, number> } {
+function heights(moves: readonly Move[], net: Graph, movesOf: ReadonlyMap<number, Move[]>, ground: (e: number, n: number) => number): { rises: Rise[]; decks: Map<string, number> } {
   const onGround = (r: JoinRoad): boolean => !r.own;
-  const roadsAt = (key: string): JoinRoad[] => net.nodes.get(key)!.map((e) => net.roads[e.road]!);
-  const heightOf = (key: string): number => net.point(net.nodes.get(key)![0]!)[2];
-  const atJoin = new Map(moves.map((m) => [m.key, m.join.to[2] - heightOf(m.key)]));
-  /** Where a bridge from a join lands: how much it must rise there so that its deck is not too steep. */
+  const endsAt = (key: string): End[] => net.nodes.get(key)!;
+  const lands = (key: string): boolean => endsAt(key).some((e) => !net.roads[e.road]!.own);
+  const heightOf = (key: string): number => net.point(endsAt(key)[0]!)[2];
+  /** How much higher the ground is where a node moves to: the ground roads there rise by it already. */
+  const climb = (key: string): number => {
+    const p = net.point(endsAt(key)[0]!);
+    const list = [...new Set(endsAt(key).flatMap((e) => movesOf.get(e.road) ?? []))];
+    const weight = (m: Move): number => weightAt(m.near.get(key) ?? Infinity, m.reach);
+    return ground(p[0] + blend(list, weight, (m) => m.by[0]), p[1] + blend(list, weight, (m) => m.by[1])) - ground(p[0], p[1]);
+  };
+  /** The nodes with a height of their own, and how much it rises: the joins, and where a bridge from one lands. */
+  const fixed = new Map(moves.map((m) => [m.key, m.join.to[2] - heightOf(m.key)]));
   const landings = new Map<string, number>();
   for (const { key, join } of moves) {
-    const rise = atJoin.get(key)!;
-    if (!rise) continue;
+    const rise = fixed.get(key)!;
     for (const [far, d] of net.distances(key, Math.abs(rise) / GRADE + DECK_LOOK, (r) => r.own)) {
-      if (atJoin.has(far) || !roadsAt(far).some(onGround)) continue;
+      if (fixed.has(far) || !lands(far)) continue;
+      // no more than it takes for a deck that is not too steep
       const step = join.to[2] - heightOf(far);
       const over = Math.sign(step) === Math.sign(rise) ? Math.sign(rise) * Math.min(Math.abs(rise), Math.max(0, Math.abs(step) - GRADE * d)) : 0;
-      if (Math.abs(over) > Math.abs(landings.get(far) ?? 0)) landings.set(far, over);
+      if (Math.abs(over) >= Math.abs(landings.get(far) ?? 0)) landings.set(far, over);
     }
   }
-  const rises: Rise[] = [...atJoin, ...landings]
-    .filter(([key]) => roadsAt(key).some(onGround))
-    .map(([key, rise]) => {
-      const reach = Math.max(MOVE_MIN, (1.5 * Math.abs(rise)) / GRADE);
-      return { key, rise, reach, near: net.distances(key, reach, onGround) };
-    });
+  for (const [key, rise] of landings) fixed.set(key, rise);
+  const rises: Rise[] = [];
+  for (const [key, own] of fixed) {
+    if (!lands(key)) continue;
+    const rise = own - climb(key);
+    const reach = Math.max(MOVE_MIN, (1.5 * Math.abs(rise)) / GRADE);
+    rises.push({ key, rise, reach, near: net.distances(key, reach, onGround) });
+  }
   limit(rises);
   const near = new Map<string, Rise[]>();
   for (const r of rises) for (const key of r.near.keys()) near.set(key, [...(near.get(key) ?? []), r]);
-  const riseAt = (key: string): number => blend(near.get(key) ?? [], (r) => weightAt(r.near.get(key)!, r.reach), (r) => r.rise);
-  return { rises, decks: deckRises(net, (key) => atJoin.get(key) ?? (roadsAt(key).some(onGround) ? riseAt(key) : undefined)) };
+  const riseAt = (key: string): number => blend(near.get(key) ?? [], (r) => weightAt(r.near.get(key)!, r.reach), (r) => r.rise) + climb(key);
+  return { rises, decks: deckRises(net, (key) => fixed.get(key) ?? (lands(key) ? riseAt(key) : undefined)) };
 }
 
 /**

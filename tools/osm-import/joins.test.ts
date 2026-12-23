@@ -90,7 +90,8 @@ test('the open end beside a Swiss line that runs on is cut off, a gap is closed'
   assert.deepEqual(start(over.open[1]), [0, 0, 0]);
   assert.ok(over.open[1]!.every((v, i) => i % 3 !== 0 || i === 0 || v > over.open[1]![i - 3]!), 'never backwards');
   const gap = joinRoads(swiss, [road(flat([12, 2, 0], [200, 2, 0]))], () => 0, () => 0).open[0]!;
-  assert.deepEqual(gap.slice(0, 6), [0, 0, 0, 12, 0, 0]);
+  assert.deepEqual(gap.slice(0, 3), [0, 0, 0]);
+  assert.ok(gap.every((v, i) => i % 3 !== 1 || (v >= 0 && v <= 2)) && end(gap)[1] === 2);
 });
 
 test('a piece beside a Swiss line beyond the border is left out, and the road behind it joined', () => {
@@ -130,6 +131,48 @@ test('a second road at the border joins the Swiss node that has a partner alread
   const j = join([road(flat([-100, 0, 5], [0, 0, 5]))], [road(flat([0, 0.5, 0], [200, 0, 0])), road(flat([0, 1, 0], [150, 150, 0]))]);
   assert.equal(j.joined, 2);
   assert.deepEqual([start(j.open[0]), start(j.open[1])], [[0, 0, 5], [0, 0, 5]]);
+});
+
+test('only the part beside the Swiss line is cut off, and the road goes on from there', () => {
+  // 40 m side by side; then the Swiss line turns back into the country and the open one goes on
+  const swiss = [road(flat([-50, 0, 0], [5, 0, 0], [5, 40, 0], [-50, 40, 0]))];
+  const j = join(swiss, [road(flat([0, -3, 0], [8, -1, 0], [8, 40, 0], [8, 49, 0])), road(flat([8, 49, 0], [8, 200, 0]))]);
+  assert.deepEqual([j.doubles, j.joined], [1, 1]);
+  assert.ok(start(j.open[0])[1]! > 30, `${j.open[0]}`);
+  assert.deepEqual(end(j.open[0]), start(j.open[1]));
+  assert.ok([...j.split.values()].flat().some((l) => end(l).join() === start(j.open[0]).join()));
+});
+
+test('a closed line that is a double is left out like any other', () => {
+  const ring = flat([0, 0, 0], [4, 3, 0], [8, 0, 0], [4, -3, 0], [0, 0, 0]);
+  const j = join([road(ring), road(flat([-50, 0, 0], [0, 0, 0]))], [road([...ring])]);
+  assert.deepEqual([j.open[0], j.doubles], [undefined, 1]);
+});
+
+test('a road goes on as a road, not as the path that ends nearer', () => {
+  const swiss = [road(flat([-100, 0, 0], [0, 0, 0]), { width: 1.2 }), road(flat([-100, 7, 0], [0, 7, 0]))];
+  assert.deepEqual(start(join(swiss, [road(flat([0, 0.2, 0], [200, 0.2, 0]))]).open[0]), [0, 7, 0]);
+});
+
+test('a bridge does not join the road under it', () => {
+  const swiss = [road(flat([-3, -100, 100], [-3, 100, 100]))];
+  const at = (h: number) => join(swiss, [road(flat([0, 0, h], [80, 0, h]), { own: true })]);
+  assert.deepEqual([at(106).joined, at(106).loose, at(106).split.size], [0, 1, 0]);
+  assert.deepEqual([at(101).joined, at(101).split.size], [1, 1]);
+});
+
+test('the ground under a road that moves sideways counts once', () => {
+  // the open road lies 6 m up a side slope; where it moves to, the ground has the height of the Swiss bridge
+  const ground = (_: number, n: number): number => 100 + 0.5 * n;
+  const moved = join([road(flat([-50, 0, 100], [0, 0, 100]), { own: true })], [road(flat([0, 6, 103], [200, 6, 103]))], ground).open[0]!;
+  for (let i = 0; i < moved.length; i += 3) assert.ok(Math.abs(moved[i + 2]! - ground(0, moved[i + 1]!)) < 1e-6);
+});
+
+test('a deck stays straight over a gap', () => {
+  const j = joinRoads([road(flat([-50, 0, 105], [0, 0, 105]), { own: true })], [road(flat([8, 0, 104.6], [88, 0, 100]), { own: true }), road(flat([88, 0, 100], [200, 0, 100]))], () => 0, () => 100);
+  const deck = j.open[0]!;
+  assert.equal(end(deck)[2], 100);
+  for (let i = 0; i < deck.length; i += 3) assert.ok(Math.abs(deck[i + 2]! - (105 - (5 * deck[i]!) / 88)) < 1e-6);
 });
 
 test('what the joins read of a road row', () => {
