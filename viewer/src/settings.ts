@@ -33,7 +33,7 @@ export interface Options {
   groundLook: number;
   /** The building look (toggled with its key, not on the page): 0 facades, 1 coloured, 2 plain (BUILDING_LOOKS). */
   buildingLook: number;
-  /** Snow on the land in the game look ("Xmas Edition"); the look only, grip and collisions stay. */
+  /** Snow on the land, the roofs, the trees and the street objects in the game look ("Xmas Edition"); the look only, grip and collisions stay. */
   xmasEdition: boolean;
   /** The leaves of the broadleaf trees in the game look: an index into TREE_SEASONS (0 automatic: winter with the Xmas Edition, else summer). The look only: places, trunks and collisions stay. */
   treeSeason: number;
