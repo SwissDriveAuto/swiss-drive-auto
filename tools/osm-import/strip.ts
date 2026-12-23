@@ -10,6 +10,7 @@
  * Lines, areas, buildings and addresses are cut at the border itself.
  */
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fromArrayBuffer } from 'geotiff';
 import { withMargin } from '../blocks/select.ts';
@@ -22,6 +23,7 @@ import { classifyNavRoad, type NavRoadAttributes } from '../map/world/navmap.ts'
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
+import type { ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { landEnds, limitGrades } from './grades.ts';
 import { joinRoadOf, joinRoads, keyOf as nodeOf, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
 import { geometryBlob, heightTiff, insertRows } from './package.ts';
@@ -195,6 +197,9 @@ function allInside(border: Border, e: number, n: number): boolean {
   const sides = [[r[0], r[1], 0, r[2], r[1], 0], [r[2], r[1], 0, r[2], r[3], 0], [r[2], r[3], 0, r[0], r[3], 0], [r[0], r[3], 0, r[0], r[1], 0]];
   return sides.every((s) => !border.outside(s).length);
 }
+
+/** The entries of the source folder `to`, whose paths start there, as another source folder `from` lists them: the files stay where they are. */
+export const entriesFrom = (entries: readonly ManifestEntry[], from: string, to: string): ManifestEntry[] => entries.map((e) => ({ ...e, path: path.relative(from, path.join(to, e.path)).replaceAll('\\', '/') }));
 
 /** Share of a ring's corners that lie outside the country. */
 const shareOutside = (border: Border, p: Polygon): number => {

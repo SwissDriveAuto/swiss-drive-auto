@@ -45,6 +45,9 @@ MAP_DIR=data/ch-border-<name>/ch npm run viewer:dev
 ```
 
 - **The extract:** only the ground outside Switzerland is read from it, so the extract of the neighbouring region is enough. Where two countries meet at the Swiss border, join theirs (see the next section).
+- **With the survey and the street objects of the Swiss side:** the build takes `--survey` and `--osm` as for other blocks (tools/blocks/README.md).
+  - `--survey`: the strip lists the downloaded files of the cadastral survey too. After the import, cut it from the joined roads: `npm run blocks -- survey-cut --data-dir data/ch-border-<name> --blocks 2592-1200 --yes`. Do it again after each import, as the roads file is a new one.
+  - `--osm`: the import writes the additions of the blocks itself, from the extract that it reads (no `osm-cut`). With the extract of the neighbouring region alone, the Swiss side has almost no objects and lanes: join the extracts of both countries first (see the next section).
 - **What you need:** swissBOUNDARIES3D, swissTLM3D and the terrain, imagery and buildings of the blocks in the normal data folder (`npm run blocks -- download`; another folder with `--swiss`). They are read where they are and never changed: the new `manifest.json` lists them by relative path, so do not move one of the two folders alone. When you change `--width` or the blocks, use a new folder.
 - **Which cells:** `--blocks`, `--box` or `--cells` say where to look. Of these, the strip takes the 1 km cells up to `--width` km (default 3) beyond the border, and those the border runs through. An enclave counts as outside. `area.json` lists them together with the country's own cells in the same blocks.
 - **Terrain and imagery** are chosen per cell: a cell with a swisstopo file keeps it, also where the border runs through it. A few of these files end a little beyond the border; the strip writes a copy with open data in the holes and lists that instead.
