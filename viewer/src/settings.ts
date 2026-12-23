@@ -7,9 +7,12 @@
  * warning), and data of an unknown version gives the defaults.
  */
 import { LEGACY_SETTINGS_KEY, readMigrated, SETTINGS_KEY } from './storage-keys.ts';
+import { CAR_TOP_SPEED, RACE_TOP_SPEED_KMH } from './car-specs.ts';
 import { DETAIL_OFF } from './graphics.ts';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, findConflicts, keyName, MAX_KEYS, MAX_PAD_SOURCES, padName, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
+
+export { CAR_TOP_SPEED, RACE_TOP_SPEED_KMH };
 
 export const SETTINGS_VERSION = 1;
 
@@ -147,8 +150,6 @@ export function treeSeason(o: Pick<Options, 'treeSeason' | 'xmasEdition'>): Tree
   return chosen === 'auto' ? (o.xmasEdition ? 'winter' : 'summer') : chosen;
 }
 
-/** The speed the built-in car reaches on paved roads, km/h. */
-export const CAR_TOP_SPEED = 120;
 /** The vehicles in the order of the `vehicle` option. */
 export const VEHICLE_CHOICES = ['car', 'bike'] as const;
 /** The ids of the car's own looks. */
@@ -162,8 +163,6 @@ export const builtInBike = (id: string): BikeLook => BIKE_LOOKS.find((look) => l
 export const MODEL_COLOUR = -1;
 /** The speed the built-in motorbike reaches on paved roads, km/h (as bike.ts BIKE_TOP_SPEED). */
 export const BIKE_TOP_SPEED_KMH = 100;
-/** Both vehicles' top speed on paved roads in races, km/h, whatever the top speed settings say (one class per vehicle, race-model.ts `RaceClass`). Changing it changes the times: raise `RACE_RULES_VERSION` (race-model.ts). */
-export const RACE_TOP_SPEED_KMH = 300;
 /** The fastest flight, km/h, with or without the run key. */
 export const FLY_SPEED_MAX = 2000;
 /** The steps of the faster / slower flying keys, km/h. */

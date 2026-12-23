@@ -79,6 +79,7 @@ export { HttpUserStore, MemoryUserStore, COLLECTIONS } from './user-store.ts';
 export type { UserStore, Collection, StoredEntry } from './user-store.ts';
 export { vehicleFolder } from './vehicle-list.ts';
 export type { VehicleSource, VehicleEntry } from './vehicle-list.ts';
+export type { RaceBox, RaceDigest, RaceQuery } from './race-summary.ts';
 export type { PlacedObjectsStore } from './object-layer.ts';
 export type { RoadStorage, RoadStore } from './road-design.ts';
 

@@ -479,6 +479,8 @@ export class RaceMap implements MapOverlay {
   private nameField: HTMLInputElement | undefined;
   /** The race whose name or start flag was clicked (its details on top of the panel). */
   private picked: string | undefined;
+  /** The picked race, while its document is not here yet: the map shows its course once it is. */
+  private fitWhenHere: string | undefined;
   private lastMpp = 6;
   /** The list's tab: `MY_RACES` or a plugin page's id. */
   private tab = MY_RACES;
@@ -539,6 +541,7 @@ export class RaceMap implements MapOverlay {
         host.closeOthers?.();
       }
       this.render();
+      if (this.fitWhenHere && this.fitWhenHere === this.picked) this.fitPicked();
       this.redraw?.();
     });
     this.render();
@@ -592,7 +595,9 @@ export class RaceMap implements MapOverlay {
     const races = this.host.races;
     const est = races.estimate(r.id);
     const row = raceRow({ race: r, ...(races.resultsOf(r.id) ? { results: races.resultsOf(r.id) } : {}), ...(est ? { estimate: est } : {}), ...(races.mapBuild ? { build: races.mapBuild } : {}) });
-    const board = this.host.hasBoards?.() ? this.host.board?.({ id: r.id, name: r.name, race: races.race(r.id) }) : undefined;
+    // asked with the whole race only (`Races.want`)
+    const race = races.race(r.id);
+    const board = race && this.host.hasBoards?.() ? this.host.board?.({ id: r.id, name: r.name, race }) : undefined;
     return { id: r.id, name: r.name, ...(r.start ? { start: r.start } : {}), startable: r.startable, row, ...(board ? { board } : {}), own: r };
   }
 
@@ -678,6 +683,7 @@ export class RaceMap implements MapOverlay {
   /** Shows the picked race's whole course beside the panel. */
   private fitPicked(): void {
     const race = this.pickedRace();
+    this.fitWhenHere = race ? undefined : this.picked;
     const box = race && courseBox(race, (a, b) => this.route(a, b));
     if (!box) return;
     // without fit: centred
@@ -721,6 +727,7 @@ export class RaceMap implements MapOverlay {
     const cols: Columns = { board: page ? !!tabRaces : !!this.host.hasBoards?.(), plays: !!this.stats && !!this.host.hasStats?.() };
     const onPage = shown.slice(span.from, span.to);
     const rows = onPage.map((r) => this.tableRow(r, cols));
+    races.want([...onPage, ...(picked ? [picked] : [])].map((r) => r.id));
     const roads = this.host.roadEditor;
     const parts: HTMLElement[] = close ? [titleRow(t('races.panel.title'), close, 'race-head')] : [];
     if (roads && !this.listOpen && !e && !races.racing) parts.push(roads.panel);
@@ -815,7 +822,8 @@ export class RaceMap implements MapOverlay {
   private boardButton(r: Entry): HTMLButtonElement[] {
     const open = this.host.openBoard;
     if (!open) return [];
-    return [iconButton('board', t('races.board.openTip'), () => open({ id: r.id, name: r.name, race: r.tab ? structuredClone(r.tab.doc) : this.host.races.race(r.id) }))];
+    const own = (): void => void this.host.races.whole(r.id).then((race) => race && open({ id: r.id, name: r.name, race }));
+    return [iconButton('board', t('races.board.openTip'), () => (r.tab ? open({ id: r.id, name: r.name, race: structuredClone(r.tab.doc) }) : own()))];
   }
 
   /** Start, Teleport to start and Route to its start of a race (the first actions of its row and its box). */
@@ -882,7 +890,10 @@ export class RaceMap implements MapOverlay {
 
   /** The plugins' buttons for a race (`races.raceActions`): those of its row (`row`) or all of them (`box`). */
   private pluginButtons(id: string, name: string, where: 'row' | 'box'): HTMLButtonElement[] {
-    const all = this.host.raceButtons?.({ id, name, race: this.host.races.race(id) }) ?? [];
+    const race = this.host.races.race(id);
+    // they come with the whole race (`Races.want`)
+    if (!race) return [];
+    const all = this.host.raceButtons?.({ id, name, race }) ?? [];
     return all.filter((b) => where === 'box' || b.place !== 'box').map(toButton);
   }
 

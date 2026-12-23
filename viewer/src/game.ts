@@ -1816,7 +1816,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         if (r.run?.run.state === 'finished') showFinished(ev);
       },
       beforeRun: (race, how) => plugins.beforeRun({ raceId: race.id, race, start: how === 'teleport' ? 'teleport' : 'normal' }),
-      openBoard: (id) => openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) }),
+      openBoard: (id) => void r.whole(id).then((race) => race && !disposed && openBoard({ id, name: r.current(id)?.name ?? '', race: structuredClone(race) })),
       promptExtra: (id) => pluginNodes('race.startPanel', (entry) => entry.render({ id, name: r.current(id)?.name ?? '', race: structuredClone(r.race(id)) })),
     });
     races = r;
@@ -3160,7 +3160,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     addShared: async (race) => (races ? races.addShared(race) : t('game.race.unavailable')),
     removeShared: (id) => races?.removeShared(id),
     async goToStart(id) {
-      const race = races?.race(id);
+      const race = await races?.whole(id);
       if (!races || !race?.start) return false;
       if (races.racing) {
         hud.setNote(t('game.teleport.racing', { keys: keys('race-abort') }));

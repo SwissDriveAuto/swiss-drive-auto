@@ -25,10 +25,12 @@ import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
 import { GhostPlayer, GhostRecorder, makeGhost, decodeGhost, checkGhost, ghostId, ghostVehicle, type GhostDoc } from './ghost.ts';
 import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
-import { problemText, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
+import { problemText, problemWords, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 
 export { problemText };
-import { addResult, checkRace, checkResult, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, runGates, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, RaceRun, runGateLook, runGates, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
+import { RaceFiles } from './race-files.ts';
+import { digestProblem, raceFacts, type RaceDigest } from './race-summary.ts';
 import type { Leg, RoadLevel } from './gate-level.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
@@ -148,6 +150,7 @@ export interface StartOptions {
   how?: RunStart;
 }
 
+/** A race as a row of the list (`Races.list`); what a store answers is race-summary.ts `RaceDigest`. */
 export interface RaceSummary {
   id: string;
   name: string;
@@ -207,25 +210,24 @@ interface ActiveRun {
 export class Races {
   readonly scene: RaceScene;
   private readonly host: RacesHost;
-  private docs = new Map<string, RaceDoc>();
+  /** The races, and what of them is here (race-files.ts); the maps and sets below are its own. */
+  private readonly files: RaceFiles;
+  private readonly digests: RaceFiles['digests'];
+  private readonly docs: RaceFiles['docs'];
+  private readonly results: RaceFiles['results'];
+  private readonly drafts: RaceFiles['drafts'];
+  private readonly sharedIds: RaceFiles['sharedIds'];
+  private readonly resultIds: RaceFiles['resultIds'];
+  private readonly ghostIds: RaceFiles['ghostIds'];
+  private readonly draftIds: RaceFiles['draftIds'];
   /** The map's race builds as they were given (`of`), the usable ones of them, and `mapBuild`. */
   private builds: { of: unknown; list: readonly RaceBuild[]; map: RunBuild } | undefined;
-  /** The ids in `docs` that are shared races (read-only, not in the store; their results and ghosts are). */
-  private readonly sharedIds = new Set<string>();
-  private results = new Map<string, ResultDoc>();
-  /** The ids that have a results document in the store (listed at load, added when a result is saved), so a missing one is never asked for. */
-  private resultIds = new Set<string>();
-  /** Races with a ghost and with a draft in the store (so only those are fetched). */
-  private ghostIds = new Set<string>();
   /** A run is being placed on the line (its race rules apply already). */
   private arming: 'arcade' | 'realistic' | undefined;
   /** A run waits for the host's `beforeRun` (a second start is refused meanwhile). */
   private holding = false;
   /** `obstacleMode` as last told to the host. */
   private rulesTold: ObstacleMode = 'free';
-  private draftIds = new Set<string>();
-  /** Drafts newer than their saved race (the editor was closed without saving), by race. */
-  private drafts = new Map<string, RaceDoc>();
   /** The race whose start the player is at (for the start panel and the start action), and what the panel offers. */
   private atStartId: string | undefined;
   private atPrompt: Prompt | undefined;
@@ -257,6 +259,8 @@ export class Races {
 
   constructor(host: RacesHost) {
     this.host = host;
+    this.files = new RaceFiles(host.store, host.stamp);
+    ({ digests: this.digests, docs: this.docs, results: this.results, drafts: this.drafts, sharedIds: this.sharedIds, resultIds: this.resultIds, ghostIds: this.ghostIds, draftIds: this.draftIds } = this.files);
     this.scene = new RaceScene({ groundAt: host.groundAt, ...(host.levelAt ? { levelAt: host.levelAt } : {}), world: host.world, adopt: host.adopt, keepBright: host.keepBright });
     host.scene.add(this.scene.root);
     this.panel = new RacePromptPanel();
@@ -293,56 +297,11 @@ export class Races {
 
   // ---------------------------------------------------------------- the list
 
-  /** Loads the races and their best times from the store (once; again with `force`). */
+  /** Loads the races from the store (once; again with `force`): their digests; the documents and best times follow when they are needed (`want`, `whole`). */
   load(force = false): Promise<void> {
     if (this.loaded && !force) return this.loaded;
     this.loaded = (async () => {
-      const store = this.host.store;
-      // listed first, so nothing is asked for that is not there
-      const [entries, withResults, ghosts, drafts] = await Promise.all((['races', 'results', 'ghosts', 'drafts'] as const).map(async (c) => new Set((await store.list(c)).map((e) => e.id))));
-      this.ghostIds = ghosts!;
-      this.resultIds = withResults!;
-      this.draftIds = drafts!;
-      const docs = new Map<string, RaceDoc>();
-      const results = new Map<string, ResultDoc>();
-      await Promise.all(
-        [...entries!].map(async (id) => {
-          try {
-            // made in another frame (another origin): moved into this one
-            const r = await store.get<RaceDoc>('races', id);
-            if (r) docs.set(r.id, inFrame(r, this.host.stamp));
-            const res = withResults!.has(id) ? await this.readResults(id) : undefined;
-            if (res) results.set(id, res);
-          } catch (err) {
-            console.warn(`[races] ${id}:`, err);
-          }
-        }),
-      );
-      // drafts newer than their race: the start panel offers to save them
-      const newer = new Map<string, RaceDoc>();
-      await Promise.all(
-        [...this.draftIds].filter((id) => docs.has(id)).map(async (id) => {
-          try {
-            const d = await store.get<RaceDoc>('drafts', id);
-            if (d && Date.parse(d.updated) > Date.parse(docs.get(id)!.updated)) newer.set(id, inFrame(d, this.host.stamp));
-          } catch {
-            // no draft
-          }
-        }),
-      );
-      // shared races are not in the store: they stay (the id of an own race that a shared one now shares is theirs: the shared one goes)
-      for (const id of [...this.sharedIds]) {
-        const shared = this.docs.get(id);
-        if (docs.has(id) || !shared) this.sharedIds.delete(id);
-        else {
-          docs.set(id, shared);
-          const res = this.results.get(id);
-          if (res) results.set(id, res);
-        }
-      }
-      this.docs = docs;
-      this.results = results;
-      this.drafts = newer;
+      await this.files.load();
       this.refreshScene();
       this.emit();
     })().catch((err: unknown) => {
@@ -350,6 +309,27 @@ export class Races {
       this.host.note(t('races.note.loadFailed', { error: err instanceof Error ? err.message : String(err) }));
     });
     return this.loaded;
+  }
+
+  /** These races are on screen: what is not here yet of their documents and results is read, and the panels are told when it is. Cheap when all is here. */
+  want(ids: readonly string[]): void {
+    void this.arrival(this.files.fetch(ids));
+  }
+
+  /** Race `id` whole, read first when it is not here yet, its results too; undefined when there is none (any more) or it cannot be read (then a note says why). */
+  async whole(id: string): Promise<RaceDoc | undefined> {
+    await this.arrival(this.files.fetch([id], true));
+    const r = this.docs.get(id);
+    const error = this.files.failure(id);
+    if (!r && error !== undefined) this.host.note(t('races.note.loadFailed', { error: error instanceof Error ? error.message : String(error) }));
+    return r;
+  }
+
+  private async arrival(reading: Promise<boolean> | undefined): Promise<void> {
+    if (!reading) return;
+    // another race than its digest said: its start flag changes too
+    if (await reading) this.refreshScene();
+    this.emit();
   }
 
   /** The races (the one being edited as it is now), by name. */
@@ -360,21 +340,21 @@ export class Races {
       const bike = classResults(doc, this.classNow('bike'))?.best;
       return { ...(car ? { best: car.time } : {}), ...(bike ? { bikeBest: bike.time } : {}) };
     };
-    return [...this.docs.values()]
-      .map((saved) => ({ saved, r: this.current(saved.id)! }))
+    return [...this.digests.values()]
+      .map((saved) => ({ saved, r: this.facts(saved.id)! }))
       .map(({ saved, r }) => ({
         id: r.id,
         name: r.name,
         kind: r.kind,
         laps: r.laps,
-        gates: r.checkpoints.length,
-        ramps: r.ramps.length,
+        gates: r.gates,
+        ramps: r.ramps,
         ...(r.start ? { start: r.start } : {}),
         startable: !!r.start && ['start', 'close-editor-start', 'save-start'].includes(this.promptFor(r.id, 'drive')?.action?.id ?? ''),
         ...bests(this.mine(r.id)),
         trees,
         realistic,
-        problem: problemText(r),
+        problem: problemWords(digestProblem(r)),
         unsaved: this.drafts.has(r.id) && this.editor?.race.id !== r.id,
         mismatch: mismatchText(stampDiffers(saved.package, this.host.stamp)),
         shared: this.sharedIds.has(r.id),
@@ -382,11 +362,12 @@ export class Races {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  /** The saved race, once its document is here (`want`, `whole`). */
   race(id: string): RaceDoc | undefined {
     return this.docs.get(id);
   }
 
-  /** The current driver's results of a race (best and last runs per class; race-rows.ts `raceRow`), undefined before their first finish. */
+  /** The current driver's results of a race, once they are here like its document (best and last runs per class; race-rows.ts `raceRow`), undefined before their first finish. */
   resultsOf(id: string): Readonly<PlayerResults> | undefined {
     return this.mine(id);
   }
@@ -407,12 +388,6 @@ export class Races {
     return this.results.get(id);
   }
 
-  /** A race's result file, checked here too: a host's store may hand back a version 1 file as it was written. */
-  private async readResults(id: string): Promise<ResultDoc | undefined> {
-    const doc = await this.host.store.get<ResultDoc>('results', id);
-    return doc && checkResult(doc);
-  }
-
   /**
    * Gives player `from`'s results of every race in the store to player `into` (race-model.ts `mergePlayerResults`).
    * Throws when a result file could not be read or written; the ones done before stay merged.
@@ -423,20 +398,27 @@ export class Races {
     await this.writes;
     const s = this.host.store;
     for (const { id } of await s.list('results')) {
-      const doc = this.results.get(id) ?? (await this.readResults(id));
+      const doc = this.results.get(id) ?? (await this.files.readResults(id));
       if (!doc || !Object.hasOwn(doc.players, from)) continue;
       const next = mergePlayerResults(doc, from, into);
       await s.put('results', id, next);
-      if (this.results.has(id)) this.results.set(id, next);
+      // also when they are not here yet: the file may be being read as it was before
+      if (this.digests.has(id)) this.results.set(id, next);
     }
     if (this.active?.driver === from) this.active.driver = into;
     this.emit();
   }
 
-  /** The race as it is now: the edited version, else a newer unsaved draft, else the saved one. */
+  /** The race as it is now: the edited version, else a newer unsaved draft, else the saved one (once its document is here). */
   current(id: string): RaceDoc | undefined {
     if (this.editor?.race.id === id) return this.editor.race;
     return this.drafts.get(id) ?? this.docs.get(id);
+  }
+
+  /** What is known of the race as it is now (`current`) without its document. */
+  private facts(id: string): RaceDigest | undefined {
+    const r = this.editor?.race.id === id ? this.editor.race : this.drafts.get(id);
+    return r ? raceFacts(r) : this.digests.get(id);
   }
 
   /** Whether `id` is another player's race added with `addShared`. */
@@ -460,15 +442,15 @@ export class Races {
       return `not a race: ${err instanceof Error ? err.message : String(err)}`;
     }
     if (!isSlug(race.id)) return 'its id is not valid';
-    if (this.docs.has(race.id) && !this.sharedIds.has(race.id)) return 'one of your own races has the same id';
+    if (this.digests.has(race.id) && !this.sharedIds.has(race.id)) return 'one of your own races has the same id';
     let result: ResultDoc | undefined;
     try {
-      result = this.resultIds.has(race.id) ? await this.readResults(race.id) : undefined;
+      result = this.resultIds.has(race.id) ? await this.files.readResults(race.id) : undefined;
     } catch (err) {
       console.warn(`[races] results of ${race.id}:`, err);
     }
     if (this.active?.race.id === race.id) this.abort('');
-    this.docs.set(race.id, race);
+    this.files.keep(race);
     this.sharedIds.add(race.id);
     if (result) this.results.set(race.id, result);
     this.refreshScene();
@@ -480,7 +462,7 @@ export class Races {
   removeShared(id: string): void {
     if (!this.sharedIds.delete(id)) return;
     if (this.active?.race.id === id) this.abort('');
-    this.docs.delete(id);
+    this.files.forget(id);
     this.results.delete(id);
     this.refreshScene();
     this.emit();
@@ -496,15 +478,15 @@ export class Races {
   /** A new race (saved at once) and an editing session on it. */
   /** The names of the player's own races (not shared ones), unsaved ones as edited or in a draft too, but race `except`'s. */
   private names(except?: string): string[] {
-    const own = (r: RaceDoc) => r.id !== except && !this.sharedIds.has(r.id);
-    return [...this.docs.values(), ...this.drafts.values(), ...(this.editor ? [this.editor.race] : [])].filter(own).map((r) => r.name);
+    const own = (r: { id: string }) => r.id !== except && !this.sharedIds.has(r.id);
+    return [...this.digests.values(), ...this.drafts.values(), ...(this.editor ? [this.editor.race] : [])].filter(own).map((r) => r.name);
   }
 
   /** Makes a race and opens it in the editor; without a name it is "New race" until its start names it (race-naming.ts). */
   async create(name = ''): Promise<RaceDoc | undefined> {
     const r = newRace(uniqueName(name.trim() || t('races.list.newRace'), this.names()), this.host.stamp);
     if (!(await this.safely('races.note.makeFailed', () => this.host.store.put('races', r.id, r)))) return undefined;
-    this.docs.set(r.id, r);
+    this.files.keep(r);
     const e = await this.edit(r.id);
     if (e) e.autoName = !name.trim();
     return r;
@@ -547,7 +529,7 @@ export class Races {
 
   async rename(id: string, name: string): Promise<void> {
     if (this.refuseShared(id, 'races.note.sharedRename')) return;
-    const r = this.docs.get(id);
+    const r = this.docs.get(id) ?? (await this.whole(id));
     const n = uniqueName(name, this.names(id));
     if (!r || !n) return;
     if (this.editor?.race.id === id) {
@@ -557,17 +539,17 @@ export class Races {
     }
     const next = { ...r, name: n.slice(0, 80), updated: new Date().toISOString() };
     if (!(await this.safely('races.note.renameFailed', () => this.host.store.put('races', id, next)))) return;
-    this.docs.set(id, next);
+    this.files.keep(next);
     this.emit();
   }
 
   async duplicate(id: string): Promise<RaceDoc | undefined> {
-    const r = this.docs.get(id);
+    const r = await this.whole(id);
     if (!r) return undefined;
     const copy = newRace(uniqueName(t('races.list.copyName', { name: r.name }), this.names()), this.host.stamp);
     const next: RaceDoc = { ...structuredClone(r), id: copy.id, name: copy.name, created: copy.created, updated: copy.updated };
     if (!(await this.safely('races.note.copyFailed', () => this.host.store.put('races', next.id, next)))) return undefined;
-    this.docs.set(next.id, next);
+    this.files.keep(next);
     this.emit();
     return next;
   }
@@ -581,8 +563,7 @@ export class Races {
     if (!(await this.safely('races.note.deleteFailed', () => s.remove('races', id)))) return;
     if (this.draftIds.delete(id)) await s.remove('drafts', id).catch(() => undefined);
     await this.dropTimes(id).catch((err) => console.warn(`[races] results of ${id} not removed:`, err));
-    this.docs.delete(id);
-    this.drafts.delete(id);
+    this.files.forget(id);
     this.refreshScene();
     this.emit();
   }
@@ -637,7 +618,7 @@ export class Races {
   /** Opens an editing session on a race (a newer unsaved draft is taken up). */
   async edit(id: string): Promise<RaceEditor | undefined> {
     if (this.refuseShared(id, 'races.note.sharedEdit')) return undefined;
-    const saved = this.docs.get(id);
+    const saved = this.docs.get(id) ?? (await this.whole(id));
     if (!saved) return undefined;
     if (this.editor?.race.id === id) return this.editor;
     if (this.editor) this.closeEditor();
@@ -697,7 +678,7 @@ export class Races {
       const doc = structuredClone(e.race);
       const before = this.docs.get(doc.id);
       await this.host.store.put('races', doc.id, doc);
-      this.docs.set(doc.id, doc);
+      this.files.keep(doc);
       this.drafts.delete(doc.id);
       e.markSaved();
       this.draftSaved = true;
@@ -749,11 +730,11 @@ export class Races {
     this.launches.reset();
     // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
     this.scene.setStartMarkers(
-      [...this.docs.keys()]
+      [...this.digests.keys()]
         .filter((id) => this.editor?.race.id !== id)
-        .map((id) => this.current(id)!)
+        .map((id) => this.facts(id)!)
         .filter((r) => r.start)
-        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !raceProblem(r), leg: startLeg(r) })),
+        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !digestProblem(r), leg: startLeg(r) })),
     );
     this.scene.hideMarker(this.active?.race.id ?? this.editor?.race.id);
     this.styleGates();
@@ -849,7 +830,7 @@ export class Races {
 
   /** What the start panel at the start of race `id` says, for a player moving by `moving` (undefined: no such race). */
   promptFor(id: string, moving: 'drive' | 'walk' | 'fly'): Prompt | undefined {
-    const saved = this.docs.get(id);
+    const saved = this.digests.get(id);
     if (!saved) return undefined;
     const e = this.editor?.race.id === id ? this.editor : undefined;
     const draft = e ? undefined : this.drafts.get(id);
@@ -863,7 +844,7 @@ export class Races {
       name: shown.name,
       kind: shown.kind,
       laps: shown.laps,
-      problem: problemText(saved),
+      problem: problemWords(digestProblem(saved)),
       ...(e ? { editing: { dirty: e.dirty, problem: problemText(e.race) } } : {}),
       ...(draft ? { draft: { problem: problemText(draft) } } : {}),
       moving,
@@ -873,7 +854,7 @@ export class Races {
       realistic,
       ...(best ? { best: best.time, otherBuild: compareBuilds(best.build, this.mapBuild, c) === 'other' } : {}),
       ...(driver ? { driver: { name: driver.name, colour: driver.colour } } : {}),
-      length: this.lengthOf(shown),
+      length: this.lengthOf(id),
     });
     // a shared race cannot be edited: the reason stays, the remedy goes
     if (this.sharedIds.has(id) && prompt.action?.id === 'edit') {
@@ -888,15 +869,20 @@ export class Races {
     return this.atStartId ? this.atPrompt : undefined;
   }
 
-  /** The length of a race (all laps), along the roads once the road graph is loaded. */
-  private lengthOf(r: RaceDoc): number {
-    return this.estimateOf(r)?.length ?? 0;
+  /** The length of race `id` as it is now (all laps), along the roads once its document and the road graph are loaded. */
+  private lengthOf(id: string): number {
+    const r = this.current(id);
+    return (r ? this.estimateOf(r) : this.digests.get(id))?.length ?? 0;
   }
 
-  /** Race `id` as it is now (the edited version included): its length and estimated time with the car (race-time.ts); undefined without a start or a gate. */
-  estimate(id: string): (RaceEstimate & { routed: boolean }) | undefined {
+  /** Race `id` as it is now (the edited version included): its length and estimated time with the car (race-time.ts); undefined without a start or a gate. Along straight lines while its document is not here. */
+  estimate(id: string): (Pick<RaceEstimate, 'length' | 'seconds'> & { routed: boolean }) | undefined {
     const r = this.current(id);
-    const e = r && this.estimateOf(r);
+    if (!r) {
+      const { length, seconds } = this.digests.get(id) ?? {};
+      return length === undefined || seconds === undefined ? undefined : { length, seconds, routed: false };
+    }
+    const e = this.estimateOf(r);
     return e && { ...e, routed: this.estimates.get(this.estimateKey(r))?.routed ?? false };
   }
 
@@ -986,6 +972,7 @@ export class Races {
       this.host.editOnMap?.(id);
       return undefined;
     }
+    if (!(await this.whole(id))) return undefined;
     if (this.editor?.race.id === id) {
       if (action === 'save-start' && this.editor.dirty && !(await this.save())) return undefined;
       this.closeEditor(false, true);
@@ -995,7 +982,7 @@ export class Races {
         const doc = structuredClone(draft);
         const before = this.docs.get(id);
         if (!(await this.safely('races.note.saveRaceFailed', () => this.host.store.put('races', id, doc)))) return undefined;
-        this.docs.set(id, doc);
+        this.files.keep(doc);
         this.drafts.delete(id);
         await this.noteSaved(before, doc);
         this.refreshScene();
@@ -1049,7 +1036,7 @@ export class Races {
         this.holding = false;
       }
       // the hold can be long (a course loading, Retry): a race removed meanwhile (a shared one taken away) is not armed
-      if (!this.docs.has(race.id)) return false;
+      if (!this.digests.has(race.id)) return false;
     }
     const d = await this.host.enterCar();
     if (typeof d === 'string') {
@@ -1267,7 +1254,7 @@ export class Races {
     // a file that could not be read before is read again: writing without it would replace every earlier time
     if (!prevDoc && this.resultIds.has(a.race.id)) {
       try {
-        prevDoc = await this.readResults(a.race.id);
+        prevDoc = await this.files.readResults(a.race.id);
       } catch (err) {
         a.summary = finished;
         this.emit();
@@ -1321,8 +1308,8 @@ export class Races {
     this.atPrompt = undefined;
     if (!this.active) {
       let best = START_REACH;
-      for (const id of this.docs.keys()) {
-        const r = this.current(id)!;
+      for (const id of this.digests.keys()) {
+        const r = this.facts(id)!;
         if (!r.start) continue;
         const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
         if (dist >= best) continue;
@@ -1336,11 +1323,12 @@ export class Races {
     const keys = this.host.startKeys();
     const padActs = ['start', 'get-in-start', 'close-editor-start', 'save-start'].includes(this.atPrompt?.action?.id ?? '');
     const at = this.atStartId;
+    if (at) this.want([at]);
     const openBoard = this.host.openBoard;
     this.panel.show(
       this.atPrompt,
       { key: keys.key, pad: padActs ? keys.pad : '', ...(keys.driver ? { driver: keys.driver } : {}) },
-      at && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined,
+      at && this.docs.has(at) && this.host.promptExtra ? { id: at, render: () => this.host.promptExtra!(at) } : undefined,
       at && openBoard ? { id: at, open: () => openBoard(at) } : undefined,
     );
     // drafts
@@ -1457,10 +1445,7 @@ function localDate(iso: string): string {
 }
 
 /** The course around the start: the first gate after it. */
-function startLeg(r: RaceDoc): Leg {
-  const after = r.checkpoints[0] ?? (r.kind === 'sprint' ? r.finish : undefined);
-  return after ? { after } : {};
-}
+const startLeg = (d: RaceDigest): Leg => (d.next ? { after: d.next } : {});
 
 /** The gate that ramp `index` comes after (or the start). */
 function rampGates(r: RaceDoc, index: number): Leg | undefined {
