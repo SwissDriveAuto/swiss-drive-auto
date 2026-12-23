@@ -23,6 +23,7 @@
  *    of a customs yard) keep nearly the same height where they run side by side
  *    or cross without a node, so a car can change from one to the other.
  */
+import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
 import type { Row } from './features.ts';
 import { keyOf } from './joins.ts';
 import { CLEARANCE, crossing } from './roads.ts';
@@ -43,11 +44,11 @@ const TOLERANCE = 0.01;
 const STEEPER = 200;
 /** A line is straight in height when no point lies further from it than this, m. */
 const STRAIGHT = 0.01;
-/** Bridges of one layer whose centre lines are this near are one surface, m, unless their heights are further apart than `ONE_LEVEL` m. */
-const BESIDE = 7;
+/** Bridges of one layer whose lanes are this near or overlap are one surface, m, unless their heights are further apart than `ONE_LEVEL` m. */
+const GAP = 0.5;
 const ONE_LEVEL = 3;
 /** The cross slope of such a surface, and the spacing of the points where it is held, m. */
-const CROSS_SLOPE = 0.05;
+const CROSS_SLOPE = 0.03;
 const BESIDE_STEP = 5;
 const CELL = 100;
 
@@ -223,6 +224,11 @@ interface Beside {
 
 /** The points of bridges and ramps of one layer that lie side by side; their lines get the points for it. */
 function besides(roads: readonly Road[]): Beside[] {
+  /** Half the drawn width, and how far the middle of the lanes is to the right of the line (a motorway line is its left edge), m. */
+  const lanes = roads.map(({ row }) => {
+    const c = classifyRoad(row.values as unknown as RoadAttributes);
+    return typeof c === 'string' ? { half: 0, right: 0 } : { half: c.width / 2, right: c.axisOffset };
+  });
   const sampled = roads.map(({ line }) => {
     const out: number[] = [];
     for (let i = 0; i + 3 < line.length; i += 3) {
@@ -232,33 +238,42 @@ function besides(roads: readonly Road[]): Beside[] {
     }
     return [...out, ...line.slice(-3)];
   });
-  const cell = (v: number): number => Math.floor(v / (BESIDE + BESIDE_STEP));
-  const grid = new Map<string, [number, number][]>();
-  sampled.forEach((l, r) => {
-    for (let i = 0; i < l.length; i += 3) {
-      const k = `${cell(l[i]!)},${cell(l[i + 1]!)}`;
-      grid.set(k, [...(grid.get(k) ?? []), [r, i / 3]]);
-    }
-  });
-  const out: Beside[] = [];
-  sampled.forEach((l, r) => {
-    for (let i = 0; i < l.length; i += 3) {
-      const [e, n, h] = [l[i]!, l[i + 1]!, l[i + 2]!];
-      const [from, to] = [Math.max(0, i - 3), Math.min(l.length - 3, i + 3)];
+  /** The middle of the lanes at each point, with the direction of the road and the height. */
+  const middles = sampled.map((l, r) =>
+    Array.from({ length: l.length / 3 }, (_, i) => {
+      const [from, to] = [Math.max(0, i - 1) * 3, Math.min(l.length / 3 - 1, i + 1) * 3];
       const [de, dn] = [l[to]! - l[from]!, l[to + 1]! - l[from + 1]!];
       const d = Math.hypot(de, dn) || 1;
+      const { right } = lanes[r]!;
+      return { e: l[i * 3]! + (dn / d) * right, n: l[i * 3 + 1]! - (de / d) * right, h: l[i * 3 + 2]!, de: de / d, dn: dn / d };
+    }),
+  );
+  const size = 2 * Math.max(0, ...lanes.map((l) => l.half)) + GAP + BESIDE_STEP;
+  const cell = (v: number): number => Math.floor(v / size);
+  const grid = new Map<string, [number, number][]>();
+  middles.forEach((l, r) =>
+    l.forEach(({ e, n }, i) => {
+      const k = `${cell(e)},${cell(n)}`;
+      grid.set(k, [...(grid.get(k) ?? []), [r, i]]);
+    }),
+  );
+  const out: Beside[] = [];
+  middles.forEach((l, r) => {
+    const a = roads[r]!;
+    l.forEach(({ e, n, h, de, dn }, i) => {
       for (let x = cell(e) - 1; x <= cell(e) + 1; x++)
         for (let y = cell(n) - 1; y <= cell(n) + 1; y++)
           for (const [q, j] of grid.get(`${x},${y}`) ?? []) {
-            if (q === r || (roads[q]!.row.layer ?? 0) !== (roads[r]!.row.layer ?? 0)) continue;
-            const o = sampled[q]!.slice(j * 3, j * 3 + 3);
-            const along = Math.abs((o[0]! - e) * de + (o[1]! - n) * dn) / d;
-            const side = Math.abs((o[0]! - e) * dn - (o[1]! - n) * de) / d;
+            const b = roads[q]!;
+            if (q === r || (b.row.layer ?? 0) !== (a.row.layer ?? 0)) continue;
+            const o = middles[q]![j]!;
+            const along = Math.abs((o.e - e) * de + (o.n - n) * dn);
+            const side = Math.abs((o.e - e) * dn - (o.n - n) * de);
             // (in line after a shared node it is the next stretch of the same road)
-            if (along > BESIDE_STEP / 2 || side > BESIDE || (side < 1 && roads[q]!.ends.some((k) => roads[r]!.ends.includes(k))) || Math.abs(o[2]! - h) > ONE_LEVEL) continue;
-            out.push({ a: roads[r]!, i: i / 3, b: roads[q]!, j, length: Math.max(TOLERANCE, Math.hypot(along, side)), most: side * CROSS_SLOPE + along * Math.max(maxGrade(roads[r]!.row), maxGrade(roads[q]!.row)) });
+            if (along > BESIDE_STEP / 2 || side > lanes[r]!.half + lanes[q]!.half + GAP || (side < 1 && b.ends.some((k) => a.ends.includes(k))) || Math.abs(o.h - h) > ONE_LEVEL) continue;
+            out.push({ a, i, b, j, length: Math.max(TOLERANCE, Math.hypot(along, side)), most: side * CROSS_SLOPE + along * Math.max(maxGrade(a.row), maxGrade(b.row)) });
           }
-    }
+    });
   });
   for (const r of new Set(out.flatMap(({ a, b }) => [a, b]))) {
     r.line = sampled[roads.indexOf(r)]!;
