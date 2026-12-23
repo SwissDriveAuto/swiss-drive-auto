@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createLocalStore } from '../storage/local.ts';
@@ -12,6 +11,7 @@ import { PLACES_FORMAT } from '../map/world/nav-format.ts';
 import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
 import { DEFAULT_LAYERS, MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 /** A tiny fictional block (16 km grid, made-up numbers): two terrain tiles and one file per other layer. */
 const BLOCK = '2592-1200';
@@ -77,7 +77,7 @@ const LAYER_KEYS = ['terrain', 'ground', 'buildings', 'buildingsFar', 'roads', '
 const BORDER_FILES = Object.fromEntries(LAYER_KEYS.map((l) => [l, recorded(ROADS_FILE, BUILDINGS_FILE, ...(l === 'address' ? [ADDRESS_FILE] : []))]));
 
 function setup() {
-  const root = mkdtempSync(path.join(tmpdir(), 'publish-'));
+  const root = testFolder('publish-');
   const mapDir = path.join(root, 'ch');
   writeBlock(mapDir, BLOCK, 2592000);
   const swisstopoDir = path.join(root, 'swisstopo');
