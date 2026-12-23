@@ -19,7 +19,7 @@
 import type { Object3D } from 'three';
 import type { Driving } from './drive.ts';
 import type { GuideTarget } from './drive-hud.ts';
-import { approachPose, rampApproach, type ApproachDeps } from './race-approach.ts';
+import { approachPose, rampApproach, rampLeg, type ApproachDeps } from './race-approach.ts';
 import { courseLength, drawnLength, timesRestart } from './race-course.ts';
 import { estimateRace, isDetour, type LegLine, type RaceEstimate } from './race-time.ts';
 import { PROMPT_HEIGHT, PROMPT_REACH, RacePromptPanel, startPrompt, type Prompt, type PromptActionId } from './race-prompt.ts';
@@ -28,7 +28,7 @@ import { autoRaceName, isPlaceholderName, uniqueName } from './race-naming.ts';
 import { problemText, RaceEditor, sameSelection, type Selection } from './race-editor.ts';
 
 export { problemText };
-import { addResult, checkRace, checkResult, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
+import { addResult, checkRace, checkResult, formatRaceTime, frameShift, gateWidth, inFrame, isSlug, newRace, raceProblem, RaceRun, runGateLook, runGates, stampDiffers, classKey, classResults, fastestBest, FIRST_PLAYER, mergePlayerResults, playerResults, type PackageStamp, type Pose, type RaceClass, type RaceDoc, type RaceEvent, type PlayerResults, type ResultDoc } from './race-model.ts';
 import type { Leg, RoadLevel } from './gate-level.ts';
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
@@ -744,7 +744,7 @@ export class Races {
     if (this.active) want.set(this.active.race.id, this.active.race);
     if (this.editor) want.set(this.editor.race.id, this.editor.race);
     for (const key of this.scene.rampKeys) if (!want.has(key)) this.scene.setRamps(key, undefined);
-    for (const [id, r] of want) this.scene.setRamps(id, r.ramps);
+    for (const [id, r] of want) this.scene.setRamps(id, r.ramps, r.ramps.map((_, i) => rampGates(r, i)));
     this.boosts.reset();
     this.launches.reset();
     // start markers: every race with a start (its unsaved draft's when there is one; not the one being edited: it shows its own gates)
@@ -753,7 +753,7 @@ export class Races {
         .filter((id) => this.editor?.race.id !== id)
         .map((id) => this.current(id)!)
         .filter((r) => r.start)
-        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !raceProblem(r) })),
+        .map((r) => ({ id: r.id, start: r.start!, width: r.gateWidth, name: r.name, drivable: !raceProblem(r), leg: startLeg(r) })),
     );
     this.scene.hideMarker(this.active?.race.id ?? this.editor?.race.id);
     this.styleGates();
@@ -1324,13 +1324,12 @@ export class Races {
       for (const id of this.docs.keys()) {
         const r = this.current(id)!;
         if (!r.start) continue;
-        const ground = this.host.groundAt(r.start.x, r.start.z);
-        if (ground !== undefined && Math.abs(p.y - ground) > PROMPT_HEIGHT) continue;
         const dist = Math.hypot(r.start.x - p.x, r.start.z - p.z);
-        if (dist < best) {
-          best = dist;
-          this.atStartId = r.id;
-        }
+        if (dist >= best) continue;
+        const ground = this.host.groundAt(r.start.x, r.start.z, this.host.levelAt?.({ ...r.start, width: r.gateWidth }, startLeg(r)));
+        if (ground !== undefined && Math.abs(p.y - ground) > PROMPT_HEIGHT) continue;
+        best = dist;
+        this.atStartId = r.id;
       }
     }
     this.atPrompt = this.atStartId ? this.promptFor(this.atStartId, driving ? 'drive' : p.flying ? 'fly' : 'walk') : undefined;
@@ -1455,6 +1454,18 @@ function localDate(iso: string): string {
   } catch {
     return d.toLocaleString();
   }
+}
+
+/** The course around the start: the first gate after it. */
+function startLeg(r: RaceDoc): Leg {
+  const after = r.checkpoints[0] ?? (r.kind === 'sprint' ? r.finish : undefined);
+  return after ? { after } : {};
+}
+
+/** The gate that ramp `index` comes after (or the start). */
+function rampGates(r: RaceDoc, index: number): Leg | undefined {
+  const next = rampLeg(r, index);
+  return next === undefined ? undefined : { before: next ? runGates(r)[next - 1]! : r.start! };
 }
 
 /** The gates of a race as the designer shows them: start, checkpoints, finish, with the selection each stands for. */
