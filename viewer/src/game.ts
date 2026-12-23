@@ -76,6 +76,7 @@ import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput } from './vehicle.ts';
+import { paintOf, paintVehicle } from './vehicle-paint.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
@@ -814,12 +815,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
-  /** The motorbike's look and the rear lights, on the player's vehicle and on the ghost. */
+  /** The motorbike's look and the rear lights, on the player's vehicle and on the ghost; the paint on the player's alone. */
   function useVehicleLooks(o: Options): void {
     const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
     if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
     races?.scene.ghost.setBikeLook(look);
-    if (driving) driving.night = o.night;
+    if (driving) {
+      driving.night = o.night;
+      paintVehicle(driving.model.root, paintOf('carPaint', o));
+      paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o));
+    }
     if (races) races.scene.ghost.night = o.night;
   }
 

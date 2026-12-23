@@ -16,8 +16,8 @@ import { at, shell, skin, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
 import { mirrorSky } from './sky-mirror.ts';
+import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
 
-const RED = 0xc4141a;
 const FRAME = 0x25272b;
 const TYRE = 0x141414;
 const WHEEL = 0x3a3d43;
@@ -113,7 +113,8 @@ function hugger(half: number, from: number, to: number): BufferGeometry {
 
 function buildBike(b: BikeBuild): void {
   const { parts: p, phong, lambert, glow, tail, sprung: S, steer, slide, swingarm, front, rear } = b;
-  const paint = phong(RED, 70, 0x8a8a8a);
+  const paint = phong(MODEL_PAINT.naked, 70, 0x8a8a8a);
+  paint.name = PAINT;
   mirrorSky(paint, 0.05, 0.75);
   const frame = phong(FRAME, 40, 0x555555);
   const tyre = lambert(TYRE);

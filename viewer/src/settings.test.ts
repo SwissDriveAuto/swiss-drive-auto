@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
 import { DETAIL_CHOICES, DETAIL_OFF } from './graphics.ts';
-import { BIKE_LOOKS, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
+import { BIKE_LOOKS, MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -45,6 +45,21 @@ describe('settings storage', () => {
     assert.deepEqual(toStored(s).options, { bikeLook: 1 });
     assert.equal(fromStored(toStored(s)).settings.options.bikeLook, 1);
     assert.equal(fromStored({ version: 1, options: { bikeLook: 9 } }).settings.options.bikeLook, BIKE_LOOKS.length - 1);
+  });
+
+  it('remembers the paint of the vehicles, the colour of the model by default', () => {
+    assert.deepEqual([DEFAULT_OPTIONS.carPaint, DEFAULT_OPTIONS.bikePaint], [MODEL_COLOUR, MODEL_COLOUR]);
+    assert.deepEqual(fromStored({ version: 1, options: { vehicle: 1 } }).settings.options, { ...DEFAULT_OPTIONS, vehicle: 1 }, 'settings saved before the paint could be chosen');
+    const s = defaultSettings();
+    s.options.carPaint = 0x000000;
+    s.options.bikePaint = 0xffffff;
+    assert.deepEqual(toStored(s).options, { carPaint: 0, bikePaint: 0xffffff }, 'black is a colour, not the default');
+    assert.deepEqual(fromStored(JSON.parse(JSON.stringify(toStored(s)))).settings.options, s.options);
+    for (const bad of [-2, 1.5, 0x1000000, '#ff0000', true, null]) {
+      const { settings, warnings } = fromStored({ version: 1, options: { carPaint: bad } });
+      assert.equal(settings.options.carPaint, MODEL_COLOUR, String(bad));
+      assert.equal(warnings.length, 1);
+    }
   });
 
   it('remembers the vehicle and the top speed of the motorbike, clamped to their ranges', () => {
