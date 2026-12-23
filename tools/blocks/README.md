@@ -1,6 +1,6 @@
 # Map blocks
 
-Switzerland cut into blocks of 16 km on a fixed LV95 grid, built and loaded one at a time (spec §12, "Map blocks"). A block's id is its south-west corner in km, for example `2592-1200`; its package goes to `data/ch/<id>`.
+Switzerland cut into blocks of 16 km on a fixed LV95 grid, built and loaded one at a time. A block's id is its south-west corner in km, for example `2592-1200`; its package goes to `data/ch/<id>`.
 
 ```sh
 npm run blocks -- list --canton UR,SZ                 # the blocks and cells of a selection, and what is built
@@ -138,7 +138,7 @@ A file already in storage with the same size is not uploaded again, so a publish
 
 ### Playing a published map
 
-Serve the built viewer (`npm run viewer:build`, folder `viewer/dist`) and the published folder from any static web server, then open `…/?published=<URL of the published folder>[&block=<id>]` (without `block`, the first block of the catalog with an active revision). The viewer starts in that block and the other published blocks join as the player comes within 10 km of them (`&reach=<m>`; `&neighbours=0` plays the one block; `&release=<block>:<revision>,…` plays those revisions only), streamed through `PublishedWorld` (`viewer/ENGINE.md`, "Several blocks"). Each file is read through `PublishedSource` (`viewer/ENGINE.md`, "Published maps"): it checks every file against its hash and keeps it in the browser's cache, so a second visit downloads nothing that did not change. The page must be served over https or from `localhost` for the cache; elsewhere every visit downloads again. The local viewer's page connects to its own origin only (its Content Security Policy, spec §3.2), so serve the published folder from the same origin (the same web server, or a path proxied to the bucket). A host with its own page that streams from a bucket on another origin lists that origin in its CSP `connect-src`, and the bucket needs CORS allowing `GET` from the page's origin.
+Serve the built viewer (`npm run viewer:build`, folder `viewer/dist`) and the published folder from any static web server, then open `…/?published=<URL of the published folder>[&block=<id>]` (without `block`, the first block of the catalog with an active revision). The viewer starts in that block and the other published blocks join as the player comes within 10 km of them (`&reach=<m>`; `&neighbours=0` plays the one block; `&release=<block>:<revision>,…` plays those revisions only), streamed through `PublishedWorld` (`viewer/ENGINE.md`, "Several blocks"). Each file is read through `PublishedSource` (`viewer/ENGINE.md`, "Published maps"): it checks every file against its hash and keeps it in the browser's cache, so a second visit downloads nothing that did not change. The page must be served over https or from `localhost` for the cache; elsewhere every visit downloads again. The local viewer's page connects to its own origin only (its Content Security Policy), so serve the published folder from the same origin (the same web server, or a path proxied to the bucket). A host with its own page that streams from a bucket on another origin lists that origin in its CSP `connect-src`, and the bucket needs CORS allowing `GET` from the page's origin.
 
 ### Data sources and credits
 
