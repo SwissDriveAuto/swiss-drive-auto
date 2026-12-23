@@ -48,11 +48,7 @@ test('3D editor: each key of its table changes the race', async ({ game }) => {
 
 test('3D editor: a tree removed in the races is gone in races only, and undo brings it back', async ({ game }) => {
   await edit3d(game);
-  // the single tree at (30, -40)
-  const trunks = () => game.vt((vt) => vt.trunksNear(30, 40, 3).length);
-  await game.vt((vt) => vt.teleport(22, vt.village.terrainHeightAt(22, 40), 40));
-  await expect.poll(trunks).toBe(1);
-  await game.vt((vt) => vt.setView(-Math.PI / 2));
+  const trunks = await atTree(game);
   const remove = async () => {
     await game.press('Delete');
     await expect(game.page.locator('#message'), 'Delete asks first').toContainText('?');
@@ -67,4 +63,62 @@ test('3D editor: a tree removed in the races is gone in races only, and undo bri
   await game.press('F2');
   await game.vt((vt) => vt.races.closeEditor());
   await expect.poll(trunks, { message: 'the tree stands on walks' }).toBe(1);
+});
+
+/** The single tree at (30, -40), from 8 m west of it, looking at it. */
+async function atTree(game: Game): Promise<() => Promise<number>> {
+  const trunks = () => game.vt((vt) => vt.trunksNear(30, 40, 3).length);
+  await game.vt((vt) => vt.teleport(22, vt.village.terrainHeightAt(22, 40), 40));
+  await expect.poll(trunks).toBe(1);
+  await game.vt((vt) => vt.setView(-Math.PI / 2));
+  return trunks;
+}
+
+test('3D editor: a click selects the gate under the mouse, and the sky selects nothing', async ({ game }) => {
+  await edit3d(game);
+  // the top of the arch of the first checkpoint, 7 m above the road
+  const top = await game.vt((vt) => {
+    const v = vt.camera.position.clone().set(500, vt.village.terrainHeightAt(500, -20) + 7, -20).project(vt.camera);
+    const box = vt.renderer.domElement.getBoundingClientRect();
+    return { x: box.x + ((v.x + 1) / 2) * box.width, y: box.y + ((1 - v.y) / 2) * box.height };
+  });
+  await game.page.mouse.click(top.x, top.y);
+  await game.note(text('races.sel.checkpoint', { n: 1 }));
+  expect(await game.vt((vt) => vt.races.editor.selection)).toEqual({ kind: 'checkpoint', index: 0 });
+  await game.page.mouse.click(640, 30);
+  await game.note(text('races.design.nothingThere'));
+});
+
+test('3D editor: a tree removed everywhere is gone on walks too, and the "Removed objects" page brings it back', async ({ game }) => {
+  await edit3d(game);
+  const trunks = await atTree(game);
+  await game.press('Delete');
+  await game.page.getByRole('button', { name: text('edit.removal.everywhere'), exact: true }).click();
+  await expect.poll(trunks).toBe(0);
+  await game.press('F2');
+  await game.vt((vt) => vt.races.closeEditor());
+  await expect.poll(trunks, { message: 'gone on walks too' }).toBe(0);
+  const page = await game.settings(text('settings.tab.removed'));
+  const items = page.locator('.removal-list li');
+  await expect(items).toHaveCount(1);
+  await page.getByRole('combobox', { name: text('edit.removal.filter.allKinds') }).selectOption('building');
+  await expect(items, 'no building was removed').toHaveCount(0);
+  await page.getByRole('combobox', { name: text('edit.removal.filter.allKinds') }).selectOption('tree');
+  await items.getByRole('button', { name: text('edit.removal.restore') }).click();
+  await expect.poll(trunks, { message: 'Restore' }).toBe(1);
+  await items.getByRole('button', { name: text('edit.removal.removeAgain') }).click();
+  await expect.poll(trunks, { message: 'Remove again' }).toBe(0);
+});
+
+test('3D editor: "Undo removal" goes away after a minute', async ({ game }) => {
+  await game.page.clock.install();
+  await edit3d(game);
+  const trunks = await atTree(game);
+  await game.press('Delete', 'Delete');
+  await expect.poll(trunks).toBe(0);
+  const undo = game.page.getByRole('button', { name: text('edit.removal.undo') });
+  await expect(undo).toBeVisible();
+  await game.page.clock.fastForward('01:01');
+  await expect(undo).toBeHidden();
+  expect(await trunks(), 'the tree stays removed').toBe(0);
 });
