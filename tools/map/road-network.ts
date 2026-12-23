@@ -54,7 +54,7 @@
  */
 import type { Rect } from '../lib/geometry.ts';
 import type { Polyline3 } from './geopackage.ts';
-import { mergeConnectors, type Taper } from './road-connectors.ts';
+import { goreAreas, mergeConnectors, type Taper } from './road-connectors.ts';
 import { taperLanes, type Widening } from './lane-tapers.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
@@ -62,6 +62,7 @@ import { openingsOf, type Opening } from './road-openings.ts';
 import type { Lanes } from './road-lanes.ts';
 import { armOrder, armPairs, CARRIAGEWAYS, chainFrom, followOverlap, FOLLOW_MAX, OVERLAP_REACH, clearOf, curveAt, neighbours, RETURN_MAX, softReach, heightsOf, surfaceOf, type Chain, type Heights, type Others } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
+import { laySlipLanes, type Slip } from './slip-lanes.ts';
 import { centreStreets } from './street-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -105,19 +106,21 @@ export const BRIDGE_DECK = 0.8;
 /** Height (and bank × half width) error of the thinned profile, m. */
 const PROFILE_TOLERANCE = 0.01;
 
-export type NodeKind = 'end' | 'portal' | 'join' | 'junction';
+/** `gore`: no node of the roads but a piece of the area between a ramp and its carriageway. */
+export type NodeKind = 'end' | 'portal' | 'join' | 'junction' | 'gore';
 
 export interface LineEnd {
   line: number;
   atStart: boolean;
 }
 
-/** A corner of a junction patch: position, road height, lateral coordinate (|u|, for the soft edge) and half width there. */
+/** A corner of a junction patch: position, road height, lateral coordinate (|u|, for the soft edge) and half width there. Of a gore: u from its middle, signed, and v along it. */
 export interface PatchPoint {
   p: P2;
   h: number;
   u: number;
   hw: number;
+  v?: number;
 }
 
 export interface NetNode {
@@ -166,6 +169,12 @@ export interface NetLine {
   flare?: [Flare | undefined, Flare | undefined];
   /** Where the lanes change: how its width goes over into that of the next line (lane-tapers.ts, `flareAt`). */
   widening?: Widening;
+  /** Its last lanes are slip lanes (slip-lanes.ts). */
+  slip?: Slip;
+  /** Where the width changes at its start, for a slip lane: past the node or before it. */
+  change?: 1 | -1;
+  /** A ramp beside its gore, on the surface of its carriageway. */
+  gore?: true;
   /** Its width is from OpenStreetMap: from its lanes, or a tagged one. */
   mapped?: true;
   /** Where its width comes from, when not from its class. */
@@ -234,6 +243,8 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     ...(src.widthSource === 'lanes' || src.widthSource === 'tagged' ? { mapped: true, widthSource: 'osm' as const } : src.widthSource ? { widthSource: 'survey' as const } : {}),
     ...(src.osm ? { osm: true } : {}),
     ...(src.lanes ? { lanes: src.lanes } : {}),
+    ...(src.slip ? { slip: src.slip } : {}),
+    ...(src.change ? { change: src.change } : {}),
     markings: src.markings,
     hw,
     ext: hw + ROAD_SHOULDERS[src.surface],
@@ -389,8 +400,9 @@ export interface NetworkOptions {
   profileTolerance?: number;
 }
 
-/** Builds the network of `lines` (their connectors merged into the lines they join) inside `area` (the square plus a margin, so the profiles near its edge see beyond it). */
-export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: NetworkOptions): RoadNetwork {
+/** Builds the network of `source` (its slip lanes laid, their connectors merged into the lines they join) inside `area` (the square plus a margin, so the profiles near its edge see beyond it). */
+export function buildRoadNetwork(source: readonly RoadLine[], area: Rect, opts: NetworkOptions): RoadNetwork {
+  const { lines } = laySlipLanes(source);
   const raw: RawLine[] = [];
   const centred = centreStreets([...lines, ...(opts.beside ?? [])]);
   const merged = mergeConnectors(centred.slice(0, lines.length), shiftCarriageways(centred).slice(0, lines.length));
@@ -486,6 +498,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     const level = node.ends.some((e) => net.lines[e.line]!.classWidth !== undefined) ? junctionGeometry(net, node, (l) => l.ext - l.hw + classWidthOf(l) / 2) : plan;
     for (const { e, line, trim } of level.arms) holds.set(endId(e), Math.min(trim, line.trim[e.atStart ? 0 : 1]));
   }
+  widenGores(net, merged.tapers, madeFrom);
   taperLanes(net);
   taperToTunnels(net);
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
@@ -516,6 +529,8 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
 
   // ---- junction patches
   for (const [node, g] of junctions) junctionPatch(node, g);
+  const inArea = (p: P2): boolean => p[0] >= area.minE && p[0] <= area.maxE && p[1] >= area.minN && p[1] <= area.maxN;
+  for (const t of merged.tapers) if (t.gore) net.nodes.push(...gorePatches(net, t, t.hosts.flatMap((h) => madeFrom.get(h) ?? []), t.pieces.flatMap((p) => madeFrom.get(p) ?? [])).filter((n) => inArea(n.p)));
 
   // ---- the edges that open where roads merge: a ramp and its carriageway, the arms of a junction
   const merging = new Map<number, Set<number>>();
@@ -542,6 +557,36 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     if (openings.length) net.lines[i]!.openings = openings;
   }
   return net;
+}
+
+/** Gives the ramps beside their gores the width that they have there: from that of the slip lanes to their own (lane-tapers.ts goes on from there). */
+function widenGores(net: RoadNetwork, tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>): void {
+  for (const { gore, pieces } of tapers) {
+    if (!gore) continue;
+    const path = gore.stations.map((x) => x.middle);
+    const line = { pts: path, cum: path.reduce<number[]>((c, p, i) => [...c, i ? c[i - 1]! + len(sub(p, path[i - 1]!)) : 0], []) } as NetLine;
+    for (const i of pieces.flatMap((p) => madeFrom.get(p) ?? [])) {
+      const l = net.lines[i]!;
+      const n = Math.max(1, Math.ceil(l.length / 5));
+      l.gore = true;
+      l.widening = Array.from({ length: n + 1 }, (_, k): [number, number] => {
+        const s = (l.length * k) / n;
+        return [s, gore.widthAt(projectOnLine(line, pointAt(l, s)).s / line.cum[line.cum.length - 1]!) / 2 - l.hw];
+      });
+    }
+  }
+}
+
+/** The surface between a ramp and its carriageway, as patches on theirs: from the edge line of the one to that of the other. */
+function gorePatches(net: RoadNetwork, taper: Taper<RoadLine>, hosts: readonly number[], pieces: readonly number[]): NetNode[] {
+  if (!hosts.length || !pieces.length) return [];
+  const heights: Heights = (line, arr, s) => profileAt(net.lines[line]!.profile, s)[arr];
+  const on = (roads: readonly number[], p: P2): number => surfaceOf(net, heights, roads, p, [1, 0]).h;
+  return goreAreas(taper).map(({ carried, corners }): NetNode => {
+    const patch = corners.map(({ p, u, v, ramp }): PatchPoint => ({ p, h: on(ramp ? pieces : hosts, p), u, v, hw: Math.abs(u) }));
+    const mean = (of: (q: PatchPoint) => number): number => patch.reduce((sum, q) => sum + of(q), 0) / patch.length;
+    return { p: [mean((q) => q.p[0]), mean((q) => q.p[1])], ends: [], kind: 'gore', h: mean((q) => q.h), patch, surface: 'paved', bridge: carried };
+  });
 }
 
 /** Unit direction leaving `node` along the line of end e (towards a point up to 3 m along it, so a tiny first segment does not decide). */

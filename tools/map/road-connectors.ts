@@ -8,6 +8,8 @@
  *   host): a ramp, a merge, the two halves of a road that splits. The tail
  *   goes on beside the host as a taper that starts inside the host, on its
  *   edge at the tail's side, and moves out to the tail's own end.
+ *   A ramp of a motorway with a slip lane begins on that lane instead, 20 to
+ *   220 m before its end (`gore`, slip-lanes.ts).
  * - **Straight:** the tail meets the host at an angle (a T-junction), is a
  *   path, or lies in a tunnel: its last metres are straightened to the node.
  * - **Link:** other roads go on at both ends, only one side is in a tunnel,
@@ -17,6 +19,8 @@
  * A connector with no road at one end is left out.
  */
 import type { Polyline3 } from './geopackage.ts';
+import { smoothstep } from './road-shift.ts';
+import { goreWidth, laneRight, type Gore } from './slip-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
 type P2 = [number, number];
@@ -33,6 +37,15 @@ export interface MergeLine {
   carried: boolean;
   tunnel?: boolean;
   connector?: boolean;
+  gore?: readonly [Gore | undefined, Gore | undefined];
+}
+
+/** The area between a ramp and its carriageway, from its tip on. */
+export interface GoreShape {
+  /** At each place of the taper: the middle of the ramp, the direction to the ramp's side there, how far from the middle the edge line of the carriageway is, and whether the carriageway is on a bridge. */
+  stations: { middle: P2; out: P2; edge: number; carried: boolean }[];
+  /** The width of the ramp, by its share of the way from the tip on, m. */
+  widthAt: (share: number) => number;
 }
 
 export interface Taper<T> {
@@ -43,6 +56,55 @@ export interface Taper<T> {
   tail: T;
   /** Whether the taper meets the start of the tail. */
   tailAtStart: boolean;
+  /** Beside a slip lane. */
+  gore?: GoreShape;
+}
+
+/** The middle of a ramp's edge line lies this far inside its edge, m (vtPaint, viewer/src/road-material.ts). */
+const EDGE_LINE = 0.25;
+/** A narrower gore is only its lines, m. */
+const GORE_LEAST = 0.3;
+/** Length of a piece of a gore, in stations of the taper. */
+const GORE_PIECE = 2;
+
+/**
+ * The pieces of a gore, each with four corners: from the edge line of the
+ * carriageway to that of the ramp. `u` is the way from its middle, `v` the way
+ * along it, in the direction of travel, m.
+ */
+export function goreAreas(taper: Pick<Taper<unknown>, 'gore' | 'tailAtStart'>): { carried: boolean; corners: { p: P2; u: number; v: number; ramp: boolean }[] }[] {
+  if (!taper.gore) return [];
+  const { stations, widthAt } = taper.gore;
+  const n = stations.length - 1;
+  let from = 0;
+  const across = stations.map(({ middle, out, edge }, k) => {
+    if (k) from += Math.hypot(middle[0] - stations[k - 1]!.middle[0], middle[1] - stations[k - 1]!.middle[1]);
+    const near = widthAt(k / n) / 2 - EDGE_LINE;
+    const width = edge - near;
+    const at = (d: number): P2 => [middle[0] - out[0] * d, middle[1] - out[1] * d];
+    return { width, road: at(edge), ramp: at(near), v: taper.tailAtStart ? from : -from };
+  });
+  const out: ReturnType<typeof goreAreas> = [];
+  const first = across.findIndex((x) => x.width >= GORE_LEAST);
+  if (first < 0) return out;
+  for (let a = first; a < n; ) {
+    // (whole pieces: a rest goes to the last one)
+    const b = a + 2 * GORE_PIECE > n ? n : a + GORE_PIECE;
+    const [p, q] = [across[a]!, across[b]!];
+    if (Math.min(p.width, q.width) > 0) {
+      out.push({
+        carried: stations[a]!.carried,
+        corners: [
+          { p: p.road, u: -p.width / 2, v: p.v, ramp: false },
+          { p: p.ramp, u: p.width / 2, v: p.v, ramp: true },
+          { p: q.ramp, u: q.width / 2, v: q.v, ramp: true },
+          { p: q.road, u: -q.width / 2, v: q.v, ramp: false },
+        ],
+      });
+    }
+    a = b;
+  }
+  return out;
 }
 
 export interface MergedLines<T> {
@@ -176,7 +238,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
   const endId = (e: End): string => `${e.line}:${e.atStart}`;
 
   /** The host's line from node `h` back along its arm that leaves against direction d, up to `reach` m, not into a tunnel or past a junction. */
-  const hostArm = (h: readonly End[], d: P2, reach: number): { pts: P3[]; stops: { to: number; line: number }[] } | undefined => {
+  const hostArm = (h: readonly End[], d: P2, reach: number, from: (e: End) => P3[]): { pts: P3[]; stops: { to: number; line: number }[] } | undefined => {
     let arm: End | undefined;
     let best = TAPER_ANGLE;
     for (const e of h) {
@@ -208,7 +270,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
   };
 
   /** The host's line on past node `h`, in direction d. */
-  const onward = (h: readonly End[], d: P2): End | undefined => {
+  const onward = (h: readonly End[], d: P2, from: (e: End) => P3[]): End | undefined => {
     let best: End | undefined;
     let turn = TAPER_ANGLE;
     for (const e of h) {
@@ -218,13 +280,15 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     return best;
   };
 
-  const taper = (tail: End, host: readonly End[]): boolean => {
+  /** Lays the taper of a tail; one with a gore along the line of the carriageway, not along its middle, which moves where it gets wider for the slip lane. */
+  const taper = (tail: End, host: readonly End[], gore: Gore | null | undefined = edge ? out[tail.line]!.gore?.[tail.atStart ? 0 : 1] : undefined): boolean => {
     const t = out[tail.line]!;
-    if (t.surface !== 'paved' || t.width < 3 || t.tunnel) return false;
     const own = from(tail);
+    const hostFrom = gore ? (e: End): P3[] => pointsFrom(lines[e.line]!.points, e.atStart) : from;
+    if (t.surface !== 'paved' || t.width < 3 || t.tunnel) return false;
     const end = own[0]!;
     const d = leaving(own);
-    const arm = hostArm(host, d, TAPER_MAX + CONNECTOR_REACH / 4);
+    const arm = hostArm(host, d, (gore?.length ?? TAPER_MAX) + CONNECTOR_REACH / 4, hostFrom);
     if (!arm) return false;
     const h = arm.pts[0]!;
     const o = leaving(arm.pts);
@@ -234,20 +298,21 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     const lon = dot(w, toEnd);
     const side = Math.sign(cross(w, toEnd)) || 1;
     const hostWidth = out[arm.stops[0]!.line]!.width;
-    if (t.width / 2 - hostWidth / 2 > TAPER_OVERHANG) return false;
+    if (!gore && t.width / 2 - hostWidth / 2 > TAPER_OVERHANG) return false;
     const uEnd = Math.abs(cross(w, toEnd));
-    const u0 = edge ? Math.min(uEnd, Math.max(0, (hostWidth - t.width) / 2)) : 0;
+    const u0 = gore ? gore.across : edge ? Math.min(uEnd, Math.max(0, (hostWidth - t.width) / 2)) : 0;
     const rise = uEnd - u0;
     const slope = Math.max(0, (cross(w, d) * side) / Math.max(1e-6, dot(w, d)));
     // the cubic from (u0, level) to (uEnd, slope) stays on its way out while slope · L ≤ 3 · rise
-    let L = Math.min(TAPER_MAX, Math.max(2 * TAPER_MIN, TAPER_RATE * rise));
+    let L = gore?.length ?? Math.min(TAPER_MAX, Math.max(2 * TAPER_MIN, TAPER_RATE * rise));
     if (slope > 0.05) L = Math.min(L, (3 * rise) / slope);
     L = Math.min(L, arm.stops[arm.stops.length - 1]!.to + lon);
-    if (L < TAPER_MIN) return false;
+    // (without room for its gore it is a short one)
+    if (L < TAPER_MIN) return gore ? taper(tail, host, null) : false;
     const n = Math.ceil(L / TAPER_STEP);
     // the host past the node, where the tail starts further on, then back along its arm: s runs from the node, negative past it
-    const next = lon > 0 ? onward(host, w) : undefined;
-    const past = next ? from(next) : [];
+    const next = lon > 0 ? onward(host, w, hostFrom) : undefined;
+    const past = next ? hostFrom(next) : [];
     const ahead = lengthOf(past);
     const road = [...past.slice(1).reverse(), ...arm.pts];
     const roadLength = lengthOf(road);
@@ -271,7 +336,7 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     for (let k = 1; k <= n; k++) {
       const [a, b] = [at((k - 1) / n), at(k / n)];
       const { f } = hostPoint((a.s + b.s) / 2);
-      if (dot([b.p[0] - a.p[0], b.p[1] - a.p[1]], f) < (0.5 * L) / n) return false;
+      if (dot([b.p[0] - a.p[0], b.p[1] - a.p[1]], f) < (0.5 * L) / n) return gore ? taper(tail, host, null) : false;
     }
     // pieces: a new one where the host changes between the ground and a bridge
     const hostAt = (s: number): number => (s < 0 && next ? next.line : undefined) ?? arm.stops.find((x) => s <= x.to + 1e-9)?.line ?? arm.stops[arm.stops.length - 1]!.line;
@@ -299,7 +364,17 @@ export function mergeConnectors<T extends MergeLine>(lines: readonly T[], drawn:
     square.push([first[0], first[1]]);
     if (host.length === 1) square.push([h[0], h[1]]);
     extra.push(...pieces);
-    tapers.push({ pieces, hosts: [...(next ? [next.line] : []), ...arm.stops.map((s) => s.line)], tail: tail.line, tailAtStart: tail.atStart });
+    const width = gore && goreWidth(gore.lanes);
+    const shape: GoreShape | undefined = gore ? {
+      stations: Array.from({ length: n + 1 }, (_, k) => {
+        const { p, s } = k === n ? { p: end, s: -lon } : at(k / n);
+        const { p: on, f } = hostPoint(s);
+        const out: P2 = [-f[1] * side, f[0] * side];
+        return { middle: [p[0], p[1]], out, edge: dot([p[0] - on[0], p[1] - on[1]], out) - (gore.across - laneRight(gore.lanes / 2) + laneRight(0)), carried: carriedAt(s) };
+      }),
+      widthAt: (share) => width! + (t.width - width!) * smoothstep(share),
+    } : undefined;
+    tapers.push({ ...(shape ? { gore: shape } : {}), pieces, hosts: [...(next ? [next.line] : []), ...arm.stops.map((s) => s.line)], tail: tail.line, tailAtStart: tail.atStart });
     return true;
   };
 
