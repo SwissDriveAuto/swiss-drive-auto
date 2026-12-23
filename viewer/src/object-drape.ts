@@ -78,7 +78,15 @@ function slopeAt(t: GroundTile, x: number, z: number): readonly [number, number]
 }
 
 /** The areas on the ground, in their order. `lift`: how far above it the areas and the lines lie, m. */
-export function drape(areas: readonly Laid[], tiles: readonly GroundTile[], cx: number, cz: number, lift: { area: number; line: number }): Draped {
+export function drape(...args: Parameters<typeof drapeSteps>): Draped {
+  const steps = drapeSteps(...args);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** As `drape`, but it pauses after each row of cells and between the lists of the result, so that the caller can go on in the next frame. */
+export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[], cx: number, cz: number, lift: { area: number; line: number }): Generator<undefined, Draped> {
   const position: number[] = [];
   const normal: number[] = [];
   const colour: number[] = [];
@@ -136,8 +144,17 @@ export function drape(areas: readonly Laid[], tiles: readonly GroundTile[], cx: 
           put(cutRing(cell, a, b, c), i, j);
           put(cutRing(cell, -a, -b, -c), i, j);
         }
+        yield;
       }
     }
   }
-  return { position: new Float32Array(position), normal: new Float32Array(normal), colour: new Float32Array(colour), lines: new Float32Array(lines) };
+  // (each takes a moment for a large object)
+  const out = { position: new Float32Array(position), normal: new Float32Array(), colour: new Float32Array(), lines: new Float32Array() };
+  yield;
+  out.normal = new Float32Array(normal);
+  yield;
+  out.colour = new Float32Array(colour);
+  yield;
+  out.lines = new Float32Array(lines);
+  return out;
 }

@@ -102,6 +102,19 @@ body {
   max-width: 40ch;
   color: #ffe680;
 }
+/* a change of the map that is not saved: over the map screen too, under a question */
+.save-problem {
+  top: 64px;
+  left: 50%;
+  z-index: 2001;
+  max-width: min(44ch, calc(100vw - 40px));
+  transform: translateX(-50%);
+  color: #ffe680;
+  pointer-events: none;
+}
+.save-problem[hidden] {
+  display: none;
+}
 #attribution {
   right: 10px;
   bottom: 10px;

@@ -5,7 +5,7 @@
  */
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { t } from './locale.ts';
-import { assertReplaces, mapDocId, newRevision, writeRevision, type SaveProblem } from './map-doc.ts';
+import { assertReplaces, mapDocId, newRevision, Revisions, type SaveProblem } from './map-doc.ts';
 import { changesOfV1, checkRoads, isStyleChange, newChangeId, partOfStyle, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
 import { findStretch, stretchLength, stretchOf, type Found, type Origin } from './road-place.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
@@ -246,8 +246,7 @@ export class DesignLayer {
   private readonly shelf: Shelf;
   readonly frame: RoadFrame;
   private doc: RoadsDoc;
-  /** The revision last read or written here (none: there is no document yet). */
-  private revision: string | undefined;
+  private readonly saves: Revisions<RoadsDoc>;
   undo: RoadChange[][] = [];
   redo: RoadChange[][] = [];
   error = '';
@@ -258,6 +257,7 @@ export class DesignLayer {
 
   private constructor(shelf: Shelf, frame: RoadFrame) {
     this.shelf = shelf;
+    this.saves = new Revisions({ read: shelf.read, write: (doc) => shelf.write!(doc) }, '[road styles]');
     this.frame = frame;
     this.doc = { format: ROADS_FORMAT, version: ROADS_VERSION, id: mapDocId(frame.projection), revision: newRevision(), copied: [], changes: [] };
   }
@@ -280,10 +280,9 @@ export class DesignLayer {
   }
 
   private async read(): Promise<void> {
-    const doc = await this.shelf.read();
+    const doc = await this.saves.read();
     if (doc && doc.id !== this.doc.id) throw new Error(`the road styles of ${doc.id}, not of ${this.doc.id}`);
     if (doc) this.doc = checkRoads(doc);
-    this.revision = doc?.revision;
   }
 
   /**
@@ -337,11 +336,9 @@ export class DesignLayer {
 
   /** Writes the document made from the revision read last. */
   private async write(next: RoadsDoc): Promise<'saved' | SaveProblem> {
-    const { read, write } = this.shelf;
-    const doc = await writeRevision<RoadsDoc>({ read, write: write! }, next, this.revision, '[road styles]');
+    const doc = await this.saves.write(next);
     if (typeof doc === 'string') return doc;
     this.doc = doc;
-    this.revision = doc.revision;
     return 'saved';
   }
 

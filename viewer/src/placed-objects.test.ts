@@ -5,7 +5,7 @@ import { LOCALES } from './i18n.ts';
 import { mapDocId } from './map-doc.ts';
 import { CATEGORIES, objectType, optionsOf, partsOf, searchObjects, type ObjectType } from './object-catalog.ts';
 import { asPlaced, checkObjects, OBJECTS_FORMAT, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
-import { drape, type GroundTile } from './object-drape.ts';
+import { drape, drapeSteps, type GroundTile } from './object-drape.ts';
 import { ObjectLayer } from './object-layer.ts';
 import { cleanHeading, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toLocal, toWorld, type Plot } from './object-plot.ts';
 import { ObjectScene, type ObjectGround } from './object-scene.ts';
@@ -137,6 +137,9 @@ describe('the catalogue', () => {
     box!.geometry.computeBoundingBox();
     const { min, max } = box!.geometry.boundingBox!;
     assert.deepEqual([max.x - min.x, max.y - min.y, max.z - min.z, min.y], [1, 2, 3, 0]);
+    // equal boxes are one shape, which is drawn as instances
+    assert.equal(partsOf(type, [1, 3], {}).standing![0]!.geometry, box!.geometry);
+    assert.notEqual(partsOf(type, [1, 4], {}).standing![0]!.geometry, box!.geometry);
   });
 
   it('is not among the obstacles: placed objects never stop anybody', () => {
@@ -173,6 +176,14 @@ describe('laying areas on the ground', () => {
     }
     near(covered, Math.abs(plan), 1e-2);
     for (let i = 0; i < normal.length; i += 3) assert.ok(normal[i + 1]! > 0.7 && Math.abs(Math.hypot(normal[i]!, normal[i + 1]!, normal[i + 2]!) - 1) < 1e-5);
+  });
+
+  it('can be done in steps, about one for each row of cells', () => {
+    const steps = drapeSteps([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift);
+    let [n, step] = [0, steps.next()];
+    for (; !step.done; step = steps.next()) n++;
+    assert.ok(n >= 20 && n <= 35, String(n));
+    assert.deepEqual(step.value, drape([{ ring, colour: [1, 0, 0] }], [tile(0, 0, 2), tile(32, 0, 2)], 0, 0, lift));
   });
 
   it('is the same whichever way round the outline goes, and leaves out what has no ground', () => {
@@ -269,6 +280,78 @@ describe('the layer of placed objects', () => {
     assert.equal((await store.get<ObjectsDoc>('objects', 'lv95'))!.items.length, 1);
   });
 
+  it('tries a failed save again after a while, when asked and with fewer and fewer requests, until it works', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const store = new MemoryUserStore();
+    let [offline, puts] = [true, 0];
+    const shaky = {
+      get: store.get.bind(store),
+      async put(...args: Parameters<MemoryUserStore['put']>) {
+        puts++;
+        if (offline) throw new Error('no connection');
+        await store.put(...args);
+      },
+    };
+    const layer = await ObjectLayer.open({ store: shaky });
+    const after = async (seconds: number): Promise<number> => {
+      t.mock.timers.tick(seconds * 1000);
+      await layer.settled();
+      return puts;
+    };
+    layer.add(pitch('o-1'));
+    await layer.settled();
+    assert.deepEqual([await after(4), await after(1), await after(14), await after(1), await after(59), await after(1), await after(59)], [1, 2, 2, 3, 3, 4, 4]);
+    assert.equal(layer.state, 'failed');
+    offline = false;
+    layer.retry();
+    await layer.settled();
+    assert.deepEqual([layer.state, puts, (await store.get<ObjectsDoc>('objects', 'lv95'))!.items.length], ['ok', 5, 1]);
+    // nothing more to do
+    layer.retry();
+    assert.equal(await after(600), 5);
+    offline = true;
+    layer.remove('o-1');
+    await layer.settled();
+    layer.close();
+    assert.equal(await after(600), 6);
+  });
+
+  it('is not in conflict with a save of its own whose answer got lost', async () => {
+    const store = new MemoryUserStore();
+    let mode: 'ok' | 'lose' | 'off' = 'ok';
+    const reach = (): void => {
+      if (mode === 'off') throw new Error('no connection');
+    };
+    const shaky = {
+      async get<T>(...args: Parameters<MemoryUserStore['get']>) {
+        reach();
+        return store.get<T>(...args);
+      },
+      async put(...args: Parameters<MemoryUserStore['put']>) {
+        reach();
+        await store.put(...args);
+        if (mode === 'lose') {
+          mode = 'off';
+          reach();
+        }
+      },
+    };
+    const layer = await ObjectLayer.open({ store: shaky });
+    layer.add(pitch('o-1'));
+    await layer.settled();
+    mode = 'lose';
+    layer.add(pitch('o-2'));
+    await layer.settled();
+    layer.retry();
+    await layer.settled();
+    assert.equal(layer.state, 'failed');
+    mode = 'ok';
+    layer.add(pitch('o-3'));
+    await layer.settled();
+    assert.deepEqual([layer.state, (await store.get<ObjectsDoc>('objects', 'lv95'))!.items.length], ['ok', 3]);
+    layer.close();
+  });
+
   it('only shows the objects of a host without put, and leaves a document alone that it cannot read', async () => {
     const store = new MemoryUserStore();
     await store.put('objects', 'lv95', doc([pitch('o-1')]));
@@ -289,24 +372,78 @@ describe('drawing placed objects', () => {
   const ground = (id = 'a'): ObjectGround & { drawnVersion: number } => ({ drawnGround: () => [{ id, heights: field }], drawnVersion: 1, terrainHeightAt: (x, z) => field.at(x, z) });
   const small = pitch('o-1', { at: [2_600_016, 1_199_984], heading: 0, size: [12, 20] });
   const make = (): ObjectScene => new ObjectScene(() => {});
+  /** As many frames as it needs. */
+  const draw = (s: ObjectScene, eye: Vector3, g: ObjectGround): number => {
+    let frames = 0;
+    do s.update(eye, g);
+    while (++frames < 500 && s.count.waiting);
+    return frames;
+  };
 
   it('lays a pitch on the ground once, and again on other tiles', () => {
     const s = make();
     s.set([small], ORIGIN);
     const g = ground();
     const eye = new Vector3(0, 500, 0);
-    s.update(eye, g);
-    assert.deepEqual(s.count, { objects: 1, near: 1, laid: 1, standing: 4 });
-    const first = s.root.getObjectByName('football-pitch');
+    const turf = () => s.root.getObjectByName('football-pitch areas');
+    draw(s, eye, g);
+    assert.deepEqual(s.count, { objects: 1, near: 1, laid: 1, lines: 1, standing: 4, waiting: 0 });
+    const first = turf();
     g.drawnVersion++;
-    s.update(eye, g);
-    assert.equal(s.root.getObjectByName('football-pitch'), first);
-    s.update(eye, { ...ground('b'), drawnVersion: 9 });
-    assert.notEqual(s.root.getObjectByName('football-pitch'), first);
+    draw(s, eye, g);
+    assert.equal(turf(), first);
+    draw(s, eye, { ...ground('b'), drawnVersion: 9 });
+    assert.ok(turf() && turf() !== first);
     s.set([], ORIGIN);
-    s.update(eye, g);
+    draw(s, eye, g);
     assert.equal(s.root.children.length, 0);
     s.dispose();
+  });
+
+  it('lays over several frames with a little work in each, and shows the old picture until then', (t) => {
+    // a clock that runs 1 ms each time it is read: the budget is a count of steps
+    let now = 0;
+    t.mock.method(performance, 'now', () => ++now);
+    const s = make();
+    s.set([small], ORIGIN);
+    const eye = new Vector3(0, 500, 0);
+    s.update(eye, ground());
+    assert.ok(s.count.waiting > 0 && now < 10, `${now} steps in one frame`);
+    assert.ok(draw(s, eye, ground()) > 5);
+    const turf = s.root.getObjectByName('football-pitch areas');
+    s.update(eye, { ...ground('b'), drawnVersion: 2 });
+    assert.ok(s.count.waiting > 0);
+    assert.equal(s.root.getObjectByName('football-pitch areas'), turf);
+  });
+
+  it('does not lay the turf again when only the lines come or go', () => {
+    const s = make();
+    s.set([small], ORIGIN);
+    const turf = () => s.root.getObjectByName('football-pitch areas');
+    const at = (x: number): [number, unknown] => {
+      draw(s, new Vector3(x, 500, 16), ground());
+      return [s.count.lines, turf()];
+    };
+    const [lines, first] = at(900);
+    assert.equal(lines, 0);
+    assert.deepEqual(at(450), [1, first]);
+    // (they stay a little longer than where they came)
+    assert.deepEqual(at(550), [1, first]);
+    assert.deepEqual(at(700), [0, first]);
+  });
+
+  it('asks only the objects near a point about the grass', () => {
+    const s = make();
+    const many = Array.from({ length: 3000 }, (_, i) => pitch(`o-${i}`, { at: [2_600_000 + (i % 60) * 200, 1_200_000 - Math.floor(i / 60) * 200], size: [37, 55] }));
+    s.set(many, ORIGIN);
+    const asked = new Set<object>();
+    const { entries } = s as unknown as { entries: { plot: Plot; box: object }[] };
+    for (const e of entries) for (const key of ['plot', 'box'] as const) {
+      const value = e[key];
+      Object.defineProperty(e, key, { get: () => (asked.add(e), value) });
+    }
+    assert.ok(s.bare(400, 600) && !s.bare(500, 700) && s.bare(11_800, 9800));
+    assert.ok(asked.size <= 6, `${asked.size} objects asked`);
   });
 
   it('keeps the grass off, but not while the objects are hidden in a race', () => {
@@ -325,9 +462,9 @@ describe('drawing placed objects', () => {
   it('draws nothing far away or where no terrain is loaded', () => {
     const s = make();
     s.set([small], ORIGIN);
-    s.update(new Vector3(9000, 500, 0), ground());
+    draw(s, new Vector3(9000, 500, 0), ground());
     assert.equal(s.count.near, 0);
-    s.update(new Vector3(0, 500, 0), { drawnGround: () => [], drawnVersion: 1, terrainHeightAt: () => undefined });
+    draw(s, new Vector3(0, 500, 0), { drawnGround: () => [], drawnVersion: 1, terrainHeightAt: () => undefined });
     assert.deepEqual([s.count.laid, s.count.standing], [0, 0]);
   });
 

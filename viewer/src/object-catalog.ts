@@ -130,10 +130,18 @@ export const optionsOf = (type: ObjectType, options: PlacedObject['options']): O
 export const nearestPreset = (type: ObjectType, [w, l]: Size): Size => [...type.presets].sort((a, b) => Math.hypot(a[0] - w, a[1] - l) - Math.hypot(b[0] - w, b[1] - l))[0]!;
 
 const BOX: Rgb = [0.4, 0.4, 0.42];
+/** The boxes that stand in for files, by size: equal ones are one shape. */
+const boxes = new Map<string, BufferGeometry>();
+function boxOf(w: number, h: number, l: number): BufferGeometry {
+  const key = `${w} ${h} ${l}`;
+  let box = boxes.get(key);
+  if (!box) boxes.set(key, (box = coloured(new BoxGeometry(w, h, l).translate(0, h / 2, 0), BOX)));
+  return box;
+}
 
 /** What an object is made of. */
 export function partsOf(type: ObjectType, size: Size, options: PlacedObject['options']): ObjectParts {
   const b = type.builder;
   if (b.sort === 'code') return b.build(size, optionsOf(type, options));
-  return { standing: [{ geometry: coloured(new BoxGeometry(size[0], b.height, size[1]).translate(0, b.height / 2, 0), BOX), material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] };
+  return { standing: [{ geometry: boxOf(size[0], b.height, size[1]), material: 'solid', feet: [{ x: 0, z: 0, turn: 0 }] }] };
 }

@@ -1330,10 +1330,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       drawn.set(layer.objects, w.origin);
     };
     show();
+    // seen over the game and over the map, with the tool open or closed, until it is saved
+    const problem = document.createElement('div');
+    problem.className = 'panel save-problem';
+    problem.setAttribute('role', 'alert');
+    problem.hidden = true;
+    container.append(problem);
     layer.changed = () => {
       show();
       objectEditor?.layerChanged();
+      problem.textContent = layer.state === 'failed' ? t('edit.object.saveFailed') : layer.state === 'conflict' ? t('edit.object.conflict') : '';
+      problem.hidden = !problem.textContent;
     };
+    window.addEventListener('online', () => layer.retry(), { signal });
+    signal.addEventListener('abort', () => layer.close());
   }
 
   // ---------------------------------------------------------------- teleport (teleport.ts)

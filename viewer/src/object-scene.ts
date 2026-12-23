@@ -4,7 +4,7 @@
  *
  * - **On the ground:** the flat areas of an object (a pitch and its lines) are cut along the triangles of the terrain
  *   that is drawn there (object-drape.ts), so they follow every slope. When other terrain tiles are drawn, they are laid
- *   again, the nearest first, a few milliseconds per frame. The terrain far away is drawn with fewer triangles than its
+ *   again, the nearest first, a few milliseconds per frame; until then the old ones stay. The terrain far away is drawn with fewer triangles than its
  *   heights have, so the areas are also a little nearer to the camera in depth (not on the screen) than they are.
  * - **Standing:** parts with a foot of their own (each goal) stand upright on the ground there; equal parts of all
  *   objects are instances of one mesh.
@@ -12,9 +12,9 @@
  * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
  */
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
-import { objectType, partsOf, type ObjectParts, type SharedMaterial } from './object-catalog.ts';
+import { objectType, partsOf, type ObjectParts, type ObjectType, type SharedMaterial } from './object-catalog.ts';
 import type { PlacedObject } from './object-doc.ts';
-import { drape, type GroundTile } from './object-drape.ts';
+import { drapeSteps, type Draped, type GroundTile } from './object-drape.ts';
 import { cornersOf, onPlot, plotOf, toWorld, type Plot } from './object-plot.ts';
 import { snowOn } from './snow-cover.ts';
 
@@ -24,6 +24,10 @@ const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
 const REFRESH = 20;
 /** Time to lay areas on the ground, per frame, ms. */
 const LAY_MS = 3;
+/** Lines that are drawn stay until this much farther away, m: a player who moves to and fro there does not lay them each time. */
+const LINES_KEEP = 60;
+/** The side of the squares that tell which objects may be at a point (`bare`), m. */
+const CELL = 64;
 /** How far the areas and the lines lie above the ground, m, and how much nearer in depth they count, as a share of the distance. */
 const LIFT = { area: 0.02, line: 0.03 } as const;
 const NEARER = { area: 0.002, line: 0.003 } as const;
@@ -36,19 +40,34 @@ export interface ObjectGround {
   terrainHeightAt(x: number, z: number): number | undefined;
 }
 
+/** What lies on the ground, laid each on its own: the lines come and go with the distance. */
+const LAYERS = ['areas', 'lines'] as const;
+type Layer = (typeof LAYERS)[number];
+
 interface Entry {
   object: PlacedObject;
+  type: ObjectType;
   plot: Plot;
-  parts: ObjectParts;
-  /** How far beside its size it keeps the grass away, m; undefined: not at all. */
-  bare: number | undefined;
+  /** Made when the object comes near. */
+  parts?: ObjectParts;
   /** From its middle to its farthest corner, m. */
   radius: number;
   box: { minX: number; maxX: number; minZ: number; maxZ: number };
-  mesh?: Mesh<BufferGeometry, Material>;
-  /** What the mesh was laid for: the tiles it lies on, and whether with its lines. */
-  laid: string;
+  /** What is drawn, and the tiles that it was laid on. */
+  laid: Partial<Record<Layer, { on: string; mesh?: Mesh<BufferGeometry, Material> }>>;
 }
+
+/** Something to lay on the ground. */
+interface Job {
+  entry: Entry;
+  layer: Layer;
+  on: string;
+  tiles: readonly GroundTile[];
+  steps?: Generator<undefined, Draped>;
+}
+
+const cellOf = (v: number): number => Math.floor(v / CELL);
+const cellKey = (i: number, j: number): string => `${i} ${j}`;
 
 /** The look of an area on the ground: the colours of its corners, a little uneven like grass and worn paint, and drawn before the ground it lies on. */
 function groundMaterial(): MeshLambertMaterial {
@@ -116,6 +135,10 @@ export class ObjectScene {
   private entries: Entry[] = [];
   private near: Entry[] = [];
   private readonly standing = new Map<BufferGeometry, InstancedMesh>();
+  /** What is still to be laid, in this order. */
+  private jobs: Job[] = [];
+  /** The objects that keep the grass away, by the squares they touch. */
+  private readonly cells = new Map<string, Entry[]>();
   private readonly last = { x: Infinity, z: 0, drawn: -1 };
   private stale = true;
   private visible = true;
@@ -148,16 +171,26 @@ export class ObjectScene {
         return [];
       }
       const plot = plotOf(object, origin);
-      const parts = partsOf(type, object.size, object.options);
       // (what lies on the ground can be wider than the object's size: the turf around a pitch)
       const beside = Math.max(0, type.bare ?? 0);
       const corners = cornersOf(plot, beside);
       const [xs, zs] = [corners.map((c) => c[0]), corners.map((c) => c[1])];
       const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-      return [{ object, plot, parts, bare: type.bare, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, laid: '' }];
+      return [{ object, type, plot, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, laid: {} }];
     });
     if (unknown.size) console.info(`[placed objects] types this viewer does not have, kept and not drawn: ${[...unknown].join(', ')}`);
     for (const gone of before.values()) this.drop(gone);
+    this.cells.clear();
+    for (const e of this.entries) {
+      if (e.type.bare === undefined) continue;
+      for (let i = cellOf(e.box.minX); i <= cellOf(e.box.maxX); i++)
+        for (let j = cellOf(e.box.minZ); j <= cellOf(e.box.maxZ); j++) {
+          const key = cellKey(i, j);
+          const cell = this.cells.get(key);
+          if (cell) cell.push(e);
+          else this.cells.set(key, [e]);
+        }
+    }
     this.stale = true;
     this.version++;
   }
@@ -176,12 +209,13 @@ export class ObjectScene {
   /** Whether a placed object keeps the grass off (x, z). */
   bare(x: number, z: number): boolean {
     if (!this.visible) return false;
-    return this.entries.some((e) => e.bare !== undefined && x >= e.box.minX && x <= e.box.maxX && z >= e.box.minZ && z <= e.box.maxZ && onPlot(e.plot, x, z, e.bare));
+    return this.cells.get(cellKey(cellOf(x), cellOf(z)))?.some((e) => onPlot(e.plot, x, z, e.type.bare)) ?? false;
   }
 
-  /** How many objects are near, and what is drawn of them (tests). */
-  get count(): { objects: number; near: number; laid: number; standing: number } {
-    return { objects: this.entries.length, near: this.near.length, laid: this.near.filter((e) => e.mesh).length, standing: [...this.standing.values()].reduce((n, m) => n + m.count, 0) };
+  /** How many objects are near, what is drawn of them, and what is still to be laid (tests). */
+  get count(): { objects: number; near: number; laid: number; lines: number; standing: number; waiting: number } {
+    const laid = (layer: Layer): number => this.near.filter((e) => e.laid[layer]?.mesh).length;
+    return { objects: this.entries.length, near: this.near.length, laid: laid('areas'), lines: laid('lines'), standing: [...this.standing.values()].reduce((n, m) => n + m.count, 0), waiting: this.jobs.length };
   }
 
   update(eye: Vector3, ground: ObjectGround): void {
@@ -196,62 +230,98 @@ export class ObjectScene {
       for (const e of this.near) if (!near.has(e)) this.drop(e);
       this.near = [...near].sort((a, b) => away(a) - away(b));
     }
-    if (!chosen && this.last.drawn === ground.drawnVersion) return;
-    // lay what lies on other tiles than those drawn now, as much as there is time for
-    const start = performance.now();
-    let all = true;
-    for (const e of this.near) {
-      const tiles = ground.drawnGround(e.box);
-      const lines = away(e) < REACH.lines;
-      const key = tiles.length ? `${lines ? 'lines ' : ''}${tiles.map((t) => t.id).join(' ')}` : '';
-      if (key === e.laid) continue;
-      if (performance.now() - start > LAY_MS) {
-        all = false;
-        break;
-      }
-      this.lay(e, tiles.map((t) => t.heights), lines);
-      e.laid = key;
+    if (chosen || this.last.drawn !== ground.drawnVersion) {
+      this.last.drawn = ground.drawnVersion;
+      this.plan(ground, away);
+      this.stand(ground, this.near.filter((e) => away(e) < REACH.standing));
     }
-    this.last.drawn = all ? ground.drawnVersion : -1;
-    // (not in every frame while there is still something to lay)
-    if (chosen || all) this.stand(ground, this.near.filter((e) => away(e) < REACH.standing));
+    this.lay();
   }
 
-  private lay(e: Entry, tiles: readonly GroundTile[], lines: boolean): void {
-    this.drop(e);
-    const areas = e.parts.ground?.filter((a) => lines || !a.line);
-    if (!areas?.length || !tiles.length) return;
-    const { x, z } = e.plot;
-    const d = drape(areas.map((a) => ({ ring: a.ring.map(([lx, lz]) => toWorld(e.plot, lx, lz)), colour: a.colour, line: !!a.line })), tiles, x, z, LIFT);
+  private partsOf(e: Entry): ObjectParts {
+    return (e.parts ??= partsOf(e.type, e.object.size, e.object.options));
+  }
+
+  /** Lists what does not lie on the tiles that are drawn now. */
+  private plan(ground: ObjectGround, away: (e: Entry) => number): void {
+    const started = this.jobs.filter((j) => j.steps);
+    this.jobs = [];
+    for (const entry of this.near) {
+      if (!this.partsOf(entry).ground?.length) continue;
+      const tiles = ground.drawnGround(entry.box);
+      const on = tiles.map((t) => t.id).join(' ');
+      for (const layer of LAYERS) {
+        const wanted = tiles.length > 0 && (layer === 'areas' || away(entry) < REACH.lines + (entry.laid.lines ? LINES_KEEP : 0));
+        if (!wanted) this.take(entry, layer);
+        else if (entry.laid[layer]?.on !== on) this.jobs.push(started.find((j) => j.entry === entry && j.layer === layer && j.on === on) ?? { entry, layer, on, tiles: tiles.map((t) => t.heights) });
+      }
+    }
+  }
+
+  /** Goes on laying for as long as there is time in this frame. */
+  private lay(): void {
+    const end = performance.now() + LAY_MS;
+    while (this.jobs.length && performance.now() < end) {
+      const job = this.jobs[0]!;
+      const { plot } = job.entry;
+      job.steps ??= drapeSteps(
+        this.partsOf(job.entry)
+          .ground!.filter((a) => !!a.line === (job.layer === 'lines'))
+          .map((a) => ({ ring: a.ring.map(([x, z]) => toWorld(plot, x, z)), colour: a.colour, line: !!a.line })),
+        job.tiles,
+        plot.x,
+        plot.z,
+        LIFT,
+      );
+      let step = job.steps.next();
+      while (!step.done && performance.now() < end) step = job.steps.next();
+      if (!step.done) return;
+      this.jobs.shift();
+      this.put(job, step.value);
+    }
+  }
+
+  /** Draws what was laid, in the place of what was there. */
+  private put({ entry, layer, on }: Job, d: Draped): void {
+    this.take(entry, layer);
+    entry.laid[layer] = { on };
+    if (!d.position.length) return;
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(d.position, 3));
     g.setAttribute('normal', new BufferAttribute(d.normal, 3));
     g.setAttribute('color', new BufferAttribute(d.colour, 3));
     g.setAttribute('vtLine', new BufferAttribute(d.lines, 1));
     const mesh = new Mesh(g, this.materials.ground);
-    mesh.name = e.object.type;
-    mesh.position.set(x, 0, z);
+    mesh.name = `${entry.object.type} ${layer}`;
+    mesh.position.set(entry.plot.x, 0, entry.plot.z);
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
     // before the terrain, which it hides
     mesh.renderOrder = 9;
     this.root.add(mesh);
-    e.mesh = mesh;
+    entry.laid[layer]!.mesh = mesh;
   }
 
+  private take(e: Entry, layer: Layer): void {
+    const mesh = e.laid[layer]?.mesh;
+    mesh?.removeFromParent();
+    mesh?.geometry.dispose();
+    delete e.laid[layer];
+  }
+
+  /** The object is far away or gone. */
   private drop(e: Entry): void {
-    e.mesh?.removeFromParent();
-    e.mesh?.geometry.dispose();
-    delete e.mesh;
-    e.laid = '';
+    for (const layer of LAYERS) this.take(e, layer);
+    delete e.parts;
+    this.jobs = this.jobs.filter((j) => j.entry !== e);
   }
 
   /** Puts the standing parts of the objects on the ground, equal ones as instances. */
   private stand(ground: ObjectGround, objects: readonly Entry[]): void {
     const wanted = new Map<BufferGeometry, { material: Material; at: Matrix4[] }>();
     for (const e of objects)
-      for (const part of e.parts.standing ?? []) {
+      for (const part of this.partsOf(e).standing ?? []) {
         const material = typeof part.material === 'string' ? this.materials[part.material] : this.adopt(part.material);
         const list = wanted.get(part.geometry) ?? { material, at: [] };
         wanted.set(part.geometry, list);
@@ -288,6 +358,8 @@ export class ObjectScene {
 
   private dropStanding(geometry: BufferGeometry, mesh: InstancedMesh): void {
     mesh.removeFromParent().dispose();
+    // (the catalogue keeps the shape; this frees its buffers on the card, a new use makes them again)
+    geometry.dispose();
     this.standing.delete(geometry);
   }
 
@@ -302,11 +374,7 @@ export class ObjectScene {
 
   dispose(): void {
     for (const e of this.entries) this.drop(e);
-    for (const [geometry, mesh] of [...this.standing]) {
-      this.dropStanding(geometry, mesh);
-      // (the shapes stay for the next game; this frees their buffers)
-      geometry.dispose();
-    }
+    for (const [geometry, mesh] of [...this.standing]) this.dropStanding(geometry, mesh);
     this.entries = this.near = [];
     (this.materials.net as MeshLambertMaterial).map?.dispose();
     for (const m of Object.values(this.materials)) m.dispose();

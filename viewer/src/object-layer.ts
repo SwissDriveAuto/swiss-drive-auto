@@ -2,7 +2,7 @@
  * The player's placed objects of a map while the game runs: read once from a store (`open`), changed at once and then
  * saved whole, with undo and redo for the visit. object-doc.ts has the format.
  */
-import { mapDocId, writeRevision } from './map-doc.ts';
+import { mapDocId, Revisions } from './map-doc.ts';
 import { asPlaced, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
 import type { UserStore } from './user-store.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
@@ -12,10 +12,12 @@ export interface PlacedObjectsStore {
   store: Pick<UserStore, 'get'> & Partial<Pick<UserStore, 'put'>>;
 }
 
-/** `failed`: the last save did not work, the next change tries again. `conflict`: another tab saved meanwhile. `unreadable`: nothing is shown or written. */
+/** `failed`: the last save did not work and is tried again (`retry`). `conflict`: another tab saved meanwhile. `unreadable`: nothing is shown or written. */
 export type LayerState = 'ok' | 'failed' | 'conflict' | 'unreadable';
 
 const UNDO_LIMIT = 50;
+/** After a failed save the next tries come after these times, then each time after the last one, s. */
+const RETRY = [5, 15, 60] as const;
 
 export class ObjectLayer {
   private readonly store: PlacedObjectsStore['store'];
@@ -25,7 +27,12 @@ export class ObjectLayer {
   private list: readonly ObjectItem[] = [];
   private readonly undoList: (readonly ObjectItem[])[] = [];
   private readonly redoList: (readonly ObjectItem[])[] = [];
+  private readonly saves: Revisions<ObjectsDoc>;
   private saving: Promise<void> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Saves that failed one after the other. */
+  private failures = 0;
+  private closed = false;
   state: LayerState = 'ok';
   /** Called when the objects or the state changed. */
   changed: () => void = () => {};
@@ -33,13 +40,14 @@ export class ObjectLayer {
   private constructor(store: PlacedObjectsStore['store'], id: string) {
     this.store = store;
     this.id = id;
+    this.saves = new Revisions({ read: () => this.read(), write: (doc) => store.put!('objects', id, doc) }, '[placed objects]');
   }
 
   /** Reads the objects of the map with this projection (none: LV95). Never rejects: a problem is in `state`. */
   static async open({ store }: PlacedObjectsStore, projection?: Pick<LocalFrame, 'lat0' | 'lon0'>): Promise<ObjectLayer> {
     const layer = new ObjectLayer(store, mapDocId(projection));
     try {
-      layer.saved = await layer.read();
+      layer.saved = await layer.saves.read();
       layer.list = layer.saved?.items ?? [];
     } catch (err) {
       console.warn('[placed objects] could not be read:', err);
@@ -115,10 +123,28 @@ export class ObjectLayer {
   private show(next: readonly ObjectItem[]): void {
     this.list = next;
     this.changed();
+    this.start();
+  }
+
+  private start(): void {
+    clearTimeout(this.timer);
     this.saving ??= this.save().finally(() => {
       this.saving = undefined;
+      this.failures = this.state === 'failed' ? this.failures + 1 : 0;
+      if (this.failures && !this.closed) this.timer = setTimeout(() => this.retry(), RETRY[Math.min(this.failures, RETRY.length) - 1]! * 1000);
       this.changed();
     });
+  }
+
+  /** Saves again now what could not be saved: the network is back, the tool opens. */
+  retry(): void {
+    if (this.state === 'failed' && !this.closed) this.start();
+  }
+
+  /** No more tries. */
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.timer);
   }
 
   /** Resolves when no save is under way. */
@@ -138,9 +164,7 @@ export class ObjectLayer {
   }
 
   private async write(items: readonly ObjectItem[]): Promise<LayerState> {
-    const { store, id, saved } = this;
-    const next = { ...(saved ?? { format: OBJECTS_FORMAT, version: OBJECTS_VERSION, id }), items: [...items] };
-    const doc = await writeRevision<ObjectsDoc>({ read: () => this.read(), write: (d) => store.put!('objects', id, d) }, next, saved?.revision, '[placed objects]');
+    const doc = await this.saves.write({ ...(this.saved ?? { format: OBJECTS_FORMAT, version: OBJECTS_VERSION, id: this.id }), items: [...items] });
     if (typeof doc === 'string') return doc;
     this.saved = doc;
     return 'ok';

@@ -17,6 +17,7 @@
 import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
+import { numberInput } from './number-field.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
@@ -180,18 +181,14 @@ export const button = (text: string, title: string, onClick: () => void, disable
 
 /** A number field that applies on change and steps with the wheel. */
 export function numberField(label: string, value: number, opts: { min: number; max: number; step: number; unit?: string }, apply: (v: number) => void): HTMLElement {
-  const input = el('input', { type: 'number', min: String(opts.min), max: String(opts.max), step: String(opts.step), value: String(Math.round(value * 100) / 100), className: 'race-number' });
-  input.addEventListener('change', () => {
-    const v = Number(input.value);
-    if (Number.isFinite(v)) apply(v);
-  });
+  const { input, show, step } = numberInput(opts, apply);
+  show(value);
   input.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const v = Number(input.value) + (e.deltaY < 0 ? opts.step : -opts.step);
-      apply(Math.min(opts.max, Math.max(opts.min, v)));
+      step(e.deltaY < 0 ? opts.step : -opts.step);
     },
     { passive: false },
   );

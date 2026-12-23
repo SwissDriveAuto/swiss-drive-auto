@@ -10,6 +10,7 @@ import type { MapOverlay, MapTool } from './map-screen.ts';
 import { nearestPreset, objectType, optionsOf, type ObjectType } from './object-catalog.ts';
 import { cleanName, type PlacedObject, type Size } from './object-doc.ts';
 import type { ObjectLayer } from './object-layer.ts';
+import { numberInput } from './number-field.ts';
 import { ObjectPicker } from './object-picker.ts';
 import { cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toWorld, type Corner, type Plot } from './object-plot.ts';
 import { shortcutLetter } from './race-editor.ts';
@@ -36,6 +37,8 @@ type Drag = { id: string; from: Plot; plot: Plot; x: number; z: number } & ({ ki
 
 /** Handles are this big and this far from the object, in pixels. */
 const HANDLE = { reach: 11, away: 26 } as const;
+/** An object whose shorter side is smaller than this on the screen has no handles, which would cover it: a drag moves it, pixels. */
+const SMALL = 4 * HANDLE.reach;
 const TWO_CORNERS = 'two';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Node[]): HTMLElementTagNameMap[K] => {
@@ -83,6 +86,7 @@ export class ObjectEditor implements MapOverlay {
   open(): void {
     if (this.isOpen) return;
     this.host.opening();
+    this.host.layer.retry();
     this.isOpen = true;
     this.render();
     this.redraw?.();
@@ -138,14 +142,15 @@ export class ObjectEditor implements MapOverlay {
 
   pick(x: number, z: number): boolean {
     if (!this.isOpen) return false;
+    this.applyTyped();
     if (!this.host.layer.writable) return true;
     const { placing } = this;
     if (!placing) {
-      // the smallest one there: a bench on a square can be picked too
-      const [hit] = this.host.layer.objects
+      // the smallest one there first (a bench on a square); a click on the picked one takes the next under it
+      const hits = this.host.layer.objects
         .filter((o) => objectType(o.type) && onPlot(plotOf(o, this.host.origin), x, z))
         .sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1]);
-      this.pickObject(hit?.id);
+      this.pickObject(hits[(hits.findIndex((o) => o.id === this.picked) + 1) % hits.length]?.id);
       return true;
     }
     if (!placing.size && !placing.first) {
@@ -169,17 +174,28 @@ export class ObjectEditor implements MapOverlay {
     return true;
   }
 
+  private static hasHandles(p: Plot, mpp: number): boolean {
+    return Math.min(...p.size) >= SMALL * mpp;
+  }
+
   private turnHandle(p: Plot, mpp: number): [number, number] {
     return toWorld(p, 0, -p.size[1] / 2 - HANDLE.away * mpp);
   }
 
+  /** Takes what is still being typed in a field of the panel: the map gets the press before the field loses the focus. */
+  private applyTyped(): void {
+    if (this.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
   down(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
+    if (this.isOpen) this.applyTyped();
     const o = this.isOpen && !this.placing && this.host.layer.writable ? this.object : undefined;
     if (!o) return false;
     const plot = plotOf(o, this.host.origin);
     const near = ([hx, hz]: readonly [number, number]): boolean => Math.hypot(hx - x, hz - z) < HANDLE.reach * mpp;
-    const corner = objectType(o.type)!.limits && cornersOf(plot).findIndex(near);
-    const kind = near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const } : corner !== undefined && corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z) ? { kind: 'move' as const } : undefined;
+    const handles = ObjectEditor.hasHandles(plot, mpp);
+    const corner = handles && objectType(o.type)!.limits ? cornersOf(plot).findIndex(near) : -1;
+    const kind = handles && near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const } : corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z, handles ? 0 : HANDLE.reach * mpp) ? { kind: 'move' as const } : undefined;
     if (!kind) return false;
     this.drag = { ...kind, id: o.id, from: plot, plot, x, z };
     return true;
@@ -194,10 +210,12 @@ export class ObjectEditor implements MapOverlay {
     else if (limits) d.plot = pullCorner(d.from, d.corner, x, z, limits);
   }
 
-  up(_x: number, _z: number, _e: PointerEvent, moved: boolean): void {
+  up(x: number, z: number, _e: PointerEvent, moved: boolean): void {
     const d = this.drag;
     this.drag = undefined;
-    if (!d || !moved || d.id !== this.object?.id) return;
+    // a click, perhaps on something that lies on the picked object
+    if (d && !moved) return void this.pick(x, z);
+    if (!d || d.id !== this.object?.id) return;
     this.heading = d.plot.heading;
     this.change(placeOfPlot(d.plot, this.host.origin));
   }
@@ -268,7 +286,6 @@ export class ObjectEditor implements MapOverlay {
     if (layer.state === 'unreadable') parts.push(note(t('edit.object.unreadable')));
     else if (layer.state === 'conflict') parts.push(note(t('edit.object.conflict')));
     else {
-      if (layer.state === 'failed') parts.push(note(t('edit.object.saveFailed')));
       parts.push(note(this.hint(object)));
       if (object) parts.push(...this.objectParts(objectType(object.type)!));
       else parts.push(this.picker.root, ...(placing ? [this.sizeChoice(placing)] : []));
@@ -335,13 +352,12 @@ export class ObjectEditor implements MapOverlay {
     name.addEventListener('change', () => this.change({ name: cleanName(name.value) }));
     follow((o) => (name.value = o.name ?? ''));
     const number = (label: string, step: number, range: readonly [number, number], read: (o: PlacedObject) => number, apply: (v: number, o: PlacedObject) => void): HTMLElement => {
-      const input = el('input', { type: 'number', step: String(step), min: String(range[0]), max: String(range[1]) });
-      input.addEventListener('change', () => {
-        if (this.object && Number.isFinite(input.valueAsNumber)) apply(input.valueAsNumber, this.object);
+      const { input, show } = numberInput({ min: range[0], max: range[1], step }, (v) => {
+        if (this.object) apply(v, this.object);
         // (what cannot be is written back as what it became)
         this.render();
       });
-      follow((o) => (input.value = String(read(o))));
+      follow((o) => show(read(o)));
       return this.row(label, input);
     };
     return [
@@ -410,14 +426,16 @@ export class ObjectEditor implements MapOverlay {
     if (picked) {
       const plot = this.drag?.plot ?? plotOf(picked, this.host.origin);
       box(plot, '#00e6ff', 2.5);
-      const [hx, hz] = this.turnHandle(plot, mpp);
-      const [fx, fz] = toWorld(plot, 0, -plot.size[1] / 2);
-      c.beginPath();
-      c.moveTo(sx(fx), sy(fz));
-      c.lineTo(sx(hx), sy(hz));
-      c.stroke();
-      dot(hx, hz, '#ffd23f');
-      if (objectType(picked.type)!.limits) for (const [x, z] of cornersOf(plot)) dot(x, z, '#00e6ff');
+      if (ObjectEditor.hasHandles(plot, mpp)) {
+        const [hx, hz] = this.turnHandle(plot, mpp);
+        const [fx, fz] = toWorld(plot, 0, -plot.size[1] / 2);
+        c.beginPath();
+        c.moveTo(sx(fx), sy(fz));
+        c.lineTo(sx(hx), sy(hz));
+        c.stroke();
+        dot(hx, hz, '#ffd23f');
+        if (objectType(picked.type)!.limits) for (const [x, z] of cornersOf(plot)) dot(x, z, '#00e6ff');
+      }
       label(plot);
     }
     const next = this.outline();

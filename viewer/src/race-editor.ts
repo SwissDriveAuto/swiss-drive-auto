@@ -8,6 +8,7 @@
  * Setting that one back to the race default ("use race default") ends the
  * custom width for the ones created after it.
  */
+import { isNumberField } from './number-field.ts';
 import { GATE_TONES, LIMITS, raceProblem, runGates, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
 import { rampLeg, type LegDeps } from './race-approach.ts';
@@ -443,7 +444,7 @@ export function editorUndoInField(e: KeyboardEvent): boolean {
   const letter = shortcutLetter(e);
   if (!(e.ctrlKey || e.metaKey) || (letter !== 'z' && letter !== 'y')) return false;
   const t = e.target;
-  return (t instanceof HTMLInputElement && t.type === 'number') || t instanceof HTMLSelectElement;
+  return isNumberField(t) || t instanceof HTMLSelectElement;
 }
 
 /**

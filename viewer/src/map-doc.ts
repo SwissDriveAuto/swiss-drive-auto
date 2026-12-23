@@ -37,21 +37,57 @@ export function assertReplaces(stored: unknown, next: unknown): void {
 
 export type SaveProblem = 'conflict' | 'failed';
 
-/** Writes `next` as a new revision made from the revision `was` (undefined: there was no document), and gives what was written. `label` starts the warning. */
-export async function writeRevision<D extends Revisioned>(shelf: { read(): Promise<D | undefined>; write(doc: D): Promise<void> }, next: Omit<D, keyof Revisioned>, was: string | undefined, label: string): Promise<D | SaveProblem> {
-  const { replaces: _, ...rest } = next as D;
-  const doc = { ...rest, revision: newRevision(), ...(was ? { replaces: was } : {}) } as D;
-  try {
-    // a host's store may not compare the revisions itself
-    assertReplaces(await shelf.read(), doc);
-    await shelf.write(doc);
-  } catch (err) {
-    const there = await shelf.read().catch(() => undefined);
-    // written, only the answer was lost
-    if (there?.revision !== doc.revision) {
-      console.warn(`${label} not saved:`, err);
-      return there && there.revision !== was ? 'conflict' : 'failed';
+/** One document in a store, read and saved by one tab. */
+export class Revisions<D extends Revisioned> {
+  private readonly shelf: { read(): Promise<D | undefined>; write(doc: D): Promise<void> };
+  private readonly label: string;
+  /** The revision last read or written here (undefined: there was no document). */
+  private was: string | undefined;
+  /** Saves since then without an answer: each may have arrived all the same. */
+  private readonly tried = new Set<string>();
+
+  /** `label` starts the warnings in the console. */
+  constructor(shelf: { read(): Promise<D | undefined>; write(doc: D): Promise<void> }, label: string) {
+    this.shelf = shelf;
+    this.label = label;
+  }
+
+  async read(): Promise<D | undefined> {
+    const doc = await this.shelf.read();
+    this.known(doc?.revision);
+    return doc;
+  }
+
+  private known(revision: string | undefined): void {
+    this.was = revision;
+    this.tried.clear();
+  }
+
+  /** Writes `next` as a new revision made from the one known here, and gives what was written. */
+  async write(next: Omit<D, keyof Revisioned>): Promise<D | SaveProblem> {
+    let revision: string | undefined;
+    try {
+      // (a host's store may not compare the revisions itself)
+      const there = (await this.shelf.read())?.revision;
+      // an earlier save whose answer was lost has arrived: this one goes on from there
+      if (there !== undefined && this.tried.has(there)) this.known(there);
+      const { replaces: _, ...rest } = next as D;
+      const doc = { ...rest, revision: newRevision(), ...(this.was ? { replaces: this.was } : {}) } as D;
+      assertReplaces({ revision: there }, doc);
+      ({ revision } = doc);
+      this.tried.add(revision);
+      await this.shelf.write(doc);
+      this.known(revision);
+      return doc;
+    } catch (err) {
+      const there = await this.shelf.read().catch(() => undefined);
+      // written, only the answer was lost
+      if (there && there.revision === revision) {
+        this.known(revision);
+        return there;
+      }
+      console.warn(`${this.label} not saved:`, err);
+      return there && there.revision !== this.was && !this.tried.has(there.revision) ? 'conflict' : 'failed';
     }
   }
-  return doc;
 }

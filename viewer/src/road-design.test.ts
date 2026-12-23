@@ -309,6 +309,22 @@ describe('Road changes', () => {
     assert.ok(await layer.save(mine));
     assert.deepEqual(layer.changes, mine);
   });
+  it('is not in conflict with a save of its own whose answer was lost while the store was away', async () => {
+    const store = new MemoryUserStore();
+    const layer = await DesignLayer.open({ store }, frame);
+    const [get, put] = [store.get.bind(store), store.put.bind(store)];
+    const mine = changePath(g, origin, [], path);
+    const away = () => Promise.reject(new Error('no connection'));
+    store.put = async (...args) => {
+      await put(...args);
+      store.get = away;
+      return away();
+    };
+    assert.equal(await layer.save(mine), false);
+    Object.assign(store, { get, put });
+    assert.ok(await layer.save(mine));
+    assert.deepEqual([layer.conflict, (await get<{ changes: unknown[] }>('roads', 'lv95'))!.changes.length], [false, 1]);
+  });
   it('does not touch a document it cannot read', async () => {
     const storage = new Shelf();
     const key = 'yourmap.roads.["sample","lv95"]';
