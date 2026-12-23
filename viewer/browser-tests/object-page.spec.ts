@@ -40,7 +40,7 @@ test('a vehicle stands there as in the game, and its wheels turn', async ({ page
     const shot = async (time: number) => {
       await page.goto(`http://127.0.0.1:${port}/object.html?time=${time}`);
       const shown = await page.waitForFunction(() => (window as { shown?: { triangles?: number; error?: string } }).shown).then((h) => h.jsonValue());
-      expect(shown.error).toBeUndefined();
+      expect(shown!.error).toBeUndefined();
       return page.locator('canvas').screenshot();
     };
     expect((await shot(0)).equals(await shot(1.1)), 'the wheels and the steering moved').toBe(false);
