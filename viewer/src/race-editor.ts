@@ -320,6 +320,24 @@ export class RaceEditor {
     );
   }
 
+  /** Corrects the place of an item just placed or moved to `from`, as part of that step: also in the steps kept for undo and redo. An item that is elsewhere by now stays. */
+  settle(from: Pick<Pose, 'x' | 'z'>, to: Pick<Pose, 'x' | 'z'>): void {
+    const [a, b] = [from, to].map(({ x, z }) => ({ x: round(x, 0.01), z: round(z, 0.01) }));
+    if (a!.x === b!.x && a!.z === b!.z) return;
+    const correct = (r: RaceDoc): boolean => {
+      const there = [r.start, ...r.checkpoints, r.finish, ...r.ramps].filter((p) => p?.x === a!.x && p.z === a!.z);
+      for (const p of there) Object.assign(p!, b);
+      return there.length > 0;
+    };
+    for (const step of [...this.undoStack, ...this.redoStack]) {
+      const race = JSON.parse(step.race) as RaceDoc;
+      if (correct(race)) step.race = JSON.stringify(race);
+    }
+    if (!correct(this.race)) return;
+    this.dirty = true;
+    this.changed();
+  }
+
   /** Moves by (dx, dz) and turns by `dyaw`. */
   nudge(dx: number, dz: number, dyaw = 0, s: Selection | undefined = this.selection): void {
     const p = this.pose(s);

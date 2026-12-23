@@ -38,7 +38,8 @@ import {
   type Slot,
 } from './bindings.ts';
 import { decimal } from './route.ts';
-import { closeButton } from './ui-buttons.ts';
+import { closeButton, iconButton } from './ui-buttons.ts';
+import { modelPaint, type PaintOption } from './vehicle-paint.ts';
 import { creditsList, type WorkCredit } from './works-credits.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
@@ -46,7 +47,7 @@ import { activeLocale, t, type EngineKey } from './locale.ts';
 import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
 import { DETAIL_CHOICES } from './graphics.ts';
-import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, fromStored, MODEL_COLOUR, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
@@ -78,6 +79,8 @@ export interface SettingsHost {
   credits?: readonly WorkCredit[];
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
+  /** The benchmark (benchmark-run.ts): its section on the "Graphics" tab, with the routes recorded while playing; none: no section. */
+  benchmark?: { running(): boolean; routes(): readonly string[]; run(opts: { kind: 'run' | 'sweep' } | { kind: 'route'; route: string }): void; stop(): void };
   /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
   menu?: { readonly hasPages: boolean; open(): void };
 }
@@ -141,6 +144,8 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   bikeTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   vehicle: { note: true, choices: ['car', 'motorbike'] },
   bikeLook: { note: true, choices: BIKE_LOOKS },
+  carPaint: {},
+  bikePaint: {},
   sound: { note: true },
   soundVolume: { percent: true },
   carSound: { choices: [] },
@@ -164,9 +169,11 @@ function optionNote(key: keyof Options): string | undefined {
 /** The named choices of an option; a detail level's are the same for every kind, up to the end of its range. */
 function optionChoices(key: keyof Options): string[] | undefined {
   const range = OPTION_RANGES[key];
-  if (DETAIL_OPTIONS.has(key) && range !== 'boolean') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
+  if (DETAIL_OPTIONS.has(key) && typeof range !== 'string') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
   return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
 }
+/** A colour as the browser's colour picker has it. */
+const hexColour = (v: number): string => `#${v.toString(16).padStart(6, '0')}`;
 /**
  * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
  * the language's way, and its unit.
@@ -175,11 +182,12 @@ export function formatOption(key: keyof Options, v: number): string {
   const { percent, unit } = OPTION_META[key];
   if (percent) return `${Math.round(v * 100)} %`;
   const range = OPTION_RANGES[key];
+  if (range === 'colour') return v < 0 ? t('settings.colour.model') : hexColour(v);
   const digits = range === 'boolean' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
   const text = decimal(v, digits);
   return unit ? `${text} ${unit}` : text;
 }
-const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed', 'bikeTopSpeed'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carPaint', 'bikeLook', 'bikePaint', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
@@ -735,7 +743,7 @@ export class SettingsPage {
   }
 
   private graphicsTab(s: Settings): Node[] {
-    return [el('h3', {}, t('settings.heading.graphics')), this.optionsTable(s, GRAPHICS_OPTIONS), el('p', { className: 'small' }, t('settings.world.slowComputer'))];
+    return [el('h3', {}, t('settings.heading.graphics')), this.optionsTable(s, GRAPHICS_OPTIONS), el('p', { className: 'small' }, t('settings.world.slowComputer')), ...this.benchmarkSection()];
   }
 
   private worldTab(s: Settings): Node[] {
@@ -756,6 +764,29 @@ export class SettingsPage {
         }),
       ),
     ];
+  }
+
+  /** The benchmark's buttons (stop while it runs) and the recorded routes, each with its run button. */
+  private benchmarkSection(): Node[] {
+    const b = this.host.benchmark;
+    if (!b) return [];
+    const running = b.running();
+    const out: Node[] = [
+      el('h3', {}, t('settings.heading.benchmark')),
+      el('p', { className: 'small' }, t('settings.bench.note')),
+      el('div', { className: 'settings-actions' }, ...(running ? [button(t('settings.bench.stop'), () => b.stop())] : [button(t('settings.bench.run'), () => b.run({ kind: 'run' })), button(t('settings.bench.sweep'), () => b.run({ kind: 'sweep' }))])),
+    ];
+    const routes = b.routes();
+    if (routes.length && !running) {
+      const table = el('table', { className: 'settings-table' });
+      for (const id of routes) {
+        const tr = table.insertRow();
+        tr.insertCell().textContent = id;
+        tr.insertCell().append(iconButton('start', t('settings.bench.runRoute', { name: id }), () => b.run({ kind: 'route', route: id })));
+      }
+      out.push(table);
+    }
+    return out;
   }
 
   private optionsTable(s: Settings, keys: (keyof Options)[]): HTMLTableElement {
@@ -788,7 +819,11 @@ export class SettingsPage {
         const select = el('select', { id, disabled: fromUrl || off });
         select.dataset.key = id;
         choices.forEach((text, i) => select.append(el('option', { value: String(i), selected: i === value }, text)));
-        select.addEventListener('change', () => commit(Number(select.value)));
+        select.addEventListener('change', () => {
+          commit(Number(select.value));
+          // the colour of the model goes with the motorbike's look
+          if (key === 'bikeLook') this.render();
+        });
         cell.append(select);
       } else if (range === 'boolean') {
         const box = el('input', { type: 'checkbox', id, checked: value as boolean, disabled: fromUrl });
@@ -799,6 +834,17 @@ export class SettingsPage {
           this.render();
         });
         cell.append(box);
+      } else if (range === 'colour') {
+        const model = modelPaint(key as PaintOption, { ...s.options, ...this.host.url });
+        const picker = el('input', { type: 'color', id, value: hexColour((value as number) < 0 ? model : (value as number)), disabled: fromUrl });
+        picker.dataset.key = id;
+        picker.addEventListener('input', () => commit(parseInt(picker.value.slice(1), 16)));
+        const reset = iconButton('restore', t('settings.colour.reset'), () => {
+          commit(MODEL_COLOUR);
+          this.render();
+        }, fromUrl);
+        reset.dataset.key = `${id}:d`;
+        cell.append(picker, reset);
       } else {
         const out = el('output', { className: 'option-value' }, format(value as number));
         const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl || off });

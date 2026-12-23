@@ -91,6 +91,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Mesure de {seconds} s… reste immobile ou marche normalement.',
   'game.measure.desktop': 'Bureau {summary} ; {calls} draw calls, {triangles} triangles',
   'game.measure.vr': 'VR {summary} ; {calls} draw calls, {triangles} triangles (les deux yeux)',
+  'game.bench.step': 'Benchmark : étape {step} sur {count}. La page des réglages l’arrête.',
+  'game.bench.saved': 'Rapport d’images enregistré dans le dossier utilisateur : benchmarks/{id}.json',
+  'game.bench.downloaded': 'Rapport d’images téléchargé : {id}.json',
+  'game.bench.failed': 'Le benchmark s’est arrêté : {reason}',
+  'game.bench.racing': 'Le benchmark ne tourne pas pendant une course.',
+  'game.bench.notReady': 'Le jeu se charge encore.',
+  'game.record.on': 'Enregistrement des images par seconde et de ton itinéraire. Enregistre à nouveau pour arrêter et sauvegarder.',
+  'game.record.onKeys': 'Enregistrement des images par seconde et de ton itinéraire. {keys} arrête et sauvegarde.',
 
   // the map
   'game.map.desktopOnly': 'La carte n’est disponible que sur ordinateur',

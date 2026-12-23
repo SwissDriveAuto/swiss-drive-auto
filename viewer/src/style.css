@@ -712,6 +712,17 @@ kbd {
   width: 180px;
   vertical-align: middle;
 }
+.settings-table input[type='color'] {
+  width: 56px;
+  height: 26px;
+  padding: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.settings-table input[type='color'] + .icon-button {
+  vertical-align: middle;
+}
 .option-value {
   display: inline-block;
   min-width: 9ch;

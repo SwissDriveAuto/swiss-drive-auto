@@ -91,6 +91,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Misurazione di {seconds} s… resta fermo o cammina normalmente.',
   'game.measure.desktop': 'Desktop {summary}; {calls} draw call, {triangles} triangoli',
   'game.measure.vr': 'VR {summary}; {calls} draw call, {triangles} triangoli (entrambi gli occhi)',
+  'game.bench.step': 'Benchmark: passo {step} di {count}. La pagina delle impostazioni lo ferma.',
+  'game.bench.saved': 'Rapporto dei frame salvato nella cartella utente: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Rapporto dei frame scaricato: {id}.json',
+  'game.bench.failed': 'Il benchmark si è fermato: {reason}',
+  'game.bench.racing': 'Il benchmark non parte durante una gara.',
+  'game.bench.notReady': 'Il gioco si sta ancora caricando.',
+  'game.record.on': 'Registrazione del frame rate e del tuo percorso. Registra di nuovo per fermare e salvare.',
+  'game.record.onKeys': 'Registrazione del frame rate e del tuo percorso. {keys} ferma e salva.',
 
   // the map
   'game.map.desktopOnly': 'La mappa è disponibile solo su desktop',

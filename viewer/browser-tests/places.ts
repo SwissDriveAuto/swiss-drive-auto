@@ -11,7 +11,7 @@ export const SOFTWARE = env.BROWSER_TEST_GPU === '0' || (process.platform === 'l
 /** Tests at the same time: `BROWSER_TEST_WORKERS`, else half the processors, at most four. */
 export const WORKERS = Number(env.BROWSER_TEST_WORKERS) || Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 /** A first port with `count` free ones from it, at random below the ports that the system hands out. */
-async function freePorts(count: number): Promise<number> {
+export async function freePorts(count: number): Promise<number> {
   for (;;) {
     const first = 20_000 + Math.floor(Math.random() * 10_000);
     const servers: Server[] = [];

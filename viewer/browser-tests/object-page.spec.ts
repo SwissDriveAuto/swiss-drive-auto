@@ -1,0 +1,32 @@
+/** The page of `npm run object -- show`: the example object, then the same with a mistake in it. It has a server of its own. */
+import { expect, test } from '@playwright/test';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { testFolder } from '../../tools/lib/test-folder.ts';
+import { showObject } from '../../tools/object/show.ts';
+import { freePorts } from './places.ts';
+
+const EXAMPLE = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
+
+test('an object stands on the ground, and a reload shows what became wrong', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const dir = path.join(testFolder('yourmap-object-page-'), 'wooden-fountain');
+  cpSync(EXAMPLE, dir, { recursive: true });
+  const port = await freePorts(1);
+  const close = await showObject(dir, { port, open: false, log: () => {} });
+  try {
+    const shown = () => page.waitForFunction(() => (window as { shown?: { triangles?: number; error?: string } }).shown).then((h) => h.jsonValue());
+    await page.goto(`http://127.0.0.1:${port}/object.html`);
+    // the object, the car and the person
+    expect((await shown())!.triangles).toBeGreaterThan(5000);
+    await expect(page.locator('#text')).toHaveText('Wooden fountain · 2 × 1 × 1.36 m');
+    const file = path.join(dir, 'object.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"height": 1.36 },\n  "author"', '"height": 5 },\n  "author"'));
+    await page.reload();
+    expect((await shown())!.error).toContain('object.json says 2 m, 1 m and 5 m');
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});

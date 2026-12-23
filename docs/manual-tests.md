@@ -85,6 +85,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D11 | Drive fast through a town. Look at the speed and the minimap for a moment. | You can read both at one glance. |
 | D12 | Drive as fast as you can straight over the middle of three roundabouts. Fly over them after that. | The car stays on the ground, or nearly. The islands are flat and tidy, without a step at the road. No tree stands in them. |
 | D13 | Settings, "World": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
+| D14 | Settings, "Driving and sound": paint the car black, white and strong yellow. Look at it from all sides in the sun and in the shade. | You see the shape of the black car. The white one does not glow. The yellow one looks like paint. |
+| D15 | Do D14 with both motorbikes. | The painted parts change together. The rider, the tyres and the metal stay as they are. |
 
 ## B: Motorbike
 
@@ -107,7 +109,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M3 | Search for a street, a station and a village that you know. Type only a part of the name. | The place that you mean is near the top. The point is at the right place. |
 | M4 | Make a route by car between two places that you know. | It is a way that a driver would take. The time is believable. |
 | M5 | Drive the route. Do not look at the map. | The next turn is shown early enough and is right, also at a roundabout. |
-| M6 | On the route, look at the line on the road. | It lies on the road. It does not float or hide in the ground. |
+| M6 | On the route, look at the line on the road, also on a motorway, its ramps and a street with separated carriageways. | It lies in the middle of your carriageway. It does not float or hide in the ground. |
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
 | M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
@@ -385,6 +387,8 @@ Do this group before a release. The downloads and builds take from minutes to ho
 | U5 | Run `npm run play` without a name. | You can choose a map, and the browser opens. |
 | U6 | Open the game in another browser, for example Firefox. Drive for five minutes. | It looks and feels the same. |
 | U7 | Run `MAP_DIR=data/<your map> npm run example:dev`. Open `http://localhost:5190/` and the menu at the top right. | The pages of the example fit the look of the game. |
+| U8 | Run `npm run object -- show examples/objects/wooden-fountain`. Turn the view. | The fountain, the person and the car have believable sizes. You understand the arrow for the front. |
+| U9 | Make a small object of your own with [the guide](make-an-object.md), with an AI if you like. Make one mistake and check it. | You always know what to do next. The message tells you how to correct the mistake. |
 
 ## Change this guide
 

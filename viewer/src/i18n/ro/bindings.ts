@@ -164,6 +164,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'calitate grafică',
   'bindings.action.measure.label': 'Măsoară cadrele pe secundă timp de 30 s',
   'bindings.action.measure.short': 'măsurare',
+  'bindings.action.record.label': 'Înregistrează în timp ce joci (cadre pe secundă și traseu)',
+  'bindings.action.record.short': 'înregistrează',
   'bindings.action.stats.label': 'Arată / ascunde caseta cu cadre pe secundă',
   'bindings.action.stats.short': 'caseta cadre pe secundă',
   'bindings.action.coords.label': 'Arată / ascunde coordonatele',

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 describe('engine API', () => {
   it('ENGINE_API_VERSION is the package version', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string; exports: Record<string, string> };
-    const src = readFileSync(new URL('./engine.ts', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('./version.ts', import.meta.url), 'utf8');
     assert.equal(/ENGINE_API_VERSION = '([^']+)'/.exec(src)?.[1], pkg.version);
   });
 

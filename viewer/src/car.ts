@@ -23,9 +23,9 @@ import {
 } from 'three';
 import { TailLight } from './headlights.ts';
 import { mirrorSky } from './sky-mirror.ts';
+import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
 import { CAR, type Vehicle } from './vehicle.ts';
 
-const BODY = 0xc4161c;
 const GLASS = 0x10171d;
 const TRIM = 0x17181a;
 const TYRE = 0x121212;
@@ -203,7 +203,7 @@ export class CarModel {
     this.root.name = 'car';
     this.root.rotation.order = 'YXZ';
     const r = CAR.wheelRadius;
-    const paint = this.mat(new MeshPhongMaterial({ color: BODY, specular: 0x8a8a8a, shininess: 70 }));
+    const paint = this.mat(new MeshPhongMaterial({ name: PAINT, color: MODEL_PAINT.car, specular: 0x8a8a8a, shininess: 70 }));
     const glass = this.mat(new MeshPhongMaterial({ color: GLASS, specular: 0xa8c4d8, shininess: 120 }));
     mirrorSky(paint, 0.05, 0.75);
     mirrorSky(glass, 0.12, 0.75);
