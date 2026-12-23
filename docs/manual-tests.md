@@ -147,6 +147,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | S2 | Try each surface, from asphalt to slabs. Close the map each time and look at the road. | Each surface looks real from near and from far. It does not flicker. |
 | S3 | Try each layout. Drive over the road. | The lines have the right place and width, also in bends. |
 | S4 | Press "Apply". Look at the place where the new style meets the old road. | The change looks tidy. |
+| S5 | In "Road styles", click roads that you know: a main road, a small street, a bridge, a tunnel. | The box says what they are in reality. It leaves out what the map does not know. |
+| S6 | Make two changes. Find one of them again without help and give it another surface. Do it on a phone too. | It is always clear what a click does. The panel leaves enough of the map free. |
 
 ## L: Landscape and buildings
 

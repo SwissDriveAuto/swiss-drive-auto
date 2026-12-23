@@ -656,6 +656,27 @@
 #map-screen .object-row > svg { width: 22px; height: 22px; flex: none; }
 #map-screen .object-row { display: flex; align-items: center; gap: 6px; }
 #map-screen .object-row strong { flex: 1; min-width: 0; }
+#map-screen .road-editor .panel-title { margin-bottom: 0; }
+#map-screen .road-editor .road-section { border-top: 1px solid #3b4a54; padding-top: 6px; }
+/* the clicked road: what the map knows about it (road-facts.ts) */
+#map-screen .road-box {
+  border: 1px solid #3b4a54;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+#map-screen .road-box dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 4px 0;
+}
+#map-screen .road-box dt { color: #93a3ad; }
+#map-screen .road-box dd { margin: 0; overflow-wrap: anywhere; }
+/* the list of the player's changes */
+#map-screen .road-changes { list-style: none; margin: 0; padding: 0; }
+#map-screen .road-changes li { padding: 5px 4px; border-top: 1px solid #2f3d46; }
+#map-screen .road-changes li.marked { background: rgba(0, 230, 255, 0.12); }
+#map-screen .road-changes small { display: block; color: #93a3ad; }
 /* icon buttons keep their size inside the map's panels (ui-buttons.ts) */
 #map-screen .icon-button {
   flex: none;
@@ -693,6 +714,10 @@
   #map-screen .map-races.collapsed {
     right: auto;
     max-width: 130px;
+  }
+  /* the road tool leaves room for the clicks on the map below it */
+  #map-screen .map-races:has(.road-editor:not([hidden])) {
+    max-height: 40vh;
   }
   #map-screen:has(.map-races:not(.collapsed, [hidden])) .map-side {
     display: none;
