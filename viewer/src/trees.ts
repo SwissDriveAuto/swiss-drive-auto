@@ -11,7 +11,7 @@
  *   trees of swissTLM3D. Everything is seeded by the world position, so the
  *   same tree stands in the same place every time, whichever cell plants it.
  *   Conifers become likelier with height.
- * - **Clearance** (since v0.20): where the land cover carries the clearance
+ * - **Clearance:** where the land cover carries the clearance
  *   plane (ground-format.ts), a generated tree keeps its whole crown, plus
  *   `CLEARANCE_MARGIN`, off every road, track and bridge 2 m wide or more and
  *   off the buildings' plans, and its trunk off narrow paths (the canopy may

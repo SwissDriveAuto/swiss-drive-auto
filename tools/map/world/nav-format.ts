@@ -1,11 +1,11 @@
 /**
- * The map and navigation layer of a world package (spec §12, "Map and
- * navigation"): the drawing data of the full-screen map (`map/`), a routable
+ * The map and navigation layer of a world package (`viewer/README.md`
+ * "Map and routes"): the drawing data of the full-screen map (`map/`), a routable
  * road graph and a place index for search (`nav/`). Browser-safe (no Node
  * imports): the viewer reads these types and decodes the files with the
  * helpers below.
  *
- * Coordinates are in the world frame (spec §4.1: x = E − E0, z = −(N − N0)),
+ * Coordinates are in the world frame (`tools/map/README.md` "Frame"),
  * stored as integers of a quantum (decimetres for the graph) so the JSON stays
  * small; polylines are delta-encoded (the first point absolute, then the
  * differences). Names live only in these private package files.

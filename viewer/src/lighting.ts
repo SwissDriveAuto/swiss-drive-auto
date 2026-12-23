@@ -35,7 +35,7 @@
  * - **Indoors:** the hemisphere fill rises while the camera is inside the
  *   house, like eyes adapting, so rooms the sun does not reach stay readable.
  *
- * In a WebXR session the level is forced to low (spec §4: no real-time
+ * In a WebXR session the level is forced to low (no real-time
  * shadows or post-processing on the Quest 2).
  */
 import {

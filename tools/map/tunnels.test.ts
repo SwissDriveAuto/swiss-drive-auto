@@ -128,7 +128,7 @@ describe('road tunnels', () => {
     assert.ok(east.portals[0]!.x > 0);
   });
 
-  it('lowers the head wall under a road that passes over the mouth (v0.34)', () => {
+  it('lowers the head wall under a road that passes over the mouth', () => {
     // the west portal at E-100: a road crossing north-south 2 m in front of it, 5.5 m above the deck (the tube is about 4.6 m high)
     const over = road([[-102, -60, 505.5], [-102, 60, 505.5]]);
     // the road on an embankment 5.5 m high and 8 m wide across the plain

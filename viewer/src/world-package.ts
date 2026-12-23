@@ -17,7 +17,7 @@
  * point (no triangle BVH); buildings are collision parts of about 250 m,
  * their BVH built when the walker or the car first comes near.
  *
- * Road tunnels (packages since spec v0.24, tunnels.ts): the portals are
+ * Road tunnels (packages with tunnels, tunnels.ts): the portals are
  * loaded at start, the tubes with the centreline tiles; the terrain
  * materials open the hill at the portals near the camera.
  *
@@ -353,7 +353,7 @@ interface Item {
   thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
   /** Buildings: count shown. */
   count?: number;
-  /** Buildings: whether the walls carry facade attributes (tiles built since v0.17). */
+  /** Buildings: whether the walls carry facade attributes (absent in older tiles). */
   facades?: boolean;
   /** Buildings: what their windows light on the ground at night, once worked out. */
   spill?: TileSpill;
@@ -1065,7 +1065,7 @@ export class WorldStreamer implements Scenery {
     return this.spills;
   }
 
-  /** Whether any loaded building tile has facades (none: the package was built before v0.17). */
+  /** Whether any loaded building tile has facades (none: the package is older than the facades). */
   get facadeTiles(): number {
     let n = 0;
     for (const it of this.items.values()) if (it.kind === 'buildings' && it.facades) n++;
@@ -1909,7 +1909,7 @@ export class WorldStreamer implements Scenery {
           m.geometry.setAttribute('vtCell', uv);
           m.geometry.deleteAttribute('uv');
         }
-        // the facade look's tone (tiles built before v0.17: the colours)
+        // the facade look's tone (tiles without facade attributes: the colours)
         const tone = m.geometry.getAttribute('_tone');
         m.geometry.setAttribute('vtTone', tone ?? m.geometry.getAttribute('color'));
         if (tone) m.geometry.deleteAttribute('_tone');

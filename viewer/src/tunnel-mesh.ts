@@ -1,5 +1,5 @@
 /**
- * The look of the road tunnels (spec v0.24): the tube along each tunnel line
+ * The look of the road tunnels: the tube along each tunnel line
  * of a road tile, and at each portal the collar that reaches out of the hill
  * and the head wall around the mouth (tools/map/tunnels.ts has the
  * cross-section and the portals).

@@ -22,7 +22,7 @@ import { t as translate } from './locale.ts';
 const swiss = (v: number) => Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "'");
 
 /**
- * The position in the world frame (spec §4.1) as WGS84 latitude and longitude
+ * The position in the world frame (`tools/map/README.md` "Frame") as WGS84 latitude and longitude
  * (swisstopo's approximate formulas, about 1 m; 5 decimals) and LV95 east and
  * north with the height above sea level (LN02). In a world outside Switzerland
  * (`projection`) the latitude and longitude come from its own local frame.

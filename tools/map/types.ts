@@ -1,7 +1,8 @@
 /**
  * Types shared by the map build tools: road centrelines and their file, the
  * source datasets and the building node extras, in the flat world frame
- * (spec §4.1: x = E − E0, y = H (LN02), z = −(N − N0)).
+ * (`tools/map/README.md` "Frame": x = E − E0, y = H (LN02),
+ * z = −(N − N0)).
  */
 import { formatId } from '../lib/format-id.ts';
 
@@ -9,7 +10,7 @@ import { formatId } from '../lib/format-id.ts';
 export type RoadSurface = 'paved' | 'track' | 'path';
 
 /**
- * Road chunk GLBs (since v0.12) carry two texture coordinate sets besides the
+ * Road chunk GLBs carry two texture coordinate sets besides the
  * plain vertex colours: `TEXCOORD_0` = (u, v): u the lateral position from
  * the centreline in metres (left of the line's direction positive, the drawn
  * edge at ± (half width + shoulder)), v the distance along the line in metres;
@@ -38,7 +39,7 @@ export const ROAD_STYLE_CODES = {
 
 /**
  * Added to the style code of a road vertex inside a tunnel (world packages
- * since spec v0.24): the viewer lights it like the tunnel instead of by the
+ * with tunnels): the viewer lights it like the tunnel instead of by the
  * sun. Codes below it are the plain style codes.
  */
 export const ROAD_TUNNEL_CODE = 64;
@@ -63,7 +64,7 @@ export interface RoadCentreline {
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
   /**
-   * In a tunnel (world packages since spec v0.24; absent elsewhere): the
+   * In a tunnel (world packages with tunnels; absent elsewhere): the
    * profile is the tunnel's own deck under the terrain; `name` is the
    * tunnel's name where the data has one. The tube's size follows from the
    * width and shoulder (tools/map/tunnels.ts). `roof`: a low tunnel's flat
@@ -74,7 +75,7 @@ export interface RoadCentreline {
   /** Flat `[x, y, z, x, y, z, …]`, world frame, rounded to centimetres. With a `profile`, y is the road surface on the centreline there. */
   points: number[];
   /**
-   * The driving surface (since v0.12; absent in older packages): knots as flat
+   * The driving surface (absent in older packages): knots as flat
    * `[s, h, b, s, h, b, …]`, s the distance along `points` from the first one
    * (m), h the road height on the centreline (world y, m) and b the cross-fall
    * (slope towards the left of the line's direction); linear in between. The
@@ -82,7 +83,7 @@ export interface RoadCentreline {
    * beyond `width / 2 + shoulder`. The road meshes are built from it.
    */
   profile?: number[];
-  /** Width of the soft shoulder drawn beyond each side of the road, m (since v0.12). */
+  /** Width of the soft shoulder drawn beyond each side of the road, m. */
   shoulder?: number;
   /**
    * Per end (first point, last point): whether the road stops dead there with
@@ -112,7 +113,7 @@ export interface RoadLinesFile {
   format: typeof ROAD_LINES_FORMAT;
   version: 1;
   lines: RoadCentreline[];
-  /** The junction patches with their node in the square (since v0.12): there the car drives on the patch. */
+  /** The junction patches with their node in the square: there the car drives on the patch. */
   junctions?: RoadJunction[];
 }
 

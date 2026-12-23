@@ -1,9 +1,9 @@
 /**
- * The world package (spec §12, "loading by distance and level of detail"):
+ * The world package (`tools/map/README.md` "World package"):
  * a large area as a quadtree of terrain and imagery tiles plus tiled
  * buildings and roads, for a viewer that loads by distance. Browser-safe (no Node imports): the viewer reads these types.
  *
- * Frame (spec §4.1): x = E − E0, y = H (LN02),
+ * Frame (`tools/map/README.md` "Frame"): x = E − E0, y = H (LN02),
  * z = −(N − N0), metres, vertices already in the world frame.
  */
 import type { SourceDataset } from '../types.ts';
@@ -16,7 +16,7 @@ import type { LocalFrame } from '../../lib/tmerc.ts';
 export const WORLD_FORMAT = formatId('world');
 /**
  * Version 1: terrain tiles are GLBs with their aerial image embedded.
- * Version 2 (spec v0.21): terrain tiles hold heights only (terrain-format.ts)
+ * Version 2: terrain tiles hold heights only (terrain-format.ts)
  * and the imagery is a layer of its own in two quality sets (`imagery`).
  */
 export const WORLD_VERSION = 2;
@@ -34,7 +34,7 @@ export interface WorldGrid {
   levels: number;
   /**
    * First root column and row (0 or negative; default 0): a national base
-   * (spec v0.22) adds roots west and north of the origin without renumbering
+   * adds roots west and north of the origin without renumbering
    * the tiles already built, so roots run from x0 to cols − 1 and y0 to rows − 1.
    */
   x0?: number;
@@ -86,9 +86,9 @@ export const TILE_FLAG_EMPTY = 64;
 export const TILE_FLAG_GROUND = 128;
 export const TILE_FLAG_IMAGERY_LOW = 256;
 export const TILE_FLAG_IMAGERY_HIGH = 512;
-/** The tile's terrain is fitted under the national roads although its level is coarser than the `roadsFitted` levels (national base, v0.22). */
+/** The tile's terrain is fitted under the national roads although its level is coarser than the `roadsFitted` levels (national base). */
 export const TILE_FLAG_ROADS_FITTED = 1024;
-/** No aerial imagery lies under the tile: the imagery looks show the game look's ground there (v0.22). */
+/** No aerial imagery lies under the tile: the imagery looks show the game look's ground there. */
 export const TILE_FLAG_NO_IMAGERY = 2048;
 
 /** The two quality sets of the imagery layer. */
@@ -179,7 +179,7 @@ export interface WorldManifest {
    * no heights (0) and the number of objects. Only in packages built with OpenStreetMap data.
    */
   objects?: WorldLayer;
-  /** Road tunnels (spec v0.24): the portal files of the road networks (tunnels.ts); the tunnel lines themselves are in the road tiles. Absent in packages built before. */
+  /** Road tunnels: the portal files of the road networks (tunnels.ts); the tunnel lines themselves are in the road tiles. Absent in packages built before. */
   tunnels?: WorldTunnels;
   /** The railway tracks as paths (layer `rails`, rails-format.ts). Absent in packages built before, and without a railway. */
   rails?: RailsManifest;

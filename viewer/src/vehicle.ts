@@ -25,7 +25,7 @@
  *   to a target over a short time, beyond the surface's top speed; while it
  *   lasts the ground does not brake the car for being over that speed.
  *
- * Frame: x east, y up, z south (spec §4.1). `yaw` as the walker's: forward
+ * Frame: x east, y up, z south (`tools/map/README.md` "Frame"). `yaw` as the walker's: forward
  * is (−sin yaw, −cos yaw), right is (cos yaw, −sin yaw); positive yaw turns
  * left (counter-clockwise from above).
  */

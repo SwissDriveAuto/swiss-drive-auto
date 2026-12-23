@@ -104,7 +104,7 @@ export interface WorldBuildOptions {
   /** Runs the jobs in this process instead of worker threads (tests). */
   inProcess?: boolean;
   /**
-   * The national base (spec v0.22): the coarse levels over the whole
+   * The national base: the coarse levels over the whole
    * country from the national heights (DHM25), with the ground cover and the
    * motorways and main roads of swissTLM3D. Needs swissBOUNDARIES3D.
    */
@@ -1110,7 +1110,7 @@ export function mapManifest(plan: WorldPlan, state: BuildState): MapManifest | u
   };
 }
 
-/** The manifest's `tunnels` entry from the build state: the portal files of the road networks built (tunnels since spec v0.24), or undefined without any. */
+/** The manifest's `tunnels` entry from the build state: the portal files of the road networks built (none in packages built before tunnels), or undefined without any. */
 export function tunnelsManifest(plan: WorldPlan, state: BuildState): WorldTunnels | undefined {
   const files: string[] = [];
   let portals = 0;

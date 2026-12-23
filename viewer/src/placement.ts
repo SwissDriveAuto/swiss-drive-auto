@@ -1,6 +1,6 @@
 /**
- * Where a house package sits in the map's world frame (spec §4.1,
- * docs/house-schema.md "manifest.json"): the house-local point `anchor.local`
+ * Where a house package sits in the map's world frame (`tools/map/README.md`
+ * "Frame", docs/house-schema.md "manifest.json"): the house-local point `anchor.local`
  * goes to the anchor's LV95 position, the house turns by `rotation_deg` about +Y,
  * and house-local y = 0 goes to `anchor.height_ln02`, or, when that is null,
  * to the height chosen from the terrain under the footprint (footprint.ts

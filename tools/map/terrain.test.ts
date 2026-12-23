@@ -11,7 +11,7 @@ function planeGrid(minE: number, maxN: number, res: number, size: number): Grid 
 }
 
 describe('terrain', () => {
-  it('maps LV95 to the world frame of spec §4.1', () => {
+  it('maps LV95 to the world frame', () => {
     assert.deepEqual(toWorld({ e0: 2600000, n0: 1200000 }, 2600010, 1200020, 450), [10, 450, -20]);
   });
 

@@ -1,5 +1,5 @@
 /**
- * Teleporting to a point chosen on the map (spec §12, "Teleport"). The rules
+ * Teleporting to a point chosen on the map (`viewer/README.md` "Map and routes", Teleport). The rules
  * by the way one moves:
  *
  * - **Driving** (car or motorbike): the vehicle comes along. It is put on the

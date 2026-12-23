@@ -1,5 +1,6 @@
 /**
- * Procedural facades of the world package's buildings (spec §12, v0.17): the
+ * Procedural facades of the world package's buildings (`tools/map/README.md`
+ * "Layout", Facades): the
  * per-building style, chosen at build time from simple cues and packed into a
  * vertex attribute, and the constants the viewer's facade shader shares with
  * the build (palettes, how much of a wall is window), so the far boxes' tone
