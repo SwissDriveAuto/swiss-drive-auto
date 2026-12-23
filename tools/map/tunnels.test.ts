@@ -8,7 +8,7 @@ import { buildRoadNetwork, fitTerrainToRoads, profileAt } from './road-network.t
 import { classifyRoad } from './roads.ts';
 import { fixtureRoad, tunnelHill, tunnelLines } from './tunnel-fixture.ts';
 import { TerrainPosts } from './terrain.ts';
-import { collarDeck, halfWidthAt, insideMouth, insideOpening, MAX_OPEN, mergeMouths, MIN_OPEN, portalPush, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TunnelPortal } from './tunnels.ts';
+import { collarDeck, halfWidthAt, insideOpening, MAX_OPEN, mergeMouths, MIN_OPEN, portalPush, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TunnelPortal } from './tunnels.ts';
 import { tunnelPortals } from './tunnel-portals.ts';
 import { ROAD_TUNNEL_CODE } from './types.ts';
 
@@ -196,17 +196,12 @@ describe('mouths of side-by-side tunnel lines', () => {
     assert.equal(m!.openings.length, 2);
     assert.equal(m!.name, 'Fictional Tunnel');
   });
-  it('says which points the merged collar encloses past the outermost portal', () => {
-    const [m] = mergeMouths([portal(3, -3.4), portal(0, 0)]);
-    // 2 m in (z −2), on the middle of the union, at mid height: enclosed
-    assert.equal(insideMouth(m!, 1.5, 301.5, -2), true);
-    // outside the mouth (in front of the outermost portal), beyond the reach, over the roof, beside the union: not
-    assert.equal(insideMouth(m!, 1.5, 301.5, 2), false);
-    assert.equal(insideMouth(m!, 1.5, 301.5, -9), false);
-    assert.equal(insideMouth(m!, 1.5, 320, -2), false);
-    assert.equal(insideMouth(m!, 1.5 + 9, 301.5, -2), false);
-    // a single portal has no merged collar
-    assert.equal(insideMouth(portal(0, 0), 0, 301.5, -2), false);
+  it('keeps bores at different heights apart', () => {
+    assert.equal(mergeMouths([portal(0, 0), portal(4, -6, { y: 320 })]).length, 2);
+    assert.equal(mergeMouths([portal(0, 0), portal(4, -6, { y: 302 })]).length, 2, 'also by a step that a car cannot take');
+    assert.equal(mergeMouths([portal(0, 0), portal(4, -6)]).length, 1);
+    // the second portal lies further down the same slope
+    assert.equal(mergeMouths([portal(0, 0, { grade: -0.25 }), portal(4, -6, { y: 298.5, grade: -0.25 })]).length, 1);
   });
   it('keeps portals that face another way or whose tubes do not touch', () => {
     assert.equal(mergeMouths([portal(0, 0), portal(0, -5, { dx: 1, dz: 0 })]).length, 2);
