@@ -31,6 +31,9 @@ export class Findings {
 /** Text from a file on its way into a message: short, and without control characters (a terminal obeys some). */
 const clean = (s: string): string => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?').slice(0, 300);
 
+/** A value from a file as text for a message. (`String` calls a `toString` that the file itself can bring.) */
+export const textOf = (v: unknown): string => (typeof v === 'string' ? v : (JSON.stringify(v) ?? 'nothing'));
+
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const isNum = (v: unknown, min = -Infinity, max = Infinity): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 

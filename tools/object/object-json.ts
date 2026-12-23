@@ -1,6 +1,6 @@
 /** The rules for the fields of `object.json`. Browser-safe. */
 import { isSlug } from '../lib/slug.ts';
-import { isNum, isObj, type Findings, type Rule } from './report.ts';
+import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
 import { isKind, KINDS, LICENCES, LICENCE_TXT, LV95, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, type ObjectFile } from './standard.ts';
 
 const list = (ids: readonly string[]): string => ids.join(', ');
@@ -32,7 +32,7 @@ export function checkObjectJson(json: unknown, hasLicenceText: boolean, out: Fin
   const o = json;
   if (o.format !== OBJECT_FORMAT || o.version !== OBJECT_VERSION) bad('format', 'format, version', 'not the format that this check knows', `Write "format": "${OBJECT_FORMAT}" and "version": ${OBJECT_VERSION}.`);
   if (typeof o.id !== 'string' || !isSlug(o.id)) bad('id', 'id', 'not an id', 'Use only a to z, 0 to 9 and single dashes, at most 64, for example "wooden-fountain".');
-  if (!isKind(o.kind)) bad('kind', 'kind', `"${String(o.kind)}" is not a kind that this check knows`, `Use one of: ${list(Object.keys(KINDS))}.`);
+  if (!isKind(o.kind)) bad('kind', 'kind', `"${textOf(o.kind)}" is not a kind that this check knows`, `Use one of: ${list(Object.keys(KINDS))}.`);
   if (!isText(o.name, MAX_TEXT.name)) bad('name', 'name', 'no name', `Write what it is, in at most ${MAX_TEXT.name} characters.`);
   if (!isText(o.author, MAX_TEXT.author)) bad('author', 'author', 'no author', 'Write the name that the credits show. It is public, and it can be an invented one.');
 
@@ -53,7 +53,7 @@ type Bad = (rule: Rule, field: string, problem: string, fix: string) => void;
 function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: Bad): void {
   const licenceOf = (v: unknown) => (typeof v === 'string' && Object.hasOwn(LICENCES, v) ? LICENCES[v] : undefined);
   const mine = licenceOf(o.licence);
-  if (!mine) bad('licence', 'licence', `"${String(o.licence)}" is not a licence that fits`, `For your own work use ${OWN_WORK.join(' or ')}. For a changed open model, its licence: ${list(Object.keys(LICENCES))}. Others (non-commercial, no changes, no licence) do not fit.`);
+  if (!mine) bad('licence', 'licence', `"${textOf(o.licence)}" is not a licence that fits`, `For your own work use ${OWN_WORK.join(' or ')}. For a changed open model, its licence: ${list(Object.keys(LICENCES))}. Others (non-commercial, no changes, no licence) do not fit.`);
   if (!Array.isArray(o.sources) || o.sources.length > 50) return bad('sources', 'sources', 'not a list of at most 50', 'Write [] when you used no source.');
   const taken: string[] = [];
   let whole = true;
@@ -72,7 +72,7 @@ function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: 
     // its shape or picture is in the model
     if (!isText(s.author, MAX_TEXT.author) || !url) wrong('a model or a texture needs its author and its url', 'Add both from the page of that work.');
     const licence = licenceOf(s.licence);
-    if (!licence) return wrong(`"${String(s.licence)}" is not an open licence that fits`, `Allowed: ${list(Object.keys(LICENCES))}. With another licence, make your own version.`);
+    if (!licence) return wrong(`"${textOf(s.licence)}" is not an open licence that fits`, `Allowed: ${list(Object.keys(LICENCES))}. With another licence, make your own version.`);
     taken.push(s.licence as string);
   });
   // what the sources ask of the model's licence; a wrong one is named above

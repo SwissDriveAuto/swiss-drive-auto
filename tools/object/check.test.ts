@@ -349,3 +349,14 @@ test('the command line: exit codes, how to correct it, links in a folder', async
   assert.match(lines.at(-1)!, /is a link/);
   for (const argv of [['check'], ['check', path.join(dir, 'nothing')], ['bake', dir], ['check', path.join(dir, OBJECT_JSON)]]) assert.equal(await go(...argv), 1);
 });
+
+test('a value that brings its own "toString" is named, not called', () => {
+  const trap = { toString: 1, valueOf: 1 };
+  const rules = (r: ObjectReport): Set<Rule> => new Set(r.problems.map((p) => p.rule));
+  const report = rules(checkFiles(folder({ ...fields, kind: trap, licence: trap, sources: [{ use: 'model', title: 'x', author: 'x', url: 'https://example.org', licence: trap }] })));
+  for (const rule of ['kind', 'licence', 'sources'] as const) assert.ok(report.has(rule), rule);
+  assert.ok(rules(checkFiles(folder(fields, edited((j) => (j.asset.version = trap))))).has('glb'));
+  assert.ok(rules(checkFiles(folder(fields, edited((j) => (j.accessors[0].componentType = trap))))).has('geometry'));
+  assert.ok(rules(checkFiles(folder(fields, edited((j) => (j.extensionsUsed = [trap]))))).has('content'));
+  checkFiles(folder(fields, edited((j) => Object.assign(j.materials[0], { name: trap }))));
+});

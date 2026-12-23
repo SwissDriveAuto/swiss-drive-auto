@@ -3,7 +3,7 @@
  * really there before it is used, and the work is limited before it starts. Browser-safe, without three.js.
  */
 import { imageHeader, type ImageHeader } from './image-size.ts';
-import { bytesText, isNum, isObj, type Findings, type Rule } from './report.ts';
+import { bytesText, isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
 import { MAX_FOOT, MODEL_GLB, type ModelLimits, type ObjectSize } from './standard.ts';
 
 /** What the model holds, for the report and for a page that shows it. */
@@ -77,7 +77,7 @@ function chunks(b: Uint8Array): { json: Json; bin: Uint8Array } {
 function walk(json: Json): { extensions: Set<string>; link: boolean } {
   const extensions = new Set<string>();
   let link = false;
-  for (const names of [json.extensionsUsed, json.extensionsRequired]) if (Array.isArray(names)) for (const n of names) extensions.add(String(n));
+  for (const names of [json.extensionsUsed, json.extensionsRequired]) if (Array.isArray(names)) for (const n of names) extensions.add(textOf(n));
   const open: unknown[] = [json];
   while (open.length) {
     const v = open.pop();
@@ -133,7 +133,7 @@ class Model {
 
   reader(index: unknown): Reader {
     const a = pick(this.accessors, index, 'an accessor');
-    const component = Number(a.componentType);
+    const component = isNum(a.componentType) ? a.componentType : 0;
     const [bytes, size] = [COMPONENT[component], typeof a.type === 'string' && Object.hasOwn(NUMBERS, a.type) ? NUMBERS[a.type] : undefined];
     if (!bytes || !size) return broken('an accessor has an unknown type');
     // both would be filled with zeros or changed by the loader, as many as they say
@@ -208,7 +208,7 @@ export function checkModel(glb: Uint8Array, limits: ModelLimits, size: ObjectSiz
   let rule: Rule = 'glb';
   try {
     const { json, bin } = chunks(glb);
-    if (!isObj(json.asset) || !String(json.asset.version).startsWith('2.')) broken('it is not glTF 2.0');
+    if (!isObj(json.asset) || !textOf(json.asset.version).startsWith('2.')) broken('it is not glTF 2.0');
     rule = 'geometry';
     const { extensions, link } = walk(json);
     if (link) {
@@ -273,7 +273,7 @@ function checkTextures(json: Json, images: number, out: Findings): void {
     const pbr = isObj(material.pbrMetallicRoughness) ? material.pbrMetallicRoughness : {};
     const others = [material.normalTexture, material.occlusionTexture, pbr.metallicRoughnessTexture];
     [pbr.baseColorTexture, material.emissiveTexture, ...others].forEach(uses);
-    const name = `${MODEL_GLB}: material "${String(material.name ?? '')}"`;
+    const name = `${MODEL_GLB}: material "${textOf(material.name ?? '')}"`;
     if (others.some((v) => v !== undefined)) out.note('images', name, 'it has a normal, roughness or shadow image', 'Remove it: the look of the game is plain colours, and the file becomes smaller.');
     if ((pbr.metallicFactor ?? 1) !== 0 && pbr.metallicRoughnessTexture === undefined) out.note('content', name, 'it is a metal, which looks dark in the game', 'Set "metallicFactor" to 0 (Blender: Metallic). A file that does not say it means 1.');
   }
