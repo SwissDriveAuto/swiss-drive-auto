@@ -12,8 +12,9 @@ import { blockRect, type Block } from '../lib/blocks.ts';
 import { LV95 } from '../lib/crs.ts';
 import { formatBytes } from '../lib/format.ts';
 import { featuresChecksum, LOCAL_SRS, LV95_SRS, writePackage, type FeatureRow } from '../lib/geopackage-write.ts';
+import { pointInPolygon } from '../house/geometry.ts';
 import { pad, type Rect } from '../lib/geometry.ts';
-import { footOf, type P } from '../lib/polyline.ts';
+import { distance, footOf, type P } from '../lib/polyline.ts';
 import { featuresInRect } from '../map/geopackage.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
 import { ADDITIONS_COLLECTION, fingerprint, roadEntries, type SourceFile } from '../map/sources.ts';
@@ -62,6 +63,13 @@ function besideKind(t: Tags): ObjectKind | undefined {
   if (t.highway === 'street_lamp') return 'street-lamp';
   return t.amenity === 'bench' ? 'bench' : t.amenity === 'fountain' || t.amenity === 'drinking_water' ? 'fountain' : undefined;
 }
+
+/** A spout this near the edge of a basin belongs to it, m. */
+const RIM = 1;
+const middleOf = (pts: readonly P[]): P => {
+  const [es, ns] = [pts.map((q) => q[0]), pts.map((q) => q[1])];
+  return [(Math.min(...es) + Math.max(...es)) / 2, (Math.min(...ns) + Math.max(...ns)) / 2];
+};
 
 /** Not on the ground outside: in a building, under the ground or on another floor. */
 const isInside = (t: Tags): boolean => Number(t.layer) < 0 || Number(t.level) < 0 || t.indoor === 'yes' || t.location === 'underground' || t.location === 'indoor';
@@ -167,11 +175,19 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
     if (why) drop(kind, p, why);
     else add(kind, osm, p, { direction: compassOf(t.direction) });
   };
+  // the basins that are ways: the spout in one is not a second fountain
+  const basins = [...map.osm.ways.values()].filter((w) => besideKind(w.tags) === 'fountain').flatMap((w) => {
+    const pts = map.points(w.refs);
+    const middle = pts.length ? middleOf(pts) : undefined;
+    return middle && !unfit('fountain', w.tags, middle) ? [{ pts, middle, reach: Math.max(...pts.map((q) => distance(q, middle))) + RIM }] : [];
+  });
+  const inBasin = (p: P): boolean => basins.some(({ pts, middle, reach }) => distance(p, middle) <= reach && (pointInPolygon([...p], pts) || (pts.length > 1 && footOf(pts, p).d <= RIM)));
   for (const x of map.osm.nodes) {
     const p = map.at(x.id);
     if (!p || !inside(wide, ...p)) continue;
     const kind = besideKind(x.tags);
-    if (kind) beside(kind, `n${x.id}`, x.tags, p);
+    if (kind === 'fountain' && inBasin(p)) drop(kind, p, 'double');
+    else if (kind) beside(kind, `n${x.id}`, x.tags, p);
     if (x.tags.highway !== 'crossing') continue;
     const on = (roadsAt.get(x.id) ?? []).filter(forCars);
     if (!on.length) drop('crossing', p, 'no-road');
@@ -183,8 +199,7 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
     const kind = besideKind(w.tags);
     const pts = kind && kind !== 'street-lamp' ? map.points(w.refs) : [];
     if (!pts.length) continue;
-    const [es, ns] = [pts.map((q) => q[0]), pts.map((q) => q[1])];
-    beside(kind!, `w${w.id}`, w.tags, [(Math.min(...es) + Math.max(...es)) / 2, (Math.min(...ns) + Math.max(...ns)) / 2]);
+    beside(kind!, `w${w.id}`, w.tags, middleOf(pts));
   }
   const lights = trafficLights(map, roads);
   for (const a of lights.approaches) {
@@ -196,7 +211,7 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
   for (const s of stops.stops) {
     const why = inside(wide, ...s.at) ? unfit('bus-stop', s.tags, s.at) : undefined;
     if (why) drop('bus-stop', s.at, why);
-    else add('bus-stop', `n${s.node}`, s.at, { shelter: s.shelter, bench: s.bench });
+    else add('bus-stop', `n${s.node}`, s.at, { direction: s.direction === undefined ? null : (Math.round(s.direction * 10) % 3600) / 10, shelter: s.shelter, bench: s.bench });
   }
   for (const node of stops.merged) drop('bus-stop', map.at(node), 'double');
   objects.sort((a, b) => OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) || compareIds(a.osm, b.osm) || (a.direction ?? 0) - (b.direction ?? 0) || a.e - b.e || a.n - b.n);

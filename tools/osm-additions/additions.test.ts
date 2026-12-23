@@ -129,6 +129,46 @@ test('the lanes of one approach have one light, at the right and where the traff
   assert.deepEqual(lightsOf(divided).approaches, [[2, 90], [2, 0], [5, 270], [5, 180]]);
 });
 
+test('a light on a street is for the street, not for a driveway that ends there, whatever the numbers of the ways', () => {
+  for (const id of [10, 30])
+    for (const more of [{}, { oneway: 'yes' }] as Tags[]) {
+      const map = (light: Tags) => osm({ 1: [0, 0, light], 2: [-100, 0], 3: [30, 0], 4: [0, -100], 5: [30, 100], 6: [130, 0] }, [street(20, [2, 1, 3, 6]), street(21, [3, 5]), street(id, [4, 1], { highway: 'service', ...more })]);
+      assert.deepEqual(lightsOf(map(LIGHT)).approaches, [[1, 90]], `way ${id}`);
+      assert.deepEqual(lightsOf(map({ ...LIGHT, 'traffic_signals:direction': 'backward' })).approaches, [[1, 270]], `way ${id}`);
+    }
+  // on a driveway alone it is for the driveway
+  assert.deepEqual(lightsOf(osm({ 1: [0, 0], 2: [10, 0, { ...LIGHT, 'traffic_signals:direction': 'forward' }], 3: [20, 0] }, [street(10, [1, 2, 3], { highway: 'service' })])).approaches, [[2, 90]]);
+  // a tag on a junction: the larger of the two roads
+  for (const [a, b] of [[10, 20], [20, 10]] as const) {
+    const map = osm({ ...CROSS, 1: [0, 0, { ...LIGHT, 'traffic_signals:direction': 'forward' }] }, [street(a, [4, 1, 5]), street(b, [2, 1, 3], { highway: 'primary' })]);
+    assert.deepEqual(lightsOf(map).approaches, [[1, 90]]);
+  }
+});
+
+test('a light for the traffic that leaves a junction does not take the one of the traffic that comes in', () => {
+  const west = (direction: string) => osm({ 1: [0, 0, LIGHT], ...CROSS, 6: [-30, 0, { ...LIGHT, 'traffic_signals:direction': direction }] }, [street(10, [2, 6, 1]), street(11, [1, 3]), street(12, [4, 1, 5])]);
+  assert.deepEqual(lightsOf(west('backward')).approaches, [[1, 90], [1, 270], [1, 0], [1, 180], [6, 270]]);
+  assert.deepEqual(lightsOf(west('forward')).approaches, [[1, 270], [1, 0], [1, 180], [6, 90]]);
+});
+
+test('the road of an arm is looked for near the junction, also when its first piece is long', () => {
+  const map = osm({ 1: [0, 0, LIGHT], ...CROSS }, [street(10, [2, 1]), street(11, [1, 3]), street(12, [4, 1, 5])]);
+  const on = trafficLights(map, osmRoads(map)).approaches.map((a) => [a.on[0] - E, a.on[1] - N]);
+  assert.deepEqual(on, [[-8, 0], [8, 0], [0, -8], [0, 8]]);
+  const cut = additionsOf(map, [row('far', [[-100, 0], [-40, 0]]), row('near', [[-40, 0], [0, 0]])], RECT);
+  assert.equal(cut.objects.find((o) => o.direction === 90)!.uuid, 'near');
+});
+
+test('a street that splits round an island is no junction', () => {
+  const nodes = { 2: [-100, 0], 3: [25, 0], 4: [60, 3], 5: [60, -3], 6: [90, 0], 7: [90, 80], 8: [90, -80] } as const;
+  const ways = [street(10, [2, 1, 3]), street(11, [4, 3], { oneway: 'yes' }), street(12, [3, 5], { oneway: 'yes' })];
+  assert.deepEqual(lightsOf(osm({ ...nodes, 1: [0, 0, LIGHT] }, ways)).approaches, [[1, 90], [1, 270]]);
+  // but the junction behind it is
+  assert.deepEqual(lightsOf(osm({ ...nodes, 1: [40, 0, LIGHT], 3: [50, 0] }, [...ways, street(13, [5, 6, 4], { oneway: 'yes' }), street(14, [7, 6, 8])])).approaches, [[1, 90]]);
+  // and a street between two one-way ones that part to its sides is one
+  assert.deepEqual(lightsOf(osm({ 1: [0, 0, LIGHT], 2: [-100, 0], 3: [30, 0], 4: [30, 100], 5: [30, -100] }, [street(10, [2, 1, 3]), street(11, [4, 3, 5], { oneway: 'yes' })])).approaches, [[1, 90]]);
+});
+
 test('no light for trams, cycles or in a tunnel; a crossing with one only when it says for which cars', () => {
   const map = osm(
     { 1: [-50, 0], 2: [0, 0, LIGHT], 3: [50, 0], 4: [-50, 20], 5: [0, 20, LIGHT], 6: [50, 20], 7: [-50, 40], 8: [0, 40, { ...CROSSING, crossing: 'traffic_signals' }], 9: [20, 40, { ...CROSSING, 'traffic_signals:direction': 'forward' }], 10: [50, 40] },
@@ -151,6 +191,39 @@ test('a bus stop on the road stands at its platform, one per side; one that is m
   const r = busStops(map, osmRoads(map));
   assert.deepEqual(r.stops.map((s) => [s.node, s.at[0] - E, s.at[1] - N, s.shelter, s.bench]), [[2, -60, -4, true, true], [3, 0, -5, false, false], [3, 0, 4, false, false], [5, 90, 0, false, false], [15, 61, 5, true, false], [16, 90, 30, false, false]]);
   assert.deepEqual(r.merged, [4]);
+});
+
+test('two stops on the road between the platforms of both sides are there once per side', () => {
+  const platform = (x: number, y: number) => [x, y, PLATFORM] as const;
+  const map = osm({ 1: [-100, 0], 2: [0, 0, STOP], 3: [6, 0, STOP], 4: [100, 0], 5: platform(-1, 4), 6: platform(2, -4) }, [street(10, [1, 2, 3, 4])]);
+  const r = busStops(map, osmRoads(map));
+  assert.deepEqual([r.stops.map((s) => [s.node, s.at[1] - N]), r.merged], [[[2, 4], [2, -4]], [3]]);
+  // with a platform on one side only, the second stop is another one
+  const one = osm({ 1: [-100, 0], 2: [0, 0, STOP], 3: [6, 0, STOP], 4: [100, 0], 5: platform(-1, 4) }, [street(10, [1, 2, 3, 4])]);
+  assert.deepEqual(busStops(one, osmRoads(one)).stops.map((s) => s.node), [2, 3]);
+});
+
+test('a stop on a one-way road without a platform is on the right of its traffic, whichever way the line runs', () => {
+  for (const line of [[[-150, 0], [150, 0]], [[150, 0], [-150, 0]]] as const)
+    for (const [y, oneway, side] of [[0, 'yes', 1], [0.3, 'yes', 1], [-0.3, 'yes', 1], [4, 'yes', 1], [0.3, '-1', -1], [-0.3, '-1', -1]] as const) {
+      const map = osm({ 1: [-150, y], 2: [0, y, STOP], 3: [150, y] }, [street(10, [1, 2, 3], { oneway })]);
+      const rows = [row('r', line)];
+      assert.deepEqual(place(rows, additionsOf(map, rows, RECT).objects).objects.map((o) => [o.z, o.heading]), [[4 * side, side > 0 ? 0 : 3.14]], `${oneway} at ${y}`);
+    }
+  // a divided road that is drawn as two: beyond its lane, not between them
+  const rows = [row('there', [[-150, 0], [150, 0]]), row('back', [[150, 9], [-150, 9]])];
+  const map = osm({ 1: [-150, 1], 2: [0, 1, STOP], 3: [150, 1], 4: [150, 8], 5: [20, 8, STOP], 6: [-150, 8] }, [street(10, [1, 2, 3], { oneway: 'yes' }), street(11, [4, 5, 6], { oneway: 'yes' })]);
+  assert.deepEqual(place(rows, additionsOf(map, rows, RECT).objects).objects.map((o) => o.z), [4, -13]);
+  // buses drive both ways: nothing to say
+  const both = osm({ 1: [-150, 0], 2: [0, 0, STOP], 3: [150, 0] }, [street(10, [1, 2, 3], { oneway: 'yes', 'oneway:bus': 'no' })]);
+  assert.equal(busStops(both, osmRoads(both)).stops[0]!.direction, undefined);
+});
+
+test('a basin with its spout is one fountain', () => {
+  const tap: Tags = { amenity: 'drinking_water' };
+  const map = osm({ 5: [30, 0], 6: [34, 0], 7: [34, 4], 8: [30, 4], 9: [32, 2, tap], 10: [34.5, 2, tap], 11: [40, 2, tap] }, [{ id: 40, refs: [5, 6, 7, 8, 5], tags: { amenity: 'fountain' } }]);
+  const cut = additionsOf(map, [], RECT);
+  assert.deepEqual([cut.objects.map((o) => o.osm), cut.stats.fountain.dropped], [['n11', 'w40'], { double: 2 }]);
 });
 
 test('benches and fountains: points and small ways, not indoors, on another floor or private', () => {

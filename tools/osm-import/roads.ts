@@ -13,7 +13,7 @@ import { tubeSection } from '../map/tunnels.ts';
 import { carriagewayShifts, shiftPoints, type CarriagewayShift } from '../map/road-shift.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { isStreet, pavementAreas, type BuiltShare, type StreetAttributes } from '../map/pavements.ts';
-import type { LocalMap, Row, Tables } from './features.ts';
+import { layerOf, type LocalMap, type Row, type Tables } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P = readonly [number, number];
@@ -89,7 +89,7 @@ interface Segment {
 }
 
 /** Free height kept over what a bridge crosses, deck included, m. */
-const CLEARANCE = { road: 5.5, rail: 6.5, foot: 3.5 };
+export const CLEARANCE = { road: 5.5, rail: 6.5, foot: 3.5 };
 /**
  * A tunnel's roadway lies this far under the ground, m: the tube of a two-lane road, the 2 m over its roof
  * from which the build takes it as covered (tunnel-portals.ts; else the ground above is cut open), and a little more.
@@ -115,8 +115,6 @@ export function crossing(a: P, b: P, c: P, d: P): number | undefined {
   const u = ((c[0] - a[0]) * rn - (c[1] - a[1]) * re) / den;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : undefined;
 }
-
-const layerOf = (t: Tags): number => Number.parseInt(t.layer ?? '', 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0);
 
 /** The drawn roads, cut at every node they share. */
 function segments(map: LocalMap): Segment[] {
@@ -359,6 +357,8 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
         name: s.tunnel ? (t['tunnel:name'] ?? t.name ?? null) : null,
       },
       line,
+      layer: s.layer,
+      ...(raised ? { ramp: true } : {}),
     });
     if (t.name) {
       const area = municipality(s.pts[0]!) ?? null;

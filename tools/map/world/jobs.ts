@@ -45,7 +45,7 @@ import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type P2, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
-import { NETWORK_BEYOND, NETWORK_MARGIN, ROADS_MARGIN } from '../road-margins.ts';
+import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { classWidthOf, clipPolyline, coverBuried, readRoads, ROADS_TABLE, roadsOf, type RoadLine } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
@@ -426,9 +426,10 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const opts = { tunnels: true, ...(widths ? { widths } : {}) };
   let read = readRoads(gpkg, pad(ctx.area, ROADS_MARGIN), opts);
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
-  const margin = NETWORK_MARGIN + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
-  if (!reach) read = readRoads(gpkg, pad(ctx.area, margin), opts);
-  const area = pad(ctx.area, NETWORK_MARGIN + reach);
+  const more = read.lines.some((l) => l.open) ? OPEN_MARGIN : 0;
+  const margin = NETWORK_MARGIN + more + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
+  if (!reach || more) read = readRoads(gpkg, pad(ctx.area, margin), opts);
+  const area = pad(ctx.area, NETWORK_MARGIN + more + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);

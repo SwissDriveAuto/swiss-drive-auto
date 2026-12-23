@@ -20,7 +20,8 @@ import { IMPORT_LINES_VERSION } from '../map/roads.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
-import { joinRoadOf, joinRoads, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
+import { limitGrades } from './grades.ts';
+import { joinRoadOf, joinRoads, keyOf as nodeOf, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
 import { geometryBlob, heightTiff, insertRows } from './package.ts';
 
 type P = readonly [number, number];
@@ -282,9 +283,10 @@ export interface JoinStats {
  * Writes one GeoPackage of both sides: the swissTLM3D features (from `tlm`)
  * that meet one of `rects`, and the rows of `open`, which must lie outside
  * the country already (`rowsOutside`), with the roads joined at the border
- * (joins.ts). `ground` is the height of the terrain the map shows.
+ * (joins.ts). `ground` is the height of the terrain the map shows. `roads`
+ * are the open roads as written, with their final heights.
  */
-export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border, ground: (e: number, n: number) => number): JoinStats {
+export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border, ground: (e: number, n: number) => number): JoinStats & { roads: readonly Row[] } {
   const db = new DatabaseSync(file);
   const stats: JoinStats = { swiss: 0, open: 0, cut: 0, left: 0, joined: 0, doubles: 0, loose: 0 };
   let outside = open;
@@ -345,7 +347,10 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
           const joins = joinRoads(own.map((o) => o.road), drawn.map((r) => r.road), (p, reach) => border.distance(p, reach), ground);
           for (const [i, parts] of joins.split) replace(own[i]!.id, parts);
           const lines = new Map(drawn.map(({ row }, i) => [row, joins.open[i]]));
-          outside = { ...open, [ROADS]: open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : [])) };
+          const joined = open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : []));
+          // the Swiss roads keep their heights, so the open ones start from these
+          const ends = new Set(own.flatMap((o, i) => (joins.split.get(i) ?? [o.road.line]).flatMap((l) => [nodeOf(l[0]!, l[1]!), nodeOf(l.at(-3)!, l.at(-2)!)])));
+          outside = { ...open, [ROADS]: limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node, inside) => !inside && ends.has(node)) };
           Object.assign(stats, { joined: joins.joined, doubles: joins.doubles, loose: joins.loose });
         }
       }
@@ -367,5 +372,5 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
   } finally {
     db.close();
   }
-  return stats;
+  return { ...stats, roads: outside[ROADS] ?? [] };
 }
