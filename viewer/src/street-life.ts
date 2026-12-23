@@ -42,6 +42,8 @@ const REFRESH = 25;
 /** A parking slot, and the distance between two lamps, m. */
 export const CAR_SLOT = 6;
 export const LAMP_SPACING = 32;
+/** What kind of street a segment is, by the half width of its class: a measured width changes a little along a street, and what stands beside it must not come and go with that. */
+const kindOf = (s: Segment): number => s.classHalf ?? s.half;
 /** Streets between these half widths have parked cars: wider ones are main roads, narrower ones drives. */
 const PARKING = { min: 2.2, max: 3.6 };
 /** A parked car's middle from the street's edge, outwards, m. */
@@ -119,7 +121,7 @@ function eachSlot(roads: Pick<RoadNetwork, 'junctionAt'>, s: Segment, step: numb
 }
 
 /** A street that has cars and lamps beside it. */
-const furnished = (s: Segment): boolean => s.surface === 'paved' && !s.carried && !s.tunnel && s.half >= PARKING.min && s.half <= 5 && s.length >= 0.5;
+const furnished = (s: Segment): boolean => s.surface === 'paved' && !s.carried && !s.tunnel && kindOf(s) >= PARKING.min && kindOf(s) <= 5 && s.length >= 0.5;
 
 type LampRoads = Pick<RoadNetwork, 'forEachNear' | 'junctionAt'>;
 
@@ -183,7 +185,7 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
         out.kerbs.push({ x: (a[0] + b[0]) / 2, y: (y0 + y1) / 2, z: (a[1] + b[1]) / 2, dx: (b[0] - a[0]) / 2, dy: (y1 - y0) / 2, dz: (b[1] - a[1]) / 2 });
       }
     }
-    if (s.half < 2.6 || s.length < 4) return;
+    if (kindOf(s) < 2.6 || s.length < 4) return;
     const step = 1 / s.length;
     for (const dir of [1, -1]) {
       // the last metre before the junction, seen along `dir`
@@ -217,12 +219,12 @@ export function furnish(roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'j
     /** The point a distance along the segment and `u` m to the left of its middle. */
     const place = (d: number, u: number): [number, number] => [s.ax + ux * d + uz * u, s.az + uz * d - ux * u];
     edges(s);
-    if (s.half <= PARKING.max)
+    if (kindOf(s) <= PARKING.max)
       eachSlot(roads, s, CAR_SLOT, near, (d) => {
         const [mx, mz] = place(d, 0);
         // how full this stretch is, the same for its neighbours
         const full = 0.1 + 0.65 * hash(Math.floor(mx / 45) & 0xffff, Math.floor(mz / 45) & 0xffff, 961);
-        const narrow = s.half < 3;
+        const narrow = kindOf(s) < 3;
         for (const side of [1, -1]) {
           // a narrow street is parked on one side: the same compass side along all of it
           if (narrow && side !== (ux + 0.3 * uz >= 0 ? 1 : -1)) continue;
