@@ -87,6 +87,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { clearanceAt, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import type { Quality } from './graphics.ts';
 import { BARE_ALPHA_GLSL, SPRAY_SIZE, bareCrown, bareTwigTexture, twigColour, type BranchPoint } from './bare-trees.ts';
+import { SNOW_GLSL } from './ground-material.ts';
+import { SNOW_UP_GLSL } from './snow-cover.ts';
 import type { CollisionWorld } from './collider.ts';
 import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 
@@ -562,6 +564,24 @@ const LEAF_COLOUR = /* glsl */ `
     diffuseColor.rgb *= mix(0.55 + 0.95 * bark.r, mix(0.42 + 1.45 * vtLeaf.r, 0.35 + 1.25 * vtLeaf.r, card), vtCrown);
   }`;
 
+/** How much of a bare spray of twigs is snow, seen from too far to tell its upper side; the far cards use it too. */
+export const TWIG_SNOW = 0.4;
+
+// snow on the crowns (before the light), ragged by the leaves
+const CROWN_SNOW = /* glsl */ `
+  if (vtSnow > 0.0 && vtTwigUv.x > -1.5) {
+    float up = vtSnowUp(normalize(vNormal));
+    #ifdef VT_PLAIN_TREES
+    float rough = 0.0;
+    #else
+    // (the mean of each leaf texture taken off, so a crown of cards carries as much as a solid one)
+    float rough = vtLeaf.r - (vtTwigUv.x > -0.5 ? 0.68 : 0.42);
+    #endif
+    // a conifer carries it on every layer of branches, a crown in leaf only a little
+    float lie = vtTwigUv.y < -2.5 ? 0.85 * smoothstep(0.42, 0.72, up + 0.3 * rough) : 0.5 * smoothstep(0.1, 0.7, up + 0.9 * rough);
+    diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, lie * vtSnow);
+  }`;
+
 const LEAF_NORMAL = /* glsl */ `
   if (vtCrown > 0.5) {
     // the outline: leaves stick out, the gaps between them show what is behind
@@ -598,7 +618,9 @@ const FACING_LIGHT = /* glsl */ `
 const FACING_BARE = /* glsl */ `
       vec3 vtAbove = vtTurn(normal * vtTreeAxes(vtR), vtTree2.x);
       vec3 vtSide = normalize(cross(vtAbove, VT_TO) + vec3(1e-4, 0.0, 0.0));`;
-const FACING_BARE_EYE = FACING_BARE.replace('VT_TO', 'vtTreeEye - transformed');
+// (and which way on the card is up, for its snow)
+const FACING_BARE_EYE = `${FACING_BARE.replace('VT_TO', 'vtTreeEye - transformed')}
+      vtTwigUp = normalize(vec2(vtSide.y, vtAbove.y) + 1e-4);`;
 // (mirrored and moved back like the leaves')
 const FACING_BARE_LIGHT = `${FACING_BARE.replace('VT_TO', '-vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])')}
       transformed -= vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * 1.6;`;
@@ -628,6 +650,23 @@ const BARE_COLOUR = /* glsl */ `
     #endif
   }`;
 
+// snow on the bare tree: on the upper side of the limbs, and a line along the upper edge of the twigs, which from afar is a share of them
+const BARE_SNOW = /* glsl */ `
+  {
+    vec2 dx = dFdx(vtTwigUv);
+    vec2 dy = dFdy(vtTwigUv);
+    if (vtSnow > 0.0) {
+      float lie = smoothstep(0.2, 0.6, vtSnowUp(normalize(vNormal)));
+      if (vtTwigUv.x > -0.5) {
+        float k = smoothstep(0.7, 1.6, length(dx) * ${SPRAY_SIZE.toFixed(1)});
+        lie = ${TWIG_SNOW.toFixed(2)};
+        // (a second look at the twigs only where it shows)
+        if (k < 1.0) lie = mix(1.0 - smoothstep(0.35, 0.75, textureGrad(vtTwigTex, vtTwigUv + vtTwigUp * ${(2.2 / SPRAY_SIZE).toFixed(5)}, dx, dy).a), lie, k);
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL}, 0.95 * lie * vtSnow);
+    }
+  }`;
+
 /** The materials of the bare trees: `colour` or, for the shadow pass, depth. */
 function patchBareTrees(material: Material, uniforms: TreeUniforms, colour: boolean, leaf: { value: DataTexture | null }, twig: { value: DataTexture | null }): void {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
@@ -637,7 +676,7 @@ function patchBareTrees(material: Material, uniforms: TreeUniforms, colour: bool
       // a card's length follows the tree's own stretch, as the limbs do
       .replace('VT_LEAF', `vtSeed = fract(vtR * 61.0 + dot(normal, vec3(7.1, 3.3, 5.7)));${colour ? ' vtLeafP = position * vtTree.w + vec3(vtR * 37.0);' : ''}`);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>${VERTEX_HEAD}\nvarying float vtSeed;${colour ? '\nvarying vec3 vtLeafP;' : ''}`)
+      .replace('#include <common>', `#include <common>${VERTEX_HEAD}\nvarying float vtSeed;${colour ? '\nvarying vec3 vtLeafP;\nvarying vec2 vtTwigUp;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${body}`);
     let f = shader.fragmentShader
       .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}${BARE_FRAGMENT_HEAD}`)
@@ -647,7 +686,9 @@ function patchBareTrees(material: Material, uniforms: TreeUniforms, colour: bool
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = vtTurn(objectNormal, vtTree2.x);')
         .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.rgb *= vtBareTint(vtTree2.x / 6.28318530718);');
       if (renderer.getContext().getContextAttributes()?.antialias) f = `#define VT_MSAA\n${f}`;
-      f = f.replace('#include <common>', '#include <common>\nuniform sampler2D vtLeafTex;\nvarying vec3 vtLeafP;').replace('#include <color_fragment>', `#include <color_fragment>${BARE_COLOUR}`);
+      f = f.replace('#include <common>', `#include <common>\nuniform sampler2D vtLeafTex;\nvarying vec3 vtLeafP;\nvarying vec2 vtTwigUp;${SNOW_UP_GLSL}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>${BARE_COLOUR}`)
+        .replace('#include <lights_lambert_fragment>', `${BARE_SNOW}\n#include <lights_lambert_fragment>`);
     } else f = f.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vtTwigUv.x > -0.5 && vtBareAlpha(texture2D(vtTwigTex, vtTwigUv).a, vtSeed) < 0.5) discard;');
     shader.fragmentShader = f;
   };
@@ -672,6 +713,7 @@ function patchTrees(material: Material, uniforms: TreeUniforms, key: string, col
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform sampler2D vtTwigTex;')
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (texture2D(vtTwigTex, vtTwigUv).a < 0.4 && vtTwigUv.x > -0.5) discard;');
+    if (colour) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${SNOW_UP_GLSL}`).replace('#include <lights_lambert_fragment>', `${CROWN_SNOW}\n#include <lights_lambert_fragment>`);
     if (colour && !('VT_PLAIN_TREES' in (material.defines ?? {})))
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>${LEAF_FRAGMENT_HEAD}`)
@@ -686,15 +728,17 @@ function patchTrees(material: Material, uniforms: TreeUniforms, key: string, col
 /** What a vertex belongs to, kept in `uv.x`: bark, a solid crown, or (0 … 1) a point of a twig card. */
 const BARK = -2;
 const SOLID = -1;
+/** Kept in `uv.y` of a conifer's crown, whose layers carry more snow (the other parts repeat `uv.x`). */
+const CONIFER = -3;
 
 /** Colours a part of a tree and marks it (`uv`), with no card corner; every part has the same attributes, so they can be merged. */
-const paint = (geo: BufferGeometry, colour: (x: number, y: number, z: number) => [number, number, number], mark = SOLID): BufferGeometry => {
+const paint = (geo: BufferGeometry, colour: (x: number, y: number, z: number) => [number, number, number], mark = SOLID, kind = mark): BufferGeometry => {
   const g = geo.index ? geo.toNonIndexed() : geo;
   const pos = g.getAttribute('position');
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) col.set(colour(pos.getX(i), pos.getY(i), pos.getZ(i)), i * 3);
   g.setAttribute('color', new BufferAttribute(col, 3));
-  g.setAttribute('uv', new BufferAttribute(new Float32Array(pos.count * 2).fill(mark), 2));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(pos.count * 2).map((_, i) => (i % 2 ? kind : mark)), 2));
   g.setAttribute('twig', new BufferAttribute(new Float32Array(pos.count * 2), 2));
   return g;
 };
@@ -892,7 +936,7 @@ export function coniferGeometry(detail: TreeDetail = 0): BufferGeometry {
       const n = new Vector3(pos.getX(k), 0.45 * r, pos.getZ(k)).normalize();
       nor.setXYZ(k, n.x, n.y, n.z);
     }
-    parts.push(paint(cone, (x, y, z) => needleColour(Math.min(1, Math.hypot(x, z) / r), 0.85 + 0.3 * hash(Math.round(x * 10), Math.round(y * 10), Math.round(z * 10) + 11))));
+    parts.push(paint(cone, (x, y, z) => needleColour(Math.min(1, Math.hypot(x, z) / r), 0.85 + 0.3 * hash(Math.round(x * 10), Math.round(y * 10), Math.round(z * 10) + 11)), SOLID, CONIFER));
   });
   return mergeGeometries(parts)!;
 }

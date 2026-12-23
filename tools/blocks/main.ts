@@ -17,6 +17,7 @@ import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { run as download } from '../swisstopo-download/main.ts';
 import { readSwisstopoFiles } from '../map/sources.ts';
 import { cantonOutline } from '../map/world/region.ts';
+import { termsOf } from '../lib/source-terms.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { buildBlocks, readBlockState } from './build.ts';
 import { buildCountryPlaces, buildOverview } from './overview.ts';
@@ -230,6 +231,10 @@ function printPublish(res: PublishResult, log: (l: string) => void): void {
     log(`  excluded: ${[...reasons].map(([r, n]) => `${n} ${r}`).join('; ') || 'none'}`);
     for (const e of b.excluded.filter((x) => x.reason === 'not referenced by the manifest').slice(0, 10)) log(`    unreferenced: ${e.path}`);
     log(`  manifest: removed ${b.manifestDiff.removed.join(', ') || 'nothing'}${b.manifestDiff.changed.length ? `; ${b.manifestDiff.changed.join('; ')}` : ''}`);
+    log(`  credit: ${b.credits.attribution}`);
+    log('  sources and terms:');
+    for (const d of b.credits.datasets) log(`    ${d.dataset} ${d.dates.join('/')}: ${termsOf(d)!.flatMap((s) => s.terms).join(' ')}`);
+    for (const l of b.credits.licences ?? []) log(`  under ${l.licence} as a whole (${l.url}): ${l.layers.join(', ')}. Offer the data behind them too (tools/blocks/README.md, "Data sources and credits")`);
   }
   log(res.catalogWritten ? '\ncatalog.json updated' : res.dryRun ? '' : '\ncatalog.json unchanged');
 }

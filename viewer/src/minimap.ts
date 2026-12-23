@@ -1,11 +1,14 @@
 /**
  * The heading-up minimap at the bottom right: the roads around the player,
+ * the national border,
  * the route to the map's destination, race starts and gates and a line to
  * the next gate, with N, E, S and W on the rim. Drawn on a
  * 2D canvas while driving (close up) and flying (zoomed out).
  */
 import type { Segment } from './roadnet.ts';
 import { t, type EngineKey } from './locale.ts';
+import type { BorderLine } from './border-line.ts';
+import { BORDER_STYLE } from './map-tiles.ts';
 
 /** Where the minimap is centred, which way is up (the yaw: 0 faces north, −z) and how far its edge is, m. */
 export interface MinimapView {
@@ -42,6 +45,8 @@ const COMPASS = [
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  /** The national border, drawn over the roads (a world whose package has it). */
+  border: BorderLine | undefined;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -104,6 +109,27 @@ export class Minimap {
       c.lineTo(sx(s.bx, s.bz), sy(s.bx, s.bz));
       c.stroke();
     });
+    // the border: every piece from its own start, so its dashes stay in place while the map moves
+    c.beginPath();
+    let border = false;
+    this.border?.forEachNear(view.x, view.z, range * 1.42, (l) => {
+      border = true;
+      c.moveTo(sx(l[0]!, l[1]!), sy(l[0]!, l[1]!));
+      for (let i = 2; i < l.length; i += 2) c.lineTo(sx(l[i]!, l[i + 1]!), sy(l[i]!, l[i + 1]!));
+    });
+    if (border) {
+      c.lineJoin = 'round';
+      c.lineCap = 'butt';
+      c.strokeStyle = BORDER_STYLE.band.colour;
+      c.lineWidth = BORDER_STYLE.band.px * u;
+      c.stroke();
+      c.strokeStyle = BORDER_STYLE.colour;
+      c.lineWidth = BORDER_STYLE.minPx * u;
+      c.setLineDash(BORDER_STYLE.dash.map((d) => d * BORDER_STYLE.minPx * u));
+      c.stroke();
+      c.setLineDash(NO_DASH);
+      c.lineCap = 'round';
+    }
     const route = layers.route;
     if (route) {
       c.beginPath();

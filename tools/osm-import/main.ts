@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
 import { blockCells, parseBlockId } from '../lib/blocks.ts';
 import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
@@ -74,11 +75,7 @@ const COVER = 100;
 const FOOTPRINT_STEP = 5;
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 
-const CREDITS = [
-  '© OpenStreetMap contributors (ODbL)',
-  'Copernicus DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved',
-  'ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0)',
-];
+const CREDITS = [OSM_CREDIT, COPERNICUS_DEM_CREDIT, WORLDCOVER_CREDIT];
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -236,6 +233,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   // the imagery of every cell first, so an area no scene holds data over stops the tool before a file is written
   const images = new Map<string, NonNullable<ReturnType<typeof imageCell>>>();
   const sum = { rgb: [0, 0, 0], pixels: 0 };
+  /** The scenes the mean of the area is made of. */
+  const averaged = new Set<number>();
   for (const { minE: e, minN: n } of area.ring) {
     const image = imageCell(colour, e, n + KM, GSD, KM / GSD);
     if (!image) continue;
@@ -243,6 +242,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     // the mean of the area weighs every pixel with data the same, however much of its cell is covered
     image.mean.forEach((v, k) => (sum.rgb[k]! += v * image.covered));
     sum.pixels += image.covered;
+    for (const i of image.scenes) averaged.add(i);
   }
   if (!sum.pixels) throw new Error('the Sentinel-2 scenes hold no data over the area: name others with --imagery');
   const mean = sum.rgb.map((v) => Math.round(v / sum.pixels));
@@ -280,10 +280,12 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
     if (replaced.size) log(`terrain: ${replaced.size} swisstopo files end within their cell; open data fills the rest`);
   }
+  // (the scenes that gave the mean may all lie in cells that keep their Swiss imagery; the credit names their years too)
+  if (missing.length) for (const i of averaged) used.add(i);
   for (const r of missing) {
     const data = new Uint8Array((KM / GSD) ** 2 * 3);
     for (let i = 0; i < data.length; i += 3) data.set(mean, i);
-    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(0));
+    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(Math.min(...averaged)));
   }
   const cells = area.ring.length;
   if (missing.length) log(`imagery: ${missing.length} of the ${cells} km cells lie outside every scene and take the mean colour of the area`);
@@ -315,7 +317,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     open: {
       ...(crs.frame ? { frame: crs.frame } : {}),
       ...(strip ? { mixed: true } : {}),
-      attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
+      attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, sentinelCredit(years)].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
   }, [...(cuts ?? []), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
@@ -395,7 +397,7 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   // from the real folders, so the paths hold whichever link the build comes by (`readSwisstopoFiles` does the same)
   await mkdir(sources, { recursive: true });
   const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
-  const entries = [...terrain, ...imagery, ...files.buildings].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
+  const entries = [...terrain, ...imagery, ...files.buildings, boundaries].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, aroundTiles: around, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
 }
 

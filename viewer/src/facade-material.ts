@@ -32,6 +32,7 @@
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
 import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, WINDOW_AVERAGE, WINDOW_SHARE, type Rgb } from '../../tools/map/facade-style.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
+import { snowOn } from './snow-cover.ts';
 import { SKY_MIRROR_GLSL } from './sky-mirror.ts';
 
 /** Side of the detail texture, px, and the wall it covers, m. */
@@ -173,7 +174,7 @@ const WALL_FRAGMENT_BODY = `
 #ifdef VT_CLOUDS
         vec3 sun = (viewMatrix * vec4(vtSunDir, 0.0)).xyz;
         float sn = dot(sun, tn);
-        sunOn = smoothstep(0.02, 0.1, sn);
+        sunOn = smoothstep(0.02, 0.1, sn) * vtDirectSun;
         sunK = vec2(dot(sun, tu), dot(sun, tv)) / max(sn, 0.05);
 #endif
       }
@@ -663,7 +664,7 @@ export interface FacadeMaterials {
 /** The facade wall and roof materials (one each, shared by every building tile). `patch` lets the lighting add its edge fade. */
 export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => void = () => {}): FacadeMaterials {
   const tex = facadeTexture(anisotropy);
-  const make = (name: string, compile: (shader: WebGLProgramParametersWithUniforms) => void): MeshLambertMaterial => {
+  const make = (name: string, compile: (shader: WebGLProgramParametersWithUniforms) => void, snow = false): MeshLambertMaterial => {
     const m = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
     m.name = name;
     m.defines = {};
@@ -674,6 +675,7 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
     m.customProgramCacheKey = () => `${name}${'VT_FACADE_LOW' in m.defines! ? '-low' : ''}`;
     // as the other building materials: the faces turned away from the sun cast (no acne)
     m.shadowSide = BackSide;
+    if (snow) snowOn(m, { rims: true });
     patch(m);
     return m;
   };
@@ -688,7 +690,7 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${ROOF_VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${ROOF_VERTEX_BODY}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${ROOF_FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${ROOF_FRAGMENT_BODY}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4(vtBump, 0.0)).xyz);');
-  });
+  }, true);
   return {
     walls,
     roofs,
