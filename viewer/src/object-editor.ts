@@ -10,7 +10,7 @@ import type { MapOverlay, MapTool } from './map-screen.ts';
 import { nearestPreset, objectType, optionsOf, type ObjectType } from './object-catalog.ts';
 import { cleanName, type PlacedObject, type Size } from './object-doc.ts';
 import type { ObjectLayer } from './object-layer.ts';
-import { numberInput } from './number-field.ts';
+import { numberInput, writer } from './number-field.ts';
 import { ObjectPicker } from './object-picker.ts';
 import { cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toWorld, type Corner, type Plot } from './object-plot.ts';
 import { shortcutLetter } from './race-editor.ts';
@@ -349,8 +349,9 @@ export class ObjectEditor implements MapOverlay {
       reset.setAttribute('aria-label', reset.title);
     });
     const name = el('input', { type: 'text', maxLength: 80, autocomplete: 'off' });
+    const writeName = writer(name);
     name.addEventListener('change', () => this.change({ name: cleanName(name.value) }));
-    follow((o) => (name.value = o.name ?? ''));
+    follow((o) => writeName(o.name ?? ''));
     const number = (label: string, step: number, range: readonly [number, number], read: (o: PlacedObject) => number, apply: (v: number, o: PlacedObject) => void): HTMLElement => {
       const { input, show } = numberInput({ min: range[0], max: range[1], step }, (v) => {
         if (this.object) apply(v, this.object);

@@ -112,6 +112,29 @@ test('objects: a number that is still being typed counts, with a comma or a poin
   await expect.poll(() => objects(game)[0]?.heading).toBe(10);
 });
 
+test('objects: the answer of a save does not write over what is being typed', async ({ game }) => {
+  await game.open(HERE);
+  await openTool(game);
+  await place(game);
+  let answer = (): void => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await game.page.route('**/api/user/objects/**', async (route) => {
+    if (route.request().method() === 'PUT') await held;
+    await route.continue();
+  });
+  await field(game, 'name').fill('Invented park');
+  await field(game, 'length').fill('70');
+  const saved = game.page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/api/user/objects/'));
+  answer();
+  await (await saved).finished();
+  // the page has read the answer and drawn the panel again
+  await game.page.waitForTimeout(300);
+  expect(objects(game)[0]?.name).toBe('Invented park');
+  await expect(field(game, 'length')).toHaveValue('70');
+  await game.press('Tab');
+  await expect.poll(() => objects(game)[0]?.size[1]).toBe(70);
+});
+
 test('objects: a click picks what lies on the picked object, and the next click what is under it', async ({ game }) => {
   await game.open(HERE);
   await openTool(game);
@@ -189,6 +212,7 @@ test('objects: races hide them until the end, and the tool is off while a race i
   await game.press('Backspace');
   await game.press('Enter');
   await game.until('the pitch is back', (vt) => !vt.races.racing && vt.objects.root.visible);
+  await game.openMap(HERE.x, HERE.y, 0.4);
   await game.vt((vt) => vt.races.edit('street'));
   await expect(game.page.getByRole('button', { name: text('map.button.edit') })).toBeDisabled();
 });

@@ -16,6 +16,22 @@ export const showNumber = (v: number): string => new Intl.NumberFormat(activeLoc
 /** Whether the element is such a field. */
 export const isNumberField = (e: unknown): e is HTMLInputElement => e instanceof HTMLInputElement && e.inputMode === 'decimal';
 
+/** Writes a text into a field, but not over what is being typed there: that shows once the player leaves the field. Call it before the field's own `change` listener is added. */
+export function writer(input: HTMLInputElement): (text: string) => void {
+  let [typing, last] = [false, ''];
+  input.addEventListener('input', () => (typing = true));
+  input.addEventListener('change', () => (typing = false));
+  input.addEventListener('blur', () => {
+    // (typed back to what it was: no change)
+    if (typing) input.value = last;
+    typing = false;
+  });
+  return (text) => {
+    last = text;
+    if (!typing) input.value = text;
+  };
+}
+
 export interface NumberInput {
   input: HTMLInputElement;
   /** Shows another number. */
@@ -27,15 +43,17 @@ export interface NumberInput {
 /** The field. `apply` gets what the player typed (it may be outside the limits), or a step with the arrow keys; a text that is no number goes back to the last one. */
 export function numberInput(opts: { min: number; max: number; step: number }, apply: (v: number) => void): NumberInput {
   const input = Object.assign(document.createElement('input'), { type: 'text', inputMode: 'decimal', autocomplete: 'off', className: 'race-number' });
+  const write = writer(input);
   let last = 0;
   const show = (v: number): void => {
     last = v;
-    input.value = showNumber(v);
+    write(showNumber(v));
   };
   const step = (by: number): void => {
     const v = Math.min(opts.max, Math.max(opts.min, (readNumber(input.value) ?? last) + by));
-    show(v);
-    apply(v);
+    input.value = showNumber(v);
+    // (what was typed so far is part of the step)
+    input.dispatchEvent(new Event('change'));
   };
   input.addEventListener('change', () => {
     const v = readNumber(input.value);
