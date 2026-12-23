@@ -21,6 +21,7 @@ import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileS
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
+import { writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
 import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
@@ -577,7 +578,14 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     await exec.close();
   }
   for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
-  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
+  const written = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
+  const manifest = await writeRaceBuild(out).then(
+    (r) => r.manifest,
+    (err: unknown) => {
+      log(`the manifest has no race build: ${err instanceof Error ? err.message : String(err)}`);
+      return written;
+    },
+  );
   return { manifest, run, plan };
 }
 
@@ -861,6 +869,7 @@ export function addressManifest(plan: WorldPlan, state: BuildState): AddressMani
  * Writes manifest.json atomically, keeping the entries of the manifest on disk
  * that this build does not write (a layer added by another tool or another
  * build of the same package), so builds of different layers do not drop each other's keys.
+ * Only the race build goes: it names the files before this build, and is made again at its end (race-build.ts).
  */
 export async function writeMergedManifest(out: string, manifest: WorldManifest): Promise<WorldManifest> {
   const file = path.join(out, 'manifest.json');
@@ -872,6 +881,7 @@ export async function writeMergedManifest(out: string, manifest: WorldManifest):
     // none yet
   }
   const merged = { ...old, ...manifest } as WorldManifest;
+  delete merged.raceBuild;
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   await writeFile(tmp, `${JSON.stringify(merged)}\n`);
   await rename(tmp, file);

@@ -159,6 +159,8 @@ export interface WorldManifest {
   address?: AddressManifest;
   /** Road tunnels (spec v0.24): the portal files of the road networks (tunnels.ts); the tunnel lines themselves are in the road tiles. Absent in packages built before. */
   tunnels?: WorldTunnels;
+  /** Which build of the layers that can change a race this is (race-build.ts): one entry, in a world of joined blocks one for each block. Absent in packages built before, and while a build runs. */
+  raceBuild?: RaceBuild[];
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
   /** How much of the plan is built: tiles per level planned and built. */
   progress: { level: number; planned: number; built: number }[];
@@ -172,6 +174,22 @@ export interface WorldTunnels {
   portals: number;
   lines: number;
   length: number;
+}
+
+/**
+ * The groups of layers that can change how a race drives, each with an id of its own (race-build.ts). A group is what
+ * counts in the same races, whatever the race classes are called: viewer/src/race-build.ts says in which.
+ */
+export type RaceGroup = 'roads' | 'terrain' | 'buildings' | 'ground';
+
+/** The race build of a package or block: ids that change when what is in the files of a group changes. */
+export interface RaceBuild {
+  /** The south-west corner in km, `<E>-<N>`: a block's id. */
+  id: string;
+  /** What it covers, in the package's coordinates (LV95), m. */
+  area: { minE: number; minN: number; maxE: number; maxN: number };
+  /** 8 hex digits per `RaceGroup`; without the groups the package has no files of. */
+  groups: Record<string, string>;
 }
 
 /** `extras` of the root node of a detailed building tile. */

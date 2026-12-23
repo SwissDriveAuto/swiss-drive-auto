@@ -17,6 +17,7 @@ import { currentCredits, lacksOpenRoads, termsOf, WORLDCOVER_CREDIT, type Source
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
 import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
+import { publishedRaceBuild } from '../map/world/race-build.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
 import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type PlaceOverviewPart } from './place-overview.ts';
 
@@ -58,6 +59,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   map: 'layer',
   tunnels: 'layer',
   address: 'layer',
+  raceBuild: 'keep', // the groups of layers not published are taken out; race results name it
 };
 
 /** Where the open tools that build the layers are. */
@@ -159,6 +161,11 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     let cleared = 0;
     for (const t of m.terrain.tiles) if (t[5] & TILE_FLAG_GROUND) (t[5] &= ~TILE_FLAG_GROUND), cleared++;
     if (cleared) changed.push(`terrain: ground flags cleared on ${cleared} tiles`);
+  }
+  const raceBuild = publishedRaceBuild(m, (l) => !Object.hasOwn(raw, l) || layers.includes(l as Layer));
+  if (raceBuild) {
+    if (JSON.stringify(raceBuild) !== JSON.stringify(m.raceBuild)) changed.push('raceBuild: the layers not published taken out');
+    m.raceBuild = raceBuild;
   }
   // (the credit WorldCover asks for has a slash between two spaces: that text alone is known to be no path)
   checkNoLocalStrings(typeof m.attribution === 'string' ? { ...m, attribution: m.attribution.replaceAll(WORLDCOVER_CREDIT, WORLDCOVER_CREDIT.replace(' / ', ', ')) } : m, '');
