@@ -1995,6 +1995,7 @@ export class WorldStreamer implements Scenery {
     return {
       roads: this.network,
       around: (x, z) => this.linesAround(x, z),
+      collarRoofAt: (x, z, y, level) => this.tunnels?.collarRoofAt(x, z, y, level),
     };
   }
 

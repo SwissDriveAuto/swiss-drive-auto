@@ -28,6 +28,8 @@ export interface DriveWorld {
   obstacles: Pick<CollisionWorld, 'pushOut'>;
   /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
   cameraObstacles?: Pick<CollisionWorld, 'pushOut'>;
+  /** The flat roof over a vehicle in the collar of a low tunnel's mouth (`Tunnels.collarRoofAt`): there the road's tunnel has not started yet. */
+  collarRoofAt?(x: number, z: number, y: number, level: Level | undefined): number | undefined;
 }
 
 export type CameraView = 'chase' | 'hood';
@@ -91,7 +93,7 @@ export class Driving {
     const env = {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
-      roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined),
+      roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level),
       surfaceAt: (x: number, z: number) => world.roads.surfaceAt(x, z),
       obstacles: world.obstacles,
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
