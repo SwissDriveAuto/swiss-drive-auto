@@ -11,7 +11,13 @@ export const OBJECTS_FILES = 'objects/{x}_{y}.json';
 
 /** The kinds this build writes, in the order of a file. The ids are those of the object catalogue; a reader skips a kind that it does not know. */
 export const OBJECT_KINDS = ['crossing', 'street-lamp', 'traffic-light', 'bench', 'fountain', 'bus-stop'] as const;
-export type ObjectKind = (typeof OBJECT_KINDS)[number];
+export type PointKind = (typeof OBJECT_KINDS)[number];
+/**
+ * The mapped parking beside the streets (parking.ts), after the other objects: a `parking-space` is the place of one
+ * car, a `parking-street` a piece of a street whose parking is mapped, so none is guessed there.
+ */
+export const PARKING_KINDS = ['parking-space', 'parking-street'] as const;
+export type ObjectKind = PointKind | (typeof PARKING_KINDS)[number];
 
 export interface MapObject {
   kind: string;
@@ -27,7 +33,8 @@ export interface MapObject {
    * Radians clockwise from north, seen from above: the direction is (sin, −cos) in (x, z). A crossing: along the
    * road, 0 to π, as a road has two directions. A street lamp: where its light hangs, to the street; absent when no
    * street is near. A traffic light: where its lights point, against the traffic it is for. A bus stop: to its street.
-   * A bench: where the people on it look, to the nearest road or path. A fountain has none.
+   * A bench: where the people on it look, to the nearest road or path. A fountain has none. A parking space: where the
+   * nose of its car points. A piece of a street with mapped parking: along it, 0 to π.
    */
   heading?: number;
   /** A crossing: false when it has no paint. */
@@ -35,6 +42,8 @@ export interface MapObject {
   /** A bus stop: it has a shelter, a bench. */
   shelter?: true;
   bench?: true;
+  /** A piece of a street with mapped parking: how long it is, m; its place is the middle. */
+  length?: number;
 }
 
 export interface ObjectsFile {

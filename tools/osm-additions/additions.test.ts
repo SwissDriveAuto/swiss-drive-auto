@@ -1,7 +1,9 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
+import { copyFileSync } from 'node:fs';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { blockRect, parseBlockId } from '../lib/blocks.ts';
 import { EXTRACT_COLLECTION } from '../osm-import/cut.ts';
@@ -21,9 +23,10 @@ import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
 import { writeCut } from '../survey/cut.ts';
 import { CUT_VERSION, emptyCoverage, type RoadWidth } from '../survey/format.ts';
+import { areasOf } from './areas.ts';
 import { busStops } from './bus-stops.ts';
 import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
-import { readObjects, type MappedObject } from './format.ts';
+import { readAreas, readObjects, readParkingStreets, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 import { trafficLights } from './signals.ts';
 
@@ -94,6 +97,54 @@ test('a crossing near a junction belongs to the road whose node it is; what is o
 test('paint and compass directions from the tags', () => {
   assert.deepEqual([{}, { crossing: 'traffic_signals' }, { crossing: 'unmarked' }, { crossing: 'unmarked', 'crossing:markings': 'zebra' }, { crossing: 'uncontrolled', 'crossing:markings': 'no' }].map((t) => isMarked(t as Tags)), [true, true, false, true, false]);
   assert.deepEqual(['N', 'ssw', '90', '360', '370', 'forward', undefined].map(compassOf), [0, 202.5, 90, 0, null, null, null]);
+});
+
+// ------------------------------------------------------------------ parking and squares
+
+/** A closed way round a rectangle, from node id `id * 10` on. */
+const areaOf = (id: number, [x0, y0, x1, y1]: readonly [number, number, number, number], tags: Tags) => ({ nodes: Object.fromEntries([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((p, i) => [id * 10 + i, p as [number, number]])), way: { id, refs: [0, 1, 2, 3, 0].map((i) => id * 10 + i), tags } });
+
+test('parking beside a street, squares and pedestrian areas; not car parks, other floors, tunnels or closed ones', () => {
+  const at = (id: number, x: number, tags: Tags) => areaOf(id, [x, 4, x + 6, 8], tags);
+  const list = [
+    at(101, 0, { amenity: 'parking', parking: 'street_side', orientation: 'diagonal', capacity: '3' }),
+    at(102, 10, { amenity: 'parking', parking: 'lane', capacity: 'some' }),
+    at(103, 20, { amenity: 'parking' }),
+    at(104, 30, { amenity: 'parking', parking: 'surface' }),
+    at(105, 40, { amenity: 'parking', parking: 'street_side', layer: '-1' }),
+    at(106, 50, { amenity: 'parking', parking: 'lane', access: 'no' }),
+    at(107, 60, { place: 'square', surface: 'gravel' }),
+    at(108, 70, { highway: 'pedestrian', area: 'yes' }),
+    at(109, 80, { highway: 'pedestrian', area: 'yes', layer: '1' }),
+    at(110, 90, { highway: 'pedestrian' }),
+    at(111, 100, { place: 'square', leisure: 'park' }),
+    // a lawn in the square, and one elsewhere
+    areaOf(112, [61, 5, 63, 7], { landuse: 'grass' }),
+    at(113, 110, { landuse: 'grass' }),
+    // outside of what is asked for
+    at(114, 900, { place: 'square' }),
+  ];
+  const map = osm(Object.assign({}, ...list.map((a) => a.nodes)) as Record<number, [number, number]>, list.map((a) => a.way));
+  const { areas, streets } = areasOf(map, osmRoads(map), RECT);
+  assert.deepEqual(areas.map((a) => [a.kind, a.osm, a.gravel, a.orientation, a.capacity]), [
+    ['green', 'w112', false, null, null],
+    ['parking', 'w101', false, 'diagonal', 3],
+    ['parking', 'w102', false, null, null],
+    ['pedestrian', 'w108', false, null, null],
+    ['square', 'w107', true, null, null],
+  ]);
+  assert.deepEqual(streets, []);
+});
+
+test('the parking of a street is mapped along all of its roads with one name, and of no other', () => {
+  const bay = areaOf(100, [20, 3, 32, 5], { amenity: 'parking', parking: 'street_side' });
+  const nodes = { 1: [-100, 0], 2: [0, 0], 3: [100, 0], 4: [150, 0], 5: [0, 90], 6: [-100, 90], 7: [100, 90], 8: [25, 7], 9: [40, 7], ...bay.nodes } as Record<number, [number, number]>;
+  const map = osm(nodes, [street(10, [1, 2], { name: 'A' }), street(11, [2, 3], { name: 'A' }), street(12, [3, 4], { name: 'B' }), street(13, [2, 5], { name: 'C' }), street(14, [6, 7], { name: 'A' }), street(15, [8, 9], { highway: 'service' }), street(16, [8, 9], { highway: 'footway' }), bay.way]);
+  // (not the one of the same name elsewhere, nor the driveway that is a little nearer)
+  assert.deepEqual(areasOf(map, osmRoads(map), RECT).streets.map((s) => s.osm), ['w10', 'w11']);
+  // without a name only the road itself
+  const plain = osm(nodes, [street(10, [1, 2]), street(11, [2, 3]), bay.way]);
+  assert.deepEqual(areasOf(plain, osmRoads(plain), RECT).streets.map((s) => s.osm), ['w11']);
 });
 
 // ------------------------------------------------------------------ traffic lights, bus stops, benches, fountains
@@ -488,6 +539,75 @@ test('cut, build, build again without it', async (t) => {
   // a world of open data has the layer without --osm
   const open = (await buildWorld({ ...base, out: path.join(fx.dataDir, 'open'), files: { ...files, open: { attribution: OSM_CREDIT, datasets: {} } } })).manifest;
   assert.deepEqual([open.objects!.tiles.length, open.osm, open.attribution], [1, { objects: ['2026-02-03'] }, OSM_CREDIT]);
+  // its ground alone is built also with a cut of an earlier version, which has nothing for it; its objects are not
+  const old = files.additions.map((a) => {
+    const file = path.join(fx.dataDir, 'old.gpkg');
+    copyFileSync(a.file, file);
+    const db = new DatabaseSync(file);
+    db.exec("UPDATE meta SET value = '2' WHERE key = 'version'; DROP TABLE area; DROP TABLE parking_street");
+    db.close();
+    return { ...a, file };
+  });
+  const import2 = { ...base, out: path.join(fx.dataDir, 'open-old'), files: { ...files, additions: old, open: { attribution: OSM_CREDIT, datasets: {} } } };
+  assert.equal((await buildWorld({ ...import2, layers: ['ground'] })).manifest.osm, undefined);
+  await assert.rejects(buildWorld(import2), /another version of the tool/);
+  await assert.rejects(buildWorld({ ...import2, layers: ['ground'], osm: true }), /another version of the tool/);
+});
+
+test('the parking and the squares of a block: in the cut, the places of the cars, the ground and the credit', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  const roads = (await read()).roads[0]!;
+  const cut = async (list: ReturnType<typeof areaOf>[]) => {
+    const map = osm({ 1: [-300, -5], 2: [-100, -5], ...(Object.assign({}, ...list.map((a) => a.nodes)) as object) }, [street(20, [1, 2]), ...list.map((a) => a.way)]);
+    return (await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads, lv95: true, log: () => {} }))[0]!;
+  };
+  // south of the road that runs east along -5
+  const bay = areaOf(100, [-250, -14, -225, -9], { amenity: 'parking', parking: 'street_side' });
+  const square = areaOf(101, [-250, 20, -200, 60], { place: 'square' });
+  const entry = await cut([bay, square]);
+  const file = path.join(fx.swisstopoDir, entry.path);
+  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street']);
+  assert.deepEqual([readAreas(file, area).map((a) => [a.kind, a.osm, a.polygons[0]![0]!.length]), readParkingStreets(file, area)], [[['parking', 'w100', 5], ['square', 'w101', 5]], [{ osm: 'w20', pts: [[E - 300, N - 5], [E - 100, N - 5]] }]]);
+
+  const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
+  const plain = (await buildWorld({ ...base, out: path.join(fx.dataDir, 'plain') })).manifest;
+  const m = (await buildWorld({ ...base, osm: true })).manifest;
+  assert.deepEqual(m.osm, { objects: ['2026-02-03'], ground: ['2026-02-03'] });
+  const made = (await Promise.all(m.objects!.tiles.map(async ([x, y]) => (JSON.parse(await readFile(path.join(base.out, `objects/${x}_${y}.json`), 'utf8')) as ObjectsFile).objects))).flat();
+  const spaces = made.filter((o) => o.kind === 'parking-space');
+  assert.deepEqual([spaces.length, spaces.every((o) => o.osm === 'w100' && o.heading === 3.14 && o.z > 9 && o.z < 15)], [10, true]);
+  assert.ok(made.some((o) => o.kind === 'parking-street'));
+  // only the ground tiles with an area differ
+  const [ground, before] = [m.raceBuild![0]!.groups.ground, plain.raceBuild![0]!.groups.ground];
+  assert.notEqual(ground, before);
+  // without --osm it is the package it would have been
+  assert.deepEqual((await buildWorld(base)).manifest, plain);
+  // the square alone is OpenStreetMap data too: its ground has the credit
+  await cut([square]);
+  const only = (await buildWorld({ ...base, files: await read(), osm: true, out: path.join(fx.dataDir, 'square') })).manifest;
+  assert.deepEqual([only.objects, only.osm, only.attribution], [undefined, { ground: ['2026-02-03'] }, `© swisstopo; ${OSM_CREDIT}`]);
+});
+
+test('a strip of parking over the edge of a tile has all its places, also when its street goes on in another piece there', async (t) => {
+  // the pieces of the street meet at -55, where a side road goes off to the other side
+  const at = (x: number, y: number): [number, number, number] => [E + x, N + y, 500];
+  const fx = await writeFixture({ roads: [{ objektart: '6m Strasse', points: [at(-400, -600), at(-55, -600)] }, { objektart: '6m Strasse', points: [at(-55, -600), at(400, -600)] }, { objektart: '3m Strasse', points: [at(-55, -600), at(-55, -500)] }] });
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  const strip = areaOf(100, [-165, -605.7, 15, -603.6], { amenity: 'parking', parking: 'street_side' });
+  const map = osm({ 1: [-400, -600], 2: [400, -600], ...strip.nodes }, [street(20, [1, 2]), strip.way]);
+  await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} });
+  const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z'), osm: true, layers: ['roads', 'objects'] };
+  const m = (await buildWorld(base)).manifest;
+  const tiles = await Promise.all(m.objects!.tiles.map(async ([x, y]) => (JSON.parse(await readFile(path.join(base.out, `objects/${x}_${y}.json`), 'utf8')) as ObjectsFile).objects.filter((o) => o.kind === 'parking-space').map((o) => o.x)));
+  assert.equal(tiles.filter((l) => l.length).length, 2, 'the strip lies in two tiles');
+  const xs = tiles.flat().sort((a, b) => a - b);
+  assert.equal(xs.length, 32);
+  for (let i = 1; i < xs.length; i++) assert.ok(Math.abs(xs[i]! - xs[i - 1]! - 180 / 32) < 0.02);
 });
 
 test('a cut made with an older swissTLM3D does not take the place of the newer one', async (t) => {

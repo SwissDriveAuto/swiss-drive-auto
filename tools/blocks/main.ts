@@ -67,7 +67,7 @@ Commands:
   download --survey  Instead: the cadastral survey (geodienste.ch) of the cantons named with --canton,
                      or of the cantons of the blocks: one file per canton, at most once a day.
   survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
-  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains and bus stops of OpenStreetMap out of the extract of each block
+  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains, bus stops, street-side parking and squares of OpenStreetMap out of the extract of each block
                      ("npm run osm:import -- cut") into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
@@ -83,7 +83,7 @@ Options:
   --survey           build: with the road widths, pavements, traffic islands and yards of the cadastral
                      survey, in blocks with a cut (survey-cut); give it at every build of such a
                      block, or it loses them.
-  --osm              build: also the objects of OpenStreetMap (osm-cut first); without it they are left out.
+  --osm              build: also the objects, parking and squares of OpenStreetMap (osm-cut first); without it they are left out.
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
   --jobs <n>         build: jobs at once (default: CPU cores - 2).

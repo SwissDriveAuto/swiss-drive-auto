@@ -38,10 +38,11 @@ import { readMeta } from '../../lib/geopackage-write.ts';
 import { ADDITIONS_VERSION } from '../../osm-additions/format.ts';
 import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
+import { parkingLine, type ParkingCounts } from './parking.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, rails: 3, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 8, address: 2, rails: 3, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -55,6 +56,8 @@ export function roadsVersions(file: string): Record<'roads' | 'roads-national', 
 const PAVEMENTS_VERSION = 2;
 /** Version of what the ground layer takes from the cadastral survey (survey-cover.ts): only in the keys of a build with the survey. */
 const COVER_VERSION = 2;
+/** Version of what the ground layer takes from OpenStreetMap: only in the keys of a build with its additions. */
+const AREAS_VERSION = 1;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -292,7 +295,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     nationalCells.sort((a, b) => a.t.y - b.t.y || a.t.x - b.t.x);
   }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
-  const additions = layers.has('objects') && (opts.osm || files.open) ? additionsFor(files, area, plan.cells, !!opts.osm) : [];
+  const additions = (layers.has('objects') || layers.has('ground')) && (opts.osm || files.open) ? additionsFor(files, area, plan.cells, !!opts.osm, layers.has('objects')) : [];
   if (layers.has('objects') && !additions.length) layers.delete('objects');
   /** Whether this build says what the layer `objects` holds: without `--osm`, nothing. */
   const ownsObjects = (opts.layers ?? LAYERS).includes('objects');
@@ -520,14 +523,17 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       // open data has its own pavements (tools/osm-import), but for a strip with swisstopo's streets in it: there the rule holds on both sides
       // of the border, with the buildings of both, so a street beyond it may get a pavement that the import, without the Swiss buildings, does not give; the national base's widest tiles show none
       const pavements = (!files.open || !!files.open.mixed) && t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE;
+      // squares and parking of OpenStreetMap, as the pavements not on the widest tiles
+      const areas = t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE ? additions.filter((a) => rectsOverlap(a.rect, t.rect)) : [];
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
-        def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [] }),
+        def: () => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}) }),
+        ...(areas.length ? { notes: { dates: [...new Set(areas.map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
     }
   // ---- mapped objects per road tile: placed on the drawn roads
@@ -539,12 +545,12 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => a.tables.object).join(',')}${widthsKey}${ringsKey}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}`).join(',')}${widthsKey}${ringsKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
         notes: { dates: [...new Set(used.map((a) => a.date))].sort() },
-        def: () => ({ kind: 'objects', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id), additions: used }),
+        def: () => ({ kind: 'objects', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id), around: shardsOver(pad(c.rect, 1)), additions: used }),
       });
     }
   if (layers.has('far'))
@@ -701,6 +707,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // (after the manifest: it no longer names them)
   for (const f of gone) await rm(path.join(out, f), { force: true });
   if (layers.has('objects')) for (const line of countLines(addCounts(plan.cells.map((c) => (state.jobs[`objects:${c.id}`]?.result.counts as Record<string, ObjectCounts> | undefined) ?? {})))) log(line);
+  const parked = layers.has('objects') ? parkingLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.parking as ParkingCounts | undefined) ?? [])) : undefined;
+  if (parked) log(parked);
   const rails = layers.has('rails') ? state.jobs.rails?.result : undefined;
   if (rails?.files.length) {
     const n = (k: string, digits = 0) => (rails[k] as number).toFixed(digits);
@@ -927,15 +935,23 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   manifest.attribution = withSurveyCredits(manifest.attribution, survey);
   if (objects) {
     manifest.objects = objects;
-    manifest.osm = { objects: [...new Set(plan.cells.flatMap((c) => (built(`objects:${c.id}`)?.dates as string[] | undefined) ?? []))].sort() };
+    manifest.osm = { objects: datesOf(plan.cells.map((c) => built(`objects:${c.id}`))) };
   }
+  // (the ground tiles that have an area of OpenStreetMap in them)
+  const osmGround = datesOf([...plan.terrain.values()].map((t) => built(`ground:${t.id}`)).filter((j) => j?.osm));
+  if (osmGround.length) manifest.osm = { ...manifest.osm, ground: osmGround };
   // (also when the last object is gone: nothing else takes out a layer that no build writes)
-  return writeMergedManifest(out, manifest, national.ownsObjects && !objects ? ['objects'] : []);
+  return writeMergedManifest(out, manifest, national.ownsObjects && !objects ? ['objects'] : [], groundTiles > 0 && !osmGround.length);
 }
 
+/** The days of the extracts that some jobs read. */
+const datesOf = (results: readonly (Record<string, unknown> | undefined)[]): string[] => [...new Set(results.flatMap((r) => (r?.dates as string[] | undefined) ?? []))].sort();
+
 /** The OpenStreetMap additions that overlap an area, checked: made from the same swissTLM3D file as the build reads. */
-function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect: Rect }[], needed: boolean): AdditionsFile[] {
+function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect: Rect }[], needed: boolean, objects: boolean): AdditionsFile[] {
   const list = files.additions.filter((a) => rectsOverlap(a.rect, area));
+  // the ground alone of an import: an older cut has no areas for it, and its objects are not asked for (nor are the roads that they were matched with)
+  if (!needed && !objects) return list.filter((a) => readMeta(a.file).version === String(ADDITIONS_VERSION));
   const tlm = files.roads[0];
   if (needed && (!tlm || !cells.every((c) => list.some((a) => rectsOverlap(a.rect, c.rect))))) throw new Error(`${tlm ? 'no OpenStreetMap additions for all of the area' : 'the OpenStreetMap additions need swissTLM3D'}: cut them first (npm run osm:import -- cut, then npm run blocks -- osm-cut; tools/blocks/README.md), or build without --osm`);
   for (const a of list) {
@@ -1047,7 +1063,7 @@ export function addressManifest(plan: WorldPlan, state: BuildState): AddressMani
  * with their entries in `osm`, whose credit stays as long as another layer needs it.
  * Only the race build goes: it names the files before this build, and is made again at its end (race-build.ts).
  */
-export async function writeMergedManifest(out: string, manifest: WorldManifest, without: readonly 'objects'[] = []): Promise<WorldManifest> {
+export async function writeMergedManifest(out: string, manifest: WorldManifest, without: readonly 'objects'[] = [], plainGround = false): Promise<WorldManifest> {
   const file = path.join(out, 'manifest.json');
   let old: Record<string, unknown> = {};
   try {
@@ -1065,6 +1081,8 @@ export async function writeMergedManifest(out: string, manifest: WorldManifest, 
     delete merged[l];
     delete osm[l];
   }
+  // the ground was built again without OpenStreetMap
+  if (plainGround) delete osm.ground;
   delete merged.osm;
   if (Object.keys(osm).length) {
     merged.osm = osm;
