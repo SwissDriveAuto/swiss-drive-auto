@@ -6,19 +6,18 @@
  */
 import type { RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
 import type { MarkingStyle } from './roads.ts';
+import { MOTORWAY_PAINT, type Slip } from './slip-lanes.ts';
 
 /** Lanes painted: in the direction of the line, and against it. */
 export type Lanes = readonly [forward: number, backward: number];
 
-/** Raise it when the rules here or in lane-tapers.ts change: only the packages built with `--osm` are then built again. */
-export const LANES_VERSION = 1;
+/** Raise it when the rules here, in lane-tapers.ts or in slip-lanes.ts change: only the packages built with `--osm` are then built again. */
+export const LANES_VERSION = 2;
 
 /** Width of a lane, m. */
 export const LANE_WIDTH = 3.5;
 /** No narrower lane is painted, m. */
 export const NARROWEST_LANE = 2.5;
-/** A motorway paints its lanes this wide, beside this much for its left edge, m (vtPaint, viewer/src/road-material.ts). */
-const MOTORWAY_PAINT = { lane: 3.75, edge: 0.6 } as const;
 /** No more lanes are painted: the style code has three bits for each direction. */
 const MOST_LANES = 7;
 /** The lanes that the width of a class is made for; what is left of it are its shoulders. Streets have none. */
@@ -80,8 +79,16 @@ export function laneMarkings(usual: MarkingStyle, a: OsmAttributes, lanes: Lanes
 /**
  * The lanes as a number for the style code of the road mesh (ROAD_LANES_CODE,
  * types.ts): forward plus 8 times backward; 0 where the markings say it all.
+ * A carriageway of a motorway has no lanes backward, so there the two numbers
+ * say which are slip lanes: those of an exit are the second one, those of an
+ * entry the first (with as many of both it is an exit). A viewer that does not
+ * know this paints the sum of the two, as before.
  */
-export function lanesCode(markings: MarkingStyle, lanes: Lanes | undefined): number {
+export function lanesCode(markings: MarkingStyle, lanes: Lanes | undefined, slip?: Slip): number {
+  if (lanes && slip && markings === 'motorway') {
+    const through = lanes[0] + lanes[1] - slip.lanes;
+    return slip.at === 'exit' ? through + 8 * slip.lanes : slip.lanes + 8 * through;
+  }
   if (!lanes || markings === 'none' || markings === 'edges') return 0;
   const [f, b] = lanes;
   const usual = markings === 'motorway' || markings === 'lanes-edges' ? f + b === 2 && (!f || !b) : f === 1 && b === 1;

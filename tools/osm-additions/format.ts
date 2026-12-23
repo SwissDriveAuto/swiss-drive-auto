@@ -59,7 +59,15 @@ export interface RoadAttributes {
   share: number;
   /** The way of OpenStreetMap that gave the lanes. */
   way: number;
+  /** A carriageway of a motorway whose lanes change along the line: how many from which arc length on (the first from 0), m. */
+  runs?: LaneRuns;
 }
+
+/** Lane counts along a line: from each arc length up to the next one, m. */
+export type LaneRuns = readonly (readonly [from: number, lanes: number])[];
+
+/** The table with the `runs`: `uuid`, `at`, `lanes`. A file that was cut before it existed has none, and is still read. */
+export const LANE_RUNS_TABLE = 'road_lanes';
 
 /** How much of a class of roads the matching found: `tlm`, the lines of swissTLM3D that found a road of OpenStreetMap; `osm`, the other way round. Lines that meet the area, m. */
 export interface MatchStats {
@@ -99,9 +107,10 @@ export interface RoadGroup {
   kept: string | null;
 }
 
-const readTable = <T>(file: string, sql: string): T[] => {
+const readTable = <T>(file: string, sql: string, optional?: string): T[] => {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
+    if (optional && !db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(optional)) return [];
     return db.prepare(sql).all() as T[];
   } finally {
     db.close();
@@ -114,11 +123,14 @@ export const readRoadGroups = (file: string): RoadGroup[] => readTable<RoadGroup
 /** What OpenStreetMap says about the lines, by `uuid`, from the additions of one or more areas. Of two values for a line, the one that more of it has. */
 export function readRoadAttributes(files: readonly string[]): Map<string, RoadAttributes> {
   const out = new Map<string, RoadAttributes>();
-  for (const file of files)
+  for (const file of files) {
+    const runs = new Map<string, [number, number][]>();
+    for (const r of readTable<{ uuid: string; at: number; lanes: number }>(file, `SELECT uuid, at, lanes FROM ${LANE_RUNS_TABLE} ORDER BY uuid, at`, LANE_RUNS_TABLE)) runs.set(r.uuid, [...(runs.get(r.uuid) ?? []), [r.at, r.lanes]]);
     for (const { painted, ...r } of readTable<Omit<RoadAttributes, 'painted'> & { painted: number }>(file, 'SELECT uuid, lanes, forward, width, room, one_way AS oneWay, painted, share, way FROM road_attr ORDER BY uuid')) {
       const known = out.get(r.uuid);
-      if (!known || r.share > known.share || (r.share === known.share && r.way < known.way)) out.set(r.uuid, { ...r, painted: painted === 1 });
+      if (!known || r.share > known.share || (r.share === known.share && r.way < known.way)) out.set(r.uuid, { ...r, painted: painted === 1, ...(runs.has(r.uuid) ? { runs: runs.get(r.uuid)! } : {}) });
     }
+  }
   return out;
 }
 

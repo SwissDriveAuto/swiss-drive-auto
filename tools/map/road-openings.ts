@@ -70,12 +70,15 @@ export function openingsOf(line: NetLine, others: readonly NetLine[]): Opening[]
   const length = line.length - line.trim[1] - from;
   if (length < SHORTEST) return out;
   const n = Math.ceil(length / STEP);
-  for (const { u: edge, u0, u1, side } of bands(line)) {
+  for (const [band, { u: edge, u0, u1, side }] of bands(line).entries()) {
+    // a ramp begins with its left edge line on that of its carriageway, and has no verge there (road-mesh.ts)
+    if (line.gore && side === 1) continue;
     const on = (s: number): boolean => {
       const { c, off } = stationAt(line, s);
       const u = edge + side * wideningAt(line, s);
       const p: P2 = [c[0] + off[0] * u, c[1] + off[1] * u];
       return near.some(({ o, minE, maxE, minN, maxN }) => {
+        if (o.gore && band === 2) return false;
         if (p[0] < minE || p[0] > maxE || p[1] < minN || p[1] > maxN) return false;
         const at = projectOnLine(o, p);
         const q = pointAt(o, at.s);

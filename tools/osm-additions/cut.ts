@@ -33,7 +33,7 @@ import { frameBbox } from '../osm-import/rasters.ts';
 import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { areasOf, isInside } from './areas.ts';
 import { busStops } from './bus-stops.ts';
-import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AREA_COLUMNS, OBJECT_COLUMNS, STREET_COLUMNS, type AreaKind, type MappedArea, type MappedObject, type MappedStreet, type MatchStats, type RoadAttributes, type RoadGroup, type UnmatchedRoad } from './format.ts';
+import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AREA_COLUMNS, LANE_RUNS_TABLE, OBJECT_COLUMNS, STREET_COLUMNS, type AreaKind, type MappedArea, type MappedObject, type MappedStreet, type MatchStats, type RoadAttributes, type RoadGroup, type UnmatchedRoad } from './format.ts';
 import { forCars, MATCH_COLUMNS, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
 import { ATTRIBUTES_REACH, laneCount, matchRoads } from './road-attributes.ts';
 import { AROUND, DATE_COLUMNS, LARGEST_GROUP, type ChangedGroup } from './changed.ts';
@@ -331,7 +331,9 @@ export function roadCutOf(map: LocalMap, rows: readonly Record<string, unknown>[
 
 const attributeValues = (r: RoadAttributes): SqlValue[] => [r.uuid, r.lanes, r.forward, r.width, r.room, r.oneWay, Number(r.painted), r.share, r.way];
 
-/** The tables of the roads: only `road_attr` shapes a package, the others are for the report (tools/map/road-report.ts). */
+const runRows = (rows: readonly RoadAttributes[]): SqlValue[][] => rows.flatMap((r) => (r.runs ?? []).map(([at, lanes]) => [r.uuid, at, lanes]));
+
+/** The tables of the roads: only `road_attr` and the lanes along the motorways shape a package, the others are for the report (tools/map/road-report.ts). */
 const roadTables = (c: RoadCut, newer: NewerCut): NonNullable<PackageContents['attributes']> => {
   const table = (name: string, columns: string, rows: readonly SqlValue[][]) => ({
     name,
@@ -343,6 +345,7 @@ const roadTables = (c: RoadCut, newer: NewerCut): NonNullable<PackageContents['a
   });
   return [
     table('road_attr', 'uuid TEXT PRIMARY KEY NOT NULL, lanes INTEGER, forward INTEGER, width REAL, room REAL, one_way INTEGER NOT NULL, painted INTEGER NOT NULL, share REAL NOT NULL, way INTEGER NOT NULL', c.rows.map(attributeValues)),
+    table(LANE_RUNS_TABLE, 'uuid TEXT NOT NULL, at INTEGER NOT NULL, lanes INTEGER NOT NULL', runRows(c.rows)),
     table('road_match', 'side TEXT NOT NULL, kind TEXT NOT NULL, lines INTEGER NOT NULL, length INTEGER NOT NULL, found_lines INTEGER NOT NULL, found_length INTEGER NOT NULL, lanes_length INTEGER NOT NULL, beside_length INTEGER NOT NULL', c.classes.map((s) => [s.side, s.kind, s.lines, s.length, s.foundLines, s.foundLength, s.lanesLength, s.besideLength])),
     table('road_unmatched', 'side TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, length INTEGER NOT NULL', c.unmatched.map((u) => [u.side, u.id, u.kind, u.length])),
     table(OLD_ROADS_TABLE, 'line TEXT PRIMARY KEY NOT NULL', newer.old.map((id) => [id])),
@@ -415,7 +418,7 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       const asset = `${name}-${sha256.slice(0, 12)}.gpkg`;
       if (!existsSync(path.join(target, asset))) await rename(file, path.join(target, asset));
       const tables = Object.fromEntries(features.filter((f) => f.name !== NEW_ROADS_TABLE).map((f) => [f.name, featuresChecksum(f.rows)]));
-      if (roads.rows.length) tables.road_attr = createHash('sha256').update(roads.rows.map((r) => `${attributeValues(r).join(',')}\n`).join('')).digest('hex');
+      if (roads.rows.length) tables.road_attr = createHash('sha256').update([...roads.rows.map(attributeValues), ...runRows(roads.rows)].map((v) => `${v.join(',')}\n`).join('')).digest('hex');
       if (edits) tables[NEW_ROADS_TABLE] = createHash('sha256').update(newer.old.join('\n')).update(featuresChecksum(newer.roads.map((x) => newRoadRow(x, srs)))).digest('hex');
       done.push({ dataset: 'osm-additions', collection: ADDITIONS_COLLECTION, item: additionsItem(name), itemDate: date, asset, size: bytes.length, sha256, path: `${ADDITIONS_COLLECTION}/${asset}`, href: '', additions: { version: ADDITIONS_VERSION, rect: [rect.minE, rect.minN, rect.maxE, rect.maxN], tables } });
       const old = before.find((e) => e.collection === ADDITIONS_COLLECTION && e.item === additionsItem(name));

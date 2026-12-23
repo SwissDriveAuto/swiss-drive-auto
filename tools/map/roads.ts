@@ -8,13 +8,14 @@
  * at their own heights with their name. The network, the driving profile and
  * the meshes are built from these lines in road-network.ts and road-mesh.ts.
  */
-import type { RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
+import type { LaneRuns, RoadAttributes as OsmAttributes } from '../osm-additions/format.ts';
 import type { RoadWidth, WidthSource } from '../survey/format.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
 import { isNewRoad } from './newer-roads.ts';
 import { laneMarkings, lanesThatFit, laneWidth, type Lanes, type LaneWidthSource } from './road-lanes.ts';
+import type { Gore, Slip } from './slip-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
 export const ROADS_TABLE = 'tlm_strassen_strasse';
@@ -155,6 +156,14 @@ export interface RoadLine {
   leftEdge?: boolean;
   /** A piece of a roundabout. */
   ring?: boolean;
+  /** One carriageway of a motorway: its lanes where they change along the line, as OpenStreetMap has them. */
+  laneRuns?: LaneRuns;
+  /** Its last lanes are slip lanes (slip-lanes.ts). */
+  slip?: Slip;
+  /** Where the width changes at its start, for a slip lane: past the node or before it. */
+  change?: 1 | -1;
+  /** A ramp: the gores at its start and its end (slip-lanes.ts). */
+  gore?: readonly [Gore | undefined, Gore | undefined];
   points: Polyline3;
 }
 
@@ -249,6 +258,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
     if (carriageway) line.axisOffset = line.width / 2 - 0.5;
     const lanes = lanesThatFit(mapped, line.width, line.markings);
     if (lanes) line.lanes = lanes;
+    if (mapped.runs && line.markings === 'motorway') line.laneRuns = mapped.runs;
     line.markings = laneMarkings(line.markings, mapped, lanes, line.width);
   }
   if (a.kreisel === 'Wahr') line.ring = true;
