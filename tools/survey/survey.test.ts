@@ -14,10 +14,10 @@ import { gpkgPolygon, writeRoadsGpkg } from '../map/test-helpers.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, writeManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { run } from '../blocks/main.ts';
-import { cutRect, cutSurvey, lineMeetsRect, replacedExtracts, surveyCutOf } from './cut.ts';
+import { cutRect, cutSurvey, lineMeetsRect, readCut, replacedExtracts, surveyCutOf } from './cut.ts';
 import { downloadSurvey, swissDay } from './download.ts';
 import { isCovered, readCoverage, readRoadWidths } from './format.ts';
-import { surveyEntries } from './source.ts';
+import { checkExtract, surveyEntries, surveyRows } from './source.ts';
 
 /** A fictional canton XX in the block 2592-1200 (its south-west corner is E, N), and another one, YY, east of it. */
 const BLOCK = parseBlockId('2592-1200');
@@ -64,6 +64,20 @@ function writeExtract(file: string, shapes: readonly Shape[]): void {
     const ns = pts.map((p) => p[1]);
     db.prepare(`INSERT INTO rtree_${s.table}_wkb_geometry VALUES (?, ?, ?, ?, ?)`).run(lastInsertRowid, Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns));
   }
+  db.close();
+}
+
+/** The names that the platform gives some cantons instead. */
+const FRENCH: Readonly<Record<string, string>> = { Strasse_Weg: 'route_chemin', Trottoir: 'trottoir', Verkehrsinsel: 'ilot', uebrige_befestigte: 'autre_revetement_dur', Reben: 'vigne', Acker_Wiese_Weide: 'champ_pre_paturage', Mauer: 'mur', gueltig: 'valable', projektiert: 'projete' };
+
+/** Gives a canton file French names. */
+function toFrench(file: string): void {
+  const db = new DatabaseSync(file);
+  for (const t of ['lcsf', 'sosf', 'soli'])
+    for (const [from, to] of t === 'lcsf' ? [['Art', 'Genre']] : [['Art', 'Genre'], ['Gueltigkeit', 'Validite']]) {
+      for (const [de, fr] of Object.entries(FRENCH)) db.prepare(`UPDATE ${t} SET ${from} = ? WHERE ${from} = ?`).run(fr, de);
+      db.exec(`ALTER TABLE ${t} RENAME COLUMN ${from} TO ${to}`);
+    }
   db.close();
 }
 
@@ -489,4 +503,24 @@ test('the command refuses a value after --survey: "off" would turn it on', async
   const lines: string[] = [];
   assert.equal(await run(['build', '--blocks', BLOCK.id, '--survey', 'off', '--data-dir', await scratch(t)], (l) => lines.push(l)), 2);
   assert.match(lines.join('\n'), /unexpected "off".*without --survey/);
+});
+
+test('a canton file with French names gives the same shapes', async (t) => {
+  const dir = await scratch(t);
+  const [de, fr, other] = ['de', 'fr', 'other'].map((n) => path.join(dir, `${n}.gpkg`)) as [string, string, string];
+  writeExtract(de, SHAPES);
+  writeExtract(fr, SHAPES);
+  toFrench(fr);
+  assert.doesNotThrow(() => checkExtract(fr));
+  const rect = { minE: E, minN: N, maxE: E + 3000, maxN: N + 3000 };
+  const cut = readCut(rect, [{ canton: 'XX', gpkg: de }]);
+  assert.ok(Object.values(cut.features).every((rows) => rows.length), 'roads and walls');
+  assert.deepEqual(readCut(rect, [{ canton: 'XX', gpkg: fr }]), cut);
+  const ids = surveyRows(fr, 'lcsf', rect).map((r) => r.rowid);
+  assert.equal(new Set(ids).size, ids.length, 'each area has its own number');
+  assert.equal(ids.length, surveyRows(de, 'lcsf', rect).length);
+
+  writeExtract(other, SHAPES.map((s) => ({ ...s, art: 'Neue_Klasse' })));
+  toFrench(other);
+  assert.throws(() => checkExtract(other), /no roads/);
 });
