@@ -352,6 +352,14 @@ The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a r
 
 **Markings:** as many lanes as OpenStreetMap counts, but at most as many as fit at 2.5 m each (on a motorway at 3.75 m, the width that the viewer paints there). An odd lane of a two-way road is painted only when `lanes:forward` or `lanes:backward` says whose it is. A one-way road has no centre line. The mesh carries the lanes in the style code (`ROAD_LANES_CODE` in `types.ts`), only where the style of the road does not already say it. A road tunnel has two lanes when OpenStreetMap counts two (`tunnel-lanes.ts`).
 
+**What makes a motorway junction look real**, by its effect for a driver. Seen on aerial images of the junctions of two blocks; the measures of the lines are from the Swiss signal ordinance (Signalisationsverordnung, SR 741.21, annex 1 part VI, and article 90):
+
+1. The slip lane: a lane of its own of 100 to 350 m beside the others, which opens over 50 to 60 m. The ramp leaves it slowly.
+2. The gore, the area between the ramp and the carriageway: 25 to 200 m long and barred over its whole width (bars of 1 m, 2 m apart). The bars point against the traffic, at exits and at entries.
+3. The lines beside the slip lane: dashes of 3 m with gaps of 3 m at an exit; at an entry a solid line and beside it dashes of 6 m with gaps of 12 m, as between two lanes. The edge line runs on along the slip lane and the ramp. Lane lines are 0.20 m wide, edge lines 0.25 m.
+4. The hard shoulder ends where the slip lane begins and comes back after the ramp.
+5. Arrows of 8 m in the slip lane: straight ones about every 66 m at an exit, slanted ones about every 33 m at an entry.
+
 **Report:** `node tools/map/road-report.ts <package dir>` also prints, for a package with lanes, the matched and unmatched roads per class in both directions, and the lanes and widths as drawn. `--unmatched 20` names the longest roads without a match. These names say where a road is: do not share them for the surroundings of a home.
 
 **Limits:** a road that gets wider can reach over the edge of a street that runs beside it without meeting it, a few centimetres higher or lower: the street then has a step there, where the edge was before beside it. In the town of a test block this makes 11 places with a step of 10 to 21 cm. Two motorway bores beside each other can overlap by a few decimetres in the same way. The route map, the addresses and the ground paint use one width per line, without the tapers. The room of a road is measured between the classes of swissTLM3D and with its heights, before the build fits them to the ground: a neighbour that the survey measured wider than its class can still be touched. Turn arrows, `maxspeed`, `lit` and `sidewalk*` are not read yet.
