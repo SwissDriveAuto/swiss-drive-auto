@@ -43,6 +43,8 @@ const CELL = 1000;
 const GROUND_AGE = 60;
 /** Nothing grows this near to an opening in the ground, m. */
 const ROOTS = 1;
+/** A road over a tunnel carries a walker this far beside the openings too, m: the strip of ground between two bores is narrower than twice that. */
+const BESIDE_OPENING = 1;
 /** Whether two mouths open to the same side (not towards each other over a gap between two tunnels). */
 const sideBySide = (p: TunnelPortal, q: TunnelPortal) => p.dx * q.dx + p.dz * q.dz > 0;
 /** Tubes and mouths this near to a mouth can be one bore with it, m. */
@@ -375,11 +377,11 @@ export class Tunnels {
     return false;
   }
 
-  /** The road that passes over an open portal at (x, z), for a walker at about height y: it is drawn there without the terrain under it. */
+  /** The road that passes over an open portal at (x, z), for a walker at about height y: it is drawn there without the terrain under it (between the openings of two bores over terrain that can lie lower). */
   private roadOver(x: number, y: number, z: number): number | undefined {
     for (const b of this.active) {
       const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
-      if (insideOpening(b, x, deck, z)) return this.network.roadOverTunnel(x, z, y, this.terrainAt(x, z), deck);
+      if (insideOpening(b, x, deck, z, BESIDE_OPENING)) return this.network.roadOverTunnel(x, z, y, this.terrainAt(x, z), deck);
     }
     return undefined;
   }

@@ -249,14 +249,14 @@ export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
   return out;
 }
 
-/** Whether the world point (x, y, z) lies in the opening box `b` (where the terrain is not drawn). */
-export function insideOpening(b: OpeningBox, x: number, y: number, z: number): boolean {
+/** Whether the world point (x, y, z) lies in the opening box `b` (where the terrain is not drawn), or at most `beside` m beside it. */
+export function insideOpening(b: OpeningBox, x: number, y: number, z: number, beside = 0): boolean {
   const qx = x - b[0];
   const qz = z - b[1];
   const a = qx * b[2] + qz * b[3];
   if (Math.abs(a) > b[4]) return false;
   const u = -qx * b[3] + qz * b[2];
-  if (Math.abs(u) > b[5]) return false;
+  if (Math.abs(u) > b[5] + beside) return false;
   const dy = y - (b[6] + b[7] * a);
   return dy > -b[8] && dy < b[9];
 }
