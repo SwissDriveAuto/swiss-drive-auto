@@ -191,11 +191,16 @@ export function tunnelMouths(net: RoadNetwork, heightAt: PortalOptions['heightAt
   return out;
 }
 
-/** The terrain of a low tunnel's boxes is opened this far beside the walls' inside, and its pieces may leave the line by this much more, m: together less than BOX_WALL. */
+/**
+ * The terrain of a low tunnel is opened this far beside the inside of its
+ * walls and over its flat roof, and the line may leave the middle of a piece
+ * by less than that: so a piece covers the whole inside, and stays in the
+ * concrete (BOX_WALL, BOX_SLAB).
+ */
 const BOX_SIDE = 0.2;
-const BOX_BEND = 0.15;
-/** ... up to this far under the top of the roof slab, m. */
-const BOX_UNDER = 0.05;
+const BOX_BEND = 0.18;
+const BOX_ABOVE = 0.15;
+const BOX_BOW = 0.1;
 
 /** For each low tunnel line without a mouth of its own (a stretch between tunnel lines): the line with a mouth that opens it too. */
 function innerLines(net: RoadNetwork, mouths: readonly TunnelMouth[]): Map<number, number[]> {
@@ -215,44 +220,54 @@ function innerLines(net: RoadNetwork, mouths: readonly TunnelMouth[]): Map<numbe
   return out;
 }
 
+/** The chord of a line between two distances from one end, and how far the line leaves it to its left and upwards: the least and the most, 0 at the ends. */
+function chordOf(line: NetLine, atStart: boolean, s0: number, s1: number) {
+  const a = along(line, atStart, s0);
+  const b = along(line, atStart, s1);
+  const cd: P2 = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
+  const length = Math.hypot(cd[0], cd[1]) || 1;
+  const u: P2 = [cd[0] / length, cd[1] / length];
+  const side: P2 = [0, 0];
+  const rise: P2 = [0, 0];
+  for (let j = 1; j < 8; j++) {
+    const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8);
+    const v = (m.p[1] - a.p[1]) * u[0] - (m.p[0] - a.p[0]) * u[1];
+    const w = m.h - (a.h + ((b.h - a.h) * j) / 8);
+    side[0] = Math.min(side[0], v);
+    side[1] = Math.max(side[1], v);
+    rise[0] = Math.min(rise[0], w);
+    rise[1] = Math.max(rise[1], w);
+  }
+  return { a, b, u, length, side, rise };
+}
+
 /** The boxes along a line from `from` to `to` (measured from one end), each along its chord. */
 function openingBoxes(line: NetLine, atStart: boolean, from: number, to: number, origin: Origin, sec: TubeSection): OpeningBox[] {
-  const low = line.roof !== undefined;
-  /** The pieces for a number of them, and how far the line leaves them. */
-  const cut = (pieces: number) =>
-    Array.from({ length: pieces }, (_, k) => {
-      // pieces from the head wall (the collar's outer end) to the end of the opening, each a box along its chord
-      const s0 = from + ((to - from) * k) / pieces;
-      const s1 = from + ((to - from) * (k + 1)) / pieces;
-      const a = along(line, atStart, s0);
-      const b = along(line, atStart, s1);
-      const cd: P2 = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
-      const cl = Math.hypot(cd[0], cd[1]) || 1;
-      const u: P2 = [cd[0] / cl, cd[1] / cl];
-      // the line's largest distance from the chord widens the box
-      let sag = 0;
-      for (let j = 1; j < 8; j++) {
-        const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8).p;
-        sag = Math.max(sag, Math.abs((m[0] - a.p[0]) * u[1] - (m[1] - a.p[1]) * u[0]));
-      }
-      const c = toWorld(origin, (a.p[0] + b.p[0]) / 2, (a.p[1] + b.p[1]) / 2, (a.h + b.h) / 2);
-      // the deck between the ends may bow from the straight line between them
-      let bow = 0;
-      for (let j = 1; j < 8; j++) {
-        const m = along(line, atStart, s0 + ((s1 - s0) * j) / 8);
-        bow = Math.max(bow, Math.abs(m.h - (a.h + ((b.h - a.h) * j) / 8)));
-      }
-      return { c, u, cl, sag, bow, grade: (b.h - a.h) / cl };
-    });
-  let pieces = Math.max(1, Math.ceil((to - from) / OPENING_PIECE));
-  let boxes = cut(pieces);
-  // a low tunnel's boxes stay inside its concrete: shorter ones in a bend
-  while (low && (to - from) / pieces > 3 && boxes.some((b) => b.sag > BOX_BEND || b.bow > BOX_BEND)) boxes = cut(++pieces);
-  return boxes.map(({ c, u, cl, sag, bow, grade }) => {
-    const beside = low ? BOX_SIDE + Math.min(BOX_BEND, sag) : OPENING_SIDE + sag;
-    const above = low ? BOX_SLAB - BOX_UNDER - Math.min(BOX_BEND, bow) : OPENING_ABOVE + bow;
-    return [r2(c[0]), r2(c[2]), r4(u[0]), r4(-u[1]), r2(cl / 2), r2(sec.halfWidth + beside), r2(c[1]), r4(grade), r2(OPENING_BELOW + bow), r2(sec.height + above)];
-  });
+  const out: OpeningBox[] = [];
+  const add = ({ a, b, u, length }: ReturnType<typeof chordOf>, left: number, up: number, half: number, below: number, above: number) => {
+    const c = toWorld(origin, (a.p[0] + b.p[0]) / 2 - u[1] * left, (a.p[1] + b.p[1]) / 2 + u[0] * left, (a.h + b.h) / 2 + up);
+    out.push([r2(c[0]), r2(c[2]), r4(u[0]), r4(-u[1]), r2(length / 2), r2(half), r2(c[1]), r4((b.h - a.h) / length), r2(below), r2(above)]);
+  };
+  if (line.roof !== undefined) {
+    // pieces as long as they stay in the concrete, each in the middle of its bend
+    for (let s = from; s < to - 0.01; ) {
+      let step = Math.min(OPENING_PIECE, to - s);
+      let c = chordOf(line, atStart, s, s + step);
+      while (step > 2 && (c.side[1] - c.side[0] > 2 * BOX_BEND || c.rise[1] - c.rise[0] > 2 * BOX_BOW)) c = chordOf(line, atStart, s, s + (step = Math.max(2, step - 1)));
+      add(c, (c.side[0] + c.side[1]) / 2, (c.rise[0] + c.rise[1]) / 2, sec.halfWidth + BOX_SIDE, OPENING_BELOW, sec.height + BOX_ABOVE);
+      s += step;
+    }
+    return out;
+  }
+  // pieces from the head wall (the collar's outer end) to the end of the opening; a bend in the line or its deck widens the box
+  const pieces = Math.max(1, Math.ceil((to - from) / OPENING_PIECE));
+  for (let k = 0; k < pieces; k++) {
+    const c = chordOf(line, atStart, from + ((to - from) * k) / pieces, from + ((to - from) * (k + 1)) / pieces);
+    const sag = Math.max(-c.side[0], c.side[1]);
+    const bow = Math.max(-c.rise[0], c.rise[1]);
+    add(c, 0, 0, sec.halfWidth + OPENING_SIDE + sag, OPENING_BELOW + bow, sec.height + OPENING_ABOVE + bow);
+  }
+  return out;
 }
 
 /**
