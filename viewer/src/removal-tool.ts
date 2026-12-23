@@ -647,6 +647,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const rows = all.filter((r) => (f.kind === 'all' || r.kind === f.kind) && (f.state === 'all' || (f.state === 'removed') === isActive(r)));
     const select = (value: string, options: [string, string][], set: (v: string) => void) => {
       const s = el('select', {}, ...options.map(([v, text]) => el('option', { value: v, textContent: text, selected: v === value })));
+      // the first choice names what the filter is about
+      s.setAttribute('aria-label', options[0]![1]);
       s.addEventListener('change', () => {
         set(s.value);
         f.shown = PAGE;

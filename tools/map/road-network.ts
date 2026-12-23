@@ -168,6 +168,10 @@ export interface NetLine {
   widening?: Widening;
   /** Its width is from OpenStreetMap: from its lanes, or a tagged one. */
   mapped?: true;
+  /** Where its width comes from, when not from its class. */
+  widthSource?: 'survey' | 'osm';
+  /** The road comes from OpenStreetMap (roads.ts). */
+  osm?: boolean;
   /** The lanes that are painted, where OpenStreetMap counts them. */
   lanes?: Lanes;
   markings: MarkingStyle;
@@ -227,7 +231,8 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     ...(src.name ? { name: src.name } : {}),
     ...(src.open ? { open: true } : {}),
     ...(src.walkway !== undefined ? { walkway: src.walkway } : {}),
-    ...(src.widthSource === 'lanes' || src.widthSource === 'tagged' ? { mapped: true } : {}),
+    ...(src.widthSource === 'lanes' || src.widthSource === 'tagged' ? { mapped: true, widthSource: 'osm' as const } : src.widthSource ? { widthSource: 'survey' as const } : {}),
+    ...(src.osm ? { osm: true } : {}),
     ...(src.lanes ? { lanes: src.lanes } : {}),
     markings: src.markings,
     hw,

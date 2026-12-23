@@ -161,7 +161,7 @@ Everything under `data/` is the owner's private input or a long download. It is 
 - For a non-trivial commit, add a blank line and a body. Use a `-` bullet list when there are several points.
 - If a coding agent wrote the change, end the message with that agent's `Co-Authored-By:` line.
 - Commit often and keep each commit to one topic. Stage only the files you changed. Never push unless the owner asks.
-- `npm run check` must pass before work is declared done or merged into `main`.
+- `npm run check` must pass before work is declared done or merged into `main`; for a change of the viewer or of the map package format also `npm run test:browser` (see `viewer/README.md`, "Browser tests").
 - Merge a pull request with a merge commit (`gh pr merge <n> --merge`), never with squash or rebase, so the commits of the branch stay in the history. Merge a local branch into `main` the same way (`git merge --no-ff`). After a merge on GitHub, `git pull` the merge commit before you add commits to `main`.
 - Do not use `git stash`, `reset`, `checkout --`, `restore` or `clean` while another agent may be working in the same checkout. Parallel work goes in a git worktree.
 - A change that completes a task closes its issue (`Closes #<n>` in the pull request).

@@ -441,7 +441,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const o = own[k] ? line.joinOffset[k] : b - a < SHORT_PIECE ? stationAt(line, k ? b : a).off : undefined;
         return o ? [r4(o[0]), r4(-o[1])] : null;
       }) as [[number, number] | null, [number, number] | null];
-      out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}), ...(line.walkway !== undefined ? { walkway: line.walkway } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), ...(line.widthSource ? { widthSource: line.widthSource } : {}), ...(line.lanes ? { lanes: line.lanes } : {}), ...(line.osm ? { source: 'osm' as const } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}), ...(line.walkway !== undefined ? { walkway: line.walkway } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
     }
   }
   const junctions: RoadJunction[] = [];
@@ -451,5 +451,5 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
     for (const q of [{ p: node.p, h: node.h }, ...node.patch]) points.push(...toWorld(origin, q.p[0], q.p[1], q.h).map(r2));
     junctions.push({ points });
   }
-  return { file: { format: ROAD_LINES_FORMAT, version: 1, lines: out, junctions }, length: total };
+  return { file: { format: ROAD_LINES_FORMAT, version: 1, source: 'swisstopo', lines: out, junctions }, length: total };
 }

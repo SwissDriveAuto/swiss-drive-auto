@@ -99,9 +99,9 @@ describe('race build', () => {
     await put('terrain/0/0_0.bin', 'another terrain far away');
     await put('terrain/1/0_0.bin', gzipSync('terrain/1/0_0.bin'));
     await put('buildings/0_0.glb', house(2, 'two'));
-    // another name, and the same data written in another way
+    // another name, what the line says about its sources, and the same data written in another way
     const { lines: roads, ...head } = lines(6, 'Renamed tunnel');
-    await put('roads/lines/0_0.json', JSON.stringify({ lines: roads.map((l) => Object.fromEntries(Object.entries({ ...l, kind: 'another name' }).reverse())), ...head }, null, 2));
+    await put('roads/lines/0_0.json', JSON.stringify({ lines: roads.map((l) => Object.fromEntries(Object.entries({ ...l, kind: 'another name', lanes: [1, 1], widthSource: 'osm', source: 'osm' }).reverse())), ...head, source: 'swisstopo' }, null, 2));
     await put('roads/tunnels.json', JSON.stringify(portals(4, 'Renamed tunnel')));
     assert.deepEqual(await ids(), was);
   });

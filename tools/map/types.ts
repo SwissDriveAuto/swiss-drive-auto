@@ -61,6 +61,12 @@ export interface RoadCentreline {
   width: number;
   /** The width of its class, m, where the drawn one was measured in the cadastral survey, comes from OpenStreetMap or is that of a tunnel with two lanes: it says what kind of street it is (its rank, its parked cars and crossings). */
   classWidth?: number;
+  /** Where the drawn width comes from, when not from its class: the cadastral survey, or OpenStreetMap (a tagged width, or its lanes). Absent also in older packages. */
+  widthSource?: 'survey' | 'osm';
+  /** The lanes painted, in the direction of the line and against it, where OpenStreetMap counts them. */
+  lanes?: readonly [forward: number, backward: number];
+  /** The road itself comes from OpenStreetMap; absent: from the `source` of the file. */
+  source?: 'osm';
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
   /**
@@ -112,6 +118,8 @@ export interface RoadJunction {
 export interface RoadLinesFile {
   format: typeof ROAD_LINES_FORMAT;
   version: 1;
+  /** Where its lines come from that do not say it themselves (absent in older packages: not known from the file). */
+  source?: 'swisstopo';
   lines: RoadCentreline[];
   /** The junction patches with their node in the square: there the car drives on the patch. */
   junctions?: RoadJunction[];

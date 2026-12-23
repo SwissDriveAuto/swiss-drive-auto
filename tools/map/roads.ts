@@ -137,6 +137,8 @@ export interface RoadLine {
   connector?: boolean;
   /** A road of the OpenStreetMap import, which gives the roads near a bridge a grade of their own (road-heights.ts). */
   open?: boolean;
+  /** A road that comes from OpenStreetMap: of the import, or a newer one than the road of swissTLM3D. */
+  osm?: boolean;
   /**
    * How far the drawn road's centre lies to the right of the line, m. The
    * swissTLM3D line of a motorway's or an expressway's carriageway runs along
@@ -345,7 +347,9 @@ export function roadsOf(rows: readonly Record<string, unknown>[], opts: Classify
     if (!(row.geom instanceof Uint8Array)) continue;
     if (c.tunnel) out.tunnels++;
     const open = isImported(row.uuid);
-    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), points });
+    // (`osm<way>` is a road that a build with additions takes from OpenStreetMap instead of swissTLM3D)
+    const osm = open || (typeof row.uuid === 'string' && /^osm\d/.test(row.uuid));
+    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), ...(osm ? { osm } : {}), points });
   }
   return out;
 }

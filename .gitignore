@@ -29,6 +29,7 @@ dist/
 build/
 .vite/
 coverage/
+viewer/browser-tests/results/
 *.tsbuildinfo
 npm-debug.log*
 pnpm-debug.log*

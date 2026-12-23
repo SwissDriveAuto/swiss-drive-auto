@@ -1,0 +1,31 @@
+/** The browser tests: `npm run test:browser` (viewer/README.md, "Browser tests"). */
+import { defineConfig } from '@playwright/test';
+import path from 'node:path';
+import { SOFTWARE, TEST_DIR, WORKERS, workerPort } from './places.ts';
+
+export default defineConfig({
+  testDir: import.meta.dirname,
+  outputDir: path.join(import.meta.dirname, 'results'),
+  workers: WORKERS,
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  timeout: SOFTWARE ? 300_000 : 60_000,
+  expect: { timeout: SOFTWARE ? 60_000 : 15_000 },
+  reporter: [['list']],
+  use: {
+    viewport: { width: 1280, height: 720 },
+    locale: 'en-GB',
+    launchOptions: { args: SOFTWARE ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [...(process.platform === 'linux' ? ['--use-angle=vulkan'] : []), '--enable-gpu', '--ignore-gpu-blocklist'] },
+    actionTimeout: SOFTWARE ? 60_000 : 10_000,
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
+  },
+  webServer: {
+    command: `node ${JSON.stringify(path.join(import.meta.dirname, 'serve.ts'))}`,
+    url: `http://127.0.0.1:${workerPort(0)}/packages.json`,
+    env: { BROWSER_TEST_DIR: TEST_DIR },
+    timeout: 120_000,
+    reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
+  },
+});
