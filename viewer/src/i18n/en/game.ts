@@ -106,6 +106,12 @@ export const game = {
   'game.crouch.on': 'Crouching',
   'game.crouch.off': 'Standing',
   'game.crouch.tooLow': 'Too low to stand here',
+  'game.train.start': '{keys}: start the train and go with it',
+  'game.train.riding': '{stop}: stop, or go on; {leave}: get off',
+  'game.train.stops': 'The train stops',
+  'game.train.goesOn': 'The train goes on',
+  'game.train.lineEnds': 'The line ends here: start the train at its other end',
+  'game.train.noExit': 'Get off when the train is out of the tunnel or off the bridge',
   'game.drive.reset': 'Car put back on the road',
   'game.drive.noReset': 'No road near to put the car on',
   'game.drive.needsMap': 'Driving needs a map: start the viewer with MAP_DIR',
@@ -146,8 +152,11 @@ export const game = {
   'game.sound.recorded': '{name} (recorded)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'The map data here could not be loaded (connection lost?). The vehicle waits; loading is tried again by itself.',
-  'game.dataWait.loading': 'Loading the map data here… the vehicle waits.',
+  'game.dataWait.loading': 'Loading the map ahead… The vehicle waits.',
+  'game.dataWait.block': 'Loading the map ahead: block {block}…',
+  'game.dataWait.slow': 'This takes longer than usual. The vehicle waits; the map goes on loading by itself.',
+  'game.dataWait.offline': 'Connection lost? The vehicle waits; the map goes on loading as soon as the connection is back.',
+  'game.dataWait.missing': 'A part of the map is missing here. You can drive on.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

@@ -109,6 +109,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Ghemuit',
   'game.crouch.off': 'În picioare',
   'game.crouch.tooLow': 'Prea jos pentru a sta în picioare aici',
+  'game.train.start': '{keys}: pornește trenul și mergi cu el',
+  'game.train.riding': '{stop}: oprește sau continuă; {leave}: coboară',
+  'game.train.stops': 'Trenul se oprește',
+  'game.train.goesOn': 'Trenul merge mai departe',
+  'game.train.lineEnds': 'Linia se termină aici: pornește trenul de la celălalt capăt',
+  'game.train.noExit': 'Coboară când trenul a ieșit din tunel sau de pe pod',
   'game.drive.reset': 'Mașina a fost repusă pe drum',
   'game.drive.noReset': 'Niciun drum în apropiere pe care să fie pusă mașina',
   'game.drive.needsMap': 'Condusul necesită o hartă: pornește vizualizatorul cu MAP_DIR',
@@ -149,8 +155,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (înregistrat)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Datele hărții de aici nu au putut fi încărcate (conexiune pierdută?). Vehiculul așteaptă; încărcarea se reia automat.',
-  'game.dataWait.loading': 'Se încarcă datele hărții de aici… vehiculul așteaptă.',
+  'game.dataWait.loading': 'Se încarcă harta din față… Vehiculul așteaptă.',
+  'game.dataWait.block': 'Se încarcă harta din față: blocul {block}…',
+  'game.dataWait.slow': 'Durează mai mult decât de obicei. Vehiculul așteaptă; harta se încarcă în continuare singură.',
+  'game.dataWait.offline': 'Conexiune pierdută? Vehiculul așteaptă; harta se încarcă în continuare imediat ce revine conexiunea.',
+  'game.dataWait.missing': 'Aici lipsește o parte din hartă. Poți conduce mai departe.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

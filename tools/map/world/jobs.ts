@@ -1393,7 +1393,7 @@ async function railsJob(def: Extract<JobDef, { kind: 'rails' }>, ctx: JobContext
   if (!rails) return { files: [], bytes: 0 };
   const json = JSON.stringify(rails.file);
   await put(path.join(ctx.out, RAILS_FILE), json);
-  return { files: [RAILS_FILE], bytes: json.length, ...rails.counts, ...(rails.skipped ? { skipped: rails.skipped } : {}) };
+  return { files: [RAILS_FILE], bytes: json.length, osm: rails.osm, ...rails.counts, ...(rails.skipped ? { skipped: rails.skipped } : {}) };
 }
 
 /** The map tiles of one block (a square of whole tiles of every map level). */

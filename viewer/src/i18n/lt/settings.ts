@@ -171,6 +171,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Nėra',
   'settings.option.guardrails.label': 'Apsauginiai atitvarai: tiltai išlaiko transporto priemonę kelyje',
   'settings.option.guardrails.note': 'laisvas važiavimas; išjungta: transporto priemonė važiuoja kiaurai; lenktynėse jie visada laiko',
+  'settings.option.trains.label': 'Traukiniai',
+  'settings.option.trains.note': 'laisvas važiavimas, žemėlapiuose su geležinkeliu: artimiausioje stotyje laukia traukinys; paleisk jį prie vieno iš jo galų',
   'settings.option.realisticRaces.label': 'Realistinės lenktynės: stovintys automobiliai, gatvių žibintai ir kiti gatvės objektai trukdo kelyje',
   'settings.option.realisticRaces.note': 'išjungta (arkada): lenktynių metu jų nėra; abi rūšys turi savo geriausius laikus ir vaiduoklius; pakeitimas galioja nuo kito važiavimo',
   'settings.option.ghostCar.label': 'Vaiduoklis automobilis: pakartoti geriausią lenktynių važiavimą',

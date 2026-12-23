@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Aucune',
   'settings.option.guardrails.label': 'Glissières de sécurité : les ponts retiennent le véhicule sur la route',
   'settings.option.guardrails.note': 'conduite libre ; désactivées : le véhicule les traverse ; en course elles retiennent toujours',
+  'settings.option.trains.label': 'Trains',
+  'settings.option.trains.note': 'conduite libre, sur les cartes avec des voies ferrées : un train attend à la gare la plus proche ; démarre-le à l’une de ses extrémités',
   'settings.option.realisticRaces.label': 'Courses réalistes : voitures garées, lampadaires et autres objets de la rue font obstacle',
   'settings.option.realisticRaces.note': 'désactivé (arcade) : ils disparaissent pendant la course ; les deux types gardent leurs propres meilleurs temps et fantômes ; un changement compte dès la prochaine tentative',
   'settings.option.ghostCar.label': 'Voiture fantôme : rejouer le meilleur passage d’une course',

@@ -108,6 +108,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Accovacciato',
   'game.crouch.off': 'In piedi',
   'game.crouch.tooLow': 'Troppo basso per stare in piedi qui',
+  'game.train.start': '{keys}: avvia il treno e viaggia con lui',
+  'game.train.riding': '{stop}: ferma o riparti; {leave}: scendi',
+  'game.train.stops': 'Il treno si ferma',
+  'game.train.goesOn': 'Il treno riparte',
+  'game.train.lineEnds': 'La linea finisce qui: avvia il treno dall’altra estremità',
+  'game.train.noExit': 'Scendi quando il treno è fuori dalla galleria o dal ponte',
   'game.drive.reset': 'Auto rimessa sulla strada',
   'game.drive.noReset': 'Nessuna strada vicina su cui rimettere l’auto',
   'game.drive.needsMap': 'Per guidare serve una mappa: avvia il visualizzatore con MAP_DIR',
@@ -148,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (registrato)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Impossibile caricare i dati della mappa qui (connessione persa?). Il veicolo attende; il caricamento riprova da solo.',
-  'game.dataWait.loading': 'Caricamento dei dati della mappa qui… il veicolo attende.',
+  'game.dataWait.loading': 'Caricamento della mappa davanti a te… Il veicolo attende.',
+  'game.dataWait.block': 'Caricamento della mappa davanti a te: blocco {block}…',
+  'game.dataWait.slow': 'Ci vuole più del solito. Il veicolo attende; la mappa continua a caricarsi da sola.',
+  'game.dataWait.offline': 'Connessione persa? Il veicolo attende; la mappa riprende a caricarsi appena torna la connessione.',
+  'game.dataWait.missing': 'Qui manca una parte della mappa. Puoi continuare a guidare.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

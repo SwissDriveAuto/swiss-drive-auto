@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Yok',
   'settings.option.guardrails.label': 'Bariyerler: köprüler aracı yolda tutar',
   'settings.option.guardrails.note': 'serbest sürüş; kapalı: araç içlerinden geçer; yarışlarda her zaman tutarlar',
+  'settings.option.trains.label': 'Trenler',
+  'settings.option.trains.note': 'serbest sürüş, demir yolu olan haritalarda: en yakın istasyonda bir tren bekler; onu uçlarından birinde hareket ettir',
   'settings.option.realisticRaces.label': 'Gerçekçi yarışlar: park etmiş arabalar, sokak lambaları ve diğer sokak nesneleri yolda engel olur',
   'settings.option.realisticRaces.note': 'kapalı (arcade): yarış sırasında kaybolurlar; iki türün de kendi en iyi süreleri ve hayaletleri vardır; değişiklik bir sonraki denemeden itibaren geçerlidir',
   'settings.option.ghostCar.label': 'Hayalet araba: bir yarışın en iyi sürüşünü yeniden oynat',

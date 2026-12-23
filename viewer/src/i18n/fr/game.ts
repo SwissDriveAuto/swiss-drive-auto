@@ -108,6 +108,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Accroupi',
   'game.crouch.off': 'Debout',
   'game.crouch.tooLow': 'Trop bas pour se tenir debout ici',
+  'game.train.start': '{keys} : démarrer le train et partir avec lui',
+  'game.train.riding': '{stop} : arrêter ou repartir ; {leave} : descendre',
+  'game.train.stops': 'Le train s’arrête',
+  'game.train.goesOn': 'Le train repart',
+  'game.train.lineEnds': 'La ligne se termine ici : démarre le train à l’autre extrémité',
+  'game.train.noExit': 'Descends quand le train est sorti du tunnel ou du pont',
   'game.drive.reset': 'Voiture remise sur la route',
   'game.drive.noReset': 'Aucune route à proximité pour y remettre la voiture',
   'game.drive.needsMap': 'Conduire nécessite une carte : lance la visionneuse avec MAP_DIR',
@@ -148,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (enregistré)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Les données de la carte n’ont pas pu être chargées ici (connexion perdue ?). Le véhicule attend ; le chargement réessaie tout seul.',
-  'game.dataWait.loading': 'Chargement des données de la carte ici… le véhicule attend.',
+  'game.dataWait.loading': 'Chargement de la carte devant toi… Le véhicule attend.',
+  'game.dataWait.block': 'Chargement de la carte devant toi : bloc {block}…',
+  'game.dataWait.slow': 'C’est plus long que d’habitude. Le véhicule attend ; la carte continue de se charger toute seule.',
+  'game.dataWait.offline': 'Connexion perdue ? Le véhicule attend ; le chargement de la carte reprend dès que la connexion revient.',
+  'game.dataWait.missing': 'Une partie de la carte manque ici. Tu peux continuer à rouler.',
 
   // the gamepad
   'game.pad.fallbackName': 'manette',

@@ -130,6 +130,13 @@ export type SurveyRecord = Record<string, { canton: string; date: string }[]>;
 /** The OpenStreetMap data added to a package: per layer that holds some, or is made from one that does, the days of the extracts, YYYY-MM-DD. */
 export type OsmRecord = Record<string, string[]>;
 
+/**
+ * The source files with OpenStreetMap data behind the layers of a package, per layer: paths in the data folder of the
+ * build (`swisstopo/`) with their checksums. The publisher offers them with the block (ODbL 4.6) and does not publish
+ * this record.
+ */
+export type OsmFiles = Record<string, { path: string; sha256: string; size: number }[]>;
+
 export interface WorldManifest {
   format: typeof WORLD_FORMAT;
   /** 1: terrain GLBs with embedded images; 2: terrain heights and the imagery layer. */
@@ -186,6 +193,8 @@ export interface WorldManifest {
   survey?: SurveyRecord;
   /** The OpenStreetMap data added to the layers; absent in a package without it. Not in `sources` either. */
   osm?: OsmRecord;
+  /** The source files behind the layers with OpenStreetMap data; absent in a package without it, and in a published one. */
+  osmFiles?: OsmFiles;
   attribution: string;
 }
 

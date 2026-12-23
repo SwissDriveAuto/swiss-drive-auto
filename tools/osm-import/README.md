@@ -321,7 +321,7 @@ This is our reading of the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/
 | What must a publisher do? | Name the licence and the ODbL layers in the block index. Offer the data behind the layers free of charge in a form a machine can read (ODbL 4.6). Painted ground tiles are not enough: they lose the outlines. So `publish` also uploads the additions file of the block and names it in the index, and the block index links the open build tools. Add no terms and no technical lock that takes this right away (ODbL 4.7). A login is allowed. |
 | What about a closed game? | Its own code and its other data stay closed. The ODbL layers do not. |
 
-For #58: the terms, the credit and the licence of OpenStreetMap are in `tools/lib/source-terms.ts` since #168, and `layerLicences` in `tools/blocks/publish.ts` names the ODbL layers in the block index; both work for blocks across the border. `publish` still has to read the `osm` key, not only `sources`, and only for the layers it uploads. The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `source-terms.ts`.
+Built (#168, #58): the terms, the credit and the licence of OpenStreetMap are in `tools/lib/source-terms.ts`; `publish` names the ODbL layers in the block index and uploads the source files behind them, as the world build records them in `osmFiles` ([tools/blocks/README.md](../blocks/README.md), "Data sources and credits"). The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `source-terms.ts`.
 
 ### First step
 

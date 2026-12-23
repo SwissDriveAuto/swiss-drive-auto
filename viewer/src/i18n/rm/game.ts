@@ -108,6 +108,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Plegà',
   'game.crouch.off': 'En pe',
   'game.crouch.tooLow': 'Memia bass per star en pe qua',
+  'game.train.start': '{keys}: metter en moviment il tren ed ir cun el',
+  'game.train.riding': '{stop}: fermar u cuntinuar; {leave}: sortir',
+  'game.train.stops': 'Il tren sa ferma',
+  'game.train.goesOn': 'Il tren cuntinuescha',
+  'game.train.lineEnds': 'La lingia finescha qua: metta en moviment il tren a l\'autra finiziun',
+  'game.train.noExit': 'Sorta cur ch\'il tren è or dal tunnel u giu da la punt',
   'game.drive.reset': 'Auto puspè mess sin la via',
   'game.drive.noReset': 'Nagina via en la vischinanza per metter l\'auto',
   'game.drive.needsMap': 'Per manischar dovras ti ina charta: avia il viewer cun MAP_DIR',
@@ -148,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (registrà)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Las datas da la charta qua n\'han betg pudì vegnir chargiadas (colliaziun interrutta?). Il vehichel spetga; il chargiar vegn empruvà danovamain automaticamain.',
-  'game.dataWait.loading': 'Chargiar las datas da la charta qua… il vehichel spetga.',
+  'game.dataWait.loading': 'La charta davant tai vegn chargiada… Il vehichel spetga.',
+  'game.dataWait.block': 'La charta davant tai vegn chargiada: bloc {block}…',
+  'game.dataWait.slow': 'Quai dura pli ditg che usità. Il vehichel spetga; la charta chargia vinavant da sasez.',
+  'game.dataWait.offline': 'Colliaziun interrutta? Il vehichel spetga; la charta chargia vinavant uschespert che la colliaziun è enavos.',
+  'game.dataWait.missing': 'Qua manca ina part da la charta. Ti pos manischar vinavant.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

@@ -110,6 +110,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Tupi',
   'game.crouch.off': 'Stovi',
   'game.crouch.tooLow': 'Čia per žema atsistoti',
+  'game.train.start': '{keys}: paleisti traukinį ir važiuoti kartu',
+  'game.train.riding': '{stop}: sustabdyti arba važiuoti toliau; {leave}: išlipti',
+  'game.train.stops': 'Traukinys stoja',
+  'game.train.goesOn': 'Traukinys važiuoja toliau',
+  'game.train.lineEnds': 'Linija čia baigiasi: paleisk traukinį prie kito galo',
+  'game.train.noExit': 'Išlipk, kai traukinys išvažiuos iš tunelio arba nuo tilto',
   'game.drive.reset': 'Automobilis grąžintas ant kelio',
   'game.drive.noReset': 'Netoliese nėra kelio, ant kurio būtų galima pastatyti automobilį',
   'game.drive.needsMap': 'Vairavimui reikia žemėlapio: paleisk peržiūros programą su MAP_DIR',
@@ -150,8 +156,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (įrašytas)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Nepavyko įkelti šios vietos žemėlapio duomenų (nutrūko ryšys?). Transporto priemonė laukia; įkelti bus bandoma automatiškai iš naujo.',
-  'game.dataWait.loading': 'Įkeliami šios vietos žemėlapio duomenys… transporto priemonė laukia.',
+  'game.dataWait.loading': 'Įkeliamas žemėlapis priekyje… Transporto priemonė laukia.',
+  'game.dataWait.block': 'Įkeliamas žemėlapis priekyje: blokas {block}…',
+  'game.dataWait.slow': 'Tai trunka ilgiau nei įprastai. Transporto priemonė laukia; žemėlapis toliau įkeliamas savaime.',
+  'game.dataWait.offline': 'Nutrūko ryšys? Transporto priemonė laukia; žemėlapis bus įkeliamas toliau, kai tik ryšys atsinaujins.',
+  'game.dataWait.missing': 'Čia trūksta žemėlapio dalies. Gali važiuoti toliau.',
 
   // the gamepad
   'game.pad.fallbackName': 'žaidimų pultas',

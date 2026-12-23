@@ -15,13 +15,15 @@
  *   most urgent tiles first and has a few loads in flight, so its order is the priority). Preloads run in a background
  *   lane that never takes the last slots. Every file is checked against its SHA-256 before it is used or cached. A
  *   refused URL (401, 403, 410: expired or wrong signature) and a file that does not match its hash are tried once
- *   more with a renewed URL; then the read fails. A read stops when every caller's signal is aborted.
+ *   more with a renewed URL; then the read fails. A busy server (429, 503) pauses all downloads (load-failure.ts
+ *   `BusyGate`). A failure keeps its reason (`LoadError`). A read stops when every caller's signal is aborted.
  * - **Memory:** nothing keeps the bytes after a read: the cache is on disk, the streamer keeps what it has decoded.
  */
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from '../../tools/blocks/publish-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { areaFiles, DEFAULT_PRELOAD_KINDS, type PreloadArea, type PreloadKind } from './area-files.ts';
 import { indexedDbRecords, openContentCache, type ContentCache, type IndexRecords } from './content-cache.ts';
+import { BusyGate, failureOfResponse, LoadError } from './load-failure.ts';
 import { sha256Hex } from './sha256.ts';
 import { checkWorld, type FetchOptions, type TileSource } from './world-package.ts';
 
@@ -105,6 +107,8 @@ export interface PublishedStats {
   renewals: number;
   /** Downloads whose bytes did not match their hash. */
   integrityFailures: number;
+  /** Answers 429 or 503: each pauses the downloads. */
+  busy: number;
   /** Reads that failed (not aborted ones). */
   failures: number;
   /** Reads that joined a download already running. */
@@ -123,7 +127,7 @@ export interface PreloadResult {
   failed: string[];
 }
 
-export class PublishedError extends Error {}
+export class PublishedError extends LoadError {}
 
 /** The catalog could not be reached (no connection, a server error, not JSON): the offline fallback may play the cache. A refusal or a wrong catalog may not. */
 export class CatalogUnreachable extends PublishedError {}
@@ -166,7 +170,7 @@ interface SlotWait {
 
 /** Downloads objects: URLs from the resolver in batches, a few downloads at once, each checked by its hash and cached. */
 class ObjectFetcher {
-  readonly stats: PublishedStats = { cacheHits: 0, downloads: 0, bytes: 0, requests: 0, resolverCalls: 0, renewals: 0, integrityFailures: 0, failures: 0, shared: 0 };
+  readonly stats: PublishedStats = { cacheHits: 0, downloads: 0, bytes: 0, requests: 0, resolverCalls: 0, renewals: 0, integrityFailures: 0, busy: 0, failures: 0, shared: 0 };
   readonly cache: ContentCache | undefined;
   readonly log: (message: string) => void;
   private readonly resolver: Resolver;
@@ -176,6 +180,7 @@ class ObjectFetcher {
   private readonly concurrency: number;
   private urlQueue: UrlRequest[] = [];
   private urlTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly gate = new BusyGate((message, failure) => new PublishedError(message, failure));
   private running = 0;
   private runningBackground = 0;
   private waiting: SlotWait[] = [];
@@ -195,29 +200,37 @@ class ObjectFetcher {
     this.concurrency = Math.max(1, o.concurrency ?? 6);
   }
 
-  /** Downloads and checks an object (one more try with a renewed URL after a refusal or a hash mismatch), and caches it. An empty `sha256` is not checked or cached. */
+  /** Downloads and checks an object (one more try with a renewed URL after a refusal or a hash mismatch, a few after a busy answer), and caches it. An empty `sha256` is not checked or cached. */
   async download(object: PublishedObject, type: string, what: string, signal: AbortSignal, lane: () => number): Promise<ArrayBuffer> {
     this.stats.downloads++;
     for (let attempt = 0; ; attempt++) {
       const renew = attempt > 0;
       if (renew) this.stats.renewals++;
-      const url = await this.urlFor(object, renew, signal);
-      const outcome = await this.withSlot(lane, signal, async () => {
-        this.stats.requests++;
-        const res = await this.fetchImpl(url, { signal, cache: 'no-store', credentials: 'omit' });
-        if (REFUSED.has(res.status)) return { refused: res.status } as const;
-        if (!res.ok) throw new PublishedError(`${what}: HTTP ${res.status}`);
-        return { bytes: await res.arrayBuffer() } as const;
+      const outcome = await this.gate.run(what, signal, () => lane() === BACKGROUND, async (sent) => {
+        const url = await this.urlFor(object, renew, signal);
+        return this.withSlot(lane, signal, async () => {
+          // a pause that began while this one waited for its URL or a slot
+          if (!sent()) return BusyGate.AGAIN;
+          this.stats.requests++;
+          const res = await this.fetchImpl(url, { signal, cache: 'no-store', credentials: 'omit' });
+          if (REFUSED.has(res.status)) return { refused: res.status } as const;
+          if (!res.ok) {
+            const failure = failureOfResponse(res);
+            if (failure.reason === 'busy') this.stats.busy++;
+            throw new PublishedError(`${what}: HTTP ${res.status}`, failure);
+          }
+          return { bytes: await res.arrayBuffer() } as const;
+        });
       });
       if ('refused' in outcome) {
         if (attempt === 0) continue;
-        throw new PublishedError(`${what}: HTTP ${outcome.refused} (refused again with a renewed URL)`);
+        throw new PublishedError(`${what}: HTTP ${outcome.refused} (refused again with a renewed URL)`, { status: outcome.refused });
       }
       const bytes = outcome.bytes;
       if (object.sha256 && (await sha256Hex(bytes)) !== object.sha256) {
         this.stats.integrityFailures++;
         if (attempt === 0) continue;
-        throw new PublishedError(`${what}: the downloaded bytes do not match their SHA-256 (twice)`);
+        throw new PublishedError(`${what}: the downloaded bytes do not match their SHA-256 (twice)`, { reason: 'broken' });
       }
       this.stats.bytes += bytes.byteLength;
       if (this.cache && object.sha256) {
@@ -233,6 +246,11 @@ class ObjectFetcher {
       }
       return bytes;
     }
+  }
+
+  /** Ends a pause of a busy server for one request. */
+  retry(): void {
+    this.gate.retry();
   }
 
   /** Whether the object is in the cache, once its write (if under way) has ended. */
@@ -288,7 +306,7 @@ class ObjectFetcher {
         const url = urls.get(r.object.key);
         if (r.signal.aborted) r.reject(abortError());
         else if (url) r.resolve(url);
-        else r.reject(new PublishedError(`${r.object.key}: no URL from the resolver`));
+        else r.reject(new PublishedError(`${r.object.key}: no URL from the resolver`, { reason: 'missing' }));
       }
     } catch (err) {
       for (const r of batch) r.reject(r.signal.aborted ? abortError() : err);
@@ -363,6 +381,11 @@ export class PublishedSource implements TileSource {
     this.index = index;
     this.credits = index.credits;
     this.fetcher = fetcher;
+  }
+
+  /** The player asks again (`TileSource.retry`). */
+  retry(): void {
+    this.fetcher.retry();
   }
 
   /** Counters since `open` (the catalog and index reads included). */

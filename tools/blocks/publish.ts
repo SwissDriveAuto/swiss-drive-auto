@@ -6,7 +6,9 @@
  *
  * This is the boundary of what leaves the owner's machine: files are listed
  * from the manifest (an allow-list), never by walking the folder; the
- * manifest is rebuilt from classified fields only.
+ * manifest is rebuilt from classified fields only. From the data folder of
+ * the build only the files with OpenStreetMap data leave, those the manifest
+ * names and `SOURCE_DATA` allows, so that a host can offer them (ODbL 4.6).
  */
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
@@ -18,7 +20,7 @@ import { currentCredits, lacksOpenRoads, OPEN_DATA_COLLECTION, OSM_CREDIT, osmDa
 import { packageFile } from '../lib/package-path.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type OsmRecord, type SurveyRecord, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
-import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
+import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence, type SourceDataFile } from './publish-format.ts';
 import { publishedRaceBuild } from '../map/world/race-build.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
 import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type PlaceOverviewPart } from './place-overview.ts';
@@ -28,7 +30,7 @@ export { buildPlaceOverview, OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN, PLACE_
 /** The layers of a world package a publish can include (manifest keys). */
 export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address', 'objects', 'rails'] as const;
 export type Layer = (typeof LAYERS)[number];
-/** Published unless asked otherwise: everything except the aerial imagery, the address layer, the street objects of OpenStreetMap (#58) and the rail paths, which are new. */
+/** Published unless asked otherwise: everything except the aerial imagery, the address layer, the street objects of OpenStreetMap (they bring the ODbL: name them) and the rail paths, which are new. */
 export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address' && l !== 'objects' && l !== 'rails');
 
 /**
@@ -53,6 +55,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   attribution: 'keep',
   survey: 'keep', // the layers not published are taken out (publishedSurvey); terms and credits
   osm: 'keep', // as the survey (publishedOsm); terms, credit and licence
+  osmFiles: 'drop', // paths in the data folder; the files of the published ODbL layers are in the index (credits.licences[].data)
   terrain: 'layer',
   ground: 'layer',
   imagery: 'layer',
@@ -77,6 +80,12 @@ export interface PlannedFile extends IndexedFile {
   layer: Layer;
 }
 
+/** A source file with OpenStreetMap data that a block publishes beside its layers. */
+export interface PlannedData extends SourceDataFile {
+  /** Where it is in the data folder of the build. */
+  path: string;
+}
+
 export interface ExcludedFile {
   path: string;
   reason: string;
@@ -91,6 +100,8 @@ export interface BlockPlan {
   indexBytes: Uint8Array;
   manifestBytes: Uint8Array;
   files: PlannedFile[];
+  /** The source files behind the ODbL layers, from the data folder. */
+  data: PlannedData[];
   excluded: ExcludedFile[];
   /** Top-level manifest fields: removed, changed (with why) and kept. */
   manifestDiff: { removed: string[]; changed: string[] };
@@ -253,11 +264,11 @@ const LOCAL_FILES: Record<string, string> = { 'build-state.json': 'build state (
  * The share-alike licences of the published layers. A layer that holds any data of such a source is under its licence as
  * a whole. In a block with OpenStreetMap roads or buildings that is every layer but the aerial imagery: the terrain is
  * fitted to the roads and cleared of the buildings, the tunnels follow the roads, and the ground, the map and the
- * address line are made from both. OpenStreetMap data added to a block of other sources (`osm` of the manifest) puts
+ * address line are made from both. The rail paths are not, when the build says they are of surveyed tracks only. OpenStreetMap data added to a block of other sources (`osm` of the manifest) puts
  * only the layers named there under it.
  */
-export function layerLicences(sources: readonly SourceTerms[], published: readonly Layer[], osm?: OsmRecord): LayerLicence[] {
-  const all = published.filter((l) => l !== 'imagery');
+export function layerLicences(sources: readonly SourceTerms[], published: readonly Layer[], osm?: OsmRecord, surveyedRails = false): LayerLicence[] {
+  const all = published.filter((l) => l !== 'imagery' && !(l === 'rails' && surveyedRails));
   const added = published.filter((l) => Object.hasOwn(osm ?? {}, l));
   const licences = new Map<string, LayerLicence>();
   for (const [list, layers] of [[sources, all], [osmDatasets(osm).flatMap((d) => termsOf(d)!), added]] as const)
@@ -279,12 +290,39 @@ function creditsOf(m: WorldManifest, published: readonly Layer[]): Credits {
   if (lacksOpenRoads(m) && (fromRoads.length || !own.some((s) => s.shareAlike))) throw new Error(`the manifest names open data or OpenStreetMap, but not whether ${fromRoads.join(', ') || 'the terrain'} holds OpenStreetMap data: build the block again (npm run blocks -- build), which writes its sources anew`);
   const uncredited = [...new Set(datasets.flatMap((d) => termsOf(d)!.filter((s) => !s.credited(attribution, d.dates))))];
   if (uncredited.length) throw new Error(`the manifest's attribution lacks the credit of ${uncredited.map((s) => `${s.name} ("${s.credit}")`).join(', ')}: import the open data again (npm run osm:import) and build the block again`);
-  const licences = layerLicences(own, published, m.osm);
+  const licences = layerLicences(own, published, m.osm, m.rails?.surveyed === true);
   return { attribution, datasets, terms: [...new Set(sources.flatMap((s) => s.terms))], ...(licences.length ? { licences } : {}) };
 }
 
+/**
+ * The only files of a data folder that may leave: what tools/osm-additions cuts, and the files tools/osm-import writes
+ * with OpenStreetMap data in them (never its rasters, and never a file of swisstopo's own download).
+ */
+const SOURCE_DATA = /^(org\.openstreetmap\.additions\/[A-Za-z0-9_-]+\.gpkg|ch\.swisstopo\.[a-z0-9_.-]+\/osm_[A-Za-z0-9_-]+\.(gpkg|citygml|csv)\.zip)$/;
+
+/** The source files behind the layers under a share-alike licence, checked against what the build recorded (`osmFiles`). */
+async function sourceData(raw: unknown, licences: readonly LayerLicence[], swisstopoDir: string | undefined): Promise<PlannedData[]> {
+  if (!licences.length) return [];
+  const layers = [...new Set(licences.flatMap((l) => l.layers))];
+  const record = isObject(raw) ? raw : {};
+  const isEntry = (e: unknown): e is { path: string; sha256: string; size: number } => isObject(e) && typeof e.path === 'string' && typeof e.sha256 === 'string' && /^[0-9a-f]{64}$/.test(e.sha256) && typeof e.size === 'number';
+  const unrecorded = layers.filter((l) => !(Array.isArray(record[l]) && record[l].length && record[l].every(isEntry)));
+  if (unrecorded.length) throw new Error(`the manifest does not say which files the layer(s) ${unrecorded.join(', ')} were made from, which the ODbL asks you to offer: build the block again (npm run blocks -- build)`);
+  if (!swisstopoDir) throw new Error('the block has layers under the ODbL: name the data folder it was built from (--data-dir; swisstopoDir in the library), whose files are published with it');
+  const out = new Map<string, PlannedData>();
+  for (const e of layers.flatMap((l) => record[l] as { path: string; sha256: string; size: number }[])) {
+    if (out.has(e.path)) continue;
+    if (!SOURCE_DATA.test(e.path)) throw new Error(`manifest osmFiles: ${JSON.stringify(e.path)} is not a source file with OpenStreetMap data`);
+    const bytes = await packageFile(swisstopoDir, e.path).then((f) => readFile(f), () => undefined);
+    if (!bytes || sha256(bytes) !== e.sha256) throw new Error(`${e.path} is not in ${swisstopoDir} as the block was built from it: name its data folder with --data-dir, or build the block again`);
+    const name = e.path.slice(e.path.lastIndexOf('/') + 1);
+    out.set(e.path, { path: e.path, name, sha256: e.sha256, size: bytes.length, type: contentTypeFor(name) });
+  }
+  return [...out.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
 /** Plans one block: reads and hashes the files its manifest references; nothing is uploaded. */
-export async function planBlock(mapDir: string, block: string, layers: readonly Layer[] = DEFAULT_LAYERS): Promise<BlockPlan> {
+export async function planBlock(mapDir: string, block: string, layers: readonly Layer[] = DEFAULT_LAYERS, swisstopoDir?: string): Promise<BlockPlan> {
   const id = parseBlockId(block);
   if (`${id.e / 1000}-${id.n / 1000}` !== block) throw new Error(`${block}: not a block id`);
   // the map folder may be a link (data/ is one); the block folder must be its real child, not a link elsewhere
@@ -346,6 +384,18 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
   for (const p of await walk(dir)) if (!seen.has(p)) excluded.push({ path: p, reason: forbidden(p) ?? 'not referenced by the manifest' });
 
   const manifestBytes = json(manifest);
+  let credits: Credits;
+  let data: PlannedData[];
+  try {
+    credits = creditsOf(manifest, LAYERS.filter((l) => published.get(l)?.length));
+    data = await sourceData(raw.osmFiles, credits.licences ?? [], swisstopoDir);
+  } catch (err) {
+    throw new Error(`${block}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (data.length) {
+    const offered = data.map(({ name, sha256, size, type }) => ({ name, sha256, size, type }));
+    credits = { ...credits, licences: credits.licences!.map((l) => ({ ...l, data: offered })) };
+  }
   const body = {
     format: BLOCK_INDEX_FORMAT,
     version: BLOCK_INDEX_VERSION as typeof BLOCK_INDEX_VERSION,
@@ -354,13 +404,7 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
     origin: { e0: manifest.origin.e0, n0: manifest.origin.n0 },
     coverage,
     worldFormatVersion: manifest.version,
-    credits: ((): Credits => {
-      try {
-        return creditsOf(manifest, LAYERS.filter((l) => published.get(l)?.length));
-      } catch (err) {
-        throw new Error(`${block}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    })(),
+    credits,
     manifest: { sha256: sha256(manifestBytes), size: manifestBytes.length, type: 'application/json' },
     files: Object.fromEntries(files.map((f) => [f.path, { sha256: f.sha256, size: f.size, type: f.type }])),
   };
@@ -368,7 +412,7 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
   const revision = `${date}-${sha256(json(body)).slice(0, 12)}`;
   const { format, version, block: b, ...rest } = body;
   const index: BlockIndex = { format, version, block: b, revision, ...rest };
-  return { block, revision, index, indexBytes: json(index), manifestBytes, files, excluded, manifestDiff: diff };
+  return { block, revision, index, indexBytes: json(index), manifestBytes, files, data, excluded, manifestDiff: diff };
 }
 
 export interface PublishOptions {
@@ -376,6 +420,8 @@ export interface PublishOptions {
   mapDir: string;
   blocks: string[];
   store: ObjectWriter;
+  /** The data folder's source files the blocks were built from (`data/swisstopo`): needed for blocks with ODbL layers. */
+  swisstopoDir?: string;
   layers?: readonly Layer[];
   /** Plan and compare with the store, upload nothing. */
   dryRun?: boolean;
@@ -407,6 +453,8 @@ export interface BlockResult {
   uploadedBytes: number;
   present: number;
   perLayer: Record<string, { files: number; bytes: number; new: number }>;
+  /** The source files behind the ODbL layers (also in the index, `credits.licences[].data`). */
+  data: { name: string; size: number; new: boolean }[];
   excluded: ExcludedFile[];
   manifestDiff: BlockPlan['manifestDiff'];
   /** The credits, terms and layer licences of the block's index. */
@@ -474,12 +522,17 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
   const results: BlockResult[] = [];
 
   for (const block of opts.blocks) {
-    const plan = await planBlock(opts.mapDir, block, layers);
+    const plan = await planBlock(opts.mapDir, block, layers, opts.swisstopoDir);
     log(`${block}: revision ${plan.revision}, ${plan.files.length} files`);
     const dir = await realpath(path.join(opts.mapDir, block));
     // one object per content: files with the same bytes share it
-    const objects = new Map<string, { key: string; path: string; size: number; type: string; sha256: string }>();
-    for (const f of plan.files) objects.set(fileKey(f.sha256, f.path), { key: fileKey(f.sha256, f.path), path: f.path, size: f.size, type: f.type, sha256: f.sha256 });
+    const objects = new Map<string, { key: string; path: string; source: string; size: number; type: string; sha256: string }>();
+    const add = (f: IndexedFile & { path: string }, root: string): void => {
+      const key = fileKey(f.sha256, f.path);
+      objects.set(key, { key, path: f.path, source: path.join(root, ...f.path.split('/')), size: f.size, type: f.type, sha256: f.sha256 });
+    };
+    for (const f of plan.files) add(f, dir);
+    for (const f of plan.data) add(f, opts.swisstopoDir!);
     const manifestKey = fileKey(plan.index.manifest.sha256, 'manifest.json');
     const missing = new Set<string>();
     await pool([...objects.values()], concurrency * 2, async (o) => {
@@ -512,6 +565,7 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
       uploadedBytes: newObjects.reduce((a, o) => a + o.size, 0) + (manifestNew ? plan.manifestBytes.length : 0) + (indexNew ? plan.indexBytes.length : 0),
       present: objects.size - newObjects.length,
       perLayer,
+      data: plan.data.map((f) => ({ name: f.name, size: f.size, new: missing.has(fileKey(f.sha256, f.path)) })),
       excluded: plan.excluded,
       manifestDiff: plan.manifestDiff,
       credits: plan.index.credits,
@@ -523,7 +577,7 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
     // files, then the manifest, then the index: an index never names an object that is not there
     let done = 0;
     await pool(newObjects, concurrency, async (o) => {
-      const bytes = new Uint8Array(await readFile(path.join(dir, ...o.path.split('/'))));
+      const bytes = new Uint8Array(await readFile(o.source));
       if (sha256(bytes) !== o.sha256) throw new Error(`${block}: ${o.path} changed while publishing; run again`);
       await store.put(o.key, bytes, { contentType: o.type, cacheControl });
       if (++done % 500 === 0) log(`${block}: ${done}/${newObjects.length} uploaded`);
@@ -541,7 +595,7 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
     for (const o of sample) {
       const got = await store.getBytes(o.key);
       if (got && sha256(got) === o.sha256) continue;
-      const bytes = new Uint8Array(await readFile(path.join(dir, ...o.path.split('/'))));
+      const bytes = new Uint8Array(await readFile(o.source));
       if (sha256(bytes) !== o.sha256) throw new Error(`${block}: ${o.path} changed while publishing; run again`);
       await store.put(o.key, bytes, { contentType: o.type, cacheControl });
       const again = await store.getBytes(o.key);

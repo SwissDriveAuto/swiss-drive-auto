@@ -108,6 +108,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Çömeliyorsun',
   'game.crouch.off': 'Ayaktasın',
   'game.crouch.tooLow': 'Burada ayağa kalkmak için yer çok alçak',
+  'game.train.start': '{keys}: treni hareket ettir ve onunla git',
+  'game.train.riding': '{stop}: dur veya devam et; {leave}: in',
+  'game.train.stops': 'Tren duruyor',
+  'game.train.goesOn': 'Tren devam ediyor',
+  'game.train.lineEnds': 'Hat burada bitiyor: treni diğer ucundan hareket ettir',
+  'game.train.noExit': 'Tren tünelden veya köprüden çıkınca in',
   'game.drive.reset': 'Araba yola geri kondu',
   'game.drive.noReset': 'Arabayı koymak için yakında yol yok',
   'game.drive.needsMap': 'Sürüş için harita gerekir: görüntüleyiciyi MAP_DIR ile başlat',
@@ -148,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (kaydedilmiş)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Buradaki harita verisi yüklenemedi (bağlantı mı koptu?). Araç bekliyor; yükleme kendiliğinden yeniden denenecek.',
-  'game.dataWait.loading': 'Buradaki harita verisi yükleniyor… araç bekliyor.',
+  'game.dataWait.loading': 'İlerideki harita yükleniyor… Araç bekliyor.',
+  'game.dataWait.block': 'İlerideki harita yükleniyor: blok {block}…',
+  'game.dataWait.slow': 'Bu her zamankinden uzun sürüyor. Araç bekliyor; harita kendiliğinden yüklenmeye devam ediyor.',
+  'game.dataWait.offline': 'Bağlantı mı koptu? Araç bekliyor; bağlantı geri gelir gelmez harita yüklenmeye devam edecek.',
+  'game.dataWait.missing': 'Burada haritanın bir parçası eksik. Sürmeye devam edebilirsin.',
 
   // the gamepad
   'game.pad.fallbackName': 'oyun kumandası',

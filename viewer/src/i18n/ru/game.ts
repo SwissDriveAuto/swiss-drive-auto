@@ -110,6 +110,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Присед',
   'game.crouch.off': 'Стоя',
   'game.crouch.tooLow': 'Здесь слишком низко, чтобы встать',
+  'game.train.start': '{keys}: запустить поезд и поехать на нём',
+  'game.train.riding': '{stop}: остановить или ехать дальше; {leave}: выйти',
+  'game.train.stops': 'Поезд останавливается',
+  'game.train.goesOn': 'Поезд едет дальше',
+  'game.train.lineEnds': 'Здесь путь кончается: запусти поезд с другого конца',
+  'game.train.noExit': 'Выходи, когда поезд выедет из туннеля или с моста',
   'game.drive.reset': 'Машина возвращена на дорогу',
   'game.drive.noReset': 'Рядом нет дороги, куда можно поставить машину',
   'game.drive.needsMap': 'Для вождения нужна карта: запусти просмотрщик с MAP_DIR',
@@ -150,8 +156,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (запись)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Не удалось загрузить данные карты в этом месте (пропало соединение?). Транспорт ждёт; загрузка повторится автоматически.',
-  'game.dataWait.loading': 'Загрузка данных карты в этом месте… транспорт ждёт.',
+  'game.dataWait.loading': 'Загружается карта впереди… Транспорт ждёт.',
+  'game.dataWait.block': 'Загружается карта впереди: блок {block}…',
+  'game.dataWait.slow': 'Это занимает больше времени, чем обычно. Транспорт ждёт; карта продолжает загружаться сама.',
+  'game.dataWait.offline': 'Пропало соединение? Транспорт ждёт; загрузка карты продолжится, как только соединение восстановится.',
+  'game.dataWait.missing': 'Здесь не хватает части карты. Можно ехать дальше.',
 
   // the gamepad
   'game.pad.fallbackName': 'геймпад',

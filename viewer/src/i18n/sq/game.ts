@@ -108,6 +108,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'I përkulur',
   'game.crouch.off': 'Në këmbë',
   'game.crouch.tooLow': 'Shumë ulët për t’u ngritur në këmbë këtu',
+  'game.train.start': '{keys}: nis trenin dhe udhëto me të',
+  'game.train.riding': '{stop}: ndalo ose vazhdo; {leave}: zbrit',
+  'game.train.stops': 'Treni ndalon',
+  'game.train.goesOn': 'Treni vazhdon',
+  'game.train.lineEnds': 'Linja mbaron këtu: nise trenin nga skaji tjetër',
+  'game.train.noExit': 'Zbrit kur treni të ketë dalë nga tuneli ose nga ura',
   'game.drive.reset': 'Makina u kthye në rrugë',
   'game.drive.noReset': 'Nuk ka rrugë afër për të vendosur makinën',
   'game.drive.needsMap': 'Ngasja kërkon një hartë: nis shikuesin me MAP_DIR',
@@ -148,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (i regjistruar)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Të dhënat e hartës këtu nuk u ngarkuan (u ndërpre lidhja?). Mjeti pret; ngarkimi provohet sërish vetë.',
-  'game.dataWait.loading': 'Po ngarkohen të dhënat e hartës këtu… mjeti pret.',
+  'game.dataWait.loading': 'Po ngarkohet harta përpara… Mjeti pret.',
+  'game.dataWait.block': 'Po ngarkohet harta përpara: blloku {block}…',
+  'game.dataWait.slow': 'Po zgjat më shumë se zakonisht. Mjeti pret; harta vazhdon të ngarkohet vetë.',
+  'game.dataWait.offline': 'U ndërpre lidhja? Mjeti pret; harta vazhdon të ngarkohet sapo të kthehet lidhja.',
+  'game.dataWait.missing': 'Këtu mungon një pjesë e hartës. Mund të vazhdosh të ngasësh.',
 
   // the gamepad
   'game.pad.fallbackName': 'levë loje',

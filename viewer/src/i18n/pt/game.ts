@@ -108,6 +108,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Agachado',
   'game.crouch.off': 'De pé',
   'game.crouch.tooLow': 'Demasiado baixo para ficar de pé aqui',
+  'game.train.start': '{keys}: pôr o comboio a andar e ir com ele',
+  'game.train.riding': '{stop}: parar ou continuar; {leave}: sair',
+  'game.train.stops': 'O comboio para',
+  'game.train.goesOn': 'O comboio continua',
+  'game.train.lineEnds': 'A linha acaba aqui: põe o comboio a andar na outra ponta',
+  'game.train.noExit': 'Sai quando o comboio estiver fora do túnel ou da ponte',
   'game.drive.reset': 'Carro reposto na estrada',
   'game.drive.noReset': 'Não há nenhuma estrada perto onde repor o carro',
   'game.drive.needsMap': 'Para conduzir é preciso um mapa: inicia o visualizador com MAP_DIR',
@@ -148,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (gravado)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Não foi possível carregar os dados do mapa aqui (ligação perdida?). O veículo espera; o carregamento volta a ser tentado automaticamente.',
-  'game.dataWait.loading': 'A carregar os dados do mapa aqui… o veículo espera.',
+  'game.dataWait.loading': 'A carregar o mapa mais à frente… O veículo espera.',
+  'game.dataWait.block': 'A carregar o mapa mais à frente: bloco {block}…',
+  'game.dataWait.slow': 'Está a demorar mais do que o normal. O veículo espera; o mapa continua a carregar sozinho.',
+  'game.dataWait.offline': 'Ligação perdida? O veículo espera; o mapa continua a carregar assim que a ligação voltar.',
+  'game.dataWait.missing': 'Falta aqui uma parte do mapa. Podes continuar a conduzir.',
 
   // the gamepad
   'game.pad.fallbackName': 'comando',

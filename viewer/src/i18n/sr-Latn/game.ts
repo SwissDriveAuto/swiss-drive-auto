@@ -109,6 +109,12 @@ export const game: Messages<typeof en> = {
   'game.crouch.on': 'Čučiš',
   'game.crouch.off': 'Stojiš',
   'game.crouch.tooLow': 'Ovde je prenisko da se uspraviš',
+  'game.train.start': '{keys}: pokreni voz i pođi njime',
+  'game.train.riding': '{stop}: zaustavi ili nastavi; {leave}: siđi',
+  'game.train.stops': 'Voz se zaustavlja',
+  'game.train.goesOn': 'Voz nastavlja',
+  'game.train.lineEnds': 'Pruga se ovde završava: pokreni voz s drugog kraja',
+  'game.train.noExit': 'Siđi kad voz izađe iz tunela ili pređe most',
   'game.drive.reset': 'Auto je vraćen na put',
   'game.drive.noReset': 'U blizini nema puta na koji bi se auto postavio',
   'game.drive.needsMap': 'Za vožnju je potrebna mapa: pokreni prikazivač sa MAP_DIR',
@@ -149,8 +155,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (snimljen)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Podaci mape za ovo mesto nisu mogli da se učitaju (prekinuta veza?). Vozilo čeka; učitavanje se samo ponavlja.',
-  'game.dataWait.loading': 'Učitavanje podataka mape za ovo mesto… vozilo čeka.',
+  'game.dataWait.loading': 'Učitava se mapa ispred tebe… Vozilo čeka.',
+  'game.dataWait.block': 'Učitava se mapa ispred tebe: blok {block}…',
+  'game.dataWait.slow': 'Ovo traje duže nego obično. Vozilo čeka; mapa se i dalje sama učitava.',
+  'game.dataWait.offline': 'Prekinuta veza? Vozilo čeka; mapa nastavlja da se učitava čim se veza vrati.',
+  'game.dataWait.missing': 'Ovde nedostaje deo mape. Možeš da voziš dalje.',
 
   // the gamepad
   'game.pad.fallbackName': 'gejmped',

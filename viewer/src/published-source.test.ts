@@ -5,6 +5,7 @@ import { CATALOG_KEY, fileKey, indexKey, type BlockIndex, type Catalog } from '.
 import { TILE_FLAG_GROUND, WORLD_FORMAT, type WorldManifest } from '../../tools/map/world/types.ts';
 import { areaFiles } from './area-files.ts';
 import { memoryContentCache, memoryRecords } from './content-cache.ts';
+import { failureOf } from './load-failure.ts';
 import { baseUrlResolver, PublishedSource, type PublishedSourceOptions, type Resolver } from './published-source.ts';
 
 /** A fictional block (made-up numbers): a root terrain tile and its four children, one tile per layer. */
@@ -405,4 +406,34 @@ test('preload lists a file that could not be kept in the cache as failed', async
   const r = await src.preload([{ e: 2596000, n: 1204000, radius: 100 }]);
   assert.equal(r.downloaded, 0);
   assert.equal(r.failed.length, r.files);
+});
+
+test('a failure keeps its reason; a busy server is asked again after its pause, not by every waiting read', async () => {
+  const s = setup();
+  const src = await s.open();
+  const files = FILES.filter((f) => !f.startsWith('shared/'));
+  s.srv.refuse = { n: 1, status: 429 };
+  const n = s.srv.requests.length;
+  const got = await Promise.all(files.map((f) => src.fetch(f)));
+  assert.deepEqual(got.map(text), files.map((f) => `bytes of ${f}`));
+  assert.equal(src.stats.busy, 1);
+  assert.equal(s.srv.requests.length, n + files.length + 1);
+
+  const why = (file: string) => src.fetch(file).then(() => 'loaded', (err: unknown) => failureOf(err).reason);
+  await s.cache.delete!(s.index.files['shared/a.bin']!.sha256);
+  s.srv.refuse = { n: 2, status: 403 };
+  assert.equal(await why('shared/a.bin'), 'refused');
+  s.srv.corrupt = 2;
+  assert.equal(await why('shared/a.bin'), 'broken');
+  s.srv.offline = true;
+  assert.equal(await why('shared/a.bin'), 'network');
+  s.srv.offline = false;
+  s.objects.delete(fileKey(s.index.files['shared/a.bin']!.sha256, 'shared/a.bin'));
+  assert.equal(await why('shared/a.bin'), 'missing');
+});
+
+test('a file the resolver has no URL for counts as missing', async () => {
+  const s = setup();
+  const src = await s.open({ resolve: async (objects) => new Map(objects.filter((o) => o.key.startsWith('indexes/')).map((o) => [o.key, BASE + o.key])) });
+  assert.equal(await src.fetch('shared/a.bin').catch((err: unknown) => failureOf(err).reason), 'missing');
 });

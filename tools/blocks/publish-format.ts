@@ -24,6 +24,12 @@ export interface IndexedFile {
   type: string;
 }
 
+/** A source file behind the layers of a share-alike licence, in the store under `fileKey(sha256, name)`. */
+export interface SourceDataFile extends IndexedFile {
+  /** The name to offer it under, e.g. "2592-1200-0123456789ab.gpkg". */
+  name: string;
+}
+
 /** A share-alike licence that covers whole layers of a block. */
 export interface LayerLicence {
   /** SPDX id, e.g. "ODbL-1.0". */
@@ -34,6 +40,11 @@ export interface LayerLicence {
   layers: string[];
   /** The open tools that made these layers from the source data (ODbL 4.6: the method of the changes). */
   tools: string;
+  /**
+   * The files with OpenStreetMap data that these layers were made from (ODbL 4.6): a host offers them for download,
+   * free of charge. Absent in indexes published before it existed.
+   */
+  data?: SourceDataFile[];
 }
 
 /** Credits a client must show with the map, and the source datasets they cover. */
