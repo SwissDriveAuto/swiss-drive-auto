@@ -37,14 +37,15 @@ interface Joint {
 }
 
 const cell = (v: number): number => Math.round(v);
-const joints = new WeakMap<RailNet, Map<string, Joint[]>>();
+const joints = new WeakMap<RailNet, { by: Map<string, Joint[]>; tracks: number }>();
 
-/** The ends and the switches of all tracks by their place (made once for a net). */
+/** The ends and the switches of all tracks by their place (each track once: the net grows). */
 function jointsOf(net: RailNet): Map<string, Joint[]> {
-  let by = joints.get(net);
-  if (by) return by;
-  joints.set(net, (by = new Map()));
-  for (const [track, t] of net.tracks.entries())
+  const known = joints.get(net) ?? { by: new Map<string, Joint[]>(), tracks: 0 };
+  joints.set(net, known);
+  const { by } = known;
+  for (; known.tracks < net.tracks.length; known.tracks++) {
+    const [track, t] = [known.tracks, net.tracks[known.tracks]!];
     for (const s of new Set([0, ...t.switches, t.length])) {
       const p = placeOn(t, s);
       const key = `${cell(p.x)},${cell(p.z)}`;
@@ -52,6 +53,7 @@ function jointsOf(net: RailNet): Map<string, Joint[]> {
       if (list) list.push({ track, s });
       else by.set(key, [{ track, s }]);
     }
+  }
   return by;
 }
 
@@ -70,7 +72,7 @@ function beyond(net: RailNet, track: number, dir: 1 | -1): { track: number; s: n
         if (Math.hypot(q.x - p.x, q.z - p.z) > TOUCH || Math.abs(q.y - p.y) > 1.5) continue;
         for (const d of [1, -1] as const) {
           // nothing is left of the track that way
-          if (d > 0 ? t.length - c.s < 1 : c.s < 1) continue;
+          if (d > 0 ? t.length - c.s < 0.02 : c.s < 0.02) continue;
           const turn = Math.acos(Math.max(-1, Math.min(1, dir * d * (p.dx * q.dx + p.dz * q.dz))));
           const cost = turn + (t.kind === 'siding' ? 1 : 0);
           if (turn < MAX_TURN && (!best || cost < best.cost)) best = { ...c, dir: d, cost };
@@ -79,8 +81,8 @@ function beyond(net: RailNet, track: number, dir: 1 | -1): { track: number; s: n
   return best;
 }
 
-/** The way through the place `at` of a track, in the direction of the track. */
-export function routeThrough(net: RailNet, track: number, at: number): Route {
+/** The way through the place `at` of a track, in the direction of the track; `reach`: no further track is added beyond this, m. */
+export function routeThrough(net: RailNet, track: number, at: number, reach = REACH): Route {
   type Part = { track: number; from: number; to: number };
   const half = (dir: 1 | -1): Part[] => {
     const out: Part[] = [];
@@ -88,7 +90,7 @@ export function routeThrough(net: RailNet, track: number, at: number): Route {
     let cur: { track: number; s: number; dir: 1 | -1 } | undefined = { track, s: at, dir };
     let length = 0;
     // (a ring is gone round once)
-    while (cur && length < REACH && !seen.has(`${cur.track}:${cur.dir}`)) {
+    while (cur && length < reach && !seen.has(`${cur.track}:${cur.dir}`)) {
       seen.add(`${cur.track}:${cur.dir}`);
       const to: number = cur.dir > 0 ? net.tracks[cur.track]!.length : 0;
       out.push({ track: cur.track, from: cur.s, to });
@@ -140,6 +142,14 @@ export function routeThrough(net: RailNet, track: number, at: number): Route {
   route.spans.sort((a, b) => a[0] - b[0]);
   route.switches.sort((a, b) => a - b);
   route.stops.sort((a, b) => a.at - b.at);
+  // a station on the border of two blocks has a stop on the part of the track in each
+  for (let i = route.stops.length - 1; i > 0; i--) {
+    const [p, q] = [route.stops[i - 1]!, route.stops[i]!];
+    if (p.name !== q.name || q.at - p.at > 500) continue;
+    const parts = [p, q].flatMap((s) => (s.platform ? [s.platform] : []));
+    if (parts.length) p.platform = [Math.min(...parts.map((s) => s[0])), Math.max(...parts.map((s) => s[1]))];
+    route.stops.splice(i, 1);
+  }
   return route;
 }
 

@@ -41,7 +41,7 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 18, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, rails: 1, dhm25: 1, 'roads-national': 16, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 18, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, rails: 2, dhm25: 1, 'roads-national': 16, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -642,7 +642,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'rails',
       kind: 'rails',
-      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}${widthsKey}${ringsKey}`,
+      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}`,
       deps: [],
       priority: -0.5,
       def: () => ({ kind: 'rails' }),
@@ -698,7 +698,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const rails = layers.has('rails') ? state.jobs.rails?.result : undefined;
   if (rails?.files.length) {
     const n = (k: string, digits = 0) => (rails[k] as number).toFixed(digits);
-    log(`rails: ${n('paths')} paths, ${(Number(n('length')) / 1000).toFixed(1)} km, ${n('tunnels')} tunnels (${(Number(n('tunnel')) / 1000).toFixed(1)} km), ${n('stations')} stations; steepest 100 m of a main line ${((rails.steepest as number) * 100).toFixed(1)} %, ${((rails.steep as number) * 100).toFixed(2)} % of them above 3 %`);
+    log(`rails: ${n('paths')} paths, ${(Number(n('length')) / 1000).toFixed(1)} km, ${n('tunnels')} tunnels (${(Number(n('tunnel')) / 1000).toFixed(1)} km), ${n('stations')} stations; steepest 100 m of a main line ${((rails.steepest as number) * 100).toFixed(1)} %, ${((rails.steep as number) * 100).toFixed(2)} % of them above 3 %${rails.skipped ? `; ${n('skipped')} open data lines left out: no terrain heights there` : ''}`);
   }
   if (run.failed.length || run.left) {
     log('the manifest has no race build: the build is not complete');

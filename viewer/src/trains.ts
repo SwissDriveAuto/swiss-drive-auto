@@ -276,13 +276,15 @@ export class Trains implements CollisionWorld {
           // the regional train takes the shortest platform, and leaves the long ones
           stops.sort((p, q) => (p.platform ? p.platform[1] - p.platform[0] : 1e4) - (q.platform ? q.platform[1] - q.platform[0] : 1e4));
           for (const s of stops) {
-            const track = net.tracks[s.track]!;
-            const at = standAt(track, { name: station.name, at: s.at, ...(s.platform ? { platform: s.platform } : {}) }, length);
-            if (at === undefined || inTunnel(track, at - length / 2) || inTunnel(track, at + length / 2)) continue;
+            // (first only the way around the station)
+            const route = routeThrough(net, s.track, s.at, 1000);
+            const stop = route.stops.find((q) => q.name === station.name && Math.abs(q.at - route.start) < 500);
+            const at = stop && standAt(route, stop, length);
+            if (at === undefined || inTunnel(route, at - length / 2) || inTunnel(route, at + length / 2)) continue;
             // it would close the road at a level crossing
-            if (track.spans.some(([from, to, on]) => on === 'street' && to > at - length / 2 - 5 && from < at + length / 2 + 5)) continue;
-            const route = routeThrough(net, s.track, at);
-            const t = new Train(kind, route, route.start);
+            if (route.spans.some(([from, to, on]) => on === 'street' && to > at - length / 2 - 5 && from < at + length / 2 + 5)) continue;
+            const whole = routeThrough(net, s.track, s.at);
+            const t = new Train(kind, whole, whole.start + at - route.start);
             t.place();
             if (!this.touches(t)) return t;
           }
