@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { blockRect, type Block } from '../lib/blocks.ts';
 import { formatBytes } from '../lib/format.ts';
 import { polygonIntersectsRect, type MultiPolygon, type Polygon, type Rect } from '../lib/geometry.ts';
@@ -85,6 +86,26 @@ function rowOrder(a: CutRow, b: CutRow): number {
   return KIND_ORDER.indexOf(a.values[0]!) - KIND_ORDER.indexOf(b.values[0]!) || a.box[0] - b.box[0] || a.box[2] - b.box[2] || Buffer.compare(a.blob, b.blob) || (a.values.join() < b.values.join() ? -1 : 1);
 }
 
+/** Whether a segment of the line (x, y, z in a row) touches the rectangle. */
+export function lineMeetsRect(line: ArrayLike<number>, r: Rect): boolean {
+  for (let i = 0; i + 5 < line.length; i += 3) {
+    // the part of the segment inside the rectangle, from t0 to t1 (Liang–Barsky)
+    let [t0, t1] = [0, 1];
+    for (const [from, to, min, max] of [[line[i]!, line[i + 3]!, r.minE, r.maxE], [line[i + 1]!, line[i + 4]!, r.minN, r.maxN]] as const) {
+      const d = to - from;
+      if (d === 0) {
+        if (from < min || from > max) t1 = -1;
+        continue;
+      }
+      const [a, b] = [(min - from) / d, (max - from) / d];
+      t0 = Math.max(t0, Math.min(a, b));
+      t1 = Math.min(t1, Math.max(a, b));
+    }
+    if (t0 <= t1) return true;
+  }
+  return false;
+}
+
 /** Reads what a cut of `rect` holds from the canton files. */
 export function readCut(rect: Rect, extracts: readonly { canton: string; gpkg: string }[]): CutTables {
   const features: CutTables['features'] = { cover: [], wall_area: [], wall_line: [] };
@@ -109,8 +130,8 @@ export function readCut(rect: Rect, extracts: readonly { canton: string; gpkg: s
     for (const r of walls('soli'))
       for (const line of parseGpkg(r.geom).lines) {
         const g = geometryBlob({ values: {}, line }, LV95_SRS)!;
-        // (the index of the canton file holds rounded boxes)
-        if (g.box[0] <= rect.maxE && g.box[1] >= rect.minE && g.box[2] <= rect.maxN && g.box[3] >= rect.minN) features.wall_line.push({ values: [canton], ...g });
+        // (the index of the canton file knows the boxes only)
+        if (lineMeetsRect(line, rect)) features.wall_line.push({ values: [canton], ...g });
       }
     if (used || Object.values(features).some((rows) => rows.some((r) => r.values.at(-1) === canton))) cantons.push(canton);
   }
@@ -189,12 +210,21 @@ export interface CutOptions {
 export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
   const { swisstopoDir, log } = o;
   const manifest = await readManifest(swisstopoDir);
-  const onDisk = new Map(surveyEntries(manifest).map((e) => [e.survey.canton, e]));
+  const onDisk = new Map(surveyEntries(manifest?.entries).map((e) => [e.survey.canton, e]));
   const target = path.join(swisstopoDir, CUT_COLLECTION);
   await mkdir(target, { recursive: true });
   // in the same folder, so a finished cut is only renamed
   const tmp = await mkdtemp(path.join(target, 'cut-'));
   const done: ManifestEntry[] = [];
+  let recorded: ManifestEntry[] = [];
+  /** Another run recorded a cut of the block while this one ran, and the canton files read here are not the ones of now. */
+  const isOvertaken = (e: ManifestEntry, current: readonly ManifestEntry[]): boolean => {
+    const { block, cantons } = o.blocks.find((b) => cutItem(b.block.id) === e.item)!;
+    const [then, now] = [surveyCutOf(manifest?.entries ?? [], block.id), surveyCutOf(current, block.id)];
+    if (!now || isDeepStrictEqual(then, now)) return false;
+    const extracts = new Map(surveyEntries(current).map((x) => [x.survey.canton, x.sha256]));
+    return cantons.some((c) => onDisk.get(c)?.sha256 !== extracts.get(c));
+  };
   try {
     for (const { block, cantons } of o.blocks) {
       const t0 = performance.now();
@@ -223,9 +253,19 @@ export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
   } finally {
     await rm(tmp, { recursive: true, force: true });
     // also what was cut before an error
-    if (done.length) await replaceEntries(swisstopoDir, done, STAC_ROOT);
+    if (done.length) {
+      await replaceEntries(
+        swisstopoDir,
+        (current) => {
+          recorded = done.filter((e) => !isOvertaken(e, current));
+          return recorded;
+        },
+        STAC_ROOT,
+      );
+      for (const e of done) if (!recorded.includes(e)) log(`${e.asset}: not recorded, another run cut this block from newer survey files meanwhile`);
+    }
   }
-  return done;
+  return recorded;
 }
 
 const cutEntry = (block: Block, from: readonly SurveyEntry[]) => ({ dataset: 'survey-cut', collection: CUT_COLLECTION, item: cutItem(block.id), itemDate: from.map((e) => e.itemDate).sort().at(-1)!, href: '' });

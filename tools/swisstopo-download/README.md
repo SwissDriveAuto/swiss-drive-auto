@@ -40,7 +40,7 @@ Raster tiles are kept when their 1 km cell shares area with the area of interest
 - **Newest version only:** items are grouped by tile (item id without its year) and only the newest dataset date is kept. A tile may therefore come from a different year than its neighbours.
 - **Resumable:** files are written as `*.part` and renamed only after the size and the SHA-256 checksum (from the STAC `file:checksum` multihash, else the `x-amz-meta-sha256` header) are verified. Complete files are skipped; partial files resume with an HTTP Range request.
 - **Polite:** at most 4 parallel requests; retries use truncated exponential backoff with jitter, as the geo.admin.ch docs recommend. 4xx errors other than 429 are not retried.
-- **Manifest:** `<data-dir>/swisstopo/manifest.json` lists every complete file: dataset, collection, item, dataset date, asset, size, SHA-256, path (relative to the manifest) and source URL. Entries from earlier runs and other profiles are kept.
+- **Manifest:** `<data-dir>/swisstopo/manifest.json` lists every complete file: dataset, collection, item, dataset date, asset, size, SHA-256, path (relative to the manifest) and source URL. Entries from earlier runs and other profiles are kept. Every tool that changes the manifest takes the lock `manifest.json.lock` for the moment of the change, so two tools at once do not drop the entries of each other; the previous manifest is `manifest.json.bak`. The lock of a process of this computer that ended is taken over. When a tool says that the manifest is in use and no such process runs any more (for example after a crash on another computer), delete the lock file.
 
 Files are stored as `<data-dir>/swisstopo/<collection>/<asset file name>`.
 

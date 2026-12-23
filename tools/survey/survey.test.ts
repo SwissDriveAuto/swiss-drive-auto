@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,8 @@ import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { gpkgPolygon } from '../map/test-helpers.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, writeManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
-import { cutRect, cutSurvey, surveyCutOf } from './cut.ts';
+import { run } from '../blocks/main.ts';
+import { cutRect, cutSurvey, lineMeetsRect, surveyCutOf } from './cut.ts';
 import { downloadSurvey, swissDay } from './download.ts';
 import { isCovered, readCoverage } from './format.ts';
 import { surveyEntries } from './source.ts';
@@ -82,7 +83,7 @@ const ROOT = 'https://platform.test';
 const FILE_URL = `${ROOT}/downloads/av_XX.zip`;
 const quick = { retries: 2, sleep: async () => {} };
 
-/** The platform: canton XX is free, ZZ is not. `gets` counts the requests of the file itself. */
+/** The platform: the cantons XX and YY are free (with the same file), ZZ is not. `gets` counts the requests of the file itself. */
 function platform(zip: Buffer, updated = '2026-12-02T21:00:00Z') {
   const p = {
     zip,
@@ -98,8 +99,8 @@ function platform(zip: Buffer, updated = '2026-12-02T21:00:00Z') {
   };
   p.fetch = async (url, init) => {
     p.urls.push(url);
-    if (url.startsWith(`${ROOT}/info/services.json`)) return Response.json({ services: [{ canton: 'XX', publication_data: 'Frei erhältlich', terms_of_use_data: 'https://xx.test/terms' }, { canton: 'ZZ', publication_data: 'Freigabe erforderlich' }] });
-    if (url === `${ROOT}/stac/collections/av/items/av-XX`)
+    if (url.startsWith(`${ROOT}/info/services.json`)) return Response.json({ services: [{ canton: 'XX', publication_data: 'Frei erhältlich', terms_of_use_data: 'https://xx.test/terms' }, { canton: 'YY', publication_data: 'Frei erhältlich' }, { canton: 'ZZ', publication_data: 'Freigabe erforderlich' }] });
+    if (/\/stac\/collections\/av\/items\/av-(XX|YY)$/.test(url))
       return Response.json({ id: 'av-XX', assets: { interlis: { href: `${ROOT}/other` }, geopackage_zip: { href: FILE_URL, 'file:size': p.zip.length, md5: p.md5 ?? createHash('md5').update(p.zip).digest('hex'), updated: p.updated } } });
     if (url !== FILE_URL) return new Response('?', { status: 404 });
     const range = (init?.headers as Record<string, string> | undefined)?.Range;
@@ -119,7 +120,7 @@ async function downloader(t: TestContext, p: ReturnType<typeof platform>) {
   await writeManifest(dir, { source: 'swisstopo', updated: '2026-01-01T00:00:00Z', entries: [OTHER] });
   const lines: string[] = [];
   const run = (now: string, o: { yes?: boolean; cantons?: { code: string; named: boolean }[] } = {}) =>
-    downloadSurvey({ swisstopoDir: dir, cantons: o.cantons ?? [{ code: 'XX', named: true }], yes: o.yes ?? true, log: (l) => lines.push(l), fetch: p.fetch, retry: quick, root: ROOT, now: new Date(now) });
+    downloadSurvey({ swisstopoDir: dir, cantons: o.cantons ?? [{ code: 'XX', named: true }], yes: o.yes ?? true, log: (l) => lines.push(l), fetch: p.fetch, retry: quick, root: ROOT, now: () => new Date(now) });
   return { dir, lines, run, entries: async () => (await readManifest(dir))!.entries };
 }
 
@@ -128,10 +129,10 @@ test('download: one canton with its date, checksums and terms page; nothing agai
   const d = await downloader(t, p);
   assert.deepEqual(await d.run('2026-12-03T08:00:00Z', { yes: false }), []);
   assert.equal(p.gets.length, 0, 'a dry run downloads nothing');
-  assert.equal(surveyEntries(await readManifest(d.dir)).length, 0);
+  assert.equal(surveyEntries((await readManifest(d.dir))?.entries).length, 0);
 
   assert.deepEqual(await d.run('2026-12-03T08:00:00Z'), []);
-  const [entry] = surveyEntries(await readManifest(d.dir));
+  const [entry] = surveyEntries((await readManifest(d.dir))?.entries);
   assert.equal(entry!.itemDate, '2026-12-02T21:00:00Z');
   assert.equal(entry!.sha256, createHash('sha256').update(p.zip).digest('hex'));
   assert.deepEqual(entry!.survey, { canton: 'XX', md5: createHash('md5').update(p.zip).digest('hex'), downloaded: '2026-12-03', terms: 'https://xx.test/terms' });
@@ -151,7 +152,7 @@ test('download: one canton with its date, checksums and terms page; nothing agai
   p.zip = await zipOf(await scratch(t), SHAPES.slice(2));
   await d.run('2026-12-12T20:00:00Z');
   assert.equal(p.gets.length, 2);
-  const now = surveyEntries(await readManifest(d.dir));
+  const now = surveyEntries((await readManifest(d.dir))?.entries);
   assert.deepEqual(now.map((e) => e.itemDate), ['2026-12-11T21:00:00Z']);
   assert.ok(existsSync(path.join(d.dir, old)) && existsSync(path.join(d.dir, now[0]!.path)));
   assert.ok(!p.urls.some((u) => /wfs/i.test(u)));
@@ -196,6 +197,68 @@ test('download: a file with other tables or classes is not taken into the manife
   assert.deepEqual(await d.run('2026-12-03T08:00:00Z'), ['XX']);
   assert.match(d.lines.join('\n'), /no roads/);
   assert.deepEqual(await d.entries(), [OTHER]);
+});
+
+test('download: a failure before any data came ends the day, tomorrow it may go on', async (t) => {
+  const p = platform(await zipOf(await scratch(t), SHAPES));
+  const good = p.fetch;
+  let asked = 0;
+  p.fetch = async (url, init) => (url === FILE_URL && ++asked === 1 ? new Response('busy', { status: 503 }) : good(url, init));
+  const d = await downloader(t, p);
+  assert.deepEqual(await d.run('2026-12-03T08:00:00Z'), ['XX']);
+  assert.deepEqual(await d.run('2026-12-03T09:00:00Z'), ['XX']);
+  assert.equal(asked, 1);
+  assert.match(d.lines.join('\n'), /try again tomorrow/);
+  assert.deepEqual(await d.run('2026-12-04T09:00:00Z'), []);
+  assert.equal(asked, 2);
+});
+
+test('download: two runs at once ask for the file once, and the marker holds the day of the request, not of the start', async (t) => {
+  const p = platform(await zipOf(await scratch(t), SHAPES));
+  const d = await downloader(t, p);
+  const both = await Promise.all([d.run('2026-12-03T08:00:00Z'), d.run('2026-12-03T08:00:00Z')]);
+  assert.equal(p.gets.length, 1);
+  assert.ok(both.some((f) => !f.length));
+
+  // a batch that runs past midnight
+  const q = platform(p.zip);
+  const e = await downloader(t, q);
+  const times = ['2026-12-03T22:59:00Z', '2026-12-03T23:01:00Z'];
+  await downloadSurvey({ swisstopoDir: e.dir, cantons: ['XX', 'YY'].map((code) => ({ code, named: true })), yes: true, log: () => {}, fetch: q.fetch, retry: quick, root: ROOT, now: () => new Date(times.shift()!) });
+  const dayOf = async (canton: string) => JSON.parse(await readFile(path.join(e.dir, 'ch.geodienste.av', canton, 'last-request.json'), 'utf8')).day;
+  assert.deepEqual([await dayOf('XX'), await dayOf('YY')], ['2026-12-03', '2026-12-04']);
+});
+
+test('download: a file on disk without an entry is checked before it is recorded, not taken by its size', async (t) => {
+  const p = platform(await zipOf(await scratch(t), SHAPES));
+  const d = await downloader(t, p);
+  await d.run('2026-12-03T08:00:00Z');
+  const [entry] = surveyEntries(await d.entries());
+  const others = async () => writeManifest(d.dir, { source: 's', updated: 'u', entries: [OTHER] });
+  await others();
+  assert.deepEqual(await d.run('2026-12-03T09:00:00Z'), []);
+  assert.deepEqual(surveyEntries(await d.entries()), [entry], 'the same entry, with its SHA-256');
+  await others();
+  const bad = Buffer.from(p.zip);
+  bad[50]! ^= 1;
+  await writeFile(path.join(d.dir, entry!.path), bad);
+  assert.deepEqual(await d.run('2026-12-03T10:00:00Z'), ['XX']);
+  assert.match(d.lines.at(-1)!, /damaged/);
+  assert.deepEqual(await d.entries(), [OTHER]);
+  assert.equal(p.gets.length, 1);
+});
+
+test('the command takes a named canton without the canton outlines (swissBOUNDARIES3D)', async (t) => {
+  const data = await scratch(t);
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => (urls.push(url), Response.json({ services: [{ canton: 'TI', publication_data: 'Freigabe erforderlich' }] }))) as unknown as typeof fetch;
+  const lines: string[] = [];
+  assert.equal(await run(['download', '--survey', '--canton', 'ti', '--data-dir', data], (l) => lines.push(l)), 1);
+  assert.match(lines.join('\n'), /^TI: refused/);
+  assert.equal(urls.length, 1);
+  assert.equal(await run(['download', '--survey', '--data-dir', data], (l) => lines.push(l)), 2);
 });
 
 test('the day is the one of Switzerland', () => {
@@ -270,4 +333,44 @@ test('cut: a block of two cantons names both; one that is not on disk is said, a
   assert.deepEqual(entry.cut!.cantons.map((c) => c.canton), ['XX', 'YY']);
   assert.ok(rowsOf(file, 'cover', ['kind', 'canton']).includes('pavement YY'));
   assert.match(lines.join('\n'), /no survey of WW on disk/);
+});
+
+test('cut: a wall whose box meets the cut but that runs around its corner is left out, and so is such an area', async (t) => {
+  const around: XY[] = [[E - 200, N + 15000], [E - 200, N + 16200], [E + 500, N + 16200]];
+  const ell: XY[] = [...around, [E + 500, N + 16210], [E - 210, N + 16210], [E - 210, N + 15000], [E - 200, N + 15000]];
+  const { cut } = await withExtracts(t, { XX: [...SHAPES, { table: 'soli', art: 'Mauer', line: around }, { table: 'sosf', art: 'Mauer', rings: [ell] }, { table: 'lcsf', art: 'Trottoir', rings: [ell] }] });
+  const plain = await withExtracts(t, { XX: SHAPES });
+  assert.equal((await cut()).entry.sha256, (await plain.cut()).entry.sha256);
+  const r = { minE: 0, minN: 0, maxE: 10, maxN: 10 };
+  const line = (...p: XY[]) => p.flatMap(([x, y]) => [x, y, NaN]);
+  assert.ok(lineMeetsRect(line([-5, 5], [15, 6]), r), 'through it, both ends outside');
+  assert.ok(lineMeetsRect(line([-9, 20], [-5, 5], [0, 5]), r), 'touches the edge');
+  assert.ok(!lineMeetsRect(line([-5, 8], [3, 16]), r), 'past the corner');
+  assert.ok(!lineMeetsRect(line([11, -5], [11, 15]), r));
+});
+
+test('cut: a cut from older survey files does not replace one that another run made from newer files', async (t) => {
+  const { dir, lines, cut } = await withExtracts(t, { XX: SHAPES });
+  const first = await cut();
+  const newer = { ...first.entry, asset: 'newer.gpkg', path: 'ch.geodienste.av.cut/newer.gpkg', sha256: 'newer' };
+  /** Cuts, and meanwhile (at the first line of the log) another process changes the manifest. */
+  const during = async (change: (entries: ManifestEntry[]) => ManifestEntry[]) => {
+    const m = (await readManifest(dir))!;
+    let done = false;
+    return cutSurvey({
+      swisstopoDir: dir,
+      blocks: [{ block: BLOCK, cantons: ['XX'] }],
+      log: (l) => {
+        lines.push(l);
+        if (!done) writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ ...m, entries: change(m.entries) }));
+        done = true;
+      },
+    });
+  };
+  const extract = (e: ManifestEntry) => (e.survey ? { ...e, sha256: 'new extract' } : e);
+  assert.deepEqual(await during((es) => es.map((e) => (e.cut ? newer : extract(e)))), []);
+  assert.equal(surveyCutOf((await readManifest(dir))!.entries, BLOCK.id)!.sha256, 'newer');
+  assert.match(lines.at(-1)!, /not recorded/);
+  // a new extract alone, without a cut of it: this cut is still the newest
+  assert.equal((await during((es) => es.map((e) => (e.survey ? { ...e, sha256: 'yet another' } : e)))).length, 1);
 });

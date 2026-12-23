@@ -7,7 +7,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { extractEntry } from '../map/zip.ts';
-import type { Manifest, ManifestEntry, SurveyExtract } from '../swisstopo-download/manifest.ts';
+import type { ManifestEntry, SurveyExtract } from '../swisstopo-download/manifest.ts';
 import { SURVEY_COLLECTION } from '../lib/source-terms.ts';
 
 /** The geometry column of every table. */
@@ -24,8 +24,8 @@ export type SurveyEntry = ManifestEntry & { survey: SurveyExtract };
 export const surveyItem = (canton: string): string => `av-${canton}`;
 
 /** The canton files on disk, by canton. */
-export const surveyEntries = (manifest: Manifest | undefined): SurveyEntry[] =>
-  (manifest?.entries ?? []).filter((e): e is SurveyEntry => e.collection === SURVEY_COLLECTION && !!e.survey).sort((a, b) => (a.survey.canton < b.survey.canton ? -1 : 1));
+export const surveyEntries = (entries: readonly ManifestEntry[] = []): SurveyEntry[] =>
+  entries.filter((e): e is SurveyEntry => e.collection === SURVEY_COLLECTION && !!e.survey).sort((a, b) => (a.survey.canton < b.survey.canton ? -1 : 1));
 
 /** Unzips a canton's file next to it, once, and returns the GeoPackage. */
 export async function openExtract(dir: string, relPath: string, log: (line: string) => void): Promise<string> {

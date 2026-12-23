@@ -10,9 +10,9 @@ import type { Credits, LayerLicence } from '../blocks/publish-format.ts';
  */
 export const creditsIn = (attribution: string): string[] => attribution.split(/; (?!all rights reserved)/).filter(Boolean);
 
-/** The attributions as one: every credit once, word for word. A credit that is part of another one is said by it. */
-export function mergeAttributions(attributions: readonly string[]): string {
-  const all = [...new Set(attributions.flatMap(creditsIn))];
+/** The attributions as one: every credit once, word for word. A credit that is part of another one is said by it. A manifest may have none: its block index then has the credit. */
+export function mergeAttributions(attributions: readonly (string | undefined)[]): string {
+  const all = [...new Set(attributions.flatMap((a) => creditsIn(a ?? '')))];
   return all.filter((a) => !all.some((b) => b !== a && b.includes(a))).join('; ');
 }
 

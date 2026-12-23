@@ -48,7 +48,16 @@ class IncompleteDownload extends Error {}
  */
 export async function downloadFile(swisstopoDir: string, f: PlannedFile, deps: DownloadDeps): Promise<DownloadOutcome> {
   const dest = path.join(swisstopoDir, f.relPath);
-  if ((await fileSize(dest)) === f.size) return 'skipped';
+  if ((await fileSize(dest)) === f.size) {
+    if (f.md5) {
+      // recorded by its checksums, not taken by its size: an earlier run may have stopped before it did so
+      const [md5, sha256] = [createHash('md5'), createHash('sha256')];
+      await hashFile(dest, md5, sha256);
+      if (md5.digest('hex') !== f.md5) throw new FatalError(`${f.relPath} is on disk but damaged (its MD5 is not the published one): move it away and download it again`);
+      f.sha256 = sha256.digest('hex');
+    }
+    return 'skipped';
+  }
   await mkdir(path.dirname(dest), { recursive: true });
   const part = `${dest}.part`;
   // what a new transfer from the start would cure; not with a file that may be fetched once a day
@@ -57,9 +66,11 @@ export async function downloadFile(swisstopoDir: string, f: PlannedFile, deps: D
     return f.md5 ? new FatalError(message) : new IncompleteDownload(message);
   };
 
+  let asked = false;
   await withRetry(async () => {
     let offset = (await fileSize(part)) ?? 0;
     if (offset > f.size) {
+      if (f.md5) throw await failed(`${f.relPath}: the partial file is larger than the published file`);
       await truncate(part, 0);
       offset = 0;
     }
@@ -67,6 +78,9 @@ export async function downloadFile(swisstopoDir: string, f: PlannedFile, deps: D
     const md5 = createHash('md5');
     // (a part file can be complete already: an earlier run stopped before the rename)
     if (offset < f.size) {
+      // no second request from the start, also when the first one failed before any data came
+      if (f.md5 && asked && offset === 0) throw new FatalError(`${f.relPath}: the download stopped before any data came, and only one a day is allowed: try again tomorrow`);
+      asked = true;
       const headers: Record<string, string> = offset > 0 ? { Range: `bytes=${offset}-` } : {};
       const res = checkResponse(await deps.fetch(f.href, { headers }), f.href);
       if (offset > 0 && res.status !== 206) {

@@ -118,6 +118,17 @@ export async function run(argv: string[], log: (line: string) => void = console.
     return 2;
   }
 
+  if (values.survey && command !== 'download') {
+    log(`--survey belongs to download, not to ${command}`);
+    return 2;
+  }
+  if (values.survey) {
+    // the cantons by their codes only: their outlines are not needed
+    const { canton, ...rest } = values;
+    const where = await selection(rest, dataDir, swisstopoDir, log);
+    return where ? surveyDownload((canton ?? '').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean), where, swisstopoDir, values.yes, log) : 2;
+  }
+
   const sel = await selection(values, dataDir, swisstopoDir, log);
   if (!sel) return 2;
   const blocks = resolveSelection(sel);
@@ -138,11 +149,6 @@ export async function run(argv: string[], log: (line: string) => void = console.
     return 0;
   }
 
-  if (values.survey && command !== 'download') {
-    log(`--survey belongs to download, not to ${command}`);
-    return 2;
-  }
-  if (command === 'download' && values.survey) return surveyDownload(sel, swisstopoDir, values.yes, log);
   if (command === 'survey-cut') return surveyCut(blocks.map((s) => s.block), swisstopoDir, values.yes, log);
 
   if (command === 'download') {
@@ -186,10 +192,13 @@ async function cantonOutlines(swisstopoDir: string, codes: readonly string[] | u
 const cantonsIn = (outlines: readonly CantonOutline[], rect: Rect): string[] => outlines.filter((c) => polygonIntersectsRect(c.polygon, rect)).map((c) => c.code).sort();
 
 /** The survey of the cantons named, and of the cantons of the blocks picked in another way. */
-async function surveyDownload(sel: Selection, swisstopoDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
-  const { cantons = [], ...rest } = sel;
-  const wanted: WantedCanton[] = cantons.map((c) => ({ code: c.code, named: true }));
-  const blocks = resolveSelection(rest);
+async function surveyDownload(codes: readonly string[], where: Selection, swisstopoDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
+  const wanted: WantedCanton[] = [...new Set(codes)].map((code) => ({ code, named: true }));
+  const blocks = resolveSelection(where);
+  if (!wanted.length && !blocks.length) {
+    log('the selection is empty: give --canton, --blocks, --around or --area');
+    return 2;
+  }
   if (blocks.length) {
     const outlines = await cantonOutlines(swisstopoDir, undefined, log);
     if (!outlines) return 2;
@@ -201,7 +210,7 @@ async function surveyDownload(sel: Selection, swisstopoDir: string, yes: boolean
 }
 
 async function surveyCut(blocks: readonly Block[], swisstopoDir: string, yes: boolean, log: (l: string) => void): Promise<number> {
-  const have = surveyEntries(await readManifest(swisstopoDir));
+  const have = surveyEntries((await readManifest(swisstopoDir))?.entries);
   if (!have.length) {
     log('no survey downloaded: npm run blocks -- download --survey --canton <A,B> --yes');
     return 1;

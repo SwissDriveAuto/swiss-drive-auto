@@ -1,5 +1,6 @@
-import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { withLock, writeAtomic, type LockOptions } from '../lib/lock.ts';
 import type { LocalFrame } from '../lib/tmerc.ts';
 import type { PlannedFile } from './plan.ts';
 
@@ -87,33 +88,12 @@ export async function readManifest(dir: string, retries = 4, waitMs = 500, name 
   }
 }
 
-/**
- * Writes the manifest through a temporary file of this process and a rename.
- * A rename that reports a missing source counts as done when that temporary
- * file is gone and the manifest is there: an NFS client can retry a rename
- * the server already did and report ENOENT for it (seen on NFS 4.2), and
- * its cache may still show the old manifest for a moment, so the contents
- * are not compared. No other process uses this temporary name.
- */
+/** Writes the manifest in one step. What changes a manifest that is there goes through `changeManifest`. */
 export async function writeManifest(dir: string, manifest: Manifest): Promise<void> {
-  const file = path.join(dir, MANIFEST_NAME);
-  const tmp = `${file}.${process.pid}.tmp`;
-  const text = `${JSON.stringify(manifest, null, 2)}\n`;
-  await writeFile(tmp, text);
-  try {
-    await rename(tmp, file);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    // the client's attribute cache may still show the temporary file: look again for a while
-    for (let i = 0; i < 10; i++) {
-      const gone = await stat(tmp).then(() => false, () => true);
-      const there = await stat(file).then((s) => s.isFile(), () => false);
-      if (gone && there) return;
-      await new Promise((r) => setTimeout(r, 300));
-    }
-    throw err;
-  }
+  await writeAtomic(path.join(dir, MANIFEST_NAME), textOf(manifest));
 }
+
+const textOf = (manifest: Manifest): string => `${JSON.stringify(manifest, null, 2)}\n`;
 
 export function toEntry(f: PlannedFile): ManifestEntry {
   return {
@@ -132,6 +112,29 @@ export function toEntry(f: PlannedFile): ManifestEntry {
 /** The previous manifest, kept by every write: the base when the manifest itself seems to be missing. */
 export const BACKUP_NAME = 'manifest.json.bak';
 
+/**
+ * Changes the manifest: reads it, lets `change` make the new one and writes it, the previous one kept as the backup.
+ * One process at a time (`manifest.json.lock`), so no writer drops the entries of another. Only for the change itself:
+ * downloads and cuts are done before. When only the backup is left it is the base, and stays untouched.
+ */
+export async function changeManifest(dir: string, change: (existing: Manifest | undefined) => Manifest | Promise<Manifest>, lock?: LockOptions): Promise<Manifest> {
+  await mkdir(dir, { recursive: true });
+  return withLock(
+    path.join(dir, `${MANIFEST_NAME}.lock`),
+    `the manifest in ${dir}`,
+    async () => {
+      const current = await readManifest(dir);
+      const manifest = await change(current ?? (await readManifest(dir, 4, 500, BACKUP_NAME)));
+      if (current) await writeAtomic(path.join(dir, BACKUP_NAME), textOf(current));
+      await writeManifest(dir, manifest);
+      return manifest;
+    },
+    lock,
+  );
+}
+
+const byPathOrder = (entries: Iterable<ManifestEntry>): ManifestEntry[] => [...entries].sort((a, b) => a.path.localeCompare(b.path));
+
 /** Merges entries into the existing manifest by path (newer wins) and writes it atomically. */
 export async function updateManifest(dir: string, files: readonly PlannedFile[], source: string, now = new Date()): Promise<Manifest> {
   return updateEntries(dir, files.map(toEntry), source, now);
@@ -139,33 +142,28 @@ export async function updateManifest(dir: string, files: readonly PlannedFile[],
 
 /** updateManifest for entries as they are (e.g. from reindex.ts). */
 export async function updateEntries(dir: string, entries: readonly ManifestEntry[], source: string, now = new Date()): Promise<Manifest> {
-  const existing = (await readManifest(dir)) ?? (await readManifest(dir, 4, 500, BACKUP_NAME));
-  if (existing) await writeFile(path.join(dir, BACKUP_NAME), `${JSON.stringify(existing, null, 2)}\n`);
-  const byPath = new Map((existing?.entries ?? []).map((e) => [e.path, e]));
-  for (const entry of entries) {
-    // a file without a published checksum keeps the one recorded when it was downloaded and verified
-    const old = byPath.get(entry.path);
-    if (!entry.sha256 && old?.sha256 && old.size === entry.size) entry.sha256 = old.sha256;
-    byPath.set(entry.path, entry);
-  }
-  const manifest: Manifest = {
-    source,
-    updated: now.toISOString(),
-    entries: [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path)),
-  };
-  await writeManifest(dir, manifest);
-  return manifest;
+  return changeManifest(dir, (existing) => {
+    const byPath = new Map((existing?.entries ?? []).map((e) => [e.path, e]));
+    for (const entry of entries) {
+      // a file without a published checksum keeps the one recorded when it was downloaded and verified
+      const old = byPath.get(entry.path);
+      if (!entry.sha256 && old?.sha256 && old.size === entry.size) entry.sha256 = old.sha256;
+      byPath.set(entry.path, entry);
+    }
+    return { source, updated: now.toISOString(), entries: byPathOrder(byPath.values()) };
+  });
 }
 
 /**
- * Records entries, each in place of the one of the same collection and item. The rest of the manifest stays as it is:
- * it is read again here, as what comes before (a download, a cut) takes minutes and another tool may have written it.
+ * Records entries, each in place of the one of the same collection and item. The rest of the manifest stays as it is.
+ * `choose` picks them by what the manifest says now: another tool may have changed it since they were made.
  */
-export async function replaceEntries(dir: string, entries: readonly ManifestEntry[], source: string, now = new Date()): Promise<void> {
-  const existing = (await readManifest(dir)) ?? (await readManifest(dir, 4, 500, BACKUP_NAME));
-  if (existing) await writeFile(path.join(dir, BACKUP_NAME), `${JSON.stringify(existing, null, 2)}\n`);
+export async function replaceEntries(dir: string, choose: readonly ManifestEntry[] | ((current: readonly ManifestEntry[]) => readonly ManifestEntry[]), source: string, now = new Date()): Promise<void> {
   const keyOf = (e: ManifestEntry): string => `${e.collection} ${e.item}`;
-  const replaced = new Set(entries.map(keyOf));
-  const kept = (existing?.entries ?? []).filter((e) => !replaced.has(keyOf(e)));
-  await writeManifest(dir, { ...(existing ?? { source }), updated: now.toISOString(), entries: [...kept, ...entries].sort((a, b) => a.path.localeCompare(b.path)) });
+  await changeManifest(dir, (existing) => {
+    const current = existing?.entries ?? [];
+    const entries = typeof choose === 'function' ? choose(current) : choose;
+    const replaced = new Set(entries.map(keyOf));
+    return { ...(existing ?? { source }), updated: now.toISOString(), entries: byPathOrder([...current.filter((e) => !replaced.has(keyOf(e))), ...entries]) };
+  });
 }

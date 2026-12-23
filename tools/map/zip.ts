@@ -3,14 +3,13 @@
  * swissTLM3D GeoPackage): the first entry is read as a stream straight from
  * its local header, so archives of several GB (zip64) need no zip library.
  */
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { threadId } from 'node:worker_threads';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { createInflateRaw } from 'node:zlib';
-import { centralDirectory } from '../swisstopo-download/zip-check.ts';
+import { centralDirectory, inflateRange } from '../swisstopo-download/zip-check.ts';
 
 export interface ZipEntry {
   /** File name of the first entry. */
@@ -40,7 +39,7 @@ export async function firstZipEntry(file: string): Promise<ZipEntry> {
 /** The uncompressed bytes of the first file in a zip archive, as a stream. */
 export async function firstZipEntryStream(file: string): Promise<Readable> {
   const { dataOffset } = await firstZipEntry(file);
-  return createReadStream(file, { start: dataOffset }).pipe(createInflateRaw());
+  return inflateRange(file, dataOffset);
 }
 
 /**
@@ -86,5 +85,5 @@ export async function extractEntry(zipFile: string, suffix: string, target: stri
   if (e.method !== 8) throw new Error(`${path.basename(zipFile)}: unsupported zip compression method ${e.method}`);
   if (e.compressed === 0xffffffff || e.size === 0xffffffff) throw new Error(`${path.basename(zipFile)}: zip64 archives are not supported here`);
   log(`extracting ${path.basename(e.name)} from ${path.basename(zipFile)} (once)…`);
-  await writeOnce(createReadStream(zipFile, { start: e.localOffset, end: e.localOffset + e.compressed - 1 }).pipe(createInflateRaw()), target);
+  await writeOnce(inflateRange(zipFile, e.localOffset, e.localOffset + e.compressed - 1), target);
 }

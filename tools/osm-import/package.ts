@@ -10,7 +10,7 @@ import path from 'node:path';
 import { zipSync } from 'fflate';
 import { writeArrayBuffer } from 'geotiff';
 import type { Polygon } from '../lib/geometry.ts';
-import { writeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { changeManifest, type Manifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import type { Address, Row, Tables } from './features.ts';
 
 /** The WKB geometry of a row behind a GeoPackage header (no envelope: the R-tree has the box), and its box. A line whose heights are NaN is written without heights. */
@@ -166,9 +166,8 @@ export class SourcePackage {
     await this.add(collection, dataset, `osm_${id}.gpkg.zip`, zipOne(`osm_${id}.gpkg`, bytes), date, open);
   }
 
-  /** Writes the manifest: the entries in `kept` (files that were there before), then those added. */
-  async finish(info: Pick<Manifest, 'source' | 'open'>, kept: readonly ManifestEntry[] = []): Promise<void> {
-    const manifest: Manifest = { ...info, updated: new Date().toISOString(), entries: [...kept, ...this.entries] };
-    await writeManifest(this.dir, manifest);
+  /** Writes the manifest: the entries that `keep` picks of those there now (files that were there before), then those added. */
+  async finish(info: Pick<Manifest, 'source' | 'open'>, keep: (current: readonly ManifestEntry[]) => readonly ManifestEntry[] = () => []): Promise<void> {
+    await changeManifest(this.dir, (current) => ({ ...info, updated: new Date().toISOString(), entries: [...keep(current?.entries ?? []), ...this.entries] }));
   }
 }

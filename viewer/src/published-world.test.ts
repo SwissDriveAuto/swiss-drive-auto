@@ -565,12 +565,19 @@ test('the credits on screen: the start block alone, then also those of a joined 
   raw.survey = { roads: [{ canton: 'TI', date: '2026-01-02' }] };
   raw.attribution = withSurveyCredits(currentCredits(`${raw.attribution}; ${OSM_CREDIT}; ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0)`), raw.survey);
   await writeFile(file, JSON.stringify(raw));
+  // an older block names no credit: its index does, and it opens
+  for (const id of ['2608-1184', '2608-1200']) {
+    const old = path.join(mapDir, id, 'manifest.json');
+    const { attribution: _, ...rest } = JSON.parse(await readFile(old, 'utf8')) as WorldManifest;
+    await writeFile(old, JSON.stringify(rest));
+  }
   await publishBlocks({ mapDir, blocks: corner.blocks, store: createLocalStore({ dir, secret: 't', urlPrefix: '/' }), publicCache: true, log: () => {} });
   const w = await openWorld('2608-1184', { fetch: folderFetch(dir) });
   try {
     const own = w.credits;
-    assert.ok(!/OpenStreetMap|Ticino/.test(own.attribution));
+    assert.equal(own.attribution, '© swisstopo');
     await grow(w);
+    assert.equal(w.stitch.blocks.length, 4);
     const all = w.credits;
     for (const credit of [own.attribution, OSM_CREDIT, 'Canton Ticino (misurazione ufficiale, 2026-01-02']) assert.ok(all.attribution.includes(credit), credit);
     for (const page of [...own.terms, 'https://www.openstreetmap.org/copyright']) assert.ok(all.terms.includes(page), page);
