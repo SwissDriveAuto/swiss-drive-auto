@@ -15,6 +15,9 @@
  * carriageway between two such ends that is too short for both keeps to its
  * line.
  *
+ * Where a carriageway forks, the one that goes on most straightly leads, and
+ * the others start or end where it is.
+ *
  * Where a two-way road splits, swissTLM3D ties the carriageways to it with
  * connectors of a metre or two: such an end meets the two-way road as well. An
  * end that meets only a longer connector (it merges into a carriageway beside
@@ -44,13 +47,15 @@ const LARGEST_OFFSET = 5;
  */
 export const SHIFT_LENGTH = DESIGN_SPEED * Math.sqrt(LARGEST_OFFSET / 3);
 /** A carriageway's end meets the road at the other end of connectors up to this long, m: no longer than the offset, which would else carry it past that road. */
-const SPLIT_REACH = LARGEST_OFFSET;
+export const SPLIT_REACH = LARGEST_OFFSET;
 /** A place's offset depends on the lines up to this far from it, m: what must be read around an area. */
 export const SHIFT_REACH = SHIFT_LENGTH + SPLIT_REACH;
 /** Spacing of the points while the offset changes, m. */
 const SHIFT_STEP = 5;
 /** Two carriageways go on in each other when they turn less than this at their node. */
 const GOES_ON = Math.PI / 3;
+/** Their directions are taken over this far from the node, m: a short last segment turns when it is moved, and the import and the build must agree. */
+const HEADING_REACH = 15;
 const NODE_GRID = 0.02;
 
 /** Where a carriageway is drawn beside its line. */
@@ -79,17 +84,25 @@ const mitre = (a: P2, b: P2): P2 => {
 /** Left normal of the segment from point i to point j. */
 const normalOf = (p: Polyline3, i: number, j: number): P2 => unit([p[i * 3 + 1]! - p[j * 3 + 1]!, p[j * 3]! - p[i * 3]!]);
 
+/** Left normal of the way of travel near an end of a line, over HEADING_REACH. */
+function headingNormal(p: Polyline3, end: 0 | 1): P2 {
+  const last = p.length / 3 - 1;
+  const [from, step] = end ? [last, -1] : [0, 1];
+  let i = from + step;
+  while (i > 0 && i < last && Math.hypot(p[i * 3]! - p[from * 3]!, p[i * 3 + 1]! - p[from * 3 + 1]!) < HEADING_REACH) i += step;
+  return end ? normalOf(p, i, from) : normalOf(p, from, i);
+}
+
 const lengthOf = (p: Polyline3): number => {
   let l = 0;
   for (let i = 3; i < p.length; i += 3) l += Math.hypot(p[i]! - p[i - 3]!, p[i + 1]! - p[i - 2]!);
   return l;
 };
 
-/** One carriageway over its lines: where each starts along it, and whether its ends lie on another road's line. */
+/** One carriageway over its lines, and where each starts along it. */
 interface Chain {
   lines: { line: number; from: number; offset: number }[];
   length: number;
-  held: [boolean, boolean];
 }
 
 /** Whether a carriageway goes on past its end, over short connectors, in a road without an offset and in no other carriageway. `heading`: the left normal of the way out of its end. */
@@ -129,98 +142,158 @@ function splitFinder(lines: readonly ShiftLine[]): (from: string, heading: P2) =
   };
 }
 
-/** The offset along a chain. */
-function offsetsAlong(chain: Chain): (s: number) => number {
-  const { lines, length, held } = chain;
-  // a held end has no offset; the change to and from it lies inside the chain, one between two offsets around their node
-  const from = held[0] ? SHIFT_LENGTH / 2 : -Infinity;
-  const to = held[1] ? length - SHIFT_LENGTH / 2 : Infinity;
-  if (held[0] && held[1] && from >= to) return () => 0;
-  const offsetAt = (s: number): number => (lines.findLast((l) => l.from <= s) ?? lines[0]!).offset;
+/**
+ * The offset along a chain. `ends`: what it has to be at its start and end
+ * (none where another road is, that of the others at a fork), undefined where
+ * it is free.
+ */
+function offsetsAlong({ lines, length }: Chain, ends: readonly [number | undefined, number | undefined]): (s: number) => number {
+  const own = [lines[0]!.offset, lines[lines.length - 1]!.offset] as const;
+  // too short to reach the offset and come back: evenly from one end to the other
+  const [a, b] = ends;
+  if (a !== undefined && b !== undefined && length <= SHIFT_LENGTH) return (s) => a + (b - a) * smoothstep(s / (length || 1));
+  // an end where the line has its own offset anyway asks for no change
+  const [start, end] = [0, 1].map((e) => (ends[e] === own[e] ? undefined : ends[e]));
+  // the change at an end lies inside the chain, one between two offsets around their node
+  const from = start === undefined ? -Infinity : SHIFT_LENGTH / 2;
+  const to = end === undefined ? Infinity : length - SHIFT_LENGTH / 2;
   const steps: { at: number; by: number }[] = [];
-  if (held[0]) steps.push({ at: from, by: offsetAt(from) });
-  for (let i = 1; i < lines.length; i++) if (lines[i]!.from > from && lines[i]!.from < to && lines[i]!.offset !== lines[i - 1]!.offset) steps.push({ at: lines[i]!.from, by: lines[i]!.offset - lines[i - 1]!.offset });
-  if (held[1]) steps.push({ at: to, by: -offsetAt(to) });
-  const start = held[0] ? 0 : lines[0]!.offset;
-  return (s) => steps.reduce((d, step) => d + step.by * smoothstep((s - step.at) / SHIFT_LENGTH + 0.5), start);
+  let now = start ?? own[0];
+  const change = (at: number, offset: number): void => {
+    if (offset !== now) steps.push({ at, by: offset - now });
+    now = offset;
+  };
+  if (start !== undefined) change(from, (lines.findLast((l) => l.from <= from) ?? lines[0]!).offset);
+  for (const l of lines) if (l.from > from && l.from < to) change(l.from, l.offset);
+  if (end !== undefined) change(to, end);
+  const first = start ?? own[0];
+  return (s) => steps.reduce((d, step) => d + step.by * smoothstep((s - step.at) / SHIFT_LENGTH + 0.5), first);
+}
+
+/** An end of a line: 0 its start, 1 its end. */
+interface LineEnd {
+  line: number;
+  end: 0 | 1;
 }
 
 /** Where the lines with an offset are drawn beside themselves, undefined for the others. `lines` must hold the roads they meet too. */
 export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShift | undefined)[] {
   const out: (CarriagewayShift | undefined)[] = lines.map(() => undefined);
-  const nodes = new Map<string, { starts: number[]; ends: number[]; held: boolean }>();
-  const node = (k: string) => {
-    let n = nodes.get(k);
-    if (!n) nodes.set(k, (n = { starts: [], ends: [], held: false }));
-    return n;
-  };
   const shifted = lines.flatMap((l, i) => (l.axisOffset !== 0 && l.points.length >= 6 ? [i] : []));
   if (!shifted.length) return out;
-  for (const i of shifted) {
-    const p = lines[i]!.points;
-    node(keyAt(p, 0)).starts.push(i);
-    node(keyAt(p, p.length - 3)).ends.push(i);
-  }
+  const placeOf = ({ line, end }: LineEnd): string => keyAt(lines[line]!.points, end ? lines[line]!.points.length - 3 : 0);
+  /** The left normal of the way of travel at an end. */
+  const normalAt = ({ line, end }: LineEnd): P2 => {
+    const p = lines[line]!.points;
+    return end ? normalOf(p, p.length / 3 - 2, p.length / 3 - 1) : normalOf(p, 0, 1);
+  };
+  const nodes = new Map<string, LineEnd[]>();
+  for (const line of shifted)
+    for (const end of [0, 1] as const) {
+      const k = placeOf({ line, end });
+      (nodes.get(k) ?? nodes.set(k, []).get(k)!).push({ line, end });
+    }
+  /** The places of these ends where a road without an offset is. */
+  const met = new Set<string>();
   for (const l of lines) {
     if (l.axisOffset !== 0 || l.connector) continue;
-    for (let i = 0; i < l.points.length; i += 3) {
-      const n = nodes.get(keyAt(l.points, i));
-      if (n) n.held = true;
-    }
+    for (let i = 0; i < l.points.length; i += 3) if (nodes.has(keyAt(l.points, i))) met.add(keyAt(l.points, i));
   }
-  const startNormal = (i: number): P2 => normalOf(lines[i]!.points, 0, 1);
-  const endNormal = (i: number): P2 => normalOf(lines[i]!.points, lines[i]!.points.length / 3 - 2, lines[i]!.points.length / 3 - 1);
 
-  // the carriageway each one goes on in: the straightest, also where they fork or merge
+  // The carriageways of one way of travel at a node move together: the two that go on in each other
+  // most straightly are one, the others (the arms of a fork) start or end where these are.
   const next = new Map<number, number>();
   const previous = new Map<number, number>();
   const normals = new Map<number, [P2 | undefined, P2 | undefined]>(shifted.map((i) => [i, [undefined, undefined]]));
-  for (const n of nodes.values()) {
-    const pairs = n.ends.flatMap((a) => n.starts.map((b) => ({ a, b, turn: dot(endNormal(a), startNormal(b)) }))).filter((p) => p.a !== p.b && p.turn > Math.cos(GOES_ON));
-    pairs.sort((x, y) => y.turn - x.turn);
-    let normal: P2 | undefined;
+  /** The end an arm of a fork follows. */
+  const leads = new Map<number, [LineEnd | undefined, LineEnd | undefined]>(shifted.map((i) => [i, [undefined, undefined]]));
+  for (const ends of nodes.values()) {
+    if (ends.length < 2) continue;
+    const alike = (a: P2, b: P2): boolean => dot(a, b) > Math.cos(GOES_ON);
+    let left = ends.map((at) => ({ at, normal: normalAt(at), way: headingNormal(lines[at.line]!.points, at.end) }));
+    const pairs = left
+      .filter((a) => a.at.end === 1)
+      .flatMap((a) => left.filter((b) => b.at.end === 0 && b.at.line !== a.at.line && alike(a.way, b.way)).map((b) => ({ a, b, turn: dot(a.way, b.way) })))
+      .sort((x, y) => y.turn - x.turn);
+    const follow = (lead: LineEnd, way: P2, normal: P2): void => {
+      for (const { at, way: own } of left) {
+        if (!alike(own, way)) continue;
+        normals.get(at.line)![at.end] = normal;
+        leads.get(at.line)![at.end] = lead;
+      }
+      left = left.filter((x) => !alike(x.way, way));
+    };
     for (const { a, b } of pairs) {
-      if (next.has(a) || previous.has(b)) continue;
-      next.set(a, b);
-      previous.set(b, a);
-      normal ??= mitre(endNormal(a), startNormal(b));
-      normals.get(a)![1] = normal;
-      normals.get(b)![0] = normal;
+      if (!left.includes(a) || !left.includes(b)) continue;
+      next.set(a.at.line, b.at.line);
+      previous.set(b.at.line, a.at.line);
+      const normal = mitre(a.normal, b.normal);
+      normals.get(a.at.line)![1] = normal;
+      normals.get(b.at.line)![0] = normal;
+      left = left.filter((x) => x !== a && x !== b);
+      follow(a.at, unit([a.way[0] + b.way[0], a.way[1] + b.way[1]]), normal);
     }
-    if (!normal) continue;
-    // a branch leaves from where the others are; the road that meets them there does not hold them
-    n.held = false;
-    for (const a of n.ends) if (!next.has(a) && dot(endNormal(a), normal) > Math.cos(GOES_ON)) normals.get(a)![1] = normal;
-    for (const b of n.starts) if (!previous.has(b) && dot(startNormal(b), normal) > Math.cos(GOES_ON)) normals.get(b)![0] = normal;
+    // a fork without a carriageway that goes on through it
+    while (left.length > 1) {
+      const lead = left.shift()!;
+      const arms = left.filter((x) => alike(x.way, lead.way));
+      if (!arms.length) continue;
+      const normal = mitre(lead.normal, arms.reduce((a, b) => (dot(a.way, lead.way) < dot(b.way, lead.way) ? a : b)).normal);
+      normals.get(lead.at.line)![lead.at.end] = normal;
+      follow(lead.at, lead.way, normal);
+    }
   }
 
   const splits = splitFinder(lines);
-  const done = new Set<number>();
+  const chains = new Map<number, { chain: Chain; offset?: (s: number) => number }>();
   const walk = (first: number): void => {
-    const chain: Chain = { lines: [], length: 0, held: [false, false] };
-    let last = first;
-    for (let i: number | undefined = first; i !== undefined && !done.has(i); i = next.get(i)) {
-      done.add(i);
+    const chain: Chain = { lines: [], length: 0 };
+    for (let i: number | undefined = first; i !== undefined && !chains.has(i); i = next.get(i)) {
+      chains.set(i, { chain });
       chain.lines.push({ line: i, from: chain.length, offset: lines[i]!.axisOffset });
       chain.length += lengthOf(lines[i]!.points);
-      last = i;
     }
-    const [start, end] = [keyAt(lines[first]!.points, 0), keyAt(lines[last]!.points, lines[last]!.points.length - 3)];
-    const back = startNormal(first);
-    chain.held = [!previous.has(first) && (nodes.get(start)!.held || splits(start, [-back[0], -back[1]])), !next.has(last) && (nodes.get(end)!.held || splits(end, endNormal(last)))];
-    const offset = offsetsAlong(chain);
-    chain.lines.forEach(({ line, from }, k) => {
-      const to = chain.lines[k + 1]?.from ?? chain.length;
-      // the offset may rise and fall again within the line
-      const n = Math.max(1, Math.ceil((to - from) / SHIFT_STEP));
-      const first = offset(from);
-      const varies = Array.from({ length: n }, (_, j) => offset(from + ((to - from) * (j + 1)) / n)).some((v) => Math.abs(v - first) > 1e-6);
-      out[line] = { at: (s) => offset(from + s), varies, normals: normals.get(line)! };
-    });
+    const own = { chain };
+    for (const { line } of chain.lines) chains.set(line, own);
   };
   for (const i of shifted) if (!previous.has(i)) walk(i);
   // a closed ring of carriageways
-  for (const i of shifted) if (!done.has(i)) walk(i);
+  for (const i of shifted) if (!chains.has(i)) walk(i);
+
+  const open = new Set<Chain>();
+  /** The offset along the chain of a line; the chains its ends follow come first. */
+  const offsetOf = (line: number): ((s: number) => number) => {
+    const c = chains.get(line)!;
+    if (c.offset) return c.offset;
+    open.add(c.chain);
+    const endOf = (at: LineEnd): number | undefined => {
+      if ((at.end ? next : previous).has(at.line)) return undefined;
+      const lead = leads.get(at.line)![at.end];
+      if (lead) {
+        const other = chains.get(lead.line)!.chain;
+        // (two forks that wait for each other: each arm keeps its own offset)
+        if (open.has(other)) return undefined;
+        const { from } = other.lines.find((l) => l.line === lead.line)!;
+        return offsetOf(lead.line)(from + (lead.end ? lengthOf(lines[lead.line]!.points) : 0));
+      }
+      const n = normalAt(at);
+      return met.has(placeOf(at)) || splits(placeOf(at), at.end ? n : [-n[0], -n[1]]) ? 0 : undefined;
+    };
+    const all = c.chain.lines;
+    c.offset = offsetsAlong(c.chain, [endOf({ line: all[0]!.line, end: 0 }), endOf({ line: all[all.length - 1]!.line, end: 1 })]);
+    open.delete(c.chain);
+    return c.offset;
+  };
+  for (const line of shifted) {
+    const offset = offsetOf(line);
+    const { chain } = chains.get(line)!;
+    const { from } = chain.lines.find((l) => l.line === line)!;
+    const length = lengthOf(lines[line]!.points);
+    // the offset may rise and fall again within the line
+    const n = Math.max(1, Math.ceil(length / SHIFT_STEP));
+    const varies = Array.from({ length: n }, (_, j) => offset(from + (length * (j + 1)) / n)).some((v) => Math.abs(v - offset(from)) > 1e-6);
+    out[line] = { at: (s) => offset(from + s), varies, normals: normals.get(line)! };
+  }
   return out;
 }
 
@@ -228,25 +301,46 @@ export function carriagewayShifts(lines: readonly ShiftLine[]): (CarriagewayShif
 export function shiftPoints(points: Polyline3, shift: CarriagewayShift, side: 1 | -1 = 1): Polyline3 {
   const n = points.length / 3;
   const out: Polyline3 = [];
-  let s = 0;
-  for (let k = 0; k < n; k++) {
+  /** How many of the last points in `out` a later one may take away. */
+  let loose = 0;
+  const normalTo = (k: number): P2 => {
     const before = k > 0 ? normalOf(points, k - 1, k) : undefined;
     const after = k < n - 1 ? normalOf(points, k, k + 1) : undefined;
-    const normal = (k === 0 ? shift.normals[0] : k === n - 1 ? shift.normals[1] : undefined) ?? (before && after ? mitre(before, after) : (before ?? after)!);
-    const put = (at: number, t: number, [ne, nn]: P2): void => {
+    return (k === 0 ? shift.normals[0] : k === n - 1 ? shift.normals[1] : undefined) ?? (before && after ? mitre(before, after) : (before ?? after)!);
+  };
+  let s = 0;
+  for (let k = 0; k < n; k++) {
+    const put = (at: number, t: number, [ne, nn]: P2): [number, number, number] => {
       const d = side * shift.at(at);
       const v = (c: number): number => (t === 0 ? points[k * 3 + c]! : points[k * 3 + c]! + (points[k * 3 + 3 + c]! - points[k * 3 + c]!) * t);
-      out.push(v(0) - ne * d, v(1) - nn * d, v(2));
+      return [v(0) - ne * d, v(1) - nn * d, v(2)];
     };
-    put(s, 0, normal);
-    if (!after) break;
+    const vertex = put(s, 0, normalTo(k));
+    if (k > 0) {
+      // on the inside of a bend the vertex lies further back than what is put beside the line before it: these points would make the line run back
+      const [ln, le] = normalOf(points, k - 1, k);
+      const ahead = (i: number): boolean => (vertex[0] - out[i]!) * le - (vertex[1] - out[i + 1]!) * ln <= 1e-6;
+      while (loose > 0 && ahead(out.length - 3)) {
+        out.length -= 3;
+        loose--;
+      }
+    }
+    out.push(...vertex);
+    loose = k > 0 ? loose + 1 : 0;
+    if (k === n - 1) break;
+    const after = normalOf(points, k, k + 1);
     const l = Math.hypot(points[k * 3 + 3]! - points[k * 3]!, points[k * 3 + 4]! - points[k * 3 + 1]!);
     if (shift.varies) {
       const m = Math.ceil(l / SHIFT_STEP);
       for (let j = 1; j < m; j++) {
         // only where the offset changes
         const [a, b, c] = [j - 1, j, j + 1].map((x) => shift.at(s + (l * x) / m)) as [number, number, number];
-        if (Math.abs(a - b) > 1e-6 || Math.abs(c - b) > 1e-6) put(s + (l * j) / m, j / m, after);
+        if (Math.abs(a - b) <= 1e-6 && Math.abs(c - b) <= 1e-6) continue;
+        const p = put(s + (l * j) / m, j / m, after);
+        const i = out.length - 3;
+        if ((p[0] - out[i]!) * after[1] - (p[1] - out[i + 1]!) * after[0] <= 1e-6) continue;
+        out.push(...p);
+        loose++;
       }
     }
     s += l;

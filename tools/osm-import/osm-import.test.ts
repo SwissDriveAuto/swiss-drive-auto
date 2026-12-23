@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { fromArrayBuffer } from 'geotiff';
@@ -13,7 +14,7 @@ import { localToWgs84, utmNorth, utmOfEpsg, wgs84ToLocal, type LocalFrame } from
 import { parseMember } from '../map/citygml.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
-import { classifyRoad, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
+import { classifyRoad, hasOldImportLines, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
@@ -282,6 +283,45 @@ test('the build draws an imported motorway where OpenStreetMap has it, up to the
   }
   // in the tables the motorway lies on its inner edge, but where the other roads are it does not move
   assert.ok(Math.abs(lines[1]!.points[0]! - at(2)[0]) < 0.01 && Math.abs(lines[2]!.points[1]! - at(6)[1] - 5) < 0.1);
+});
+
+test('the build draws an imported motorway where OpenStreetMap has it at forks, bends and roundabouts', () => {
+  const ways = {
+    fork: { nodes: { 1: [0, 0], 2: [300, 90], 3: [300, -90], 4: [420, -140] }, refs: [[[1, 2], 'motorway'], [[1, 3], 'motorway'], [[3, 4], 'motorway_link']] },
+    // a fork behind a carriageway, whose arm soon becomes a slip road
+    exit: { nodes: { 1: [-400, 0], 2: [0, 0], 3: [400, 10], 4: [80, -12], 5: [200, -50] }, refs: [[[1, 2], 'motorway'], [[2, 3], 'motorway'], [[2, 4], 'motorway'], [[4, 5], 'motorway_link']] },
+    bend: { nodes: { 1: [-300, 0], 2: [0, 0], 3: [200, 80], 4: [330, 60] }, refs: [[[1, 2], 'motorway'], [[2, 3], 'motorway'], [[3, 4], 'motorway_link']] },
+    ring: { nodes: { 1: [-400, 0], 2: [0, 0], 3: [40, 40], 4: [80, 0], 5: [40, -40] }, refs: [[[1, 2], 'motorway'], [[2, 5, 4, 3, 2], 'motorway', 'circular']] },
+  } as Record<string, { nodes: Record<number, [number, number]>; refs: [number[], string, string?][] }>;
+  for (const [name, { nodes, refs }] of Object.entries(ways)) {
+    const map = new LocalMap(extract(nodes, refs.map(([r, highway, junction], i) => ({ id: i + 1, refs: r, tags: { highway, ...(junction ? { junction } : {}) } }))), tmercConverter(FRAME));
+    const { tables } = roadTables(map, () => 100, () => undefined);
+    const drawn = shiftCarriageways(tables.tlm_strassen_strasse!.map((r) => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as RoadLine), points: r.line! })));
+    // every node of the ways is on the lines that hold it
+    const ends = drawn.flatMap(({ points: p }) => [[p[0]!, p[1]!], [p[p.length - 3]!, p[p.length - 2]!]] as const);
+    for (const [e, n] of ends) {
+      const off = Math.min(...Object.keys(nodes).map((id) => Math.hypot(e - map.at(Number(id))![0], n - map.at(Number(id))![1])));
+      assert.ok(off < 0.02, `${name}: an end ${off} m from its node`);
+    }
+  }
+});
+
+test('the build knows an import with the motorway lines of an earlier version', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'vt-osm-'));
+  try {
+    const row = (objektart: string): Row => ({ values: { objektart, richtungsgetrennt: 'Wahr' }, line: [5_500_000, 5_200_000, 1, 5_500_100, 5_200_000, 1] });
+    for (const [name, objektart, old] of [['motorway', 'Autobahn', true], ['street', '6m Strasse', false]] as const) {
+      const file = path.join(dir, `${name}.gpkg`);
+      writeGeoPackage(file, { tlm_strassen_strasse: [row(objektart)] });
+      assert.equal(hasOldImportLines(file), false, 'a new import');
+      const db = new DatabaseSync(file);
+      db.exec('PRAGMA user_version = 0');
+      db.close();
+      assert.equal(hasOldImportLines(file), old, `${name} of before`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('a tunnel lies deep enough for the build to leave the ground above it closed', () => {

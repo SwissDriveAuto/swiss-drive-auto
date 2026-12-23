@@ -45,7 +45,7 @@ import { roadCentrelines, roadMesh } from '../road-mesh.ts';
 import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { STRUCTURE_REACH } from '../road-heights.ts';
-import { SHIFT_REACH } from '../road-shift.ts';
+import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { clipPolyline, coverBuried, readRoads, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -62,7 +62,7 @@ import { addressRoadsOf, buildAddressTiles, readAddresses, readAddressRoads, rea
 import { ADDRESS_FIELDS, EXIT_FIELDS, ROAD_FIELDS } from './address-format.ts';
 import { BORDER_FILE, borderFeatures, borderTile, buildGraph, buildMapTiles, buildPlaces, componentSizes, graphLinesOf, NATIONAL_MAP_CLASSES, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL, readGraphLines, readMapFeatures, readPlaces, readSettlements } from './navmap.ts';
 import { borderLines, convertDhm25, CORRECTION_RES, correctionWeight, distanceField, dhmSample, loadDhm25, nationOutline, readDhm25, CORRECTION_FADE } from './national.ts';
-import { rowBox, selectNationalRoads } from './national-roads.ts';
+import { rowBox, rowsAtEnds, selectNationalRoads } from './national-roads.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { tileImage } from './texture.ts';
 import { encodeTerrain, skirtBorder } from './terrain-format.ts';
@@ -530,7 +530,9 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   };
   const tRead = performance.now();
   coverBuried(read.lines, heightAt);
-  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
+  // the local roads a carriageway meets are not drawn here, but it lies where they are, as in the detailed build
+  const beside = roadsOf(rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0).map((l) => l.points), SPLIT_REACH), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
+  const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, beside, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
   // the portals of the national road tiles; on DHM25's 16 m terrain the roof must be further under the ground to count as covered
   const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)), margin: NATIONAL_OPEN_MARGIN });
   fine.clear();

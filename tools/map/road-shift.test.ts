@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Rect } from '../lib/geometry.ts';
 import { buildRoadNetwork, pointAt, profileAt, projectOnLine, type NetLine } from './road-network.ts';
-import { SHIFT_LENGTH, shiftCarriageways } from './road-shift.ts';
+import { carriagewayShifts, SHIFT_LENGTH, shiftCarriageways } from './road-shift.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from './roads.ts';
 
 // fictional coordinates; the roads run east, so a carriageway lies south of its line
@@ -94,6 +94,57 @@ describe('carriageways beside their lines', () => {
     const split = shiftCarriageways([line('Autostrasse', [[-400, 0], [0, 0]], { richtungsgetrennt: 'Falsch' }), line('Autostrasse', [[0, 0], [400, -4]]), line('Autostrasse', [[400, 4], [0, 0]])]);
     assert.ok(near(first(split[1]!), [0, 0]) && near(last(split[2]!), [0, 0]));
     assert.ok(last(split[1]!)[1]! < -7 && first(split[2]!)[1]! > 7, 'each to its own side');
+  });
+
+  it('come back all the way where the class changes just as the way back begins', () => {
+    // near zero, where the two lengths can be the same number
+    for (let x = 200; x < 220; x++) {
+      const flat = (a: number, b: number, axisOffset: number) => ({ points: [a, 0, 0, b, 0, 0], axisOffset });
+      const [, held] = carriagewayShifts([flat(0, x, 5), flat(x, x + SHIFT_LENGTH / 2, 4), flat(x + SHIFT_LENGTH / 2, 900, 0)]);
+      assert.ok(Math.abs(held!.at(SHIFT_LENGTH / 2)) < 1e-6, `${held!.at(SHIFT_LENGTH / 2)} m left with the change at ${x}`);
+    }
+  });
+
+  it('leave a fork in one point when an arm soon comes back to its line, also without a carriageway before it', () => {
+    const arms = [line('Autostrasse', [[0, 0], [400, 0]]), line('Autostrasse', [[0, 0], [80, -10]]), line('Ausfahrt', [[80, -10], [200, -40]])];
+    const [m, a, b, r] = shiftCarriageways([line('Autostrasse', [[-400, 0], [0, 0]]), ...arms]) as [RoadLine, RoadLine, RoadLine, RoadLine];
+    assert.ok(near(last(m), [0, -4]) && near(first(a), [0, -4]) && near(first(b), [0, -4]) && near(last(b), first(r)), `${[last(m), first(a), first(b), last(b)]}`);
+    const [c, d] = shiftCarriageways([line('Autobahn', [[0, 0], [300, 90]]), line('Autobahn', [[0, 0], [300, -90]])]) as [RoadLine, RoadLine];
+    assert.ok(near(first(c), first(d)), `${first(c)} ${first(d)}`);
+  });
+
+  it('go each to their own side where both ways of travel share a node', () => {
+    const [e1, e2, w1, w2] = shiftCarriageways([line('Autostrasse', [[-400, 0], [0, 0]]), line('Autostrasse', [[0, 0], [400, 0]]), line('Autostrasse', [[400, 0], [0, 0]]), line('Autostrasse', [[0, 0], [-400, 0]])]) as [RoadLine, RoadLine, RoadLine, RoadLine];
+    assert.ok(near(last(e1), [0, -4]) && near(first(e2), [0, -4]) && near(last(w1), [0, 4]) && near(first(w2), [0, 4]), `${[last(e1), first(e2), last(w1), first(w2)]}`);
+  });
+
+  it('go on in each other when a short stray segment lies at their node', () => {
+    const [a, b] = shiftCarriageways([line('Autobahn', [[-300, 0], [0, 0]]), line('Autobahn', [[0, 0], [0, 0.3], [18, 0.6], [300, 0]])]) as [RoadLine, RoadLine];
+    assert.ok(near(last(a), first(b)), `${last(a)} ${first(b)}`);
+  });
+
+  it('never run back on the inside of a bend', () => {
+    // a turn of 59° to the right 140 m before a ramp, with a vertex 5.1 m before it
+    const t = (59 * Math.PI) / 180;
+    const at = (d: number): number[] => [d * Math.cos(t), -d * Math.sin(t)];
+    const source = line('Autobahn', [[-300, 0], [-5.1, 0], [0, 0], at(140)]);
+    const [m] = shiftCarriageways([source, line('Ausfahrt', [at(140), at(300)])]) as [RoadLine];
+    const p = m.points;
+    for (let i = 6; i < p.length; i += 3) {
+      const [a, b] = [i - 3, i].map((k) => [p[k]! - p[k - 3]!, p[k + 1]! - p[k - 2]!]) as [number[], number[]];
+      assert.ok(a[0]! * b[0]! + a[1]! * b[1]! > 0, `back at ${p[i - 3]! - E},${p[i - 2]! - N}`);
+    }
+    assert.ok(near(last(m), at(140)));
+  });
+
+  it('take the roads beside a network into account, without drawing them', () => {
+    // the national roads leave out a local two-way road behind a connector
+    const [x, tie, local] = [line('Autostrasse', [[-400, 0], [0, 0]]), connector([[0, 0], [0, 3]]), line('6m Strasse', [[0, 3], [200, 3]], { richtungsgetrennt: 'Falsch' })];
+    const net = (beside: RoadLine[]) => buildRoadNetwork([x, tie], area, { heightAt: () => 500, beside }).lines;
+    const southOf = (lines: NetLine[]): number => N - pointAt(lines[0]!, 350)[1];
+    assert.equal(net([local]).length, 1);
+    const whole = shiftCarriageways([x, tie, local])[0]!;
+    assert.ok(Math.abs(southOf(net([local])) - southAt(whole, -50)) < 0.05 && southOf(net([local])) < 2 && southOf(net([])) > 3.9, `${southOf(net([local]))} ${southOf(net([]))}`);
   });
 });
 

@@ -271,7 +271,7 @@ export function pavements(roads: readonly Row[], built: (e: number, n: number) =
   return out;
 }
 
-const isCarriageway = (s: Segment): boolean => s.cls.objektart === 'Autobahn' && isOneWay(s.tags);
+const isCarriageway = (s: Segment): boolean => s.cls.objektart === 'Autobahn' && isOneWay(s.tags) && !isRoundabout(s.tags);
 /** How far to the right of its line the build draws a motorway's carriageway, m. */
 const CARRIAGEWAY_OFFSET = (classifyRoad({ objektart: 'Autobahn', belagsart: 'Hart', kunstbaute: null, richtungsgetrennt: 'Wahr' }) as RoadLine).axisOffset;
 
@@ -350,11 +350,8 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
     const last = s.pts.length - 1;
     add(last, 0, along);
     const shift = shifts[index];
-    if (shift) {
-      line = shiftPoints(line, shift, -1);
-      [line[0], line[1]] = moved(0);
-      [line[line.length - 3], line[line.length - 2]] = moved(last);
-    }
+    // (carriageways of one way of travel share their place at a node already; the other way's may share the node, and moves to its own side)
+    if (shift) line = shiftPoints(line, shift, -1);
     const closed = s.cls.foot || t.access === 'no' || t.motor_vehicle === 'no' || t.vehicle === 'no';
     const natural = t.surface ? UNPAVED.has(t.surface) : t.highway === 'track' || t.highway === 'path' || t.highway === 'bridleway';
     tables.tlm_strassen_strasse!.push({

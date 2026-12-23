@@ -12,6 +12,8 @@ The last line starts the game in the new map and opens the browser (the same as 
 
 `--osm` is an OpenStreetMap extract that holds the area, for example a country from [download.geofabrik.de](https://download.geofabrik.de). The other data is read over the network, only the part around the square (a few MB). Everything is written below `data/`, which is git-ignored: a world shows a place, so it stays private like every package.
 
+The import places motorways for the build of the same version, which moves them to the middle of their carriageway (`tools/map/README.md`, "Motorways and expressways"). A build of the roads or the ground stops with a message when an area with motorways was imported by an earlier version: import it again. Where a motorway bends within a few metres of the end of a way, it can lie up to 2 m beside its place; the ways stay joined.
+
 ## Cells of the Swiss grid (LV95)
 
 With `--frame lv95` the tool writes 1 km cells of the Swiss grid instead of a square of its own, on the same 1 km cells and 16 km blocks as the swisstopo maps (`tools/lib/blocks.ts`). Two imports side by side then join, and a block built from them lies at its real LV95 place. It is meant for the ground near the Swiss border: the block grid ends about 20 km beyond it, and the tool refuses cells outside the grid.

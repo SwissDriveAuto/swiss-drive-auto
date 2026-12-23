@@ -8,6 +8,7 @@
  * at their own heights with their name. The network, the driving profile and
  * the meshes are built from these lines in road-network.ts and road-mesh.ts.
  */
+import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
 import type { RoadSurface } from './types.ts';
@@ -242,6 +243,25 @@ export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name'] as const;
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
 export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
   return roadsOf(opts.tunnels ? featuresInRect(gpkg, ROADS_TABLE, TUNNEL_COLUMNS, rect, 'geom', { optional: true }) : featuresInRect(gpkg, ROADS_TABLE, ROAD_COLUMNS, rect), opts);
+}
+
+/**
+ * How the OpenStreetMap import places its motorway lines, as the GeoPackage's
+ * `user_version`: 1 = beside the carriageway by what the build moves it back
+ * (road-shift.ts), 0 (never written) = 5 m beside it everywhere.
+ */
+export const IMPORT_LINES_VERSION = 1;
+
+/** Whether an imported GeoPackage has motorways placed for an earlier build, which this one would draw up to 5 m beside their place. */
+export function hasOldImportLines(gpkg: string): boolean {
+  const db = new DatabaseSync(gpkg, { readOnly: true });
+  try {
+    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (version >= IMPORT_LINES_VERSION || !db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(ROADS_TABLE)) return false;
+    return !!db.prepare(`SELECT 1 FROM ${ROADS_TABLE} WHERE objektart = 'Autobahn' AND richtungsgetrennt = 'Wahr' LIMIT 1`).get();
+  } finally {
+    db.close();
+  }
 }
 
 /** The drawn lines of road rows (with at least `ROAD_COLUMNS` and `geom`), the tunnel mouths and what was left out. */

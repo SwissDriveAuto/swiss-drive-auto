@@ -342,6 +342,8 @@ function toRaw(src: RoadLine, piece: { points: Polyline3; cutStart: boolean; cut
 export interface NetworkOptions {
   /** Terrain height at (E, N), e.g. from a 2 m grid; NaN where unknown. */
   heightAt: (e: number, n: number) => number;
+  /** Roads that are not part of the network but that its carriageways meet: they say where a carriageway lies (road-shift.ts). */
+  beside?: readonly RoadLine[];
   /** Tunnel ends (E, N): a dead end there is square. */
   portals?: readonly P2[];
   /** How far the thinned profile may miss the smoothed one, m (default 1 cm; the national roads, on coarse heights, use more). */
@@ -351,7 +353,7 @@ export interface NetworkOptions {
 /** Builds the network of `lines` (their connectors merged into the lines they join) inside `area` (the square plus a margin, so the profiles near its edge see beyond it). */
 export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: NetworkOptions): RoadNetwork {
   const raw: RawLine[] = [];
-  const merged = mergeConnectors(lines, shiftCarriageways(lines));
+  const merged = mergeConnectors(lines, shiftCarriageways([...lines, ...(opts.beside ?? [])]).slice(0, lines.length));
   for (const src of merged.lines)
     for (const piece of clipPolyline(src.points, area)) {
       const r = toRaw(src, piece);

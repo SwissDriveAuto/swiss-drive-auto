@@ -18,6 +18,7 @@ import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type Wor
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
+import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
@@ -546,8 +547,12 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       });
   }
 
+  const preview = previewJobs(jobs, state, out);
+  const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
+  // (the names the import gives its files; swisstopo's have their own user_version)
+  if (tlm && drawsRoads && path.basename(tlm.file).startsWith('osm_') && hasOldImportLines(await extractFirstEntry(tlm.file, log)))
+    throw new Error(`${path.basename(tlm.file)} was imported from OpenStreetMap by an earlier version: its motorways would lie up to 5 m beside their place. Import the area again (npm run osm:import, see tools/osm-import/README.md), then build.`);
   if (opts.dryRun) {
-    const preview = previewJobs(jobs, state, out);
     const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest;
     return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
   }
