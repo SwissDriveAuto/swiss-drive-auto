@@ -89,17 +89,27 @@ export class TrainMesh {
 
   /**
    * Paints the shell inside a convex outline, seen from the side (d, y) or
-   * from the front (z, y). `only` limits the pieces, by their middle.
+   * from the front (z, y). `only` limits the pieces, by their middle. A
+   * concave outline throws: split it.
    */
-  paint(view: 'side' | 'front', outline: readonly Point[], color: number, only?: (d: number, y: number, z: number) => boolean): void {
+  paint(view: 'side' | 'front', corners: readonly Point[], color: number, only?: (d: number, y: number, z: number) => boolean): void {
+    // two corners at one place make no edge
+    const outline = corners.filter((a, i) => {
+      const b = corners[(i + 1) % corners.length]!;
+      return Math.hypot(b[0] - a[0], b[1] - a[1]) > EPS;
+    });
     const u = view === 'side' ? 0 : 2;
     const turn = Math.sign(outline.reduce((s, a, i) => {
       const b = outline[(i + 1) % outline.length]!;
       return s + a[0] * b[1] - a[1] * b[0];
     }, 0));
+    outline.forEach((a, i) => {
+      const [b, c] = [outline[(i + 1) % outline.length]!, outline[(i + 2) % outline.length]!];
+      if (turn * ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) < -1e-6) throw new Error(`the outline to paint is not convex at ${b.join()}`);
+    });
     const edges = outline.map((a, i) => {
       const b = outline[(i + 1) % outline.length]!;
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
       return (p: Vertex) => (turn * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[u] - a[0]))) / l;
     });
     const next: Piece[] = [];
