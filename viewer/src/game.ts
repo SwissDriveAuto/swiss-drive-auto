@@ -639,9 +639,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Actions of features this game runs without: not in the help or the settings (removals need the feature and a user store). */
   const hiddenActions: ReadonlySet<ActionId> = new Set<ActionId>([...(features.removals && userStore ? [] : (['design-remove-map'] as const)), ...(players ? [] : (['race-driver'] as const))]);
+  /** The works by others on the "Credits" tab: the host's, and before them the engine's once they are read. */
+  const works: WorkCredit[] = [...(options.credits ?? [])];
   const settingsPage = new SettingsPage({
     hiddenActions,
-    credits: [...worksCredits(), ...(options.credits ?? [])],
+    credits: works,
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
@@ -683,6 +685,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
   });
   engineSound.onPacks = () => settingsPage.refresh();
+  void worksCredits()
+    .then((own) => {
+      works.unshift(...own);
+      settingsPage.refreshTabs();
+    })
+    .catch((err: unknown) => console.warn('the credits of works by others could not be loaded', err));
   void engineSound.loadPacks();
   container.appendChild(settingsPage.root);
   /** The button at the top right: the gear, or the menu with the plugins' pages. */
