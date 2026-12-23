@@ -22,15 +22,15 @@ export class Findings {
   readonly notes: Finding[] = [];
 
   problem(rule: Rule, where: string, problem: string, fix: string): void {
-    this.problems.push({ rule, where: clean(where), problem: clean(problem), fix });
+    this.problems.push({ rule, where: cleanText(where), problem: cleanText(problem), fix });
   }
   note(rule: Rule, where: string, problem: string, fix: string): void {
-    this.notes.push({ rule, where: clean(where), problem: clean(problem), fix });
+    this.notes.push({ rule, where: cleanText(where), problem: cleanText(problem), fix });
   }
 }
 
 /** Text from a file on its way into a message: short, and without control characters (a terminal obeys some). */
-const clean = (s: string): string => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?').slice(0, 300);
+export const cleanText = (s: string): string => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?').slice(0, 300);
 
 /** A value from a file as text for a message. (`String` calls a `toString` that the file itself can bring.) */
 export const textOf = (v: unknown): string => (typeof v === 'string' ? v : (JSON.stringify(v) ?? 'nothing'));
