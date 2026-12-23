@@ -20,9 +20,9 @@ const WKB_MULTIPOINT = 4;
 const WKB_MULTILINESTRING = 5;
 const WKB_MULTIPOLYGON = 6;
 
-/** What a geometry blob holds: points (E, N), lines and polygons (rings of [E, N], the outer ring first). */
+/** What a geometry blob holds: points (E, N and, where it has one, H), lines and polygons (rings of [E, N], the outer ring first). */
 export interface GpkgGeometry {
-  points: [number, number][];
+  points: [e: number, n: number, h?: number][];
   lines: Polyline3[];
   polygons: Polygon[];
 }
@@ -70,7 +70,8 @@ export function parseGpkg(blob: Uint8Array): GpkgGeometry {
       return pts;
     };
     if (type === WKB_POINT) {
-      out.points.push([dv.getFloat64(o, le), dv.getFloat64(o + 8, le)]);
+      const [e, n] = [dv.getFloat64(o, le), dv.getFloat64(o + 8, le)];
+      out.points.push(hasZ ? [e, n, dv.getFloat64(o + 16, le)] : [e, n]);
       o += dims * 8;
     } else if (type === WKB_LINESTRING) {
       out.lines.push(line());

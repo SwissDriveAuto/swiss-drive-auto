@@ -201,7 +201,7 @@ export interface TabRace {
   buttons?: readonly PluginButton[];
 }
 
-/** A page of the settings, or a tab of the races list: a title and an element the plugin owns and updates. */
+/** A page of the settings or of the menu, or a tab of the races list: a title and an element the plugin owns and updates. */
 export interface PluginPage {
   /** Unique within the slot; used for the tab's id. */
   id: string;
@@ -230,6 +230,12 @@ export interface SlotSpecs {
   beforeStart: { run(element: HTMLElement): Promise<void> };
   /** An extra page (tab) of the settings page. */
   'settings.sections': PluginPage;
+  /**
+   * A page of the host's own in the menu at the top right. With at least one entry the gear button is a menu button:
+   * the pages in the order they were added, then the settings. A page opens in a panel like the settings page's, its
+   * title in the title row; `PluginContext.openMenuPage` opens it from code.
+   */
+  'menu.pages': PluginPage;
   /** An extra tab of the map's races list, beside "My races". */
   'races.tabs': PluginPage;
   /** Extra buttons in each row of the races list and in the box of a picked start flag. */
@@ -256,7 +262,7 @@ export interface SlotSpecs {
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {
@@ -368,6 +374,13 @@ export interface PluginContext<Handle = unknown> {
   readonly settings: PluginSettings;
   /** Shows a note at the top of the screen (the engine's own notes). */
   note(text: string): void;
+  /**
+   * Opens the `menu.pages` entry with this `id` (for a link in a hint); the map and an open list of times close first.
+   * False when there is no such page. The page opens behind a `beforeStart` screen and the loading screen: call it once
+   * the game shows (on `worldReady`, for example). The engine always sets it; it is optional so that a host's own test
+   * doubles of `PluginContext` stay valid.
+   */
+  openMenuPage?(id: string): boolean;
   /** The language of the game's texts (fixed for the game's life: a change on the settings page reloads the page). */
   readonly locale: Locale;
   /** Aborted when the game is disposed (for the plugin's own listeners and requests). */

@@ -291,7 +291,7 @@ export function readLaneReport(dir: string): LaneReport | undefined {
   const file = path.join(dir, STATE_FILE);
   if (!existsSync(file)) return undefined;
   const roads = (JSON.parse(readFileSync(file, 'utf8')) as BuildState).jobs.roads?.result;
-  return roads?.osm ? { matching: roads.matching as LaneReport['matching'], widths: roads.laneWidths as LaneWidthStats[] } : undefined;
+  return roads?.lanes ? { matching: roads.matching as LaneReport['matching'], widths: roads.laneWidths as LaneWidthStats[] } : undefined;
 }
 
 function printLanes({ matching, widths }: LaneReport, unmatched: number): void {

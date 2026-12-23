@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Réessayer',
   'game.settingsButton.title': 'Réglages : touches, manette, vitesse du regard (touche virgule)',
   'game.settingsButton.label': 'Réglages',
+  'game.menu.label': 'Menu',
   'game.help.loading': 'Chargement…',
   'game.help.look': 'Maintiens un bouton de la souris et fais glisser pour regarder autour de toi.',
   'game.help.vr': 'VR : le stick gauche déplace, le stick droit pivote par crans. Gauche <kbd>X</kbd> toit, <kbd>Y</kbd> étage suivant ; droit <kbd>A</kbd> mesure de 30 s, <kbd>B</kbd> superposition.',
