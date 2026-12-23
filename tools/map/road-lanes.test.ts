@@ -151,6 +151,14 @@ describe('where the lanes change', () => {
     }
   });
 
+  it('also where only a width is mapped, without lanes', () => {
+    const { lines } = build([line(classed({}), -300, 0), line(classed({}, { width: 10 }), 0, 300)]);
+    const [narrow, wide] = [lines.find((l) => l.hw === 3.5)!, lines.find((l) => l.hw === 5)!];
+    assert.deepEqual([narrow.lanes, wide.lanes], [undefined, undefined]);
+    assert.ok(Math.abs(3.5 + wideningAt(narrow, narrow.length) - 5 - wideningAt(wide, 0)) < 0.01, 'one width at their node');
+    assert.ok(Math.abs(wideningAt(narrow, 0)) < 1e-9 && Math.abs(wideningAt(wide, wide.length)) < 1e-9);
+  });
+
   it('without lanes nothing is widened, and the mesh is the same byte for byte', () => {
     const lines = () => [line(classed(MOTORWAY), -800, 0), line(classed({ ...MOTORWAY, objektart: 'Autostrasse' }), 0, 800)];
     const net = build(lines());

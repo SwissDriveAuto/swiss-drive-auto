@@ -1,5 +1,5 @@
 /**
- * Where a road with lanes from OpenStreetMap gets more or fewer of them, its
+ * Where a road with lanes or a width from OpenStreetMap gets wider or narrower, its
  * width changes evenly instead of in a step. A carriageway of a motorway
  * changes over the same length and by the same curve as its middle moves
  * (road-shift.ts), so its inner edge runs straight on and the lane is added
@@ -63,17 +63,20 @@ function chains(net: RoadNetwork): Piece[][] {
 /** Whether a line is one carriageway of a motorway or an expressway. */
 const isCarriageway = (l: NetLine): boolean => l.kind === 'Autobahn' || l.kind === 'Autostrasse';
 
-/** Widens and narrows the roads where their lanes change. Returns how many changes there are, and how many stay a step. */
+/** Whether OpenStreetMap says something about the width of a line. */
+const isMapped = (l: NetLine): boolean => !!(l.lanes || l.mapped);
+
+/** Widens and narrows the roads where their lanes or their mapped widths change. Returns how many changes there are, and how many stay a step. */
 export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } {
   const out = { tapers: 0, steps: 0 };
-  if (!net.lines.some((l) => l.lanes)) return out;
+  if (!net.lines.some(isMapped)) return out;
   for (const chain of chains(net)) {
     const changes: { at: number; by: number; want: number; before: Piece; after: Piece }[] = [];
     for (let i = 1; i < chain.length; i++) {
       const [before, after] = [chain[i - 1]!, chain[i]!];
       const [a, b] = [net.lines[before.line]!, net.lines[after.line]!];
       const by = after.hw - before.hw;
-      if (Math.abs(by) < NO_STEP || !(a.lanes || b.lanes)) continue;
+      if (Math.abs(by) < NO_STEP || !(isMapped(a) || isMapped(b))) continue;
       changes.push({ at: after.from, by, want: isCarriageway(a) && isCarriageway(b) ? SHIFT_LENGTH : Math.max(SHORTEST, Math.abs(by) * RATE), before, after });
     }
     if (!changes.length) continue;
