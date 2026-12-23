@@ -7,11 +7,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { blockRect, type Block } from '../lib/blocks.ts';
 import { formatBytes } from '../lib/format.ts';
+import { featuresChecksum, LV95_SRS, writePackage, type FeatureRow } from '../lib/geopackage-write.ts';
 import { pad, polygonIntersectsRect, type MultiPolygon, type Polygon, type Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ROADS_MARGIN } from '../map/road-margins.ts';
@@ -65,11 +65,8 @@ const FEATURES: Record<FeatureTable, { columns: readonly string[]; geometry: str
   wall_line: { columns: ['canton'], geometry: 'LINESTRING' },
 };
 
-interface CutRow {
-  /** The values of the columns. */
+interface CutRow extends FeatureRow {
   values: string[];
-  blob: Uint8Array;
-  box: [number, number, number, number];
 }
 
 /** What a cut holds. */
@@ -88,8 +85,6 @@ export interface CutWidths {
   /** The cantons that gave a width. */
   cantons: string[];
 }
-
-const LV95_SRS = 2056;
 const KIND_ORDER: readonly string[] = Object.values(COVER_KINDS);
 
 /** By kind, then from west to east, so that the order does not depend on the canton file. */
@@ -225,11 +220,7 @@ function measureOnce(rect: Rect, gpkg: string, extractsIn: (tile: Rect) => reado
 /** SHA-256 of a table's contents: independent of the SQLite version that wrote the file. */
 function checksums({ features, coverage }: CutTables, widths: CutWidths): Record<string, string> {
   const sums: Record<string, string> = {};
-  for (const [table, rows] of Object.entries(features)) {
-    const hash = createHash('sha256');
-    for (const r of rows) hash.update(`${r.values.join(',')},${r.blob.length}\n`).update(r.blob);
-    sums[table] = hash.digest('hex');
-  }
+  for (const [table, rows] of Object.entries(features)) sums[table] = featuresChecksum(rows);
   const { bits, ...grid } = coverage;
   sums.coverage = createHash('sha256').update(JSON.stringify(grid)).update(bits).digest('hex');
   sums.road_width = createHash('sha256').update(widths.rows.map((r) => `${r.uuid},${r.width},${r.share},${r.source}\n`).join('')).digest('hex');
@@ -238,44 +229,28 @@ function checksums({ features, coverage }: CutTables, widths: CutWidths): Record
 
 /** Writes a cut as a GeoPackage: the same tables give the same bytes. */
 export function writeCut(file: string, cut: CutTables, widths: CutWidths): void {
-  const db = new DatabaseSync(file);
-  try {
-    db.exec(`PRAGMA application_id = 0x47504B47; PRAGMA user_version = 10300; PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; BEGIN;
-      CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT NOT NULL, srs_id INTEGER PRIMARY KEY, organization TEXT NOT NULL, organization_coordsys_id INTEGER NOT NULL, definition TEXT NOT NULL, description TEXT);
-      INSERT INTO gpkg_spatial_ref_sys VALUES ('Undefined cartesian', -1, 'NONE', -1, 'undefined', NULL), ('Undefined geographic', 0, 'NONE', 0, 'undefined', NULL), ('WGS 84', 4326, 'EPSG', 4326, 'undefined', NULL), ('CH1903+ / LV95', ${LV95_SRS}, 'EPSG', ${LV95_SRS}, 'undefined', NULL);
-      CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL, identifier TEXT UNIQUE, description TEXT DEFAULT '', last_change DATETIME NOT NULL, min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER);
-      CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL PRIMARY KEY, column_name TEXT NOT NULL, geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL, z TINYINT NOT NULL, m TINYINT NOT NULL);
-      CREATE TABLE gpkg_extensions (table_name TEXT, column_name TEXT, extension_name TEXT NOT NULL, definition TEXT NOT NULL, scope TEXT NOT NULL);`);
-    // the format wants a time of the last change: always the same one, or the same data would give other bytes
-    const contents = db.prepare(`INSERT INTO gpkg_contents VALUES (?, ?, ?, '', '1970-01-01T00:00:00.000Z', ?, ?, ?, ?, ?)`);
-    const { coverage: c } = cut;
-    for (const [table, rows] of Object.entries(cut.features)) {
-      const { columns, geometry } = FEATURES[table as FeatureTable];
-      db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY, geom BLOB NOT NULL${columns.map((k) => `, ${k} TEXT NOT NULL`).join('')});
-        CREATE VIRTUAL TABLE rtree_${table}_geom USING rtree(id, minx, maxx, miny, maxy);`);
-      contents.run(table, 'features', table, c.minE, c.minN, c.minE + c.cols * c.cell, c.minN + c.rows * c.cell, LV95_SRS);
-      db.prepare('INSERT INTO gpkg_geometry_columns VALUES (?, ?, ?, ?, 0, 0)').run(table, 'geom', geometry, LV95_SRS);
-      db.prepare('INSERT INTO gpkg_extensions VALUES (?, ?, ?, ?, ?)').run(table, 'geom', 'gpkg_rtree_index', 'http://www.geopackage.org/spec120/#extension_rtree', 'write-only');
-      const insert = db.prepare(`INSERT INTO ${table} VALUES (?, ?${', ?'.repeat(columns.length)})`);
-      const index = db.prepare(`INSERT INTO rtree_${table}_geom VALUES (?, ?, ?, ?, ?)`);
-      for (const [i, r] of rows.entries()) {
-        insert.run(i + 1, r.blob, ...r.values);
-        index.run(i + 1, ...r.box);
-      }
-    }
-    db.exec('CREATE TABLE coverage (min_e INTEGER NOT NULL, min_n INTEGER NOT NULL, cols INTEGER NOT NULL, rows INTEGER NOT NULL, cell INTEGER NOT NULL, bits BLOB NOT NULL); CREATE TABLE road_width (uuid TEXT PRIMARY KEY NOT NULL, width REAL NOT NULL, share REAL NOT NULL, source TEXT NOT NULL); CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);');
-    db.prepare('INSERT INTO coverage VALUES (?, ?, ?, ?, ?, ?)').run(c.minE, c.minN, c.cols, c.rows, c.cell, c.bits);
-    const width = db.prepare('INSERT INTO road_width VALUES (?, ?, ?, ?)');
-    for (const r of widths.rows) width.run(r.uuid, r.width, r.share, r.source);
-    const meta = db.prepare('INSERT INTO meta VALUES (?, ?)');
-    meta.run('format', CUT_FORMAT);
-    meta.run('version', String(CUT_VERSION));
-    if (widths.roads) meta.run('roads', widths.roads);
-    for (const table of ['coverage', 'road_width', 'meta']) contents.run(table, 'attributes', table, null, null, null, null, null);
-    db.exec('COMMIT');
-  } finally {
-    db.close();
-  }
+  const { coverage: c } = cut;
+  writePackage(file, {
+    rect: { minE: c.minE, minN: c.minN, maxE: c.minE + c.cols * c.cell, maxN: c.minN + c.rows * c.cell },
+    srs: LV95_SRS,
+    features: Object.entries(cut.features).map(([name, rows]) => ({ name, columns: FEATURES[name as FeatureTable].columns.map((k) => `${k} TEXT NOT NULL`), geometry: FEATURES[name as FeatureTable].geometry, rows })),
+    attributes: [
+      {
+        name: 'coverage',
+        create: 'CREATE TABLE coverage (min_e INTEGER NOT NULL, min_n INTEGER NOT NULL, cols INTEGER NOT NULL, rows INTEGER NOT NULL, cell INTEGER NOT NULL, bits BLOB NOT NULL)',
+        fill: (db) => void db.prepare('INSERT INTO coverage VALUES (?, ?, ?, ?, ?, ?)').run(c.minE, c.minN, c.cols, c.rows, c.cell, c.bits),
+      },
+      {
+        name: 'road_width',
+        create: 'CREATE TABLE road_width (uuid TEXT PRIMARY KEY NOT NULL, width REAL NOT NULL, share REAL NOT NULL, source TEXT NOT NULL)',
+        fill: (db) => {
+          const insert = db.prepare('INSERT INTO road_width VALUES (?, ?, ?, ?)');
+          for (const r of widths.rows) insert.run(r.uuid, r.width, r.share, r.source);
+        },
+      },
+    ],
+    meta: { format: CUT_FORMAT, version: String(CUT_VERSION), ...(widths.roads ? { roads: widths.roads } : {}) },
+  });
 }
 
 /** The recorded cut of a block, or undefined. */

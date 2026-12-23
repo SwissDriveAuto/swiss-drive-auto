@@ -175,7 +175,7 @@ describe('ground tile from swissTLM3D', () => {
       assert.deepEqual(paved(town), [0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
       assert.deepEqual(paved(at(rect, { pavements: { built: () => 0.05 } })), Array(11).fill(0), 'open country');
       assert.deepEqual(paved(at(rect, {})), Array(11).fill(0), 'without the rule');
-      const wide = at(rect, { pavements: { built }, widths: new Map([['line-1', { uuid: 'line-1', width: 9, share: 1, source: 'measured' }]]) });
+      const wide = at(rect, { pavements: { built }, widths: new Map([['{ROAD 1}', { uuid: '{ROAD 1}', width: 9, share: 1, source: 'measured' }]]) });
       assert.deepEqual([13.6, 26.1, 27.1].map((n) => wide(50, n)), [1, 1, 0], 'beside the measured width');
       const other = at(rect, { pavements: { built, decided: (e) => e < E + 50 } });
       assert.deepEqual([[40, 15.1], [40, 20], [60, 15.1]].map(([e, n]) => other(e!, n!)), [0, 1, 1], 'another source decides in the west: only the street');
@@ -237,7 +237,7 @@ describe('ground tile from swissTLM3D', () => {
       const line = (points: [number, number][], over: Partial<RoadFeature> = {}): RoadFeature => ({ objektart: '10m Strasse', points: points.map(([e, n]) => [E + e, N + n, 500]), ...over });
       // the edge of the tiles is at 0; the street, 14 m wide, comes from the west and turns back to its end at -20.25
       writeRoadsGpkg(file, [line([[-80, 30], [-12.6, 47], [-20.25, 52.05]]), line([[-20.25, 52.05], [-20.3, 120]], { richtungsgetrennt: 'Wahr' })]);
-      const src = { gpkg: file, buildings: [], trees: false, pavements: { built: () => 0.2 }, widths: new Map([['line-1', { uuid: 'line-1', width: 14, share: 1, source: 'most' as const }]]) };
+      const src = { gpkg: file, buildings: [], trees: false, pavements: { built: () => 0.2 }, widths: new Map([['{ROAD 1}', { uuid: '{ROAD 1}', width: 14, share: 1, source: 'most' as const }]]) };
       const east = groundTile({ minE: E, minN: N, maxE: E + 100, maxN: N + 100 }, 400, src).tile;
       const both = groundTile({ minE: E - 100, minN: N - 50, maxE: E + 100, maxN: N + 150 }, 800, src).tile;
       for (let y = 0; y < 400; y++) for (let x = 0; x < 20; x++) assert.equal(groundShare(east, 'asphalt', x, y), groundShare(both, 'asphalt', 400 + x, 200 + y), `${x}, ${y}`);

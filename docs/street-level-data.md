@@ -77,7 +77,7 @@ Whole extract: 20,303 `footway=sidewalk`, 18,321 `highway=crossing`, 17,522 `hig
 4. **Street-side parking** (`amenity=parking` with `parking=street_side` or `lane`). Real places for parked cars; mostly useful in cities.
 5. **Squares** (`place=square`, `highway=pedestrian` areas, `area:highway`). Few, but they fill visible holes in town centres.
 
-**Do not take street lamps.** The data is too thin; keep the generated ones.
+**Street lamps:** the data is too thin to replace the generated ones. The design of #32 decided later to take the mapped lamps too, where there are any ([tools/osm-import/README.md](../tools/osm-import/README.md), "Decisions per kind").
 
 **A quick first step needs no OSM data:** use the importer's `pavements` rule in the Swiss build too (done in #111). The importer itself skips `footway=sidewalk` and does not read crossings, traffic lights or lamps, so points 1 to 3 would improve the OSM worlds as well.
 
