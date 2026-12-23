@@ -362,6 +362,53 @@ kbd {
   background: rgba(0, 0, 0, 0.8);
   outline: 2px solid #ffd23f;
 }
+/* with a host's pages the gear is a menu button (game-menu.ts) */
+#settings-button svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: auto;
+}
+#game-menu {
+  position: fixed;
+  top: 54px;
+  right: 10px;
+  z-index: 11;
+  display: grid;
+  gap: 4px;
+  min-width: 170px;
+  max-width: min(320px, calc(100vw - 20px));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 6px;
+  background: rgba(20, 24, 32, 0.96);
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+#game-menu[hidden] {
+  display: none;
+}
+#game-menu button {
+  min-height: 38px;
+  padding: 6px 12px;
+  font: 15px system-ui, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: #f3f3f3;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+#game-menu button:hover {
+  background: #3a4458;
+}
+#game-menu button:focus {
+  background: #2c3442;
+  outline: 2px solid #ffd23f;
+  outline-offset: -1px;
+}
 #settings {
   position: fixed;
   inset: 0;
@@ -409,6 +456,29 @@ kbd {
   display: flex;
   gap: 4px;
   flex: 1;
+}
+.settings-tabs[hidden],
+.settings-bottom[hidden] {
+  display: none;
+}
+/* a host's menu page: its title and the × in the title row, then its own content */
+.settings-panel:focus {
+  outline: none;
+}
+.settings-panel.menu-page .settings-head {
+  justify-content: space-between;
+}
+.settings-panel.menu-page .settings-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-panel.menu-page .panel-close {
+  padding: 0 7px;
+  font-size: 18px;
+  line-height: 24px;
+}
+.settings-panel.menu-page .settings-body {
+  padding-top: 10px;
 }
 .settings-panel h3 {
   margin: 14px 0 4px;

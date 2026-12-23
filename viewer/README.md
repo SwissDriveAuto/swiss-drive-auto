@@ -47,7 +47,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | V | Drive: get into a car on the nearest road, and out again (see [Driving](#driving)) |
 | O | Graphics quality: lowest, low (the plain look without shadows, as in VR), medium, high; remembered in the settings (see [Graphics quality](#graphics-quality)) |
 | H | Hide / show the help |
-| , (comma) | Settings (also the ⚙ button top right) |
+| , (comma) | Settings (also the ⚙ button top right, which is a menu when a host adds pages of its own: [ENGINE.md](ENGINE.md), "The menu") |
 
 Without a default key since v0.34 (give them one on the settings page if you use them): the plan colours (surface kind or plan finishes), the roads overlay on / off, measuring the frame rate for 30 s, and the frame-rate box (also its × and the settings page). The frame-rate box, coordinates and location line are switches on the settings page.
 

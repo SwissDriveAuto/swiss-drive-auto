@@ -1,7 +1,7 @@
 /**
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
- * settings page, a button per race, a line in the start panel, a box after a finish, a corner line, a log of every
+ * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in the start panel, a box after a finish, a corner line, a log of every
  * finish, and made-up race stats and leaderboards (a host's server would give real ones): a Plays column in the races
  * list, an "All times" dialog with a tab of its own, and a "Popular" tab built with the engine's `raceTable`.
  */
@@ -65,8 +65,27 @@ const examplePlugin: GamePlugin<GameHandle> = {
 
     // a status line in the corner
     const corner = document.createElement('span');
-    corner.textContent = 'Example host · races in memory';
     ctx.slot('hud.corner', { element: corner });
+
+    // a page of the host's own in the menu at the top right, which the corner line also opens
+    const profile = document.createElement('form');
+    const label = Object.assign(document.createElement('label'), { textContent: 'Player name ' });
+    const nameInput = Object.assign(document.createElement('input'), { type: 'text', maxLength: 24, autocomplete: 'off' });
+    label.append(nameInput);
+    profile.append(label, Object.assign(document.createElement('button'), { type: 'submit', textContent: 'Save' }));
+    let playerName = 'Guest';
+    const nameButton = Object.assign(document.createElement('button'), { type: 'button', title: 'Open the profile' });
+    nameButton.addEventListener('click', () => ctx.openMenuPage?.('example-profile'));
+    const showName = () => (nameButton.textContent = playerName);
+    showName();
+    corner.append('Example host · races in memory · ', nameButton);
+    profile.addEventListener('submit', (e) => {
+      e.preventDefault();
+      playerName = nameInput.value.trim() || 'Guest';
+      showName();
+      ctx.note(`Hello ${playerName}`);
+    });
+    ctx.slot('menu.pages', { id: 'example-profile', title: 'Profile', content: profile, onShow: () => (nameInput.value = playerName) });
 
     // made-up stats and leaderboards, the same for a race on every visit (a host's server gives real ones)
     ctx.slot('races.stats', { load: async (ids) => Object.fromEntries(ids.map((id) => [id, madeUpStats(id)])) });

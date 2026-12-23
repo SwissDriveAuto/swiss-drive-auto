@@ -4,7 +4,9 @@
  * the keyboard (Tab, arrows, Enter, Esc) and the gamepad (d-pad or left
  * stick to move, A to choose, B to go back, LB / RB to switch tabs). The
  * viewer's own input is paused while it is open (main.ts). Every change
- * applies at once and is saved through the host.
+ * applies at once and is saved through the host. A host's menu page (the
+ * `menu.pages` slot, game-menu.ts) opens in the same panel, without the tabs
+ * and the foot of the settings.
  */
 import {
   actionLabel,
@@ -34,6 +36,7 @@ import {
   type GroupId,
   type Slot,
 } from './bindings.ts';
+import { closeButton } from './ui-buttons.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
@@ -67,6 +70,8 @@ export interface SettingsHost {
   language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
+  /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
+  menu?: { readonly hasPages: boolean; open(): void };
 }
 
 /** What choosing a language led to: the page reloads, or nothing changed (the race draft or the choice could not be saved). */
@@ -78,6 +83,9 @@ type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
 const CAPTURE_MS = 6000;
+/** What takes the focus: on the settings page, and on a host's menu page, which may hold anything. */
+const FOCUSABLE = 'button, input, select, summary';
+const PAGE_FOCUSABLE = `${FOCUSABLE}, textarea, a[href], [tabindex]:not([tabindex="-1"]), [contenteditable="true"]`;
 /** An axis counts as moved when it is this far from where it rested when the capture began. */
 const AXIS_CAPTURE = 0.6;
 
@@ -164,6 +172,9 @@ const button = (text: string, onClick: () => void, className = '', title = ''): 
   return b;
 };
 
+/** Whether an element of a host's page needs the arrow keys and the comma itself (several lines of text, a list of choices). */
+const usesArrows = (e: EventTarget | null): boolean => e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement || (e instanceof HTMLElement && e.isContentEditable);
+
 function readPad(): Pad | undefined {
   try {
     return choosePad((navigator.getGamepads?.() ?? []) as readonly (Pad | null)[]);
@@ -189,6 +200,14 @@ export class SettingsPage {
   private readonly panel: HTMLElement;
   private readonly body: HTMLElement;
   private readonly status: HTMLElement;
+  /** What changes between the settings and a menu page. */
+  private readonly title: HTMLElement;
+  private readonly bottom: HTMLElement;
+  private readonly menuHint: HTMLElement;
+  private readonly closeSettings: HTMLButtonElement;
+  private readonly closePage: HTMLButtonElement;
+  /** The host's menu page shown instead of the settings. */
+  private page: PluginPage | undefined;
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
   private readonly tabBar: HTMLElement;
   /** Aborted by `dispose`: removes the window listener. */
@@ -210,30 +229,36 @@ export class SettingsPage {
     tabBar.setAttribute('role', 'tablist');
     this.refreshTabs();
     this.body = el('div', { className: 'settings-body' });
-    const close = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
-    this.panel = el(
+    this.title = el('h2', {}, t('settings.title'));
+    this.closeSettings = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
+    this.closePage = closeButton(t('settings.page.close.title'), () => this.close());
+    this.menuHint = el('span', { hidden: true }, t('settings.foot.menu'));
+    this.bottom = el(
       'div',
-      { className: 'settings-panel' },
-      el('div', { className: 'settings-head' }, el('h2', {}, t('settings.title')), tabBar, close),
-      this.body,
+      { className: 'settings-bottom' },
+      this.status,
       el(
         'div',
-        { className: 'settings-bottom' },
-        this.status,
+        { className: 'settings-foot small' },
+        el('span', {}, t('settings.foot.help'), ' ', this.menuHint),
         el(
-          'div',
-          { className: 'settings-foot small' },
-          el('span', {}, t('settings.foot.help')),
-          el(
-            'span',
-            { className: 'settings-actions' },
-            button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
-            button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
-            button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
-          ),
+          'span',
+          { className: 'settings-actions' },
+          button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
+          button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+          button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
         ),
       ),
     );
+    this.panel = el(
+      'div',
+      { className: 'settings-panel' },
+      el('div', { className: 'settings-head' }, this.title, tabBar, this.closeSettings),
+      this.body,
+      this.bottom,
+    );
+    // a menu page without a control of its own: the panel takes the focus
+    this.panel.tabIndex = -1;
     this.root = el('div', { id: 'settings', hidden: true }, this.panel);
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
@@ -247,6 +272,7 @@ export class SettingsPage {
   /** Stops listening to the keyboard and takes the page off the screen. */
   dispose(): void {
     this.listening.abort();
+    if (this.page) this.body.replaceChildren();
     this.root.remove();
   }
 
@@ -271,7 +297,7 @@ export class SettingsPage {
       }),
     );
     if (!this.tabs.has(this.tab)) this.tab = 'driving';
-    if (this.root?.hidden === false && !this.capture && !this.dialog) this.show(this.tab);
+    if (this.root?.hidden === false && !this.page && !this.capture && !this.dialog) this.show(this.tab);
   }
 
   /** The plugin page a tab stands for. */
@@ -281,7 +307,7 @@ export class SettingsPage {
 
   /** Draws the page again (choices known later, such as the recorded engines). */
   refresh(): void {
-    if (this.isOpen && !this.capture && !this.dialog) this.render();
+    if (this.isOpen && !this.page && !this.capture && !this.dialog) this.render();
   }
 
   get isOpen(): boolean {
@@ -289,12 +315,55 @@ export class SettingsPage {
   }
 
   open(tab: Tab = this.tab): void {
-    if (this.isOpen) return;
-    this.root.hidden = false;
-    this.host.onOpen();
+    if (this.isOpen && !this.page) return;
+    this.reveal(undefined);
+    this.show(tab);
+  }
+
+  /** Opens a host's menu page in the panel (in place of the settings, or of another page). */
+  openPage(page: PluginPage): void {
+    if (this.isOpen && this.page === page) return;
+    this.cancelCapture();
+    this.dialog?.cancel();
+    this.reveal(page);
+    this.padView = undefined;
+    this.body.replaceChildren(page.content);
+    this.panel.scrollTop = 0;
+    this.panel.focus();
+    this.shown(page, 'menu');
+  }
+
+  /** The host's menu pages changed: a page that went away closes. */
+  refreshPage(pages: readonly PluginPage[]): void {
+    if (this.isOpen && this.page && !pages.includes(this.page)) this.close();
+    else if (this.isOpen) this.frame();
+  }
+
+  /** Shows the overlay, framed for `page` or for the settings. */
+  private reveal(page: PluginPage | undefined): void {
+    this.page = page;
+    this.frame();
+    if (!this.isOpen) {
+      this.root.hidden = false;
+      this.host.onOpen();
+    }
     // buttons held while opening (Menu after its long press) do nothing until released
     this.navHeld = new Set(this.padDown(readPad()));
-    this.show(tab);
+  }
+
+  /** The title row and the foot: those of the settings, or only the title and the × of a menu page. */
+  private frame(): void {
+    const page = this.page;
+    const title = page ? page.title : t('settings.title');
+    this.title.textContent = title;
+    this.root.setAttribute('aria-label', title);
+    this.panel.classList.toggle('menu-page', !!page);
+    this.tabBar.hidden = this.bottom.hidden = !!page;
+    const [now, before] = page ? [this.closePage, this.closeSettings] : [this.closeSettings, this.closePage];
+    before.replaceWith(now);
+    const menu = !!this.host.menu?.hasPages;
+    this.menuHint.hidden = !menu;
+    this.closeSettings.title = t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
   }
 
   close(): void {
@@ -302,6 +371,9 @@ export class SettingsPage {
     this.cancelCapture();
     this.dialog?.cancel();
     this.root.hidden = true;
+    // the host's content does not stay behind
+    if (this.page) this.body.replaceChildren();
+    this.page = undefined;
     // nothing keeps the focus (the gear button would take Space or Enter meant for the viewer)
     (document.activeElement as HTMLElement | null)?.blur?.();
     this.host.onClose();
@@ -312,10 +384,14 @@ export class SettingsPage {
     else this.open();
   }
 
-  /** Per frame while open: the live pad view, pad navigation and pad capture. */
-  update(now: number): void {
+  /** Per frame while open: the live pad view, pad navigation and pad capture. `covered`: a question or dialog over the page takes the pad. */
+  update(now: number, covered = false): void {
     if (!this.isOpen) return;
     const pad = readPad();
+    if (covered) {
+      this.navHeld = new Set(this.padDown(pad));
+      return;
+    }
     this.updatePadView(pad);
     if (this.capture) {
       if (now > this.capture.until) {
@@ -343,12 +419,15 @@ export class SettingsPage {
     this.panel.scrollTop = 0;
     this.tabs.get(tab)?.focus();
     const page = this.pluginPage(tab);
-    if (page?.onShow) {
-      try {
-        page.onShow();
-      } catch (err) {
-        console.error(`[plugins] onShow of the settings page "${page.id}" failed`, err);
-      }
+    if (page) this.shown(page, 'settings');
+  }
+
+  /** Tells a plugin that its page came into view. */
+  private shown(page: PluginPage, where: 'settings' | 'menu'): void {
+    try {
+      page.onShow?.();
+    } catch (err) {
+      console.error(`[plugins] onShow of the ${where} page "${page.id}" failed`, err);
     }
   }
 
@@ -834,6 +913,8 @@ export class SettingsPage {
 
   private onKey(e: KeyboardEvent): void {
     if (!this.isOpen) return;
+    // the keys of an input method (a name in another script) are its own
+    if (this.page && e.isComposing) return;
     const c = this.capture;
     if (c) {
       e.preventDefault();
@@ -857,11 +938,17 @@ export class SettingsPage {
       else this.close();
       return;
     }
-    if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox')) {
+    if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox') && !(this.page && usesArrows(e.target))) {
       e.preventDefault();
       // stopped here, or the viewer (no longer paused) would take the same key press and open the page again
       e.stopPropagation();
-      this.close();
+      // from a menu page the key goes to the settings, as everywhere else
+      if (this.page) this.open();
+      else this.close();
+      return;
+    }
+    if (this.page && usesArrows(document.activeElement)) {
+      if (e.code === 'Tab') this.trapTab(e);
       return;
     }
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
@@ -888,7 +975,7 @@ export class SettingsPage {
 
   private focusable(): HTMLElement[] {
     const scope = this.dialog?.root ?? this.panel;
-    return [...scope.querySelectorAll<HTMLElement>('button, input, select, summary')].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !(this.dialog === undefined && x.closest('.settings-dialog')));
+    return [...scope.querySelectorAll<HTMLElement>(this.page ? PAGE_FOCUSABLE : FOCUSABLE)].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !(this.dialog === undefined && x.closest('.settings-dialog')));
   }
 
   private moveFocus(step: number): void {
@@ -940,8 +1027,10 @@ export class SettingsPage {
       else if (x === 'b1') {
         if (this.dialog) this.dialog.cancel();
         else this.close();
-      } else if (x === 'b9' && !this.dialog) this.close();
-      else if ((x === 'b4' || x === 'b5') && !this.dialog) {
+      } else if (x === 'b9' && !this.dialog) {
+        this.close();
+        if (this.host.menu?.hasPages) this.host.menu.open();
+      } else if ((x === 'b4' || x === 'b5') && !this.dialog && !this.page) {
         const order = [...this.tabs.keys()];
         this.show(order[(order.indexOf(this.tab) + (x === 'b5' ? 1 : order.length - 1)) % order.length]!);
       }
