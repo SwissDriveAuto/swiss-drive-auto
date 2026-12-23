@@ -31,6 +31,15 @@ export interface Sh3dWall {
   rightSideColor?: string;
 }
 
+/** A leaf of a door or window: its hinge as a fraction of the piece's width and depth, its angles in radians. */
+export interface Sh3dSash {
+  xAxis: number;
+  yAxis: number;
+  width: number;
+  startAngle: number;
+  endAngle: number;
+}
+
 export interface Sh3dDoorOrWindow {
   id?: string;
   level?: string;
@@ -43,6 +52,10 @@ export interface Sh3dDoorOrWindow {
   depth: number;
   height: number;
   elevation: number;
+  color?: string;
+  /** Mirrored left to right. */
+  mirrored: boolean;
+  sashes: Sh3dSash[];
 }
 
 export interface Sh3dRoom {
@@ -77,7 +90,7 @@ const req = (v: unknown, what: string): number => {
 };
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
-const ARRAY_TAGS = new Set(['level', 'wall', 'doorOrWindow', 'pieceOfFurniture', 'furnitureGroup', 'room', 'point', 'compass']);
+const ARRAY_TAGS = new Set(['level', 'wall', 'doorOrWindow', 'pieceOfFurniture', 'furnitureGroup', 'room', 'point', 'compass', 'sash']);
 
 /** Reads `Home.xml` from a `.sh3d` file (zip) or returns the text of a bare XML file. */
 export function readHomeXml(file: string): string {
@@ -116,6 +129,15 @@ export function parseHomeXml(xml: string): Sh3dHome {
         depth: req(d.depth, 'doorOrWindow depth'),
         height: req(d.height, 'doorOrWindow height'),
         elevation: num(d.elevation, 0)!,
+        color: str(d.color),
+        mirrored: d.modelMirrored === 'true',
+        sashes: ((d.sash as XmlNode[] | undefined) ?? []).map((s) => ({
+          xAxis: req(s.xAxis, 'sash xAxis'),
+          yAxis: req(s.yAxis, 'sash yAxis'),
+          width: req(s.width, 'sash width'),
+          startAngle: req(s.startAngle, 'sash startAngle'),
+          endAngle: req(s.endAngle, 'sash endAngle'),
+        })),
       });
     }
     for (const g of (container.furnitureGroup as XmlNode[] | undefined) ?? []) collectFurniture(g, str(g.level) ?? groupLevel);

@@ -68,6 +68,14 @@ export interface Opening extends Annotated {
   height: number;
   /** Height of the bottom of the opening above the level floor (0 for doors). */
   sill: number;
+  /** Door leaves (0 = only a frame, at most 2) or window sashes (0 = a fixed pane). Default: 2 from 1.3 m width, else 1. */
+  leaves?: number;
+  /** End of the wall the leaf of a door hangs on. Default `start`. */
+  hinge?: 'start' | 'end';
+  /** Side of the wall a door opens to. Default: the inside of the house, else `left`. */
+  opensTo?: 'left' | 'right';
+  /** Colour of the door leaf and frame, or of the window frame. */
+  finish?: Finish;
   source?: string;
 }
 
@@ -177,6 +185,8 @@ export interface Defaults {
   stair?: Finish;
   roof?: Finish;
   roofUnderside?: Finish;
+  door?: Finish;
+  window?: Finish;
 }
 
 export interface Plan extends Annotated {
@@ -184,6 +194,8 @@ export interface Plan extends Annotated {
   schemaVersion: 1;
   units: 'm';
   defaults?: Defaults;
+  /** False: `build` leaves the holes of doors and windows empty (e.g. when `interior.glb` has them). Default true. */
+  fillOpenings?: boolean;
   levels: Level[];
   walls: Wall[];
   openings: Opening[];

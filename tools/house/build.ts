@@ -1,6 +1,6 @@
 /**
- * `build`: plan.json → one GLB per level (walls with openings cut out, floor
- * slab with stair holes, ceiling, stairs) and roof.glb. Y up, metres,
+ * `build`: plan.json → one GLB per level (walls with openings cut out, their
+ * doors and windows, floor slab with stair holes, ceiling, stairs) and roof.glb. Y up, metres,
  * house-local frame. Every wall side, floor, ceiling, stair part and roof
  * surface is its own named node with its own material.
  */
@@ -8,26 +8,9 @@ import { EPS, pointInPolygon, type Vec3 } from './geometry.ts';
 import { Mesh } from './mesh.ts';
 import { levelMap, nextLevel, roofPartHeight, roofPartRect, sortedLevels, wallEnds, wallFrame, wallPoint, wallTopAt, wallTopProfile } from './model.ts';
 import type { SceneNode } from './gltf.ts';
-import type { Defaults, Finish, Level, Opening, Plan, RoofPart, Stair, Vec2, Wall } from './types.ts';
-
-export const DEFAULT_FINISHES: Required<Defaults> = {
-  wall: { color: '#f2efe8', material: 'plaster' },
-  floor: { color: '#b08d64', material: 'wood' },
-  ceiling: { color: '#ffffff', material: 'plaster' },
-  slab: { color: '#bdbdbd', material: 'concrete' },
-  stair: { color: '#8a6a4a', material: 'wood' },
-  roof: { color: '#8c4a3a', material: 'tiles' },
-  roofUnderside: { color: '#c8a27a', material: 'wood' },
-};
-
-const finishOf = (plan: Plan, key: keyof Defaults, own?: Finish): Finish => own ?? plan.defaults?.[key] ?? DEFAULT_FINISHES[key];
-
-const node = (name: string, mesh: Mesh, finish: Finish, extras?: Record<string, unknown>): SceneNode => ({
-  name,
-  mesh,
-  color: finish.color,
-  extras: { ...extras, ...(finish.material ? { material: finish.material } : {}) },
-});
+import { finishOf, node, wallSpace } from './nodes.ts';
+import { buildOpeningNodes } from './openings.ts';
+import type { Level, Opening, Plan, RoofPart, Stair, Vec2, Wall } from './types.ts';
 
 // ---------------------------------------------------------------- walls
 
@@ -40,17 +23,13 @@ export function buildWall(plan: Plan, wall: Wall, level: Level, openings: readon
   const u0 = -startEnd.extend;
   const u1 = f.length + endEnd.extend;
   const half = wall.thickness / 2;
-  const y0 = level.elevation;
   const ops = openings.map((o) => ({ a: o.offset - o.width / 2, b: o.offset + o.width / 2, sill: o.sill, head: o.sill + o.height }));
   const extra = ops.flatMap((o) => [o.a, o.b]);
   const us = [...new Set([...wallTopProfile(plan, wall, level, half, u0, u1, extra), ...wallTopProfile(plan, wall, level, -half, u0, u1, extra)].map((s) => s.u))]
     .sort((a, b) => a - b)
     .filter((u, i, arr) => i === 0 || u - arr[i - 1]! > 1e-5);
   const topAt = (u: number, s: number) => wallTopAt(plan, wall, level, wallPoint(f, u, s));
-  const P = (u: number, s: number, v: number): Vec3 => {
-    const p = wallPoint(f, u, s);
-    return [p[0], y0 + v, p[1]];
-  };
+  const P = wallSpace(f, level.elevation);
   const dir: Vec3 = [f.dir[0], 0, f.dir[1]];
   const leftN: Vec3 = [f.left[0], 0, f.left[1]];
   const rightN: Vec3 = [-f.left[0], 0, -f.left[1]];
@@ -268,6 +247,7 @@ export function buildLevel(plan: Plan, level: Level, index: number): BuiltLevel 
     children.push(node(`wall/${wall.id}/left`, m.left, finishOf(plan, 'wall', wall.left), { ...extras, kind: 'wall-side', side: 'left' }));
     children.push(node(`wall/${wall.id}/right`, m.right, finishOf(plan, 'wall', wall.right), { ...extras, kind: 'wall-side', side: 'right' }));
     children.push(node(`wall/${wall.id}/edges`, m.edges, finishOf(plan, 'wall'), { ...extras, kind: 'wall-edges' }));
+    children.push(...ops.flatMap((o) => buildOpeningNodes(plan, wall, level, o)));
   }
   children.push(...buildSlabNodes(plan, level));
   const ceiling = buildCeilingNode(plan, level);

@@ -22,7 +22,7 @@ npm run house -- validate <dir>
 npm run house -- build <dir>
 ```
 
-- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m).
+- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf.
 - `validate` runs the JSON Schema and geometry checks: unique ids, references, zero-length walls, openings inside their wall (length and height, after roof clipping), stairs whose total rise equals the level difference, slab holes inside their slab, sane roof parts. Exit code 1 on errors.
 - `build` validates, then writes the GLBs and updates `floors` and `roof` in `manifest.json`.
 
@@ -80,7 +80,13 @@ Every element has a stable `id` (letters, digits, `-`, `_`), unique in the whole
 
 Every wall is also clipped to the roof underside wherever a roof part covers it.
 
-**Openings** — attached to a wall: `type` (`door`, `window`, `opening`), `offset` (wall start to the opening's centre, along the wall), `width`, `height`, `sill` (above the level floor). The builder cuts a hole; there are no frames or glass yet.
+**Openings** — attached to a wall: `type` (`door`, `window`, `opening`), `offset` (wall start to the opening's centre, along the wall), `width`, `height`, `sill` (above the level floor). The builder cuts a hole and fills it: a frame, sashes and glass for a `window`, a frame and leaves for a `door`, nothing for an `opening`. A `window` that starts at the floor and is at least 1.8 m high becomes a glass door. Optional fields:
+- `leaves`: door leaves (0 = only the frame, at most 2) or window sashes (0 = one fixed pane, at most 4). Default 1, from 1.3 m width 2.
+- `hinge`: the end of the wall (`start` or `end`) that the only leaf of a door hangs on. Default `start`.
+- `opensTo`: the side of the wall (`left` or `right`) a door opens to. Default: into the house, for a door between two rooms `left`.
+- `finish`: colour of the leaf and frame, or of the window frame. The defaults for all are `defaults.door` and `defaults.window`.
+
+`"fillOpenings": false` at the top of the plan leaves all holes empty. Use it when your `interior.glb` already has the doors and windows; `build` prints a note when it finds doors there. A package built before keeps its empty holes until it is built again.
 
 **Rooms** — optional: `level`, `name`, `outline`. Metadata only for now.
 
@@ -110,14 +116,16 @@ Y up, metres, house-local frame. One root node per file (`level/<id>` or `roof/<
 | `slab/<slabId>/underside`, `slab/<slabId>/edge` | Rest of the slab |
 | `ceiling/<levelId>` | Flat ceiling of a level |
 | `stair/<stairId>/<partId>` | A flight or landing (in the GLB of the stair's lower level) |
+| `window/<id>/frame`, `window/<id>/glass` | Frame with sashes, and the panes (see-through) |
+| `door/<id>/frame`, `door/<id>/leaf-<n>` | Door frame, and one node per leaf at its hinge, with the children `handle` and, for a glass door, `glass` |
 | `roof/<partId>/top`, `roof/<partId>/underside` | Roof covering (with edges) and underside |
 
-Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant), because some loaders rewrite names: three.js's `GLTFLoader` strips `/` from node names, so look nodes up by `userData.kind` and `userData.id`.
+Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant), because some loaders rewrite names: three.js's `GLTFLoader` strips `/` from node names, so look nodes up by `userData.kind` and `userData.id`. `solid: false` marks what the player walks through (door frames and leaves; the viewer opens the leaves when somebody comes near), and a door leaf has the `door` extras described under [Optional furnishings](#optional-furnishings).
 
 ## Known limitations
 
 - Wall joins are simple: an end that lies on another wall's centre line is extended by half that wall's thickness, and wall ends inside another wall get no end face. Corners overlap (coplanar tops can z-fight); there are no mitres.
-- Openings are plain holes; no frames, glass, doors or sills.
+- Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
 - Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture (railings included) is ignored.
 - Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
 - Stairs have no winders, no railings, and no headroom check.

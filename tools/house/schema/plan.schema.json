@@ -22,9 +22,12 @@
         "slab": { "$ref": "#/$defs/finish" },
         "stair": { "$ref": "#/$defs/finish" },
         "roof": { "$ref": "#/$defs/finish" },
-        "roofUnderside": { "$ref": "#/$defs/finish" }
+        "roofUnderside": { "$ref": "#/$defs/finish" },
+        "door": { "$ref": "#/$defs/finish" },
+        "window": { "$ref": "#/$defs/finish" }
       }
     },
+    "fillOpenings": { "type": "boolean", "description": "False: the holes of doors and windows stay empty. Default true." },
     "levels": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/level" } },
     "walls": { "type": "array", "items": { "$ref": "#/$defs/wall" } },
     "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },
@@ -114,6 +117,10 @@
         "width": { "$ref": "#/$defs/length" },
         "height": { "$ref": "#/$defs/length" },
         "sill": { "type": "number", "minimum": 0 },
+        "leaves": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "hinge": { "enum": ["start", "end"] },
+        "opensTo": { "enum": ["left", "right"] },
+        "finish": { "$ref": "#/$defs/finish" },
         "source": { "type": "string" },
         "notes": { "$ref": "#/$defs/notes" },
         "assumed": { "$ref": "#/$defs/assumed" }

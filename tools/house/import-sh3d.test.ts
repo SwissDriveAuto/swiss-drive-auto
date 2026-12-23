@@ -67,6 +67,16 @@ describe('importSh3d', () => {
     assert.deepEqual([win.width, win.height, win.sill], [0.8, 1.1, 1]);
     assert.equal(plan.openings.find((o) => o.source === 'Home.xml#u-window-east')!.wall, 'L1-w2');
 
+    // leaves, hinge and side from the sashes; the front door opens into the house
+    assert.deepEqual([door.leaves, door.hinge, door.opensTo], [1, 'end', 'right']);
+    assert.deepEqual(door.finish, { color: '#4f6b5a' });
+    const inner = plan.openings.find((o) => o.source === 'Home.xml#g-inner-door')!;
+    assert.deepEqual([inner.leaves, inner.hinge, inner.opensTo], [1, 'start', 'right']);
+    assert.equal(plan.openings.find((o) => o.source === 'Home.xml#g-window-south')!.leaves, 2);
+    assert.equal(plan.openings.find((o) => o.source === 'Home.xml#g-window-north')!.leaves, 2, 'by its name');
+    // a door without sashes leaves it to the build
+    assert.equal(plan.openings.find((o) => o.source === 'Home.xml#u-door-1')!.hinge, undefined);
+
     assert.equal(plan.rooms?.[0]?.name, 'Living room');
     assert.deepEqual(plan.slabs[0]!.outline, [
       [-0.15, -0.15],
@@ -122,6 +132,18 @@ describe('importSh3d', () => {
     writeFileSync(file, zipSync({ Home: new Uint8Array([0]), 'Home.xml': strToU8(floorXml()) }));
     const [input] = readInputs([file]);
     assert.match(input!.xml, /<home/);
+  });
+
+  it('mirrors the hinge of a mirrored door and gives a door frame no leaf', () => {
+    const at = (attrs: string, sash = `<sash xAxis='0.05' yAxis='0' width='0.9' startAngle='0' endAngle='1.5707964'/>`) => {
+      const xml = `<home><wall id='a' xStart='0' yStart='0' xEnd='400' yEnd='0' thickness='10'/><doorOrWindow name='Door' x='200' y='0' width='80' depth='10' height='200' ${attrs}>${sash}</doorOrWindow></home>`;
+      const o = importSh3d([{ label: 'd.xml', xml }], OPTS).plan.openings[0]!;
+      return [o.leaves, o.hinge, o.opensTo];
+    };
+    assert.deepEqual(at(''), [1, 'start', 'left'], 'opens up on the plan: left of a wall that runs to the right');
+    assert.deepEqual(at(`modelMirrored='true'`), [1, 'end', 'left']);
+    assert.deepEqual(at(`angle='3.1415927'`), [1, 'end', 'right']);
+    assert.deepEqual(at(`catalogId='eTeks#doorFrame'`, ''), [0, undefined, undefined]);
   });
 
   it('skips a door standing in a gap between two walls', () => {

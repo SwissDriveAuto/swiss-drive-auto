@@ -8,8 +8,8 @@
  */
 import { basename } from 'node:path';
 import { bbox2, distToSegment, round } from './geometry.ts';
-import { wallFrame } from './model.ts';
-import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dHome, type Sh3dWall } from './sh3d.ts';
+import { wallFrame, type WallFrame } from './model.ts';
+import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dWall } from './sh3d.ts';
 import type { Level, Manifest, Opening, Plan, Room, Slab, Vec2, Wall } from './types.ts';
 
 /** Sweet Home 3D's built-in default wall height (8 ft), cm. Walls with it carry no real measurement. */
@@ -171,7 +171,10 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
         width,
         height: cm(d.height),
         sill: cm(d.elevation),
+        ...leavesOf(d, type, f),
       };
+      const color = sh3dColor(d.color);
+      if (color) opening.finish = { color };
       if (d.id) opening.source = `${src.label}#${d.id}`;
       openings.push(opening);
     }
@@ -252,6 +255,31 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     roof: null,
   };
   return { plan, manifest, warnings };
+}
+
+/**
+ * Leaves of a door or window, and for a door with one leaf its hinge and side.
+ * A sash angle is counter-clockwise as drawn, from the piece's own x axis: at
+ * `startAngle` the leaf is closed, at `endAngle` open.
+ */
+function leavesOf(d: Sh3dDoorOrWindow, type: Opening['type'], f: WallFrame): Pick<Opening, 'leaves' | 'hinge' | 'opensTo'> {
+  const label = `${d.catalogId ?? ''} ${d.name ?? ''}`;
+  if (type === 'door' && /door ?frame/i.test(label)) return { leaves: 0 };
+  if (d.sashes.length === 0) return /double/i.test(label) ? { leaves: 2 } : {};
+  const leaves = Math.min(d.sashes.length, type === 'door' ? 2 : 4);
+  const s = d.sashes[0]!;
+  // direction of the open leaf in the plan (y down)
+  const x = Math.cos(s.endAngle) * (d.mirrored ? -1 : 1);
+  const y = -Math.sin(s.endAngle);
+  const cos = Math.cos(d.angle);
+  const sin = Math.sin(d.angle);
+  const open: Vec2 = [x * cos - y * sin, x * sin + y * cos];
+  const toLeft = open[0] * f.left[0] + open[1] * f.left[1];
+  // a sash that slides, or whose open position is not drawn, has no side
+  const swings = Math.abs(toLeft) > 0.3;
+  const hingeX = (s.xAxis - 0.5) * (d.mirrored ? -1 : 1);
+  const alongWall = hingeX * (cos * f.dir[0] + sin * f.dir[1]);
+  return { leaves, ...(leaves === 1 && swings ? { hinge: alongWall < 0 ? 'start' : 'end' } : {}), ...(swings ? { opensTo: toLeft > 0 ? 'left' : 'right' } : {}) };
 }
 
 function wallHeight(w: Sh3dWall, src: SourceLevel, warnings: string[]): number | undefined {

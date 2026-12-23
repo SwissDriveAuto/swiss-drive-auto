@@ -66,6 +66,8 @@ describe('walker', () => {
     // inner wall at x = 5, door centred at z = 0.15 + 4.35
     w.teleport(3, 0, 4.5);
     assert.ok(followPath(w, [[6.2, 4.5]], { maxTime: 10 }), `through the door, stuck at ${w.position.x.toFixed(2)}`);
+    w.teleport(5.75, 0, 5);
+    assert.ok(followPath(w, [[5.75, 7]], { maxTime: 10 }), 'out of the front door');
     // north window L0-o4 at x = 2.5, sill 0.9: the wall below it blocks
     w.teleport(2.5, 0, 1);
     assert.ok(!followPath(w, [[2.5, -1]], { maxTime: 5 }));

@@ -4,8 +4,9 @@ import { buildHouse, flightProfile } from './build.ts';
 import { cross3, dot3, pointInPolygon, sub3, type Vec3 } from './geometry.ts';
 import { readGlbInfo, writeGlb, type SceneNode } from './gltf.ts';
 import type { Mesh } from './mesh.ts';
-import { loadSamplePlan } from './test-helpers.ts';
-import type { Vec2 } from './types.ts';
+import { buildOpeningNodes } from './openings.ts';
+import { clone, loadSamplePlan } from './test-helpers.ts';
+import type { Opening, Plan, Vec2 } from './types.ts';
 
 const plan = loadSamplePlan();
 const house = buildHouse(plan);
@@ -77,6 +78,69 @@ describe('build', () => {
         assert.ok(!(c[0] > 1.75 && c[0] < 3.25 && c[1] > 0.9 && c[1] < 2.2), `no ${side} face inside the window`);
       }
     }
+  });
+
+  /** The nodes of one opening, and where the free edge of a door leaf goes when it opens. */
+  const fill = (id: string, change: Partial<Opening> = {}, p: Plan = plan) => {
+    const o = { ...p.openings.find((x) => x.id === id)!, ...change };
+    const wall = p.walls.find((w) => w.id === o.wall)!;
+    return buildOpeningNodes(p, wall, p.levels.find((l) => l.id === wall.level)!, o);
+  };
+  const openEdge = (leaf: SceneNode): Vec2 => {
+    const { min, max } = leaf.mesh!.bounds();
+    const far = (k: number) => (Math.abs(min[k]!) > Math.abs(max[k]!) ? min[k]! : max[k]!);
+    const [x, z, angle] = [far(0), far(2), (leaf.extras!.door as { angle: number }).angle];
+    return [leaf.translation![0] + x * Math.cos(angle) + z * Math.sin(angle), leaf.translation![2] - x * Math.sin(angle) + z * Math.cos(angle)];
+  };
+
+  it('puts a frame and glass into a window, inside its opening', () => {
+    const [frame, glass, ...rest] = fill('L0-o4');
+    assert.deepEqual([frame!.name, glass!.name, rest.length], ['window/L0-o4/frame', 'window/L0-o4/glass', 0]);
+    const b = frame!.mesh!.bounds();
+    assert.deepEqual([...b.min, ...b.max].map((v) => Math.round(v * 1000) / 1000), [1.75, 0.9, -0.04, 3.25, 2.2, 0.04]);
+    assert.ok(glass!.opacity! < 1);
+    assert.equal(glass!.mesh!.triangleCount, 8, 'two panes, seen from both sides');
+    assert.equal(fill('L0-o4', { leaves: 0 })[1]!.mesh!.triangleCount, 4);
+    assert.notEqual(frame!.extras!.solid, false, 'a window stops the player');
+  });
+
+  it('hangs a door leaf on its hinge and opens it to its side, without stopping the player', () => {
+    const [frame, leaf] = fill('L0-o1'); // in the south wall (z = 6), x 5.25 to 6.25, hinge at x = 5.25, opens into the house
+    assert.equal(leaf!.name, 'door/L0-o1/leaf-1');
+    assert.ok(Math.abs(leaf!.translation![0] - 5.3) < 0.01 && Math.abs(leaf!.translation![2] - 5.85) < 1e-9);
+    const edge = openEdge(leaf!);
+    assert.ok(edge[1] < 5.1 && Math.abs(edge[0] - 5.3) < 0.15, `open leaf ends at ${edge}`);
+    for (const n of [frame!, leaf!, ...leaf!.children!]) assert.equal(n.extras!.solid, false);
+    assert.ok(openEdge(fill('L0-o1', { opensTo: 'left' })[1]!)[1] > 6.9, 'to the outside');
+    const other = openEdge(fill('L0-o1', { hinge: 'start' })[1]!);
+    assert.ok(other[1] < 5.1 && Math.abs(other[0] - 6.2) < 0.15);
+  });
+
+  it('opens a door into the house when the plan does not say where to', () => {
+    assert.ok(openEdge(fill('L0-o1', { opensTo: undefined, hinge: undefined })[1]!)[1] < 5.1);
+  });
+
+  it('makes double doors, bare door frames and glass doors', () => {
+    const two = fill('L0-o1', { leaves: 2 }).slice(1);
+    assert.equal(two.length, 2);
+    for (const l of two) assert.ok(openEdge(l)[1] < 5.5);
+    assert.equal(fill('L0-o1', { leaves: 0 }).length, 1);
+    const glass = fill('L0-o4', { sill: 0, height: 2.1, leaves: 1 });
+    assert.ok(glass[1]!.extras!.door && glass[1]!.children!.some((c) => c.opacity! < 1));
+  });
+
+  it('leaves openings empty when the plan says so', () => {
+    assert.deepEqual(fill('L0-o1', { type: 'opening' }), []);
+    const bare = { ...clone(plan), fillOpenings: false };
+    const names = flatten(buildHouse(bare).levels[0]!.root).map((n) => n.name);
+    assert.ok(!names.some((n) => /^(door|window)\//.test(n)));
+  });
+
+  it('writes hinges as node positions and glass as see-through', () => {
+    const { json } = readGlbInfo(writeGlb([house.levels[0]!.root]));
+    const leaf = json.nodes.find((n) => n.name === 'door/L0-o1/leaf-1')!;
+    assert.ok(Math.abs(leaf.translation![0]! - 5.3) < 0.01);
+    assert.equal(json.materials.find((m) => m.name === 'window/L0-o4/glass')!.alphaMode, 'BLEND');
   });
 
   it('cuts the stair hole out of the upper floor and the ceiling below', () => {
