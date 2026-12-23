@@ -28,6 +28,8 @@ const NO_STEP = 0.05;
 const KEEP_OFF = 5;
 /** The narrowest road for cars, m: a deck gets no narrower for a path. */
 const CAR_ROAD = 3;
+/** Changes this close to each other are one: a piece this short has no room for a change of its own, m. */
+const CRUMB = 2;
 /** Spacing of the places where the width is worked out, m. */
 const STEP = 5;
 
@@ -106,40 +108,52 @@ export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } 
     const end = last.from + last.length - net.lines[last.line]!.trim[last.forward ? 1 : 0];
     const endsAtJunction = ({ line, forward }: Piece, start: boolean): boolean => net.nodes[net.lines[line]!.nodes[forward === start ? 0 : 1]]?.kind === 'junction';
     const curves: { at: number; from: number; length: number; by: number }[] = [];
-    changes.forEach((c, k) => {
-      const slip = c.after.forward ? net.lines[c.after.line]!.change : undefined;
+    const slipOf = (c: (typeof changes)[number]): number | undefined => (c.after.forward ? net.lines[c.after.line]!.change : undefined);
+    // the changes at the two ends of a crumb share their room (such a piece is left where a road is cut at a border)
+    const groups: (typeof changes)[] = [];
+    for (const c of changes) {
+      const group = groups.at(-1);
+      const last = group?.at(-1);
+      if (last && c.at - last.at < CRUMB && !slipOf(c) && !slipOf(last) && !c.before.closed) group!.push(c);
+      else groups.push([c]);
+    }
+    groups.forEach((group, k) => {
+      const [c, next] = [group[0]!, group.at(-1)!];
+      const slip = slipOf(c);
       if (slip) {
         // (never cut short by the next change: the middle of the road moves over the same way, and the two add up)
         out.tapers++;
         curves.push({ at: c.at, from: slip > 0 ? c.at : c.at - SLIP_CHANGE, length: SLIP_CHANGE, by: c.by });
         return;
       }
+      const by = next.after.hw - c.before.hw;
+      const want = group.length > 1 ? lengthOf(by) : c.want;
       const i = chain.indexOf(c.after);
       /** How far the change can reach back and ahead, up to a piece that `stops` it, m. */
       const roomBack = (stops: (p: Piece) => boolean, off = 0): number => {
-        let back = Math.max(first + (endsAtJunction(chain[0]!, true) ? off : 0), k ? (changes[k - 1]!.at + c.at) / 2 : 0);
+        let back = Math.max(first + (endsAtJunction(chain[0]!, true) ? off : 0), k ? (groups[k - 1]!.at(-1)!.at + c.at) / 2 : 0);
         for (let j = i - 1; j >= 0; j--) if (stops(chain[j]!)) { back = Math.max(back, chain[j]!.from + chain[j]!.length + off); break; }
         return Math.max(0, c.at - back);
       };
       const roomAhead = (stops: (p: Piece) => boolean, off = 0): number => {
-        let ahead = Math.min(end - (endsAtJunction(last, false) ? off : 0), k + 1 < changes.length ? (c.at + changes[k + 1]!.at) / 2 : end);
-        for (let j = i; j < chain.length; j++) if (stops(chain[j]!)) { ahead = Math.min(ahead, chain[j]!.from - off); break; }
-        return Math.max(0, ahead - c.at);
+        let ahead = Math.min(end - (endsAtJunction(last, false) ? off : 0), k + 1 < groups.length ? (next.at + groups[k + 1]![0]!.at) / 2 : end);
+        for (let j = chain.indexOf(next.after); j < chain.length; j++) if (stops(chain[j]!)) { ahead = Math.min(ahead, chain[j]!.from - off); break; }
+        return Math.max(0, ahead - next.at);
       };
       const fixed = (p: Piece): boolean => p.fixed;
-      const [groundBack, groundAhead] = c.mapped ? [roomBack(fixed), roomAhead(fixed)] : [0, 0];
+      const [groundBack, groundAhead] = group.some((x) => x.mapped) ? [roomBack(fixed), roomAhead(fixed)] : [0, 0];
       // half on each side; what does not fit on one goes to the other
-      let left = Math.min(groundBack, Math.max(c.want / 2, c.want - groundAhead));
-      let right = Math.min(groundAhead, c.want - left);
+      let left = Math.min(groundBack, Math.max(want / 2, want - groundAhead));
+      let right = Math.min(groundAhead, want - left);
       // and what does not fit on the ground, or is not known there, to the deck that is wider
       const closed = (p: Piece): boolean => p.closed;
-      const rest = lengthOf(c.by) - left - right;
-      if (rest > 0 && narrows(c.before, c.after)) left = Math.min(roomBack(closed, KEEP_OFF), rest);
-      else if (rest > 0 && narrows(c.after, c.before)) right = Math.min(roomAhead(closed, KEEP_OFF), rest);
-      if (left + right < 1) out.steps++;
+      const rest = lengthOf(by) - left - right;
+      if (rest > 0 && narrows(c.before, next.after)) left = Math.min(roomBack(closed, KEEP_OFF), rest);
+      else if (rest > 0 && narrows(next.after, c.before)) right = Math.min(roomAhead(closed, KEEP_OFF), rest);
+      if (left + right < 1) out.steps += group.length;
       else {
-        out.tapers++;
-        curves.push({ at: c.at, from: c.at - left, length: left + right, by: c.by });
+        out.tapers += group.length;
+        for (const x of group) curves.push({ at: x.at, from: c.at - left, length: left + next.at - c.at + right, by: x.by });
       }
     });
     for (const p of chain) {
