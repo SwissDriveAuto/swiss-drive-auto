@@ -25,7 +25,8 @@ const drive = (game: Game) =>
       const near = -vt.driving.z > -330;
       if (near && !vt.driving.grounded) air = Math.max(air, now - (since ??= now));
       else since = undefined;
-      hit ||= vt.driving.hit;
+      // (the hit is there for one step only, which a frame can miss: a car that was thrown back has hit something too)
+      hit ||= vt.driving.hit || vt.driving.speedKmh < 0;
       stood = near && vt.driving.speedKmh < 5 ? stood + 1 : 0;
     }
     key('keyup');
