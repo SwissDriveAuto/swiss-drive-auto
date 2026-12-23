@@ -1020,6 +1020,13 @@ const sourceLine = (l: Polyline3): SourceLine => {
   return { pts: at.map((i) => [l[i]!, l[i + 1]!] as const), zs: at.map((i) => l[i + 2]!) };
 };
 
+/** The lines of the roads by their id; one that was cut where a newer road joins has several. */
+export function sourcesOf(rows: readonly Record<string, unknown>[]): Map<string, SourceLine[]> {
+  const out = new Map<string, SourceLine[]>();
+  for (const { uuid, geom } of rows as { uuid: string; geom: Uint8Array }[]) out.set(uuid, [...(out.get(uuid) ?? []), ...parseGpkgLines(geom).map(sourceLine)]);
+  return out;
+}
+
 async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobContext): Promise<JobResult> {
   const file = OBJECTS_FILES.replace('{x}_{y}', def.id);
   const around = pad(def.rect, ADDITIONS_MARGIN);
@@ -1033,11 +1040,8 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const streets = unique((f) => readParkingStreets(f, around));
   const gpkg = (objects.length || areas.length) && ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
-  const sources = new Map<string, SourceLine[]>();
   const widths = widthsOf(ctx);
-  if (gpkg && named.size)
-    for (const row of roadRowsInRect(gpkg, ['uuid'], pad(def.rect, OBJECTS_REACH), widths ? { widths } : {}) as { uuid: string; geom: Uint8Array }[])
-      if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map(sourceLine));
+  const sources = sourcesOf(gpkg && named.size ? roadRowsInRect(gpkg, ['uuid'], pad(def.rect, OBJECTS_REACH), widths ? { widths } : {}).filter((r) => named.has(r.uuid as string)) : []);
   const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
   const { lines } = await loadShards([def.shard]);
   const placing = { origin: ctx.origin, lines, sources, buildings };

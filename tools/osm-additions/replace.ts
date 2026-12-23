@@ -10,12 +10,14 @@
 import { distance, footOf, placeOn, type P } from '../lib/polyline.ts';
 import { pad, rectsOverlap, type Rect } from '../lib/geometry.ts';
 import type { LocalMap } from '../osm-import/features.ts';
+import { parseGpkgLines } from '../map/geopackage.ts';
 import { lineId, NEW_ROAD_COLUMNS, newRoadId } from '../map/newer-roads.ts';
+import { smoothstep } from '../map/road-shift.ts';
 import { CLEARANCE, crossing, roadClass } from '../osm-import/roads.ts';
 import type { Tags } from '../osm-import/pbf.ts';
-import { carRoads, changedRoads, cut, drawnPoints, type ChangedGroup, type Stretch } from './changed.ts';
+import { carRoads, changedRoads, cut, type ChangedGroup, type Stretch } from './changed.ts';
 import { MAIN_OSM, MAIN_TLM } from './compare.ts';
-import { SegmentIndex, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
+import { drawnPoints, SegmentIndex, tlmLines, type Group, type OsmRoad, type TlmLine } from './match.ts';
 
 type P3 = [number, number, number];
 
@@ -27,6 +29,10 @@ const ON_ROAD = 1;
 /** A ramp ends beside its carriageway, this far from the middle of it, m; and is led back to a road within so far. */
 const BESIDE = 9;
 const BACK_REACH = 20;
+/** Two roads meet only where their heights differ by no more than this, m: a street under a bridge does not join it. */
+const SAME_LEVEL = 1.5;
+/** The roads that can join a carriageway of a motorway or an expressway. */
+const LINKS: ReadonlySet<Group> = new Set(['ramp', 'link', 'trunk']);
 /** Where it comes no nearer than this, there is no road to join, m. */
 const JOIN = 9;
 /** A road meets a node of the other rather than its line within this distance along it, m. */
@@ -42,11 +48,16 @@ const SHARP = 6;
 const STUB = 60;
 /** A difference in height up to this is no fault of the ground, m. */
 const LEVEL = 3;
+/** An old road beside a new one goes when the new one leads from end to end of it on a way no longer than this many times its length, m. */
+const DETOUR = 1.5;
 /** Spacing of the points of a new road, m, and the steepest that the ground may be along it. */
 const STEP = 10;
 const STEEPEST = 0.16;
 /** The old bridge whose heights a new one takes lies at most this far beside it, m. */
 const OLD_BRIDGE = 12;
+/** A bridge rises to what it needs over at most so far, m, and at most so steeply. */
+const RISE = 150;
+const BRIDGE_GRADE = 0.06;
 /** So much of a road comes with the new one that ends at it where there is no old one, m, and so often. */
 const MORE = 40;
 const ROUNDS = 20;
@@ -106,6 +117,10 @@ export interface ReplaceInput {
   map: LocalMap;
   /** Rows of the road table with `NEW_ROAD_COLUMNS`, the columns of `changedRoads` and `geom`. */
   rows: readonly Record<string, unknown>[];
+  /** Rows of the railway table with `kunstbaute` and `geom`: a new bridge leaves room for them. */
+  rails?: readonly Record<string, unknown>[];
+  /** The day of the OpenStreetMap data (default: today). */
+  date?: string;
   /** The ground, m; NaN where it is not known. */
   groundIn: (rect: Rect) => Promise<(e: number, n: number) => number>;
 }
@@ -118,6 +133,8 @@ export interface GroupResult {
 
 /** The groups of an area that meet a rectangle. */
 export async function newerRoads(input: ReplaceInput, meets: Rect): Promise<GroupResult[]> {
+  const day = (input.date ?? new Date().toISOString()).slice(0, 10);
+  const rails = (input.rails ?? []).flatMap((r) => (r.kunstbaute === 'Tunnel' || r.kunstbaute === 'Galerie' || !(r.geom instanceof Uint8Array) ? [] : parseGpkgLines(r.geom).map((l): Crossed => ({ pts: Array.from({ length: l.length / 3 }, (_, i): P3 => [l[3 * i]!, l[3 * i + 1]!, l[3 * i + 2]!]), own: /Bruecke/.test(String(r.kunstbaute)), clear: CLEARANCE.rail }))));
   const [roads, lines] = [carRoads(input.map), tlmLines(input.rows)];
   const rowOf = new Map(input.rows.map((r) => [r.uuid as string, r]));
   const near = (r: Rect, pts: readonly P[]): boolean => pts.some((p, i) => i > 0 && rectsOverlap(r, { minE: Math.min(p[0], pts[i - 1]![0]), minN: Math.min(p[1], pts[i - 1]![1]), maxE: Math.max(p[0], pts[i - 1]![0]), maxN: Math.max(p[1], pts[i - 1]![1]) }));
@@ -125,7 +142,7 @@ export async function newerRoads(input: ReplaceInput, meets: Rect): Promise<Grou
     if (group.kept) return { group };
     const wide = pad(group.rect, NETWORK);
     try {
-      return { group, replacement: withMissing(group, lines.filter((l) => near(wide, l.pts)), rowOf, roads.filter((r) => near(wide, r.pts)), await input.groundIn(wide)) };
+      return { group, replacement: withMissing(group, { lines: lines.filter((l) => near(wide, l.pts)), rowOf, roads: roads.filter((r) => near(wide, r.pts)), rails: rails.filter((r) => near(wide, r.pts.map((p): P => [p[0], p[1]]))), ground: await input.groundIn(wide), day }) };
     } catch (err) {
       if (!(err instanceof Refused)) throw err;
       return { group: { ...group, kept: err.message, ...(err.place ? { place: err.place } : {}) } };
@@ -163,12 +180,37 @@ const joined = (a: ChangedGroup, b: ChangedGroup): ChangedGroup => ({
 
 const valueOf = (row: Record<string, unknown>, k: Column): string | null => (typeof row[k] === 'string' ? (row[k] as string) : null);
 
+/** What lies around a group. */
+interface Around {
+  lines: readonly TlmLine[];
+  rowOf: ReadonlyMap<string, Record<string, unknown>>;
+  roads: readonly OsmRoad[];
+  rails: readonly Crossed[];
+  ground: (e: number, n: number) => number;
+  day: string;
+}
+/** What a new road can cross at another height, and the free height that it needs below a bridge, m. */
+interface Crossed {
+  pts: readonly P3[];
+  own: boolean;
+  clear: number;
+}
+
+/** A note of a mapper that the way is not where the road is. */
+const SHAPE_NOTE = /tra[cç]|trazado|g[eé]om|orthophoto|luftbild|imagery|aerial|align|verlauf|lage\b|position|genau|exakt|exact|shape|survey|coordin/i;
+/** Whether OpenStreetMap itself says that a road is not sure, not there for long, not open yet or closed. */
+export function isDoubtful(t: Tags, day: string): boolean {
+  const opens = /^\d{4}(-\d\d){0,2}$/.exec(t.opening_date ?? '')?.[0];
+  return SHAPE_NOTE.test(t.fixme ?? t.FIXME ?? '') || [t.access, t.motor_vehicle ?? t.vehicle].some((v) => v === 'no' || v === 'private') || t.temporary === 'yes' || Object.keys(t).some((k) => k.startsWith('temporary:')) || (!!opens && opens > day);
+}
+
 /** Replaces a group, and takes the short roads with it that turn out to be new too. */
-function withMissing(group: ChangedGroup, lines: readonly TlmLine[], rowOf: ReadonlyMap<string, Record<string, unknown>>, roads: readonly OsmRoad[], ground: (e: number, n: number) => number): Replacement {
+function withMissing(group: ChangedGroup, around: Around): Replacement {
+  const { roads } = around;
   let added = group.added;
   for (let i = 0; ; i++) {
     try {
-      return replaceGroup({ ...group, added }, lines, rowOf, roads, ground);
+      return replaceGroup({ ...group, added }, around);
     } catch (err) {
       if (!(err instanceof Missing)) throw err;
       const more = roads.filter((r) => r.refs.includes(err.node) && r.level !== 'tunnel' && !MINOR.has(r.tags.highway!)).flatMap((road): Stretch<OsmRoad>[] => {
@@ -184,10 +226,12 @@ function withMissing(group: ChangedGroup, lines: readonly TlmLine[], rowOf: Read
   }
 }
 
-function replaceGroup(group: ChangedGroup, lines: readonly TlmLine[], rowOf: ReadonlyMap<string, Record<string, unknown>>, roads: readonly OsmRoad[], ground: (e: number, n: number) => number): Replacement {
+function replaceGroup(group: ChangedGroup, { lines, rowOf, roads, rails, ground, day }: Around): Replacement {
   if (group.gone.some((x) => x.road.offset > 0) || group.added.some((x) => x.road.group === 'motorway')) throw new Refused('a carriageway of a motorway');
   const rings = new Set(roads.filter((r) => isRing(r.tags)));
   const added = withRings(group.added, rings);
+  const doubtful = added.find((x) => isDoubtful(x.road.tags, day));
+  if (doubtful) throw new Refused('OpenStreetMap says that a road there is not sure, not open or not for all', placeOn(doubtful.road.pts, doubtful.from).at);
   const before: Edge[] = lines.map((line) => {
     const row = rowOf.get(line.uuid)!;
     return {
@@ -201,7 +245,7 @@ function replaceGroup(group: ChangedGroup, lines: readonly TlmLine[], rowOf: Rea
     };
   });
   const old = components(before);
-  const net = new Net(before);
+  const net = new Net(before, ground);
   // what goes
   const lost = new Map<TlmLine, Stretch<TlmLine>[]>();
   for (const x of [...group.gone, ...insideRings(added, rings, lines)]) lost.set(x.road, [...(lost.get(x.road) ?? []), x]);
@@ -213,13 +257,14 @@ function replaceGroup(group: ChangedGroup, lines: readonly TlmLine[], rowOf: Rea
   const pieces = layPieces(added, roads, net);
   for (const x of pieces) net.lay(x);
   net.joinLoose();
+  net.dropDoubles();
   net.dropScraps();
   net.check(old);
-  return resultOf(net, before, ground);
+  return resultOf(net, before, rails, ground);
 }
 
 /** The values of a connector of swissTLM3D (roads.ts, `isConnector`). */
-const CONNECTOR: NewRoad['values'] = { uuid: '', objektart: 'Verbindung', belagsart: 'k_W', kunstbaute: 'Keine', richtungsgetrennt: 'Wahr', kreisel: 'Falsch', befahrbarkeit: 'Wahr', verkehrsbeschraenkung: 'Keine', verkehrsbedeutung: 'Hochleistungsstrasse', strassenname: null, name: null };
+const CONNECTOR: NewRoad['values'] = { uuid: '', objektart: 'Verbindung', belagsart: 'k_W', kunstbaute: 'Keine', richtungsgetrennt: 'Wahr', kreisel: 'Falsch', befahrbarkeit: 'Wahr', verkehrsbeschraenkung: 'Keine', verkehrsbedeutung: 'Hochleistungsstrasse', strassenname: null, name: null, nummer: null };
 
 const endsOf = (e: Edge): [P3, P3] => [e.pts[0]!, e.pts[e.pts.length - 1]!];
 
@@ -327,7 +372,7 @@ function ledBack(x: Stretch<OsmRoad>, net: Net): { from: number; to: number } {
       const s = from + k * step;
       if (s < 0 || s > length) return k ? (step < 0 ? 0 : length) : from;
       const { at, dir } = placeOn(x.road.pts, s);
-      const near = net.nearest(at, dir, BACK_REACH);
+      const near = net.nearest(x.road, at, dir, BACK_REACH);
       const d = near?.d ?? Infinity;
       if (d < best.d - 0.05) best = { s, d };
       if (best.d <= (near?.edge.tlm!.line.offset ? BESIDE : ON_ROAD)) break;
@@ -346,7 +391,10 @@ class Net {
   readonly touched = new Set<string>();
   private readonly placed = new Map<number, P3>();
 
-  constructor(edges: readonly Edge[]) {
+  private readonly ground: (e: number, n: number) => number;
+
+  constructor(edges: readonly Edge[], ground: (e: number, n: number) => number) {
+    this.ground = ground;
     for (const e of edges) this.add(e);
   }
 
@@ -391,8 +439,17 @@ class Net {
     }
   }
 
-  /** The nearest street of swissTLM3D that stays and runs along `dir`, on the ground or a bridge. */
-  nearest(p: P, dir?: P, reach = JOIN): { edge: Edge; s: number; d: number; at: P } | undefined {
+  /** Whether a road can join an edge at a place of it: a street joins no motorway, and a road on the ground no bridge above it. */
+  private canJoin(road: OsmRoad, edge: Edge, s: number, p: P, at: P): boolean {
+    if (edge.tlm!.line.offset && !LINKS.has(road.group)) return false;
+    if (road.level !== 'open') return true;
+    const z = part(edge.pts, s, s + 0.01)[0]![2];
+    const off = [p, at].map((q) => Math.abs(z - this.ground(q[0], q[1]))).filter((d) => !Number.isNaN(d));
+    return !off.length || Math.min(...off) <= SAME_LEVEL;
+  }
+
+  /** The nearest street of swissTLM3D that stays, runs along `dir` and that the new road can join. */
+  nearest(road: OsmRoad, p: P, dir?: P, reach = JOIN): { edge: Edge; s: number; d: number; at: P } | undefined {
     let best: { edge: Edge; s: number; d: number; at: P } | undefined;
     for (const edge of this.edges) {
       if (!edge.street || !edge.tlm || edge.tlm.line.level === 'tunnel') continue;
@@ -404,7 +461,7 @@ class Net {
         const along = placeOn(pts, foot.s).dir;
         if (Math.abs(along[0] * dir[0] + along[1] * dir[1]) < 0.77) continue;
       }
-      best = { edge, ...foot };
+      if (this.canJoin(road, edge, foot.s, p, foot.at)) best = { edge, ...foot };
     }
     return best;
   }
@@ -424,13 +481,13 @@ class Net {
   }
 
   /** Where a node of a new road lies: on the road that it joins, else as mapped. */
-  private place(id: number, p: P, joins: boolean, dir: P, main: boolean): P3 {
+  private place(road: OsmRoad, id: number, p: P, joins: boolean, dir: P, main: boolean): P3 {
     const known = this.placed.get(id);
     if (known) return known;
     let at: P3 = [p[0], p[1], NaN];
     if (joins) {
       // the end of an old road that lost its other half comes first: the new road is that half
-      const found = this.nearest(p, dir) ?? this.nearest(p);
+      const found = this.nearest(road, p, dir) ?? this.nearest(road, p);
       if (found) {
         const node = this.nodeOn(found.edge, found.s);
         // a ramp ends beside its carriageway, and a connector ties the two together, as in swissTLM3D
@@ -449,8 +506,8 @@ class Net {
     const dir = placeOn(x.pts, 0).dir;
     const out = placeOn(x.pts, length).dir;
     const main = MAIN_OSM.has(x.road.tags.highway!);
-    const a = this.place(x.ends[0], x.pts[0]!, x.joins[0], dir, main);
-    const b = this.place(x.ends[1], x.pts[x.pts.length - 1]!, x.joins[1], out, main);
+    const a = this.place(x.road, x.ends[0], x.pts[0]!, x.joins[0], dir, main);
+    const b = this.place(x.road, x.ends[1], x.pts[x.pts.length - 1]!, x.joins[1], out, main);
     const [da, db] = [[a[0] - x.pts[0]![0], a[1] - x.pts[0]![1]], [b[0] - x.pts[x.pts.length - 1]![0], b[1] - x.pts[x.pts.length - 1]![1]]] as const;
     const reach = (d: readonly [number, number] | readonly number[]): number => Math.min(length, Math.max(LEAST_FADE, FADE * Math.hypot(d[0]!, d[1]!)));
     const [ra, rb] = [reach(da), reach(db)];
@@ -524,6 +581,34 @@ class Net {
     return best;
   }
 
+  /** A short rest of an old road beside a new one goes: the arm that a roundabout had before, from the street to the ring. */
+  dropDoubles(): void {
+    for (const e of [...this.edges]) {
+      const length = lengthOf(e.pts);
+      if (e.osm || !e.tlm || !e.street || isWhole(e) || length > STUB) continue;
+      const [from, to] = endsOf(e).map(keyOf) as [string, string];
+      if (this.newWay(from, to, DETOUR * length + REST)) this.remove(e);
+    }
+  }
+
+  /** Whether new roads alone lead from one node to another within `most` metres. */
+  private newWay(from: string, to: string, most: number): boolean {
+    const best = new Map([[from, 0]]);
+    for (const [k, d] of best) {
+      if (k === to) return true;
+      for (const e of this.nodes.get(k) ?? []) {
+        if (!e.osm) continue;
+        const [a, b] = endsOf(e).map(keyOf) as [string, string];
+        const [next, far] = [a === k ? b : a, d + lengthOf(e.pts)];
+        if (far > most || far >= (best.get(next) ?? Infinity)) continue;
+        // (again at the end of the list, so that what follows from it is looked at again)
+        best.delete(next);
+        best.set(next, far);
+      }
+    }
+    return false;
+  }
+
   /** Rests of old roads that lead nowhere at both ends go too. */
   dropScraps(): void {
     for (const e of [...this.edges]) {
@@ -539,7 +624,6 @@ class Net {
     for (const e of this.edges) {
       if (e.osm || !e.street || !e.tlm) continue;
       const { line } = e.tlm;
-      if (line.kind === '3m Strasse') continue;
       const was = old.get(keyOf([line.pts[0]![0], line.pts[0]![1]]))!;
       (groups.get(was) ?? groups.set(was, new Set()).get(was)!).add(now.get(keyOf(e.pts[0]!))!);
     }
@@ -590,6 +674,12 @@ function part(pts: readonly P3[], from: number, to: number): P3[] {
   return out;
 }
 
+/** The signed number of a road, as the address layer writes it: "A2 · E35", or "13". */
+function routeNumber(t: Tags): string | null {
+  const all = [t.ref, t.int_ref].flatMap((v) => (v ?? '').split(';')).map((v) => v.replace(/\s/g, '')).filter((v) => /^[AE]?\d+[a-z]?$/.test(v));
+  return [...new Set(all)].join(' · ') || null;
+}
+
 const UNPAVED = /^(unpaved|gravel|ground|dirt|earth|grass|compacted|fine_gravel|sand)$/;
 
 /** The values of a new road in the terms of swissTLM3D, as the import has them (osm-import/roads.ts). */
@@ -607,18 +697,19 @@ function valuesFor(road: OsmRoad, cls: NonNullable<ReturnType<typeof roadClass>>
     verkehrsbedeutung: cls.main ?? 'k_W',
     strassenname: t.name ?? null,
     name: null,
+    nummer: routeNumber(t),
   };
 }
 
 /** What changed, with the heights of the new roads. */
-function resultOf(net: Net, before: readonly Edge[], ground: (e: number, n: number) => number): Replacement {
+function resultOf(net: Net, before: readonly Edge[], rails: readonly Crossed[], ground: (e: number, n: number) => number): Replacement {
   const out: Replacement = { old: [], roads: [] };
   const still = net.edges;
   const lineOf = (e: Edge): string => lineId(e.tlm!.line.uuid, e.tlm!.line.pts.flatMap((p) => [p[0], p[1], 0]));
   // (an old line can have lost nothing but be led on: the same edge with other points)
   const own = new Set(before.filter((e) => !still.has(e) || e.pts.length !== e.tlm!.line.pts.length).map((e) => e.tlm!.line));
   for (const e of before) if (own.has(e.tlm!.line)) out.old.push(lineOf(e));
-  const { heights, nodes } = heightsOf([...still], before, ground);
+  const { heights, nodes } = heightsOf([...still], before, rails, ground);
   const used = new Set<string>();
   for (const e of still) {
     if (e.osm) {
@@ -639,7 +730,7 @@ function resultOf(net: Net, before: readonly Edge[], ground: (e: number, n: numb
 }
 
 /** The heights of the new roads: on the ground, on the old bridge where there was one, and the same where roads meet. */
-function heightsOf(edges: readonly Edge[], before: readonly Edge[], ground: (e: number, n: number) => number): { heights: Map<Edge, number[]>; nodes: Map<string, number> } {
+function heightsOf(edges: readonly Edge[], before: readonly Edge[], rails: readonly Crossed[], ground: (e: number, n: number) => number): { heights: Map<Edge, number[]>; nodes: Map<string, number> } {
   const bridges = new SegmentIndex(before.filter((e) => e.street && e.tlm!.line.level === 'bridge').map((e) => ({ pts: e.pts.map((p): P => [p[0], p[1]]), e })));
   const oldHeight = (p: readonly number[]): number | undefined => {
     let best: { d: number; z: number } | undefined;
@@ -669,6 +760,14 @@ function heightsOf(edges: readonly Edge[], before: readonly Edge[], ground: (e: 
     if (Number.isNaN(z)) throw new Refused('no heights of the ground');
     return z;
   };
+  // a ramp begins at the height of its carriageway
+  for (const e of edges) {
+    if (e.osm || e.tlm) continue;
+    const [z, end] = [nodes.get(keyOf(e.pts[0]!))!, e.pts[1]!];
+    const under = ground(end[0], end[1]);
+    if (!Number.isNaN(under) && Math.abs(under - z) > SAME_LEVEL) throw new Refused('a ramp and its carriageway are not at the same height', end);
+    nodes.set(keyOf(end), z);
+  }
   // the end of a bridge first: a road on the ground meets it there
   for (const own of [true, false]) for (const e of added) if (e.own === own) for (const p of endsOf(e)) if (!nodes.has(keyOf(p))) nodes.set(keyOf(p), heightOf(p, own));
   const out = new Map<Edge, number[]>();
@@ -685,26 +784,75 @@ function heightsOf(edges: readonly Edge[], before: readonly Edge[], ground: (e: 
     }
     out.set(e, zs);
   }
-  clearBridges(added, edges, out);
+  const others = [...edges.filter((e) => !e.connector).map((e): Crossed & { edge: Edge } => ({ edge: e, pts: e.pts, own: e.own, clear: e.street ? CLEARANCE.road : CLEARANCE.foot })), ...rails];
+  for (const e of added) if (e.own) liftBridge(e, others, out);
+  checkCrossings(added, others, out);
   return { heights: out, nodes };
 }
 
-/** A new bridge leaves room for the roads under it. */
-function clearBridges(added: readonly Edge[], edges: readonly Edge[], heights: ReadonlyMap<Edge, number[]>): void {
-  const at = (e: Edge, i: number, t: number): number => {
-    const z = (k: number): number => heights.get(e)?.[k] ?? e.pts[k]![2];
-    return z(i) + t * (z(i + 1) - z(i));
-  };
+interface Crossing {
+  /** The place along the new road, m, how high it is there, and the other one. */
+  s: number;
+  z: number;
+  other: number;
+  at: P3;
+}
+
+/** Where a road crosses another one, but for its own ends, where the two meet. */
+function* crossingsOf(e: Edge, o: Crossed & { edge?: Edge }, heights: ReadonlyMap<Edge, number[]>): Generator<Crossing> {
+  const [zs, others] = [heights.get(e)!, o.edge && heights.get(o.edge)];
+  const length = lengthOf(e.pts);
+  let from = 0;
+  for (let i = 0; i + 1 < e.pts.length; i++) {
+    const [a, b] = [e.pts[i]!, e.pts[i + 1]!];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let k = 0; k + 1 < o.pts.length; k++) {
+      const [c, d] = [o.pts[k]!, o.pts[k + 1]!];
+      if (Math.min(c[0], d[0]) > Math.max(a[0], b[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0]) || Math.min(c[1], d[1]) > Math.max(a[1], b[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) continue;
+      const [p, q, u, v] = [a, b, c, d].map((x): P => [x[0], x[1]]) as [P, P, P, P];
+      const t = crossing(p, q, u, v);
+      if (t === undefined) continue;
+      const s = from + t * l;
+      if (s < 1 || s > length - 1) continue;
+      const w = crossing(u, v, p, q) ?? 0;
+      const [z0, z1] = [others?.[k] ?? c[2], others?.[k + 1] ?? d[2]];
+      yield { s, z: zs[i]! + t * (zs[i + 1]! - zs[i]!), other: z0 + w * (z1 - z0), at: a };
+    }
+    from += l;
+  }
+}
+
+/** Raises a new bridge between its ends, evenly, until there is room for what goes under it. */
+function liftBridge(e: Edge, others: readonly (Crossed & { edge?: Edge })[], heights: Map<Edge, number[]>): void {
+  const length = lengthOf(e.pts);
+  const rise = Math.min(length / 2, RISE);
+  const shape = (s: number): number => smoothstep(s / rise) * smoothstep((length - s) / rise);
+  let need = 0;
+  for (const o of others) {
+    if (o.edge === e || o.own) continue;
+    for (const { s, z, other } of crossingsOf(e, o, heights)) {
+      const lack = other + o.clear - z;
+      // (what lies above it already goes over it)
+      if (lack > 0 && lack < 2 * o.clear) need = Math.max(need, lack / Math.max(shape(s), 1e-3));
+    }
+  }
+  if (!need) return;
+  const zs = heights.get(e)!;
+  const grade = Math.abs(zs[zs.length - 1]! - zs[0]!) / length + (1.5 * need) / rise;
+  if (grade > BRIDGE_GRADE) return;
+  let s = 0;
+  heights.set(e, zs.map((z, i) => {
+    if (i) s += Math.hypot(e.pts[i]![0] - e.pts[i - 1]![0], e.pts[i]![1] - e.pts[i - 1]![1]);
+    return z + need * shape(s);
+  }));
+}
+
+/** A new bridge leaves room for what goes under it, and a new road below a bridge has room too. */
+function checkCrossings(added: readonly Edge[], others: readonly (Crossed & { edge?: Edge })[], heights: ReadonlyMap<Edge, number[]>): void {
   for (const e of added)
-    for (const o of edges) {
-      if (o === e || (!e.own && !o.own) || !o.street) continue;
-      for (let i = 0; i + 1 < e.pts.length; i++)
-        for (let k = 0; k + 1 < o.pts.length; k++) {
-          const [a, b, c, d] = [e.pts[i]!, e.pts[i + 1]!, o.pts[k]!, o.pts[k + 1]!].map((p): P => [p[0], p[1]]) as [P, P, P, P];
-          const t = crossing(a, b, c, d);
-          if (t === undefined || (i + t < 0.1 || i + t > e.pts.length - 1.1)) continue;
-          const u = crossing(c, d, a, b) ?? 0;
-          if (Math.abs(at(e, i, t) - at(o, k, u)) < CLEARANCE.road - 1.5) throw new Refused('the height of a new bridge is not known', a);
-        }
+    for (const o of others) {
+      if (o.edge === e || (!e.own && !o.own)) continue;
+      // (the heights of the sources are some decimetres off)
+      for (const { z, other, at } of crossingsOf(e, o, heights)) if (Math.abs(z - other) < (z > other ? o.clear : CLEARANCE.road) - 1.5) throw new Refused('no room under a new bridge', at);
     }
 }

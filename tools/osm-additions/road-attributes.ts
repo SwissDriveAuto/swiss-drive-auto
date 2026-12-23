@@ -12,7 +12,7 @@ import { distance, placeOn, type P } from '../lib/polyline.ts';
 import { carriagewayShifts } from '../map/road-shift.ts';
 import type { Tags } from '../osm-import/pbf.ts';
 import type { RoadAttributes } from './format.ts';
-import { forCars, MATCH_REACH, osmRoads, RoadMatcher, STATION_STEP, tlmLines, type Group, type OsmRoad, type TlmLine } from './match.ts';
+import { drawnPoints, forCars, MATCH_REACH, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type Group, type OsmRoad, type TlmLine } from './match.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import { fitRoom } from './road-room.ts';
 
@@ -20,6 +20,8 @@ import { fitRoom } from './road-room.ts';
 const LOOK_REACH = 12;
 /** Two roads whose distances differ by less than this could both be the one, m. */
 const CLEAR = 1.5;
+/** A road belongs to another line that lies at least this much nearer to it, m. */
+const NEARER = 1;
 /** A line takes a value when this share of its stations found their road. */
 const SHARE = 0.6;
 /** A carriageway's lanes begin this far to the right of its line, and each is this wide, m (measured: the middle of the OpenStreetMap road lies 3.9 m beside the line with two lanes, 5.2 m with three, 7.1 m with four). */
@@ -82,6 +84,7 @@ interface Candidate {
   off: number;
   /** To the right of the line, m. */
   right: number;
+  at: P;
   reversed: boolean;
 }
 
@@ -107,8 +110,22 @@ function valuesOfHalf(road: OsmRoad, reversed: boolean): RoadValues | undefined 
   return lanes ? { ...v, lanes, forward: null, width: null, oneWay: 1 } : undefined;
 }
 
+/** The drawn roads of swissTLM3D for cars, by the ground they cover. */
+export type LineIndex = SegmentIndex<{ line: TlmLine; pts: readonly P[] }>;
+export const lineIndex = (lines: readonly TlmLine[]): LineIndex => new SegmentIndex(lines.filter((l) => !l.connector && !l.accepts.has('path')).map((line) => ({ line, pts: drawnPoints(line) })));
+
+/** Whether a road of OpenStreetMap beside a line is that of another line, which runs along it and nearer. */
+function isOfAnother(lines: LineIndex, line: TlmLine, c: Candidate, dir: P): boolean {
+  for (const { item, i, d } of lines.near(c.at, Math.abs(c.right) - NEARER)) {
+    if (item.line === line || item.line.uuid === line.uuid) continue;
+    const [a, b] = [item.pts[i]!, item.pts[i + 1]!];
+    if (d < Math.abs(c.right) - NEARER && Math.abs(dir[0] * (b[0] - a[0]) + dir[1] * (b[1] - a[1])) >= STRAIGHT * distance(a, b)) return true;
+  }
+  return false;
+}
+
 /** The road of OpenStreetMap at a place of a line. `offset`: how far to its right the carriageway is drawn there, m. */
-export function stationOf(matcher: RoadMatcher, line: TlmLine, s: number, offset: number): Station | Unclear {
+export function stationOf(matcher: RoadMatcher, line: TlmLine, s: number, offset: number, lines: LineIndex): Station | Unclear {
   const { at: place, dir } = placeOn(line.pts, s, offset);
   const { at: own } = placeOn(line.pts, s);
   const near = new Map<OsmRoad, Candidate>();
@@ -119,7 +136,7 @@ export function stationOf(matcher: RoadMatcher, line: TlmLine, s: number, offset
     const right = (at[0] - own[0]) * dir[1] - (at[1] - own[1]) * dir[0];
     const off = lanes ? Math.abs(right - (offset / line.offset) * (FIRST_LANE + (LANE * lanes) / 2)) : d;
     const known = near.get(road);
-    if (!known || off < known.off) near.set(road, { road, off, right, reversed });
+    if (!known || off < known.off) near.set(road, { road, off, right, at, reversed });
   }
   const all = [...near.values()].sort((a, b) => a.off - b.off || a.road.way - b.road.way);
   const isRamp = (c: Candidate): boolean => RAMPS.has(c.road.group);
@@ -133,7 +150,7 @@ export function stationOf(matcher: RoadMatcher, line: TlmLine, s: number, offset
   if (!line.divided && list.every((c) => c.road.oneWay)) {
     // the line lies between the two directions, each on its right side
     const [along, against] = [list.find((c) => withLine(c) && c.right > 0), list.find((c) => !withLine(c) && c.right < 0)];
-    const values = along && against && valuesOfPair(along.road, against.road);
+    const values = along && against && !isOfAnother(lines, line, along, dir) && !isOfAnother(lines, line, against, dir) && valuesOfPair(along.road, against.road);
     if (values) return { roads: [along.road, against.road], values, clear: list.length === 2 };
   }
   if (best.off > MATCH_REACH) return 'none';
@@ -173,9 +190,9 @@ function mostCommon<T>(list: readonly T[], keyOf: (v: T) => string): { value: T;
   return [...counts].sort(([a, x], [b, y]) => y.count - x.count || (a < b ? -1 : 1))[0]?.[1];
 }
 
-function matchLine(matcher: RoadMatcher, line: TlmLine, offsetAt: (s: number) => number): LineMatch & { roads: OsmRoad[] } {
+function matchLine(matcher: RoadMatcher, index: LineIndex, line: TlmLine, offsetAt: (s: number) => number): LineMatch & { roads: OsmRoad[] } {
   const stations = Math.max(1, Math.round(line.length / STATION_STEP));
-  const all = Array.from({ length: stations }, (_, i) => stationOf(matcher, line, ((i + 0.5) * line.length) / stations, offsetAt(((i + 0.5) * line.length) / stations)));
+  const all = Array.from({ length: stations }, (_, i) => stationOf(matcher, line, ((i + 0.5) * line.length) / stations, offsetAt(((i + 0.5) * line.length) / stations), index));
   const found = all.filter((x) => x !== 'none');
   const clear = found.flatMap((x) => (typeof x === 'string' || !x.clear ? [] : [x]));
   const out = { line, stations, found: found.length, roads: found.flatMap((x) => (typeof x === 'string' ? [] : x.roads)) };
@@ -313,11 +330,12 @@ export function matchRoads(map: LocalMap, rows: readonly Record<string, unknown>
   const matcher = new RoadMatcher(roads);
   const rings = new Set(rows.flatMap((r) => (r.kreisel === 'Wahr' ? [r.uuid] : [])));
   const all = tlmLines(rows);
+  const index = lineIndex(all);
   const shifts = carriagewayShifts(all.map((l) => ({ points: l.pts.flatMap(([e, n]) => [e, n, 0]), axisOffset: l.offset, connector: l.connector })));
   const found = new Map<OsmRoad, number>();
   const lines = all.flatMap((line, i) => {
     if (line.way !== undefined || line.connector || rings.has(line.uuid) || line.accepts.has('path')) return [];
-    const { roads: used, ...m } = matchLine(matcher, line, shifts[i]?.at ?? (() => line.offset));
+    const { roads: used, ...m } = matchLine(matcher, index, line, shifts[i]?.at ?? (() => line.offset));
     for (const r of used) found.set(r, (found.get(r) ?? 0) + line.length / m.stations);
     return [m];
   });

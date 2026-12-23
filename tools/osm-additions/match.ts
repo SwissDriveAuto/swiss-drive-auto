@@ -117,6 +117,16 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
   });
 }
 
+/** Where the road of a line is drawn, point by point: a carriageway beside its line. */
+export function drawnPoints(l: TlmLine): readonly P[] {
+  if (!l.offset) return l.pts;
+  return l.pts.map((p, k) => {
+    const [a, b] = [l.pts[Math.max(0, k - 1)]!, l.pts[Math.min(l.pts.length - 1, k + 1)]!];
+    const d = distance(a, b) || 1;
+    return [p[0] + ((b[1] - a[1]) / d) * l.offset, p[1] - ((b[0] - a[0]) / d) * l.offset];
+  });
+}
+
 const GROUPS: Readonly<Record<string, Group>> = {
   motorway: 'motorway', trunk: 'trunk', motorway_link: 'ramp', trunk_link: 'ramp',
   primary: 'road', secondary: 'road', tertiary: 'road', residential: 'road', unclassified: 'road', living_street: 'road', road: 'road', service: 'road', pedestrian: 'road', busway: 'road',

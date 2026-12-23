@@ -244,13 +244,15 @@ export interface NewerCut {
 }
 
 /** Where a build of the area takes its roads from OpenStreetMap: the groups that meet the roads it reads (`ROADS_MARGIN`), each looked at as a whole, so that the areas on both sides of an edge change the same. */
-export async function newerCutOf(map: LocalMap, rowsIn: (r: Rect) => readonly Record<string, unknown>[], rect: Rect, terrain: readonly RasterTile[]): Promise<NewerCut> {
+export async function newerCutOf(map: LocalMap, rowsIn: (r: Rect) => readonly Record<string, unknown>[], rect: Rect, terrain: readonly RasterTile[], more: { railsIn?: (r: Rect) => readonly Record<string, unknown>[]; date?: string } = {}): Promise<NewerCut> {
   const heights = new Mosaic(terrain, 'height');
   try {
     const results = await newerRoads(
       {
         map,
         rows: rowsIn(pad(rect, READ_MARGIN + NETWORK)),
+        ...(more.railsIn ? { rails: more.railsIn(pad(rect, READ_MARGIN + NETWORK)) } : {}),
+        ...(more.date ? { date: more.date } : {}),
         groundIn: async (r) => {
           if (!heights.covers(r)) return () => Number.NaN;
           const { grid } = await heights.read(r, GROUND_STEP);
@@ -394,7 +396,7 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       const { map, date } = await read();
       const srs = o.lv95 ? LV95_SRS : LOCAL_SRS;
       const terrain = selectFiles(before, swisstopoDir, pad(rect, READ_MARGIN + NETWORK)).terrain;
-      const newer = await newerCutOf(map, (r) => featuresInRect(gpkg, ROADS_TABLE, CHANGE_COLUMNS, r, 'geom', { optional: true }), rect, terrain);
+      const newer = await newerCutOf(map, (r) => featuresInRect(gpkg, ROADS_TABLE, CHANGE_COLUMNS, r, 'geom', { optional: true }), rect, terrain, { date, railsIn: (r) => featuresInRect(gpkg, 'tlm_oev_eisenbahn', ['kunstbaute'], r, 'geom', { optional: true }) });
       // the objects and the lanes belong to the roads that the build has then
       const edits = editsOfCut(newer, srs);
       const rowsIn = (r: Rect): Record<string, unknown>[] => editedRows(featuresInRect(gpkg, ROADS_TABLE, MATCH_COLUMNS, r, 'geom', { optional: true }), edits, MATCH_COLUMNS, r);

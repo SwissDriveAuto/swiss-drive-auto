@@ -11,7 +11,7 @@ import { distance, placeOn, type P } from '../lib/polyline.ts';
 import type { Rect } from '../lib/geometry.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import { MAIN_OSM, MAIN_TLM, nearestAlong, stationsOf } from './compare.ts';
-import { forCars, osmRoads, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
+import { drawnPoints, forCars, osmRoads, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
 
 /** A road of the other source this near is the same one, m; one line for two carriageways lies further from each, and a slip lane beside its carriageway further still. */
 const SAME = 8;
@@ -35,6 +35,16 @@ export const AROUND = 150;
 const INSIDE = 0.9;
 /** This share of the length of the new roads was edited after swissTLM3D. */
 const NEWER = 0.5;
+
+/** An edit alone can be a road that was only drawn better: so much of the new roads runs through new nodes, or so much of the old ones is gone, as a share of the length of the new ones. */
+const PROOF = 0.5;
+/** The largest node number of OpenStreetMap at the end of each half year from the middle of 2015 on, thousand millions, from the roads of the country: the numbers only grow, so a node above it was made later. */
+const NODE_NUMBERS: readonly number[] = [3.63, 3.92, 4.27, 4.58, 4.94, 5.31, 5.73, 6.18, 6.58, 7.10, 7.67, 8.28, 8.88, 9.38, 9.86, 10.30, 11.02, 11.47, 12.02, 12.47, 12.97, 13.42, 13.98, 14.49];
+function lastNodeAt(time: number): number {
+  const at = (time / (365.25 * 86400) + 1970 - 2015) * 2 - 1;
+  const i = Math.max(0, Math.min(NODE_NUMBERS.length - 2, Math.floor(at)));
+  return 1e9 * (NODE_NUMBERS[i]! + (at - i) * (NODE_NUMBERS[i + 1]! - NODE_NUMBERS[i]!));
+}
 
 /** The classes of swissTLM3D that a rebuilt junction can take out: the smaller ones OpenStreetMap often lacks. */
 const REMOVABLE: ReadonlySet<string> = new Set([...MAIN_TLM, '4m Strasse', 'Verbindung']);
@@ -140,17 +150,13 @@ export function changedRoads(map: LocalMap, rows: readonly Record<string, unknow
     if (!tlmDate || near.filter(Boolean).length < INSIDE * near.length) out.kept = 'no road of swissTLM3D near it, as beyond the border';
     else if (Math.max(rect.maxE - rect.minE, rect.maxN - rect.minN) > LARGEST_GROUP) out.kept = 'too large';
     else if (newer < NEWER) out.kept = 'swissTLM3D is newer';
+    else {
+      const last = lastNodeAt(tlmDate);
+      const made = edits.reduce((s, x) => s + (x.node > last ? x.length : 0), 0);
+      const lost = g.gone.reduce((s, x) => s + x.to - x.from, 0);
+      if (Math.max(made, lost) < PROOF * all) out.kept = 'only an edit of a road that was there before';
+    }
     return [out.kept ? out : { ...out, ...closely(g) }];
-  });
-}
-
-/** Where the road of a line is drawn, point by point: a carriageway beside its line. */
-export function drawnPoints(l: TlmLine): readonly P[] {
-  if (!l.offset) return l.pts;
-  return l.pts.map((p, k) => {
-    const [a, b] = [l.pts[Math.max(0, k - 1)]!, l.pts[Math.min(l.pts.length - 1, k + 1)]!];
-    const d = distance(a, b) || 1;
-    return [p[0] + ((b[1] - a[1]) / d) * l.offset, p[1] - ((b[0] - a[0]) / d) * l.offset];
   });
 }
 
@@ -169,15 +175,15 @@ function* stretchPoints(x: Stretch<{ pts: readonly P[] }>): Generator<P> {
   for (const { s, at } of stationsOf(x.road.pts)) if (s >= x.from && s <= x.to) yield at;
 }
 
-/** The parts of a stretch between two points of its way, with the later edit of the two. */
-function editsOf(map: LocalMap, x: Stretch<OsmRoad>): { length: number; edited: number }[] {
-  const out: { length: number; edited: number }[] = [];
+/** The parts of a stretch between two points of its way, with the later edit of the two, and the newer of the two. */
+function editsOf(map: LocalMap, x: Stretch<OsmRoad>): { length: number; edited: number; node: number }[] {
+  const out: { length: number; edited: number; node: number }[] = [];
   let s = 0;
   for (let i = 0; i + 1 < x.road.pts.length; i++) {
     const l = distance(x.road.pts[i]!, x.road.pts[i + 1]!);
     const inside = Math.min(x.to, s + l) - Math.max(x.from, s);
     s += l;
-    if (inside > 0) out.push({ length: inside, edited: Math.max(...[i, i + 1].map((k) => map.osm.editedNodes?.get(x.road.refs[k]!) ?? 0)) });
+    if (inside > 0) out.push({ length: inside, edited: Math.max(...[i, i + 1].map((k) => map.osm.editedNodes?.get(x.road.refs[k]!) ?? 0)), node: Math.max(x.road.refs[i]!, x.road.refs[i + 1]!) });
   }
   return out;
 }

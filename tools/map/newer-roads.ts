@@ -14,7 +14,7 @@ type Row = Record<string, unknown>;
 export const NEW_ROADS_TABLE = 'road_new';
 export const OLD_ROADS_TABLE = 'road_old';
 /** The columns of the road table that a new road has: all that a build reads. */
-export const NEW_ROAD_COLUMNS = ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname', 'name'] as const;
+export const NEW_ROAD_COLUMNS = ['uuid', 'objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung', 'strassenname', 'name', 'nummer'] as const;
 
 /** The name of a new road: its way of OpenStreetMap, and how far along it the piece begins, dm. (`w` and the way are the roads of an import, whose heights are made in another way.) */
 export const newRoadId = (way: number, at: number): string => `osm${way}-${at}`;

@@ -11,7 +11,7 @@ import type { RoadWidth } from '../survey/format.ts';
 import type { LocalMap } from '../osm-import/features.ts';
 import type { RoadAttributes } from './format.ts';
 import { forCars, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
-import { laneCount, stationOf } from './road-attributes.ts';
+import { laneCount, lineIndex, stationOf, type LineIndex } from './road-attributes.ts';
 
 /** The furthest that a road is looked for in the other source, m, and how far it may turn away there (cosine of 35°). */
 const REACH = 25;
@@ -90,6 +90,7 @@ export function compareRoads(map: LocalMap, rows: readonly Record<string, unknow
   };
   for (const r of roads) if (MAIN_OSM.has(r.tags.highway!)) for (const { at, dir, step } of stationsOf(r.pts)) if (inside(at)) count('osm', r.tags.highway!, nearestAlong(tlm, at, dir)?.d ?? Infinity, step);
   const matcher = new RoadMatcher(roads);
+  const index = lineIndex(lines);
   const shifts = carriagewayShifts(lines.map((l) => ({ points: l.pts.flatMap(([e, n]) => [e, n, 0]), axisOffset: l.offset, connector: l.connector })));
   const byId = new Map(rows.map((r) => [r.uuid, r]));
   const lanes = new Map<string, LaneComparison>();
@@ -103,7 +104,7 @@ export function compareRoads(map: LocalMap, rows: readonly Record<string, unknow
       const near = nearestAlong(osm, at, dir);
       count('tlm', line.kind, near?.d ?? Infinity, step);
       if (row.kreisel === 'Wahr') continue;
-      const { real, fault } = realLanes(matcher, line, s, shifts[i]?.at(s) ?? line.offset, near?.item);
+      const { real, fault } = realLanes(matcher, index, line, s, shifts[i]?.at(s) ?? line.offset, near?.item);
       if (real === undefined) {
         c.untagged += step;
         continue;
@@ -121,8 +122,8 @@ export function compareRoads(map: LocalMap, rows: readonly Record<string, unknow
 }
 
 /** The lanes that OpenStreetMap counts at a place of a line, of both carriageways where the line is the middle of the two. */
-function realLanes(matcher: RoadMatcher, line: TlmLine, s: number, offset: number, near: OsmRoad | undefined): { real?: number; fault?: LaneFault } {
-  const m = stationOf(matcher, line, s, offset);
+function realLanes(matcher: RoadMatcher, index: LineIndex, line: TlmLine, s: number, offset: number, near: OsmRoad | undefined): { real?: number; fault?: LaneFault } {
+  const m = stationOf(matcher, line, s, offset, index);
   if (typeof m !== 'string') return { ...real(m.values.lanes ?? undefined), ...(m.clear ? {} : { fault: 'two roads' as const }) };
   return { ...real(near && laneCount(near.tags.lanes)), fault: m === 'none' ? 'no road' : m === 'split' ? 'divided in one source' : 'two roads' };
 }
