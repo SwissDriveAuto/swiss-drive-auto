@@ -49,14 +49,22 @@ test('an interchange that is a ramp in OpenStreetMap gives its lanes, but not be
   assert.equal(attributes(osm({ 1: [link, pts], 2: [motorway(2), [[0, -11], [300, -11]]] }), [line]).m, undefined);
 });
 
-test('two roads that could both be the one, or a street that is two roads in one source only, give nothing', () => {
+test('two roads that could both be the one give nothing; a street that is two roads in one source has the lanes of both', () => {
   const line = row('a', [[0, 0], [300, 0]]);
   const two = (l1: string, l2: string) => osm({ 1: [{ highway: 'residential', lanes: l1 }, [[0, 2], [300, 2]]], 2: [{ highway: 'residential', lanes: l2 }, [[0, -2.5], [300, -2.5]]] });
   assert.equal(attributes(two('2', '3'), [line]).a, undefined);
   assert.equal(attributes(two('2', '2'), [line]).a?.lanes, 2, 'the same on both');
-  const split = osm({ 1: [{ highway: 'primary', oneway: 'yes', lanes: '2' }, [[0, -4], [300, -4]]], 2: [{ highway: 'primary', oneway: 'yes', lanes: '2' }, [[300, 4], [0, 4]]] });
-  assert.equal(attributes(split, [line]).a, undefined);
-  assert.equal(attributes(osm({ 1: [{ highway: 'primary', lanes: '4' }, [[0, -2], [300, -2]]] }), [row('d', [[0, 0], [300, 0]], { richtungsgetrennt: 'Wahr' })]).d, undefined, 'one direction of a road that is one line');
+  const carriageways = (l1: string, l2: string | undefined, y = 4) => osm({ 1: [{ highway: 'primary', oneway: 'yes', lanes: l1 }, [[0, -y], [300, -y]]], 2: [{ highway: 'primary', oneway: 'yes', ...(l2 ? { lanes: l2 } : {}) }, [[300, y], [0, y]]] });
+  const both = attributes(carriageways('2', '1'), [line]).a!;
+  assert.deepEqual([both.lanes, both.forward, both.oneWay], [3, 2, 0]);
+  assert.equal(attributes(carriageways('2', undefined), [line]).a, undefined, 'only one of the two is counted');
+  assert.equal(attributes(carriageways('2', '1', -4), [line]).a, undefined, 'not the two directions of one road: each would drive on the left');
+  const half = (tags: Tags) => attributes(osm({ 1: [{ highway: 'primary', ...tags }, [[0, -2], [300, -2]]] }), [row('d', [[0, 0], [300, 0]], { richtungsgetrennt: 'Wahr' })]).d;
+  assert.deepEqual([half({ lanes: '4' })!.lanes, half({ lanes: '4' })!.oneWay], [2, 1], 'one direction of a road that is one line');
+  assert.equal(half({ lanes: '3', 'lanes:forward': '1', 'lanes:backward': '2' })!.lanes, 1);
+  assert.equal(half({ lanes: '3' }), undefined);
+  const access = attributes(osm({ 1: [{ highway: 'trunk', oneway: 'yes', lanes: '2' }, [[0, -3], [300, -3]]], 2: [{ highway: 'trunk', oneway: 'yes', lanes: '1' }, [[300, 3], [0, 3]]], 3: [{ highway: 'motorway_link', oneway: 'yes', lanes: '1' }, [[250, -8], [300, -8]]] }), [row('z', [[0, 0], [300, 0]], { objektart: 'Zufahrt', verkehrsbedeutung: 'Hochleistungsstrasse' })]).z;
+  assert.equal(access?.lanes, 3, 'the access road of a motorway, also with a ramp beside a part of it');
 });
 
 test('a line takes a value when most of it found its road; gaps and short odd pieces take that of the road on both sides', () => {

@@ -284,8 +284,9 @@ With `--osm` the roads get their lanes from the table `road_attr`. Without it, o
 
 **Matching** (`tools/osm-additions/road-attributes.ts`): every 10 m of a line looks for its road. For a motorway the place is where the build draws the carriageway (`road-shift.ts`), and the distance is measured from the middle of its lanes. A line takes the values that most of its stations have, when at least 60% of them have a clear road.
 
-- A wrong road is worse than none. Two roads that could both be the one (within 1.5 m) and have other values give nothing. So does a street that is one line in one source and two in the other.
-- A motorway line takes a `motorway_link` only when no motorway is within 12 m (many interchanges are a motorway in swissTLM3D and a link in OpenStreetMap). A ramp takes a `trunk` only when no link is near, and never a street beside a link.
+- A wrong road is worse than none. Two roads that could both be the one (within 1.5 m) and have other values give nothing.
+- A street that is one line in swissTLM3D and two carriageways in OpenStreetMap, one on each side of the line, takes the lanes of both. A carriageway of swissTLM3D beside a road that is one line in OpenStreetMap takes the lanes of its direction. When one of the counts is missing it takes nothing.
+- A motorway line takes a `motorway_link` only when no motorway is within 12 m (many interchanges are a motorway in swissTLM3D and a link in OpenStreetMap). A ramp takes a `trunk` only when no link is near, and never a street beside a link. The access road of a motorway (`Zufahrt`) takes any of them.
 - A piece without a value (up to 500 m, often a bridge) and a piece with another value (up to 100 m) take that of the road before and after it, when both sides are the same.
 - Roundabouts, paths and tracks get nothing: a ring is one road with one width.
 

@@ -18,6 +18,8 @@ export interface OsmWay {
   tags: Tags;
   /** Node ids. */
   refs: number[];
+  /** When it was edited last (`dates`), s since 1970. */
+  edited?: number;
 }
 
 export interface OsmRelation {
@@ -42,6 +44,8 @@ export interface OsmExtract {
   nodes: OsmNode[];
   ways: Map<number, OsmWay>;
   relations: OsmRelation[];
+  /** When each node was edited last (`dates`), s since 1970. */
+  editedNodes?: Map<number, number>;
 }
 
 /** A protobuf message reader over a byte range. */
@@ -164,8 +168,8 @@ async function readBlob(fh: FileHandle, b: BlobRef): Promise<Uint8Array> {
 }
 
 interface BlockVisitor {
-  node?: (id: number, lon: number, lat: number, tags: () => Tags | undefined) => void;
-  way?: (id: number, refs: () => number[], tags: () => Tags) => void;
+  node?: (id: number, lon: number, lat: number, tags: () => Tags | undefined, edited: number | undefined) => void;
+  way?: (id: number, refs: () => number[], tags: () => Tags, edited: () => number | undefined) => void;
   relation?: (r: () => OsmRelation, id: number) => void;
 }
 
@@ -176,6 +180,7 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
   let granularity = 100;
   let latOffset = 0;
   let lonOffset = 0;
+  let dateGranularity = 1000;
   const p = new Pbf(data);
   for (let f = p.field(); f; f = p.field()) {
     if (f.no === 1) {
@@ -187,6 +192,7 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
       p.pos = g.end;
       groups.push(g);
     } else if (f.no === 17) granularity = p.varint();
+    else if (f.no === 18) dateGranularity = p.varint();
     else if (f.no === 19) latOffset = p.varint();
     else if (f.no === 20) lonOffset = p.varint();
     else p.skip(f.wire);
@@ -195,6 +201,14 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
   const str = (i: number): string => (text[i] ??= Buffer.from(strings[i]!).toString('utf8'));
   const tagsOf = (keys: number[], vals: number[]): Tags => Object.fromEntries(keys.map((k, i) => [str(k), str(vals[i]!)]));
   const deg = (x: number, offset: number): number => (offset + granularity * x) * 1e-9;
+  /** The time in the metadata of an element, s; an extract can come without it. */
+  const editedAt = (info: Pbf | undefined): number | undefined => {
+    for (let q = info?.field(); q; q = info!.field()) {
+      if (q.no === 2) return Math.round((info!.varint() * dateGranularity) / 1000);
+      info!.skip(q.wire);
+    }
+    return undefined;
+  };
   let kinds = 0;
   for (const g of groups)
     for (let f = g.field(); f; f = g.field()) {
@@ -210,30 +224,38 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
           let [id, lat, lon] = [0, 0, 0];
           let keys: number[] = [];
           let vals: number[] = [];
+          let info: Pbf | undefined;
           for (let q = m.field(); q; q = m.field()) {
             if (q.no === 1) id = m.signed();
             else if (q.no === 2) keys = m.list(() => m.varint());
             else if (q.no === 3) vals = m.list(() => m.varint());
+            else if (q.no === 4) m.pos = (info = m.message()).end;
             else if (q.no === 8) lat = m.signed();
             else if (q.no === 9) lon = m.signed();
             else m.skip(q.wire);
           }
-          v.node(id, deg(lon, lonOffset), deg(lat, latOffset), () => (keys.length ? tagsOf(keys, vals) : undefined));
+          v.node(id, deg(lon, lonOffset), deg(lat, latOffset), () => (keys.length ? tagsOf(keys, vals) : undefined), editedAt(info));
           continue;
         }
-        let [ids, lats, lons, kv]: number[][] = [[], [], [], []];
+        let [ids, lats, lons, kv, times]: number[][] = [[], [], [], [], []];
         for (let q = m.field(); q; q = m.field()) {
           if (q.no === 1) ids = m.list(() => m.signed());
+          else if (q.no === 5) {
+            const info = m.message();
+            m.pos = info.end;
+            for (let x = info.field(); x; x = info.field()) x.no === 2 ? (times = info.list(() => info.signed())) : info.skip(x.wire);
+          }
           else if (q.no === 8) lats = m.list(() => m.signed());
           else if (q.no === 9) lons = m.list(() => m.signed());
           else if (q.no === 10) kv = m.list(() => m.varint());
           else m.skip(q.wire);
         }
-        let [id, lat, lon, k] = [0, 0, 0, 0];
+        let [id, lat, lon, k, time] = [0, 0, 0, 0, 0];
         for (let i = 0; i < ids!.length; i++) {
           id += ids![i]!;
           lat += lats![i]!;
           lon += lons![i]!;
+          time += times![i] ?? 0;
           const k0 = k;
           while (k < kv!.length && kv![k] !== 0) k += 2;
           const k1 = k++;
@@ -242,7 +264,7 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
             const t: Tags = {};
             for (let j = k0; j < k1; j += 2) t[str(kv![j]!)] = str(kv![j + 1]!);
             return t;
-          });
+          }, times!.length ? Math.round((time * dateGranularity) / 1000) : undefined);
         }
       } else if (f.no === 3) {
         kinds |= 2;
@@ -256,17 +278,19 @@ function visitBlock(data: Uint8Array, v: BlockVisitor): number {
         let keys: number[] = [];
         let vals: number[] = [];
         let deltas: number[] = [];
+        let info: Pbf | undefined;
         for (let q = m.field(); q; q = m.field()) {
           if (q.no === 1) id = m.varint();
           else if (q.no === 2) keys = m.list(() => m.varint());
           else if (q.no === 3) vals = m.list(() => m.varint());
+          else if (q.no === 4) m.pos = (info = m.message()).end;
           else if (q.no === 8) deltas = m.list(() => m.signed());
           else m.skip(q.wire);
         }
         v.way(id, () => {
           let at = 0;
           return deltas.map((d) => (at += d));
-        }, () => tagsOf(keys, vals));
+        }, () => tagsOf(keys, vals), () => editedAt(info));
       } else if (f.no === 4) {
         kinds |= 4;
         if (!v.relation) {
@@ -342,12 +366,21 @@ export function mergeExtracts(parts: readonly OsmExtract[]): OsmExtract {
   return out;
 }
 
-export async function readExtract(file: string, bbox: BboxWgs84, log: (line: string) => void = () => {}): Promise<OsmExtract> {
+/** The part of an extract around a box. `dates`: also when its ways and nodes were edited last. */
+export async function readExtract(file: string, bbox: BboxWgs84, log: (line: string) => void = () => {}, { dates = false }: { dates?: boolean } = {}): Promise<OsmExtract> {
   const [w, s, e, n] = bbox;
   const fh = await open(file, 'r');
   try {
     const blobs = await listBlobs(fh);
-    const out: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [] };
+    const out: OsmExtract = { positions: new Map(), nodes: [], ways: new Map(), relations: [], ...(dates ? { editedNodes: new Map() } : {}) };
+    const at = (id: number, lon: number, lat: number, edited: number | undefined): void => {
+      out.positions.set(id, [lon, lat]);
+      if (dates && edited) out.editedNodes!.set(id, edited);
+    };
+    const wayOf = (id: number, refs: number[], tags: Tags, edited: () => number | undefined): void => {
+      const time = dates ? edited() : undefined;
+      out.ways.set(id, { id, refs, tags, ...(time ? { edited: time } : {}) });
+    };
     const kinds: number[] = [];
     for (const b of blobs) {
       if (b.type === 'OSMHeader') {
@@ -362,15 +395,15 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       }
       kinds.push(
         visitBlock(await readBlob(fh, b), {
-          node: (id, lon, lat, tags) => {
+          node: (id, lon, lat, tags, edited) => {
             if (lon < w || lon > e || lat < s || lat > n) return;
-            out.positions.set(id, [lon, lat]);
+            at(id, lon, lat, edited);
             const t = tags();
             if (t) out.nodes.push({ id, tags: t, lon, lat });
           },
-          way: (id, refs, tags) => {
+          way: (id, refs, tags, edited) => {
             const r = refs();
-            if (r.some((x) => out.positions.has(x))) out.ways.set(id, { id, refs: r, tags: tags() });
+            if (r.some((x) => out.positions.has(x))) wayOf(id, r, tags(), edited);
           },
           relation: (read) => {
             const r = read();
@@ -385,8 +418,8 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       for (const [i, b] of blobs.entries())
         if (kinds[i]! & 2)
           visitBlock(await readBlob(fh, b), {
-            way: (id, refs, tags) => {
-              if (missingWays.has(id)) out.ways.set(id, { id, refs: refs(), tags: tags() });
+            way: (id, refs, tags, edited) => {
+              if (missingWays.has(id)) wayOf(id, refs(), tags(), edited);
             },
           });
     const missing = new Set<number>();
@@ -395,8 +428,8 @@ export async function readExtract(file: string, bbox: BboxWgs84, log: (line: str
       for (const [i, b] of blobs.entries())
         if (kinds[i]! & 1)
           visitBlock(await readBlob(fh, b), {
-            node: (id, lon, lat) => {
-              if (missing.has(id)) out.positions.set(id, [lon, lat]);
+            node: (id, lon, lat, _tags, edited) => {
+              if (missing.has(id)) at(id, lon, lat, edited);
             },
           });
     log(`osm: completed with ${missingWays.size} ways and ${missing.size} nodes from outside the box`);
