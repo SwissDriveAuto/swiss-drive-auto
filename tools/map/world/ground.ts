@@ -512,10 +512,13 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       if (lines.some((l) => l.axisOffset !== 0)) lines = shiftCarriageways(linesIn(pad(r, SHIFT_REACH))).filter((l) => rectsOverlap(pointsBox(l.points), r));
       return lines.filter((l) => !l.tunnel);
     };
+    let drawn: RoadLine[] | undefined;
     if (survey && cover.length) {
+      const near = roadsNear(pad(qc, ROAD_AREA_REACH));
+      drawn = near.filter((l) => rectsOverlap(pointsBox(l.points), qc));
       const decks = src.pavements?.decks ?? [];
       const places = roadPlaces(
-        roadsNear(pad(qc, ROAD_AREA_REACH)).flatMap(({ points, width, surface, carried }) =>
+        near.flatMap(({ points, width, surface, carried }) =>
           (carried ? [{ points, on: true }] : partsOf(points, stretchesOf(points, decks))).flatMap(({ points: part, on }): NearRoad[] => (on && surface !== 'paved' ? [] : [{ points: part, half: width / 2, kind: on ? 'above' : surface === 'paved' ? 'paved' : 'unpaved' }])),
         ),
         survey.built,
@@ -538,7 +541,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       }
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
-      for (const { points, width, surface } of roadsNear(qc)) {
+      for (const { points, width, surface } of drawn ?? roadsNear(qc)) {
         roads.push({ width, cls: surface === 'paved' ? 'asphalt' : 'gravel', points });
         clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
