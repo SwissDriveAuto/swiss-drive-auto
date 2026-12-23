@@ -161,24 +161,30 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
     step = Math.max(step, Math.abs(on.h - own('h', hold)));
   }
   if (step > TWO_LEVELS || step < SEEN) return false;
-  if (!start.on && (hold <= first + EASE || Math.abs(hostAt(first).h - own('h', first)) > LEVEL)) return false;
+  const apart = Math.abs(hostAt(first).h - own('h', first));
+  // it is not on that surface after all: two ramps that leave one road at places too far apart
+  if (start.on && apart > 2 * SEEN) return false;
+  if (!start.on && (hold <= first + EASE || apart > LEVEL)) return false;
   // the far end stays: a junction's plane, a taper on another road, or what lies past the network
   const last = chain[chain.length - 1]!;
   const end = length - net.lines[last.line]!.trim[last.forward ? 1 : 0];
   hold = Math.min(Math.max(first + STEP, hold - EARLY), end - RETURN_MIN);
   if (hold <= first) return false;
 
-  const back = hostAt(hold);
-  const grade = (back.h - hostAt(hold - 1).h) / 1;
   const ownGrade = (s: number): number => {
     const [s0, s1] = [Math.max(0, s - 2), Math.min(length, s + 2)];
     return (own('h', s1) - own('h', s0)) / (s1 - s0);
   };
+  /** Whether the way back from `s` is long enough with `r` metres (smoothstep's tightest curve has a radius of length² / (6 × rise)). */
+  const gentle = (s: number, r: number): boolean => Math.abs(own('h', s + r) - hostAt(s).h - ownGrade(s + r) * r) <= Math.min(RETURN_GRADE * r, r ** 2 / (6 * RETURN_RADIUS));
+  // a road that ends before the way back is over starts it earlier
+  while (hold > first && end - hold < RETURN_MAX && !gentle(hold, end - hold)) hold -= STEP;
+  if (hold <= first) return false;
+  const back = hostAt(hold);
+  const grade = back.h - hostAt(hold - 1).h;
   const most = Math.min(RETURN_MAX, end - hold);
   let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!), (1.5 * Math.abs(back.b - own('b', hold))) / RETURN_BANK_RATE));
-  // smoothstep's tightest curve has a radius of length² / (6 × rise)
-  const rise = (r: number): number => Math.abs(own('h', hold + r) - back.h - ownGrade(hold + r) * r);
-  while (reach < most && rise(reach) > Math.min(RETURN_GRADE * reach, reach ** 2 / (6 * RETURN_RADIUS))) reach = Math.min(most, reach + STEP);
+  while (reach < most && !gentle(hold, reach)) reach = Math.min(most, reach + STEP);
   const [h1, g1] = [own('h', hold + reach), ownGrade(hold + reach)];
   /** What to add to the road's own height and cross-fall at s. */
   const change = (s: number): [number, number] => {
