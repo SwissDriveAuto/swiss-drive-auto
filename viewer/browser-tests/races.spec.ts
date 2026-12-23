@@ -95,14 +95,21 @@ test.describe('races', () => {
       const n = String(i).padStart(2, '0');
       game.addRace({ id: `race-${n}`, name: `Race ${n}`, ...(i === 1 ? { start: gate(350) } : {}), ...(i === 22 ? { kind: 'circuit', laps: 3, finish: undefined } : {}) });
     }
+    const read = new Set<string>();
+    game.page.on('request', (r) => {
+      const id = /\/api\/user\/races\/([^/?]+)$/.exec(r.url())?.[1];
+      if (id) read.add(id);
+    });
     await game.open({ x: -590, y: 200 });
     const flags = () => game.vt((vt) => vt.races.scene.startMarkers.filter((m: any) => m.root.visible).length);
     await expect.poll(flags, { message: 'no start is near: no flag in the world' }).toBe(0);
     await (await game.settings(text('settings.tab.driving'))).locator('#opt-raceStarts').selectOption('1');
     await game.press('Escape');
     await expect.poll(flags, { message: 'flags everywhere' }).toBe(22);
+    expect([...read], 'no race is read whole for its flag').toEqual([]);
     await openRaces(game);
     await expect(rows(game)).toHaveCount(20);
+    await expect.poll(() => read.size, { message: 'only the races of the page are read whole' }).toBe(20);
     await expect(rows(game).first()).toContainText('Race 01');
     await expect(list(game).locator('.race-pager')).toContainText(text('races.pager.where', { from: 1, to: 20, total: 22, page: 1, pages: 2 }));
     await button(game, text('races.pager.next')).click();
@@ -154,7 +161,7 @@ test.describe('races', () => {
         return (p.x > panel.x + panel.width || p.y > panel.y + panel.height) && p.x > 0 && p.x < 1280 && p.y > 0 && p.y < 720;
       };
       await rows(game).filter({ hasText: 'Long race' }).locator('.race-title').click();
-      for (const x of [150, 400, 660]) expect(await inView(x), `${x} is in view, not behind the panel`).toBe(true);
+      for (const x of [150, 400, 660]) await expect.poll(() => inView(x), { message: `${x} is in view, not behind the panel` }).toBe(true);
       await expect.poll(() => yellow(400, 20), { message: 'the checkpoint is on the map' }).toBeGreaterThan(20);
       // a drag on the checkpoint moves the map, not the race
       const before = await game.mapPoint(400, 20);
@@ -167,6 +174,37 @@ test.describe('races', () => {
       await expect(list(game).locator('.race-picked')).toBeHidden();
       await expect.poll(() => yellow(500, 20), { message: 'the course goes with the box' }).toBe(0);
     });
+
+  test('a race picked and copied before it is here: its course comes later, once, and nothing is lost', async ({ game }) => {
+    const long = game.addRace({ id: 'long', name: 'Long race', start: gate(150), checkpoints: [gate(400)], finish: gate(660) });
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await game.page.route('**/api/user/races/long', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await game.open({ x: 420, y: 320 });
+    await openRaces(game, -700, -700, 0.5);
+    const view = () => game.vt((vt) => [vt.nav.map.state.cx, vt.nav.map.state.mpp].map(Math.round)) as Promise<number[]>;
+    await rows(game).locator('.race-title').click();
+    await expect(list(game).locator('.race-picked')).toContainText('Long race');
+    const before = await view();
+    await rows(game).getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    expect(game.saved('races')).toHaveLength(1);
+    release();
+    await expect(rows(game), 'the copy').toHaveCount(2);
+    await expect.poll(view, { message: 'the map shows the course' }).not.toEqual(before);
+    const fitted = await view();
+    const copy = game.saved<RaceDoc>('races').find((r) => r.id !== 'long')!;
+    expect([copy.checkpoints, copy.finish]).toEqual([long.checkpoints, long.finish]);
+    // the player moves the map; a later change of the list leaves it there
+    await drag(game, [400, 20], [400, -60]);
+    const moved = await game.vt((vt) => Math.round(vt.nav.map.state.cz));
+    await rows(game).first().getByRole('button', { name: text('races.button.duplicateTip') }).click();
+    await expect(rows(game)).toHaveCount(3);
+    expect(await game.vt((vt) => Math.round(vt.nav.map.state.cz))).toBe(moved);
+    expect(await view()).toEqual(fitted);
+  });
 
   test('a race that cannot start says why at its start, and the remedy is one click away', async ({ game }) => {
     game.addRace({ id: 'street', name: 'Street race', checkpoints: [], finish: undefined });
