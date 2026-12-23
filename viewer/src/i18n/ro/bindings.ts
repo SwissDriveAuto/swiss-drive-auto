@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, cât timp e deschisă',
   'bindings.help.whileOn': '{group}, cât timp e pornit',
   'bindings.help.drivingLead': 'Condus ({keys}):',
-  'bindings.help.drivingTail': 'trage cu mouse-ul pentru a privi în jurul mașinii. Treci prin poarta verde, apoi prin punctele de control galbene.',
+  'bindings.help.drivingTail': 'trage cu mouse-ul pentru a privi în jurul mașinii.',
   'bindings.help.mouseLock': '{keys} blochează mouse-ul ca să privești fără să ții apăsat un buton ({esc} îl eliberează).',
   'bindings.help.padColumnDesign': 'Editor de curse',
   'bindings.help.pad': 'Gamepad:',

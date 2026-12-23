@@ -197,7 +197,7 @@ export const bindings = {
   'bindings.help.whileOpen': '{group}, while it is open',
   'bindings.help.whileOn': '{group}, while it is on',
   'bindings.help.drivingLead': 'Driving ({keys}):',
-  'bindings.help.drivingTail': 'drag the mouse to look around the car. Drive through the green gate, then the yellow checkpoints.',
+  'bindings.help.drivingTail': 'drag the mouse to look around the car.',
   'bindings.help.mouseLock': '{keys} locks the mouse so it looks without holding a button ({esc} releases it).',
   'bindings.help.padColumnDesign': 'Race designer',
   'bindings.help.pad': 'Pad:',

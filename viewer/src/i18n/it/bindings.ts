@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, quando è aperta',
   'bindings.help.whileOn': '{group}, quando è attivo',
   'bindings.help.drivingLead': 'Guida ({keys}):',
-  'bindings.help.drivingTail': 'trascina il mouse per guardarti intorno. Passa dalla porta verde, poi dai checkpoint gialli.',
+  'bindings.help.drivingTail': 'trascina il mouse per guardarti intorno.',
   'bindings.help.mouseLock': '{keys} blocca il mouse, così guardi intorno senza tenere premuto un pulsante ({esc} lo libera).',
   'bindings.help.padColumnDesign': 'Editor di gare',
   'bindings.help.pad': 'Pad:',

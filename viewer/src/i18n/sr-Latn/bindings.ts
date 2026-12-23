@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, dok je otvorena',
   'bindings.help.whileOn': '{group}, dok je uključen',
   'bindings.help.drivingLead': 'Vožnja ({keys}):',
-  'bindings.help.drivingTail': 'prevuci mišem da gledaš oko auta. Prođi kroz zelenu kapiju, pa kroz žute kontrolne tačke.',
+  'bindings.help.drivingTail': 'prevuci mišem da gledaš oko auta.',
   'bindings.help.mouseLock': '{keys} zaključava miš da gledaš bez držanja dugmeta ({esc} ga oslobađa).',
   'bindings.help.padColumnDesign': 'Uređivač trka',
   'bindings.help.pad': 'Gejmped:',

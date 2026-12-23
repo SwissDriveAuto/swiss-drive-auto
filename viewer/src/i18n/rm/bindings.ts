@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, durant ch’ella è averta',
   'bindings.help.whileOn': '{group}, durant ch’el è activ',
   'bindings.help.drivingLead': 'Manischar ({keys}):',
-  'bindings.help.drivingTail': 'tira la mieur per guardar enturn l’auto. Manischa tras la porta verda, lura tras ils puncts da controlla mellens.',
+  'bindings.help.drivingTail': 'tira la mieur per guardar enturn l’auto.',
   'bindings.help.mouseLock': '{keys} blocca la mieur, uschia che ti pos guardar senza tegnair smatgà in buttun ({esc} la libera).',
   'bindings.help.padColumnDesign': 'Editur da cursas',
   'bindings.help.pad': 'Gamepad:',

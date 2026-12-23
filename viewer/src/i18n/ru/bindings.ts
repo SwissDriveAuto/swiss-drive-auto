@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, пока открыта',
   'bindings.help.whileOn': '{group}, пока включён',
   'bindings.help.drivingLead': 'Вождение ({keys}):',
-  'bindings.help.drivingTail': 'тяни мышью, чтобы осмотреться вокруг машины. Проезжай через зелёные ворота, затем через жёлтые контрольные точки.',
+  'bindings.help.drivingTail': 'тяни мышью, чтобы осмотреться вокруг машины.',
   'bindings.help.mouseLock': '{keys} захватывает мышь, чтобы смотреть, не удерживая кнопку ({esc} освобождает её).',
   'bindings.help.padColumnDesign': 'Редактор гонок',
   'bindings.help.pad': 'Геймпад:',

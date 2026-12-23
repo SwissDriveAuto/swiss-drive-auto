@@ -46,7 +46,7 @@ Hold a mouse button and drag to look around. L locks the mouse so it looks witho
 | Y | World packages: cycles the ground: game textures with trees (default), aerial imagery low, aerial imagery high (see [Ground looks](#ground-looks)) |
 | V | Drive: get into a car on the nearest road, and out again (see [Driving](#driving)) |
 | O | Graphics quality: lowest, low (the plain look without shadows, as in VR), medium, high; remembered in the settings (see [Graphics quality](#graphics-quality)) |
-| H | Hide / show the help |
+| H | Hide / show the help. It scrolls with the mouse wheel when it is taller than its room |
 | , (comma) | Settings (also the ⚙ button top right, which is a menu when a host adds pages of its own: [ENGINE.md](ENGINE.md), "The menu") |
 
 Without a default key (give them one on the settings page if you use them): the plan colours (surface kind or plan finishes), the roads overlay on / off, measuring the frame rate for 30 s, and the frame-rate box (also its × and the settings page). The frame-rate box, coordinates and location line are switches on the settings page.
@@ -460,7 +460,7 @@ Controls in VR: left stick moves (in the direction you look), right stick snap-t
 
 The overlay (top left on the desktop, a small panel below your view in VR) shows fps, frame time, the JavaScript time per frame, draw calls and triangles of the last frame. In VR the draw calls and triangles cover both eyes.
 
-Press **P** (desktop) or right **A** (VR) to record 30 s. The summary — average fps, 1 % low (fps of the slowest 1 % of frames), p99 and worst frame time, draw calls and triangles — appears on the panel and is logged to the browser console as `[viewer] frame-rate measurement`. The budget on the Quest 2 is 72 fps stable, about 150 draw calls and 300,000 triangles in view.
+To record 30 s, press right **A** (VR). On the desktop the measurement has no default key: give "Measure the frame rate for 30 s" one on the [settings page](#settings) (Keyboard and mouse, or Gamepad), or use the console (below). The summary — average fps, 1 % low (fps of the slowest 1 % of frames), p99 and worst frame time, draw calls and triangles — appears on the panel and is logged to the browser console as `[viewer] frame-rate measurement`. The budget on the Quest 2 is 72 fps stable, about 150 draw calls and 300,000 triangles in view.
 
 From the console: `await vt.measure(30000)` returns the same summary; `vt.stats()` gives the current values.
 

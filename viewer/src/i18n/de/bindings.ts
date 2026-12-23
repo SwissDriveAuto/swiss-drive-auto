@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, solange sie offen ist',
   'bindings.help.whileOn': '{group}, solange er eingeschaltet ist',
   'bindings.help.drivingLead': 'Fahren ({keys}):',
-  'bindings.help.drivingTail': 'zieh die Maus, um dich rund ums Auto umzuschauen. Fahr durch das grüne Tor, dann durch die gelben Checkpoints.',
+  'bindings.help.drivingTail': 'zieh die Maus, um dich rund ums Auto umzuschauen.',
   'bindings.help.mouseLock': '{keys} sperrt die Maus, damit du ohne gedrückte Taste schauen kannst ({esc} gibt sie frei).',
   'bindings.help.padColumnDesign': 'Rennen-Editor',
   'bindings.help.pad': 'Pad:',

@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, kur është e hapur',
   'bindings.help.whileOn': '{group}, kur është aktiv',
   'bindings.help.drivingLead': 'Ngasja ({keys}):',
-  'bindings.help.drivingTail': 'tërhiq miun për të parë rreth makinës. Kalo nëpër portën e gjelbër, pastaj nëpër pikat e kontrollit të verdha.',
+  'bindings.help.drivingTail': 'tërhiq miun për të parë rreth makinës.',
   'bindings.help.mouseLock': '{keys} bllokon miun, që të shikosh pa mbajtur shtypur një buton ({esc} e liron).',
   'bindings.help.padColumnDesign': 'Projektuesi i garave',
   'bindings.help.pad': 'Leva e lojës:',

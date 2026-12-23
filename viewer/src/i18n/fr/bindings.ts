@@ -199,7 +199,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, quand elle est ouverte',
   'bindings.help.whileOn': '{group}, quand il est actif',
   'bindings.help.drivingLead': 'Conduite ({keys}) :',
-  'bindings.help.drivingTail': 'fais glisser la souris pour regarder autour de la voiture. Passe la porte verte, puis les points de passage jaunes.',
+  'bindings.help.drivingTail': 'fais glisser la souris pour regarder autour de la voiture.',
   'bindings.help.mouseLock': '{keys} verrouille la souris pour regarder sans tenir de bouton ({esc} la libère).',
   'bindings.help.padColumnDesign': 'Éditeur de courses',
   'bindings.help.pad': 'Manette :',
