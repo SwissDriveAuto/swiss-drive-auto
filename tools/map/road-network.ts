@@ -148,6 +148,8 @@ export interface NetLine {
   tunnel?: boolean;
   /** The tunnel's name, where the data has one. */
   name?: string;
+  /** A low tunnel's flat roof, this high over the deck, m (tunnel-roofs.ts). */
+  roof?: number;
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -1450,7 +1452,7 @@ export function skirtDepths(posts: TerrainPosts, nets: RoadNetwork[], skirt: num
   for (const net of nets)
     for (const line of net.lines) {
       if (!line.tunnel) continue;
-      const sec = tubeSection(line.width, line.ext - line.hw);
+      const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
       const reach = sec.halfWidth + TUBE_OUTSIDE + spacing;
       border.forEach(([i, j], k) => {
         const p = posts.post(i, j);

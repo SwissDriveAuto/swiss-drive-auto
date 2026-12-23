@@ -34,7 +34,7 @@
  */
 import { Euler, Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
-import { airSpeed, CAR, collideBody, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { airSpeed, CAR, collideBody, underRoof, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 
 /** The bike on each surface: lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -466,6 +466,7 @@ export class Bike implements DriveVehicle {
       this.vy -= BIKE.airGravity * dt;
       p.y += this.vy * dt;
     }
+    underRoof(this, this.env, g.height);
     if (p.y <= g.height) this.land(g);
   }
 

@@ -52,6 +52,7 @@ import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
 import { inRects, tunnelPortals } from '../tunnel-portals.ts';
+import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { ADDITIONS_MARGIN, readObjects } from '../../osm-additions/format.ts';
@@ -440,8 +441,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   };
   coverBuried(read.lines, heightAt);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
+  const ownCells = inRects(def.cells.map((c) => c.rect));
+  // past the region's road tiles the national network draws the rest of a tunnel, with arches
+  const roofs = fitRoofs(net, heightAt, ctx.national ? ownCells : undefined);
   // the tunnel portals of the region's road tiles, and the terrain to open at them
-  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)) });
+  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: ownCells });
   cells.clear();
   for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
@@ -472,7 +476,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     bytes: tunnelsJson.length,
     features: read.features,
     skipped: read.skipped,
-    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length },
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length, ...roofs },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,

@@ -4,6 +4,7 @@
  */
 import type { Camera, Group, Vector3 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
+import type { DriveWorld } from './drive.ts';
 import type { Extent, RoadNetwork } from './roadnet.ts';
 
 /** How buildings look: facades (windows, wall materials, roof patterns; world packages built since v0.17), coloured (vertex colours) or plain. */
@@ -50,6 +51,7 @@ export interface DriveRoads {
   roads: RoadNetwork;
   /** Resolves once the road tiles around (x, z) are loaded (a world package). */
   around?(x: number, z: number): Promise<void>;
+  collarRoofAt?: DriveWorld['collarRoofAt'];
 }
 
 export interface Scenery {
