@@ -14,7 +14,7 @@ import { blockRect, BLOCK_SIZE, type Block } from '../lib/blocks.ts';
 import type { Rect } from '../lib/geometry.ts';
 import { readSwisstopoFiles, type SwisstopoFiles } from '../map/sources.ts';
 import { buildWorld, LAYERS, type Layer, type WorldBuildOptions } from '../map/world/build.ts';
-import { surveyCutOf } from '../survey/cut.ts';
+import { replacedExtracts, surveyCutOf } from '../survey/cut.ts';
 import type { CutFile } from '../survey/format.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
 import type { WorldManifest } from '../map/world/types.ts';
@@ -103,6 +103,8 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
     if (!o.survey && (await hasSurvey(dir))) o.log(`block ${s.block.id}: it was built with --survey; this build gives its roads the width of their class again`);
     const cut = surveyCutOf(entries, s.block.id);
     if (o.survey && !cut?.cut) o.log(`block ${s.block.id}: no cut of the survey (npm run blocks -- survey-cut), so its roads get the width of their class`);
+    const replaced = cut?.cut ? replacedExtracts(entries, cut.cut) : [];
+    if (replaced.length) o.log(`block ${s.block.id}: its cut was made from another survey file of ${replaced.join(', ')} than the one on disk; to use that one, cut again (npm run blocks -- survey-cut), also the blocks beside it`);
     const survey = cut?.cut ? { file: path.join(o.swisstopoDir, cut.path), cut: cut.cut } : undefined;
     const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(survey ? { survey } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
     if (o.dryRun) continue;

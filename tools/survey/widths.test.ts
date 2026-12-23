@@ -48,9 +48,9 @@ test('a line gets the width of the road area around it, and its class limits hol
   assert.deepEqual(widths([{ id: 'a', kind: '3m Strasse', at: [[0, 0], [200, 0]] }], [box(-20, -1.3, 220, 1.3)]), { a: '3 least' }, 'never narrower than the viewer drives');
 });
 
-test('only the paved classes are measured, and no roundabout', () => {
+test('only the paved classes are measured, no roundabout and no single carriageway', () => {
   const area = [box(-20, -4, 220, 4)];
-  for (const l of [{ kind: 'Autobahn' }, { kind: 'Autostrasse' }, { kind: 'Einfahrt' }, { kind: 'Platz' }, { kind: '2m Weg' }, { ring: true }]) assert.deepEqual(widths([{ id: 'a', at: [[0, 0], [200, 0]], ...l }], area), {}, JSON.stringify(l));
+  for (const l of [{ kind: 'Autobahn' }, { kind: 'Autostrasse' }, { kind: 'Einfahrt' }, { kind: 'Platz' }, { kind: '2m Weg' }, { ring: true }, { divided: true }]) assert.deepEqual(widths([{ id: 'a', at: [[0, 0], [200, 0]], ...l }], area), {}, JSON.stringify(l));
 });
 
 test('a line beside the middle of its road draws at most half a metre over the edge', () => {
@@ -60,11 +60,17 @@ test('a line beside the middle of its road draws at most half a metre over the e
   assert.equal(stationWidth(undefined, 4, 7), undefined);
 });
 
-test('a traffic island is part of the road, but not between two carriageways', () => {
+test('a traffic island is part of the road', () => {
   const [left, right, island] = [box(-20, 1, 220, 5), box(-20, -5, 220, -1), box(-20, -1, 220, 1)];
   // the survey's areas do not overlap: the road has a hole for the island
-  assert.deepEqual(widths([{ id: 'a', kind: '4m Strasse', divided: true, at: [[0, 3], [200, 3]] }], [left, [island, 'island'], right]), { a: '4 measured' });
   assert.deepEqual(widths([{ id: 'a', kind: '8m Strasse', at: [[0, 0.2], [200, 0.2]] }], [left, [island, 'island'], right]), { a: '10 measured' });
+});
+
+test('one carriageway of a divided road keeps the width of its class: its line runs along the inner edge', () => {
+  assert.deepEqual(widths([{ id: 'a', kind: '8m Strasse', divided: true, at: [[0, 0.2], [200, 0.2]] }], [box(-20, -7.8, 220, 0.4)]), {});
+  // and it does not change the short piece where the two become one road
+  const lines: Line[] = [{ id: 'a', at: [[-200, 0], [0, 0]] }, { id: 's', at: [[0, 0], [20, 0]] }, { id: 'd', divided: true, at: [[20, 0], [220, 0]] }];
+  assert.equal(widths(lines, [box(-220, -4, 20, 4), box(20, -7, 240, 0.2)]).s, '8 measured');
 });
 
 test('junctions, bus bays and short gaps in the areas do not change a width', () => {
@@ -102,6 +108,8 @@ test('a bridge has the width of the road at its ends: of the narrower one, and o
   const lane = { ...lines[3]!, kind: '3m Strasse' };
   assert.equal(widths([...lines.slice(0, 3), lane], [areas[0]!, box(60, -1.8, 280, 1.8)]).x, '8 structure', 'a lane at the other end does not make it narrow');
   assert.equal(widths(lines, []).x, undefined);
+  const narrow = [{ ...lines[2]!, kind: '4m Strasse' }, { ...lines[3]!, kind: '4m Strasse' }];
+  assert.equal(widths([...lines.slice(0, 2), ...narrow], [areas[0]!, box(60, -2.9, 280, 2.9)]).x, '5.8 structure', 'one of two classes has the width of the narrower end');
 });
 
 test('two blocks that share a line give it the same width, whatever the order of the data', () => {

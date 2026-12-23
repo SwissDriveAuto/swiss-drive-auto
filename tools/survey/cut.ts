@@ -19,7 +19,7 @@ import { ROADS_TABLE } from '../map/roads.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { geometryBlob } from '../osm-import/package.ts';
-import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { readManifest, replaceEntries, type ManifestEntry, type SurveyCut } from '../swisstopo-download/manifest.ts';
 import { STAC_ROOT } from '../swisstopo-download/stac.ts';
 import { COVER_KINDS, CUT_COLLECTION, CUT_FORMAT, CUT_MARGIN, CUT_VERSION, emptyCoverage, type Coverage, type RoadWidth } from './format.ts';
 import { openExtract, ROAD_CLASSES, SURVEY_GEOMETRY, SURVEY_TABLES, surveyEntries, VALID, WALL_CLASS, type SurveyEntry } from './source.ts';
@@ -248,6 +248,10 @@ export function writeCut(file: string, cut: CutTables, widths: CutWidths): void 
 
 /** The recorded cut of a block, or undefined. */
 export const surveyCutOf = (entries: readonly ManifestEntry[], block: string): ManifestEntry | undefined => entries.find((e) => e.collection === CUT_COLLECTION && e.item === cutItem(block));
+
+/** The cantons whose survey file on disk is not the one the cut was made from. */
+export const replacedExtracts = (entries: readonly ManifestEntry[], cut: SurveyCut): string[] =>
+  cut.cantons.filter((c) => surveyEntries(entries).some((e) => e.survey.canton === c.canton && e.sha256 !== c.sha256)).map((c) => c.canton);
 
 export interface CutOptions {
   swisstopoDir: string;

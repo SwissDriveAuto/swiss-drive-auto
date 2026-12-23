@@ -14,7 +14,7 @@ import { gpkgPolygon, writeRoadsGpkg } from '../map/test-helpers.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, writeManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { run } from '../blocks/main.ts';
-import { cutRect, cutSurvey, lineMeetsRect, surveyCutOf } from './cut.ts';
+import { cutRect, cutSurvey, lineMeetsRect, replacedExtracts, surveyCutOf } from './cut.ts';
 import { downloadSurvey, swissDay } from './download.ts';
 import { isCovered, readCoverage, readRoadWidths } from './format.ts';
 import { surveyEntries } from './source.ts';
@@ -294,7 +294,11 @@ async function withExtracts(t: TestContext, extracts: Record<string, readonly Sh
   const lines: string[] = [];
   const cut = async (cantons = Object.keys(extracts)) => {
     await cutSurvey({ swisstopoDir: dir, blocks: [{ block: BLOCK, cantons }], log: (l) => lines.push(l) });
-    const entry = surveyCutOf((await readManifest(dir))!.entries, BLOCK.id)!;
+    const { entries } = (await readManifest(dir))!;
+    const entry = surveyCutOf(entries, BLOCK.id)!;
+    assert.deepEqual(replacedExtracts(entries, entry.cut!), []);
+    const [first] = entry.cut!.cantons;
+    assert.deepEqual(replacedExtracts(entries.map((e) => (e.survey?.canton === first!.canton ? { ...e, sha256: 'newer' } : e)), entry.cut!), [first!.canton], 'a newer file of the canton is on disk');
     return { entry, file: entry && path.join(dir, entry.path) };
   };
   return { dir, lines, cut };

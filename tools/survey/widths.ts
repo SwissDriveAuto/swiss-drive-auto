@@ -172,7 +172,8 @@ function roadOf(row: Record<string, unknown>): Road | undefined {
   const divided = a.richtungsgetrennt === 'Wahr';
   const ring = a.kreisel === 'Wahr';
   const paved = c.surface === 'paved';
-  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && MEASURED_CLASSES.has(a.objektart), structure: STRUCTURES.test(a.kunstbaute ?? ''), islands: !divided, divided };
+  // (the line of a ring runs beside its middle, that of one carriageway along its inner edge)
+  return { uuid: a.uuid, points, length, own: c.width, like: `${a.objektart}:${divided}:${ring}`, paved, measured: paved && !ring && !divided && MEASURED_CLASSES.has(a.objektart), structure: STRUCTURES.test(a.kunstbaute ?? ''), islands: !divided, divided };
 }
 
 const endPoint = ({ road: { points: p }, atStart }: End): P2 => (atStart ? [p[0]!, p[1]!] : [p[p.length - 3]!, p[p.length - 2]!]);
@@ -373,13 +374,13 @@ export class RoadMeasure {
     return { roads, after: undefined };
   }
 
-  /** A piece of one width that is shorter than RULE.short is not narrower or wider than both roads it lies between. One carriageway of a divided road is only compared with its like. A bridge between is as wide as its ends later, so it does not count. */
+  /** A piece of one width that is shorter than RULE.short is not narrower or wider than both roads it lies between. It is not compared with one carriageway of a divided road. A bridge between is as wide as its ends later, so it does not count. */
   private open(road: Road): RoadWidth | undefined {
     const own = this.measured(road);
     if (!road.measured || road.structure || road.length >= RULE.short) return own;
     const now = this.drawn(road, own);
     const [a, b] = [true, false].map((atStart) => this.follow({ road, atStart }, (r) => r.structure || Math.abs(this.drawn(r, this.measured(r)) - now) < RULE.alike));
-    if (!a!.after || !b!.after || a!.after.divided !== road.divided || b!.after.divided !== road.divided) return own;
+    if (!a!.after || !b!.after || a!.after.divided || b!.after.divided) return own;
     if ([road, ...a!.roads, ...b!.roads].reduce((l, r) => l + (r.structure ? 0 : r.length), 0) >= RULE.short) return own;
     const beside = [a!.after, b!.after].map((r) => this.drawn(r, this.measured(r)));
     const width = Math.max(RULE.drivable, Math.min(Math.max(...beside), Math.max(Math.min(...beside), now)));
@@ -388,14 +389,15 @@ export class RoadMeasure {
 
   /**
    * Everything on one bridge or in one tunnel has one width: that of the
-   * narrower road at its two ends. Where a road of the same class goes on at
-   * an end, roads of another class do not count.
+   * narrower road at its two ends. Where the structure is of one class and a
+   * road of that class goes on at an end, roads of another class do not count.
    */
   private onStructure(road: Road): RoadWidth | undefined {
     const ways = [true, false].map((atStart) => this.follow({ road, atStart }, (r) => r.structure));
-    const main = [road, ...ways.flatMap((w) => w.roads)].reduce((a, b) => (b.own > a.own || (b.own === a.own && b.like < a.like) ? b : a));
+    const all = [road, ...ways.flatMap((w) => w.roads)];
+    const main = all.reduce((a, b) => (b.own > a.own || (b.own === a.own && b.like < a.like) ? b : a));
     const after = ways.flatMap((w) => w.after ?? []);
-    const like = after.filter((r) => r.like === main.like);
+    const like = all.every((r) => r.like === main.like) ? after.filter((r) => r.like === main.like) : [];
     const ends = (like.length ? like : after).map((r) => ({ r, width: this.open(r) }));
     if (!ends.some((e) => e.width)) return undefined;
     const width = Math.max(leastWidth(main.own), Math.min(...ends.map((e) => this.drawn(e.r, e.width))));
