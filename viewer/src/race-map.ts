@@ -58,8 +58,8 @@ export interface RaceMapHost {
   closeMap(): void;
   /** Centres the map on a point. */
   centre?(x: number, z: number): void;
-  /** Shows a box of the map whole (the start flags of the list's page, a race's course); `cover`: where the races panel ends on the left (viewport x); `minMpp`: how far it may zoom in. map-screen.ts `fit`. */
-  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, cover?: number, minMpp?: number): void;
+  /** Shows a box of the map whole (the start flags of the list's page, a race's course); `cover`, `below`: where the races panel ends (viewport x and y); `minMpp`: how far it may zoom in. map-screen.ts `fit`. */
+  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number; below?: number }): void;
   /** Asks a yes / no question in a dialog; `onYes` runs on yes. */
   confirm(question: string, onYes: () => void): void;
   /** Closes the other tools' panels, which take the same place: the race list or a race's designer opens. */
@@ -633,9 +633,11 @@ export class RaceMap implements MapOverlay {
     this.redraw?.();
   }
 
-  /** Where the races panel ends on the left of the map (viewport x), while it shows. */
-  private panelEdge(): number | undefined {
-    return this.panel.isConnected && this.panel.offsetWidth ? this.panel.getBoundingClientRect().right : undefined;
+  /** Where the races panel ends on the left of the map (viewport x and y), while it shows. */
+  private panelEdge(): { cover?: number; below?: number } {
+    if (!this.panel.isConnected || !this.panel.offsetWidth) return {};
+    const { right, bottom } = this.panel.getBoundingClientRect();
+    return { cover: right, below: bottom };
   }
 
   /** The list and the other races' flags show: opened, and no race is being edited (a new one included), so the editor stands alone. */
@@ -679,7 +681,7 @@ export class RaceMap implements MapOverlay {
     const box = race && courseBox(race, (a, b) => this.route(a, b));
     if (!box) return;
     // without fit: centred
-    if (this.host.fit) this.host.fit(box, this.panelEdge(), 1);
+    if (this.host.fit) this.host.fit(box, { minMpp: 1, ...this.panelEdge() });
     else this.host.centre?.((box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2);
   }
 

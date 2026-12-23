@@ -38,7 +38,7 @@ function drawn(r: RaceDoc, opts: Partial<Parameters<typeof drawCourse>[3]> = {})
 describe('the course of a race on the map', () => {
   it('draws a point-to-point race: its legs, start, numbered checkpoints and finish', () => {
     const { texts, lines } = drawn(race({ finish: at(80, -300) }));
-    assert.deepEqual(texts, ['START', '1', '2', 'FINISH']);
+    assert.deepEqual(texts, ['S', '1', '2', 'F']);
     assert.deepEqual(lines.slice(0, 3), [[[0, 0], [0, -100]], [[0, -100], [50, -200]], [[50, -200], [80, -300]]]);
   });
 
@@ -46,7 +46,7 @@ describe('the course of a race on the map', () => {
     const { texts, lines } = drawn(race({ kind: 'circuit', laps: 2, ramps: [{ ...DEFAULT_RAMP, ...at(0, -50) }] }));
     assert.deepEqual(lines[2], [[50, -200], [0, 0]]);
     assert.equal(texts.length, 4);
-    assert.ok(texts.includes('START') && texts.includes('2') && !texts.includes('FINISH'));
+    assert.ok(texts.includes('S') && texts.includes('2') && !texts.includes('F'));
   });
 
   it('follows the roads where there is a way', () => {
@@ -62,7 +62,7 @@ describe('the course of a race on the map', () => {
   it('draws an unfinished race: nothing, or only what it has', () => {
     const { start: _, ...empty } = race({ checkpoints: [] });
     assert.deepEqual(drawn(empty).texts, []);
-    assert.deepEqual(drawn(race({ checkpoints: [] })).texts, ['START']);
+    assert.deepEqual(drawn(race({ checkpoints: [] })).texts, ['S']);
   });
 });
 
