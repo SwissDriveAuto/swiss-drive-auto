@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildHouse } from './build.ts';
+import { packageChecksums } from './checksums.ts';
 import { readGlbInfo, writeGlb } from './gltf.ts';
 import { importSh3d, readInputs } from './import-sh3d.ts';
 import { readHouseSite } from './site.ts';
@@ -34,7 +35,12 @@ Commands:
       Schema and geometry checks. Exit code 1 on errors.
 
   build <dir|plan.json> [--out <dir>]
-      plan.json -> build/floor_<n>.glb per level and build/roof.glb; updates manifest.json.
+      plan.json -> build/floor_<n>.glb per level and build/roof.glb; updates manifest.json
+      (also its checksums, when it has them).
+
+  checksums <dir>
+      Writes the size and SHA-256 of the built package's files into manifest.json, for a
+      package that a viewer loads from somewhere else. Run it again after changing a file.
 
   -h, --help                  Show this help.`;
 
@@ -167,9 +173,21 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
     log(`${rel(w.file)}: ${info.triangles} triangles, bbox min ${fmt(info.min)} max ${fmt(info.max)}`);
   }
   if (manifest) {
-    writeJson(paths.manifest, { ...(manifest as Manifest), floors, roof });
+    const updated: Manifest = { ...(manifest as Manifest), floors, roof };
+    writeJson(paths.manifest, updated.files ? { ...updated, files: packageChecksums(paths.dir, updated) } : updated);
     log(`Updated ${rel(paths.manifest)}`);
   }
+  return 0;
+}
+
+function cmdChecksums(args: string[], log: (l: string) => void): number {
+  const { positionals } = parseArgs({ args, allowPositionals: true, options: {} });
+  if (positionals.length !== 1) throw new Error('checksums needs one <dir>');
+  const file = planPaths(positionals[0]!).manifest;
+  const manifest = readJson(file) as Manifest;
+  const files = packageChecksums(path.dirname(file), manifest);
+  writeJson(file, { ...manifest, files });
+  log(`Wrote the checksums of ${Object.keys(files).length} files to ${path.basename(file)}`);
   return 0;
 }
 
@@ -189,6 +207,8 @@ export function run(opts: RunOptions): number {
         return cmdValidate(rest, log);
       case 'build':
         return cmdBuild(rest, log);
+      case 'checksums':
+        return cmdChecksums(rest, log);
       default:
         log(`Unknown command "${command}".\n\n${USAGE}`);
         return 1;

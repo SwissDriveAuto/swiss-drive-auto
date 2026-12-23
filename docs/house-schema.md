@@ -20,11 +20,13 @@ The JSON Schemas are the contract: [`tools/house/schema/plan.schema.json`](../to
 npm run house -- import-sh3d <file...> --out <dir> (--site <site.json> | --anchor <E,N>)
 npm run house -- validate <dir>
 npm run house -- build <dir>
+npm run house -- checksums <dir>
 ```
 
 - `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf. The name says which is a door (the words for door and window in English, German, French, Italian and Spanish; a word for window wins). One that reaches into a corner is moved out of it. A straight staircase becomes a stair with its hole in the floor above; it climbs from the front of the piece to its back, and the number of steps is a guess from the height, so check both. Curved staircases, and pieces that do not go from one floor to the next (half flights, garden steps), are left out with a warning. Sweet Home 3D has no roofs of its own: a piece of furniture at least 2 m wide and deep whose name says roof (roof, Dach, toit, tetto, tejado) becomes a roof part from its box, hipped, flat, lean-to or gabled by its name (gabled when it says nothing), and the walls of the highest level then reach up to it. A warning names each piece taken as a roof. Roofs below the highest level (a porch) are left out with a warning, and roof windows, roof terraces and the like are no roofs. The heights are guesses from the box: check them.
 - `validate` runs the JSON Schema and geometry checks: unique ids, references, zero-length walls, openings inside their wall (length and height, after roof clipping), stairs whose total rise equals the level difference, slab holes inside their slab, sane roof parts. It warns of openings in corners and joints, twin walls and roofs that start below their floor. Exit code 1 on errors.
 - `build` validates, then writes the GLBs and updates `floors` and `roof` in `manifest.json`.
+- `checksums` writes the size and SHA-256 of the package's files into `manifest.json` (see [Checksums](#checksums)).
 
 `npm run house -- --help` lists all options.
 
@@ -44,6 +46,7 @@ Metres. House-local, right-handed, **Y up**, with **X = plan x** and **Z = plan 
 | `anchor.height_offset` | Optional, metres (−10 to 10, default 0): added to the height of house-local y = 0, whether it comes from `height_ln02` or from the terrain. The simplest way to nudge the house up or down; `validate` warns above 3 m |
 | `rotation_deg` | Rotation about +Y from house-local to world axes, counter-clockwise seen from above. Equals the plan's north direction measured clockwise from plan "up" |
 | `plan`, `floors[]`, `roof` | File names, relative to the folder |
+| `files` | Optional: `{ size, sha256 }` of each file a viewer reads, by its path in the folder (see [Checksums](#checksums)) |
 
 World position (`x` east, `y` up, `z` south; see "Frame" in [`tools/map/README.md`](../tools/map/README.md)) of a house-local point `p`, with θ = `rotation_deg` and site origin (E0, N0):
 
@@ -55,6 +58,12 @@ z = −(N − N0) − dx·sinθ + dz·cosθ
 ```
 
 Check: with north = plan right (θ = 90°), house-local +X maps to world −Z, which is north.
+
+### Checksums
+
+A viewer that gets the package from somewhere else (a host's `house: { resolve }`, [viewer/ENGINE.md](../viewer/ENGINE.md), "A house from your own storage") checks every file against `files`. `npm run house -- checksums <dir>` writes it for the plan, the floors, the roof and `interior.glb` when there is one. It is the last step before you upload the package: run it again when you change `plan.json` or `interior.glb` by hand. A manifest that has `files` gets it updated by every `build`.
+
+A package without `files` still loads; then only the limits on the size and the form of the files are checked, not that they are the files you built.
 
 ### Placement on the terrain
 
