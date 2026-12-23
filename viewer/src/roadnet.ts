@@ -142,7 +142,7 @@ export interface RoadHit {
 const RANK: Record<RoadSurface, number> = { paved: 3, track: 2, path: 1 };
 /** Roads a car is placed on and checkpoints sit on: paved, or tracks at least this wide (m). */
 export const DRIVABLE_WIDTH = 3;
-const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'track' && s.half * 2 >= DRIVABLE_WIDTH);
+export const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'track' && s.half * 2 >= DRIVABLE_WIDTH);
 
 /** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);

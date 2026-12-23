@@ -39,9 +39,10 @@ import { BikeModel } from './bike-model.ts';
 import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
 import { Collider } from './collider.ts';
+import type { Leg, RoadLevel } from './gate-level.ts';
 import type { GhostPose } from './ghost.ts';
 import { TONE_COLOURS, type GateLook, type Pose } from './race-model.ts';
-import { isPad, rampGround, rampPush, rampRise, type Ramp, type RampBase } from './ramp.ts';
+import { isPad, rampGround, rampLocal, rampPush, rampRise, type Ramp, type RampBase } from './ramp.ts';
 import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
@@ -53,11 +54,15 @@ export type GateState = 'next' | 'after' | 'hidden' | 'design' | 'selected';
 export interface SceneGate extends Pose {
   width: number;
   look: GateLook;
+  /** Its neighbours on the course, to choose its road where two cross over each other the same way. */
+  leg?: Leg;
 }
 
 export interface RaceSceneHost {
-  /** The road surface or terrain height at (x, z), undefined where it is not loaded. */
-  groundAt(x: number, z: number): number | undefined;
+  /** The road surface or terrain height at (x, z), undefined where it is not loaded; with `level` for something that stands on that road. */
+  groundAt(x: number, z: number, level?: RoadLevel): number | undefined;
+  /** The road that a gate (start, ramp) stands on: on a bridge, under it or in a tunnel; undefined away from the roads. */
+  levelAt?(pose: Pose & { width?: number }, leg?: Leg): RoadLevel | undefined;
   /** Ramps are added here as collision parts (the walker and the car). */
   world: CompositeWorld;
   /** Lets meshes cast and receive the sun's shadows; they stay bright at night. */
@@ -66,6 +71,12 @@ export interface RaceSceneHost {
   keepBright(root: Object3D): void;
 }
 
+/** Gates, pads and start markers this near the camera are put on the ground again as finer tiles load, m. */
+const GROUND_REACH = 400;
+/** A ramp this much nearer to the camera than its length is not moved any more, m. */
+const RAMP_CLEAR = 30;
+/** The ground is followed up a ramp in steps of at most this, m. */
+const BASE_STEP = 20;
 const ARCH_TUBE = 0.28;
 const ARCH_SINK = 0.4;
 const GLOW_DEPTH = 3;
@@ -117,10 +128,14 @@ export interface StartMarker {
   width: number;
   name: string;
   drivable: boolean;
+  /** The first gate after it, as for `SceneGate`. */
+  leg?: Leg;
 }
 
 interface MarkerObject {
   id: string;
+  width: number;
+  leg: Leg | undefined;
   pose: Pose;
   root: Group;
   column: MeshBasicMaterial;
@@ -132,6 +147,8 @@ interface MarkerObject {
 }
 
 interface GateObject {
+  /** Stands on loaded ground. */
+  known: boolean;
   root: Group;
   arch: MeshBasicMaterial;
   glow: MeshBasicMaterial;
@@ -234,10 +251,17 @@ export function rampGeometry(r: Ramp, base: RampBase): { top: BufferGeometry; si
   return { top, sides };
 }
 
+/** A ramp's base, the road it is on, and whether the ground there is loaded. */
+interface GroundedBase extends RampBase {
+  level: RoadLevel | undefined;
+  known: boolean;
+}
+
 /** A flat pad's mesh, draped on the ground again as it loads. */
 interface PadObject {
   mesh: Mesh;
   ramp: Ramp;
+  base: GroundedBase;
   /** Draped on loaded ground. */
   known: boolean;
 }
@@ -245,7 +269,11 @@ interface PadObject {
 interface RampSet {
   root: Group;
   ramps: Ramp[];
-  bases: RampBase[];
+  bases: GroundedBase[];
+  /** The gates before the ramps on the course, as for `SceneGate`. */
+  legs: readonly (Leg | undefined)[];
+  /** The wedges' meshes by the ramp's index: top and sides. */
+  wedges: Map<number, [Mesh, Mesh]>;
   pads: PadObject[];
 }
 
@@ -329,6 +357,9 @@ export class RaceScene {
   private rampMaterials: [MeshLambertMaterial, MeshLambertMaterial] | undefined;
   private padMats: { plain: MeshLambertMaterial; boost: MeshBasicMaterial; glow: DataTexture } | undefined;
   private lastPadDrape = 0;
+  private lastRampBase = 0;
+  /** The set whose bases are being read: its own ramps are not the ground for them. */
+  private rebasing: RampSet | undefined;
   private markers: MarkerObject[] = [];
   private lastHeights = 0;
   private lastDrape = 0;
@@ -380,14 +411,23 @@ export class RaceScene {
       const g = new Mesh(this.glowGeo(gate.width), glow);
       g.renderOrder = 2;
       root.add(a, g);
-      root.position.set(gate.x, this.host.groundAt(gate.x, gate.z) ?? 0, gate.z);
+      root.position.set(gate.x, 0, gate.z);
       root.rotation.y = gate.yaw;
       root.visible = false;
-      root.userData.heightKnown = this.host.groundAt(gate.x, gate.z) !== undefined;
       this.gateRoot.add(root);
-      this.gates.push({ root, arch, glow, gate });
+      const object: GateObject = { root, arch, glow, gate, known: false };
+      this.groundGate(object);
+      this.gates.push(object);
     }
     this.states = gates.map(() => 'hidden');
+  }
+
+  /** Puts a gate on the ground as it is loaded now; where none is loaded it stays as it is. */
+  private groundGate(g: GateObject): void {
+    const y = this.host.groundAt(g.gate.x, g.gate.z, this.host.levelAt?.(g.gate, g.gate.leg));
+    if (y === undefined) return;
+    g.root.position.y = y;
+    g.known = true;
   }
 
   get gateCount(): number {
@@ -417,23 +457,20 @@ export class RaceScene {
     }
   }
 
-  /** Pulse of the next gate's light column; gates placed before their ground was loaded are put on it. */
+  /** Pulse of the next gate's light column; every second the gates near the camera, the next one and those without ground yet are put on the ground again (it gets finer as tiles load). */
   animate(now: number, camX: number, camZ: number, camY?: number): void {
     if (this.column.visible) {
       const d = Math.hypot(this.column.position.x - camX, this.column.position.z - camZ);
       this.column.material.opacity = beaconOpacity('next', d, now) * 0.8;
     }
     this.animateMarkers(now, camX, camZ, camY);
+    this.animateRamps(now, camX, camZ);
     this.animatePads(now, camX, camZ);
     if (now - this.lastHeights > 1) {
       this.lastHeights = now;
-      for (const g of this.gates) {
-        if (g.root.userData.heightKnown) continue;
-        const y = this.host.groundAt(g.gate.x, g.gate.z);
-        if (y === undefined) continue;
-        g.root.position.y = y;
-        g.root.userData.heightKnown = true;
-      }
+      this.gates.forEach((g, i) => {
+        if (!g.known || i === this.columnGate || Math.hypot(g.gate.x - camX, g.gate.z - camZ) < GROUND_REACH) this.groundGate(g);
+      });
       const c = this.gates[this.columnGate];
       if (c) this.column.position.copy(c.root.position);
     }
@@ -480,21 +517,78 @@ export class RaceScene {
     if (now - this.lastPadDrape < 2) return;
     this.lastPadDrape = now;
     for (const set of this.rampSets.values())
-      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < 400) this.drapePad(p);
+      for (const p of set.pads) if (!p.known || Math.hypot(p.ramp.x - camX, p.ramp.z - camZ) < GROUND_REACH) this.drapePad(p);
   }
 
   private drapePad(p: PadObject): void {
-    p.known = drape(p.mesh.geometry, p.ramp, this.host.groundAt, PAD_LIFT);
+    const { level, foot, top } = p.base;
+    // up a slope the road's own height there, so a long pad stays on its deck
+    const ground = (x: number, z: number) => this.host.groundAt(x, z, level && { ...level, y: foot + ((top - foot) * rampLocal(p.ramp, x, z).u) / p.ramp.length });
+    p.known = drape(p.mesh.geometry, p.ramp, ground, PAD_LIFT);
     if (p.known) p.mesh.geometry.computeVertexNormals();
     p.mesh.visible = p.known;
+  }
+
+  /** The ground at a ramp's foot and under its top edge, along the road it stands on. */
+  private baseOf(r: Ramp, leg: Leg | undefined): GroundedBase {
+    const level = this.host.levelAt?.(r, leg);
+    const foot = this.host.groundAt(r.x, r.z, level);
+    let top = foot;
+    const steps = Math.ceil(r.length / BASE_STEP);
+    for (let i = level && foot !== undefined ? 1 : steps; i <= steps; i++) {
+      const u = (r.length * i) / steps;
+      top = this.host.groundAt(r.x - Math.sin(r.yaw) * u, r.z - Math.cos(r.yaw) * u, level && { ...level, y: top ?? level.y }) ?? top;
+    }
+    return { foot: foot ?? 0, top: top ?? foot ?? 0, level, known: foot !== undefined };
+  }
+
+  /** Every two seconds the ramps near the camera, and those without ground yet, are put on the ground again; not right in front of the camera, where a vehicle can be on them. */
+  private animateRamps(now: number, camX: number, camZ: number): void {
+    if (!this.rampSets.size || now - this.lastRampBase < 2) return;
+    this.lastRampBase = now;
+    for (const [key, set] of this.rampSets) {
+      let moved = false;
+      this.rebasing = set;
+      set.ramps.forEach((r, i) => {
+        const old = set.bases[i]!;
+        const d = Math.hypot(r.x - camX, r.z - camZ);
+        if (old.known && (d > GROUND_REACH || d < r.length + RAMP_CLEAR)) return;
+        const base = this.baseOf(r, set.legs[i]);
+        if (!base.known || (old.known && Math.abs(base.foot - old.foot) < 0.02 && Math.abs(base.top - old.top) < 0.02)) return;
+        // in place: the pads and the vehicle read the same object
+        Object.assign(old, base);
+        const meshes = set.wedges.get(i);
+        if (!meshes) return;
+        moved = true;
+        const g = rampGeometry(r, old);
+        [g.top, g.sides].forEach((geometry, k) => {
+          meshes[k]!.geometry.dispose();
+          meshes[k]!.geometry = geometry;
+        });
+      });
+      this.rebasing = undefined;
+      if (moved) this.collideRamps(key, set);
+    }
+  }
+
+  /** The wedges are walls and ground for the walker. */
+  private collideRamps(key: string, set: RampSet): void {
+    const name = `ramps/${key}`;
+    this.host.world.remove(name);
+    const meshes = [...set.wedges.values()].flat();
+    if (!meshes.length) return;
+    set.root.updateMatrixWorld(true);
+    const box = new Box3();
+    for (const m of meshes) box.expandByObject(m);
+    this.host.world.add({ name, box: box.expandByScalar(0.5), make: () => Collider.fromObjects(meshes) });
   }
 
   /**
    * Shows the ramps of `key` (a race id): meshes that cast shadows and a
    * collision part for the walker and the car; undefined or empty removes them.
-   * Each ramp stands on the ground at its foot and under its top edge.
+   * Each ramp stands on the ground at its foot and under its top edge; `legs`: per ramp the gates around it.
    */
-  setRamps(key: string, ramps: readonly Ramp[] | undefined): void {
+  setRamps(key: string, ramps: readonly Ramp[] | undefined, legs: readonly (Leg | undefined)[] = []): void {
     const old = this.rampSets.get(key);
     if (old) {
       old.root.traverse((o) => (o as Mesh).isMesh && (o as Mesh).geometry.dispose());
@@ -506,14 +600,11 @@ export class RaceScene {
     const [topMat, sideMat] = this.materials();
     const root = new Group();
     root.name = `ramps/${key}`;
-    const bases: RampBase[] = [];
+    const bases: GroundedBase[] = [];
     const pads: PadObject[] = [];
-    const wedges = new Group();
-    for (const r of ramps) {
-      const foot = this.host.groundAt(r.x, r.z) ?? 0;
-      const tx = r.x - Math.sin(r.yaw) * r.length;
-      const tz = r.z - Math.cos(r.yaw) * r.length;
-      const base = { foot, top: this.host.groundAt(tx, tz) ?? foot };
+    const wedges: RampSet['wedges'] = new Map();
+    ramps.forEach((r, i) => {
+      const base = this.baseOf(r, legs[i]);
       bases.push(base);
       if (isPad(r)) {
         const m = this.padMaterials();
@@ -521,28 +612,27 @@ export class RaceScene {
         const mesh = new Mesh(padGeometry(r), boost ? m.boost : m.plain);
         mesh.renderOrder = 2;
         mesh.userData.pad = true;
-        const pad = { mesh, ramp: r, known: false };
+        const pad = { mesh, ramp: r, base, known: false };
         this.drapePad(pad);
         pads.push(pad);
         root.add(mesh);
-        continue;
+        return;
       }
       const g = rampGeometry(r, base);
-      wedges.add(new Mesh(g.top, topMat), new Mesh(g.sides, sideMat));
-    }
-    root.add(wedges);
+      const meshes: [Mesh, Mesh] = [new Mesh(g.top, topMat), new Mesh(g.sides, sideMat)];
+      wedges.set(i, meshes);
+      root.add(...meshes);
+    });
     this.host.adopt(root);
     // a pad is too thin to cast a shadow
     for (const p of pads) p.mesh.castShadow = false;
     this.root.add(root);
-    this.rampSets.set(key, { root, ramps: [...ramps], bases, pads });
+    const set = { root, ramps: [...ramps], bases, legs, wedges, pads };
+    this.rampSets.set(key, set);
     // the wedges are walls and ground for the walker; the pads are not (the road under them is).
     // The vehicles take their ground and walls from the ramps themselves (rampGroundAt, rampPushAt), not
     // from this mesh: their body spheres would catch on a steep top or its edge while they drive up it.
-    if (!wedges.children.length) return;
-    root.updateMatrixWorld(true);
-    const box = new Box3().setFromObject(wedges).expandByScalar(0.5);
-    this.host.world.add({ name: `ramps/${key}`, box, make: () => Collider.fromObjects([wedges]) });
+    this.collideRamps(key, set);
   }
 
   /** Every shown ramp with its base (for the car's ground and the boosts). */
@@ -555,11 +645,13 @@ export class RaceScene {
   /** The highest ramp surface under (x, z) that wheels near `nearY` can be on. */
   rampGroundAt(x: number, z: number, nearY: number): number | undefined {
     let best: number | undefined;
-    for (const s of this.rampSets.values())
+    for (const s of this.rampSets.values()) {
+      if (s === this.rebasing) continue;
       s.ramps.forEach((r, i) => {
         const h = rampGround(r, s.bases[i]!, x, z, nearY);
         if (h !== undefined && (best === undefined || h > best)) best = h;
       });
+    }
     return best;
   }
 
@@ -606,7 +698,7 @@ export class RaceScene {
     const col = columnGeometry();
     this.decalMats ??= decalMaterials((this.decalMap = decalTexture()));
     this.archMat ??= new MeshBasicMaterial({ vertexColors: true, color: COLOURS.start, fog: false });
-    for (const { id, start, width, name, drivable } of list) {
+    for (const { id, start, width, name, drivable, leg } of list) {
       const root = new Group();
       const column = new MeshBasicMaterial({ color: drivable ? COLOURS.marker : 0x8a8a8a, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false });
       const c = new Mesh(col, column);
@@ -614,13 +706,14 @@ export class RaceScene {
       c.renderOrder = 3;
       root.add(c);
       if (drivable) root.add(new Mesh(this.arch(width, 'start'), this.archMat));
-      const y = this.host.groundAt(start.x, start.z);
+      const level = this.host.levelAt?.({ ...start, width }, leg);
+      const y = this.host.groundAt(start.x, start.z, level);
       root.position.set(start.x, y ?? 0, start.z);
       root.rotation.y = start.yaw;
       const decal = new Mesh(decalGeometry(start), drivable ? this.decalMats.live : this.decalMats.idle);
       decal.renderOrder = 2;
       decal.name = `race-start-icon/${id}`;
-      const known = drape(decal.geometry, start, this.host.groundAt);
+      const known = drape(decal.geometry, start, (x, z) => this.host.groundAt(x, z, level));
       decal.visible = known;
       const label = labelSprite(name);
       if (label) {
@@ -628,7 +721,7 @@ export class RaceScene {
         label.name = `race-start-name/${id}`;
       }
       this.markerRoot.add(root, decal, ...(label ? [label] : []));
-      this.markers.push({ id, pose: start, root, column, decal, label, known, drivable });
+      this.markers.push({ id, pose: start, width, leg, root, column, decal, label, known, drivable });
     }
   }
 
@@ -674,10 +767,11 @@ export class RaceScene {
       m.decal.visible = m.known;
       const d = Math.hypot(m.pose.x - camX, m.pose.z - camZ);
       if (m.root.visible) m.column.opacity = Math.min(0.75, beaconOpacity('gate', d, now) * 1.2) * (m.drivable ? 1 : 0.6);
-      if ((redrape && d < 400) || (!m.known && redrape)) {
-        m.known = drape(m.decal.geometry, m.pose, this.host.groundAt);
+      if ((redrape && d < GROUND_REACH) || (!m.known && redrape)) {
+        const level = this.host.levelAt?.({ ...m.pose, width: m.width }, m.leg);
+        m.known = drape(m.decal.geometry, m.pose, (x, z) => this.host.groundAt(x, z, level));
         m.decal.visible = m.known;
-        const y = this.host.groundAt(m.pose.x, m.pose.z);
+        const y = this.host.groundAt(m.pose.x, m.pose.z, level);
         if (y !== undefined) {
           m.root.position.y = y;
           if (m.label) m.label.position.y = y + LABEL_LIFT;
