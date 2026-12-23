@@ -1,18 +1,27 @@
 /**
- * The tool "Objects" of the map's "Edit map" menu: chooses a type of the catalogue in the picker, places it with one
- * click in a preset size or with a click on two opposite corners, and changes the object that is picked: drag it to move
- * it, a corner to resize it, the round handle to turn it, or write the numbers. Every change is saved at once
- * (object-layer.ts) and can be undone.
+ * The tool "Objects" of the map's "Edit map" menu: chooses a type of the catalogue in the picker, places it, and changes
+ * what is picked on the map. Every change is saved at once (object-layer.ts) and can be undone.
+ *
+ * - **One object:** one click in a preset size, or a click on two opposite corners. Drag it to move it, a corner to resize
+ *   it, the round handle to turn it, or write the numbers.
+ * - **A line** (a fence, a row of benches; the type says if it can be one): a click for each point; a click on the last
+ *   point again (so a double click too) or Enter ends it, a click on the first point closes it. Then it is one thing:
+ *   drag it, one of its points, or the small handle between two points, which adds one.
+ *
+ * What has a state is here; the geometry is in object-plot.ts and object-line.ts.
  */
+import { Color } from 'three';
+import { keyName } from './bindings.ts';
 import { t } from './locale.ts';
 import { newId } from './map-doc.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
-import { nearestPreset, objectType, optionsOf, type ObjectType } from './object-catalog.ts';
-import { cleanName, type PlacedObject, type Size } from './object-doc.ts';
+import { isRow, isStrip, lineType, nearestPreset, optionsOf, plotType, rowOf, type Amount, type ColourOption, type LineType, type ObjectType, type PlotType } from './object-catalog.ts';
+import { cleanName, lengthOf, LINE_LIMITS, lineProblem, pathOf, type LineProblem, type PlacedLine, type PlacedObject, type Size } from './object-doc.ts';
 import type { ObjectLayer } from './object-layer.ts';
-import { numberInput, writer } from './number-field.ts';
+import { HANDLE, lineGrab, lineHandles, nearestOn, pulledLine, rowPlots, SMALL, startHeading, type LineGrab, type Point } from './object-line.ts';
+import { numberInput, showNumber, writer } from './number-field.ts';
 import { ObjectPicker } from './object-picker.ts';
-import { cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toWorld, type Corner, type Plot } from './object-plot.ts';
+import { clamp, cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, savedPoints, tidy, toWorld, worldPoints, type Corner, type Plot, type SizeLimits } from './object-plot.ts';
 import { shortcutLetter } from './race-editor.ts';
 import { closeButton, iconButton, iconSvg, titleRow } from './ui-buttons.ts';
 
@@ -26,19 +35,29 @@ export interface ObjectEditorHost {
   confirm(question: string, onYes: () => void): void;
 }
 
-/** What the next clicks on the map do: place `type` in `size`, or (without a size) between two corners. */
+type Item = PlacedObject | PlacedLine;
+
+/** What the next clicks on the map do: place one of `type` in `size`, or (without a size) between two corners, or draw a line. */
 interface Placing {
   type: ObjectType;
   size?: Size;
   first?: { x: number; z: number };
+  /** The points of the line so far. */
+  line?: Point[];
 }
 
 type Drag = { id: string; from: Plot; plot: Plot; x: number; z: number } & ({ kind: 'move' } | { kind: 'turn' } | { kind: 'corner'; corner: Corner });
+interface LineDrag {
+  id: string;
+  grab: LineGrab;
+  from: readonly Point[];
+  points: readonly Point[];
+  x: number;
+  z: number;
+}
 
-/** Handles are this big and this far from the object, in pixels. */
-const HANDLE = { reach: 11, away: 26 } as const;
-/** An object whose shorter side is smaller than this on the screen has no handles, which would cover it: a drag moves it, pixels. */
-const SMALL = 4 * HANDLE.reach;
+/** Something smaller than this on the screen is hit this far from its middle, pixels. */
+const REACH = 8;
 const TWO_CORNERS = 'two';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Node[]): HTMLElementTagNameMap[K] => {
@@ -47,6 +66,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 };
 const sizeText = ([w, l]: Size): string => `${w} × ${l} m`;
+const ONE = 'one';
+const ROW = 'row';
 
 export class ObjectEditor implements MapOverlay {
   readonly panel = el('div', { className: 'map-panel object-editor', hidden: true });
@@ -56,7 +77,14 @@ export class ObjectEditor implements MapOverlay {
   private isOpen = false;
   private placing: Placing | undefined;
   private picked: string | undefined;
+  /** The picked point of the picked line. */
+  private point: number | undefined;
   private drag: Drag | undefined;
+  private lineDrag: LineDrag | undefined;
+  /** The limit that stopped the last change of a line. */
+  private limit: LineProblem | undefined;
+  /** m per pixel of the map, as last drawn or pressed. */
+  private mpp = 1;
   /** Where the mouse is on the map, for the outline of what a click would place. */
   private pointer: { x: number; z: number } | undefined;
   /** New objects look as the last one did. */
@@ -73,7 +101,8 @@ export class ObjectEditor implements MapOverlay {
 
   /** The layer changed or was saved. */
   layerChanged(): void {
-    if (this.picked && !this.object) this.picked = undefined;
+    if (this.picked && !this.item) this.picked = undefined;
+    if (this.point !== undefined && this.point >= (this.line?.points.length ?? 0)) this.point = undefined;
     if (this.isOpen) this.render();
     this.redraw?.();
   }
@@ -96,32 +125,61 @@ export class ObjectEditor implements MapOverlay {
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
-    this.placing = this.picked = this.drag = undefined;
+    this.placing = this.picked = this.point = this.drag = this.lineDrag = this.limit = undefined;
     this.render();
     this.redraw?.();
   }
 
-  /** The picked object, if its type is one of the catalogue. */
+  /** The objects and lines that can be changed here: their types are of the catalogue. */
+  private get objects(): PlacedObject[] {
+    return this.host.layer.objects.filter((o) => plotType(o.type));
+  }
+  private get lines(): PlacedLine[] {
+    return this.host.layer.lines.filter((l) => lineType(l.type));
+  }
+  /** The picked object or line. */
   private get object(): PlacedObject | undefined {
-    return this.picked === undefined ? undefined : this.host.layer.objects.find((o) => o.id === this.picked && objectType(o.type));
+    return this.picked === undefined ? undefined : this.objects.find((o) => o.id === this.picked);
+  }
+  private get line(): PlacedLine | undefined {
+    return this.picked === undefined ? undefined : this.lines.find((l) => l.id === this.picked);
+  }
+  private get item(): Item | undefined {
+    return this.object ?? this.line;
   }
 
-  private place(type: ObjectType): void {
-    this.placing = { type, size: type.presets[0] };
-    this.picked = undefined;
+  private place(type: ObjectType, row = false): void {
+    this.placing = isStrip(type) || row ? { type, line: [] } : { type, size: type.presets[0] };
+    this.picked = this.point = this.limit = undefined;
     this.render();
     this.redraw?.();
   }
 
-  private pickObject(id: string | undefined): void {
-    this.placing = undefined;
+  private pickItem(id: string | undefined): void {
+    this.placing = this.point = this.limit = undefined;
     this.picked = id;
     this.render();
     this.redraw?.();
   }
 
-  private change(change: Partial<PlacedObject>): void {
-    if (this.object) this.host.layer.update(this.object.id, change);
+  private change(change: Partial<PlacedObject> | Partial<PlacedLine>): void {
+    if (this.item) this.host.layer.update(this.item.id, change);
+  }
+
+  /** Changes the picked line, unless it would go over a limit: the panel says so then. */
+  private changeLine(change: Partial<PlacedLine>): boolean {
+    const { line } = this;
+    if (!line) return false;
+    this.limit = lineProblem({ ...line, ...change });
+    if (this.limit) this.render();
+    else this.change(change);
+    return !this.limit;
+  }
+
+  private add(item: Item): void {
+    this.placing = this.point = this.limit = undefined;
+    this.picked = item.id;
+    this.host.layer.add(item);
   }
 
   // ---------------------------------------------------------------- the map
@@ -129,30 +187,64 @@ export class ObjectEditor implements MapOverlay {
   /** What a click at the pointer would place now. */
   private outline(at = this.pointer): Plot | undefined {
     const p = this.placing;
-    if (!p || !at) return undefined;
-    const limits = p.type.limits;
+    if (!p || !at || p.line || isStrip(p.type)) return undefined;
+    const { limits } = p.type;
     if (p.size) return { ...at, heading: this.heading, size: p.size };
     const [w, l] = p.type.presets[0];
     return p.first && limits ? plotBetween(p.first, at, this.heading, limits, l >= w) : undefined;
   }
 
-  click(x: number, z: number): boolean {
-    return this.pick(x, z);
+  /** A line of the type through these points of the world, as it is saved. */
+  private newLine(type: LineType, points: readonly Point[], closed = false): PlacedLine {
+    return {
+      id: newId('l'),
+      kind: 'line',
+      type: type.id,
+      points: savedPoints(points, this.host.origin),
+      ...(closed ? { closed } : {}),
+      ...(isStrip(type) ? { height: type.height.standard } : { every: type.row.every.standard, size: type.presets[0], heading: cleanHeading(type.row.turn), along: true }),
+    };
   }
 
-  pick(x: number, z: number): boolean {
+  private isNear(p: Point | undefined, x: number, z: number): boolean {
+    return !!p && Math.hypot(p[0] - x, p[1] - z) < HANDLE.reach * this.mpp;
+  }
+
+  /** The line that a click at (x, z) would leave: with one more point, closed, or as it is. */
+  private drawn(x: number, z: number): { points: readonly Point[]; closed: boolean; ends: boolean } {
+    const points = this.placing?.line ?? [];
+    if (this.isNear(points.at(-1), x, z)) return { points, closed: false, ends: points.length > 1 };
+    if (points.length > 2 && this.isNear(points[0], x, z)) return { points, closed: true, ends: true };
+    return { points: [...points, [x, z]], closed: false, ends: false };
+  }
+
+  /** A click while a line is drawn. */
+  private drawTo(placing: Placing, x: number, z: number): void {
+    const { points, closed, ends } = this.drawn(x, z);
+    const line = this.newLine(placing.type as LineType, points, closed);
+    this.limit = lineProblem(line);
+    if (ends && !this.limit) return this.add(line);
+    if (!this.limit) placing.line = [...points];
+    this.render();
+  }
+
+  click(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
+    return this.pick(x, z, mpp);
+  }
+
+  pick(x: number, z: number, mpp = this.mpp): boolean {
     if (!this.isOpen) return false;
+    this.mpp = mpp;
     this.applyTyped();
     if (!this.host.layer.writable) return true;
     const { placing } = this;
     if (!placing) {
       // the smallest one there first (a bench on a square); a click on the picked one takes the next under it
-      const hits = this.host.layer.objects
-        .filter((o) => objectType(o.type) && onPlot(plotOf(o, this.host.origin), x, z))
-        .sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1]);
-      this.pickObject(hits[(hits.findIndex((o) => o.id === this.picked) + 1) % hits.length]?.id);
+      const hits = this.hitsAt(x, z);
+      this.pickItem(hits[(hits.indexOf(this.picked ?? '') + 1) % hits.length]);
       return true;
     }
+    if (placing.line) return this.drawTo(placing, x, z), true;
     if (!placing.size && !placing.first) {
       placing.first = { x, z };
       this.render();
@@ -161,11 +253,26 @@ export class ObjectEditor implements MapOverlay {
     const plot = this.outline({ x, z });
     if (!plot) return true;
     this.heading = plot.heading;
-    const o: PlacedObject = { id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) };
-    this.placing = undefined;
-    this.picked = o.id;
-    this.host.layer.add(o);
+    this.add({ id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) });
     return true;
+  }
+
+  /** The ids of what is at (x, z), the smallest first. */
+  private hitsAt(x: number, z: number): string[] {
+    const { origin } = this.host;
+    const reach = REACH * this.mpp;
+    const objects = this.objects.flatMap((o) => (onPlot(plotOf(o, origin), x, z, Math.max(0, reach - Math.min(...o.size) / 2)) ? [{ id: o.id, area: o.size[0] * o.size[1] }] : []));
+    const lines = this.lines.flatMap((l) => {
+      const path = pathOf(worldPoints(l.points, origin), l.closed);
+      const width = this.widthOf(l);
+      return nearestOn(path, x, z).distance <= Math.max(reach, width / 2) ? [{ id: l.id, area: lengthOf(path) * width }] : [];
+    });
+    return [...objects, ...lines].sort((a, b) => a.area - b.area).map((h) => h.id);
+  }
+
+  private widthOf(l: PlacedLine): number {
+    const type = lineType(l.type)!;
+    return isStrip(type) ? type.width : Math.max(...rowOf(type, l).size);
   }
 
   hover(x: number, z: number): boolean {
@@ -188,13 +295,21 @@ export class ObjectEditor implements MapOverlay {
   }
 
   down(x: number, z: number, _e: PointerEvent, mpp: number): boolean {
+    this.mpp = mpp;
     if (this.isOpen) this.applyTyped();
-    const o = this.isOpen && !this.placing && this.host.layer.writable ? this.object : undefined;
+    if (!this.isOpen || this.placing || !this.host.layer.writable) return false;
+    const { line, object: o } = this;
+    if (line) {
+      const from = worldPoints(line.points, this.host.origin);
+      const grab = lineGrab(from, line.closed, this.widthOf(line), x, z, mpp);
+      if (grab) this.lineDrag = { id: line.id, grab, from, points: from, x, z };
+      return !!grab;
+    }
     if (!o) return false;
     const plot = plotOf(o, this.host.origin);
     const near = ([hx, hz]: readonly [number, number]): boolean => Math.hypot(hx - x, hz - z) < HANDLE.reach * mpp;
     const handles = ObjectEditor.hasHandles(plot, mpp);
-    const corner = handles && objectType(o.type)!.limits ? cornersOf(plot).findIndex(near) : -1;
+    const corner = handles && plotType(o.type)!.limits ? cornersOf(plot).findIndex(near) : -1;
     const kind = handles && near(this.turnHandle(plot, mpp)) ? { kind: 'turn' as const } : corner >= 0 ? { kind: 'corner' as const, corner: CORNERS[corner]! } : onPlot(plot, x, z, handles ? 0 : HANDLE.reach * mpp) ? { kind: 'move' as const } : undefined;
     if (!kind) return false;
     this.drag = { ...kind, id: o.id, from: plot, plot, x, z };
@@ -202,17 +317,20 @@ export class ObjectEditor implements MapOverlay {
   }
 
   move(x: number, z: number, e: PointerEvent): void {
+    const l = this.lineDrag;
+    if (l) l.points = pulledLine(l.from, l.grab, x - l.x, z - l.z);
     const d = this.drag;
     if (!d) return;
-    const limits = objectType(this.object?.type ?? '')?.limits;
+    const limits = plotType(this.object?.type ?? '')?.limits;
     if (d.kind === 'move') d.plot = { ...d.from, x: d.from.x + x - d.x, z: d.from.z + z - d.z };
     else if (d.kind === 'turn') d.plot = { ...d.from, heading: headingTo(d.from, x, z, e.shiftKey) };
     else if (limits) d.plot = pullCorner(d.from, d.corner, x, z, limits);
   }
 
   up(x: number, z: number, _e: PointerEvent, moved: boolean): void {
-    const d = this.drag;
-    this.drag = undefined;
+    const [d, l] = [this.drag, this.lineDrag];
+    this.drag = this.lineDrag = undefined;
+    if (l) return this.lineUp(l, x, z, moved);
     // a click, perhaps on something that lies on the picked object
     if (d && !moved) return void this.pick(x, z);
     if (!d || d.id !== this.object?.id) return;
@@ -220,37 +338,105 @@ export class ObjectEditor implements MapOverlay {
     this.change(placeOfPlot(d.plot, this.host.origin));
   }
 
+  private lineUp({ id, grab, points }: LineDrag, x: number, z: number, moved: boolean): void {
+    // a click on a point picks it, one beside the points perhaps something that lies there
+    if (!moved && grab.kind !== 'point') return void this.pick(x, z);
+    if (id !== this.line?.id) return;
+    // (after a drag nothing is left picked, so that Delete is about the line)
+    this.point = moved || grab.kind !== 'point' ? undefined : grab.index;
+    if (moved) this.changeLine({ points: savedPoints(points, this.host.origin) });
+    this.render();
+    this.redraw?.();
+  }
+
+  /** Takes back the last point of the line that is being drawn. */
+  private undoPoint(): boolean {
+    const line = this.placing?.line;
+    if (!line?.length) return false;
+    this.placing!.line = line.slice(0, -1);
+    this.limit = undefined;
+    this.render();
+    this.redraw?.();
+    return true;
+  }
+
+  private undo(): void {
+    if (!this.undoPoint()) this.host.layer.undo();
+  }
+
+  private redo(): void {
+    // (not under a line that is being drawn)
+    if (!this.placing?.line?.length) this.host.layer.redo();
+  }
+
   key(e: KeyboardEvent): boolean {
     if (!this.isOpen) return false;
-    const { layer } = this.host;
+    const line = this.placing?.line;
     if (e.ctrlKey || e.metaKey) {
       const letter = shortcutLetter(e);
-      if (letter === 'z' && !e.shiftKey) return layer.undo(), true;
-      if (letter === 'y' || (letter === 'z' && e.shiftKey)) return layer.redo(), true;
+      if (letter === 'z' && !e.shiftKey) return this.undo(), true;
+      if (letter === 'y' || (letter === 'z' && e.shiftKey)) return this.redo(), true;
       return false;
     }
     if (e.altKey) return false;
     if (e.code === 'Escape') {
-      // the first corner, what is being placed, the picked object, then the panel
-      if (this.placing?.first) delete this.placing.first;
-      else if (this.placing || this.picked) return this.pickObject(undefined), true;
+      // the line or the first corner that is being drawn, what is being placed or the picked point, the picked item, then the panel
+      if (line?.length) this.placing!.line = [];
+      else if (this.placing?.first) delete this.placing.first;
+      else if (this.point !== undefined) this.point = undefined;
+      else if (this.placing || this.picked) return this.pickItem(undefined), true;
       else return this.close(), true;
+      this.limit = undefined;
       return this.render(), true;
     }
-    if (e.code === 'Delete' || e.code === 'Backspace') return this.askDelete(), true;
+    // (Enter on a button presses it)
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && line && line.length > 1 && !(e.target instanceof HTMLButtonElement)) return this.drawTo(this.placing!, ...line.at(-1)!), true;
+    if (e.code === 'Delete' || e.code === 'Backspace') {
+      if (!this.undoPoint()) this.deletePicked();
+      return true;
+    }
     return false;
   }
 
+  /** A point of the picked line is picked that the line can do without. */
+  private get sparePoint(): boolean {
+    return this.point !== undefined && (this.line?.points.length ?? 0) > 2;
+  }
+
+  /** Removes the picked point, else the picked item, after a question. */
+  private deletePicked(): void {
+    const { line, point } = this;
+    if (!line || !this.sparePoint) return this.askDelete();
+    this.point = undefined;
+    this.changeLine({ points: line.points.filter((_, i) => i !== point) });
+  }
+
+  /** Places the same thing once more beside the picked one, and picks it. */
+  private duplicate(): void {
+    const { object, line } = this;
+    const { origin, layer } = this.host;
+    if (!layer.writable) return;
+    if (object) {
+      const plot = plotOf(object, origin);
+      const [x, z] = toWorld(plot, plot.size[0] + 1, 0);
+      this.add({ ...object, id: newId('o'), ...placeOfPlot({ ...plot, x, z }, origin) });
+    } else if (line) {
+      const points = worldPoints(line.points, origin);
+      const [dx, dz] = toWorld({ x: 0, z: 0, heading: startHeading(points) }, this.widthOf(line) + 2, 0);
+      this.add({ ...line, id: newId('l'), points: savedPoints(points.map(([x, z]) => [x + dx, z + dz]), origin) });
+    }
+  }
+
   private askDelete(): void {
-    const o = this.object;
+    const o = this.item;
     if (!o || !this.host.layer.writable) return;
     this.host.confirm(t('edit.object.askDelete', { object: this.nameOf(o) }), () => this.host.layer.remove(o.id));
   }
 
   // ---------------------------------------------------------------- the panel
 
-  private nameOf(o: PlacedObject): string {
-    return o.name || t(objectType(o.type)!.name);
+  private nameOf(o: Item): string {
+    return o.name || t((plotType(o.type) ?? lineType(o.type)!).name);
   }
 
   /** Keys in the panel: text fields keep theirs, all others are the tool's; none of them pans or centres the map. */
@@ -274,9 +460,9 @@ export class ObjectEditor implements MapOverlay {
   private render(): void {
     this.panel.hidden = !this.isOpen;
     const { layer } = this.host;
-    const { object, placing } = this;
+    const { item, placing } = this;
     this.picker.mark(placing?.type);
-    const built = !this.isOpen ? '' : JSON.stringify([layer.state, object?.id, object?.type, placing && [placing.type.id, placing.size, !!placing.first]]);
+    const built = !this.isOpen ? '' : JSON.stringify([layer.state, item?.id, item?.type, this.limit, placing && [placing.type.id, placing.size, !!placing.first, placing.line && Math.min(placing.line.length, 3)]]);
     if (built === this.built) return this.fresh.forEach((write) => write());
     this.built = built;
     this.fresh = [];
@@ -286,16 +472,22 @@ export class ObjectEditor implements MapOverlay {
     if (layer.state === 'unreadable') parts.push(note(t('edit.object.unreadable')));
     else if (layer.state === 'conflict') parts.push(note(t('edit.object.conflict')));
     else {
-      parts.push(note(this.hint(object)));
-      if (object) parts.push(...this.objectParts(objectType(object.type)!));
-      else parts.push(this.picker.root, ...(placing ? [this.sizeChoice(placing)] : []));
+      parts.push(note(this.hint()));
+      if (this.limit) {
+        const alert = note(this.limitText(this.limit));
+        alert.className = 'object-limit';
+        alert.setAttribute('role', 'alert');
+        parts.push(alert);
+      }
+      if (item) parts.push(...this.itemParts(item));
+      else parts.push(this.picker.root, ...(placing ? this.choices(placing) : []));
       const step = (label: string, able: () => boolean, run: () => void): HTMLButtonElement => {
         const b = el('button', { type: 'button', textContent: label });
         b.addEventListener('click', run);
         this.fresh.push(() => (b.disabled = !able()));
         return b;
       };
-      parts.push(el('div', { className: 'map-buttons' }, step(t('edit.object.undo'), () => layer.canUndo, () => layer.undo()), step(t('edit.object.redo'), () => layer.canRedo, () => layer.redo())), note(t('edit.object.onlyLook')));
+      parts.push(el('div', { className: 'map-buttons' }, step(t('edit.object.undo'), () => !!this.placing?.line?.length || layer.canUndo, () => this.undo()), step(t('edit.object.redo'), () => !this.placing?.line?.length && layer.canRedo, () => this.redo())), note(t('edit.object.onlyLook')));
     }
     const focused = this.panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
     this.panel.replaceChildren(...parts);
@@ -304,91 +496,200 @@ export class ObjectEditor implements MapOverlay {
     if (focused && this.panel.contains(focused)) focused.focus();
   }
 
-  private hint(object: PlacedObject | undefined): string {
-    if (object) return t(objectType(object.type)!.limits ? 'edit.object.hint.edit' : 'edit.object.hint.editFixed');
-    if (!this.placing) return t('edit.object.hint.choose');
-    if (this.placing.size) return t('edit.object.hint.place');
-    return t(this.placing.first ? 'edit.object.hint.secondCorner' : 'edit.object.hint.firstCorner');
+  private hint(): string {
+    const { object, placing } = this;
+    if (object) return t(plotType(object.type)!.limits ? 'edit.object.hint.edit' : 'edit.object.hint.editFixed');
+    if (this.line) return t('edit.object.hint.editLine', { deleteKey: keyName('Delete') });
+    if (!placing) return t('edit.object.hint.choose');
+    if (placing.line) return t(placing.line.length > 2 ? 'edit.object.hint.lineClose' : placing.line.length > 1 ? 'edit.object.hint.lineEnd' : placing.line.length ? 'edit.object.hint.lineNext' : 'edit.object.hint.lineStart');
+    if (placing.size) return t('edit.object.hint.place');
+    return t(placing.first ? 'edit.object.hint.secondCorner' : 'edit.object.hint.firstCorner');
+  }
+
+  private limitText(limit: LineProblem): string {
+    const max = showNumber(LINE_LIMITS[limit]);
+    return t(({ points: 'edit.object.limit.points', length: 'edit.object.limit.length', objects: 'edit.object.limit.objects' } as const)[limit], { max });
   }
 
   private row(label: string, field: HTMLInputElement | HTMLSelectElement): HTMLElement {
     return el('label', {}, el('span', { textContent: label }), field);
   }
 
+  /** What can be chosen before the first click: one or a row, and the size of one. */
+  private choices({ type, ...placing }: Placing): HTMLElement[] {
+    if (isStrip(type)) return [];
+    const out: HTMLElement[] = [];
+    if (isRow(type)) {
+      const select = el('select');
+      select.add(new Option(t('edit.object.placement.one'), ONE, false, !placing.line));
+      select.add(new Option(t('edit.object.placement.row'), ROW, false, !!placing.line));
+      select.addEventListener('change', () => this.place(type, select.value === ROW));
+      out.push(this.row(t('edit.object.placement'), select));
+    }
+    if (!placing.line && (type.limits || type.presets.length > 1)) out.push(this.sizeChoice(type, placing));
+    return out;
+  }
+
   /** The size of what is being placed: a preset, or two corners on the map. */
-  private sizeChoice(placing: Placing): HTMLElement {
+  private sizeChoice(type: PlotType, placing: Omit<Placing, 'type'>): HTMLElement {
     const select = el('select');
-    const { presets, limits } = placing.type;
+    const { presets, limits } = type;
     presets.forEach((s, i) => select.add(new Option(sizeText(s), String(i), false, s === placing.size)));
     if (limits) select.add(new Option(t('edit.object.twoCorners'), TWO_CORNERS, false, !placing.size));
     select.addEventListener('change', () => {
       const size = presets[Number(select.value)];
-      this.placing = { type: placing.type, ...(size ? { size } : {}) };
+      this.placing = { type, ...(size ? { size } : {}) };
       this.render();
       this.redraw?.();
     });
     return this.row(t('edit.object.size'), select);
   }
 
-  /** The picked object: its name and actions, its numbers and its options. */
-  private objectParts(type: ObjectType): HTMLElement[] {
-    const { limits } = type;
+  /** The picked item: its name and actions, its numbers and its options. The fields are filled in after each change (`fresh`), while the item is there. */
+  private itemParts(item: Item): HTMLElement[] {
+    const type = (item.kind === 'object' ? plotType(item.type) : lineType(item.type))!;
     const icon = iconSvg(type.icon);
-    /** Calls `write` now and after each change, with the object as it is then. */
-    const follow = (write: (o: PlacedObject) => void): void => {
-      this.fresh.push(() => {
-        const o = this.object;
-        if (o) write(o);
-      });
-    };
-    const reset = iconButton('resetSize', '', () => this.object && this.change({ size: nearestPreset(type, this.object.size) }));
-    follow((o) => {
-      const standard = nearestPreset(type, o.size);
-      reset.disabled = standard[0] === o.size[0] && standard[1] === o.size[1];
-      reset.title = t('edit.object.resetSize', { size: sizeText(standard) });
-      reset.setAttribute('aria-label', reset.title);
-    });
     const name = el('input', { type: 'text', maxLength: 80, autocomplete: 'off' });
     const writeName = writer(name);
     name.addEventListener('change', () => this.change({ name: cleanName(name.value) }));
-    follow((o) => writeName(o.name ?? ''));
-    const number = (label: string, step: number, range: readonly [number, number], read: (o: PlacedObject) => number, apply: (v: number, o: PlacedObject) => void): HTMLElement => {
-      const { input, show } = numberInput({ min: range[0], max: range[1], step }, (v) => {
-        if (this.object) apply(v, this.object);
-        // (what cannot be is written back as what it became)
-        this.render();
-      });
-      follow((o) => show(read(o)));
-      return this.row(label, input);
-    };
+    this.follow(() => writeName(this.item!.name ?? ''));
+    const remove = iconButton('delete', '', () => this.deletePicked());
+    this.follow(() => {
+      remove.title = t(this.sparePoint ? 'edit.object.deletePoint' : 'edit.object.delete');
+      remove.setAttribute('aria-label', remove.title);
+    });
     return [
-      el('div', { className: 'object-row' }, ...(icon ? [icon] : []), el('strong', { textContent: t(type.name) }), reset, iconButton('delete', t('edit.object.delete'), () => this.askDelete())),
+      el(
+        'div',
+        { className: 'object-row' },
+        ...(icon ? [icon] : []),
+        el('strong', { textContent: t(type.name) }),
+        ...(item.kind === 'object' && !isStrip(type) ? this.resetButton(type) : []),
+        iconButton('duplicate', t('edit.object.duplicate'), () => this.duplicate()),
+        remove,
+      ),
       this.row(t('edit.object.name'), name),
-      ...(limits
-        ? [
-            number(t('edit.object.width'), 0.1, limits.width, (o) => o.size[0], (v, o) => this.change({ size: cleanSize([v, o.size[1]], limits) })),
-            number(t('edit.object.length'), 0.1, limits.length, (o) => o.size[1], (v, o) => this.change({ size: cleanSize([o.size[0], v], limits) })),
-          ]
-        : []),
-      number(t('edit.object.heading'), 1, [-360, 360], (o) => o.heading, (v) => {
-        this.heading = cleanHeading(v);
-        this.change({ heading: this.heading });
-      }),
+      ...(item.kind === 'object' ? this.objectFields(type as PlotType) : this.lineFields(type as LineType)),
       ...type.options.map((option) => {
+        const choose = (v: boolean | string): void => this.change({ options: { ...this.item?.options, [option.id]: v } });
+        const now = (): unknown => optionsOf(type, this.item!.options)[option.id];
+        if (option.sort === 'colour') return this.swatches(option, now as () => string, choose);
         const box = el('input', { type: 'checkbox' });
-        box.addEventListener('change', () => this.object && this.change({ options: { ...this.object.options, [option.id]: box.checked } }));
-        follow((o) => (box.checked = optionsOf(type, o.options)[option.id] === true));
+        box.addEventListener('change', () => choose(box.checked));
+        this.follow(() => (box.checked = now() === true));
         return this.row(t(option.name), box);
       }),
     ];
   }
 
+  /** Calls `write` now and after each change while the item is there. */
+  private follow(write: () => void): void {
+    this.fresh.push(() => {
+      if (this.item) write();
+    });
+  }
+
+  private number(label: string, step: number, [min, max]: readonly [number, number], read: () => number, apply: (v: number) => void): HTMLElement {
+    const { input, show } = numberInput({ min, max, step }, (v) => {
+      if (this.item) apply(v);
+      // (what cannot be is written back as what it became)
+      this.render();
+    });
+    this.follow(() => show(read()));
+    return this.row(label, input);
+  }
+
+  /** The button back to the nearest preset size, for a type that has other sizes. */
+  private resetButton(type: PlotType): HTMLButtonElement[] {
+    if (!type.limits && type.presets.length < 2) return [];
+    const reset = iconButton('resetSize', '', () => this.object && this.change({ size: nearestPreset(type, this.object.size) }));
+    this.follow(() => {
+      const { size } = this.object!;
+      const standard = nearestPreset(type, size);
+      reset.disabled = standard[0] === size[0] && standard[1] === size[1];
+      reset.title = t('edit.object.resetSize', { size: sizeText(standard) });
+      reset.setAttribute('aria-label', reset.title);
+    });
+    return [reset];
+  }
+
+  private sizeFields(limits: SizeLimits | undefined, size: () => Size): HTMLElement[] {
+    if (!limits) return [];
+    return [
+      this.number(t('edit.object.width'), 0.1, limits.width, () => size()[0], (v) => this.change({ size: cleanSize([v, size()[1]], limits) })),
+      this.number(t('edit.object.length'), 0.1, limits.length, () => size()[1], (v) => this.change({ size: cleanSize([size()[0], v], limits) })),
+    ];
+  }
+
+  private objectFields(type: PlotType): HTMLElement[] {
+    return [
+      ...this.sizeFields(type.limits, () => this.object!.size),
+      this.number(t('edit.object.heading'), 1, [-360, 360], () => this.object!.heading, (v) => {
+        this.heading = cleanHeading(v);
+        this.change({ heading: this.heading });
+      }),
+    ];
+  }
+
+  private lineFields(type: LineType): HTMLElement[] {
+    const amount = (label: string, { range }: Amount, read: () => number, apply: (v: number) => void): HTMLElement => this.number(label, 0.1, range, read, (v) => apply(clamp(tidy(v, 2), range)));
+    if (isStrip(type)) return [this.lengthNote(), amount(t('edit.object.height'), type.height, () => this.line!.height ?? type.height.standard, (height) => this.change({ height }))];
+    const now = () => rowOf(type, this.line!);
+    const box = el('input', { type: 'checkbox' });
+    box.addEventListener('change', () => {
+      const { line } = this;
+      if (!line) return;
+      // the first one keeps looking where it does
+      const start = startHeading(worldPoints(line.points, this.host.origin));
+      this.change({ along: box.checked, heading: cleanHeading(now().heading + (box.checked ? -start : start)) });
+    });
+    this.follow(() => (box.checked = now().along));
+    return [
+      this.lengthNote(),
+      amount(t('edit.object.every'), type.row.every, () => now().every, (every) => this.changeLine({ every })),
+      ...this.sizeFields(type.limits, () => now().size),
+      this.number(t('edit.object.heading'), 1, [-360, 360], () => now().heading, (v) => this.change({ heading: cleanHeading(v), along: now().along })),
+      this.row(t('edit.object.along'), box),
+    ];
+  }
+
+  /** How long the picked line is, and how many objects it has. */
+  private lengthNote(): HTMLElement {
+    const note = el('small');
+    this.follow(() => (note.textContent = this.lineText(this.line!)));
+    return note;
+  }
+
+  /** The length of a line, and how many objects it has. */
+  private lineText(line: PlacedLine): string {
+    const type = lineType(line.type)!;
+    const path = pathOf(worldPoints(line.points, this.host.origin), line.closed);
+    const length = showNumber(tidy(lengthOf(path), 1));
+    return isStrip(type) ? `${length} m` : t('edit.object.lineCount', { count: rowPlots(path, rowOf(type, line), LINE_LIMITS.objects).length, length });
+  }
+
+  private swatches(option: ColourOption, now: () => string, choose: (id: string) => void): HTMLElement {
+    const group = el('div', { className: 'object-colours' });
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', t(option.name));
+    for (const colour of option.colours) {
+      const b = el('button', { type: 'button', title: t(colour.name) });
+      b.setAttribute('aria-label', b.title);
+      b.style.setProperty('--colour', new Color(...colour.rgb).getStyle());
+      b.addEventListener('click', () => choose(colour.id));
+      this.follow(() => b.setAttribute('aria-pressed', String(now() === colour.id)));
+      group.append(b);
+    }
+    return el('div', { className: 'object-field' }, el('span', { textContent: t(option.name) }), group);
+  }
+
   // ---------------------------------------------------------------- drawing
 
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void {
+    this.mpp = mpp;
     if (!this.isOpen) return;
     c.save();
-    c.lineJoin = 'round';
+    c.lineJoin = c.lineCap = 'round';
     const path = (points: readonly (readonly [number, number])[]): void => {
       c.beginPath();
       points.forEach(([x, z], i) => (i ? c.lineTo(sx(x), sy(z)) : c.moveTo(sx(x), sy(z))));
@@ -402,30 +703,53 @@ export class ObjectEditor implements MapOverlay {
       c.lineWidth = width * k;
       c.stroke();
     };
-    const label = (p: Plot): void => {
-      const [x, y] = [sx(p.x), sy(p.z)];
+    const label = (text: string, wx: number, wz: number): void => {
+      const [x, y] = [sx(wx), sy(wz)];
       c.font = `600 ${13 * k}px system-ui, sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.lineWidth = 3.5 * k;
       c.strokeStyle = 'rgba(10, 14, 18, 0.85)';
-      c.strokeText(sizeText(p.size), x, y);
+      c.strokeText(text, x, y);
       c.fillStyle = '#ffffff';
-      c.fillText(sizeText(p.size), x, y);
+      c.fillText(text, x, y);
     };
-    const dot = (x: number, z: number, colour: string): void => {
+    const dot = (x: number, z: number, colour: string, radius = 6): void => {
       c.beginPath();
-      c.arc(sx(x), sy(z), 6 * k, 0, 2 * Math.PI);
+      c.arc(sx(x), sy(z), radius * k, 0, 2 * Math.PI);
       c.fillStyle = colour;
       c.fill();
       c.lineWidth = 1.5 * k;
       c.strokeStyle = '#142330';
       c.stroke();
     };
-    const picked = this.object;
-    for (const o of this.host.layer.objects) if (o !== picked && objectType(o.type)) box(plotOf(o, this.host.origin), '#ffffff', 1.5);
+    const stroke = (points: readonly Point[], colour: string, width: number): void => {
+      c.beginPath();
+      points.forEach(([x, z], i) => (i ? c.lineTo(sx(x), sy(z)) : c.moveTo(sx(x), sy(z))));
+      c.strokeStyle = colour;
+      c.lineWidth = width * k;
+      c.stroke();
+    };
+    /** A line and what stands along it. */
+    const along = (line: PlacedLine, points: readonly Point[], colour: string): void => {
+      const type = lineType(line.type)!;
+      const way = pathOf(points, line.closed);
+      if (isStrip(type)) {
+        const wide = Math.max(2.5, type.width / mpp);
+        stroke(way, colour, wide + 3);
+        return stroke(way, '#4d8f45', wide);
+      }
+      stroke(way, colour, 1);
+      const row = rowOf(type, line);
+      const small = Math.max(...row.size) < 4 * mpp;
+      for (const plot of rowPlots(way, row, LINE_LIMITS.objects)) small ? dot(plot.x, plot.z, colour, 2) : box(plot, colour, 1.5);
+    };
+    const { object: picked, line } = this;
+    const { origin } = this.host;
+    for (const l of this.lines) if (l !== line) along(l, worldPoints(l.points, origin), '#ffffff');
+    for (const o of this.objects) if (o !== picked) box(plotOf(o, origin), '#ffffff', 1.5);
     if (picked) {
-      const plot = this.drag?.plot ?? plotOf(picked, this.host.origin);
+      const plot = this.drag?.plot ?? plotOf(picked, origin);
       box(plot, '#00e6ff', 2.5);
       if (ObjectEditor.hasHandles(plot, mpp)) {
         const [hx, hz] = this.turnHandle(plot, mpp);
@@ -435,16 +759,35 @@ export class ObjectEditor implements MapOverlay {
         c.lineTo(sx(hx), sy(hz));
         c.stroke();
         dot(hx, hz, '#ffd23f');
-        if (objectType(picked.type)!.limits) for (const [x, z] of cornersOf(plot)) dot(x, z, '#00e6ff');
+        if (plotType(picked.type)!.limits) for (const [x, z] of cornersOf(plot)) dot(x, z, '#00e6ff');
       }
-      label(plot);
+      label(sizeText(plot.size), plot.x, plot.z);
+    }
+    if (line) {
+      const points = this.lineDrag?.points ?? worldPoints(line.points, origin);
+      along(line, points, '#00e6ff');
+      const handles = lineHandles(points, line.closed, mpp);
+      for (const h of handles) dot(h.x, h.z, h.kind === 'new' ? '#ffffff' : h.index === this.point && !this.lineDrag ? '#ffd23f' : '#00e6ff', h.kind === 'new' ? 4 : 6);
+      const [x, z] = points.reduce((a, b) => (b[1] < a[1] ? b : a));
+      label(this.lineText({ ...line, points: savedPoints(points, origin) }), x, z - 18 * mpp);
     }
     const next = this.outline();
     if (next) {
       box(next, '#00e6ff', 2);
-      label(next);
+      label(sizeText(next.size), next.x, next.z);
     }
     if (this.placing?.first) dot(this.placing.first.x, this.placing.first.z, '#00e6ff');
+    if (this.placing?.line) {
+      const { type, line: points } = this.placing;
+      const at = this.pointer ?? (points.length ? { x: points.at(-1)![0], z: points.at(-1)![1] } : undefined);
+      const to = at && this.drawn(at.x, at.z);
+      if (to && points.length) {
+        const draft = this.newLine(type as LineType, to.points, to.closed);
+        along(draft, to.points, '#00e6ff');
+        label(this.lineText(draft), at.x, at.z - 18 * mpp);
+      }
+      for (const [x, z] of points) dot(x, z, '#00e6ff');
+    }
     c.restore();
   }
 }
