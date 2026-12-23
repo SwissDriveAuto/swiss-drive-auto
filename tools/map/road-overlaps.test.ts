@@ -192,7 +192,9 @@ describe('roads that overlap where they join', () => {
     assert.ok(Math.abs(at(n, 'Ausfahrt', 80)!.h - 501) < 0.1, 'it takes the surface');
     let worst = 0;
     for (let e = 110; e < 300; e++) worst = Math.max(worst, Math.abs(at(n, 'Ausfahrt', e - 4)!.h - 2 * at(n, 'Ausfahrt', e)!.h + at(n, 'Ausfahrt', e + 4)!.h) / 16);
-    assert.ok(worst < 1 / 400, `a radius of ${(1 / worst).toFixed(0)} m`);
+    assert.ok(worst < 1 / 200, `a radius of ${(1 / worst).toFixed(0)} m`);
+    // but not so long that the ramp sags
+    for (let e = 110; e < 300; e += 5) assert.ok(at(n, 'Ausfahrt', e)!.h > 499.3, `${at(n, 'Ausfahrt', e)!.h} at ${e}`);
   });
 
   it('takes the cross-fall of the carriageway where only that differs', () => {

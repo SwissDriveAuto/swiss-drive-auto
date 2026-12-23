@@ -87,7 +87,8 @@ const CELL = 50;
 /** Up to this width a line may be a path in one source and a track in the other, m. */
 const TRACK = 3.4;
 
-const keyOf = (e: number, n: number): string => `${Math.round(e / NODE_GRID)},${Math.round(n / NODE_GRID)}`;
+/** The node of a line end. */
+export const keyOf = (e: number, n: number): string => `${Math.round(e / NODE_GRID)},${Math.round(n / NODE_GRID)}`;
 const dot = (a: P, b: P): number => a[0] * b[0] + a[1] * b[1];
 const unit = (a: P): P => {
   const l = Math.hypot(...a);

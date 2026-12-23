@@ -10,10 +10,10 @@ npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-
 npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
 npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
 npm run blocks -- build --blocks 2592-1200 --survey --yes  # build with the road widths measured in it
-npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings and street lamps of OpenStreetMap (below)
+npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, traffic lights, benches … of OpenStreetMap (below)
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
-npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json
+npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json, ch-places.json and viewer/src/swiss-border.ts
 ```
 
 Selection (combine freely):
@@ -29,7 +29,7 @@ Base and extras:
 - `build --aerial` also builds the aerial imagery tiles for the Y key. A block built with them keeps them in later builds.
 - A later build of a block adds cells and never removes them (`block.json` in the block folder).
 
-**Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings and the land cover it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
+**Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings, the land cover and the street objects it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
 
 Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `../osm-additions/` (street objects from OpenStreetMap), `main.ts` (commands).
 
@@ -59,7 +59,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 
 ## Street objects from OpenStreetMap
 
-swissTLM3D has no pedestrian crossings and no street lamps. OpenStreetMap has many of them. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer does not draw the layer yet (#57).
+swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)), the other kinds not yet (#57, #157).
 
 ```sh
 npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --out data   # once: the extract of the block, into data/swisstopo (needs osmium)
@@ -67,8 +67,8 @@ npm run blocks -- osm-cut --blocks 2592-1200 --yes                              
 npm run blocks -- build --blocks 2592-1200 --osm --yes
 ```
 
-- **Cut.** `osm-cut` finds the road of each crossing in swissTLM3D and writes one small GeoPackage per block (0.5 to 2 MB, 5 to 30 seconds) to `data/swisstopo/org.openstreetmap.additions/`. Its format, the matching and the format of the layer are in [tools/map/README.md](../map/README.md#openstreetmap-additions). Without `--yes` the command lists the extracts that it would read. A new extract gives another file only when an object or its road changed. Older files stay on disk.
-- **Cut again** after a new extract, and after a new edition of swissTLM3D: the build stops when the file belongs to another edition.
+- **Cut.** `osm-cut` finds the road of each crossing in swissTLM3D and writes one small GeoPackage per block (0.8 to 3 MB, 5 to 50 seconds) to `data/swisstopo/org.openstreetmap.additions/`. Its format, the matching and the format of the layer are in [tools/map/README.md](../map/README.md#openstreetmap-additions). Without `--yes` the command lists the extracts that it would read. A new extract gives another file only when an object or its road changed. Older files stay on disk.
+- **Cut again** after a new extract, after a new edition of swissTLM3D, and when a new version of the tool takes more kinds: the build stops when the file belongs to another edition or version.
 - **Neighbouring blocks: the same extract.** An object that was moved over the edge between two days would be in both blocks, or in none. Cut the extracts of all neighbours from one country file, then `osm-cut` them all and build them again. A build warns when a neighbour is from another day.
 - **Off means off.** When you build a block again without `--osm`, the layer goes, with its credit. Give `--osm` each time to keep it.
 - A block without a file is not built with `--osm`; the command goes on with the next one and names it at the end.

@@ -90,8 +90,8 @@ const NODE_GRID = 0.02;
 /** Spacing of the profile samples, m (at most). */
 const PROFILE_STEP = 2;
 /** Slope (rise per metre) of the cutting from a road up to higher ground beside it, and how far past the road's band it reaches, m. */
-const CUT_SLOPE = 1;
-const CUT_REACH = 12;
+export const CUT_SLOPE = 1;
+export const CUT_REACH = 12;
 /** A road's own heights this far from the terrain, m: from the first on the terrain is less and less the road's surface, from the second on not at all. */
 const OFF_TERRAIN = [0.5, 1.5] as const;
 /** Open links at most this long with tunnel lines at both ends belong to the tunnel, m. */
@@ -152,6 +152,10 @@ export interface NetLine {
   tunnel?: boolean;
   /** The tunnel's name, where the data has one. */
   name?: string;
+  /** A road of the OpenStreetMap import (roads.ts). */
+  open?: boolean;
+  /** A low tunnel's flat roof, this high over the deck, m (tunnel-roofs.ts). */
+  roof?: number;
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -205,6 +209,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     carried: src.carried,
     ...(src.tunnel ? { tunnel: true } : {}),
     ...(src.name ? { name: src.name } : {}),
+    ...(src.open ? { open: true } : {}),
     markings: src.markings,
     hw,
     ext: hw + ROAD_SHOULDERS[src.surface],
@@ -1580,7 +1585,7 @@ export function skirtDepths(posts: TerrainPosts, nets: RoadNetwork[], skirt: num
   for (const net of nets)
     for (const line of net.lines) {
       if (!line.tunnel) continue;
-      const sec = tubeSection(line.width, line.ext - line.hw);
+      const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
       const reach = sec.halfWidth + TUBE_OUTSIDE + spacing;
       border.forEach(([i, j], k) => {
         const p = posts.post(i, j);

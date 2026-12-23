@@ -34,7 +34,7 @@ import { extractFirstEntry } from '../map/zip.ts';
 import { withPackage, writeRaceBuild } from '../map/world/race-build.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { BLOCK_FILE, buildBlocks, readBlockState } from './build.ts';
-import { buildCountryPlaces, buildOverview } from './overview.ts';
+import { borderModule, buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
 import { createLocalStore } from '../storage/local.ts';
 import { storeFromEnv } from '../storage/s3.ts';
@@ -45,6 +45,9 @@ const REPO = path.resolve(import.meta.dirname, '..', '..');
 export const OVERVIEW_FILE = path.join(REPO, 'viewer', 'public', 'ch-overview.json');
 /** The country's places beside it (`buildCountryPlaces`). */
 export const COUNTRY_PLACES_FILE = path.join(REPO, 'viewer', 'public', 'ch-places.json');
+
+/** The national border in the engine (`borderModule`). */
+export const BORDER_MODULE = path.join(REPO, 'viewer', 'src', 'swiss-border.ts');
 
 const USAGE = `Usage: npm run blocks -- <command> [selection] [options]
 
@@ -64,7 +67,7 @@ Commands:
   download --survey  Instead: the cadastral survey (geodienste.ch) of the cantons named with --canton,
                      or of the cantons of the blocks: one file per canton, at most once a day.
   survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
-  osm-cut            Cut the crossings and street lamps of OpenStreetMap out of the extract of each block
+  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains and bus stops of OpenStreetMap out of the extract of each block
                      ("npm run osm:import -- cut") into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
@@ -403,6 +406,7 @@ async function overview(swisstopoDir: string, out: string | undefined, log: (l: 
   await writeFile(file, json + '\n');
   const pts = (ls: number[][]) => ls.reduce((s, l) => s + l.length / 2, 0);
   if (!out) {
+    await writeFile(BORDER_MODULE, borderModule(boundariesGpkg, path.basename(boundaries.file)));
     const places = buildCountryPlaces(boundariesGpkg, tlmGpkg);
     const placesJson = JSON.stringify(places);
     await writeFile(COUNTRY_PLACES_FILE, placesJson + '\n');

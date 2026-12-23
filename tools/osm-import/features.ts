@@ -4,7 +4,7 @@
  * streams, places and addresses in the terms of swissTLM3D (the map build
  * reads those; see tools/map/README.md).
  */
-import type { Polygon, Rect, Ring } from '../lib/geometry.ts';
+import { signedArea, strips, type Polygon, type Rect, type Ring } from '../lib/geometry.ts';
 import type { Converter } from '../lib/crs.ts';
 import type { OsmExtract, OsmRelation, OsmWay, Tags } from './pbf.ts';
 
@@ -22,6 +22,10 @@ export interface Row {
   /** Flat [E, N, H, …]. */
   line?: number[];
   point?: [number, number];
+  /** A road raised towards a bridge: it is carried like one, but no deck of its own. */
+  ramp?: boolean;
+  /** What runs over what: a bridge crosses over the lines of a lower layer. */
+  layer?: number;
 }
 
 /** Table name to rows. */
@@ -29,16 +33,8 @@ export type Tables = Record<string, Row[]>;
 
 type P = readonly [number, number];
 
-export const signedArea = (r: readonly P[]): number => {
-  let a = 0;
-  const o = r[0] ?? [0, 0];
-  for (let i = 0; i < r.length; i++) {
-    const p = r[i]!;
-    const q = r[(i + 1) % r.length]!;
-    a += (p[0] - o[0]) * (q[1] - o[1]) - (q[0] - o[0]) * (p[1] - o[1]);
-  }
-  return a / 2;
-};
+/** The layer of a road or a railway: the mapped one, else 1 for a bridge and −1 for a tunnel. */
+export const layerOf = (t: Tags): number => Number.parseInt(t.layer ?? '', 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0);
 
 export const inRing = (p: P, r: readonly P[]): boolean => {
   let inside = false;
@@ -157,27 +153,6 @@ export function trafficArea(t: Tags): [string, string] | undefined {
   return undefined;
 }
 
-/** A strip `width` wide along a line, one quadrilateral per segment, lengthened by half the width at the joints. */
-export function strips(pts: readonly P[], width: number): Polygon[] {
-  const out: Polygon[] = [];
-  const h = width / 2;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [a, b] = [pts[i]!, pts[i + 1]!];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (l < 1e-6) continue;
-    const ue = ((b[0] - a[0]) / l) * h;
-    const un = ((b[1] - a[1]) / l) * h;
-    const c: Ring = [
-      [a[0] - ue - un, a[1] - un + ue],
-      [b[0] + ue - un, b[1] + un + ue],
-      [b[0] + ue + un, b[1] + un - ue],
-      [a[0] - ue + un, a[1] - un - ue],
-    ];
-    out.push([[...c, c[0]!]]);
-  }
-  return out;
-}
-
 /** The population class of swissTLM3D (`einwohnerkategorie`); without a number, by the kind of place. */
 export function populationClass(t: Tags): string {
   const typical: Record<string, number> = { city: 100000, town: 20000, village: 1500, suburb: 2000 };
@@ -247,7 +222,7 @@ export function landTables(map: LocalMap): Tables {
     const line = pts.flatMap(([e, n]) => [e, n, 0]);
     if (stream) put('tlm_gewaesser_fliessgewaesser', { values: { objektart: 'Fliessgewaesser', verlauf: t.tunnel ? 'Unterirdisch' : 'Oberirdisch', name: t.name ?? null }, line });
     if (rail) {
-      put('tlm_oev_eisenbahn', { values: { kunstbaute: t.tunnel ? 'Tunnel' : t.bridge ? 'Bruecke' : 'Keine', ausser_betrieb: 'Falsch' }, line });
+      put('tlm_oev_eisenbahn', { values: { kunstbaute: t.tunnel ? 'Tunnel' : t.bridge ? 'Bruecke' : 'Keine', ausser_betrieb: 'Falsch' }, line, layer: layerOf(t) });
       if (!t.tunnel && !t.bridge) for (const p of strips(pts, t.railway === 'tram' ? 3 : 4.5)) put('tlm_areale_verkehrsareal', { values: { objektart: 'Gleisareal' }, polygons: [p] });
     }
     if (paved) for (const p of strips(pts, metres(t.width) ?? paved)) put('tlm_bauten_verkehrsbaute_ply', { values: { objektart: t.aeroway === 'runway' ? 'Hartbelagpiste' : 'Rollfeld Hartbelag' }, polygons: [p] });

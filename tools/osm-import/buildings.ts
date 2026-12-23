@@ -5,10 +5,11 @@
  * of the building (always the same for the same building). Roof shapes follow
  * `roof:shape`, else small and low buildings get a pitched roof.
  */
-import type { Polygon } from '../lib/geometry.ts';
+import { signedArea, type Polygon } from '../lib/geometry.ts';
 import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
-import { inRing, signedArea, type LocalMap } from './features.ts';
+import { builtShare } from '../map/pavements.ts';
+import { inRing, type LocalMap } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -17,6 +18,8 @@ type P3 = [number, number, number];
 export interface BuildingModel {
   id: string;
   walls: P3[][];
+  /** How many of the walls, from the first, stand on the ground (the others stand on the roof). */
+  standing?: number;
   /** Polygons: the outer ring, then holes. */
   roofs: P3[][][];
   roofColour?: string;
@@ -191,22 +194,6 @@ export function urbanity(outlines: Iterable<Polygon>): (e: number, n: number) =>
   return (e, n) => Math.min(1, Math.max(0, (share(e, n) - 0.22) / 0.16));
 }
 
-/** The share of the land around a point (about 150 m) that is built over. */
-export function builtShare(outlines: Iterable<Polygon>): (e: number, n: number) => number {
-  const CELL = 100;
-  const built = new Map<string, number>();
-  const key = (e: number, n: number): string => `${Math.floor(e / CELL)},${Math.floor(n / CELL)}`;
-  for (const p of outlines) {
-    const [e, n] = p[0]![0]!;
-    built.set(key(e, n), (built.get(key(e, n)) ?? 0) + Math.abs(signedArea(p[0]!)) - p.slice(1).reduce((s, h) => s + Math.abs(signedArea(h)), 0));
-  }
-  return (e, n) => {
-    let sum = 0;
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) sum += built.get(key(e + x * CELL, n + y * CELL)) ?? 0;
-    return sum / (9 * CELL * CELL);
-  };
-}
-
 const up = (r: readonly P2[], z: number): P3[] => r.map(([e, n]) => [e, n, z]);
 const PITCH = Math.tan((33 * Math.PI) / 180);
 /** The highest a roof rises over its eaves, m. */
@@ -349,6 +336,36 @@ export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pit
 
 /** How far the walls go into the ground, m. */
 const FOOT = 0.35;
+/**
+ * The map build digs the ground beside a road down to the road. So a wall goes down to the lowest ground this near, m:
+ * what is under the ground is not seen, and beside a cutting it is the wall's plinth. The circles and directions it is looked for in.
+ */
+const CUTTINGS = [5, 10, 15];
+const DIRECTIONS = Array.from({ length: 8 }, (_, i): P2 => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+
+/** The points along a side, at most 5 m apart. */
+function samples(a: P2, b: P2): P2[] {
+  const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+  return Array.from({ length: n + 1 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
+}
+
+/** The heights of both ends of a wall's foot: a straight line under the ground everywhere along it, also in the dips between the corners. */
+function footOf(a: P2, b: P2, ground: (p: P2) => number): [number, number] {
+  const g = samples(a, b).map(ground);
+  const [first, last] = [g[0]!, g.at(-1)!];
+  const dip = Math.max(...g.map((h, k) => first + ((last - first) * k) / (g.length - 1) - h));
+  return [first - dip - FOOT, last - dip - FOOT];
+}
+
+/** Extends the outer walls of buildings down to a ground that lies lower than the one they were made on (beside roads that were lowered). */
+export function extendWalls(models: readonly BuildingModel[], ground: (e: number, n: number) => number): void {
+  for (const m of models)
+    for (const w of m.walls.slice(0, m.standing ?? 0)) {
+      const [a, b] = [w[0]!, w[1]!];
+      const foot = footOf([a[0], a[1]], [b[0], b[1]], (p) => ground(...p));
+      [a[2], b[2]] = [Math.min(a[2], foot[0]), Math.min(b[2], foot[1])];
+    }
+}
 
 /** The volume of one outline. `ground(e, n)` is the terrain height. */
 export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): (BuildingModel & { estimated: boolean }) | undefined {
@@ -358,31 +375,25 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
   const holes = polygon.slice(1).map(cleanRing).filter((h) => h.length >= 3 && signedArea(h) > 4);
   const seed = hash32(id);
   const { eave, estimated } = eaveHeight(t, area, seed, urban);
-  /** The ground along a side, a sample at least every 5 m. */
-  const along = (a: P2, b: P2): number[] => {
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
-    return Array.from({ length: n + 1 }, (_, i) => ground(a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n));
-  };
-  const heights = outer.flatMap((a, i) => along(a, outer[(i + 1) % outer.length]!)).sort((a, b) => a - b);
+  const heights = outer.flatMap((a, i) => samples(a, outer[(i + 1) % outer.length]!).map((p) => ground(...p))).sort((a, b) => a - b);
   // the ground floor above most of the ground round the building: on the low side a plinth shows
   const base = heights[Math.floor((heights.length - 1) * 0.8)]!;
   const z = base + eave;
   const open = t.building === 'roof' || t.building === 'carport';
   const walls: P3[][] = [];
+  const lowest = ([e, n]: P2): number => Math.min(ground(e, n), ...CUTTINGS.flatMap((d) => DIRECTIONS.map(([x, y]) => ground(e + x * d, n + y * d))));
   const wall = (r: readonly P2[]): void => r.forEach((a, i) => {
     const b = r[(i + 1) % r.length]!;
-    // the foot follows the ground, low enough for the dips between the corners
-    const g = along(a, b);
-    const last = g.length - 1;
-    const dip = Math.max(...g.map((h, k) => g[0]! + ((g[last]! - g[0]!) * k) / last - h));
-    walls.push([[...a, g[0]! - dip - FOOT], [...b, g[last]! - dip - FOOT], [...b, z], [...a, z]]);
+    const foot = footOf(a, b, lowest);
+    walls.push([[...a, foot[0]], [...b, foot[1]], [...b, z], [...a, z]]);
   });
   if (!open) {
     wall(outer);
     for (const h of holes) wall([...h].reverse());
   }
+  const standing = walls.length;
   const wanted = !open && isPitched(t, area, eave, urban);
-  const look = open ? {} : { ...facadeOf(t, area, eave, urban, seed), floor: base };
+  const look = open ? {} : { standing, ...facadeOf(t, area, eave, urban, seed), floor: base };
   const yards = wanted && holes.length ? courtyardRoof(outer, holes, z) : undefined;
   if (yards) return { id, walls, roofs: yards, roofColour: roofColour(t, true, seed), ...look, estimated };
   const pitched = wanted && !holes.length;

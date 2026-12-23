@@ -43,20 +43,22 @@ import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type RoadNetwork } from '../road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type P2, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
-import { NETWORK_BEYOND, NETWORK_MARGIN, ROADS_MARGIN, SHARD_MARGIN } from '../road-margins.ts';
+import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN, SHARD_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { classWidthOf, clipPolyline, coverBuried, readRoads, ROADS_TABLE, roadsOf, type RoadLine } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
 import { inRects, tunnelPortals } from '../tunnel-portals.ts';
+import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
 import { ADDITIONS_MARGIN, readObjects } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
+import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { OBJECTS_FILES, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectsFile } from './objects-format.ts';
 import { encodeGround } from './ground-format.ts';
@@ -118,7 +120,7 @@ export type JobDef =
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; additions: { file: string; date: string }[] }
-  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
+  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
 export interface LayerGrid {
@@ -156,7 +158,7 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth> } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; built?: BuiltShare; decks?: Map<string, P2[][]> } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -169,6 +171,21 @@ function worker(ctx: JobContext) {
 function widthsOf(ctx: JobContext): Map<string, RoadWidth> | undefined {
   if (!ctx.survey) return undefined;
   return (worker(ctx).widths ??= readRoadWidths(ctx.survey.file));
+}
+
+/** Buildings of the data that do not make a town: greenhouses, tanks, big walls, and what lies under the ground or joins two houses. */
+const NO_TOWN = new Set(['Treibhaus', 'Lagertank', 'Mauer gross', 'Mauer gross gedeckt', 'Unterirdisches Gebaeude', 'Verbindungsbruecke']);
+
+/** The built-over share of the land by the building outlines of swissTLM3D: of the whole country, so it is the same on both sides of a block's edge. */
+const builtShareOf = (ctx: JobContext, gpkg: string): BuiltShare =>
+  (worker(ctx).built ??= builtShareFrom((r) => featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', ['objektart'], r, 'geom', { optional: true }).flatMap((f) => (NO_TOWN.has(f.objektart as string) || !(f.geom instanceof Uint8Array) ? [] : parseGpkg(f.geom).polygons))));
+
+/** The roads of a shard that a bridge or a deck carries. */
+async function decksIn(ctx: JobContext, file: string): Promise<P2[][]> {
+  const decks = (worker(ctx).decks ??= new Map<string, P2[][]>());
+  let list = decks.get(file);
+  if (!list) decks.set(file, (list = (await loadShards([file])).lines.filter((l) => l.carried).map((l) => l.pts)));
+  return list;
 }
 
 /** Releases the files a worker keeps open between jobs. */
@@ -406,9 +423,10 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   const opts = { tunnels: true, ...(widths ? { widths } : {}) };
   let read = readRoads(gpkg, pad(ctx.area, ROADS_MARGIN), opts);
   const reach = read.lines.some((l) => l.connector) ? CONNECTOR_REACH : 0;
-  const margin = NETWORK_MARGIN + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
-  if (!reach) read = readRoads(gpkg, pad(ctx.area, margin), opts);
-  const area = pad(ctx.area, NETWORK_MARGIN + reach);
+  const more = read.lines.some((l) => l.open) ? OPEN_MARGIN : 0;
+  const margin = NETWORK_MARGIN + more + reach + (reach ? NETWORK_BEYOND : read.lines.some((l) => l.axisOffset !== 0) ? SHIFT_REACH : 0);
+  if (!reach || more) read = readRoads(gpkg, pad(ctx.area, margin), opts);
+  const area = pad(ctx.area, NETWORK_MARGIN + more + reach);
   // only the lines near the region (a canton's: not the neighbours' roads in its bounding box, which have no heights)
   if (ctx.region) {
     const near = regionTest(ctx.region);
@@ -437,8 +455,11 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
   };
   coverBuried(read.lines, heightAt);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
+  const ownCells = inRects(def.cells.map((c) => c.rect));
+  // past the region's road tiles the national network draws the rest of a tunnel, with arches
+  const roofs = fitRoofs(net, heightAt, ctx.national ? ownCells : undefined);
   // the tunnel portals of the region's road tiles, and the terrain to open at them
-  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: inRects(def.cells.map((c) => c.rect)) });
+  const tunnels = tunnelPortals(net, { heightAt, origin: ctx.origin, include: ownCells });
   cells.clear();
   for (const node of net.nodes) node.bridge = node.ends.some((e) => ownHeights(net.lines[e.line]!));
   const tNet = performance.now();
@@ -469,7 +490,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     bytes: tunnelsJson.length,
     features: read.features,
     skipped: read.skipped,
-    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length },
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length, ...roofs },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,
@@ -960,7 +981,7 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const file = OBJECTS_FILES.replace('{x}_{y}', def.id);
   const around = pad(def.rect, ADDITIONS_MARGIN);
   // (areas overlap by their margins)
-  const mapped = new Map(def.additions.flatMap((a) => readObjects(a.file, around)).map((o) => [`${o.kind} ${o.osm}`, o]));
+  const mapped = new Map(def.additions.flatMap((a) => readObjects(a.file, around)).map((o) => [`${o.kind} ${o.osm} ${o.direction} ${o.e} ${o.n}`, o]));
   const objects = [...mapped.values()];
   const dates = [...new Set(def.additions.map((a) => a.date))].sort();
   const gpkg = objects.length && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
@@ -1196,13 +1217,14 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     }
   }
   const widths = widthsOf(ctx);
+  const decks = def.pavements ? (await Promise.all(def.shards.map((f) => decksIn(ctx, f)))).flat() : [];
   const near = pad(def.rect, 30);
   const inside = buildings.filter((b) => {
     const es = [b.c[0]!, b.c[2]!, b.c[4]!, b.c[6]!];
     const ns = [b.c[1]!, b.c[3]!, b.c[5]!, b.c[7]!];
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

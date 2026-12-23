@@ -43,7 +43,7 @@ const LEVEL = 0.5;
 /** Roads that run at more than this to each other only cross. */
 const ALONGSIDE = Math.cos(Math.PI / 4);
 const STEP = 2;
-/** Where the other road's surface changes its grade by more than this over 4 m (the end of a deck beside the ramp), the ramp leaves it. */
+/** Where the other road's surface changes its grade by more than this over 4 m, and the ramp's own does not (the end of a deck beside it), the ramp leaves it. */
 const BEND = 0.03;
 /** The way back starts this far before the edges part, m: it leaves the surface so slowly that no step shows by then. */
 const EARLY = 6;
@@ -139,10 +139,10 @@ const curvatureOf = (reach: number, h0: number, g0: number, h1: number, g1: numb
  * How long a way back of `reach` m, from height `h0` and grade `g0` to a road's
  * own profile (`own` and `ownGrade` at a distance from its start), becomes for
  * a soft ride on a motorway: up to `room` m, until it bends the road over no
- * tighter radius than SOFT_RADIUS and turns its cross-fall by `turn` gently.
+ * tighter radius than `radius` and turns its cross-fall by `turn` gently.
  */
-export function softReach(reach: number, room: number, h0: number, g0: number, turn: number, own: (s: number) => number, ownGrade: (s: number) => number): number {
-  const isSoft = (r: number): boolean => curvatureOf(r, h0, g0, own(r), ownGrade(r)) <= 1 / SOFT_RADIUS && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
+export function softReach(reach: number, room: number, h0: number, g0: number, turn: number, own: (s: number) => number, ownGrade: (s: number) => number, radius = SOFT_RADIUS): number {
+  const isSoft = (r: number): boolean => curvatureOf(r, h0, g0, own(r), ownGrade(r)) <= 1 / radius && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
   const off = (r: number): number => {
     let most = 0;
     for (let s = 0; s < r; s += STEP) most = Math.max(most, Math.abs(curveAt(s / r, r, h0, g0, own(r), ownGrade(r)) - own(s)));
@@ -257,6 +257,7 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
 
   // roads that leave a junction a little apart come together first
   if (!start.on) while (first < Math.min(start.from + NEAR, length) && hostAt(first).over <= 0) first += STEP;
+  const apartAt = (s: number): number => hostAt(s).h - own('h', s);
   // as far as the two overlap, on one level all the way
   let hold = first;
   let bend = Infinity;
@@ -267,7 +268,7 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
     if (on.over <= 0) break;
     if (Math.abs(hostAt(hold, base).h - own('h', hold, base)) > TWO_LEVELS) return false;
     if (bend < hold) continue;
-    if (hold >= first + 4 && hold + 4 <= length && Math.abs(hostAt(hold + 4).h - 2 * on.h + hostAt(hold - 4).h) / 4 > BEND) bend = hold;
+    if (hold >= first + 4 && hold + 4 <= length && Math.abs(apartAt(hold + 4) - 2 * apartAt(hold) + apartAt(hold - 4)) / 4 > BEND) bend = hold;
     else [step, rise] = [Math.max(step, stepAt(hold, on)), Math.max(rise, Math.abs(on.h - own('h', hold)))];
   }
   hold = Math.min(hold, bend);
@@ -306,12 +307,11 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
   const grade = back.h - hostAt(hold - 1).h;
   const most = Math.min(RETURN_NEED, end - hold);
   let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!)));
-  const isGentle = (r: number): boolean => enough(hold, r) && (tilts || curvatureOf(r, back.h, grade, own('h', hold + r), ownGrade(hold + r)) <= 1 / RETURN_RADIUS);
-  while (reach < most && !isGentle(reach)) reach = Math.min(most, reach + STEP);
-  // softer where there is room for it
-  if (start.others && !tilts) {
-    const room = clearOf(net, base, chain, start.others(chain.map((c) => c.line)), hold, Math.min(end, hold + RETURN_MAX)) - hold;
-    reach = softReach(reach, room, back.h, grade, back.b - own('b', hold), (s) => own('h', hold + s), (s) => ownGrade(hold + s));
+  while (reach < most && !enough(hold, reach)) reach = Math.min(most, reach + STEP);
+  // softer where there is room for it; at least for the grade it starts with
+  if (!tilts) {
+    const room = start.others ? clearOf(net, base, chain, start.others(chain.map((c) => c.line)), hold, Math.min(end, hold + RETURN_MAX)) - hold : most;
+    reach = softReach(reach, room, back.h, grade, back.b - own('b', hold), (s) => own('h', hold + s), (s) => ownGrade(hold + s), start.others ? SOFT_RADIUS : RETURN_RADIUS);
   }
   const [h1, g1] = [own('h', hold + reach), ownGrade(hold + reach)];
   /** The surface it takes, every metre from `first` to `hold`. */

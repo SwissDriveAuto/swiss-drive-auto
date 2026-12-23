@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
 import { blockCells, blockRect, parseBlockId } from '../lib/blocks.ts';
 import type { Converter } from '../lib/crs.ts';
-import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { boundingRect, rectsOverlap, signedArea, type Polygon, type Rect } from '../lib/geometry.ts';
 import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
@@ -18,15 +18,18 @@ import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest
 import { ATTRIBUTION } from '../map/types.ts';
 import { chooseCellTile } from '../map/world/mosaic.ts';
 import { nationOutline } from '../map/world/national.ts';
+import { builtShare } from '../map/pavements.ts';
 import { readAddresses } from '../map/world/address.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { filesRect } from '../blocks/build.ts';
 import { cutAdditions } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
-import { buildings, builtShare, cityGml, swissModel, type BuildingModel } from './buildings.ts';
+import { buildings, cityGml, extendWalls, swissModel, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
-import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
+import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
+import { edgeHeights, holdEdges, MARGIN } from './edges.ts';
+import { dugGround, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, landCover, TREES, type Raster, type Scene } from './rasters.ts';
@@ -132,7 +135,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const colour = await sentinelColours(scenes.map((s) => s.url), crs, wide);
 
   const parts: OsmExtract[] = [];
-  for (const { file, date } of extracts) parts.push({ ...(await readExtract(file, frameBbox(crs, area.rect, 300), log)), ...(date ? { date } : {}) });
+  for (const { file, date } of extracts) parts.push({ ...(await readExtract(file, frameBbox(crs, area.rect, MARGIN), log)), ...(date ? { date } : {}) });
   const osm = mergeExtracts(parts);
   const map = new LocalMap(osm, crs);
   const date = osm.date ?? new Date().toISOString();
@@ -220,7 +223,13 @@ export async function run(argv: string[], log: (line: string) => void = console.
   land.tlm_bb_bodenbedeckung = [...wooded, ...land.tlm_bb_bodenbedeckung!];
   const addressList: Address[] = addresses(map, municipality).filter((a) => !strip?.border.inside([a.e, a.n]));
   if (strip) addressList.push(...strip.addresses);
-  const all = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  // (a strip does it after its roads are joined to the Swiss ones)
+  if (!strip) {
+    // blocks imported on their own meet at one height
+    const held = holdEdges(all.tlm_strassen_strasse!, lv95 ? edgeHeights(osm, crs, area.cells, ground) : []);
+    all.tlm_strassen_strasse = limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed);
+  }
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);
@@ -290,6 +299,18 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (missing.length) log(`imagery: ${missing.length} of the ${cells} km cells lie outside every scene and take the mean colour of the area`);
   if (partly) log(`imagery: ${partly} of the ${cells} km cells lie partly outside every scene; the rest of each takes the cell's mean colour`);
   const years = [...new Set([...used].map((i) => sceneDate(i).slice(0, 4)))].sort();
+  let graded: readonly Row[] = tables.tlm_strassen_strasse!;
+  if (strip) {
+    const write = (file: string): void => {
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground);
+      graded = n.roads;
+      log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
+      log(`roads at the border: ${n.joined} ends joined to a Swiss road, ${n.doubles} pieces beside a Swiss line left out, ${n.loose} ends without a Swiss road`);
+    };
+    await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
+  } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
+  // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
+  extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
     const [e, n] = m.roofs[0]![0]![0]!;
@@ -300,14 +321,6 @@ export async function run(argv: string[], log: (line: string) => void = console.
     sheets.set(k, list);
   }
   for (const [k, models] of sheets) await pkg.add(BUILDINGS_COLLECTION, 'buildings', `osm_buildings_${k}.citygml.zip`, zipOne('sheet.gml', strToU8(cityGml(models))), date);
-  if (strip) {
-    const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground);
-      log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
-      log(`roads at the border: ${n.joined} ends joined to a Swiss road, ${n.doubles} pieces beside a Swiss line left out, ${n.loose} ends without a Swiss road`);
-    };
-    await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
-  } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   if (addressList.length) await pkg.add(ADDRESSES_COLLECTION, 'addresses', 'osm_addresses.csv.zip', zipOne('addresses.csv', strToU8(addressCsv(addressList))), date, strip?.addresses.length ? 'part' : 'all');
   await pkg.finish({
     source: 'osm-import',
@@ -319,7 +332,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     },
     // the cuts stay listed, those of the manifest as it is now: one may have been added during the import
   }, (current) => [...current.filter((x) => x.collection === EXTRACT_COLLECTION), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
-  // ---- the crossings and lamps, matched with the roads just written
+  // ---- the street objects, matched with the roads just written
   const { roads: [written] } = await readSwisstopoFiles(sources, area.rect);
   // (a strip read the data round its cells only, and its blocks reach far into the country)
   const units = lv95 ? blocksOfCells(strip?.build ?? keys).map((b) => ({ name: b.id, rect: blockRect(b) })) : [{ name: 'area', rect: area.rect }];
