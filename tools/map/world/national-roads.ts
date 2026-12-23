@@ -59,8 +59,8 @@ function lengthOf(geom: Uint8Array): number {
   return l;
 }
 
-/** Selects the national roads from the extracted swissTLM3D GeoPackage (a few seconds for the whole country), with the rings of the roundabouts in their place (../road-rows.ts). */
-export function selectNationalRoads(gpkg: string, widths?: ReadonlyMap<string, RoadWidth>): NationalRoads {
+/** Selects the national roads from the extracted swissTLM3D GeoPackage (a few seconds for the whole country), with the rings of the roundabouts in their place (../road-rows.ts). `graph`: as the route graph needs the lines at a ring. */
+export function selectNationalRoads(gpkg: string, opts: { widths?: ReadonlyMap<string, RoadWidth>; graph?: boolean } = {}): NationalRoads {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   try {
     // the columns this release has (an older or a test GeoPackage may lack some)
@@ -79,8 +79,8 @@ export function selectNationalRoads(gpkg: string, widths?: ReadonlyMap<string, R
       const touches = endKeys(r.geom).some(([a, b]) => degree.get(a) === 1 || degree.get(b) === 1);
       if (touches && lengthOf(r.geom) < CONNECTOR_MAX) connectors.push(r);
     }
-    const moved = movedRows(gpkg, main, widths);
-    return { rows: [...moved, ...movedRows(gpkg, connectors, widths)], main: moved.length };
+    const moved = movedRows(gpkg, main, opts);
+    return { rows: [...moved, ...movedRows(gpkg, connectors, opts)], main: moved.length };
   } finally {
     db.close();
   }

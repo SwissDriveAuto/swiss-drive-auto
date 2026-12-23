@@ -43,6 +43,7 @@ import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
+import { HELD_CLASS, InputHold } from './input-hold.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { keyChips, keyText, padChips, padText, type ActionId, type Bindings } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
@@ -79,7 +80,7 @@ import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES, type Quality } f
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
-import { DesignLayer, type RoadStorage } from './road-design.ts';
+import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
 import { LeaderboardDialog } from './race-board-dialog.ts';
@@ -210,8 +211,11 @@ export interface GameOptions {
   countryPlaces?: string;
   /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
   userStore?: UserStore;
-  /** Optional map-specific visual overrides. Omit setItem for read-only access. */
-  roadStyles?: RoadStorage;
+  /**
+   * The player's road styles (surfaces and markings): in a user store (`{ store }`, collection `roads`), or as a text in
+   * a storage of the page (`{ mapId, storage }`; without `setItem` they are only shown). Undefined: none.
+   */
+  roadStyles?: RoadStorage | RoadStore;
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -245,6 +249,12 @@ export interface GameHandle {
   readonly ready: Promise<void>;
   /** Stops the game and releases it (the container is emptied); `startGame` may then be called again. */
   dispose(): Promise<void>;
+  /**
+   * Holds the game's input while the host's own screen is over the game: keyboard, mouse, gamepad and VR controllers do
+   * nothing, the picture goes on. Returns the release of this hold (several at once work; calling one again does
+   * nothing). After the last release, a key or button still down acts only once it is pressed again.
+   */
+  holdInput(): () => void;
   /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
   readonly debug: Record<string, unknown>;
 }
@@ -481,7 +491,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderer.domElement.addEventListener('pointerup', (e) => {
       const d = down;
       down = undefined;
-      if (!d || !designer?.on || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || performance.now() - d.t > 500) return;
+      if (!d || inputHold.held || !designer?.on || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4 || performance.now() - d.t > 500) return;
       designer.click(document.pointerLockElement === renderer.domElement ? undefined : { x: e.clientX, y: e.clientY });
     });
   }
@@ -586,9 +596,23 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return saved;
   }
 
+  /** A host's own screen over the game holds the input (`GameHandle.holdInput`). */
+  const inputHold = new InputHold((held) => {
+    if (disposed) return;
+    container.classList.toggle(HELD_CLASS, held);
+    if (held) {
+      if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+      // Enter or Space would press a button of the game that has the focus
+      const focused = document.activeElement;
+      if (focused && container.contains(focused)) (focused as HTMLElement).blur();
+    }
+    updatePause();
+  });
+  const holdInput = (): (() => void) => (disposed ? () => undefined : inputHold.hold());
+
   /** Keys and the mouse move nothing while something is open over the game; nothing stays held (the throttle of a car behind it). */
   function updatePause(): void {
-    desktop.setPaused(boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
+    desktop.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
   }
 
   // before the settings page: its keys come first while it is open
@@ -1065,9 +1089,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
     if (worldPkg?.manifest.map && options.roadStyles) {
       const w = worldPkg;
-      roadEditor = new RoadEditor(new DesignLayer(options.roadStyles, w.origin), (design) => {
+      const projection = projectionOf(w.manifest);
+      const layer = await DesignLayer.open(options.roadStyles, { origin: w.origin, ...(projection ? { projection } : {}) });
+      alive();
+      roadEditor = new RoadEditor(layer, (design) => {
         if (!disposed) w.setRoadDesign(design);
       });
+      if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
     if (scenery && userStore) setupRaces(scenery, userStore);
@@ -1081,7 +1109,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const swiss = !worldPkg || !projectionOf(worldPkg.manifest);
     if (nav && swiss && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
     if (nav && swiss && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
-    if (roadEditor?.layer.spans.length) void nav?.load();
+    if (roadEditor?.layer.changes.length) void nav?.load();
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
       const area = worldArea!;
@@ -1260,7 +1288,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         updatePause();
         if (!open) removals?.closePicked();
       },
-      onGraph: (graph) => roadEditor?.setGraph(graph),
+      onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
+      ...(worldPkg ? { coverage: () => worldPkg!.coverage() } : {}),
       ...mapOverlay(),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),
@@ -1343,7 +1372,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         keys: (id) => keyChips(settings.bindings, id, keyLayout)[0]?.join(' ') ?? '',
         pad: (id) => padChips(settings.bindings, id),
         padActive: () => gamepad.active,
-        covered: () => !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen,
+        covered: () => inputHold.held || !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen,
         confirm: askConfirm,
         note: (text) => hud.setNote(text),
       },
@@ -2311,7 +2340,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const w = walker!;
     const session = renderer.xr.getSession();
     if (!session) return;
-    xrInput.update(session);
+    xrInput.update(session, inputHold.held);
     camera.getWorldPosition(head);
     if (xrRecentre) {
       // Put the head (not the play-area centre) on the walker.
@@ -2369,11 +2398,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   }
 
   /** Reads the gamepad for this frame; says on the overlay when one becomes active or goes away. */
-  function pollGamepad(): void {
+  function pollGamepad(held: boolean): void {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = designer?.on ? 'design' : housePlacer?.on ? 'place' : undefined;
-    const change = gamepad.poll(mode, menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen, desktop.layer);
+    const change = gamepad.poll(mode, held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen, desktop.layer);
     hideIdleCursor();
     if (change.activated) {
       container.classList.add('gamepad');
@@ -2649,13 +2678,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     const dt = Math.min(Math.max(frameMs, 0) / 1000, 0.1);
     const t0 = performance.now();
-    if (walker && !renderer.xr.isPresenting) pollGamepad();
+    const readsPad = !!walker && !renderer.xr.isPresenting;
+    const padHeld = inputHold.padSilent(readsPad);
+    if (readsPad) pollGamepad(padHeld);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
     const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
-    settingsPage.update(performance.now(), dialogOpen);
-    menu.update(dialogOpen);
-    confirmDialog.update();
-    if (nav?.mapScreen) nav.mapScreen.padPaused = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
+    settingsPage.update(performance.now(), padHeld || dialogOpen);
+    menu.update(padHeld || dialogOpen);
+    confirmDialog.update(padHeld);
+    if (nav?.mapScreen) nav.mapScreen.padPaused = padHeld || dialogOpen;
     nav?.update(performance.now());
     // the map pauses the game: nothing moves and the 3D view is not drawn behind it
     const paused = !!nav?.mapOpen;
@@ -2798,6 +2829,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       settings: { get: () => cloneSettings(settings), options: () => effectiveOptions(settings, urlSettings), apply: (s) => applySettings(cloneSettings(s)) },
       note: (text) => hud.setNote(text),
       openMenuPage,
+      holdInput,
       locale,
       signal,
     });
@@ -2859,12 +2891,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     renderer.dispose();
     renderer.forceContextLoss();
     container.replaceChildren();
-    container.classList.remove('yourmap-game', 'driving', 'gamepad', 'settings-open', 'cursor-idle');
+    container.classList.remove('yourmap-game', HELD_CLASS, 'driving', 'gamepad', 'settings-open', 'cursor-idle');
   }
 
   const handle: GameHandle = {
     ready,
     dispose,
+    holdInput,
     debug: {
       ready,
       dispose,

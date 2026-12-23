@@ -208,7 +208,7 @@ export class HousePlacer {
   // ---------------------------------------------------------------- mouse and keys
 
   private down(e: PointerEvent): void {
-    if (!this.on || this.saving || this.drag || (e.button !== 0 && e.button !== 2) || document.pointerLockElement) return;
+    if (!this.on || this.saving || this.drag || this.host.covered() || (e.button !== 0 && e.button !== 2) || document.pointerLockElement) return;
     const distance = this.host.hit(e.clientX, e.clientY);
     if (distance === undefined) return;
     e.stopPropagation();
@@ -239,7 +239,7 @@ export class HousePlacer {
   }
 
   private turnWheel(e: WheelEvent): void {
-    if (!this.on || this.saving) return;
+    if (!this.on || this.saving || this.host.covered()) return;
     e.preventDefault();
     e.stopPropagation();
     const w = this.wheel;

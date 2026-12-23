@@ -10,6 +10,7 @@ import { featuresInRect, parseGpkgLines } from './geopackage.ts';
 import { buildRoadNetwork } from './road-network.ts';
 import { hasMovedRings, readRoads, roadRowsInRect } from './road-rows.ts';
 import { writeRoadsGpkg, type RoadFeature } from './test-helpers.ts';
+import { NAV_FLAG } from './world/nav-format.ts';
 import { readGraphLines, readMapFeatures } from './world/navmap.ts';
 
 // fictional coordinates
@@ -151,6 +152,61 @@ describe('roundabouts', () => {
     assert.ok(near(from, two.get('{a0}')![0]!) && near(to, two.get('{b1}')![0]!));
     const path = two.get('{path}')!;
     assert.ok(near(path[0]!, two.get('{a1}')![0]!) && near(path.at(-1)!, two.get('{a0}')![0]!));
+  });
+
+  /** Whether a car gets from one line to another in the route graph. */
+  const drives = (file: string, from: string, to: string): boolean => {
+    const lines = readGraphLines(file, area).filter((l) => l.flags & NAV_FLAG.car);
+    const key = (p: readonly number[], end: boolean): string => (end ? p.slice(-3, -1) : p.slice(0, 2)).map((v) => Math.round(v * 20)).join();
+    const reached = new Set(lines.filter((l) => l.id === from).flatMap((l) => [key(l.points, true), ...(l.flags & NAV_FLAG.oneway ? [] : [key(l.points, false)])]));
+    for (let size = 0; size !== reached.size; ) {
+      size = reached.size;
+      for (const l of lines) {
+        if (reached.has(key(l.points, false))) reached.add(key(l.points, true));
+        if (!(l.flags & NAV_FLAG.oneway) && reached.has(key(l.points, true))) reached.add(key(l.points, false));
+      }
+    }
+    return lines.some((l) => l.id === to && (reached.has(key(l.points, false)) || (!(l.flags & NAV_FLAG.oneway) && reached.has(key(l.points, true)))));
+  };
+
+  it('do not let a route enter through an exit that lies within their road', () => {
+    const out = { richtungsgetrennt: 'Wahr' };
+    const others = [road('{street}', [[15, 0], [100, 0]]), road('{west}', [[-10, 0], [-100, 0]])];
+    const exit = write([...ring([0, 180]), road('{exit}', [[10, 0], [15, 0]], out), ...others]);
+    assert.ok(!linesOf(exit).has('{exit}'), 'not drawn');
+    assert.ok(drives(exit, '{west}', '{street}') && !drives(exit, '{street}', '{west}'));
+    for (const l of readGraphLines(exit, area)) assert.ok(sharpest(Array.from({ length: l.points.length / 3 }, (_, i): Pt => [l.points[3 * i]!, l.points[3 * i + 1]!])) < 45, l.id);
+    // the other way round, for a path that cars cannot use, and where the arms let everybody through
+    const entry = write([...ring([0, 180]), road('{entry}', [[15, 0], [10, 0]], out), ...others]);
+    assert.ok(!drives(entry, '{west}', '{street}') && drives(entry, '{street}', '{west}'));
+    const path = write([...ring([0, 180]), road('{path}', [[10, 0], [15, 0]], { objektart: '2m Weg' }), ...others]);
+    assert.ok(!drives(path, '{west}', '{street}') && !drives(path, '{street}', '{west}'));
+    const both = write([...ring([10, 180, 350]), road('{in}', [[12.5, 0], onCircle(-10, 10)], out), road('{out}', [onCircle(10, 10), [12.5, 0]], out), road('{street}', [[12.5, 0], [100, 0]]), others[1]!]);
+    assert.ok(drives(both, '{west}', '{street}') && drives(both, '{street}', '{west}'));
+    assert.ok(readGraphLines(both, area).every((l) => l.id !== '{in}' && l.id !== '{out}'));
+  });
+
+  it('stay connected in the route graph where nothing is left to draw between two of them', () => {
+    const file = write([...ring([0, 180], 'a'), ...ring([0, 180], 'b', [27.2, 0]), road('{between}', [[10, 0], [17.2, 0]]), road('{west}', [[-10, 0], [-100, 0]]), road('{east}', [[37.2, 0], [120, 0]])]);
+    assert.ok(!linesOf(file).has('{between}'));
+    assert.ok(drives(file, '{west}', '{east}') && drives(file, '{east}', '{west}'));
+  });
+
+  it('are found from every rectangle, however far the node of a wide ring moves', () => {
+    // a wide road along the ring takes its node 19 m north, and the narrow one that runs east from there with it
+    const big = [0, 120, 240].map((from, i) => road(`{ring${i}}`, Array.from({ length: 13 }, (_, k) => onCircle(from + k * 10, 50)), { kreisel: 'Wahr', richtungsgetrennt: 'Wahr' }));
+    const file = write([...big, road('{wide}', [[50, 0], [50.3, 40], [52, 100], [60, 180]], { objektart: '10m Strasse' }), road('{narrow}', [[50, 0], [190, 0]], { objektart: '4m Strasse' })]);
+    const whole = linesOf(file).get('{narrow}')!;
+    const top = Math.max(...whole.map(([, n]) => n));
+    assert.ok(top > 17, `${top}`);
+    assert.deepEqual(linesOf(file, { minE: E, minN: N + top - 1, maxE: E + 200, maxN: N + 100 }).get('{narrow}'), whole);
+  });
+
+  it('are drawn with one width, that of most of the ring, also where a piece has another class', () => {
+    const file = write([...ring([0, 60]).map((f, i) => (i ? f : { ...f, objektart: '10m Strasse' })), road('{east}', [[10, 0], [120, 0]])]);
+    const lines = readRoads(file, area, { tunnels: true }).lines;
+    assert.deepEqual(lines.filter((l) => l.markings === 'none').map((l) => l.width), [7, 7]);
+    assert.deepEqual(lines.map((l) => l.classWidth ?? l.width).sort((a, b) => a - b), [7, 7, 11]);
   });
 
   it('are found from every rectangle: a line that moves into it, and the same line on both sides of an edge', () => {

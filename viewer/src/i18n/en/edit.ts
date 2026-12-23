@@ -56,6 +56,7 @@ export const edit = {
 
   // the road style editor (road-editor.ts, road-design.ts)
   'edit.road.unreadable': 'Road styles could not be read. Editing disabled.',
+  'edit.road.copyIncomplete': 'Some older road styles in this browser could not be read. They were not copied.',
   'edit.road.disconnected': 'Disconnected or retraced path. Choose another point.',
   'edit.road.ambiguous': 'Ambiguous. Zoom in and click along one branch.',
   'edit.road.tooFar': 'Click closer to a road.',

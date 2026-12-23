@@ -38,11 +38,11 @@ You can also help with photos of real places: see [Photos for the map](docs/phot
 ### Where edits are saved
 
 - Races and removals are JSON files in the user folder, `USER_DIR` (default `data/user`, git-ignored): `races/<id>.json`, `removals/buildings.json` and `removals/trees.json` (see "Storage" in [Races](viewer/README.md#races)).
-- Road styles are saved in your browser, for each map, not in `USER_DIR`. They cannot be exported as a file yet.
+- Road styles are a JSON file there too: `roads/lv95.json` for all Swiss maps, `roads/local-….json` for a map of another country (see [Road styles](viewer/README.md#road-styles)). Styles that an earlier version saved in your browser are copied into the file when you start the viewer; they stay in the browser too.
 
 ### Exporting and sending your edits
 
-To send races or removals, attach the JSON files to an issue. Road styles cannot be sent yet. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
+To send races, removals or road styles, attach the JSON files to an issue. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
 
 All map-data improvements you contribute are licensed under the **ODbL** (with contents under the DbCL), as described in [LICENSE-DATA.md](LICENSE-DATA.md).
 

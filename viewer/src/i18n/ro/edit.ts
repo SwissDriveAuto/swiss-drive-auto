@@ -56,6 +56,7 @@ export const edit: Messages<typeof en> = {
   'edit.removal.empty': 'Nimic eliminat încă.',
 
   'edit.road.unreadable': 'Stilurile de drum nu au putut fi citite. Editarea e dezactivată.',
+  'edit.road.copyIncomplete': 'Unele stiluri de drum mai vechi din acest browser nu au putut fi citite. Nu au fost copiate.',
   'edit.road.disconnected': 'Traseu întrerupt sau care trece de două ori pe același tronson. Alege alt punct.',
   'edit.road.ambiguous': 'Ambiguu. Mărește și dă clic de-a lungul unei singure ramuri.',
   'edit.road.tooFar': 'Dă clic mai aproape de un drum.',

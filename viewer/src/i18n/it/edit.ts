@@ -56,6 +56,7 @@ export const edit: Messages<typeof en> = {
   'edit.removal.empty': 'Ancora nulla di rimosso.',
 
   'edit.road.unreadable': 'Impossibile leggere gli stili stradali. Modifica disattivata.',
+  'edit.road.copyIncomplete': 'Impossibile leggere alcuni vecchi stili stradali in questo browser. Non sono stati copiati.',
   'edit.road.disconnected': 'Percorso interrotto o che ripassa su sé stesso. Scegli un altro punto.',
   'edit.road.ambiguous': 'Ambiguo. Ingrandisci e clicca lungo un solo ramo.',
   'edit.road.tooFar': 'Clicca più vicino a una strada.',

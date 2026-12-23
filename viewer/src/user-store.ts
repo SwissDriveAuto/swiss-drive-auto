@@ -1,5 +1,5 @@
 /**
- * User-made data (races, drafts, best times, ghosts, removed objects, local players, the place of the house) behind one interface,
+ * User-made data (races, drafts, best times, ghosts, removed objects, road styles, local players, the place of the house) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
  * folder (viewer/user-storage.ts, `USER_DIR`, default `data/user`).
@@ -13,6 +13,7 @@ import { checkHousePlace } from './house-place.ts';
 import { checkPlayers } from './players.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';
 import { checkRemovals } from './removals.ts';
+import { checkRoads } from './road-changes.ts';
 
 export const COLLECTIONS = {
   /** Saved races. */
@@ -25,6 +26,8 @@ export const COLLECTIONS = {
   ghosts: { check: checkGhost, maxBytes: 1024 * 1024 },
   /** Objects removed from the world, one document per kind (id: buildings, trees; removals.ts). */
   removals: { check: checkRemovals, maxBytes: 4 * 1024 * 1024 },
+  /** Road styles, one document per map (id: lv95 for the Swiss maps, see road-changes.ts `roadsId`). Its saves name the revision they replace (`assertReplaces`). */
+  roads: { check: checkRoads, maxBytes: 8 * 1024 * 1024 },
   /** The local players and the current driver, one document (id: local; players.ts). Stays on this computer. */
   players: { check: checkPlayers, maxBytes: 64 * 1024 },
   /** Where the player put a house by hand (id: the house package's, house-place.ts `houseId`). Private: a real position. */
@@ -67,6 +70,15 @@ export function validateDoc(collection: Collection, id: string, doc: unknown): s
   return text;
 }
 
+/**
+ * Refuses a document that would overwrite a save it does not know: when the stored one has a `revision`, the new one
+ * must name it in `replaces` (road styles; documents without revisions pass). A backend calls it right before it writes.
+ */
+export function assertReplaces(stored: unknown, next: unknown): void {
+  const revision = (stored as { revision?: unknown } | undefined)?.revision;
+  if (revision !== undefined && (next as { replaces?: unknown }).replaces !== revision) throw new Error('changed meanwhile: the stored document is another revision than the one this was made from');
+}
+
 /** In memory, for tests (and a page without the server's storage). */
 export class MemoryUserStore implements UserStore {
   private readonly data = new Map<string, { text: string; modified: number }>();
@@ -86,7 +98,10 @@ export class MemoryUserStore implements UserStore {
   }
 
   async put(collection: Collection, id: string, doc: unknown): Promise<void> {
-    this.data.set(`${collection}/${id}`, { text: validateDoc(collection, id, doc), modified: Date.now() });
+    const text = validateDoc(collection, id, doc);
+    const stored = this.data.get(`${collection}/${id}`);
+    if (stored) assertReplaces(JSON.parse(stored.text), doc);
+    this.data.set(`${collection}/${id}`, { text, modified: Date.now() });
   }
 
   async remove(collection: Collection, id: string): Promise<void> {

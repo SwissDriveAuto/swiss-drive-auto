@@ -56,6 +56,7 @@ export const edit: Messages<typeof en> = {
   'edit.removal.empty': 'Anc nagut allontanà.',
 
   'edit.road.unreadable': 'Ils stils da via n\'han betg pudì vegnir legids. Elavurar deactivà.',
+  'edit.road.copyIncomplete': 'Intgins stils da via pli vegls en quest navigatur n\'han betg pudì vegnir legids. Els n\'èn betg vegnids copiads.',
   'edit.road.disconnected': 'Traject interrut u che passa duas giadas il medem toc. Tscherna in auter punct.',
   'edit.road.ambiguous': 'Betg cler. Zoomescha e clicca a lunga d\'in sulet rom.',
   'edit.road.tooFar': 'Clicca pli datiers d\'ina via.',
