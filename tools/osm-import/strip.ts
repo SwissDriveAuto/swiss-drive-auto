@@ -24,7 +24,7 @@ import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
 import type { ManifestEntry } from '../swisstopo-download/manifest.ts';
-import { landEnds, limitGrades } from './grades.ts';
+import { landEnds, limitGrades, onCarriageways } from './grades.ts';
 import { joinRoadOf, joinRoads, keyOf as nodeOf, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
 import { geometryBlob, heightTiff, insertRows } from './package.ts';
 
@@ -393,7 +393,7 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
               }
             });
           });
-          outside = { ...open, [ROADS]: landEnds(limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node, inside) => !inside && ends.has(node)), ground, (node, e, n) => ends.get(node) ?? (!isRead(e, n) && 'bridge'), shared) };
+          outside = { ...open, [ROADS]: landEnds(onCarriageways(limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node, inside) => !inside && ends.has(node))), ground, (node, e, n) => ends.get(node) ?? (!isRead(e, n) && 'bridge'), shared) };
           Object.assign(stats, { joined: joins.joined, doubles: joins.doubles, loose: joins.loose });
         }
       }

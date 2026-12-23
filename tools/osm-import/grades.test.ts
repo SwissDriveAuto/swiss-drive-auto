@@ -5,7 +5,7 @@ import { buildRoadNetwork, profileAt, projectOnLine } from '../map/road-network.
 import { ownHeightAt } from '../map/road-heights.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
-import { dugGround, landEnds, limitGrades, MAX_GRADE, maxGrade } from './grades.ts';
+import { dugGround, landEnds, limitGrades, MAX_GRADE, maxGrade, onCarriageways } from './grades.ts';
 import { keyOf } from './joins.ts';
 
 type Point = [number, number, number];
@@ -422,4 +422,22 @@ test('a mouth in a hillside rises towards the road in front of it', () => {
   assert.ok(out[2]![2]! > 92.3 && out[2]![2]! <= 100, `${out[2]![2]}`);
   // a mouth that is joined to a Swiss tunnel keeps its height
   assert.equal(lines(limitGrades(rows, [], hillside, (k) => k === keyOf(0, 0)))[2]![2], 92.2);
+});
+
+test('a lane drawn over a motorway bridge lies on it, and comes to its own height behind it', () => {
+  const bridge = { kunstbaute: 'Bruecke', richtungsgetrennt: 'Wahr' };
+  const motorway = row([0, 0, 10, 60, 0, 13], { ...bridge, objektart: 'Autobahn' });
+  // from the motorway's edge, a metre over it, then away to the right
+  const lane = row([10, -2, 10.5, 30, -2, 12.5, 60, -20, 14, 160, -80, 14], { ...bridge, objektart: 'Zufahrt' });
+  const other = row([10, -2, 10.5, 30, -2, 12.5], { ...bridge, objektart: 'Zufahrt' }, { layer: 2 });
+  const [m, l, o] = onCarriageways([motorway, lane, other]);
+  assert.equal(m, motorway);
+  assert.equal(o, other);
+  const heightAt = (e: number): number => {
+    for (let i = 0; i + 3 < l!.line!.length; i += 3) if (l!.line![i + 3]! >= e) return l!.line![i + 2]! + ((l!.line![i + 5]! - l!.line![i + 2]!) * (e - l!.line![i]!)) / (l!.line![i + 3]! - l!.line![i]!);
+    return NaN;
+  };
+  for (const e of [15, 20, 25, 30]) assert.ok(Math.abs(heightAt(e) - (10 + e / 20)) < 0.05, `${e}: ${heightAt(e)}`);
+  assert.equal(heightAt(10), 10.5);
+  assert.equal(heightAt(150), 14);
 });
