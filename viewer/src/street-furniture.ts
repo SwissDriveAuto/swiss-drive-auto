@@ -97,7 +97,7 @@ export function standing(src: FurnitureSource, o: MapObject, other: readonly [nu
     src.roads.forEachNear(o.x, o.z, BY_DECK.beside, (s) => {
       if (on || !s.carried || s.tunnel) return;
       const hit = RoadNetwork.project(s, o.x, o.z);
-      const ext = src.roads.drawnHalf(s);
+      const ext = src.roads.drawnHalf(s, hit.t);
       const deck = src.roads.heightOn(s, hit.t);
       const [ox, oz] = [(o.x - hit.x) / hit.distance, (o.z - hit.z) / hit.distance];
       if (hit.distance < ext || hit.distance > ext + BY_DECK.beside) return;

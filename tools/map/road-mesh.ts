@@ -401,13 +401,20 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
+/** The `taper` of the piece of a line from a to b (types.ts), if its width changes there; a knot between two of its own value says nothing. */
+function taperOf(line: NetLine, a: number, b: number, inner: (s: number) => boolean): number[] | undefined {
+  const knots = [a, ...flareStations(line).filter(inner).sort((p, q) => p - q), b].map((s) => [r2(s - a), r2(flareAt(line, s))] as const);
+  if (knots.every(([, by]) => by === 0)) return undefined;
+  return knots.filter(([, by], i) => by !== knots[i - 1]?.[1] || by !== knots[i + 1]?.[1]).flat();
+}
+
 /** A piece shorter than this, m, whose ends fall together is a point, not a loop. */
 const SHORT_PIECE = 2;
 
 /**
  * The centrelines of the network inside `square`, in the world frame, for
  * the viewer (driving surface, surface checks, minimap): untrimmed, with the
- * driving profile of each piece. Coordinates are rounded to centimetres; a
+ * driving profile and the taper of each piece. Coordinates are rounded to centimetres; a
  * piece whose ends then fall together is left out, any longer one is not: a
  * wheel would fall through the road there. Returns the file and the total length, m.
  */
@@ -432,6 +439,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const k = profileAt(line.profile, s);
         profile.push(r2(s - a), r2(k.h), r4(k.b));
       }
+      const taper = taperOf(line, a, b, inner);
       // the line's own ends (not where the square cuts it): a dead end is capped, a join has its mitred offset
       const own = [a < 1e-6, b > line.length - 1e-6] as const;
       const capped = (n: NetNode | undefined): boolean => n?.ends.length === 1 && n.kind !== 'join';
@@ -441,7 +449,7 @@ export function roadCentrelines(net: RoadNetwork, square: Rect, origin: Origin):
         const o = own[k] ? line.joinOffset[k] : stationAt(line, k ? b : a).off;
         return o ? [r4(o[0]), r4(-o[1])] : null;
       }) as [[number, number] | null, [number, number] | null];
-      out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), ...(line.widthSource ? { widthSource: line.widthSource } : {}), ...(line.lanes ? { lanes: line.lanes } : {}), ...(line.osm ? { source: 'osm' as const } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}), ...(line.walkway !== undefined ? { walkway: line.walkway } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), caps, endOffsets });
+      out.push({ kind: line.kind, surface: line.surface, width: line.width, ...(line.classWidth !== undefined ? { classWidth: line.classWidth } : {}), ...(line.widthSource ? { widthSource: line.widthSource } : {}), ...(line.lanes ? { lanes: line.lanes } : {}), ...(line.osm ? { source: 'osm' as const } : {}), carried: line.carried, ...(line.tunnel ? { tunnel: { ...(line.name ? { name: line.name } : {}), ...(line.roof !== undefined ? { roof: line.roof } : {}), ...(line.walkway !== undefined ? { walkway: line.walkway } : {}) } } : {}), points, profile, shoulder: r2(line.ext - line.hw), ...(taper ? { taper } : {}), caps, endOffsets });
     }
   }
   const junctions: RoadJunction[] = [];
