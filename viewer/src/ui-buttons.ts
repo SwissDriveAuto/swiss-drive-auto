@@ -18,10 +18,13 @@ export const ICONS = {
   publish: '<path d="M12 16V4.5M7 9l5-5 5 5"/><path d="M5 15v4.5h14V15"/>',
   unpublish: '<path d="M12 4.5V16M7 11.5l5 5 5-5"/><path d="M5 15v4.5h14V15"/>',
   restore: '<path d="M8.5 5 4.5 9l4 4"/><path d="M4.5 9H14a5 5 0 0 1 0 10h-4"/>',
+  resetSize: '<path d="M4.5 9V4.5H9M19.5 15v4.5H15M4.5 4.5l5.5 5.5M19.5 19.5L14 14"/><path d="M15 4.5h4.5V9M9 19.5H4.5V15" opacity="0.6"/>',
   clear: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
   board: '<path d="M3 20h18"/><path d="M9 20V8.5h6V20"/><path d="M4.5 20v-7h4.5M15 15h4.5v5"/><path d="M12 3.2l.8 1.6 1.7.2-1.3 1.2.3 1.7-1.5-.8-1.5.8.3-1.7-1.3-1.2 1.7-.2z" fill="currentColor" stroke="none"/>',
   merge: '<path d="M4.5 5.5l6.5 6.5M4.5 18.5l6.5-6.5h8.5"/><path d="M16 8.5l3.5 3.5-3.5 3.5"/>',
   centre: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5"/>',
+  crossing: '<path d="M4 6v12M9.3 6v12M14.7 6v12M20 6v12" stroke-width="2.8" stroke-linecap="butt"/>',
+  hide: '<path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 19.5l15-15"/>',
   menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
   history: '<path d="M4.5 12a7.5 7.5 0 1 1 2.6 5.7"/><path d="M2 9.5l2.5 3 3-2.5"/><path d="M12 8v4.5l3 1.8"/>',
 } as const;

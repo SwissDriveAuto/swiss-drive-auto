@@ -84,7 +84,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D10 | Look at the car from all sides, in the sun and in the shade. | The car looks good. Its paint mirrors the sky. |
 | D11 | Drive fast through a town. Look at the speed and the minimap for a moment. | You can read both at one glance. |
 | D12 | Drive as fast as you can straight over the middle of three roundabouts. Fly over them after that. | The car stays on the ground, or nearly. The islands are flat and tidy, without a step at the road. No tree stands in them. |
-| D13 | Settings, "World and display": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
+| D13 | Settings, "World": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
 
 ## B: Motorbike
 
@@ -111,6 +111,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
 | M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
+| M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
+| M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
 
 ## R: Races
 
@@ -149,6 +151,11 @@ A test starts with the default settings if it says nothing else. After a test, s
 | S4 | Press "Apply". Look at the place where the new style meets the old road. | The change looks tidy. |
 | S5 | In "Road styles", click roads that you know: a main road, a small street, a bridge, a tunnel. | The box says what they are in reality. It leaves out what the map does not know. |
 | S6 | Make two changes. Find one of them again without help and give it another surface. Do it on a phone too. | It is always clear what a click does. The panel leaves enough of the map free. |
+| S7 | Choose the quality "Medium". In "Road styles", zoom in to a town street and click the road. Add a zebra crossing. Look at it in the street, from near and from the car. | It lies flat on the road, from edge to edge and at a right angle. It has the same colour and look as the other crossings. |
+| S8 | Drag your crossing into a bend, near a junction and onto a divided street. Look at each place. | You can place it where you want without help. It never lies beside the road or in the middle of the junction. |
+| S9 | Look at the crossings of the map near you in "Road styles". Hide one in a wrong place. | You see at once which crossings are yours, which are of the game and which one is hidden. The hidden one is gone from the street. |
+| S10 | Add a crossing in a town street where a parked car stands. Look at it, then drive a realistic race over it, to the finish. | In the free drive no car stands on the crossing. In the race the car is there from the start line on. No car appears in front of you while you drive. |
+| S11 | Give a style to a motorway exit and to one direction of a divided town street, on a map with new roads and on an old one. | The style covers the whole road from edge to edge, and not the other direction. |
 
 ## L: Landscape and buildings
 
@@ -220,6 +227,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J10 | Drive a mountain road with sharp bends. | The road is smooth. The ground does not come through it. |
 | J11 | Look at the lines and the asphalt while you stand and while you drive. | They look worn and real. They do not flicker. |
 | J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
+| J13 | Drive both directions of a town street with a green strip or a wall between them, best on a slope. | Each direction is a road of its own, beside the strip. You feel no step, and you do not drive on the other direction. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

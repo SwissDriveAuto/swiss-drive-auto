@@ -45,7 +45,8 @@ import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Param
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
-import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { DETAIL_CHOICES } from './graphics.ts';
+import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
@@ -85,7 +86,7 @@ export interface SettingsHost {
 export type LanguageChange = 'reloading' | 'draft-failed' | 'not-saved';
 
 /** A page of the engine's own, or `plugin:<id>`. */
-type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed' | 'credits' | `plugin:${string}`;
+type Tab = 'driving' | 'graphics' | 'world' | 'keys' | 'pad' | 'removed' | 'credits' | `plugin:${string}`;
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
@@ -148,6 +149,9 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
   resolution: { percent: true, note: true },
   trees: { note: true },
+  treeDetail: { note: true },
+  grassDetail: { note: true },
+  sky: { note: true },
   farBuildings: { note: true },
   shadows: { note: true },
   antialias: { note: true },
@@ -157,7 +161,12 @@ function optionNote(key: keyof Options): string | undefined {
   const note = OPTION_META[key].note;
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
-const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
+/** The named choices of an option; a detail level's are the same for every kind, up to the end of its range. */
+function optionChoices(key: keyof Options): string[] | undefined {
+  const range = OPTION_RANGES[key];
+  if (DETAIL_OPTIONS.has(key) && range !== 'boolean') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
+  return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
+}
 /**
  * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
  * the language's way, and its unit.
@@ -173,9 +182,9 @@ export function formatOption(key: keyof Options, v: number): string {
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
-const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias'];
+const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
-const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'parkedCars', 'guardrails', 'roadHumps', 'trains'];
+const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'roadHumps', 'trains'];
 /** On the "Removed objects" page, above the list. */
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
 const MOUSE_OPTIONS: (keyof Options)[] = ['mouseLook', 'invertMouseY'];
@@ -336,6 +345,7 @@ export class SettingsPage {
     const pages = this.host.pages?.() ?? [];
     const list: [Tab, string][] = [
       ['driving', t('settings.tab.driving')],
+      ['graphics', t('settings.tab.graphics')],
       ['world', t('settings.tab.world')],
       ['keys', t('settings.tab.keys')],
       ['pad', t('settings.tab.pad')],
@@ -499,6 +509,7 @@ export class SettingsPage {
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.optionsTable(s, REMOVED_OPTIONS), this.host.removed);
     else if (this.tab === 'credits') this.body.replaceChildren(el('h3', {}, t('settings.tab.credits')), el('p', { className: 'small' }, t('settings.credits.intro')), creditsList(this.host.credits ?? []));
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
+    else if (this.tab === 'graphics') this.body.replaceChildren(...this.graphicsTab(s));
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
     else this.body.replaceChildren(...this.drivingTab(s));
     // keep the focus on the same control after a re-render
@@ -723,12 +734,13 @@ export class SettingsPage {
     return [el('h3', {}, t('settings.language')), table];
   }
 
+  private graphicsTab(s: Settings): Node[] {
+    return [el('h3', {}, t('settings.heading.graphics')), this.optionsTable(s, GRAPHICS_OPTIONS), el('p', { className: 'small' }, t('settings.world.slowComputer'))];
+  }
+
   private worldTab(s: Settings): Node[] {
     return [
       ...this.languagePicker(),
-      el('h3', {}, t('settings.heading.graphics')),
-      this.optionsTable(s, GRAPHICS_OPTIONS),
-      el('p', { className: 'small' }, t('settings.world.slowComputer')),
       el('h3', {}, t('settings.heading.shown')),
       this.optionsTable(s, VIEW_OPTIONS),
       el('h3', {}, t('settings.heading.moving')),

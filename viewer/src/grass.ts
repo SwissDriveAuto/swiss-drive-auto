@@ -1,6 +1,6 @@
 /**
- * Blades of grass around the camera in the game look (medium and high
- * quality): tufts on the lawns and meadows of the land cover, so the ground
+ * Blades of grass around the camera in the game look (as the quality level:
+ * medium and high; the setting `grassDetail` chooses a level): tufts on the lawns and meadows of the land cover, so the ground
  * at the player's feet is not a flat picture.
  *
  * - **Where:** square patches of `PATCH` m are planted once (`plantPatch`,
@@ -16,17 +16,19 @@
  * - **Cost:** one draw call; no shadows cast.
  */
 import { BufferGeometry, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshLambertMaterial, DoubleSide, Vector3, type Material, type Texture } from 'three';
-import type { Quality } from './graphics.ts';
+import type { Detail, Quality } from './graphics.ts';
 import { FOREST_FLOOR_GLSL, GRASS_TINT_GLSL, SNOW_GLSL, SNOW_LIE_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 
-/** How far the grass stands, m (0: none), and tufts per square metre. */
+/** How far the grass stands, m, and tufts per square metre, by detail level (`detailLevel`). */
 export const GRASS: Record<Quality, { reach: number; density: number }> = {
-  lowest: { reach: 0, density: 0 },
-  low: { reach: 0, density: 0 },
+  lowest: { reach: 12, density: 4 },
+  low: { reach: 18, density: 5 },
   medium: { reach: 24, density: 6 },
   high: { reach: 38, density: 10 },
 };
+/** Lowest and low quality have no grass unless the player chooses a level. */
+export const GRASS_BY_QUALITY: Partial<Record<Quality, Detail>> = { lowest: 'off', low: 'off' };
 /** Side of a patch, m. */
 export const PATCH = 6;
 /** Above this height over the ground the blades are too small to see. */
@@ -151,7 +153,7 @@ export class Grass {
   private readonly patches = new Map<string, Patch>();
   private readonly uniforms = { vtGrassReach: { value: { x: 0, y: 0 } }, vtDetB: { value: null as Texture | null } };
   private room = 0;
-  private quality: Quality | undefined;
+  private level: Detail | undefined;
   private shown = '';
   private dirty = true;
 
@@ -186,16 +188,16 @@ export class Grass {
     return this.mesh.visible ? this.mesh.geometry.instanceCount : 0;
   }
 
-  update(eye: Vector3, quality: Quality, src: GrassSource): void {
-    const { reach, density } = GRASS[quality];
+  update(eye: Vector3, level: Detail, src: GrassSource): void {
+    const { reach, density } = level === 'off' ? { reach: 0, density: 0 } : GRASS[level];
     const detail = src.detail();
     const here = reach && detail ? src.ground(eye.x, eye.z) : undefined;
     if (!reach || !detail || !here || eye.y - here.y > CEILING) {
       this.mesh.visible = false;
       return;
     }
-    if (quality !== this.quality) this.clear();
-    this.quality = quality;
+    if (level !== this.level) this.clear();
+    this.level = level;
     this.uniforms.vtDetB.value = detail;
     this.uniforms.vtGrassReach.value.x = reach;
     const version = src.version();

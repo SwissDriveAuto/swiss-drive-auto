@@ -30,6 +30,7 @@ build/
 .vite/
 coverage/
 viewer/browser-tests/results/
+viewer/browser-tests/.running
 *.tsbuildinfo
 npm-debug.log*
 pnpm-debug.log*
