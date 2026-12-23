@@ -25,11 +25,12 @@ import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import { prepareInterior } from './interior.ts';
 import { Collider } from './collider.ts';
-import { anchorWorld, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { anchorWorld, houseBox, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside } from './terrain-cut.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
 import { checkWorld, disposeObject, isWorldManifest, projectionOf, readOptionalJson, WorldStreamer, type TileSource } from './world-package.ts';
+import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { WorldEdge } from './world-edge.ts';
 import type { Scenery } from './scenery.ts';
@@ -323,6 +324,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
+  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny');
 
   const rig = new Group(); // at the feet; the camera is the head
   const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -511,6 +513,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     graphics.setShadows(o.shadows);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
+    graphics.setLook(o.snowing ? 'snowing' : 'sunny');
     if (o.resolution !== resolution) {
       resolution = o.resolution;
       // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
@@ -2211,6 +2214,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
   }
 
+  let houseInside: OpeningBox | undefined;
+
+  /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
+  function shelters(x: number, z: number, r: number): OpeningBox[] {
+    const found = worldPkg?.tunnels?.insides(x, z, r) ?? [];
+    if (house && plan && !houseInside) {
+      const fp = footprint ?? houseFootprint(plan);
+      houseTop ??= new Box3().setFromObject(house).max.y;
+      if (fp) houseInside = houseBox(fp, placement, houseTop);
+    }
+    if (houseInside && Math.hypot(houseInside[0] - x, houseInside[1] - z) <= r + Math.hypot(houseInside[4], houseInside[5])) found.unshift(houseInside);
+    return found;
+  }
+
   /** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
   const FLY_CLEARANCE = 0.3;
   let houseTop: number | undefined;
@@ -2364,7 +2381,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: worldPkg?.look === 'game' }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: worldPkg?.look === 'game', shelters }, dt);
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
     markProgress();
     cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;

@@ -4,14 +4,29 @@
  * a dark skyline of roofs and trees along the horizon. No texture and no
  * extra pass: a few instructions in the shader of what reflects.
  */
-import type { Material } from 'three';
+import { Vector3, type Material } from 'three';
+import { LIGHT_LOOKS } from './light-looks.ts';
+
+/**
+ * The colours of the mirrored sky (linear), which lighting.ts sets with the
+ * light look. Every mirroring material shares these, also those lighting.ts
+ * does not patch (the car's and the motorbike's).
+ */
+export const SKY_MIRROR_UNIFORMS = {
+  vtMirrorLow: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.low) },
+  vtMirrorHigh: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.high) },
+  vtMirrorCloud: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.cloud) },
+};
 
 /** `vtSkyMirror(r, p)`: linear colour seen from `p` along the world direction `r`. Put it after `#include <common>`. */
 export const SKY_MIRROR_GLSL = /* glsl */ `
+uniform vec3 vtMirrorLow;
+uniform vec3 vtMirrorHigh;
+uniform vec3 vtMirrorCloud;
 vec3 vtSkyMirror(vec3 r, vec3 p) {
-  vec3 sky = mix(vec3(0.56, 0.69, 0.80), vec3(0.12, 0.29, 0.66), smoothstep(0.0, 0.7, r.y));
+  vec3 sky = mix(vtMirrorLow, vtMirrorHigh, smoothstep(0.0, 0.7, r.y));
 #ifdef VT_CLOUDS
-  if (r.y > 0.03) sky = mix(sky, vec3(0.86, 0.88, 0.91), 0.9 * vtCloudCover(p.xz + r.xz / r.y * 1900.0) * smoothstep(0.03, 0.2, r.y));
+  if (r.y > 0.03) sky = mix(sky, vtMirrorCloud, 0.9 * vtCloudCover(p.xz + r.xz / r.y * 1900.0) * smoothstep(0.03, 0.2, r.y));
 #endif
   // what stands across the street: roofs and crowns of different heights, by the compass bearing
   float b = atan(r.z, r.x) * 9.0 + (p.x + p.z) * 0.02;
@@ -30,6 +45,7 @@ export function mirrorSky(material: Material, faceOn: number, strength: number):
   const previous = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, SKY_MIRROR_UNIFORMS);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${SKY_MIRROR_GLSL}`).replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
