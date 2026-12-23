@@ -92,6 +92,19 @@ async function waitForServer(url: string, ms: number, server?: ChildProcess): Pr
   }
 }
 
+/** PUTs a document to the viewer server's user storage (from Node: no Origin, so the server takes it); resolves with the HTTP status, 0 when unreachable. */
+function putJson(url: URL, doc: unknown): Promise<number> {
+  const body = JSON.stringify(doc);
+  return new Promise((resolve) => {
+    const req = request(url, { method: 'PUT', rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', () => resolve(0));
+    req.end(body);
+  });
+}
+
 /** The sweep's antialiasing: the baselines of a start without it, as one step of the sweep. */
 export function withAntialias(report: BenchmarkReport, without: BenchmarkReport): BenchmarkReport {
   const base = without.parts.filter((p) => p.name === 'sweep' && !p.off);
@@ -181,13 +194,7 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
       // antialiasing is chosen when the game starts: the baselines once more in a start without it
       const without = await play('antialias=0', { kind: 'sweep', items: [], save: false, ...seconds, extra });
       report = withAntialias(report, without);
-      const context = await browser.newContext({ ignoreHTTPSErrors: true });
-      const page = await context.newPage();
-      const status = await page.evaluate(
-        async ([base, doc]) => (await fetch(new URL(`api/user/benchmarks/${(doc as { id: string }).id}`, base as string), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) })).status,
-        [url, report] as const,
-      ).catch(() => 0);
-      await context.close();
+      const status = await putJson(new URL(`api/user/benchmarks/${report.id}`, url), report);
       if (status !== 200) log(`the sweep's antialiasing could not be added to the saved report (HTTP ${status})`);
     }
     log('', ...reportText(publicReport(report)));
