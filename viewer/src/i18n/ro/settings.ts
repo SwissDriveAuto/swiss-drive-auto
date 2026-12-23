@@ -129,6 +129,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Simple: o culoare pentru pereți și una pentru acoperiș',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'zăpada acoperă peisajul în aspectul de joc; imaginile aeriene rămân fără zăpadă, iar condusul nu se schimbă',
+  'settings.option.snowing.label': 'Ninsoare',
+  'settings.option.snowing.note': 'cer cenușiu și zăpadă care cade în loc de soare; condusul nu se schimbă',
   'settings.option.showStats.label': 'Caseta cu cadre pe secundă (stânga sus)',
   'settings.option.showStats.note': 'și butonul ei ×',
   'settings.option.helpLevel.label': 'Ajutorul pentru taste pe ecran',

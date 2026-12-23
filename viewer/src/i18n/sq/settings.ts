@@ -125,6 +125,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Të thjeshta: një ngjyrë muri dhe një ngjyrë çatie',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'bora mbulon peizazhin në pamjen e lojës; imazhet ajrore mbeten pa borë dhe ngasja nuk ndryshon',
+  'settings.option.snowing.label': 'Reshje bore',
+  'settings.option.snowing.note': 'qiell gri dhe borë që bie në vend të diellit; ngasja nuk ndryshon',
   'settings.option.showStats.label': 'Kutia e kuadrove për sekondë (lart majtas)',
   'settings.option.showStats.note': 'edhe × e saj',
   'settings.option.helpLevel.label': 'Ndihma e tasteve në ekran',

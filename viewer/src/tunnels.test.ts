@@ -5,7 +5,7 @@ import { Vector3 } from 'three';
 import { roadCentrelines } from '../../tools/map/road-mesh.ts';
 import { buildRoadNetwork } from '../../tools/map/road-network.ts';
 import { tunnelHill as hill, tunnelLines } from '../../tools/map/tunnel-fixture.ts';
-import { tubeSection } from '../../tools/map/tunnels.ts';
+import { insideOpening, TUBE_COLLAR, tubeSection } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { tunnelPortals } from '../../tools/map/tunnel-portals.ts';
 import { Driving } from './drive.ts';
@@ -251,5 +251,23 @@ describe('road tunnels in the viewer', () => {
     const plain = RoadNetwork.fromFile({ ...setup().file, lines: setup().file.lines.map(({ tunnel: _t, ...l }) => l) });
     assert.equal(plain.tubeAt(0, 0, 503), undefined, 'an older package: no tube');
     assert.equal(plain.tunnelPush(0, -3.6, 502.5, 503.5, 0.9), undefined);
+  });
+
+  it('gives the inside of the tube and its collars as boxes, where no snow falls', () => {
+    const { roads, tunnels, portals } = setup();
+    const covered = (x: number, y: number, z: number) => tunnels.insides(x, z, 26).some((b) => insideOpening(b, x, y, z));
+    for (const p of portals.portals) {
+      const at = (a: number, up: number): [number, number, number] => [p.x + p.dx * a, p.y + p.grade * a + up, p.z + p.dz * a];
+      assert.ok(covered(...at(-TUBE_COLLAR + 0.2, 2)), 'in the collar');
+      for (const a of [0.5, 5, 20]) {
+        const [x, , z] = at(a, 0);
+        const tube = roads.tubeAt(x, z, p.y + p.grade * a + 1);
+        assert.ok(tube, `a tube ${a} m in`);
+        assert.ok(covered(x, tube.deck + 1.5, z), `${a} m in`);
+        assert.ok(!covered(x, tube.roof + 3, z), `above the roof ${a} m in`);
+      }
+      assert.ok(!covered(...at(-TUBE_COLLAR - 0.5, 2)), 'in front of the mouth');
+    }
+    assert.deepEqual(tunnels.insides(portals.portals[0]!.x + 5000, 0, 26), [], 'none far away');
   });
 });

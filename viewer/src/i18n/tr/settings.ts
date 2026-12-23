@@ -125,6 +125,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Sade: tek duvar ve tek çatı rengi',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'oyun görünümünde araziyi kar kaplar; hava fotoğrafı karsız kalır ve sürüş değişmez',
+  'settings.option.snowing.label': 'Kar yağışı',
+  'settings.option.snowing.note': 'güneş yerine gri gökyüzü ve yağan kar; sürüş değişmez',
   'settings.option.showStats.label': 'Kare hızı kutusu (sol üstte)',
   'settings.option.showStats.note': 'ayrıca onun × düğmesi',
   'settings.option.helpLevel.label': 'Ekranda tuş yardımı',

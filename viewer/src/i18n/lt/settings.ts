@@ -130,6 +130,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Paprasti: viena sienų ir viena stogo spalva',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'žaidimo išvaizdoje kraštovaizdį dengia sniegas; aeronuotraukos lieka be sniego, o vairavimas nesikeičia',
+  'settings.option.snowing.label': 'Sninga',
+  'settings.option.snowing.note': 'pilkas dangus ir krintantis sniegas vietoj saulės; vairavimas nesikeičia',
   'settings.option.showStats.label': 'Kadrų dažnio langelis (viršuje kairėje)',
   'settings.option.showStats.note': 'taip pat jo ×',
   'settings.option.helpLevel.label': 'Klavišų pagalba ekrane',

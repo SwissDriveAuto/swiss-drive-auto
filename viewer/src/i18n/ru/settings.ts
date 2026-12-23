@@ -130,6 +130,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Простые: один цвет стен и один цвет крыши',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'в игровом виде на земле лежит снег; аэрофотоснимки остаются без снега, а вождение не меняется',
+  'settings.option.snowing.label': 'Снегопад',
+  'settings.option.snowing.note': 'серое небо и падающий снег вместо солнца; вождение не меняется',
   'settings.option.showStats.label': 'Окно частоты кадров (слева вверху)',
   'settings.option.showStats.note': 'и его ×',
   'settings.option.helpLevel.label': 'Подсказка по клавишам на экране',

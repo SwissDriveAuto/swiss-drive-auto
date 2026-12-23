@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { insideOpening } from '../../tools/map/tunnels.ts';
 import { FLOOR_CLEARANCE } from './footprint.ts';
-import { anchorWorld, placeHouse, toWorld } from './placement.ts';
+import { anchorWorld, houseBox, placeHouse, toWorld } from './placement.ts';
 
 const origin = { e0: 2600000, n0: 1200000 };
 const manifest = (rotation_deg: number, height_ln02: number | null = null, height_offset?: number) => ({
@@ -88,5 +89,18 @@ describe('house placement', () => {
   it('stands on the terrain at the anchor without a footprint, and at 0 outside the terrain', () => {
     assert.equal(placeHouse(manifest(0), origin, () => undefined, { outline, doors: [] }).y, 0);
     assert.equal(placeHouse(manifest(0), origin, () => undefined).y, 0);
+  });
+
+  it('boxes in the inside of the house, turned with it, where no snow falls', () => {
+    for (const rot of [0, 30, 200]) {
+      const p = placeHouse(manifest(rot, 432.5), origin, () => undefined);
+      const box = houseBox({ outline, floor: -2.5 }, p, 440);
+      const inside = (x: number, y: number, z: number) => {
+        const w = toWorld(p, x, y, z);
+        return insideOpening(box, w.x, w.y, w.z);
+      };
+      assert.ok(inside(0.1, 0, 0.1) && inside(7.9, -2.4, 11.9) && inside(4, 7, 6), `inside at ${rot}`);
+      assert.ok(!inside(-0.1, 0, 6) && !inside(8.1, 0, 6) && !inside(4, 0, 12.1) && !inside(4, 8, 6), `outside at ${rot}`);
+    }
   });
 });

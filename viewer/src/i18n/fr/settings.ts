@@ -125,6 +125,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.buildingLook.choice.plain': 'Simples : une couleur de mur et une de toit',
   'settings.option.xmasEdition.label': 'Xmas Edition',
   'settings.option.xmasEdition.note': 'la neige couvre le paysage dans l’aspect jeu ; les images aériennes restent sans neige et la conduite ne change pas',
+  'settings.option.snowing.label': 'Chute de neige',
+  'settings.option.snowing.note': 'un ciel gris et de la neige qui tombe à la place du soleil ; la conduite ne change pas',
   'settings.option.showStats.label': 'Compteur d’images par seconde (en haut à gauche)',
   'settings.option.showStats.note': 'aussi son ×',
   'settings.option.helpLevel.label': 'Aide des touches à l’écran',
