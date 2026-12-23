@@ -31,7 +31,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
+| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add), `open-3d-models.md` (which free 3D models we reuse, and the rules for model files) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
@@ -61,7 +61,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 The owner wants to reuse what exists and to change it freely. Do not invent the wheel again, and do not raise licence doubts about the cases that this section allows.
 
-- **Search first.** Before you design or generate a 3D model or texture (furniture, street furniture, vehicles, animals, plants, landmarks), look for a free one. Start with `docs/open-3d-models.md` when it exists, then [Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com) (textures), [Kenney](https://kenney.nl), [Poly Pizza](https://poly.pizza) and the [3D Model Repository](https://3dmr.eu) of OpenStreetMap (landmarks). Say what you found and suggest to reuse, to change or to build. Simple shapes (a post, a kerb) need no search.
+- **Search first.** Before you design or generate a 3D model or texture (furniture, street furniture, vehicles, animals, plants, landmarks), look for a free one. Start with [`docs/open-3d-models.md`](docs/open-3d-models.md), then [Poly Haven](https://polyhaven.com), [ambientCG](https://ambientcg.com) (textures), [Kenney](https://kenney.nl), [Poly Pizza](https://poly.pizza) and the [3D Model Repository](https://3dmr.eu) of OpenStreetMap (landmarks). Say what you found and suggest to reuse, to change or to build. Simple shapes (a post, a kerb) need no search.
 - **Open licence: take it, change it, ship it.** This needs no question to the owner. You may cut, simplify, recolour, combine and rebuild the files into our own version.
 
 | Licence of the model or texture | What to do |
