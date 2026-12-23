@@ -169,6 +169,23 @@ export function writeFootprints(file: string, rects: readonly { box: readonly [n
   db.close();
 }
 
+/** Railway lines and stations of a swissTLM3D-like GeoPackage. */
+export function writeRailway(file: string, lines: readonly [number, number, number][][], stations: readonly { name: string; e: number; n: number; h?: number }[]): void {
+  const db = new DatabaseSync(file);
+  writeTable(
+    db,
+    'tlm_oev_eisenbahn',
+    lines.map((l) => {
+      const [es, ns] = [l.map((p) => p[0]), l.map((p) => p[1])];
+      return { geom: gpkgLine(l), objektart: 'Normalspur', box: [Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns)] };
+    }),
+  );
+  writeTable(db, 'tlm_oev_haltestelle', stations.map(({ e, n, h }) => ({ geom: gpkgPoint(e, n, h ?? 0), objektart: 'Haltestelle Bahn', box: [e, e, n, n] })));
+  db.exec('ALTER TABLE tlm_oev_haltestelle ADD COLUMN name TEXT');
+  stations.forEach((s, i) => db.prepare('UPDATE tlm_oev_haltestelle SET name = ? WHERE id = ?').run(s.name, i + 1));
+  db.close();
+}
+
 /** Fictional names of the fixture's places, one per 1 km cell (west to east, south to north). */
 export const FIXTURE_PLACE_NAMES = ['Eckdorf', 'Nordeck', 'Ostweiler', 'Kantenhof'] as const;
 

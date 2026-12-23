@@ -28,6 +28,7 @@ import type { OpenDataInfo, SurveyCut } from '../../swisstopo-download/manifest.
 import { dropJobs, hashOf, needsBuild, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
+import type { RailsManifest } from './rails-format.ts';
 import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, TILE_FLAG_NO_IMAGERY, TILE_FLAG_PARTLY_EMPTY, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT, WORLD_VERSION, type ImagerySet, type SurveyRecord, type WorldImagery, type WorldLayer, type WorldLevel, type WorldManifest, type OsmRecord, type WorldTerrainTile, type WorldTunnels } from './types.ts';
 import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
@@ -40,7 +41,7 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, rails: 3, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -57,8 +58,8 @@ const COVER_VERSION = 2;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
-export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address' | 'objects';
-export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address', 'objects'];
+export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address' | 'objects' | 'rails';
+export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address', 'objects', 'rails'];
 
 /** Ground size of a pixel of the canton imagery, m: the low set covers the levels this coarse or coarser, and reads its images at least this coarse. */
 export const LOW_IMAGERY_GSD = 2;
@@ -636,6 +637,23 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
   }
 
+  // ---- rail paths: one file for the whole area
+  if (layers.has('rails') && tlm) {
+    // the level crossings have the heights of the roads that the package has: those of this build, or of an earlier one
+    const network = buildsRoads ? hashOf(roadsKey) : state.jobs.roads?.hash;
+    const shards = buildsRoads ? plan.cells.map((c) => shardFile(ctx, c.id)) : plan.cells.map((c) => shardFile(ctx, c.id)).filter((f) => existsSync(f));
+    if (!shards.length) log('rails: no built roads in the cache; the level crossings get the heights of the road data');
+    jobs.push({
+      id: 'rails',
+      kind: 'rails',
+      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}:${shards.length ? network : ''}`,
+      deps: [],
+      after: ['roads'],
+      priority: -0.5,
+      def: () => ({ kind: 'rails', grids: buildsRoads, shards }),
+    });
+  }
+
   // each file says whose survey is in it, also when it is not built again: another extract can give the same widths,
   // and a build of some layers leaves the others as they are
   const roadsSurvey = tlm && (layers.has('terrain') || layers.has('roads')) ? survey?.roads : (state.jobs.roads?.result.survey as SurveyRecord[string] | undefined);
@@ -683,6 +701,11 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // (after the manifest: it no longer names them)
   for (const f of gone) await rm(path.join(out, f), { force: true });
   if (layers.has('objects')) for (const line of countLines(addCounts(plan.cells.map((c) => (state.jobs[`objects:${c.id}`]?.result.counts as Record<string, ObjectCounts> | undefined) ?? {})))) log(line);
+  const rails = layers.has('rails') ? state.jobs.rails?.result : undefined;
+  if (rails?.files.length) {
+    const n = (k: string, digits = 0) => (rails[k] as number).toFixed(digits);
+    log(`rails: ${n('paths')} paths, ${(Number(n('length')) / 1000).toFixed(1)} km, ${n('tunnels')} tunnels (${(Number(n('tunnel')) / 1000).toFixed(1)} km), ${n('stations')} stations; steepest 100 m of a main line ${((rails.steepest as number) * 100).toFixed(1)} %, ${((rails.steep as number) * 100).toFixed(2)} % of them above 3 %${rails.skipped ? `; ${n('skipped')} open data lines left out: no terrain heights there` : ''}`);
+  }
   if (run.failed.length || run.left) {
     log('the manifest has no race build: the build is not complete');
     return { manifest: written, run, plan };
@@ -857,8 +880,9 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const map = mapManifest(plan, state);
   const tunnels = tunnelsManifest(plan, state);
   const address = addressManifest(plan, state);
+  const rails = railsManifest(state);
   // everything made from the roads file: also the map with its places, the address line and terrain fitted to roads
-  const fromRoads = !!(roads || roadLines || groundTiles || map || tunnels || address) || [...plan.terrain.values()].some((t) => ((built(`terrain:${t.id}`)?.fitted as number | undefined) ?? 0) > 0);
+  const fromRoads = !!(roads || roadLines || groundTiles || map || tunnels || address || rails) || [...plan.terrain.values()].some((t) => ((built(`terrain:${t.id}`)?.fitted as number | undefined) ?? 0) > 0);
   const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
   const manifest: WorldManifest = {
     format: WORLD_FORMAT,
@@ -897,6 +921,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   if (map) manifest.map = map;
   if (tunnels) manifest.tunnels = tunnels;
   if (address) manifest.address = address;
+  if (rails) manifest.rails = rails;
   const survey = surveyManifest(state);
   if (survey) manifest.survey = survey;
   manifest.attribution = withSurveyCredits(manifest.attribution, survey);
@@ -989,6 +1014,13 @@ export function tunnelsManifest(plan: WorldPlan, state: BuildState): WorldTunnel
     length += t.length;
   }
   return files.length ? { files, portals, lines, length } : undefined;
+}
+
+/** The manifest's `rails` entry from the build state, or undefined without the job or without a railway. */
+export function railsManifest(state: BuildState): RailsManifest | undefined {
+  const r = state.jobs.rails?.result;
+  if (!r?.files.length) return undefined;
+  return { files: [...r.files], paths: r.paths as number, length: Math.round(r.length as number), tunnel: Math.round(r.tunnel as number), stations: r.stations as number };
 }
 
 /** The manifest's `address` entry from the build state, or undefined before the address job ran. */
