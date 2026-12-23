@@ -105,7 +105,7 @@ export type MarkingStyle = 'none' | 'centre-dashed' | 'centre-dashed-edges' | 'c
 /** Classes whose separated carriageways have their line on the inner edge (`RoadLine.axisOffset`): the two lines lie 1 to 5 m apart. */
 const INNER_EDGE = new Set(['Autobahn', 'Autostrasse']);
 /** Classes of streets and ramps whose separated carriageways have theirs there too (`RoadLine.leftEdge`). */
-const DIVIDED_STREETS = new Set(['4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse', 'Ausfahrt', 'Einfahrt', 'Zufahrt', 'Raststaette']);
+const DIVIDED_STREETS = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse', 'Ausfahrt', 'Einfahrt', 'Zufahrt', 'Raststaette']);
 
 export interface RoadLine {
   /** The swissTLM3D class (`objektart`). */

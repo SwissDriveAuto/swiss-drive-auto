@@ -27,6 +27,8 @@ describe('divided streets in the middle of their carriageway', () => {
     assert.ok(near(at(a, 0), [-200, -4.5]) && near(at(a, -1), [0, -4.5]) && near(at(b, 0), at(a, -1)) && near(at(b, -1), [200, -4.5]));
     assert.equal(two, roads[2]);
     assert.ok(near(at(ramp, 0), [-200, 87]) && near(at(ramp, -1), [200, 87]));
+    const [narrow] = centreStreets([divided([[-200, 0], [200, 0]], '3m Strasse')]) as [RoadLine];
+    assert.ok(near(at(narrow, 0), [-200, -narrow.width / 2]));
   });
 
   it('come back to the line, in a smooth curve, where the street goes on without separated directions', () => {
@@ -71,6 +73,32 @@ describe('divided streets in the middle of their carriageway', () => {
     assert.ok(near(at(m, -1), [0, 0]) && i === imported);
     const [, short] = centreStreets([line('8m Strasse', [[-100, 0], [0, 0]]), divided([[0, 0], [30, 0]]), line('8m Strasse', [[30, 0], [100, 0]])]) as RoadLine[];
     assert.ok(pts(short!).every((p) => Math.abs(p[1]) < 0.3));
+  });
+
+  it('leave the bends of the roads that meet them, however sharp, and never turn a short one back', () => {
+    const street = divided([[-200, 0], [0, 0], [200, 0]]);
+    const [, side] = centreStreets([street, line('4m Strasse', [[0, 0], [0, -300], [80, -293], [60, -200]])]) as [RoadLine, RoadLine];
+    for (const corner of [[0, -300], [80, -293], [60, -200]]) assert.ok(pts(side).some((p) => near(p, corner)), `the corner at ${corner} stays`);
+    // both ends of a short road move, against its direction
+    const turns = (l: RoadLine): number => Math.max(0, ...pts(l).slice(2).map((c, i) => {
+      const [a, b] = [pts(l)[i]!, pts(l)[i + 1]!];
+      const [u, v] = [[b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]] as [number[], number[]];
+      return Math.abs(Math.atan2(u[0]! * v[1]! - u[1]! * v[0]!, u[0]! * v[0]! + u[1]! * v[1]!));
+    }));
+    for (const gap of [3, 6, 9, 10, 12]) {
+      const [, , short] = centreStreets([divided([[-200, 0], [0, 0], [200, 0]], '10m Strasse'), divided([[200, -gap], [0.5, -gap], [-200, -gap]], '10m Strasse'), line('6m Strasse', [[0, 0], [0.3, -gap / 2], [0.5, -gap]])]) as RoadLine[];
+      assert.ok(turns(short!) < 1.8, `${gap} m: turns by ${turns(short!)}`);
+    }
+  });
+
+  it('are in the same place in any order of the roads, also in a closed loop of several widths', () => {
+    const round = (from: number): number[][] => Array.from({ length: 7 }, (_, i) => [150 * Math.cos(-from - (i * Math.PI) / 12), 150 * Math.sin(-from - (i * Math.PI) / 12)]);
+    const loop = ['10m Strasse', '4m Strasse', '8m Strasse', '6m Strasse'].map((kind, i) => divided(round((i * Math.PI) / 2), kind));
+    const want = centreStreets(loop).map(pts);
+    for (let k = 1; k < 4; k++) {
+      const got = centreStreets([...loop.slice(k), ...loop.slice(0, k)]).map(pts);
+      assert.deepEqual([...got.slice(4 - k), ...got.slice(0, 4 - k)], want, `started at line ${k}`);
+    }
   });
 
   it('leave no step in the lane where the other carriageway lies higher', () => {

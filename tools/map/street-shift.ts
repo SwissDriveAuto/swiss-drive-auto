@@ -48,6 +48,9 @@ const HEADING_REACH = 15;
 const LEVELS = 1.5;
 /** Spacing of the points while a road moves sideways, m. */
 const STEP = 5;
+/** A moved line turns back where it turns by more than this, and by so much more than before, radians. */
+const HOOK = 1.75;
+const HOOK_MORE = 0.5;
 const NODE_GRID = 0.02;
 const SAME = 1e-3;
 
@@ -172,8 +175,9 @@ export function centreStreets<T extends StreetLine>(lines: readonly T[]): T[] {
     chains.push(chain);
   };
   for (const i of streets) if (!previous.has(i)) walk(i);
-  // a closed ring of streets
-  for (const i of streets) if (!chainOf.has(i)) walk(i);
+  // a closed ring of streets: from the same place whatever their order in the data
+  const start = (i: number): Polyline3 => lines[i]!.points;
+  for (const i of [...streets].sort((a, b) => start(a)[0]! - start(b)[0]! || start(a)[1]! - start(b)[1]!)) if (!chainOf.has(i)) walk(i);
   for (const at of nodes.values())
     for (const { line } of at) {
       if (chainOf.has(line)) continue;
@@ -304,38 +308,70 @@ function pullAlong({ length }: Chain, all: readonly Pull[]): (s: number) => P2 {
   };
 }
 
+/** A place of a line before and after its move. */
+interface Moved {
+  /** Where it was. */
+  was: P2;
+  /** Where it goes. */
+  now: P2;
+  h: number;
+  /** An end of the line, or a vertex that does not move: it is never left out. */
+  keep: boolean;
+}
+
+/** How sharply a road turns at the middle one of three places, radians. */
+const turnAt = (a: P2, b: P2, c: P2): number => {
+  const [u, v]: [P2, P2] = [[b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]];
+  return Math.abs(Math.atan2(cross(u, v), dot(u, v)));
+};
+
 /** The points of a line moved by `move` (arc length and the way to the right there), with more of them where it bends the line; undefined when it does not move. `rightAt`: that way at a vertex. */
 function movePoints(points: Polyline3, cum: readonly number[], rightAt: (i: number) => P2, move: (s: number, right: P2) => P2): Polyline3 | undefined {
   const n = points.length / 3;
-  const segment = (k: number): P2 => unit([points[k * 3 + 3]! - points[k * 3]!, points[k * 3 + 4]! - points[k * 3 + 1]!]);
-  const out: Polyline3 = [];
+  const out: Moved[] = [];
   let moved = false;
-  const put = (k: number, t: number, right: P2, keep: boolean): void => {
+  const put = (k: number, t: number, right: P2): void => {
     const [i, j] = [k * 3, Math.min(n - 1, k + 1) * 3];
     const s = cum[k]! + t * (cum[Math.min(n - 1, k + 1)]! - cum[k]!);
     const by = move(s, right);
-    if (Math.hypot(...by) > SAME) moved = true;
-    const p = [0, 1, 2].map((c) => points[i + c]! + t * (points[j + c]! - points[i + c]!)) as [number, number, number];
-    const q: P2 = [p[0] + by[0], p[1] + by[1]];
-    const way = segment(Math.min(k, n - 2));
-    const runsBack = (): boolean => out.length > 0 && dot([q[0] - out.at(-3)!, q[1] - out.at(-2)!], way) <= 0.01;
-    // on the inside of a bend the line gets shorter: no point lies behind the one before it
-    if (runsBack() && !keep) return;
-    if (keep) while (out.length > 3 && runsBack()) out.length -= 3;
-    out.push(...q, p[2]);
+    const moves = Math.hypot(...by) > SAME;
+    if (moves) moved = true;
+    const [e, nn, h] = [0, 1, 2].map((c) => points[i + c]! + t * (points[j + c]! - points[i + c]!)) as [number, number, number];
+    const p: Moved = { was: [e, nn], now: [e + by[0], nn + by[1]], h, keep: t === 0 && (k === 0 || k === n - 1 || !moves) };
+    // on the inside of a bend the line gets shorter: no place lies behind the one before it, seen along the line as it was between the two
+    const runsBack = (): boolean => {
+      const last = out.at(-1);
+      return !!last && dot([p.now[0] - last.now[0], p.now[1] - last.now[1]], unit([p.was[0] - last.was[0], p.was[1] - last.was[1]])) <= 0.01;
+    };
+    if (runsBack() && !p.keep) return;
+    while (runsBack() && !out.at(-1)!.keep) out.pop();
+    out.push(p);
   };
   for (let k = 0; k < n; k++) {
-    put(k, 0, rightAt(k), k === 0 || k === n - 1);
+    put(k, 0, rightAt(k));
     if (k === n - 1) break;
     const l = cum[k + 1]! - cum[k]!;
     const m = Math.ceil(l / STEP);
-    const right = rightOf(segment(k));
+    const right = rightOf(unit([points[k * 3 + 3]! - points[k * 3]!, points[k * 3 + 4]! - points[k * 3 + 1]!]));
     const at = (j: number): P2 => move(cum[k]! + (l * j) / m, right);
     for (let j = 1; j < m; j++) {
       // only where the way it moves changes
       const [a, b, c] = [at(j - 1), at(j), at(j + 1)];
-      if (far(a, b) > SAME || far(b, c) > SAME) put(k, j / m, right, false);
+      if (far(a, b) > SAME || far(b, c) > SAME) put(k, j / m, right);
     }
   }
-  return moved ? out : undefined;
+  if (!moved) return undefined;
+  // a short line whose ends come close together would turn back between them: without the place where it does
+  for (let i = 1; i < out.length - 1; ) {
+    const [a, b, c] = [out[i - 1]!, out[i]!, out[i + 1]!];
+    const turn = turnAt(a.now, b.now, c.now);
+    const hook = turn > HOOK && turn > turnAt(a.was, b.was, c.was) + HOOK_MORE;
+    const leave = !hook ? undefined : !b.keep ? i : !c.keep ? i + 1 : !a.keep ? i - 1 : undefined;
+    if (leave === undefined) i++;
+    else {
+      out.splice(leave, 1);
+      i = Math.max(1, leave - 1);
+    }
+  }
+  return out.flatMap(({ now, h }) => [...now, h]);
 }
