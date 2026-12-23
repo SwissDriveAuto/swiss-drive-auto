@@ -16,7 +16,7 @@ import { readWidthStats } from '../road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, writeFixture, writeFootprints, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
-import { buildWorld, imageryLevels, roadHeightsKey, terrainKey, type WorldBuildOptions } from './build.ts';
+import { buildWorld, imageryLevels, JOB_VERSIONS, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
 import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
@@ -106,6 +106,12 @@ describe('world build', () => {
     assert.equal(roadHeightsKey([tile(2600000, 2), tile(2601000, 0.5)], cell), 'file-2601000');
     assert.equal(roadHeightsKey([tile(2600000, 10), tile(2601000, 10), tile(2603000, 10)], cell), 'file-2600000,file-2601000:edges');
     assert.equal(roadHeightsKey([tile(2600000, 2, 'all'), tile(2601000, 2)], cell), 'file-2600000,file-2601000:edges');
+  });
+
+  it('builds the national roads again with the other ones when the heights of imported roads change', () => {
+    assert.deepEqual(roadsVersions('/x/swisstlm3d.gpkg'), { roads: `${JOB_VERSIONS.roads}`, 'roads-national': `${JOB_VERSIONS['roads-national']}` });
+    const open = roadsVersions('/x/osm_1.gpkg');
+    for (const k of ['roads', 'roads-national'] as const) assert.match(open[k], /^\d+\+open\d+$/);
   });
 
   it('builds again only the ground of cells with files of two resolutions, whose choice of file has changed', () => {
