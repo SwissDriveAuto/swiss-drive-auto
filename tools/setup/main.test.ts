@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { nodeOk, run } from './main.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 describe('setup', () => {
   it('checks the Node version', () => {
@@ -23,7 +23,7 @@ describe('setup', () => {
   });
 
   it('with --yes downloads, builds into world-<name> and prints the sizes', async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), 'vt-setup-'));
+    const dataDir = testFolder('vt-setup-');
     const calls: string[][] = [];
     const lines: string[] = [];
     const build = async (a: string[]) => {

@@ -6,6 +6,7 @@ import { importSh3d, type ImportOptions } from './import-sh3d.ts';
 import { parseHomeXml, sh3dColor } from './sh3d.ts';
 import { SAMPLE_HOME_XML } from './test-helpers.ts';
 import { validatePlan } from './validate.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 const OPTS: ImportOptions = { floorHeight: 2.8, slabThickness: 0.25, anchor: { lv95_e: 2600000, lv95_n: 1200000 } };
 const sampleXml = () => readFileSync(SAMPLE_HOME_XML, 'utf8');
@@ -114,10 +115,9 @@ describe('importSh3d', () => {
 
   it('reads Home.xml out of a .sh3d zip', async () => {
     const { readInputs } = await import('./import-sh3d.ts');
-    const { mkdtempSync, writeFileSync } = await import('node:fs');
-    const { tmpdir } = await import('node:os');
+    const { writeFileSync } = await import('node:fs');
     const path = await import('node:path');
-    const dir = mkdtempSync(path.join(tmpdir(), 'vt-house-'));
+    const dir = testFolder('vt-house-');
     const file = path.join(dir, 'f.sh3d');
     writeFileSync(file, zipSync({ Home: new Uint8Array([0]), 'Home.xml': strToU8(floorXml()) }));
     const [input] = readInputs([file]);

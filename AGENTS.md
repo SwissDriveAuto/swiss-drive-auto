@@ -31,7 +31,7 @@ If personal information is found in the history, stop and tell the owner; do not
 
 | Path | Tracked | Contents |
 |---|---|---|
-| `docs/` | yes | `VISION.md` (where the project is going), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
+| `docs/` | yes | `VISION.md` (where the project is going), `manual-tests.md` (the tests that a person does by hand), `house-schema.md`, `photos-for-the-map.md` (how to take photos that help), `street-level-data.md` (what Swiss maps lack beside the streets, and what OpenStreetMap can add) and `cadastral-survey.md` (design: how the cadastral survey gets into the Swiss maps). Formats and tools are described in the README next to their code. |
 | `tools/house/` | yes | House tools (`import-sh3d`, `validate`, `build`) and the house JSON Schemas. See `docs/house-schema.md`. |
 | `tools/map/` | yes | Map build: world packages (terrain, aerial imagery, buildings, roads, map, addresses) for an area or a canton from the swisstopo data. See `tools/map/README.md`. |
 | `tools/blocks/` | yes | Download data, build and publish map blocks. See `tools/blocks/README.md`. |
@@ -124,6 +124,11 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 - Tell the person that what they save in the test stays in the copy until they ask to have it copied back.
 - Before you clean up after the test, list the files that changed since the copy, on both sides: `find -L <folder> -type f -cnewer data/user-test-<task>/copied-at`, once for the copy and once for the original. When the copy has new or changed things (races, drafts, removals, road styles, placed objects, best times), list them by name and ask which ones to copy back to the original user folder, and whether the copy can go.
 - Copy back only what the person chose. Some files hold many things: all removed trees are in `removals/trees.json`, all road styles of the Swiss maps in `roads/lv95.json`, all placed objects in `objects/lv95.json`, and all players' times for a race are in one file in `results/`. When the person chose only some of them, or the original changed too, add the chosen entries to the original file instead of replacing it. When both sides changed the same thing, ask which one to keep. Delete the copy only after a yes (§4).
+
+### Manual tests
+
+- [`docs/manual-tests.md`](docs/manual-tests.md) has all tests that need a person. When a change is something a person must see, hear, feel or judge, add a test there or change one in the same change, and name the numbers of the tests to do in the pull request and in your final report. When it changes nothing for a person, say "no manual test".
+- Write there only what a script cannot test. Follow the rules at the end of the guide: numbers never change, at most three short steps, no place names, no results.
 
 ### Other hosts
 

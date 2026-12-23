@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { run } from './main.ts';
 import type { Manifest } from './manifest.ts';
 import { CANTON_API, mockApi, ROOT } from './mock-api.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 async function setup() {
-  const dataDir = await mkdtemp(path.join(tmpdir(), 'vt-data-'));
+  const dataDir = testFolder('vt-data-');
   const api = mockApi();
   const lines: string[] = [];
   const go = (...argv: string[]) =>

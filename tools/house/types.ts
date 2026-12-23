@@ -217,4 +217,6 @@ export interface Manifest extends Annotated {
   plan: string;
   floors: { level: string; name?: string; glb: string }[];
   roof?: { glb: string } | null;
+  /** Size and SHA-256 of the files a viewer reads, by their path in the folder; optional (`house checksums`). */
+  files?: Record<string, { size: number; sha256: string }>;
 }
