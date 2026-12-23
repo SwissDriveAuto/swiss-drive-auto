@@ -158,7 +158,7 @@ both((s) => {
 bar(swingarm, 'dark', v3(-0.1, PIVOT.y, PIVOT.z), v3(0.1, PIVOT.y, PIVOT.z), 0.026);
 bar(swingarm, 'dark', v3(-0.09, 0.405, -0.33), v3(0.09, 0.405, -0.33), 0.014);
 // the chain round the sprocket, and its guard
-for (const y of [0.1, -0.1]) swingarm.add('dark', new BoxGeometry(0.012, 0.014, REAR.z * -1 + PIVOT.z + 0.02), at(-0.078, (REAR.r + PIVOT.y) / 2 + y * 0.73 , (REAR.z + PIVOT.z) / 2, y > 0 ? 0.14 : 0.29));
+for (const y of [1, -1]) bar(swingarm, 'dark', v3(-0.078, REAR.r + y * 0.102, REAR.z), v3(-0.078, 0.415 + y * 0.036, -0.09), 0.0065, 0.0065, 6);
 
 // ---------------------------------------------------------------- the frame, the engine and the body
 
@@ -230,7 +230,7 @@ both((s) => {
   body.add('black', new BoxGeometry(0.07, 0.03, 0.09), at(0, 0.735, -0.865, 0.3));
   body.add('metal', new CylinderGeometry(0.046, 0.046, 0.03, 20).rotateX(Math.PI / 2), at(0, 0.735, -0.915));
   body.add('taillight', new SphereGeometry(1, 16, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2), at(0, 0.735, -0.928, 0, 0, 0, 0.042, 0.042, 0.018));
-  body.add('black', new BoxGeometry(0.15, 0.1, 0.006), at(0, 0.62, -0.965, 0.35));
+  body.add('black', new BoxGeometry(0.15, 0.1, 0.006), at(0, 0.6, -1.022, 0.6));
   both((s) => {
     bar(body, 'black', v3(s * 0.03, 0.735, -0.87), v3(s * 0.12, 0.735, -0.87), 0.006);
     body.add('amber', new SphereGeometry(0.023, 9, 6), at(s * 0.135, 0.735, -0.87));

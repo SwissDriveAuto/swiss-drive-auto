@@ -30,3 +30,23 @@ test('an object stands on the ground, and a reload shows what became wrong', asy
     await close();
   }
 });
+
+test('a vehicle stands there as in the game, and its wheels turn', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  const port = await freePorts(1);
+  const close = await showObject(path.resolve(import.meta.dirname, '../public/models/vehicles/marmotta'), { port, open: false, log: () => {} });
+  try {
+    const shot = async (time: number) => {
+      await page.goto(`http://127.0.0.1:${port}/object.html?time=${time}`);
+      const shown = await page.waitForFunction(() => (window as { shown?: { triangles?: number; error?: string } }).shown).then((h) => h.jsonValue());
+      expect(shown.error).toBeUndefined();
+      return page.locator('canvas').screenshot();
+    };
+    expect((await shot(0)).equals(await shot(1.1)), 'the wheels and the steering moved').toBe(false);
+    await expect(page.locator('#text')).toContainText('Marmotta');
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
