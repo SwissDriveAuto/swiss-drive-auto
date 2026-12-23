@@ -26,6 +26,7 @@ function game() {
   gear.setAttribute('aria-label', 'Settings');
   let paused = false;
   const pause = () => (paused = menu.isOpen || settings.isOpen);
+  const view = new FakeNode('canvas');
   const settings: SettingsPage = new SettingsPage({
     settings: defaultSettings,
     url: {},
@@ -48,6 +49,7 @@ function game() {
     openSettings: () => settings.open(),
     panelOpen: () => settings.isOpen,
     toggleSettings: () => settings.toggle(),
+    view: view as unknown as Node,
     onToggle: pause,
   });
   slots.watch(() => {
@@ -56,14 +58,15 @@ function game() {
   });
   const root = menu.root as unknown as FakeNode;
   const panel = settings.root as unknown as FakeNode;
-  dom.body.append(gear, root, panel);
+  dom.body.append(view, gear, root, panel);
   undo.push(() => {
     menu.dispose();
     settings.dispose();
     gear.remove();
+    view.remove();
   });
   const page = (id: string, onShow?: () => void): PluginPage => ({ id, title: `Page ${id}`, content: new FakeNode('div') as unknown as HTMLElement, ...(onShow ? { onShow } : {}) });
-  return { slots, gear, menu, settings, root, panel, tabs, page, labels: () => root.children.map((b) => b.textContent), title: () => panel.all().find((n) => n.tag === 'h2')!.textContent, get paused() { return paused; } };
+  return { slots, view, gear, menu, settings, root, panel, tabs, page, labels: () => root.children.map((b) => b.textContent), title: () => panel.all().find((n) => n.tag === 'h2')!.textContent, get paused() { return paused; } };
 }
 const holds = (g: { panel: FakeNode }, p: PluginPage) => g.panel.contains(p.content as unknown as FakeNode);
 
@@ -387,6 +390,66 @@ test('Ctrl and Cmd keys reach the page, not the game behind it, and stay the bro
   assert.equal(dom.press('KeyZ', { ctrlKey: true }).stopped, true, 'also with the focus nowhere');
   g.settings.close();
   assert.equal(dom.press('KeyZ', { ctrlKey: true }).stopped, false);
+});
+
+test('a key whose handler closes its page goes no further, and does not press the menu button', () => {
+  for (const how of ['close', 'remove'] as const) {
+    const g = game();
+    const field = node('input', { type: 'text' });
+    const a = g.page('a');
+    (a.content as unknown as FakeNode).append(field);
+    const off = g.slots.add('menu.pages', a);
+    g.gear.focus();
+    dom.press('Enter');
+    dom.press('Enter');
+    field.addEventListener('keydown', () => (how === 'close' ? g.settings.close() : off()));
+    field.focus();
+    const e = dom.press('Enter');
+    assert.equal(g.settings.isOpen, false);
+    assert.deepEqual([e.stopped, e.defaultPrevented], [true, true]);
+    assert.equal(g.menu.isOpen, false);
+  }
+  const g = openWith(node('input', { type: 'text' }));
+  g.panel.all().find((n) => n.tag === 'input')!.focus();
+  const e = dom.press('Enter');
+  assert.deepEqual([e.stopped, e.defaultPrevented], [true, false], 'an open page keeps the browser’s default (a form is sent)');
+});
+
+test('Escape: a handler of the page or its open dialog goes first, then the page closes', () => {
+  const overlay = node('div');
+  const dialog = node('dialog');
+  const g = openWith(overlay, dialog);
+  let open = true;
+  overlay.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || !open) return;
+    open = false;
+    e.preventDefault();
+  });
+  overlay.focus();
+  dom.press('Escape');
+  assert.equal(g.settings.isOpen, true);
+  dialog.modal = true;
+  const e = dom.press('Escape');
+  assert.equal(g.settings.isOpen, true);
+  assert.equal(e.defaultPrevented, false, 'the browser closes the dialog');
+  dialog.modal = false;
+  dom.press('Escape');
+  assert.equal(g.settings.isOpen, false);
+});
+
+test('Ctrl keys and the press that closes the menu do not reach the game', () => {
+  const g = game();
+  g.slots.add('menu.pages', g.page('a'));
+  g.menu.open();
+  const key = dom.press('KeyZ', { ctrlKey: true });
+  assert.deepEqual([key.stopped, key.defaultPrevented, g.menu.isOpen], [true, false, true]);
+  let pressed = 0;
+  g.view.addEventListener('pointerdown', () => pressed++);
+  g.view.dispatch(new FakeEvent('pointerdown'));
+  assert.equal(g.menu.isOpen, false);
+  assert.equal(pressed, 0);
+  g.view.dispatch(new FakeEvent('pointerdown'));
+  assert.equal(pressed, 1);
 });
 
 test('settings that are drawn again leave a page that took their place alone', () => {

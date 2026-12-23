@@ -677,6 +677,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
     panelOpen: () => settingsPage.isOpen,
+    view: app,
     toggleSettings: () => settingsPage.toggle(),
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();

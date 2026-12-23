@@ -12,6 +12,7 @@ export class FakeEvent {
   ctrlKey = false;
   metaKey = false;
   shiftKey = false;
+  isComposing = false;
   /** Set for a press inside a shadow root: the element it is really on. */
   inner: FakeNode | undefined;
   defaultPrevented = false;
@@ -165,6 +166,11 @@ export class FakeNode extends FakeTarget {
     const tags = selector.split(',').map((s) => s.trim());
     return this.all().filter((n) => tags.includes(n.tag));
   }
+  /** Only `dialog:modal`, for an element that a test marked `modal`. */
+  modal = false;
+  matches(selector: string): boolean {
+    return selector === 'dialog:modal' && this.modal;
+  }
   querySelector(selector: string): FakeNode | null {
     return this.querySelectorAll(selector)[0] ?? null;
   }
@@ -202,7 +208,7 @@ export class FakeNode extends FakeTarget {
 }
 
 const win = new FakeTarget();
-const page = { body: new FakeNode('body'), activeElement: undefined as unknown as FakeNode, createElement };
+const page = { body: new FakeNode('body'), activeElement: undefined as unknown as FakeNode, createElement, querySelector: (selector: string) => page.body.all().find((n) => n.matches(selector)) ?? null };
 // a template parses its markup into one drawing: enough for the engine's icons (`iconSvg`)
 function createElement(tag: string): FakeNode {
   const node = new FakeNode(tag);

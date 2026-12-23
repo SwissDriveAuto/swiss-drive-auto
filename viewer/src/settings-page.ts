@@ -179,7 +179,17 @@ const button = (text: string, onClick: () => void, className = '', title = ''): 
 /** What a key press is really on: inside a shadow root too, where `target` and `document.activeElement` are only its host. */
 const keyTarget = (e: KeyboardEvent): EventTarget | null => e.composedPath()[0] ?? e.target;
 /** Whether a comma is typed into this element of a host's page (or picks in it). */
-const takesText = (e: EventTarget | null): boolean => e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement || (e instanceof HTMLElement && e.isContentEditable);
+const takesText = (e: EventTarget | null): boolean => (e instanceof HTMLInputElement && e.type !== 'range' && e.type !== 'checkbox') || e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement || (e instanceof HTMLElement && e.isContentEditable);
+/** Whether a modal dialog or a popover of the host's is open: the browser closes it on Escape. `e`: a key press, whose path also knows one inside a shadow root. */
+function hostOverlayOpen(e: KeyboardEvent): boolean {
+  return ['dialog:modal', '[popover]:not([popover="manual"]):popover-open'].some((state) => {
+    try {
+      return !!document.querySelector(state) || e.composedPath().some((n) => n instanceof HTMLElement && n.matches(state));
+    } catch {
+      return false; // a browser that does not know it has none
+    }
+  });
+}
 /** Whether up and down do nothing of their own on this element of a host's page, so that they may move the focus: a button, a link, a checkbox; not a field, a choice or a widget of the host's. */
 function leavesArrows(e: EventTarget | null): boolean {
   if (!(e instanceof HTMLElement) || !['button', 'link', 'checkbox', null].includes(e.getAttribute('role'))) return false;
@@ -220,6 +230,8 @@ export class SettingsPage {
   /** The host's menu page shown instead of the settings. */
   private page: PluginPage | undefined;
   private readonly head: HTMLElement;
+  /** The key press on its way through a menu page: the page it began in, and whether a dialog or popover of the host's was open then. */
+  private pageKey: { e: KeyboardEvent; page: PluginPage; overlay: boolean } | undefined;
   /** The first and last stop of Tab on a menu page: they pass the focus on, so it goes round in the panel whatever the page holds. */
   private readonly edges: readonly [HTMLElement, HTMLElement];
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
@@ -285,8 +297,9 @@ export class SettingsPage {
     // clicks on the dimmed background close the page
     this.root.addEventListener('pointerdown', (e) => e.target === this.root && !this.dialog && !this.capture && this.close());
     window.addEventListener('keydown', (e) => this.onKey(e), { capture: true, signal: this.listening.signal });
-    // Ctrl and Cmd keys are the page's and the browser's: the game behind does not hear them (Ctrl+Z would undo in its race editor)
-    this.root.addEventListener('keydown', (e) => this.page && (e.ctrlKey || e.metaKey) && e.stopPropagation());
+    // a menu page's own handlers come first, then the panel; the game behind hears nothing of a key pressed in the page
+    this.root.addEventListener('keydown', (e) => this.afterPage(e));
+    window.addEventListener('keydown', (e) => this.afterPage(e), { signal: this.listening.signal });
     if (!host.storage) this.setStatus(t('settings.status.noStorage'), true);
   }
 
@@ -940,14 +953,12 @@ export class SettingsPage {
 
   private onKey(e: KeyboardEvent): void {
     if (!this.isOpen) return;
-    // the keys of an input method (a name in another script) are its own
-    if (this.page && e.isComposing) return;
-    if (this.page && (e.ctrlKey || e.metaKey)) {
-      // in the panel the page's own fields hear them first (the listener on `root`)
-      if (!this.root.contains(e.target as Node | null)) e.stopPropagation();
+    if (this.page) {
+      this.pageKey = { e, page: this.page, overlay: hostOverlayOpen(e) };
+      // with the focus nowhere no field of the page wants them, and the race editor would undo on Ctrl+Z
+      if ((e.ctrlKey || e.metaKey) && !this.root.contains(e.target as Node | null)) e.stopPropagation();
       return;
     }
-    const target = this.page ? keyTarget(e) : e.target;
     const c = this.capture;
     if (c) {
       e.preventDefault();
@@ -971,26 +982,11 @@ export class SettingsPage {
       else this.close();
       return;
     }
-    if (e.code === 'Comma' && !this.dialog && !(target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox') && !(this.page && takesText(target))) {
+    if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox')) {
       e.preventDefault();
       // stopped here, or the viewer (no longer paused) would take the same key press and open the page again
       e.stopPropagation();
-      // from a menu page the key goes to the settings, as everywhere else
-      if (this.page) this.open();
-      else this.close();
-      return;
-    }
-    if (this.page) {
-      // Tab goes its own way, up to `edges`; only back from the panel itself it would leave
-      if (e.code === 'Tab' && e.shiftKey && target === this.panel) {
-        e.preventDefault();
-        this.focusFirst(this.focusable().reverse());
-        return;
-      }
-      const step = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
-      if (!step || !(target === this.panel || target === document.body || leavesArrows(target))) return;
-      e.preventDefault();
-      this.movePage(step);
+      this.close();
       return;
     }
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
@@ -999,6 +995,28 @@ export class SettingsPage {
       this.moveFocus(e.code === 'ArrowDown' ? 1 : -1);
     }
     if (e.code === 'Tab') this.trapTab(e);
+  }
+
+  /** A key press of a menu page after the page's own handlers: does what they left to the panel, and goes no further. */
+  private afterPage(e: KeyboardEvent): void {
+    const key = this.pageKey;
+    if (key?.e !== e) return;
+    this.pageKey = undefined;
+    e.stopPropagation();
+    // the press closed its page: what the browser does with it would go to the menu button, which may have the focus now
+    if (!this.isOpen) return e.preventDefault();
+    // handled by the page, for its dialog, a browser shortcut, or the keys of an input method (a name in another script)
+    if (e.defaultPrevented || this.page !== key.page || key.overlay || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const target = keyTarget(e);
+    const step = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
+    if (e.code === 'Escape') this.close();
+    // the comma goes to the settings, as everywhere else
+    else if (e.code === 'Comma' && !takesText(target)) this.open();
+    // Tab goes its own way, up to `edges`; only back from the panel itself it would leave
+    else if (e.code === 'Tab' && e.shiftKey && target === this.panel) this.focusFirst(this.focusable().reverse());
+    else if (step && (target === this.panel || target === document.body || leavesArrows(target))) this.movePage(step);
+    else return;
+    e.preventDefault();
   }
 
   /** Keeps Tab inside the settings (or their open question); a menu page has `edges`. */

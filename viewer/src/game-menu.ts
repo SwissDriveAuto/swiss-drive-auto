@@ -21,6 +21,8 @@ export interface GameMenuHost {
   toggleSettings(): void;
   /** Whether the settings or a page are open: the menu does not open over them. */
   panelOpen(): boolean;
+  /** The 3D view: a press on it that closes the menu does nothing else there. */
+  view?: Node;
   /** The menu opened or closed. */
   onToggle(open: boolean): void;
   /** The browser's gamepads (tests pass their own). */
@@ -80,7 +82,10 @@ export class GameMenu {
     }, { signal });
     window.addEventListener('keydown', (e) => this.key(e), { capture: true, signal });
     window.addEventListener('pointerdown', (e) => {
-      if (this.isOpen && !this.root.contains(e.target as Node) && !this.button.contains(e.target as Node)) this.close(false);
+      if (!this.isOpen || this.root.contains(e.target as Node) || this.button.contains(e.target as Node)) return;
+      // it would drag the camera, or select in the race designer
+      if (this.host.view?.contains(e.target as Node)) e.stopPropagation();
+      this.close(false);
     }, { capture: true, signal });
     // something else took the focus (a question, a dialog): the menu does not stay open under it
     this.root.addEventListener('focusout', (e) => {
@@ -226,8 +231,8 @@ export class GameMenu {
 
   private key(e: KeyboardEvent): void {
     if (!this.isOpen) return;
-    // the browser's own shortcuts
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    // the browser's own shortcuts, not the game's (Ctrl+Z would undo in the race editor)
+    if (e.ctrlKey || e.altKey || e.metaKey) return e.stopPropagation();
     // Tab leaves the menu: from the button on, in the page's order
     if (e.code === 'Tab') {
       this.byKeyboard = true;
