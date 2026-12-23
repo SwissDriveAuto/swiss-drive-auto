@@ -1,0 +1,317 @@
+/** A road over a low underpass that is built as a tunnel: everything on the road above stays there, everything in the tunnel stays in it. Made-up geometry. */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { OPENING_ABOVE, OPENING_BELOW, tubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import type { RoadCentreline } from '../../tools/map/types.ts';
+import { Driving } from './drive.ts';
+import { RoadNetwork } from './roadnet.ts';
+import { Tunnels } from './tunnels.ts';
+import type { VehicleKind } from './vehicle.ts';
+import { Walker } from './walker.ts';
+
+const DECK = 500;
+/** Where the tunnel's portals are: z = ±HALF. */
+const HALF = 9;
+const sec = tubeSection(5, 0.4);
+const line = (width: number, points: number[], over: Partial<RoadCentreline> = {}): RoadCentreline => {
+  const l = Math.hypot(points[3]! - points[0]!, points[5]! - points[2]!);
+  return { kind: '4m Strasse', surface: 'paved', width, carried: false, points, profile: [0, points[1]!, 0, l, points[4]!, 0], shoulder: 0.4, ...over };
+};
+
+/** A road along x on an embankment `cover` m over a road along z, which goes under it in a tunnel (lower than the tunnel's own roof). `sink`: the terrain in the opened mouths is this far under the road, m. */
+function setup(cover: number, carried = false, sink = 0) {
+  const top = DECK + cover;
+  const terrain = (x: number, z: number) => DECK + cover * Math.max(0, Math.min(1, (HALF - Math.abs(z)) / 3)) - (Math.abs(x) < sec.halfWidth + 0.3 ? sink : 0);
+  const roads = new RoadNetwork([
+    line(7, [-120, top, 0, 120, top, 0], { carried }),
+    line(5, [0, DECK, 120, 0, DECK, HALF]),
+    line(5, [0, DECK, HALF, 0, DECK, -HALF], { tunnel: { name: 'Fictional Underpass' } }),
+    line(5, [0, DECK, -HALF, 0, DECK, -120]),
+  ]);
+  const portal = (s: 1 | -1): TunnelPortal => ({
+    x: 0, y: DECK, z: HALF * s, dx: 0, dz: -s, grade: 0, width: 5, shoulder: 0.4, wallTop: 0, open: HALF,
+    openings: [[0, (HALF * s) / 2, 0, -s, HALF / 2, sec.halfWidth + 0.3, DECK, 0, OPENING_BELOW, sec.height + OPENING_ABOVE]],
+  });
+  const tunnels = new Tunnels(roads, terrain);
+  tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals: [portal(1), portal(-1)], lines: 1, length: 2 * HALF }]);
+  tunnels.update(0, 0);
+  const walls = tunnels.collision();
+  const drive = (kind: VehicleKind) => {
+    const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: walls, cameraObstacles: walls });
+    d.switchTo(kind);
+    d.active = true;
+    return d;
+  };
+  /** The world a walker has: the terrain where it is drawn, and the tunnel. */
+  const ground = (x: number, z: number, fromY: number, depth: number) => {
+    const h = terrain(x, z);
+    const t = h <= fromY && h >= fromY - depth && !tunnels.hidesTerrain(x, h, z) ? h : undefined;
+    const g = walls.groundAt(x, z, fromY, depth);
+    return t === undefined ? g : g === undefined ? t : Math.max(t, g);
+  };
+  const walker = () => new Walker({ groundAt: ground, pushOut: (a, b, r) => walls.pushOut(a, b, r) });
+  return { top, terrain, roads, tunnels, drive, walker };
+}
+
+const gas = { throttle: 0.6, steer: 0, handbrake: false };
+
+for (const cover of [3.2, 4, 5])
+  describe(`a road ${cover} m over the deck of an underpass`, () => {
+    for (const kind of ['car', 'bike'] as const) {
+      it(`keeps a ${kind} on the upper road, whatever the lane`, () => {
+        const s = setup(cover);
+        for (const lane of [-2, 0, 2]) {
+          const d = s.drive(kind);
+          d.placeAt(-60, lane, -Math.PI / 2);
+          for (let i = 0; i < 60 * 30 && d.vehicle.position.x < 60; i++) {
+            d.update(1 / 60, gas);
+            const p = d.vehicle.position;
+            assert.ok(Math.abs(p.y - s.top) < 0.05, `on the road at x ${p.x.toFixed(1)} (y ${p.y.toFixed(2)})`);
+            assert.ok(Math.abs(p.z - lane) < 0.05, 'no wall of the tunnel pushes it');
+            assert.ok(d.camera(1 / 60).y > s.top, 'nor is the camera in the tunnel');
+          }
+          assert.ok(d.vehicle.position.x >= 60, 'and nothing stops it');
+        }
+      });
+
+      it(`keeps a ${kind} in the tunnel, in and out without a jump`, () => {
+        const s = setup(cover);
+        const d = s.drive(kind);
+        d.placeAt(1, 60, 0);
+        let camera = d.camera(1 / 60).y;
+        for (let i = 0; i < 60 * 30 && d.vehicle.position.z > -60; i++) {
+          d.update(1 / 60, gas);
+          const p = d.vehicle.position;
+          assert.ok(Math.abs(p.y - DECK) < 0.05, `on the deck at z ${p.z.toFixed(1)} (y ${p.y.toFixed(2)})`);
+          const c = d.camera(1 / 60);
+          // behind a car that has left the tunnel the camera goes over the bank at the mouth
+          if (Math.abs(p.z) < HALF) assert.ok(c.y < s.top, `the camera stays below the upper road (${c.y.toFixed(2)})`);
+          assert.ok(Math.abs(c.y - camera) < cover / 2, `the camera does not jump at z ${p.z.toFixed(1)}`);
+          camera = c.y;
+        }
+        assert.ok(d.vehicle.position.z <= -60, 'out the other side');
+      });
+    }
+
+    it('keeps the walker on both levels', () => {
+      const s = setup(cover);
+      const over = s.walker();
+      over.teleport(-15, s.top, 1);
+      for (let i = 0; i < 600; i++) {
+        over.step(1 / 60, 0.05, 0);
+        assert.ok(Math.abs(over.position.y - s.top) < 0.05, `on the road at x ${over.position.x.toFixed(1)} (y ${over.position.y.toFixed(2)})`);
+      }
+      assert.ok(over.position.x > 14.9);
+      const under = s.walker();
+      under.teleport(1, DECK, 20);
+      for (let i = 0; i < 800; i++) {
+        under.step(1 / 60, 0, -0.05);
+        assert.ok(Math.abs(under.position.y - DECK) < 0.05, `on the deck at z ${under.position.z.toFixed(1)}`);
+      }
+      assert.ok(under.position.z < -19.9);
+    });
+
+    it('names the tunnel and puts the car back only for who is in it', () => {
+      const s = setup(cover);
+      assert.equal(s.tunnels.nameAt(0, s.top + 1, 1), undefined);
+      assert.equal(s.tunnels.nameAt(0, DECK + 1, 1), 'Fictional Underpass');
+      const d = s.drive('car');
+      for (const y of [DECK, s.top]) {
+        // nearest to the centre line of the road below
+        d.vehicle.place(0.2, 1, 0, y);
+        d.reset();
+        assert.ok(Math.abs(d.vehicle.position.y - y) < 0.5, `reset at ${y}: ${d.vehicle.position.y}`);
+        d.placeClear(0.2, 1, 0, y);
+        assert.ok(Math.abs(d.vehicle.position.y - y) < 0.5, `put clear at ${y}: ${d.vehicle.position.y}`);
+      }
+    });
+  });
+
+describe('levels over an underpass', () => {
+  it('keeps the car on a bridge over it', () => {
+    const { roads, terrain, top } = setup(3.2, true);
+    for (let x = -10; x <= 10; x += 0.5) assert.equal(roads.groundAt(x, 0, top, DECK), top, `at x ${x}`);
+    assert.equal(roads.groundAt(0, 0, DECK, terrain(0, 0)), DECK);
+  });
+
+  it('takes the nearer level without a memory of one, and keeps the one it had', () => {
+    const { roads, top } = setup(3.2);
+    assert.equal(roads.groundAt(0, 0, top - 0.9, top), top);
+    assert.equal(roads.groundAt(0, 0, DECK + 0.9, top), DECK);
+    for (const y of [DECK - 0.4, DECK + 1, DECK + 2.5, top + 0.5]) assert.equal(roads.groundAt(0, 0, y, top, 1.5, 'tunnel', true), DECK, `in the tunnel at ${y}`);
+    for (const y of [top + 1, top - 0.5, top - 2.5]) assert.equal(roads.groundAt(0, 0, y, top, 1.5, 'open'), top, `on the road at ${y}`);
+    // in the air the first level below
+    assert.equal(roads.groundAt(0, 0, top + 0.1, top, 1.5, undefined, true), top);
+    assert.equal(roads.groundAt(0, 0, DECK + 2.5, top, 1.5, undefined, true), DECK);
+  });
+
+  for (const kind of ['car', 'bike'] as const) {
+    it(`lands a ${kind} that jumps in the tunnel on its deck again`, () => {
+      const s = setup(3.2);
+      const d = s.drive(kind);
+      const v = d.vehicle;
+      v.place(1, 1, 0, DECK, 'tunnel');
+      for (let i = 0; i < 3; i++) d.update(1 / 60, { ...gas, throttle: 0 });
+      v.vy = 7.8;
+      v.grounded = false;
+      let high = 0;
+      for (let i = 0; i < 180; i++) {
+        d.update(1 / 60, { ...gas, throttle: 0 });
+        high = Math.max(high, v.position.y - DECK);
+      }
+      assert.ok(high > 2.3, `it was nearer to the road above (${high.toFixed(2)} m)`);
+      assert.ok(Math.abs(v.position.y - DECK) < 0.05, `y ${v.position.y.toFixed(2)}`);
+    });
+
+    it(`lands a ${kind} that falls from above on the upper road`, () => {
+      const s = setup(3.2);
+      const d = s.drive(kind);
+      const v = d.vehicle;
+      v.place(0, 0, -Math.PI / 2, s.top);
+      v.position.y = s.top + 8;
+      v.vy = -30;
+      v.grounded = false;
+      v.level = undefined;
+      for (let i = 0; i < 120; i++) d.update(1 / 60, { ...gas, throttle: 0 });
+      assert.ok(Math.abs(v.position.y - s.top) < 0.05, `y ${v.position.y.toFixed(2)}`);
+    });
+  }
+
+  it('drives from the road over a tunnel into another tunnel and back', () => {
+    const top = DECK + 3.8;
+    const terrain = (x: number) => top + Math.max(0, Math.min(6, x * 3));
+    const roads = new RoadNetwork([
+      line(5, [-60, top, 0, 0, top, 0]),
+      line(5, [0, top, 0, 60, top, 0], { tunnel: {} }),
+      line(5, [0, DECK, 40, 0, DECK, -40], { tunnel: {} }),
+    ]);
+    for (const kind of ['car', 'bike'] as const)
+      for (const dir of [1, -1]) {
+        const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: { pushOut: () => undefined } });
+        d.switchTo(kind);
+        d.active = true;
+        d.vehicle.place(-30 * dir, 0, (-Math.PI / 2) * dir, top);
+        for (let i = 0; i < 60 * 20 && d.vehicle.position.x * dir < 30; i++) {
+          d.update(1 / 60, gas);
+          assert.ok(Math.abs(d.vehicle.position.y - top) < 0.05, `${kind} at x ${d.vehicle.position.x.toFixed(1)} (y ${d.vehicle.position.y.toFixed(2)})`);
+        }
+        assert.ok(d.vehicle.position.x * dir >= 30);
+      }
+  });
+
+  it('keeps the middle of three levels', () => {
+    const [mid, high] = [DECK + 3.2, DECK + 5.2];
+    const roads = new RoadNetwork([
+      line(7, [-40, mid, 0, 40, mid, 0]),
+      line(7, [-40, high, 0, 40, high, 0], { carried: true }),
+      line(5, [0, DECK, HALF, 0, DECK, -HALF], { tunnel: {} }),
+    ]);
+    for (const y of [mid - 0.4, mid, mid + 0.5, mid + 0.9]) {
+      assert.equal(roads.groundAt(0, 0, y, mid), mid, `without a memory at ${y}`);
+      assert.equal(roads.groundAt(0, 0, y, mid, 1.5, 'open'), mid, `on the open level at ${y}`);
+      assert.equal(roads.groundAt(0, 0, y, mid, 1.5, 'tunnel', true), DECK, `in the tunnel at ${y}`);
+    }
+    assert.equal(roads.groundAt(0, 0, high, mid, 1.5, 'open'), high);
+    assert.equal(roads.groundAt(0, 0, DECK, mid), DECK);
+  });
+
+  it('resets and recovers to a road of its own level, also when the other one is nearer', () => {
+    const s = setup(3.2);
+    for (const kind of ['car', 'bike'] as const)
+      for (const [level, y] of [['tunnel', DECK], ['open', s.top]] as const) {
+        const d = s.drive(kind);
+        // nearest to the middle of the other road
+        const [x, z] = level === 'tunnel' ? [0.8, 0.1] : [0.1, 0.8];
+        d.vehicle.place(x, z, 0, y, level);
+        d.reset();
+        assert.ok(Math.abs(d.vehicle.position.y - y) < 0.05, `${kind} reset ${level}: ${d.vehicle.position.y}`);
+        assert.equal(d.vehicle.level, level);
+        d.placeClear(x, z, 0, y, level);
+        assert.ok(Math.abs(d.vehicle.position.y - y) < 0.05, `${kind} recovered ${level}: ${d.vehicle.position.y}`);
+      }
+  });
+
+  it('leaves a bike that crashes in the air of the tunnel in the tunnel', () => {
+    const s = setup(3.2);
+    const d = s.drive('bike');
+    const v = d.bike;
+    v.place(1, 1, 0, DECK, 'tunnel');
+    v.position.y = DECK + 1.25;
+    v.grounded = false;
+    (v as unknown as { startCrash(cause: string): void }).startCrash('wall');
+    for (let i = 0; i < 60 * 8; i++) {
+      d.update(1 / 60, { ...gas, throttle: 0 });
+      assert.ok(v.position.y < DECK + 1.5, `y ${v.position.y.toFixed(2)}`);
+    }
+    assert.ok(!v.crash, 'back on its wheels');
+    assert.ok(Math.abs(v.position.y - DECK) < 0.05);
+  });
+
+  it('keeps the camera of a car on the steep upper road out of the tunnel', () => {
+    const slope = 0.16;
+    const y = (x: number) => DECK + 3.4 - x * slope;
+    const roads = new RoadNetwork([line(7, [-60, y(-60), 0, 60, y(60), 0]), line(5, [0, DECK, HALF, 0, DECK, -HALF], { tunnel: {} })]);
+    const d = new Driving({ roads, terrainHeightAt: (x) => y(x), obstacles: { pushOut: () => undefined } });
+    d.active = true;
+    d.placeAt(-30, 0, -Math.PI / 2);
+    for (let i = 0; i < 60 * 20 && d.vehicle.position.x < 30; i++) {
+      d.update(1 / 60, gas);
+      const c = d.camera(1 / 60, 0, 0.3);
+      assert.ok(c.y > y(c.x) + 0.5, `over the road at x ${c.x.toFixed(1)} (${(c.y - y(c.x)).toFixed(2)})`);
+    }
+    assert.ok(d.vehicle.position.x >= 30);
+  });
+
+  it('carries the walker over an open mouth where the terrain is far below the road', () => {
+    const s = setup(3.6, false, 1.5);
+    const w = s.walker();
+    w.teleport(-15, s.top, 3);
+    for (let i = 0; i < 600; i++) {
+      w.step(1 / 60, 0.05, 0);
+      if (Math.abs(w.position.x) < sec.halfWidth) assert.ok(Math.abs(w.position.y - s.top) < 0.05, `at x ${w.position.x.toFixed(1)} (y ${w.position.y.toFixed(2)})`);
+    }
+    assert.ok(w.position.x > 14);
+  });
+
+  it('leaves the car on the deck where the hillside at the mouth is just above it', () => {
+    const { roads } = setup(3.2);
+    for (const bank of [0.3, 0.8, 1.5]) assert.equal(roads.groundAt(0, HALF - 1, DECK + 0.7, DECK + bank), DECK, `a bank of ${bank} m`);
+  });
+
+  it('does not fall to a junction inside the tunnel', () => {
+    const top = DECK + 3.5;
+    const file = {
+      format: 'yourmap-road-lines' as const, version: 1 as const,
+      lines: [
+        line(6, [-40, top, 0, 40, top, 0]),
+        line(3, [0, DECK, 20, 0, DECK, 0], { tunnel: {} }),
+        line(3, [0, DECK, 0, 0, DECK, -20], { tunnel: {} }),
+        line(3, [0, DECK, 0, 20, DECK, -10], { tunnel: {} }),
+      ],
+      junctions: [{ points: [0, DECK, 0, 2, DECK, 2, 2, DECK, -2, -2, DECK, -2, -2, DECK, 2] }],
+    };
+    const roads = RoadNetwork.fromFile(file);
+    for (let x = -4; x <= 4; x += 0.25) {
+      assert.ok(Math.abs(roads.groundAt(x, 0, top, top)! - top) < 1e-6, `on the road at x ${x}`);
+      assert.ok(Math.abs(roads.groundAt(x, 2.8, top, top)! - top) < 1e-6, `beside its middle at x ${x}`);
+    }
+    // on the hill, without a road on top
+    const hill = RoadNetwork.fromFile({ ...file, lines: file.lines.slice(1) });
+    assert.equal(hill.groundAt(0.5, 0, top, top), top);
+    assert.equal(hill.groundAt(0.5, 0, DECK, top), DECK);
+  });
+
+  it('keeps the car on the road into the mouth where a wider road passes over it', () => {
+    const top = DECK + 3.5;
+    const roads = new RoadNetwork([line(8, [-40, top, 0, 40, top, 0]), line(3, [0, DECK, 40, 0, DECK, 1])]);
+    // the bank between them is so high that the road above is not far over the ground
+    for (let z = 6; z > 1; z -= 0.25) assert.equal(roads.groundAt(0, z, DECK, top - 1), DECK, `at z ${z}`);
+    assert.equal(roads.groundAt(0, 2, top, top - 1), top, 'and the car above on its own');
+  });
+
+  it('leaves roads at about the same height to the one that is drawn on top', () => {
+    // the wheels are within reach of the narrow road only, but the two do not cross over each other
+    const roads = new RoadNetwork([line(8, [-40, DECK + 1.7, 0, 40, DECK + 1.7, 0]), line(3, [0, DECK + 1.4, 40, 0, DECK + 1.4, -40])]);
+    assert.equal(roads.groundAt(0, 1, DECK, DECK + 1.4), DECK + 1.7);
+  });
+});

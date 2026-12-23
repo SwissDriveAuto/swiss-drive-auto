@@ -49,3 +49,10 @@ test('a race made on a published block gets the stamp of one made on the same bl
   assert.ok(withSurvey.survey);
   assert.equal(stampDiffers(packageStamp(published), packageStamp(withSurvey)), '');
 });
+
+test('a published block has the race build of the same block served locally', () => {
+  const raceBuild = [{ id: '2592-1200', area: { minE: 2592000, minN: 1200000, maxE: 2608000, maxN: 1216000 }, groups: { terrain: 'aaaa0001', ground: 'aaaa0002' } }];
+  const raw = { format: WORLD_FORMAT, version: 2, origin: { e0: 2600000, n0: 1208000 }, grid: { originE: 2592000, originN: 1216000 }, terrain: { files: 'terrain/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 400, 900, 0]] }, ground: { files: 'ground/{level}/{x}_{y}.bin', size: 4, tiles: 1 }, raceBuild };
+  assert.deepEqual(sanitizeManifest(raw, ['terrain', 'ground']).manifest.raceBuild, raceBuild);
+  assert.deepEqual(sanitizeManifest(raw, ['terrain']).manifest.raceBuild, [{ ...raceBuild[0]!, groups: { terrain: 'aaaa0001' } }]);
+});

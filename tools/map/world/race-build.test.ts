@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { run } from '../../blocks/main.ts';
+import { writeGlb } from '../../house/gltf.ts';
+import { Mesh } from '../../house/mesh.ts';
+import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, withPackage, writeRaceBuild } from './race-build.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
+
+const lines = (width: number, name = 'Invented tunnel') => ({ format: 'yourmap-road-lines', version: 1, lines: [{ kind: '6m Strasse', width, points: [0, 1, 2, 3, 4, 5], tunnel: { name } }], junctions: [] });
+const portals = (open: number, name = 'Invented tunnel') => ({ format: 'yourmap-tunnels', version: 1, portals: [{ x: 1, y: 2, z: 3, open, name }], lines: 1, length: 10 });
+
+/** A tiny fictional block: a coarse and a fine terrain tile, one road, one house. */
+const manifest = {
+  format: 'yourmap-world',
+  version: 2,
+  origin: { e0: 2600000, n0: 1208000 },
+  area: { minX: -8000, maxX: 8000, minZ: -8000, maxZ: 8000 },
+  levels: [{ roadsFitted: false }, { roadsFitted: true }],
+  terrain: { files: 'terrain/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 1, 2, 1 | TILE_FLAG_REFINABLE | TILE_FLAG_GROUND], [1, 0, 0, 1, 2, TILE_FLAG_GROUND]] },
+  ground: { files: 'ground/{level}/{x}_{y}.bin', size: 4, tiles: 2 },
+  buildings: { level: 1, files: 'buildings/{x}_{y}.glb', tiles: [[0, 0, 1, 2, 1, 1]] },
+  roads: { level: 1, files: 'roads/{x}_{y}.glb', tiles: [[0, 0, 1, 2, 1, 1]] },
+  roadLines: { level: 1, files: 'roads/lines/{x}_{y}.json', tiles: [[0, 0, 1, 2, 1, 1]] },
+  tunnels: { files: ['roads/tunnels.json'], portals: 0, lines: 0, length: 0 },
+} as unknown as WorldManifest;
+
+const house = (height: number, generator: string) => {
+  const m = new Mesh();
+  m.triangle([1, height, 3], [7, 5, 6], [4, 8, 9], [0, 1, 0]);
+  return writeGlb([{ name: 'walls', mesh: m }], generator);
+};
+
+describe('race build', () => {
+  let map: string;
+  let dir: string;
+  const put = async (file: string, data: string | Uint8Array) => {
+    await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+    await writeFile(path.join(dir, file), data);
+  };
+  const ids = async () => (await raceBuildOf(dir, manifest)).groups;
+
+  before(async () => {
+    map = await mkdtemp(path.join(os.tmpdir(), 'race-build-'));
+    dir = path.join(map, '2592-1200');
+    for (const f of ['terrain/0/0_0.bin', 'terrain/1/0_0.bin', 'ground/0/0_0.bin', 'ground/1/0_0.bin', 'roads/0_0.glb']) await put(f, f);
+    await put('roads/lines/0_0.json', JSON.stringify(lines(6)));
+    await put('roads/tunnels.json', JSON.stringify(portals(4)));
+    await put('buildings/0_0.glb', house(2, 'one'));
+    await put('manifest.json', JSON.stringify(manifest));
+    await put('block.json', '{}');
+  });
+  after(() => rm(map, { recursive: true, force: true }));
+
+  it('names the block, what it covers and an id per group', async () => {
+    const b = await raceBuildOf(dir, manifest);
+    assert.equal(b.id, '2592-1200');
+    assert.deepEqual(b.area, { minE: 2592000, minN: 1200000, maxE: 2608000, maxN: 1216000 });
+    assert.deepEqual(Object.keys(b.groups), ['roads', 'tunnels', 'terrain', 'buildings', 'ground']);
+    for (const id of Object.values(b.groups)) assert.match(id, /^[0-9a-f]{8}$/);
+  });
+
+  it('keeps every id when nothing that a vehicle meets changes', async () => {
+    const was = await ids();
+    await put('roads/0_0.glb', 'another look of the road');
+    await put('terrain/0/0_0.bin', 'another terrain far away');
+    await put('terrain/1/0_0.bin', gzipSync('terrain/1/0_0.bin'));
+    await put('buildings/0_0.glb', house(2, 'two'));
+    // another name, and the same data written in another way
+    const { lines: roads, ...head } = lines(6, 'Renamed tunnel');
+    await put('roads/lines/0_0.json', JSON.stringify({ lines: roads.map((l) => Object.fromEntries(Object.entries({ ...l, kind: 'another name' }).reverse())), ...head }, null, 2));
+    await put('roads/tunnels.json', JSON.stringify(portals(4, 'Renamed tunnel')));
+    assert.deepEqual(await ids(), was);
+  });
+
+  it('changes the id of the group that changed, and no other', async () => {
+    const changes: [string, string, string | Uint8Array][] = [
+      ['roads', 'roads/lines/0_0.json', JSON.stringify(lines(7))],
+      ['tunnels', 'roads/tunnels.json', JSON.stringify(portals(5))],
+      ['terrain', 'terrain/1/0_0.bin', 'higher'],
+      ['buildings', 'buildings/0_0.glb', house(3, 'two')],
+      ['ground', 'ground/1/0_0.bin', 'paved'],
+    ];
+    for (const [group, file, data] of changes) {
+      const was = await ids();
+      await put(file, data);
+      const is = await ids();
+      assert.deepEqual(Object.keys(is).filter((g) => is[g] !== was[g]), [group], file);
+    }
+  });
+
+  it('is written into the manifest of a block built before it, by the command', async () => {
+    const lines: string[] = [];
+    assert.equal(await run(['race-build', '--map-dir', map], (l) => lines.push(l)), 0);
+    assert.match(lines[0]!, /2592-1200 {2}no race build/);
+    assert.equal(await readFile(path.join(dir, 'manifest.json'), 'utf8'), JSON.stringify(manifest), 'nothing written without --yes');
+    assert.equal(await run(['race-build', '--map-dir', map, '--yes'], () => {}), 0);
+    const { raceBuild, ...rest } = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')) as WorldManifest;
+    assert.deepEqual(rest, manifest);
+    assert.deepEqual(raceBuild, [await raceBuildOf(dir, manifest)]);
+    assert.equal((await writeRaceBuild(dir)).changed, false);
+    assert.equal(await run(['race-build', '--map-dir', path.join(map, 'none'), '--yes'], () => {}), 1);
+  });
+
+  it('goes from the manifest before a build changes the files', async () => {
+    const file = path.join(dir, 'manifest.json');
+    await writeRaceBuild(dir);
+    await dropRaceBuild(dir);
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), manifest);
+    await dropRaceBuild(path.join(map, 'none'));
+  });
+
+  it('is not written over a manifest that changed meanwhile', async () => {
+    const file = path.join(dir, 'manifest.json');
+    const newer = JSON.stringify({ ...manifest, imagery: 'written by a build' });
+    const was = await readFile(file, 'utf8');
+    await writeFile(file, newer);
+    await assert.rejects(replaceManifest(file, was, manifest), /the manifest changed/);
+    assert.equal(await readFile(file, 'utf8'), newer);
+    await writeFile(file, JSON.stringify(manifest));
+  });
+
+  it('counts a coarse tile that is not refined, as its finer ones are not all built', async () => {
+    const m = structuredClone(manifest);
+    m.terrain.tiles[0]![5] &= ~TILE_FLAG_REFINABLE;
+    const terrain = async (of: WorldManifest) => (await raceBuildOf(dir, of)).groups.terrain;
+    const [was, wasRefined] = [await terrain(m), await terrain(manifest)];
+    await put('terrain/0/0_0.bin', 'other heights');
+    assert.notEqual(await terrain(m), was);
+    assert.equal(await terrain(manifest), wasRefined);
+  });
+
+  it('is not written while the package is being built', async () => {
+    const lines: string[] = [];
+    const was = await readFile(path.join(dir, 'manifest.json'), 'utf8');
+    await withPackage(dir, async () => assert.equal(await run(['race-build', '--map-dir', map, '--yes'], (l) => lines.push(l)), 1));
+    assert.match(lines.join('\n'), /2592-1200 {2}failed: .*in use/);
+    assert.equal(await readFile(path.join(dir, 'manifest.json'), 'utf8'), was);
+  });
+
+  it('is made only of files inside the package', async () => {
+    const other = path.join(map, 'other.bin');
+    await writeFile(other, 'of another package');
+    await rm(path.join(dir, 'terrain/1/0_0.bin'));
+    await symlink(other, path.join(dir, 'terrain/1/0_0.bin'));
+    await assert.rejects(ids(), /leads outside/);
+    await rm(path.join(dir, 'terrain/1/0_0.bin'));
+    await assert.rejects(ids(), /missing/);
+    await put('terrain/1/0_0.bin', 'back');
+    await assert.rejects(raceBuildOf(dir, { ...manifest, tunnels: { files: ['../other.bin'] } } as unknown as WorldManifest), /refused path/);
+  });
+
+  it('loses the groups whose layers are not published', async () => {
+    const m = { ...manifest, raceBuild: [{ ...(await raceBuildOf(dir, manifest)) }] };
+    m.raceBuild[0]!.groups.later = 'aaaa0001';
+    assert.deepEqual(Object.keys(publishedRaceBuild(m, (l) => l !== 'ground' && l !== 'tunnels')![0]!.groups), ['roads', 'terrain', 'buildings', 'later'], 'the road lines keep theirs without the tunnels');
+    assert.equal(publishedRaceBuild(manifest, () => true), undefined);
+  });
+});

@@ -11,9 +11,10 @@
  * water areas, paved runways, aprons and platforms, streams, tracks and
  * paths, paved roads.
  */
-import type { Polygon, Rect } from '../../lib/geometry.ts';
+import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
-import { classifyRoad, type RoadAttributes } from '../roads.ts';
+import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
+import { classifyRoad, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
@@ -429,15 +430,19 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
       // the clearance reaches further than the painting: the lines within its range
       const qc = withClearance ? { minE: rect.minE - 40, minN: rect.minN - 40, maxE: rect.maxE + 40, maxN: rect.maxN + 40 } : q;
-      for (const row of rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'verkehrsbedeutung'], qc)) {
-        // as the road layer draws them: tunnels left out, bridges drawn, motorway lines moved to their carriageway
-        const c = classifyRoad(row as unknown as RoadAttributes);
-        if (typeof c === 'string' || !(row.geom instanceof Uint8Array)) continue;
-        for (const l of parseGpkg(row.geom).lines) {
-          const points = offsetLine(l, c.axisOffset);
-          roads.push({ width: c.width, cls: c.surface === 'paved' ? 'asphalt' : 'gravel', points });
-          clearLines.push({ points, hw: c.width / 2, ext: c.width / 2 + ROAD_SHOULDERS[c.surface], narrow: c.width < NARROW_PATH });
-        }
+      // as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle
+      const linesIn = (r: Rect): RoadLine[] =>
+        rows('tlm_strassen_strasse', ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'], r).flatMap((row) => {
+          const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes, { tunnels: true }) : 'other';
+          return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, points }));
+        });
+      let lines = linesIn(qc);
+      // where a carriageway lies depends on the roads it goes on in
+      if (lines.some((l) => l.axisOffset !== 0)) lines = shiftCarriageways(linesIn(pad(qc, SHIFT_REACH))).filter((l) => rectsOverlap(pointsBox(l.points), qc));
+      for (const { points, width, surface, tunnel } of lines) {
+        if (tunnel) continue;
+        roads.push({ width, cls: surface === 'paved' ? 'asphalt' : 'gravel', points });
+        clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
       // tracks and paths first, so paved roads win where they meet
       for (const r of roads.sort((a, b) => (a.cls === b.cls ? 0 : a.cls === 'gravel' ? -1 : 1))) {
@@ -468,21 +473,4 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   const tile: GroundTile = { size, a, b, trees: Uint16Array.from(trees) };
   if (withClearance) tile.clearance = clearanceField(rect, size, clearLines, src.buildings);
   return { tile, stats };
-}
-
-/** A polyline (flat E, N, H) moved `d` m to its right (a motorway carriageway drawn beside its line); unchanged when `d` is 0. */
-export function offsetLine(points: readonly number[], d: number): number[] {
-  if (d === 0) return [...points];
-  const n = points.length / 3;
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = Math.max(0, i - 1);
-    const b = Math.min(n - 1, i + 1);
-    const de = points[b * 3]! - points[a * 3]!;
-    const dn = points[b * 3 + 1]! - points[a * 3 + 1]!;
-    const l = Math.hypot(de, dn) || 1;
-    // right of the direction of travel (E east, N north): (dn, −de)
-    out.push(points[i * 3]! + (dn / l) * d, points[i * 3 + 1]! - (de / l) * d, points[i * 3 + 2]!);
-  }
-  return out;
 }

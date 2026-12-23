@@ -176,6 +176,8 @@ test('cut, build, build again without it', async (t) => {
   assert.deepEqual(m.osm, { objects: ['2026-02-03'] });
   assert.equal(m.attribution, `© swisstopo; ${OSM_CREDIT}`);
   assert.deepEqual(m.sources, plain.sources);
+  assert.ok(plain.raceBuild?.[0]?.groups.roads);
+  assert.deepEqual(m.raceBuild, plain.raceBuild, 'the objects do not change how a race drives');
   assert.equal(m.objects!.tiles.reduce((s, x) => s + x[4]!, 0), 2);
   const [x, y] = m.objects!.tiles[0]!;
   const file = path.join(base.out, `objects/${x}_${y}.json`);

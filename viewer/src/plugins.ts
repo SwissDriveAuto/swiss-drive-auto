@@ -9,6 +9,7 @@
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
 import type { Locale } from './i18n.ts';
+import type { RunBuild } from './race-build.ts';
 import type { RaceDoc, PackageStamp } from './race-model.ts';
 import type { BoardClass } from './race-rows.ts';
 import type { LeaderboardSource, RaceStatsLoader } from './race-board.ts';
@@ -72,6 +73,8 @@ export interface RaceFinishedEvent {
   /** A new best time of this player in this class, `vehicle`, `trees` and `realistic` (always false for a test drive). */
   record: boolean;
   stamp: PackageStamp;
+  /** The build of the map the run was driven on, per block (race-build.ts): keep it with the time. Absent on a map without race builds. */
+  build?: RunBuild;
   /** The race's physics (the trunks collided while `trees`). */
   physics: PhysicsOptions;
   /** Not the default rules: a realistic race, or without trees for at least a moment (`realistic || !trees`). */

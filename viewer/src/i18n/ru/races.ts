@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Расчётное время: {time} на {length} (до твоего первого заезда)',
   'races.time.typicalTip': { one: 'Твоё обычное время ({category}): {time}, медиана последнего {count} заезда (хранятся последние {kept})', few: 'Твоё обычное время ({category}): {time}, медиана последних {count} заездов (хранятся последние {kept})', many: 'Твоё обычное время ({category}): {time}, медиана последних {count} заездов (хранятся последние {kept})', other: 'Твоё обычное время ({category}): {time}, медиана последних {count} заезда (хранятся последние {kept})' },
   'races.time.bestTip': 'Твоё лучшее время ({category}): {time}',
+  'races.time.otherBuildTip': 'Показано на другой версии карты: дороги могли быть другими',
+  'races.time.buildBestTip': 'Твоё лучшее время на нынешней карте: {time}',
   'races.dest.start': 'Старт гонки «{name}»',
   'races.dest.teleport': 'старт гонки «{name}»',
 

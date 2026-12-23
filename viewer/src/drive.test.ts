@@ -291,6 +291,17 @@ describe('driving mode', () => {
     assert.equal(w.position.y, BASE + 1, 'and so does flying');
   });
 
+  it('leaves the vehicle with the headlights of a standing one', () => {
+    const d = new Driving(world());
+    const w = new Walker(ground);
+    w.position.set(8, BASE, -50);
+    d.enter(w, 0.4);
+    d.vehicle.vz = -80;
+    assert.ok(d.headlights().speed > 70);
+    d.exit(w);
+    assert.equal(d.headlights().speed, 0);
+  });
+
   it('says so when there is no road near', () => {
     const d = new Driving(world());
     const w = new Walker(ground);

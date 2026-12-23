@@ -8,8 +8,7 @@ import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises
 import { availableParallelism, freemem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { Rect } from '../../lib/geometry.ts';
-import { rectsOverlap } from '../../lib/geometry.ts';
+import { pad, rectsOverlap, type Rect } from '../../lib/geometry.ts';
 import { readEnvelope } from '../citygml.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
@@ -19,8 +18,10 @@ import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type Wor
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
+import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
+import { dropRaceBuild, withPackage, writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
 import { dropJobs, hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
@@ -36,7 +37,7 @@ import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 12, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 5, objects: 1, address: 2, dhm25: 1, 'roads-national': 13, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 13, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 1, address: 2, dhm25: 1, 'roads-national': 14, 'address-national': 2 } as const;
 
 export type Layer = 'terrain' | 'imagery' | 'buildings' | 'roads' | 'far' | 'map' | 'ground' | 'address' | 'objects';
 export const LAYERS: readonly Layer[] = ['terrain', 'imagery', 'buildings', 'roads', 'far', 'map', 'ground', 'address', 'objects'];
@@ -140,7 +141,6 @@ export function defaultJobs(): number {
   return Math.max(1, Math.min(availableParallelism() - 2, Math.floor(freemem() / WORKER_MEMORY)));
 }
 
-const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
 
 /** The fingerprints of the raster tiles overlapping `rect`, as one string. */
 function rasterKey(tiles: readonly RasterTile[], rect: Rect): string {
@@ -198,6 +198,12 @@ function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: 
 }
 
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
+  if (opts.dryRun) return buildPackage(opts);
+  await mkdir(opts.out, { recursive: true });
+  return withPackage(path.resolve(opts.out), () => buildPackage(opts));
+}
+
+async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> {
   const log = opts.log ?? (() => {});
   const shape: WorldShape = { ...DEFAULT_SHAPE, ...opts.shape };
   const { files, origin, area } = opts;
@@ -574,8 +580,12 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
       });
   }
 
+  const preview = previewJobs(jobs, state, out);
+  const drawsRoads = (['roads', 'roads-national', 'ground'] as const).some((k) => preview[k]?.build);
+  // (the names the import gives its files; swisstopo's have their own user_version)
+  if (tlm && drawsRoads && path.basename(tlm.file).startsWith('osm_') && hasOldImportLines(await extractFirstEntry(tlm.file, log)))
+    throw new Error(`${path.basename(tlm.file)} was imported from OpenStreetMap by an earlier version: its motorways would lie up to 5 m beside their place. Import the area again (npm run osm:import, see tools/osm-import/README.md), then build.`);
   if (opts.dryRun) {
-    const preview = previewJobs(jobs, state, out);
     const manifest = JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest;
     return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
   }
@@ -590,6 +600,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
   let run: RunSummary;
   try {
+    await dropRaceBuild(out);
     run = await runJobs(jobs, state, out, exec.run, {
       concurrency: opts.inProcess ? 1 : concurrency,
       ...(opts.maxMinutes !== undefined ? { deadlineMs: opts.maxMinutes * 60000 } : {}),
@@ -604,10 +615,21 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     await exec.close();
   }
   for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
-  const manifest = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere, noObjects });
+  const written = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere, noObjects });
   // (after the manifest: it no longer names them)
   for (const f of gone) await rm(path.join(out, f), { force: true });
   if (layers.has('objects')) for (const line of countLines(addCounts(plan.cells.map((c) => (state.jobs[`objects:${c.id}`]?.result.counts as Record<string, ObjectCounts> | undefined) ?? {})))) log(line);
+  if (run.failed.length || run.left) {
+    log('the manifest has no race build: the build is not complete');
+    return { manifest: written, run, plan };
+  }
+  const manifest = await writeRaceBuild(out).then(
+    (r) => r.manifest,
+    (err: unknown) => {
+      log(`the manifest has no race build: ${err instanceof Error ? err.message : String(err)}`);
+      return written;
+    },
+  );
   return { manifest, run, plan };
 }
 
@@ -909,6 +931,7 @@ export function addressManifest(plan: WorldPlan, state: BuildState): AddressMani
  * that this build does not write (a layer added by another tool or another
  * build of the same package), so builds of different layers do not drop each other's keys. The layers in `without` go,
  * with their entries in `osm`, whose credit stays as long as another layer needs it.
+ * Only the race build goes: it names the files before this build, and is made again at its end (race-build.ts).
  */
 export async function writeMergedManifest(out: string, manifest: WorldManifest, without: readonly 'objects'[] = []): Promise<WorldManifest> {
   const file = path.join(out, 'manifest.json');
@@ -920,6 +943,7 @@ export async function writeMergedManifest(out: string, manifest: WorldManifest, 
     // none yet
   }
   const merged = { ...old, ...manifest } as WorldManifest;
+  delete merged.raceBuild;
   const osm: OsmRecord = { ...(old.osm as OsmRecord | undefined), ...manifest.osm };
   for (const l of without) {
     delete merged[l];

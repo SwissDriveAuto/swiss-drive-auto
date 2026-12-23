@@ -59,6 +59,7 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
+import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
@@ -325,7 +326,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
-  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny');
+  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
 
   const rig = new Group(); // at the feet; the camera is the head
   const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -514,7 +515,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     graphics.setShadows(o.shadows);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
-    graphics.setLook(o.snowing ? 'snowing' : 'sunny');
+    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
     if (o.resolution !== resolution) {
       resolution = o.resolution;
       // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
@@ -581,7 +582,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
     const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), tabs });
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), get build() { return races?.mapBuild; }, tabs });
   }
   /** The players of this computer (players.ts), with a user store and the feature on. */
   const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;
@@ -695,7 +696,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The motorbike's look, on the player's bike and on the ghost. */
   function useBikeLook(o: Options): void {
     const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
-    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root);
+    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
     races?.scene.ghost.setBikeLook(look);
   }
 
@@ -778,7 +779,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ground.name = 'ground';
       roots.push(ground);
     }
-    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground' });
+    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground', ...(r.name === 'ground' ? {} : { lamps: 'rooms' }) });
     scene.add(...roots);
     // The house is static: compute matrices once.
     for (const root of roots) {
@@ -802,7 +803,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         model.name = 'interior';
         house.add(model);
         interior = prepareInterior(model);
-        graphics.adopt(model);
+        graphics.adopt(model, { lamps: 'rooms' });
         const { bounds, collider: furniture } = interior;
         if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
       } catch (error) {
@@ -888,6 +889,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldArea = { size, atmosphere: { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) } };
       graphics.setArea(size, e, worldArea.atmosphere);
       worldEdge = new WorldEdge();
+      graphics.dimAtNight(worldEdge.material);
       worldEdge.update(w);
       scene.add(worldEdge.root);
       camera.far = 60000;
@@ -972,9 +974,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walker.flyFloor = (x, z, y) => {
         if (overHouse(x, z)) return undefined;
         // in a road tunnel its deck, not the hill above
-        const tube = y === undefined ? undefined : worldPkg?.network.tubeAt(x, z, y, 1);
-        if (tube) return tube.deck + FLY_CLEARANCE;
         const g = v.terrainHeightAt(x, z);
+        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
+        if (tube) return tube.deck + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
@@ -1272,7 +1274,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const t = v.terrainHeightAt(x, z);
       if (t === undefined) return undefined;
       // a junction on a bridge is meant, not the road under it
-      return driving?.groundAt(x, z, Math.max(t, driving.world.roads.junctionAt(x, z) ?? t)) ?? t;
+      const near = Math.max(t, driving?.world.roads.junctionAt(x, z) ?? t);
+      // over a low tunnel without a road on top, the road in the tunnel
+      const tube = driving?.world.roads.tubeAt(x, z, near);
+      const level = tube && !driving!.world.roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near;
+      return driving?.groundAt(x, z, level) ?? t;
     };
     const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
@@ -1284,9 +1290,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return address ? townNear(await address.load(x, z, TOWN_REACH), x, z) : '';
       },
       stamp,
+      raceBuilds: () => worldPkg?.manifest.raceBuild,
       scene,
       world,
-      adopt: (root) => graphics.adopt(root),
+      adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
+      keepBright: (root) => graphics.lightTree(root, 'marks'),
       groundAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
@@ -1351,7 +1359,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           plugins.events.emit(e.type === 'ready' ? 'raceReady' : 'raceStarted', ev);
           return;
         }
-        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, physics, physicsModified: e.realistic || !e.trees };
+        const ev: RaceFinishedEvent = { raceId: e.race.id, race: e.race, vehicle: e.vehicle, trees: e.trees, realistic: e.realistic, start: e.start, counts: e.counts, time: e.time, splits: e.splits, record: e.record, stamp, ...(e.build ? { build: e.build } : {}), physics, physicsModified: e.realistic || !e.trees };
         plugins.events.emit('raceFinished', ev);
         // told after the earlier runs are saved: the player may have left or started again meanwhile
         if (r.run?.run.state === 'finished') showFinished(ev);
@@ -1789,8 +1797,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       },
     );
-    graphics.adopt(d.model.root);
-    graphics.adopt(d.bikeModel.root);
+    graphics.adopt(d.model.root, { lamps: 'vehicle' });
+    graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
     scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
       hud.setNote(t(`game.crash.${cause}`));
@@ -2198,6 +2206,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
   }
 
+  /** The headlights of the vehicle in use, also where it was left, and whether it stands in a tunnel. */
+  function vehicleLight(): { headlights?: HeadlightPose; inTunnel?: boolean } {
+    if (!driving?.placed) return {};
+    const { x, y, z } = driving.vehicle.position;
+    return { headlights: driving.headlights(), inTunnel: !!driving.world.roads.tubeAt(x, z, y + 0.5) };
+  }
+
   let houseInside: OpeningBox | undefined;
 
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
@@ -2365,7 +2380,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
     markProgress();
     cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -2588,7 +2603,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           surface: v.surface,
           grounded: v.grounded,
           hit: v.hit,
-          ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          ground: driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
           /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
           topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
           treeCollisions: worldPkg?.treeCollisions,

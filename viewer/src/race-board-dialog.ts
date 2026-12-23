@@ -1,23 +1,26 @@
 /**
  * A race's "All times" dialog: its leaderboard over everything (the 3D view and the map). A filter picks "All
  * categories" or one category (each with its marker, plays and last play); the table has one row per player with the
- * best time and the runs, the player's own row highlighted ("Jump to me" shows its page), in pages. It opens on "All
+ * best time (marked when it was driven on another build of the map) and the runs, the player's own row highlighted ("Jump to me" shows its page), in pages. It opens on "All
  * categories" below `BOARD_MANY_PLAYS` plays, else on the category played most. The rows come from a
  * `LeaderboardSource` (a host's, or the player's own results); a host may add tabs. Escape or the × closes it; while it
  * is open it takes the key presses, so the game does not act on them.
  */
 import { BOARD_PAGE_SIZE, formatDay, openingClass, type BoardCategory, type BoardEntry, type BoardPage, type LeaderboardSource } from './race-board.ts';
+import { compareBuilds, type RunBuild } from './race-build.ts';
 import { classKey, formatRaceTime, type RaceClass } from './race-model.ts';
 import { classMarker, RACE_CLASSES } from './race-rows.ts';
 import { button, el, markerOf, pageOf } from './race-map.ts';
 import type { PluginPage } from './plugins.ts';
 import { activeLocale, t } from './locale.ts';
-import { closeButton, titleRow } from './ui-buttons.ts';
+import { closeButton, iconMark, titleRow } from './ui-buttons.ts';
 
 /** What the dialog shows: the race's name, its source and a host's extra tabs. */
 export interface BoardDialogInput {
   name: string;
   source: LeaderboardSource;
+  /** The build of the map now: times driven on another one are marked. Read for each page (blocks can join meanwhile). */
+  build?: RunBuild | undefined;
   tabs?: readonly PluginPage[];
 }
 
@@ -248,7 +251,7 @@ export class LeaderboardDialog {
     if (this.status === 'loading') parts.push(el('p', { className: 'small board-status', textContent: t('races.board.loading') }));
     else if (this.status === 'failed') parts.push(el('p', { className: 'small board-status', textContent: t('races.board.failed') }));
     else if (data && !data.entries.length) parts.push(el('p', { className: 'small board-status', textContent: t('races.board.empty') }));
-    if (data?.entries.length && this.status !== 'failed') parts.push(this.table(data.entries));
+    if (data?.entries.length && this.status !== 'failed') parts.push(...this.table(data.entries));
     if (this.status !== 'failed' && data) {
       const span = pageOf(data.total, this.page, BOARD_PAGE_SIZE);
       if (span.pages > 1) parts.push(this.pager(span, data.total));
@@ -290,8 +293,10 @@ export class LeaderboardDialog {
   }
 
   /** Rank, player, category ("All categories" only), best time, runs; the player's own row highlighted. */
-  private table(entries: readonly BoardEntry[]): HTMLTableElement {
+  private table(entries: readonly BoardEntry[]): HTMLElement[] {
     const all = !this.only;
+    const other = (e: BoardEntry): boolean => compareBuilds(e.build, this.input?.build, e.class) === 'other';
+    const tip = t('races.time.otherBuildTip');
     const th = (className: string, text: string) => el('th', { className, scope: 'col', textContent: text });
     const runs = new Intl.NumberFormat(activeLocale());
     const rows = entries.map((e) => {
@@ -302,18 +307,20 @@ export class LeaderboardDialog {
         el('td', { className: 'bc-rank', textContent: String(e.rank) }),
         el('td', { className: 'bc-player', textContent: e.player }),
         ...(all ? [el('td', { className: 'bc-class' }, markerOf(marker))] : []),
-        el('td', { className: 'bc-time', textContent: formatRaceTime(e.time) }),
+        el('td', { className: 'bc-time' }, ...(other(e) ? [iconMark('history', tip), ' '] : []), formatRaceTime(e.time)),
         el('td', { className: 'bc-runs', textContent: runs.format(e.runs) }),
       );
       if (e.me) tr.setAttribute('aria-current', 'true');
       return tr;
     });
-    return el(
+    const table = el(
       'table',
       { className: 'board-table' },
       el('thead', {}, el('tr', {}, th('bc-rank', t('races.board.rank')), th('bc-player', t('races.board.player')), ...(all ? [th('bc-class', t('races.board.category'))] : []), th('bc-time', t('races.board.time')), th('bc-runs', t('races.board.runs')))),
       el('tbody', {}, ...rows),
     );
+    // the mark in words too: a phone shows no tooltip
+    return entries.some(other) ? [table, el('p', { className: 'small board-status' }, iconMark('history', ''), ` ${tip}`)] : [table];
   }
 
   private pager(span: ReturnType<typeof pageOf>, total: number): HTMLElement {

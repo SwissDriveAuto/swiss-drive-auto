@@ -131,6 +131,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'zăpada acoperă peisajul în aspectul de joc; imaginile aeriene rămân fără zăpadă, iar condusul nu se schimbă',
   'settings.option.snowing.label': 'Ninsoare',
   'settings.option.snowing.note': 'cer cenușiu și zăpadă care cade în loc de soare; condusul nu se schimbă',
+  'settings.option.night.label': 'Noapte',
+  'settings.option.night.note': 'luna și stelele în loc de soare, cu farurile aprinse; condusul nu se schimbă',
   'settings.option.treeSeason.label': 'Anotimpul copacilor',
   'settings.option.treeSeason.note': 'frunzele foioaselor în aspectul de joc: automat arată copaci desfrunziți când „{xmas}” este activată, altfel copaci de vară; coniferele rămân verzi, iar condusul nu se schimbă',
   'settings.option.treeSeason.choice.auto': 'Automat',

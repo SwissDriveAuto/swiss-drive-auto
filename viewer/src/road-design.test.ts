@@ -21,9 +21,9 @@ const first = line(0, 0, 100, 0, NAV_FLAG.car | NAV_FLAG.oneway);
 const g = graph(first, line(100, 0, 200, 0), line(100, 0, 100, 80), line(100, 80, 200, 0), line(0, 8, 100, 8), line(50, -50, 50, 50));
 const at = (x: number, z = 0) => g.projections(x, z, 0.1)[0]!;
 const path = selection(g, [at(20), at(160)], style)!;
-function ribbon(l: GraphLine, over: Partial<RoadLine> = {}, rect = area) {
+function ribbon(l: GraphLine, over: Partial<RoadLine> = {}, rect = area, others: RoadLine[] = []) {
   const net = buildRoadNetwork(
-    [{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, markings: 'centre-dashed-edges', axisOffset: 0, points: l.points, ...over }],
+    [{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, markings: 'centre-dashed-edges', axisOffset: 0, points: l.points, ...over }, ...others],
     area,
     { heightAt: () => 500 },
   );
@@ -105,8 +105,35 @@ describe('Road design', () => {
     assert.deepEqual(painted(design.bind(ribbon(a, over))!), [20, 100, 0, 80]);
     assert.equal(design.bind(ribbon(b, over)), undefined);
   });
+  it('follows an expressway beside its line, and a carriageway on its way back to the line, also in packages from before', () => {
+    const roads = (cls: GraphLine['cls'], ramp = false) => graph({ ...first, cls }, { ...line(100, 0, 0, 0, 3), cls }, ...(ramp ? [{ ...line(100, 0, 200, 0, 3), cls: 'ramp' as const }] : []));
+    const expressway = { kind: 'Autostrasse', width: 9, markings: 'lanes-edges' as const };
+    // moved 4 m to the right, as the build does now, or drawn on its line as before
+    for (const axisOffset of [4, 0]) {
+      const design = new RibbonDesign(roads('expressway'), path.slice(0, 1));
+      assert.deepEqual(painted(design.bind(ribbon(first, { ...expressway, axisOffset }))!), [20, 100, 0, 80], `offset ${axisOffset}`);
+      assert.equal(design.skipped, false);
+    }
+    assert.equal(new RibbonDesign(roads('expressway'), path.slice(0, 1)).bind(ribbon(line(100, 0, 0, 0, 3), { ...expressway, axisOffset: 4 })), undefined, 'not the opposite carriageway');
+    // both come back to their line at x = 100, where a ramp goes on
+    for (const [cls, over] of [['expressway', { ...expressway, axisOffset: 4 }], ['motorway', { kind: 'Autobahn', width: 11, axisOffset: 5, markings: 'motorway' as const }]] as const) {
+      const design = new RibbonDesign(roads(cls, true), path.slice(0, 1));
+      const ramp: RoadLine = { kind: 'Ausfahrt', surface: 'paved', width: 6, carried: false, markings: 'edges', axisOffset: 0, points: line(100, 0, 200, 0).points };
+      const [from, to, start, end] = painted(design.bind(ribbon(first, over, area, [ramp]))!) as [number, number, number, number];
+      assert.ok(Math.abs(from - 20) < 0.4 && Math.abs(to - 100) < 0.05 && start < 0.01 && Math.abs(end - 80) < 0.01, `${cls}: ${[from, to, start, end]}`);
+      assert.equal(design.skipped, false, cls);
+    }
+  });
+  it('takes a wide one-way road of an older package for itself, not for the expressway beside it', () => {
+    // the expressway 4 m to the left of the road, where a moved carriageway has its line
+    const road = { ...line(0, 4, 100, 4, 3), cls: 'road8' as const };
+    const roads = graph({ ...first, cls: 'expressway' }, road);
+    const wide = ribbon(road, { kind: '10m Strasse', width: 9, markings: 'lanes-edges' });
+    assert.equal(new RibbonDesign(roads, path.slice(0, 1)).bind(wide), undefined, 'the style of the expressway');
+    assert.deepEqual(painted(new RibbonDesign(roads, [{ ...path[0]!, edge: 1 }]).bind(wide)!), [20, 100, 0, 80]);
+  });
   it('gives the strips where roads merge the road\'s surface, without its lines', () => {
-    for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }]] as const) {
+    for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }], ['expressway', { width: 9, axisOffset: 4, markings: 'lanes-edges' as const }]] as const) {
       const road = { ...first, cls };
       const net = buildRoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, markings: 'centre-dashed-edges', axisOffset: 0, points: road.points, ...over }], area, { heightAt: () => 500 });
       const l = net.lines[0]!;

@@ -243,6 +243,9 @@ export class Stitch {
         length: withTunnels.reduce((a, p) => a + p.manifest.tunnels!.length, 0),
       };
     } else delete m.tunnels;
+    const raceBuild = P.flatMap((p) => p.manifest.raceBuild ?? []);
+    if (raceBuild.length) m.raceBuild = raceBuild;
+    else delete m.raceBuild;
     const address = this.mergeAddress();
     if (address) m.address = address;
     else delete m.address;

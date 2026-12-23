@@ -15,9 +15,11 @@ import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
 import { creditsIn, mergeAttributions } from '../lib/credits.ts';
 import { currentCredits, lacksOpenRoads, OPEN_DATA_COLLECTION, OSM_CREDIT, osmDatasets, surveyDatasets, termsOf, withOsmCredit, withSurveyCredits, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
+import { packageFile } from '../lib/package-path.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type OsmRecord, type SurveyRecord, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
 import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
+import { publishedRaceBuild } from '../map/world/race-build.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
 import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type PlaceOverviewPart } from './place-overview.ts';
 
@@ -62,6 +64,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   tunnels: 'layer',
   address: 'layer',
   objects: 'layer',
+  raceBuild: 'keep', // the groups of layers not published are taken out; race results name it
 };
 
 /** Where the open tools that build the layers are. */
@@ -95,14 +98,6 @@ export interface BlockPlan {
 const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 const json = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-const SAFE_PATH = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$/;
-
-/** Refuses a package path that could leave the block folder or is not a plain relative path. */
-export function checkPackagePath(p: string): string {
-  if (!SAFE_PATH.test(p) || p.split('/').some((s) => s === '.' || s === '..')) throw new Error(`refused path ${JSON.stringify(p)}: not a plain path inside the block`);
-  return p;
-}
 
 /** A local path (also inside a sentence), a Windows path, a URL, an e-mail address or a parent folder. */
 const LOCAL_STRING = /(^|[\s([{'"=:,;])[/~]|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
@@ -203,6 +198,11 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     let cleared = 0;
     for (const t of m.terrain.tiles) if (t[5] & TILE_FLAG_GROUND) (t[5] &= ~TILE_FLAG_GROUND), cleared++;
     if (cleared) changed.push(`terrain: ground flags cleared on ${cleared} tiles`);
+  }
+  const raceBuild = publishedRaceBuild(m, (l) => !Object.hasOwn(raw, l) || layers.includes(l as Layer));
+  if (raceBuild) {
+    if (JSON.stringify(raceBuild) !== JSON.stringify(m.raceBuild)) changed.push('raceBuild: the layers not published taken out');
+    m.raceBuild = raceBuild;
   }
   // (the credit WorldCover asks for has a slash between two spaces: that text alone is known to be no path)
   checkNoLocalStrings(typeof m.attribution === 'string' ? { ...m, attribution: m.attribution.replaceAll(WORLDCOVER_CREDIT, WORLDCOVER_CREDIT.replace(' / ', ', ')) } : m, '');
@@ -322,15 +322,12 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
   const seen = new Set<string>();
   for (const [layer, list] of published) {
     for (const p of list) {
-      checkPackagePath(p);
       if (seen.has(p)) continue;
       seen.add(p);
+      const real = await packageFile(dir, p).catch((err: Error) => {
+        throw new Error(`${block}: ${err.message}`);
+      });
       const type = contentTypeFor(p);
-      const abs = path.join(dir, ...p.split('/'));
-      const st = await lstat(abs).catch(() => undefined);
-      if (!st) throw new Error(`${block}: ${p} is referenced by the manifest but missing`);
-      const real = await realpath(abs);
-      if (!real.startsWith(dir + path.sep)) throw new Error(`${block}: ${p} leads outside the block folder`);
       const target = path.relative(dir, real).split(path.sep).join('/');
       const why = forbidden(p) ?? forbidden(target);
       if (why) throw new Error(`${block}: ${p}${target !== p ? ` (a link to ${target})` : ''} is referenced by the published layer ${layer} but is excluded (${why})`);

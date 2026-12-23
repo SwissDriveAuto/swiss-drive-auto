@@ -12,7 +12,7 @@ import { blockRect, type Block } from '../lib/blocks.ts';
 import { LV95 } from '../lib/crs.ts';
 import { formatBytes } from '../lib/format.ts';
 import { featuresChecksum, LOCAL_SRS, LV95_SRS, writePackage, type FeatureRow } from '../lib/geopackage-write.ts';
-import type { Rect } from '../lib/geometry.ts';
+import { pad, type Rect } from '../lib/geometry.ts';
 import { footOf } from '../lib/polyline.ts';
 import { featuresInRect } from '../map/geopackage.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
@@ -37,7 +37,7 @@ const TUNNEL_REACH = 10;
 /** The road of an extract is read this far beyond the area, m. */
 const READ_MARGIN = 300;
 
-const pad = (r: Rect, m: number): Rect => ({ minE: r.minE - m, minN: r.minN - m, maxE: r.maxE + m, maxN: r.maxN + m });
+
 const inside = (r: Rect, e: number, n: number): boolean => e >= r.minE && e < r.maxE && n >= r.minN && n < r.maxN;
 
 const UNMARKED = new Set(['unmarked', 'informal', 'no']);

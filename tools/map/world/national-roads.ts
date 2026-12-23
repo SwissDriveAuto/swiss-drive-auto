@@ -83,6 +83,23 @@ export function selectNationalRoads(gpkg: string): NationalRoads {
   }
 }
 
+/** The rows of `tlm_strassen_strasse` (COLUMNS and `geom`) within `reach` m of the ends of lines (flat E, N, H): the roads they meet, selected or not. */
+export function rowsAtEnds(gpkg: string, lines: readonly (readonly number[])[], reach: number): Record<string, unknown>[] {
+  const db = new DatabaseSync(gpkg, { readOnly: true });
+  try {
+    const have = new Set((db.prepare(`PRAGMA table_info(${ROADS_TABLE})`).all() as { name: string }[]).map((c) => c.name));
+    const cols = COLUMNS.filter((c) => have.has(c))
+      .map((c) => `t."${c}"`)
+      .join(', ');
+    const at = db.prepare(`SELECT r.id AS row, ${cols}, t.geom FROM ${ROADS_TABLE} t JOIN rtree_${ROADS_TABLE}_geom r ON t.rowid = r.id WHERE r.minx <= ? AND r.maxx >= ? AND r.miny <= ? AND r.maxy >= ?`);
+    const out = new Map<unknown, Record<string, unknown>>();
+    for (const p of lines) for (const i of [0, p.length - 3]) for (const r of at.all(p[i]! + reach, p[i]! - reach, p[i + 1]! + reach, p[i + 1]! - reach) as Record<string, unknown>[]) out.set(r.row, r);
+    return [...out.values()];
+  } finally {
+    db.close();
+  }
+}
+
 /** The bounding box of a row's geometry (LV95), or undefined without one. */
 export function rowBox(r: Record<string, unknown>): { minE: number; minN: number; maxE: number; maxN: number } | undefined {
   if (!(r.geom instanceof Uint8Array)) return undefined;

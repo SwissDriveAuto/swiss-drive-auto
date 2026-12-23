@@ -95,7 +95,7 @@ export class DriveHud {
   /** The chevron over the next gate, or the arrow at the screen edge towards it, with the distance. */
   private placeGuide(d: Driving, t: GuideTarget, look: NonNullable<GuideTarget['look']>, camera: PerspectiveCamera): void {
     const v = d.vehicle;
-    const ground = d.groundAt(t.x, t.z, v.position.y) ?? v.position.y;
+    const ground = d.groundAt(t.x, t.z, v.position.y, v.level) ?? v.position.y;
     const lift = t.width !== undefined ? t.width / 2 + GUIDE_LIFT : BEACON_LIFT;
     camera.updateWorldMatrix(true, false);
     const a = this.anchor.set(t.x, ground + lift, t.z).applyMatrix4(camera.matrixWorldInverse);
