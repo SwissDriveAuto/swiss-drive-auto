@@ -138,16 +138,15 @@ test('a street under a motorway joins no bridge above it', async () => {
 });
 
 test('the arm that a roundabout had before goes where the new one leads there', async () => {
-  // a ring on a street, whose arm leaves from the junction with a side road and bends to the north
-  const ring = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [10 + i, [18 * Math.cos((i * Math.PI) / 6), 18 * Math.sin((i * Math.PI) / 6)] as const]));
-  const map = osm({ ...ring, 1: [-400, 0], 2: [-60, 0], 3: [-35, 14], 4: [400, 0], 7: [-60, -400] }, { 1: [MAIN, [1, 2]], 2: [MAIN, [2, 3, 15]], 3: [MAIN, [10, 4]], 4: [{ highway: 'tertiary' }, [2, 7]], 5: [{ ...MAIN, junction: 'roundabout' }, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 10]] });
-  const rows = [row('west', [[-400, 0], [-60, 0]]), row('middle', [[-60, 0], [0, 0]]), row('east', [[0, 0], [400, 0]]), row('side', [[-60, 0], [-60, -400]])];
+  // a ring on a street, with its middle beside it: its arms leave the street and end where the old one does not
+  const ring = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [10 + i, [14 * Math.cos((i * Math.PI) / 6), -5 + 14 * Math.sin((i * Math.PI) / 6)] as const]));
+  const map = osm({ ...ring, 1: [-400, 0], 2: [-46, 0], 3: [46, 0], 4: [400, 0], 5: [0, -150], 8: [-12, 60] }, { 1: [MAIN, [1, 2]], 2: [{ ...MAIN, oneway: 'yes' }, [2, 17]], 3: [{ ...MAIN, oneway: 'yes' }, [21, 3]], 4: [MAIN, [3, 4]], 6: [{ highway: 'tertiary' }, [19, 5]], 7: [{ highway: 'service', name: 'Hof' }, [15, 8]], 5: [{ ...MAIN, junction: 'roundabout' }, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 10]] });
+  const rows = STREET;
   const [{ group, replacement }] = (await run(map, rows)) as [GroupResult];
   assert.equal(group.kept, undefined);
   const after = editedRows(rows, editsOfCut({ groups: [], ...replacement! }, 2056)!, ['uuid', 'kreisel'], AROUND);
   const atRing = new Set(after.filter((r) => r.kreisel === 'Wahr').flatMap((r) => [node(lineOf(r), false), node(lineOf(r), true)]));
-  assert.deepEqual(after.filter((r) => r.kreisel !== 'Wahr' && [false, true].some((end) => atRing.has(node(lineOf(r), end)))).map((r) => (r.uuid as string).split('-')[0]).sort(), ['east', 'osm2']);
-  assert.ok(!after.some((r) => r.uuid === 'middle'), 'nothing of it is left');
+  assert.deepEqual(after.filter((r) => r.kreisel !== 'Wahr' && [false, true].some((end) => atRing.has(node(lineOf(r), end)))).map((r) => (r.uuid as string).split('-')[0]).sort(), ['osm2', 'osm3', 'osm6']);
 });
 
 test('a ramp far below its carriageway, and a farm track that would end, keep the place as it is', async () => {
