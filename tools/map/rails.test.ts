@@ -39,6 +39,13 @@ describe('the railway lines of a GeoPackage', () => {
     const src = readRails(file, area);
     assert.deepEqual(src.lines.map((l) => [l.on, l.narrow, !!l.dual, !!l.open]), [[undefined, false, false, false], ['street', true, false, false], ['bridge', false, false, false], ['tunnel', false, false, false], ['bridge', false, true, false], ['tunnel', false, false, true]]);
     assert.deepEqual(src.stops.map((s) => [s.name, s.narrow]), [['Musterwil', false]]);
+    // a narrow track far under the station is nearer, but not its own
+    const deep = path.join(dir, 'deep.gpkg');
+    writeRailway(deep, [[[E, N + 1, 440], [E + 500, N + 1, 440]], [[E, N + 8, 501], [E + 500, N + 8, 501]]], [{ name: 'Musterwil', e: E + 200, n: N, h: 500 }]);
+    const edit = new DatabaseSync(deep);
+    edit.exec("UPDATE tlm_oev_eisenbahn SET objektart = 'Schmalspur' WHERE id = 1; CREATE TABLE tlm_strassen_strasse AS SELECT * FROM tlm_oev_eisenbahn WHERE 0; CREATE VIRTUAL TABLE rtree_tlm_strassen_strasse_geom USING rtree(id, minx, maxx, miny, maxy); ALTER TABLE tlm_strassen_strasse ADD COLUMN belagsart TEXT; ALTER TABLE tlm_strassen_strasse ADD COLUMN kunstbaute TEXT; ALTER TABLE tlm_strassen_strasse ADD COLUMN richtungsgetrennt TEXT; ALTER TABLE tlm_strassen_strasse ADD COLUMN kreisel TEXT; ALTER TABLE tlm_strassen_strasse ADD COLUMN verkehrsbedeutung TEXT; ALTER TABLE tlm_strassen_strasse ADD COLUMN name TEXT; ALTER TABLE tlm_strassen_strasse ADD COLUMN uuid TEXT");
+    edit.close();
+    assert.equal(buildRails(readRails(deep, area), { ...area, minN: N - 100 }, origin)!.file.stations[0]!.stops.length, 1);
   });
 });
 
@@ -183,6 +190,45 @@ describe('rail paths', () => {
     const at = streets.map(([a, b]) => [Math.round(pts(file.paths[0]!)[0]![0] ? 4000 - b : a), Math.round((b - a) * 10) / 10]).sort((p, q) => p[0]! - q[0]!);
     assert.deepEqual(at, [[497, 11.8], [2993, 13]]);
     assert.deepEqual(file.paths[0]!.spans.map((s) => s[0]), file.paths[0]!.spans.map((s) => s[0]).sort((a, b) => a - b));
+  });
+
+  it('brings the track to the height of the built road at a crossing, and back beside it', () => {
+    const road = { points: [E + 1000, N + 400, 500.5, E + 1000, N + 600, 500.5], width: 6, carried: false };
+    const src = source([line([[0, 500, 500], [4000, 500, 500]])], { roads: [road] });
+    const at = (f: RailsFile): number[] => [900, 998, 1002, 1100].map((x) => Math.round(heightAt(f, 0, x) * 50) / 50);
+    assert.deepEqual(at(buildRails(src, area, origin)!.file), [500, 500.5, 500.5, 500]);
+    assert.deepEqual(at(buildRails({ ...src, surface: (e, _, h) => (Math.abs(e - E - 1000) < 20 ? h + 0.3 : undefined) }, area, origin)!.file), [500, 500.8, 500.8, 500]);
+    // a bridge keeps its height
+    assert.deepEqual(at(buildRails({ ...src, lines: [line([[0, 500, 500], [4000, 500, 500]], { on: 'bridge' })] }, area, origin)!.file), [500, 500, 500, 500]);
+  });
+
+  /** The files of the blocks on both sides of x = 2000. */
+  const halves = (src: RailSource): RailsFile[] => [[0, 2000], [2000, 4000]].map(([a, b]) => buildRails(src, { ...area, minE: E + a!, maxE: E + b! }, origin)!.file);
+
+  it('knows a crossing just beyond the border', () => {
+    const src = source([line([[0, 500, 500], [4000, 500, 500]])], { roads: [{ points: [E + 1998, N + 400, 500, E + 1998, N + 600, 500], width: 8, carried: false }] });
+    const [west, east] = halves(src).map((f) => f.paths[0]!.spans);
+    // from 1993.6 to 2002.4, and up to 4 m beyond the end of a path
+    assert.deepEqual([west, east], [[[1993.6, 2002.4, 'street']], [[-4, 2.4, 'street']]]);
+  });
+
+  it('gives both blocks their part of a platform on the border', () => {
+    const platforms = [[[[E + 1986, N + 502], [E + 2014, N + 502], [E + 2014, N + 506], [E + 1986, N + 506]]]] as RailSource['platforms'];
+    const src = source([line([[0, 500, 500], [4000, 500, 500]])], { platforms, stops: [{ name: 'Musterwil', e: E + 1990, n: N + 504 }] });
+    const [west, east] = halves(src).map((f) => f.stations[0]!.stops[0]!);
+    assert.deepEqual([west!.at, east!.at], [1990, 0]);
+    assert.ok(west!.platform![1] === 2000 && east!.platform![0] === 0 && east!.platform![1] >= 10, JSON.stringify([west, east]));
+  });
+
+  it('puts a track on the edge of two blocks into one of them', () => {
+    const src = source([line([[2000, 1000, 5], [2000, 1008, 5]])]);
+    assert.deepEqual([[0, 2000], [2000, 4000]].map(([a, b]) => !!buildRails(src, { ...area, minE: E + a!, maxE: E + b! }, origin)), [false, true]);
+  });
+
+  it('leaves out an imported bridge of which only one end is known', () => {
+    const lines = [line([[0, 500, 0], [500, 500, 0]], { open: true }), line([[500, 500, 0], [900, 500, 0]], { open: true, on: 'bridge' }), line([[900, 500, 0], [1300, 500, 0]], { open: true, on: 'bridge' })];
+    const laid = layOpenLines(lines, () => 500);
+    assert.deepEqual([laid.lines.length, laid.skipped], [1, 2]);
   });
 
   it('gives no file without a railway', () => assert.equal(buildRails(source([]), area, origin), undefined));

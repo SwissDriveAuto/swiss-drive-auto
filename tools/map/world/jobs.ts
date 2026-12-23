@@ -46,9 +46,9 @@ import { RasterReader, sample, type Grid } from '../raster.ts';
 import { railsOf } from '../rails.ts';
 import { RAILS_FILE } from './rails-format.ts';
 import { roadCentrelines, roadMesh } from '../road-mesh.ts';
-import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetLine, type NetNode, type P2, type RoadNetwork } from '../road-network.ts';
+import { buildRoadNetwork, fitTerrainToRoads, ownHeights, projectOnLine, skirtDepths, surfaceAt, type NetLine, type NetNode, type P2, type RoadNetwork } from '../road-network.ts';
 import { CONNECTOR_REACH } from '../road-connectors.ts';
-import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN } from '../road-margins.ts';
+import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN, SHARD_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { readRoads, roadRowsInRect } from '../road-rows.ts';
 import { classWidthOf, clipPolyline, coverBuried, roadsOf, type RoadLine } from '../roads.ts';
@@ -123,7 +123,7 @@ export type JobDef =
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav'; national?: boolean }
   | { kind: 'border' }
-  | { kind: 'rails' }
+  | { kind: 'rails'; /** The height grids in the cache are of this build. */ grids: boolean; /** The shards of the roads that the package has. */ shards: string[] }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; additions: { file: string; date: string }[] }
@@ -243,7 +243,7 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
     case 'border':
       return borderJob(ctx);
     case 'rails':
-      return railsJob(ctx);
+      return railsJob(def, ctx);
     case 'map':
       return mapJob(def, ctx);
   }
@@ -424,8 +424,8 @@ export interface Shard {
   nodes: NetNode[];
 }
 
-/** The terrain at 2 m around the area, per 1 km cell: for the profiles of the roads, and for railway lines without heights. */
-async function networkGrids(ctx: JobContext): Promise<Map<string, Grid>> {
+/** The terrain at 2 m around the area, per 1 km cell: for the profiles of the roads, and for railway lines without heights; `cached`: the grids in the cache are of the same terrain. */
+async function networkGrids(ctx: JobContext, cached = true): Promise<Map<string, Grid>> {
   const { heights } = worker(ctx);
   const cells = new Map<string, Grid>();
   for (const { e, n } of networkCells(ctx.area)) {
@@ -434,10 +434,11 @@ async function networkGrids(ctx: JobContext): Promise<Map<string, Grid>> {
     // read by the heights jobs beforehand (in parallel), else here
     let grid: Grid | undefined;
     try {
-      grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
+      if (cached) grid = deserialize(await readFile(heightsFile(ctx, e, n))) as Grid;
     } catch {
-      grid = await roadHeights(heights, cell);
+      // not read beforehand
     }
+    grid ??= await roadHeights(heights, cell);
     cells.set(`${e / 1000},${n / 1000}`, grid);
   }
   return cells;
@@ -447,9 +448,6 @@ const heightIn = (cells: ReadonlyMap<string, Grid>) => (e: number, n: number): n
   const g = cells.get(`${Math.floor(e / 1000)},${Math.floor(n / 1000)}`);
   return g ? sample(g, e, n) : Number.NaN;
 };
-
-/** Lines within this distance of a road tile go into its shard, m (the terrain fit reaches ext + 1.5 · 8 m). */
-const SHARD_MARGIN = 40;
 
 async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0, lines: 0 };
@@ -1314,16 +1312,47 @@ async function borderJob(ctx: JobContext): Promise<JobResult> {
   return { files: [BORDER_FILE], bytes: json.length };
 }
 
+/** The height of the built roads on the ground at a place, of the one nearest to it at about the height `h`. */
+export function roadSurface(lines: readonly NetLine[]): (e: number, n: number, h: number) => number | undefined {
+  const size = 200;
+  const reach = 12;
+  const near = new Map<string, NetLine[]>();
+  for (const l of lines) {
+    if (l.carried || l.tunnel || !l.pts.length) continue;
+    const b = pad(pointsBox(l.pts.flatMap((p) => [p[0], p[1], 0])), reach);
+    for (let x = Math.floor(b.minE / size); x <= Math.floor(b.maxE / size); x++)
+      for (let y = Math.floor(b.minN / size); y <= Math.floor(b.maxN / size); y++) (near.get(`${x},${y}`) ?? near.set(`${x},${y}`, []).get(`${x},${y}`)!).push(l);
+  }
+  return (e, n, h) => {
+    let best = reach;
+    let out: number | undefined;
+    for (const l of near.get(`${Math.floor(e / size)},${Math.floor(n / size)}`) ?? []) {
+      const q = projectOnLine(l, [e, n]);
+      if (q.d >= best) continue;
+      const y = surfaceAt(l, q.s, q.u);
+      if (Math.abs(y - h) > 1.5) continue;
+      best = q.d;
+      out = y;
+    }
+    return out;
+  };
+}
+
 /** The rail paths of the area, where the region has its 1 km cells; no file where no railway is. */
-async function railsJob(ctx: JobContext): Promise<JobResult> {
+async function railsJob(def: Extract<JobDef, { kind: 'rails' }>, ctx: JobContext): Promise<JobResult> {
   if (!ctx.roadsFile) return { files: [], bytes: 0 };
   const inRegion = regionTest(ctx.region);
   const widths = widthsOf(ctx);
   const rails = await railsOf(await extractFirstEntry(ctx.roadsFile.file), ctx.area, ctx.origin, {
-    inside: (e, n) => inRegion({ minE: e, minN: n, maxE: e, maxN: n }),
+    // (by the 1 km cell, so a track on its edge is in one)
+    inside: (e, n) => {
+      const [x, y] = [Math.floor(e / 1000) * 1000 + 500, Math.floor(n / 1000) * 1000 + 500];
+      return inRegion({ minE: x, minN: y, maxE: x, maxN: y });
+    },
+    surface: roadSurface((await loadShards(def.shards)).lines),
     ...(widths ? { roads: { widths } } : {}),
     heights: async () => {
-      const cells = await networkGrids(ctx);
+      const cells = await networkGrids(ctx, def.grids);
       await worker(ctx).heights.closeAll();
       return heightIn(cells);
     },

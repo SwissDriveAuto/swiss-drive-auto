@@ -11,6 +11,9 @@ export const RAILS_FILE = 'rails/rails.json';
 /** What carries the track: a tunnel, a bridge, or a street: one that it runs in, or one that crosses it on the level. Elsewhere it lies on the ground. */
 export type RailSpanKind = 'tunnel' | 'bridge' | 'street';
 
+/** The track comes down to a street over this length, m. */
+export const STREET_RAMP = 4;
+
 /** One track from end to end. Distances along it (`s`) are horizontal, m, from the first point, along the points of the file. */
 export interface RailPath {
   /** `[x, y, z, …]` in whole centimetres: x and z from the corner of the file, y the height. The ground at the track, not the top of the rail. */
@@ -19,7 +22,7 @@ export interface RailPath {
   kind: 'main' | 'siding';
   /** Absent: 1435 mm. */
   narrow?: true;
-  /** `[from, to, kind]`, in order. */
+  /** `[from, to, kind]`, in order. A street up to `STREET_RAMP` beyond an end counts too: `from` can be below 0, `to` above the length. */
   spans: [from: number, to: number, kind: RailSpanKind][];
   /** Where another track joins or leaves, also at an end of the path. */
   switches: number[];
@@ -29,7 +32,7 @@ export interface RailPath {
 export interface RailStop {
   /** Index in `paths`. */
   path: number;
-  /** The place of the station on it. */
+  /** The place of the station on it, or the end nearest to it when it lies in the next block and a part of its platform here. */
   at: number;
   /** The part of the track beside a platform, when the data has one there. */
   platform?: [from: number, to: number];

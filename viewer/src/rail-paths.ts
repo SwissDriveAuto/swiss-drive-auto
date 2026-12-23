@@ -3,7 +3,7 @@
  * the paths in the world frame, and the place and the direction at a distance along one. Pure: no three.js.
  */
 import { isFormat } from '../../tools/lib/format-id.ts';
-import { RAILS_FORMAT, RAILS_VERSION, type RailPath, type RailsFile, type RailSpanKind } from '../../tools/map/world/rails-format.ts';
+import { RAILS_FORMAT, RAILS_VERSION, STREET_RAMP, type RailPath, type RailsFile, type RailSpanKind } from '../../tools/map/world/rails-format.ts';
 
 /** Checks a parsed rails file. */
 export function checkRails(v: unknown): RailsFile {
@@ -115,14 +115,19 @@ export function spanAt(spans: RailPath['spans'], d: number): RailSpanKind | unde
 /** The top of the rail over the path (the ground at the track), m; on a street it lies flush (a road can be some centimetres higher than the track in the data). */
 export const RAIL_TOP = 0.36;
 const STREET_TOP = 0.08;
-/** The track comes down to a street over this length, m. */
-export const STREET_RAMP = 4;
 
 /** How far the track lies lower than elsewhere at `d`, m: at a level crossing and in a street. */
 export function sinkAt(spans: RailPath['spans'], d: number): number {
   let near = STREET_RAMP;
   for (const [from, to, kind] of spans) if (kind === 'street') near = Math.min(near, Math.max(from - d, 0, d - to));
   return (RAIL_TOP - STREET_TOP) * (1 - near / STREET_RAMP);
+}
+
+/** The parts of a track between its points, cut also where what carries it changes and where it begins to come down to a street. */
+export function partsOf(t: Track): [from: number, to: number][] {
+  const at = t.spans.flatMap(([a, b, kind]) => (kind === 'street' ? [a - STREET_RAMP, a, b, b + STREET_RAMP] : [a, b]));
+  const cuts = [...new Set([...t.s, ...at])].filter((d) => d >= 0 && d <= t.length).sort((a, b) => a - b);
+  return cuts.slice(1).flatMap((b, i): [number, number][] => (b - cuts[i]! < 0.02 ? [] : [[cuts[i]!, b]]));
 }
 
 /** The squares in which `RailNet.onBallast` looks tracks up, m. */
@@ -139,18 +144,21 @@ export class RailNet {
     for (const f of files) this.add(f);
   }
 
-  /** Adds the tracks of another block, after those already here; a station on the border of two blocks becomes one. */
+  /** Adds the tracks of another block, after those already here; a station on the border of two blocks becomes one. Throws, and adds nothing, when the file is broken. */
   add(f: RailsFile): void {
     const first = this.tracks.length;
-    for (const p of f.paths) {
+    const tracks = f.paths.map((p): Track => {
+      if (!Array.isArray(p.points) || p.points.length < 6 || p.points.length % 3 || !p.points.every(Number.isFinite) || !Array.isArray(p.spans) || !Array.isArray(p.switches)) throw new Error('rails: a path without points');
       const points = new Float64Array(p.points.length);
       for (let i = 0; i < points.length; i += 3) {
         points[i] = p.points[i]! / 100 + f.x0;
         points[i + 1] = p.points[i + 1]! / 100;
         points[i + 2] = p.points[i + 2]! / 100 + f.z0;
       }
-      this.tracks.push({ ...lineOf(points), kind: p.kind, ...(p.narrow ? { narrow: true as const } : {}), spans: p.spans, switches: p.switches });
-    }
+      return { ...lineOf(points), kind: p.kind, ...(p.narrow ? { narrow: true as const } : {}), spans: p.spans, switches: p.switches };
+    });
+    for (const st of f.stations) if (!st.stops?.length || !st.stops.every((s) => tracks[s.path] && Number.isFinite(s.at))) throw new Error('rails: a station without a track');
+    this.tracks.push(...tracks);
     const before = this.stations.slice();
     for (const st of f.stations) {
       const stops = st.stops.map(({ path, ...o }) => ({ track: first + path, ...o }));
@@ -170,9 +178,10 @@ export class RailNet {
     if (this.laid < this.tracks.length) {
       const all = this.ballast;
       for (const t of this.tracks.slice(this.laid))
-        for (let i = 1; i < t.s.length; i++) {
-          if (spanAt(t.spans, (t.s[i - 1]! + t.s[i]!) / 2)) continue;
-          const p = [t.x[i - 1]!, t.z[i - 1]!, t.x[i]!, t.z[i]!] as const;
+        for (const [a, b] of partsOf(t)) {
+          if (spanAt(t.spans, (a + b) / 2)) continue;
+          const [q, r] = [placeOn(t, a), placeOn(t, b)];
+          const p = [q.x, q.z, r.x, r.z] as const;
           const from = (a: number, b: number): number => Math.floor((Math.min(a, b) - 5) / CELL);
           const to = (a: number, b: number): number => Math.floor((Math.max(a, b) + 5) / CELL);
           for (let cx = from(p[0], p[2]); cx <= to(p[0], p[2]); cx++)

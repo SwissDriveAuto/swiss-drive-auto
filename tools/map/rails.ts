@@ -16,7 +16,7 @@ import { featuresInRect, parseGpkg, type Polyline3 } from './geopackage.ts';
 import { readRoads } from './road-rows.ts';
 import type { ClassifyOptions, RoadLine } from './roads.ts';
 import type { Origin } from './terrain.ts';
-import { RAILS_FORMAT, RAILS_VERSION, type RailPath, type RailsFile, type RailSpanKind, type RailStation, type RailStop } from './world/rails-format.ts';
+import { RAILS_FORMAT, RAILS_VERSION, STREET_RAMP, type RailPath, type RailsFile, type RailSpanKind, type RailStation, type RailStop } from './world/rails-format.ts';
 
 export interface RailLine {
   /** Flat [E, N, H, …]. */
@@ -45,6 +45,8 @@ export interface RailSource {
   platforms: Polygon[];
   /** The roads near the lines, for the level crossings. */
   roads: Pick<RoadLine, 'points' | 'width' | 'carried' | 'tunnel'>[];
+  /** The height of the road surface as it is built, of the road at about the height `h`; without it the roads have the heights of their lines. */
+  surface?: (e: number, n: number, h: number) => number | undefined;
 }
 
 /** The lines are read this far beyond the area, m: what a point on its edge gets must not depend on where the reading stops. */
@@ -77,6 +79,9 @@ const LEVEL = 1.2;
 /** Half the width of the ballast, and what stays free beside the road, m. */
 const HALF_BED = 1.7;
 const CROSSING_EDGE = 0.4;
+/** Beside a crossing the track comes back to its own height over this length, m, more where the mean slope would be above `CROSSING_SLOPE`. */
+const CROSSING_BACK = 15;
+const CROSSING_SLOPE = 0.015;
 
 const OPTIONAL = { optional: true } as const;
 
@@ -115,8 +120,10 @@ export function readRails(gpkg: string, rect: Rect, roadOpts: ClassifyOptions = 
     near.sort((a, b) => a.d - b.d);
     // the stop of a funicular beside a railway station
     if (Math.min(Infinity, ...funiculars.map((l) => nearestOn(l, e, n).d)) < (near[0]?.d ?? Infinity)) continue;
-    const own = near.find((q) => !q.l.dual);
-    const level = h !== undefined && near.some((q) => !q.l.open && Math.abs(q.h - h) <= STOP_LEVEL);
+    // (not the gauge of a line far under the station)
+    const beside = h === undefined ? [] : near.filter((q) => !q.l.open && Math.abs(q.h - h) <= STOP_LEVEL);
+    const level = beside.length > 0;
+    const own = (level ? beside : near).find((q) => !q.l.dual);
     stops.push({ name: r.name, ...(typeof r.dienststellen_nummer === 'number' ? { number: r.dienststellen_nummer } : {}), e, n, ...(own ? { narrow: own.l.narrow } : {}), ...(level ? { h } : {}) });
   }
   const platforms = featuresInRect(gpkg, 'tlm_bauten_verkehrsbaute_ply', ['objektart'], rect, 'geom', OPTIONAL).flatMap((r) => (r.objektart === 'Perron' && r.geom instanceof Uint8Array ? parseGpkg(r.geom).polygons : []));
@@ -128,7 +135,8 @@ export function readRails(gpkg: string, rect: Rect, roadOpts: ClassifyOptions = 
 /**
  * Gives the lines of an OpenStreetMap import their heights: on the ground those of the terrain, in a tunnel and on a
  * bridge evenly between its ends. An end that lies on that of a surveyed line takes its place and height, so the track
- * goes on over the border. Lines where the terrain is not known are left out (`skipped`).
+ * goes on over the border. Lines where the terrain is not known are left out (`skipped`),
+ * and bridges and tunnels of which this block sees only one end: the next block would lay them at another height.
  */
 export function layOpenLines(lines: readonly RailLine[], heightAt: (e: number, n: number) => number): { lines: RailLine[]; skipped: number } {
   if (!lines.some((l) => l.open)) return { lines: [...lines], skipped: 0 };
@@ -169,8 +177,27 @@ export function layOpenLines(lines: readonly RailLine[], heightAt: (e: number, n
     nodes.get(ends[1])!.links.push({ to: ends[0], length });
   }
   const unknown = [...nodes.values()].filter((v) => Number.isNaN(v.h));
-  for (let round = 0; round < 300 && unknown.length; round++)
+  // ends that are joined by bridges and tunnels to fewer than two of known height stay unknown
+  const seen = new Set<object>();
+  const guessed = new Set<object>();
+  for (const v of unknown) {
+    if (seen.has(v)) continue;
+    const [group, known] = [[v], new Set<object>()];
+    seen.add(v);
+    for (const a of group)
+      for (const { to } of a.links) {
+        const b = nodes.get(to)!;
+        if (!Number.isNaN(b.h)) known.add(b);
+        else if (!seen.has(b)) {
+          seen.add(b);
+          group.push(b);
+        }
+      }
+    if (known.size < 2) for (const a of group) guessed.add(a);
+  }
+  for (let round = 0; round < 300 && unknown.length > guessed.size; round++)
     for (const v of unknown) {
+      if (guessed.has(v)) continue;
       const known = v.links.filter((k) => !Number.isNaN(nodes.get(k.to)!.h));
       if (known.length) v.h = known.reduce((a, k) => a + nodes.get(k.to)!.h / k.length, 0) / known.reduce((a, k) => a + 1 / k.length, 0);
     }
@@ -192,7 +219,8 @@ export function layOpenLines(lines: readonly RailLine[], heightAt: (e: number, n
     // what has no height: evenly between those that do, and as the nearest one before the first and after the last
     const s = lengths(v);
     const known = v.flatMap((q, i) => (Number.isNaN(q.h) ? [] : [i]));
-    if (!known.length) {
+    const both = !Number.isNaN(v[0]!.h) && !Number.isNaN(v.at(-1)!.h);
+    if (!known.length || ((l.on === 'bridge' || l.on === 'tunnel') && !both)) {
       skipped++;
       return [];
     }
@@ -344,6 +372,8 @@ interface Vertex {
   /** Never left out: a switch, or where what carries the track changes. */
   keep: boolean;
   isSwitch: boolean;
+  /** Distance along the whole track, m. */
+  at: number;
 }
 
 /** The points of a chain, each once. */
@@ -354,7 +384,7 @@ function verticesOf(lines: readonly RailLine[], chain: readonly Piece[], isSwitc
     const n = l.points.length / 3;
     for (let k = 0; k < n; k++) {
       const i = 3 * (reversed ? n - 1 - k : k);
-      const at = { e: l.points[i]!, n: l.points[i + 1]!, h: l.points[i + 2]!, on: l.on, siding: l.siding };
+      const at = { e: l.points[i]!, n: l.points[i + 1]!, h: l.points[i + 2]!, on: l.on, siding: l.siding, at: 0 };
       const last = out.at(-1);
       if (last && Math.hypot(last.e - at.e, last.n - at.n) < 0.05) {
         // the end of the line before: from here on it is this line
@@ -418,7 +448,7 @@ function curve(v: readonly Vertex[]): Vertex[] {
       const along = ((e - a.e) * (b.e - a.e) + (m - a.n) * (b.n - a.n)) / (len * len);
       if (along <= before || along >= 1) continue;
       before = along;
-      out.push({ e, n: m, h: a.h + (b.h - a.h) * along, on: a.on, siding: a.siding, keep: false, isSwitch: false });
+      out.push({ e, n: m, h: a.h + (b.h - a.h) * along, on: a.on, siding: a.siding, keep: false, isSwitch: false, at: 0 });
     }
   }
   out.push(v.at(-1)!);
@@ -508,7 +538,7 @@ function clip(v: readonly Vertex[], area: Rect, inside: (e: number, n: number) =
     for (let k = 0; k + 1 < cuts.length; k++) {
       const [t0, t1] = [cuts[k]!, cuts[k + 1]!];
       if (t1 - t0 < 1e-9) continue;
-      const at = (t: number): Vertex => (t <= 0 ? a : t >= 1 ? b : { ...a, e: a.e + (b.e - a.e) * t, n: a.n + (b.n - a.n) * t, h: a.h + (b.h - a.h) * t, keep: false, isSwitch: false });
+      const at = (t: number): Vertex => (t <= 0 ? a : t >= 1 ? b : { ...a, e: a.e + (b.e - a.e) * t, n: a.n + (b.n - a.n) * t, h: a.h + (b.h - a.h) * t, at: a.at + (b.at - a.at) * t, keep: false, isSwitch: false });
       const m = at((t0 + t1) / 2);
       if (!inside(m.e, m.n)) {
         cur = undefined;
@@ -565,67 +595,116 @@ export interface RailsCounts {
   steepest: number;
 }
 
-/** The rail paths of `area`, cut where `inside` ends (tested in 1 km cells); undefined without any. */
+/** A path of the file as a part of its chain. */
+interface PathPart {
+  path: number;
+  /** The distance along the chain and along the path, at each point of the path. */
+  chain: number[];
+  own: number[];
+}
+
+/** The place on a path of a distance along its chain; beyond its ends it goes on. */
+function ownAt(p: PathPart, d: number): number {
+  const last = p.chain.length - 1;
+  if (d <= p.chain[0]!) return d - p.chain[0]!;
+  if (d >= p.chain[last]!) return p.own[last]! + d - p.chain[last]!;
+  let i = 0;
+  while (p.chain[i + 1]! < d) i++;
+  return p.own[i]! + ((p.own[i + 1]! - p.own[i]!) * (d - p.chain[i]!)) / (p.chain[i + 1]! - p.chain[i]! || 1);
+}
+
+/**
+ * The rail paths of `area`, cut where `inside` ends (tested in 1 km cells); undefined without any. The crossings, the
+ * stops and the platforms are found on the whole track and cut with it, so the blocks on both sides of a cut agree.
+ */
 export function buildRails(src: RailSource, area: Rect, origin: Origin, inside: (e: number, n: number) => boolean = () => true): { file: RailsFile; counts: RailsCounts } | undefined {
   const { chains, isSwitch } = joinLines(src.lines);
-  const within = (e: number, n: number): boolean => e > area.minE && e < area.maxE && n > area.minN && n < area.maxN && inside(e, n);
+  // (a track on the edge of two blocks belongs to one of them)
+  const within = (e: number, n: number): boolean => e >= area.minE && e < area.maxE && n >= area.minN && n < area.maxN && inside(e, n);
   const corner = { e: area.minE, n: area.maxN };
   const roads = roadIndex(src.roads);
   const paths: RailPath[] = [];
   /** The points of each path as the file has them, in E and N. */
   const drawn: number[][] = [];
-  const smooth = chains.flatMap((chain) => {
+  const tracks = chains.flatMap((chain) => {
     const raw = verticesOf(src.lines, chain, isSwitch);
     if (raw.length < 2) return [];
     const fine = curve(raw);
     const own = chain.map((p) => src.lines[p.line]!).find((l) => !l.dual);
-    return [{ narrow: !!own?.narrow, fine, heights: smoothHeights(fine) }];
+    const heights = smoothHeights(fine);
+    const s = lengths(fine);
+    const carried: RailPath['spans'] = [];
+    fine.slice(0, -1).forEach(({ on }, i) => {
+      const last = carried.at(-1);
+      if (!on) return;
+      if (last && last[2] === on && last[1] === s[i]) last[1] = s[i + 1]!;
+      else carried.push([s[i]!, s[i + 1]!, on]);
+    });
+    const crossings = crossingsOf(flat(fine, heights), roads).filter(({ from, to }) => !carried.some(([a, b, on]) => on !== 'street' && a < (from + to) / 2 && b > (from + to) / 2));
+    const spans = withCrossings(carried, crossings, s.at(-1)!);
+    levelCrossings(fine, heights, s, crossings, src.surface);
+    return [{ narrow: !!own?.narrow, fine, heights, s, spans, parts: [] as PathPart[] }];
   });
-  levelSwitches(smooth);
-  for (const { narrow, fine, heights } of smooth) {
-    for (const piece of clip(fine.map((p, i) => ({ ...p, h: heights[i]! })), area, within)) {
+  levelSwitches(tracks);
+  for (const { narrow, fine, heights, s: along, spans, parts } of tracks) {
+    for (const piece of clip(fine.map((p, i) => ({ ...p, h: heights[i]!, at: along[i]! })), area, within)) {
       const v = simplify(piece).map((p) => ({ ...p, x: Math.round((p.e - corner.e) * 100), z: Math.round((corner.n - p.n) * 100), y: Math.round(p.h * 100) }));
       const s = lengths(v.map((p) => ({ e: p.x / 100, n: p.z / 100 })));
       const total = s.at(-1)!;
       // (a short piece stays: the track goes on in the next block)
       if (total < 0.02) continue;
-      const spans: RailPath['spans'] = [];
+      const part: PathPart = { path: paths.length, chain: v.map((p) => p.at), own: s };
+      parts.push(part);
       let sidings = 0;
-      for (let i = 0; i + 1 < v.length; i++) {
-        if (v[i]!.siding) sidings += s[i + 1]! - s[i]!;
-        const on = v[i]!.on;
-        const last = spans.at(-1);
-        if (!on) continue;
-        if (last && last[2] === on && last[1] === round(s[i]!)) last[1] = round(s[i + 1]!);
-        else spans.push([round(s[i]!), round(s[i + 1]!), on]);
-      }
-      const line = v.flatMap((p) => [corner.e + p.x / 100, corner.n - p.z / 100, p.y / 100]);
-      addCrossings(spans, crossingsOf(line, roads), total);
-      paths.push({ points: v.flatMap((p) => [p.x, p.y, p.z]), kind: sidings > total / 2 ? 'siding' : 'main', ...(narrow ? { narrow: true as const } : {}), spans, switches: v.flatMap((p, i) => (p.isSwitch ? [round(s[i]!)] : [])) });
-      drawn.push(line);
+      for (let i = 0; i + 1 < v.length; i++) if (v[i]!.siding) sidings += s[i + 1]! - s[i]!;
+      const own = spans.flatMap(([a, b, on]): RailPath['spans'] => {
+        // a street just beyond the end counts: the track comes down to it on this side
+        const beyond = on === 'street' ? STREET_RAMP : 0;
+        const [from, to] = [Math.max(-beyond, ownAt(part, a)), Math.min(total + beyond, ownAt(part, b))].map(round) as [number, number];
+        return to > from ? [[from, to, on]] : [];
+      });
+      paths.push({ points: v.flatMap((p) => [p.x, p.y, p.z]), kind: sidings > total / 2 ? 'siding' : 'main', ...(narrow ? { narrow: true as const } : {}), spans: own, switches: v.flatMap((p, i) => (p.isSwitch ? [round(s[i]!)] : [])) });
+      drawn.push(v.flatMap((p) => [corner.e + p.x / 100, corner.n - p.z / 100, p.y / 100]));
     }
   }
   if (!paths.length) return undefined;
   const stations: RailStation[] = [];
   // a stop just beyond the edge too: its tracks can lie on this side
-  const reach = pad(area, STATION_REACH);
+  const reach = pad(area, STATION_REACH + PLATFORM_SEARCH);
+  const lines = tracks.filter((t) => t.parts.length).map((t) => ({ ...t, line: flat(t.fine, t.heights), box: pad(pointsBox(flat(t.fine, t.heights)), STATION_REACH) }));
   for (const { name, number, e, n, narrow, h } of src.stops) {
     if (e < reach.minE || e > reach.maxE || n < reach.minN || n > reach.maxN) continue;
-    const near = drawn.map((p, path) => ({ path, ...nearestOn(p, e, n) })).filter((q) => q.d <= STATION_REACH).sort((a, b) => a.d - b.d);
+    const near = lines
+      .filter(({ box: b }) => e >= b.minE && e <= b.maxE && n >= b.minN && n <= b.maxN)
+      .map((t) => ({ t, ...nearestOn(t.line, e, n) }))
+      .filter((q) => q.d <= STATION_REACH && (h === undefined || Math.abs(q.h - h) <= STOP_LEVEL))
+      .sort((a, b) => a.d - b.d);
     // the tracks of the railway the stop belongs to, beside it
-    const gauge = narrow ?? (near[0] && !!paths[near[0].path]!.narrow);
-    const own = near.filter((q) => !!paths[q.path]!.narrow === gauge && paths[q.path]!.kind === 'main' && (h === undefined || Math.abs(q.h - h) <= STOP_LEVEL));
-    const all = own.map((q) => {
-      const platform = platformAt(drawn[q.path]!, q.s, src.platforms);
-      return { ends: !platform && endsBefore(drawn[q.path]!, q.s, e, n), stop: { path: q.path, at: round(q.s), ...(platform ? { platform } : {}) } satisfies RailStop };
+    const gauge = narrow ?? near[0]?.t.narrow;
+    const all = near.filter((q) => q.t.narrow === gauge).map((q) => {
+      const platform = platformAt(q.t.line, q.s, src.platforms);
+      return { ...q, platform, ends: !platform && endsBefore(q.t.line, q.s, e, n) };
     });
     // not a track that ends at a switch on the way to the stop, except where the station has no other
-    const stops = all.filter((q) => !q.ends).map((q) => q.stop);
-    if (!stops.length && all.length && within(e, n)) stops.push(all[0]!.stop);
+    const own = all.filter((q) => !q.ends);
+    const stops = (own.length ? own : all.slice(0, 1)).flatMap(({ t, s, platform }) => t.parts.flatMap((p) => stopOn(p, s, platform))).filter((s) => paths[s.path]!.kind === 'main');
     if (stops.length) stations.push({ name, ...(number ? { number } : {}), stops });
   }
   const file: RailsFile = { format: RAILS_FORMAT, version: RAILS_VERSION, x0: corner.e - origin.e0, z0: origin.n0 - corner.n, paths, stations };
   return { file, counts: countRails(file, drawn) };
+}
+
+/** Points with other heights as a flat line [E, N, H, …]. */
+const flat = (v: readonly Vertex[], heights: readonly number[]): number[] => v.flatMap((p, i) => [p.e, p.n, heights[i]!]);
+
+/** The stop on one path of a track: where the stop or a part of its platform lies on it. */
+function stopOn(p: PathPart, at: number, platform: [number, number] | undefined): RailStop[] {
+  const total = p.own.at(-1)!;
+  const clamp = (d: number): number => Math.min(total, Math.max(0, ownAt(p, d)));
+  const own = platform && ([clamp(platform[0]), clamp(platform[1])] as const);
+  const long = !!own && own[1] - own[0] >= 1;
+  if ((at < p.chain[0]! || at > p.chain.at(-1)!) && !long) return [];
+  return [{ path: p.path, at: round(clamp(at)), ...(long ? { platform: [round(own[0]), round(own[1])] as [number, number] } : {}) }];
 }
 
 /** A piece of a road's line, with half its width. */
@@ -654,9 +733,16 @@ function* cellsOf(a: readonly number[], b: readonly number[]): Generator<string>
   for (let x = at(Math.min(a[0]!, b[0]!)); x <= at(Math.max(a[0]!, b[0]!)); x++) for (let y = at(Math.min(a[1]!, b[1]!)); y <= at(Math.max(a[1]!, b[1]!)); y++) yield `${x},${y}`;
 }
 
-/** Where roads cross a track on the level: the parts of the track that lie in the road, with the corners of its ballast. */
-function crossingsOf(line: readonly number[], roads: ReadonlyMap<string, RoadPiece[]>): [number, number][] {
-  const out: [number, number][] = [];
+/** A road that crosses a track on the level: the part of the track that lies in the road, with the corners of its ballast. */
+interface Crossing {
+  from: number;
+  to: number;
+  /** The height of the road's line at the ends of that part, m. */
+  h: [number, number];
+}
+
+function crossingsOf(line: readonly number[], roads: ReadonlyMap<string, RoadPiece[]>): Crossing[] {
+  const out: Crossing[] = [];
   let s = 0;
   for (let i = 3; i < line.length; i += 3) {
     const [a, b] = [line.slice(i - 3, i), line.slice(i, i + 3)];
@@ -671,35 +757,80 @@ function crossingsOf(line: readonly number[], roads: ReadonlyMap<string, RoadPie
       const t = (ox * ry - oy * rx) / cross;
       const u = (ox * dy - oy * dx) / cross;
       if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-      if (Math.abs(a[2]! + (b[2]! - a[2]!) * t - r.a[2] - (r.b[2] - r.a[2]) * u) > LEVEL) continue;
+      const h = r.a[2] + (r.b[2] - r.a[2]) * u;
+      if (Math.abs(a[2]! + (b[2]! - a[2]!) * t - h) > LEVEL) continue;
       const half = (r.half + CROSSING_EDGE + HALF_BED * Math.sqrt(1 - sin * sin)) / sin;
-      out.push([s + len * t - half, s + len * t + half]);
+      // a road is level across: along the track it rises by its own slope
+      const rise = (((r.b[2] - r.a[2]) / (rx * rx + ry * ry)) * (rx * dx + ry * dy)) / len;
+      out.push({ from: s + len * t - half, to: s + len * t + half, h: [h - rise * half, h + rise * half] });
     }
     s += len;
   }
-  return out;
+  return out.sort((p, q) => p.from - q.from);
 }
 
-/** Marks the level crossings as `street`, where the track is on the ground; crossings that touch are one. */
-function addCrossings(spans: RailPath['spans'], crossings: [number, number][], total: number): void {
+/** What carries a track, with the level crossings as `street` where it is on the ground; crossings that touch are one. */
+function withCrossings(carried: RailPath['spans'], crossings: readonly Crossing[], total: number): RailPath['spans'] {
   const joined: [number, number][] = [];
-  for (const [a, b] of crossings.map(([a, b]): [number, number] => [Math.max(0, a), Math.min(total, b)]).sort((p, q) => p[0] - q[0])) {
+  for (const c of crossings) {
+    const [a, b] = [Math.max(0, c.from), Math.min(total, c.to)];
     const last = joined.at(-1);
     if (last && a <= last[1]) last[1] = Math.max(last[1], b);
     else joined.push([a, b]);
   }
-  const carried = [...spans];
+  const spans = [...carried];
   for (const [a, b] of joined) {
     // what is left of the crossing beside the bridges, tunnels and streets of the track
     let from = a;
     for (const [p, q] of carried) {
       if (q <= from || p >= b) continue;
-      if (p > from) spans.push([round(from), round(p), 'street']);
+      if (p > from) spans.push([from, p, 'street']);
       from = q;
     }
-    if (from < b - 0.1) spans.push([round(from), round(b), 'street']);
+    if (from < b - 0.1) spans.push([from, b, 'street']);
   }
-  spans.sort((p, q) => p[0] - q[0]);
+  return spans.sort((p, q) => p[0] - q[0]);
+}
+
+/** Brings a track to the height of the roads that cross it on the level, and evenly back on both sides. */
+function levelCrossings(fine: Vertex[], heights: number[], s: number[], crossings: readonly Crossing[], surface: RailSource['surface']): void {
+  if (!crossings.length) return;
+  /** The point at `d`, which becomes one of the track. */
+  const at = (d: number): { e: number; n: number; h: number } => {
+    let i = 0;
+    while (i < s.length - 2 && s[i + 1]! < d) i++;
+    const t = Math.min(1, Math.max(0, (d - s[i]!) / (s[i + 1]! - s[i]! || 1)));
+    const [a, b] = [fine[i]!, fine[i + 1]!];
+    const p = { e: a.e + (b.e - a.e) * t, n: a.n + (b.n - a.n) * t, h: heights[i]! + (heights[i + 1]! - heights[i]!) * t };
+    if (d - s[i]! > 0.05 && s[i + 1]! - d > 0.05) {
+      fine.splice(i + 1, 0, { ...a, ...p, keep: false, isSwitch: false });
+      heights.splice(i + 1, 0, p.h);
+      s.splice(i + 1, 0, d);
+    }
+    return p;
+  };
+  // how much higher the road is, at the ends of each crossing
+  const marks = crossings
+    .flatMap((c) => ([0, 1] as const).map((k) => {
+      const d = Math.min(s.at(-1)!, Math.max(0, k ? c.to : c.from));
+      const p = at(d);
+      return { d, off: (surface?.(p.e, p.n, c.h[k]) ?? c.h[k]) - p.h };
+    }))
+    .sort((a, b) => a.d - b.d);
+  const back = (off: number, gap: number): number => Math.min(gap, Math.max(CROSSING_BACK, Math.abs(off) / CROSSING_SLOPE));
+  const share = (d: number, reach: number): number => {
+    const u = Math.min(1, d / (reach || 1e-9));
+    return 1 - u * u * (3 - 2 * u);
+  };
+  let k = 0;
+  const inside = (d: number): boolean => crossings.some((c) => d >= c.from && d <= c.to);
+  s.forEach((d, i) => {
+    while (k < marks.length && marks[k]!.d < d) k++;
+    const [p, q] = [marks[k - 1], marks[k]];
+    const gap = p && q ? q.d - p.d : Infinity;
+    if (p && q && inside(d)) heights[i]! += p.off + ((q.off - p.off) * (d - p.d)) / (gap || 1);
+    else heights[i]! += (p ? p.off * share(d - p.d, back(p.off, gap)) : 0) + (q ? q.off * share(q.d - d, back(q.off, gap)) : 0);
+  });
 }
 
 /** Whether a track ends at `s` and the point (e, n) lies beyond that end. */
@@ -796,10 +927,10 @@ function countRails(file: RailsFile, drawn: readonly (readonly number[])[]): Rai
 }
 
 /** The rails of an area read from the GeoPackage. */
-export async function railsOf(gpkg: string, area: Rect, origin: Origin, opts: { inside?: (e: number, n: number) => boolean; roads?: ClassifyOptions; heights?: () => Promise<(e: number, n: number) => number> } = {}): Promise<{ file: RailsFile; counts: RailsCounts; skipped: number } | undefined> {
+export async function railsOf(gpkg: string, area: Rect, origin: Origin, opts: { inside?: (e: number, n: number) => boolean; roads?: ClassifyOptions; heights?: () => Promise<(e: number, n: number) => number>; surface?: RailSource['surface'] } = {}): Promise<{ file: RailsFile; counts: RailsCounts; skipped: number } | undefined> {
   const src = readRails(gpkg, pad(area, RAILS_MARGIN), opts.roads);
   // (the terrain is read only for lines without heights)
   const { lines, skipped } = layOpenLines(src.lines, src.lines.some((l) => l.open) && opts.heights ? await opts.heights() : () => Number.NaN);
-  const built = buildRails({ ...src, lines }, area, origin, opts.inside);
+  const built = buildRails({ ...src, lines, ...(opts.surface ? { surface: opts.surface } : {}) }, area, origin, opts.inside);
   return built && { ...built, skipped };
 }

@@ -41,7 +41,7 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 18, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, rails: 2, dhm25: 1, 'roads-national': 16, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, rails: 3, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -638,15 +638,21 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   }
 
   // ---- rail paths: one file for the whole area
-  if (layers.has('rails') && tlm)
+  if (layers.has('rails') && tlm) {
+    // the level crossings have the heights of the roads that the package has: those of this build, or of an earlier one
+    const network = buildsRoads ? hashOf(roadsKey) : state.jobs.roads?.hash;
+    const shards = buildsRoads ? plan.cells.map((c) => shardFile(ctx, c.id)) : plan.cells.map((c) => shardFile(ctx, c.id)).filter((f) => existsSync(f));
+    if (!shards.length) log('rails: no built roads in the cache; the level crossings get the heights of the road data');
     jobs.push({
       id: 'rails',
       kind: 'rails',
-      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}`,
+      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}:${shards.length ? network : ''}`,
       deps: [],
+      after: ['roads'],
       priority: -0.5,
-      def: () => ({ kind: 'rails' }),
+      def: () => ({ kind: 'rails', grids: buildsRoads, shards }),
     });
+  }
 
   // each file says whose survey is in it, also when it is not built again: another extract can give the same widths,
   // and a build of some layers leaves the others as they are

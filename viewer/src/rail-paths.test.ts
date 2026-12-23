@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Vector3 } from 'three';
 import { RAILS_FORMAT, type RailPath, type RailsFile } from '../../tools/map/world/rails-format.ts';
 import { checkRails, lineOf, placeOn, RailNet, sinkAt, spanAt } from './rail-paths.ts';
-import { bedGeometry, railGeometry, trackTiles } from './rail-tracks.ts';
+import { bedGeometry, railGeometry, RailTracks, trackTiles } from './rail-tracks.ts';
 
 /** A path through [x, z] points in metres at 100 m height. */
 const path = (points: [number, number][], more: Partial<RailPath> = {}): RailPath => ({ points: points.flatMap(([x, z]) => [x * 100, 10000, z * 100]), kind: 'main', spans: [], switches: [], ...more });
@@ -40,6 +41,30 @@ describe('rail paths in the viewer', () => {
     trackTiles(net, tiles, 1);
     assert.deepEqual([...tiles.values()].filter((t) => t.stale).map((t) => t.x).sort(), [3, 4, 5, 6]);
     assert.equal(tiles.get('0,0')!.stale, undefined);
+  });
+
+  it('adds nothing of a broken file', () => {
+    const net = new RailNet([file([path([[0, 0], [100, 0]])])]);
+    const broken = [{ ...path([[0, 0], [9, 0]]), points: null }, { ...path([[0, 0], [9, 0]]), points: [1, 2, 3] }] as unknown as RailPath[];
+    for (const b of broken) assert.throws(() => net.add(file([path([[0, 50], [100, 50]]), b])));
+    assert.throws(() => net.add(file([path([[0, 50], [100, 50]])], { stations: [{ name: 'Musterwil', stops: [{ path: 3, at: 0 }] }] })));
+    assert.deepEqual([net.tracks.length, net.stations.length], [1, 0]);
+  });
+
+  it('has ballast on both sides of a street on one long piece', () => {
+    const net = new RailNet([file([path([[0, 0], [100, 0]], { spans: [[45, 55, 'street']] })])]);
+    assert.deepEqual([25, 50, 75].map((x) => net.onBallast(x, 1, 2.4)), [true, false, true]);
+  });
+
+  it('draws the texture of the beds in parts, and the tiles after it', () => {
+    const tracks = new RailTracks(() => undefined);
+    tracks.grow(new RailNet([file([path([[0, 0], [100, 0]])])]));
+    const eye = new Vector3(50, 2, 0);
+    tracks.update(eye, 'high');
+    assert.equal(tracks.count.shown, 0);
+    for (let i = 0; i < 512 && !tracks.count.shown; i++) tracks.update(eye, 'high');
+    assert.equal(tracks.count.shown, 1);
+    tracks.dispose();
   });
 
   it('says where the ballast lies, for the grass', () => {

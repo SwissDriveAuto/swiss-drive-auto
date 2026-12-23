@@ -9,13 +9,16 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, MeshPhongMaterial, SRGBColorSpace, type DataTexture, type Material, type Vector3 } from 'three';
 import type { Quality } from './graphics.ts';
 import { cellular, hash, tilingTexture } from './procedural.ts';
-import { placeOn, RAIL_TOP, sinkAt, spanAt, STREET_RAMP, type Place, type RailNet, type Track } from './rail-paths.ts';
+import { partsOf, placeOn, RAIL_TOP, sinkAt, spanAt, type Place, type RailNet, type Track } from './rail-paths.ts';
 
 /** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down. */
 export const BALLAST_TOP = 0.2;
 
 const TILE = 256;
 const REFRESH = 16;
+/** The side of the texture of the beds, and the time in one frame for drawing it, ms. */
+const BED_TEXELS = 512;
+const TEXTURE_MS = 3;
 /** How far the beds and the rails are drawn, m. */
 const REACH: Record<Quality, { bed: number; rails: number }> = {
   lowest: { bed: 500, rails: 80 },
@@ -59,11 +62,7 @@ interface TrackTile {
 export function trackTiles(net: RailNet, tiles = new Map<string, TrackTile>(), first = 0): Map<string, TrackTile> {
   const p: Place = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0 };
   for (const track of net.tracks.slice(first)) {
-    // cut at the points of the path and where what carries it changes
-    const cuts = [...new Set([...track.s, ...track.spans.flatMap(([a, b, kind]) => (kind === 'street' ? [a - STREET_RAMP, a, b, b + STREET_RAMP] : [a, b]))].filter((d) => d >= 0 && d <= track.length))].sort((a, b) => a - b);
-    for (let i = 0; i + 1 < cuts.length; i++) {
-      const [a, b] = [cuts[i]!, cuts[i + 1]!];
-      if (b - a < 0.02) continue;
+    for (const [a, b] of partsOf(track)) {
       const on = spanAt(track.spans, (a + b) / 2);
       if (on === 'tunnel') continue;
       const n = Math.ceil((b - a) / PART);
@@ -184,29 +183,31 @@ export function railGeometry(t: TrackTile): BufferGeometry | undefined {
 
 /** Broken stone with concrete sleepers across it: `REPEAT` m along the track (v) and twice `BED.foot` across (u). */
 function bedTexture(anisotropy: number): DataTexture {
-  const n = 512;
-  const data = new Uint8Array(n * n * 4);
-  const across = 2 * BED.foot;
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const c = cellular(i / n, j / n, 80, 7);
-      // grey stones with dark gaps, brownish beside the rails
-      const stone = 0.78 + 0.22 * hash(Math.floor(c.id * 4096), 3, 5);
-      const gap = Math.min(1, 0.68 + (c.f2 - c.f1) * 0.9);
-      const x = ((i + 0.5) / n - 0.5) * across;
-      const rust = Math.exp(-(((Math.abs(x) - 0.75) / 0.35) ** 2));
-      let rgb = [118 - 4 * rust, 110 - 14 * rust, 102 - 24 * rust].map((v) => v * stone * gap * 1.12);
-      const along = ((j + 0.5) / n) * 8;
-      const d = Math.abs((along % 1) - 0.5) * (REPEAT / 8);
-      if (d < 0.13 && Math.abs(x) < 1.25) {
-        const k = 0.9 + 0.16 * hash(Math.floor(along), 11, 2) + 0.05 * hash(i, j, 4) - (d > 0.11 ? 0.18 : 0);
-        rgb = [150, 146, 138].map((v) => v * k);
-      }
-      data.set([...rgb.map((v) => Math.max(0, Math.min(255, v))), 255], (j * n + i) * 4);
-    }
-  const t = tilingTexture(data, n, anisotropy);
+  const t = tilingTexture(new Uint8Array(BED_TEXELS * BED_TEXELS * 4), BED_TEXELS, anisotropy);
   t.colorSpace = SRGBColorSpace;
   return t;
+}
+
+/** Draws one row of `bedTexture`. */
+function bedRow(data: Uint8Array, j: number): void {
+  const n = BED_TEXELS;
+  const across = 2 * BED.foot;
+  for (let i = 0; i < n; i++) {
+    const c = cellular(i / n, j / n, 80, 7);
+    // grey stones with dark gaps, brownish beside the rails
+    const stone = 0.78 + 0.22 * hash(Math.floor(c.id * 4096), 3, 5);
+    const gap = Math.min(1, 0.68 + (c.f2 - c.f1) * 0.9);
+    const x = ((i + 0.5) / n - 0.5) * across;
+    const rust = Math.exp(-(((Math.abs(x) - 0.75) / 0.35) ** 2));
+    let rgb = [118 - 4 * rust, 110 - 14 * rust, 102 - 24 * rust].map((v) => v * stone * gap * 1.12);
+    const along = ((j + 0.5) / n) * 8;
+    const d = Math.abs((along % 1) - 0.5) * (REPEAT / 8);
+    if (d < 0.13 && Math.abs(x) < 1.25) {
+      const k = 0.9 + 0.16 * hash(Math.floor(along), 11, 2) + 0.05 * hash(i, j, 4) - (d > 0.11 ? 0.18 : 0);
+      rgb = [150, 146, 138].map((v) => v * k);
+    }
+    data.set([...rgb.map((v) => Math.max(0, Math.min(255, v))), 255], (j * n + i) * 4);
+  }
 }
 
 /** Distance in plan from a point to a tile. */
@@ -223,6 +224,8 @@ export class RailTracks {
   private readonly railMat = new MeshPhongMaterial({ color: 0x8a8580, specular: 0x777777, shininess: 60, name: 'rails' });
   private last = { x: Infinity, z: Infinity, quality: '' };
   private pending = false;
+  /** The rows of the texture drawn so far: a few in each frame, all of it takes over a tenth of a second. */
+  private rows = 0;
 
   /** `adopt` gives a material the light, the haze and the snow of the world. */
   constructor(adopt: (m: Material) => void, anisotropy = 1) {
@@ -244,6 +247,7 @@ export class RailTracks {
 
   /** Makes and drops tiles around the camera, at most one made per call. */
   update(eye: Vector3, quality: Quality): void {
+    if (!this.drawTexture()) return;
     const l = this.last;
     if (!this.pending && l.quality === quality && Math.hypot(eye.x - l.x, eye.z - l.z) < REFRESH) return;
     this.last = { x: eye.x, z: eye.z, quality };
@@ -275,6 +279,17 @@ export class RailTracks {
       t.rails = this.mesh(t, g ?? new BufferGeometry(), this.railMat);
       this.root.add(t.rails);
     }
+  }
+
+  /** Draws the texture of the beds for up to `TEXTURE_MS`; whether it is ready (there are no tiles before). */
+  private drawTexture(): boolean {
+    if (this.rows === BED_TEXELS) return true;
+    const map = this.bedMat.map as DataTexture;
+    const end = performance.now() + TEXTURE_MS;
+    do bedRow(map.image.data as Uint8Array, this.rows++);
+    while (this.rows < BED_TEXELS && performance.now() < end);
+    map.needsUpdate = true;
+    return this.rows === BED_TEXELS;
   }
 
   private mesh(t: TrackTile, g: BufferGeometry, m: Material): Mesh {
