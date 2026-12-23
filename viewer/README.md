@@ -327,7 +327,7 @@ The road meshes carry road coordinates (see `tools/map/README.md`) and are drawn
   - The crossings of the game, guessed or from OpenStreetMap, are known only where the roads and the land cover are loaded, so the map shows them up to 300 m around the player. Yours and the hidden places show everywhere.
   - Your crossing wins: within 8 m along the same road no other one is painted. A hidden place hides what the game paints within 4 m of it, also after a rebuild that moved a guessed crossing a little. Hiding a mapped crossing does not bring back guessed ones near it.
   - A crossing is painted across the drawn road, which can lie beside its line of the route graph, and before a junction if it was put on one. It shows where the others do: in the game look, at medium and high quality.
-  - It is only paint. Parked cars stand as if it was not there, also on it, so a realistic race has the same obstacles for every player.
+  - It is only paint, and in a free drive no parked car stands on it, with the same room as at a mapped one. In a race the parked cars stand as if it was not there (`offCrossings` in `src/obstacles.ts`), so a realistic race has the same obstacles for every player. They come back before the vehicle is put on the start line.
 
 The highlighted path follows the shortest connected graph geometry in either direction, including partial first and last edges. Via point steers it through one branch. A tie at a crossing needs a click farther along the desired road. Disconnected or retraced selections are rejected.
 

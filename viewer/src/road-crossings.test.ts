@@ -11,7 +11,10 @@ import type { Origin } from './road-place.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { NavGraph } from './route.ts';
 import { StreetObjects } from './street-objects.ts';
-import { crossingsNear, furnish, type StreetGround } from './street-life.ts';
+import { Vector3 } from 'three';
+import { obstacleRules } from './obstacles.ts';
+import { DEFAULT_OPTIONS } from './settings.ts';
+import { crossingsNear, furnish, StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import { MemoryUserStore } from './user-store.ts';
 
 const origin: Origin = { e0: 0, n0: 0 };
@@ -103,10 +106,45 @@ describe('a crossing on the drawn road', () => {
     assert.deepEqual(list([], mapped), [['mapped', 50]]);
     assert.deepEqual(list([mine(50, 0, { hidden: true })], mapped), []);
     assert.deepEqual(list([mine(54)], mapped), [['player', 54]]);
-    // paint only: the parked cars are the same, so a race meets the same ones
-    const cars = (crossings: PlacedCrossing[], m?: StreetObjects) => furnish(roads, 100, 0, 99, paved, () => 500, m, undefined, src.origin, crossings).cars;
-    assert.deepEqual(cars([mine(50, 0, { hidden: true }), mine(30, 0, { id: 'c-2' })], mapped), cars([], mapped));
-    assert.deepEqual(cars([mine(30)]), cars([]));
+    const cars = (crossings: PlacedCrossing[]) => furnish(roads, 100, 0, 99, paved, () => 500, mapped, undefined, src.origin, crossings).cars;
+    assert.deepEqual(cars([mine(50, 0, { hidden: true })]), cars([]), 'the cars stay away from a hidden one');
+  });
+  it('has no parked car on it in a free drive; in a race the cars stand as if it was not there', () => {
+    const narrow = new RoadNetwork([street({ width: 5 })]);
+    const spaces = new StreetObjects();
+    // places for cars across the way, on the other side of the street
+    spaces.addTile('0', { minX: 0, maxX: 500, minZ: -250, maxZ: 250 }, [...Array(20).keys()].flatMap((i): MapObject[] => [{ kind: 'parking-space', x: 5 + i * 10, z: 1, heading: Math.PI / 2 }]));
+    for (const mapped of [undefined, spaces]) {
+      const life = new StreetLife();
+      const bare: StreetSource = { roads: narrow, ground: paved, terrain: () => 500, version: () => 1, ...(mapped ? { mapped } : {}) };
+      const update = (crossings: PlacedCrossing[]) => life.update(new Vector3(100, 502, 0), 'low', { ...bare, crossings }, 0, true);
+      // what a vehicle meets: two cylinders of 0.9 m for each car
+      const cars = () => {
+        const out: number[] = [];
+        life.trunksNear(100, 0, 150, (x, _z, _y0, _y1, r) => r === 0.9 && out.push(x));
+        return out;
+      };
+      const drive = (mode: 'free' | 'realistic' | 'arcade') => life.setRules(obstacleRules(mode, DEFAULT_OPTIONS));
+      drive('free');
+      update([]);
+      const all = cars();
+      assert.equal(all.length, 2 * life.count.cars);
+      const at = (all[0]! + all[1]!) / 2;
+      update([mine(at)]);
+      const left = cars();
+      assert.ok(left.length < all.length && left.every((x) => Math.abs(x - at) > 1.5 + 0.9), 'free: none on it');
+      assert.ok(all.filter((x) => Math.abs(x - at) > 8).every((x) => left.includes(x)), 'free: the others stay');
+      // at once, without another update: a race has them all before the vehicle is on the line
+      drive('realistic');
+      assert.deepEqual(cars(), all);
+      update([mine(at)]);
+      assert.deepEqual(cars(), all);
+      drive('arcade');
+      assert.deepEqual(cars(), []);
+      drive('free');
+      assert.deepEqual(cars(), left);
+      life.dispose();
+    }
   });
   it('lies on the carriageway that is drawn beside its line of the graph, and that line is found again', () => {
     // two carriageways: the lines of the graph at their inner edges, the drawn ones 3.5 m to the right of the traffic

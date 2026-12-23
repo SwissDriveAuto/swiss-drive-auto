@@ -21,8 +21,9 @@
  *   stands where a mapped lamp or a painted mapped crossing is. A package
  *   without them looks and drives as if there were none anywhere.
  * - **The player's crossings** (road-crossings.ts) win: no guessed or mapped one
- *   is painted beside them, nor where the player hid it. They are paint only:
- *   the cars stand as if there were none, so every racer meets the same ones.
+ *   is painted beside them, nor where the player hid it. In a free
+ *   drive no parked car stands on them; in a race the cars stand as if there
+ *   were none, so every racer meets the same ones.
  * - **Mapped parking:** where a package has the places of single cars
  *   (`parking-space`), cars stand in most of them, in their direction. Beside
  *   the streets whose parking is mapped (`parking-street`) none is guessed.
@@ -99,6 +100,8 @@ export interface Parked {
   dz: number;
   /** 0 … 1: its colour. */
   paint: number;
+  /** It would stand on a crossing of the player: it is there only in a race (`ObstacleRule.offCrossings`). */
+  onCrossing?: true;
 }
 
 /** A street lamp; it looks to the street. */
@@ -465,17 +468,22 @@ function guessedCrossings({ roads, ground, mapped, origin = NO_ORIGIN }: Crossin
 const mappedCrossings = ({ roads, mapped }: Pick<CrossingSource, 'roads' | 'mapped'>, x: number, z: number, reach: number): OnRoad[] =>
   (mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? []).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
 
+/** The player's changes that can matter within `reach` of a point (one on its edge moves, and hides others). */
+const changesNear = ({ crossings }: Pick<CrossingSource, 'crossings'>, x: number, z: number, reach: number): PlacedCrossing[] => (crossings ?? []).filter((p) => Math.hypot(p.x - x, p.z - z) <= reach + 3 * CROSSING_SHIFT);
+
+/** The player's crossings on the drawn roads within `reach` of (x, z), and a little farther. */
+const playerPlaces = (src: Pick<CrossingSource, 'roads' | 'crossings'>, x: number, z: number, reach: number): (OnRoad & { id: string })[] =>
+  changesNear(src, x, z, reach).flatMap((p) => {
+    const c = p.hidden ? undefined : placeOnRoad(src.roads, p, true);
+    return c ? [{ ...c, id: p.id }] : [];
+  });
+
 /** Every crossing that is painted within `reach` of (x, z): the player's, and the mapped and guessed ones that these do not replace or hide. */
 export function crossingsNear(src: CrossingSource, x: number, z: number, reach: number, mapped: readonly OnRoad[] = mappedCrossings(src, x, z, reach)): Crossing[] {
   const { roads } = src;
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
-  // (one on the edge of the reach moves, and hides others)
-  const changes = (src.crossings ?? []).filter((p) => Math.hypot(p.x - x, p.z - z) <= reach + 3 * CROSSING_SHIFT);
-  const hidden = changes.flatMap((p) => (p.hidden ? (placeOnRoad(roads, p, false) ?? []) : []));
-  const own = changes.flatMap((p) => {
-    const c = p.hidden ? undefined : placeOnRoad(roads, p, true);
-    return c ? [{ ...c, id: p.id }] : [];
-  });
+  const hidden = changesNear(src, x, z, reach).flatMap((p) => (p.hidden ? (placeOnRoad(roads, p, false) ?? []) : []));
+  const own = playerPlaces(src, x, z, reach);
   const stays = (c: Pick<Along, 'x' | 'z' | 'ux' | 'uz'>): boolean => !own.some((p) => sameRoad(p, c, PLAYER_CLEAR)) && !hidden.some((p) => sameRoad(p, c, HIDDEN_REACH));
   const laid: (OnRoad & { id?: string })[] = [...own, ...mapped.filter(stays)];
   const out = laid.flatMap((c): Crossing[] => {
@@ -523,11 +531,15 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     const yellow = yellowAt(c.x, c.z);
     for (const b of c.bars) out.bars.push(yellow ? { ...b, yellow } : b);
   }
+  const own = playerPlaces({ roads, crossings: playerCrossings }, x, z, reach);
+  /** Whether something at `o` is within `along` and `across` of the middle (px, pz) of a car along the unit vector (ux, uz). */
+  const over = (o: { x: number; z: number }, px: number, pz: number, ux: number, uz: number, along: number, across: number): boolean => Math.abs((o.x - px) * ux + (o.z - pz) * uz) < along && Math.abs((o.x - px) * uz - (o.z - pz) * ux) < across;
+  /** A car beside the street there would stand on one of these crossings. */
+  const onOne = (list: readonly OnRoad[], px: number, pz: number, ux: number, uz: number): boolean => list.some((c) => over(c, px, pz, ux, uz, ZEBRA.length / 2 + 2.6, c.s.half + 1.5));
   /** A car in the middle of (px, pz), along the unit vector (ux, uz), would stand on a mapped object, a painted crossing or a bus stop. */
   const taken = (px: number, pz: number, ux: number, uz: number): boolean => {
-    const over = (o: { x: number; z: number }, along: number, across: number): boolean => Math.abs((o.x - px) * ux + (o.z - pz) * uz) < along && Math.abs((o.x - px) * uz - (o.z - pz) * ux) < across;
     // (nor where one may still turn out to be: a crossing moves, and is as wide as its road)
-    return mapped!.awaits(px, pz, CROSSING_SHIFT + 10) || crossings.some((c) => over(c, ZEBRA.length / 2 + 2.6, c.s.half + 1.5)) || KEEPS_CARS.some(([kind, along, across]) => mapped!.near(kind, px, pz, along + across).some((o) => over(o, along, across)));
+    return mapped!.awaits(px, pz, CROSSING_SHIFT + 10) || onOne(crossings, px, pz, ux, uz) || KEEPS_CARS.some(([kind, along, across]) => mapped!.near(kind, px, pz, along + across).some((o) => over(o, px, pz, ux, uz, along, across)));
   };
   /** The height of what a wheel stands on; undefined while the terrain there is not loaded. */
   const floor = (px: number, pz: number): number | undefined => {
@@ -560,7 +572,7 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     const [a, b] = heights;
     const nose = at(o.x, o.z, 967) < BACKED ? -1 : 1;
     const l = Math.hypot(1, (a - b) / (2 * CAR_HALF[0])) * nose;
-    out.cars.push({ x: o.x, y: (a + b) / 2, z: o.z, dx: hx / l, dy: (a - b) / (2 * CAR_HALF[0]) / l, dz: hz / l, paint: at(o.x, o.z, 971) });
+    out.cars.push({ x: o.x, y: (a + b) / 2, z: o.z, dx: hx / l, dy: (a - b) / (2 * CAR_HALF[0]) / l, dz: hz / l, paint: at(o.x, o.z, 971), ...(own.some((c) => onZebra(c, corners)) ? { onCrossing: true } : {}) });
   }
   roads.forEachNear(x, z, reach, (s: Segment) => {
     if (!furnished(s)) return;
@@ -589,7 +601,7 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
           const y = terrain(px, pz) ?? street;
           const nose = at(px, pz, 967) < 0.85 ? -side : side;
           const l = Math.hypot(1, uy) * nose;
-          out.cars.push({ x: px, y: Math.max(y, street - 0.1), z: pz, dx: ux / l, dy: uy / l, dz: uz / l, paint: at(px, pz, 971) });
+          out.cars.push({ x: px, y: Math.max(y, street - 0.1), z: pz, dx: ux / l, dy: uy / l, dz: uz / l, paint: at(px, pz, 971), ...(onOne(own, px, pz, ux, uz) ? { onCrossing: true } : {}) });
         }
       });
   });
@@ -836,13 +848,13 @@ export class StreetLife implements TrunkSource {
     const was = this.rules;
     this.rules = { parkedCars: rules.parkedCars, streetLamps: rules.streetLamps, streetFurniture: rules.streetFurniture };
     // nothing placed yet: the next `update` follows the rules
-    if (this.lastReach && (Object.keys(was) as (keyof StreetRules)[]).some((k) => was[k].share !== this.rules[k].share)) this.applyRules();
+    if (this.lastReach && (Object.keys(was) as (keyof StreetRules)[]).some((k) => was[k].share !== this.rules[k].share || was[k].offCrossings !== this.rules[k].offCrossings)) this.applyRules();
   }
 
   private applyRules(): void {
     const { parkedCars, streetLamps, streetFurniture } = this.rules;
     const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => keeps(i, share, this.origin)));
-    this.items = { ...this.all, cars: kept(this.all.cars, parkedCars.share), lamps: kept(this.all.lamps, streetLamps.share) };
+    this.items = { ...this.all, cars: kept(parkedCars.offCrossings ? this.all.cars.filter((c) => !c.onCrossing) : this.all.cars, parkedCars.share), lamps: kept(this.all.lamps, streetLamps.share) };
     // (a shelter goes with its stop: all of these or none)
     if (!streetFurniture.share) Object.assign(this.items, noFurniture());
     this.fill(this.lastReach);

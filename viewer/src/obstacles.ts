@@ -16,6 +16,8 @@ export interface ObstacleRule {
   readonly share: number;
   /** Those drawn stop the vehicle. */
   readonly solid: boolean;
+  /** Those on a zebra crossing of the player are left out: in a free drive only, as racers have different crossings and must meet the same obstacles. */
+  readonly offCrossings?: true;
 }
 
 const STANDS: ObstacleRule = { share: 1, solid: true };
@@ -39,7 +41,7 @@ interface ObstacleKindSpec {
 }
 
 const SPECS = {
-  parkedCars: { free: (o) => ({ share: PARKED_CARS_SHARE[PARKED_CARS_CHOICES[o.parkedCars] ?? 'many'], solid: true }) },
+  parkedCars: { free: (o) => ({ share: PARKED_CARS_SHARE[PARKED_CARS_CHOICES[o.parkedCars] ?? 'many'], solid: true, offCrossings: true }) },
   // (by night they light an arcade race too, and the vehicle drives through them)
   streetLamps: { arcade: (o) => (o.night ? SHOWN : GONE) },
   /** The mapped traffic lights, benches, fountains and bus stops (street-furniture.ts). */
