@@ -62,8 +62,8 @@ function standingObjects(file: Uint8Array): Uint8Array[] | undefined {
   return standing.length ? [new TextEncoder().encode(standing.sort().join(''))] : undefined;
 }
 
-/** Keys of a road line or a portal that only name it: nothing drives by them. */
-const NAMES = new Set(['name', 'kind']);
+/** Keys of a road line or a portal that only say what it is and where that comes from: nothing drives by them. */
+const NAMES = new Set(['name', 'kind', 'lanes', 'widthSource', 'source']);
 
 /** The given lists of a JSON file, without names, the same however the file is written (spaces, the order of the keys). */
 function jsonParts(...keys: string[]): (file: Uint8Array) => Uint8Array[] {
