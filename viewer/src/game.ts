@@ -796,9 +796,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldPkg.treeCollisions = p.treeCollisions;
       const mode = races?.obstacleMode ?? 'free';
       const rules = obstacleRules(mode, o);
-      // the benchmark's sweep (never in a race) takes some kinds away for one step
+      // the benchmark's sweep takes some kinds away for one step, never in a race
       const gone = { share: 0, solid: false };
-      worldPkg.setObstacles({ ...rules, ...(sweptOff.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(sweptOff.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
+      const swept = mode === 'free' ? sweptOff : new Set<SweepItem>();
+      worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
       // a race is the same for everyone: no trains
       worldPkg.trains.enabled = o.trains && mode === 'free';
       if (!worldPkg.trains.enabled) ride = undefined;
@@ -2239,9 +2240,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Switches a kind of object off for a step of the sweep, or back as the settings say; false where it cannot be. */
   function sweepItem(item: SweepItem, off: boolean): boolean {
-    const o = effectiveOptions(settings, urlSettings);
     if (off) sweptOff.add(item);
     else sweptOff.delete(item);
+    const done = switchSweepItem(item, off);
+    // an item that cannot be switched here is not off (usePhysics reads sweptOff later)
+    if (!done) sweptOff.delete(item);
+    return done;
+  }
+
+  function switchSweepItem(item: SweepItem, off: boolean): boolean {
+    const o = effectiveOptions(settings, urlSettings);
     switch (item) {
       case 'trees':
         if (!worldPkg?.treesStand && off) return false;
