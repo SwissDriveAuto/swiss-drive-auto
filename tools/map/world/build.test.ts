@@ -67,13 +67,20 @@ describe('world build', () => {
     const build = async (name: string, o: typeof open & { frame?: typeof frame }) => (await buildWorld({ ...opts, out: path.join(fx.dataDir, name), files: { ...opts.files, open: o }, layers: ['terrain'], levels: [0] })).manifest;
     const swiss = await build('world-open-lv95', open);
     assert.deepEqual([swiss.crs.horizontal, swiss.crs.vertical, swiss.attribution], ['EPSG:2056', 'LN02', open.attribution]);
-    assert.deepEqual(swiss.sources.map((x) => x.collection), ['open-data', 'open-data']);
+    assert.deepEqual(swiss.sources.map((x) => x.collection), ['open-data', 'open-data', 'open-data']);
+    // the terrain is fitted to the roads, so their file is a source of it too
     assert.equal(swiss.sources[0]!.dataset, 'Copernicus DEM GLO-30');
     // a folder with files of both, as a strip across the border: each under its own name
     const [first, ...rest] = opts.files.terrain;
     const terrain = [{ ...first!, entry: { ...first!.entry, open: 'all' as const } }, ...rest];
     const both = (await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-mixed'), files: { ...opts.files, terrain, open: { ...open, mixed: true } }, layers: ['terrain'], levels: [0] })).manifest;
-    assert.deepEqual(both.sources.map((x) => [x.dataset, x.collection]), [['swissALTI3D', 'ch.swisstopo.swissalti3d'], ['Copernicus DEM GLO-30', 'open-data'], ['SWISSIMAGE', 'ch.swisstopo.swissimage-dop10']]);
+    assert.deepEqual(both.sources.map((x) => [x.dataset, x.collection]), [['swissALTI3D', 'ch.swisstopo.swissalti3d'], ['Copernicus DEM GLO-30', 'open-data'], ['SWISSIMAGE', 'ch.swisstopo.swissimage-dop10'], ['swissTLM3D', 'ch.swisstopo.swisstlm3d']]);
+    // a map alone is made from the roads file too: it is among the sources, in a Swiss package as in one across the border
+    const mapOnly = async (name: string, files: typeof opts.files) => (await buildWorld({ ...opts, out: path.join(fx.dataDir, name), files, layers: ['map'], levels: [0] })).manifest.sources.map((x) => x.dataset);
+    assert.deepEqual(await mapOnly('world-map-swiss', opts.files), ['swissALTI3D', 'SWISSIMAGE', 'swissTLM3D']);
+    const [tlm] = opts.files.roads;
+    const joined = { ...opts.files, terrain, roads: [{ ...tlm!, entry: { ...tlm!.entry, open: 'part' as const } }], open: { ...open, mixed: true, datasets: { ...open.datasets, 'ch.swisstopo.swisstlm3d': 'OpenStreetMap and ESA WorldCover' } } };
+    assert.deepEqual(await mapOnly('world-map-mixed', joined), ['swissALTI3D', 'Copernicus DEM GLO-30', 'SWISSIMAGE', 'swissTLM3D', 'OpenStreetMap and ESA WorldCover']);
     const local = await build('world-open-local', { ...open, frame });
     assert.deepEqual([local.crs.horizontal, local.crs.vertical, 'projection' in local.crs && local.crs.projection], ['local', 'EGM2008', frame]);
   });

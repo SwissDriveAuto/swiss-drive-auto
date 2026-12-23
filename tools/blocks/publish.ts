@@ -13,7 +13,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
-import { currentCredits, termsOf, type SourceTerms } from '../lib/source-terms.ts';
+import { currentCredits, lacksOpenRoads, termsOf, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
 import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
@@ -100,8 +100,8 @@ export function checkPackagePath(p: string): string {
   return p;
 }
 
-/** A local path (also inside a sentence; a slash between two spaces is none), a Windows path, a URL, an e-mail address or a parent folder. */
-const LOCAL_STRING = /(^|[\s([{'"=:,;])(\/(?! )|~)|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
+/** A local path (also inside a sentence), a Windows path, a URL, an e-mail address or a parent folder. */
+const LOCAL_STRING = /(^|[\s([{'"=:,;])[/~]|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
 
 /** Fails when a string or key anywhere in the manifest looks like a local path, a URL or an address. */
 function checkNoLocalStrings(v: unknown, where: string): void {
@@ -160,7 +160,8 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     for (const t of m.terrain.tiles) if (t[5] & TILE_FLAG_GROUND) (t[5] &= ~TILE_FLAG_GROUND), cleared++;
     if (cleared) changed.push(`terrain: ground flags cleared on ${cleared} tiles`);
   }
-  checkNoLocalStrings(m, '');
+  // (the credit WorldCover asks for has a slash between two spaces: that text alone is known to be no path)
+  checkNoLocalStrings(typeof m.attribution === 'string' ? { ...m, attribution: m.attribution.replaceAll(WORLDCOVER_CREDIT, WORLDCOVER_CREDIT.replace(' / ', ', ')) } : m, '');
   return { manifest: { ...m }, diff: { removed, changed } };
 }
 
@@ -218,7 +219,10 @@ function creditsOf(m: WorldManifest, published: readonly Layer[]): Credits {
   if (unknown.length) throw new Error(`no terms of use known for the source(s) ${unknown.map((d) => `${d.dataset} (${d.collection})`).join(', ')}: read them and add them to tools/lib/source-terms.ts`);
   const sources = [...new Set(datasets.flatMap((d) => termsOf(d)!))];
   const attribution = m.attribution || '© swisstopo';
-  const uncredited = sources.filter((s) => !s.credited.test(attribution));
+  // the layers made from the roads file, whose source an older build may have left out; and no source that says share-alike by itself
+  const fromRoads = published.filter((l) => ['ground', 'roads', 'roadLines', 'map', 'tunnels', 'address'].includes(l));
+  if (lacksOpenRoads(m) && (fromRoads.length || !sources.some((s) => s.shareAlike))) throw new Error(`the manifest names open data or OpenStreetMap, but not whether ${fromRoads.join(', ') || 'the terrain'} holds OpenStreetMap data: build the block again (npm run blocks -- build), which writes its sources anew`);
+  const uncredited = [...new Set(datasets.flatMap((d) => termsOf(d)!.filter((s) => !s.credited(attribution, d.dates))))];
   if (uncredited.length) throw new Error(`the manifest's attribution lacks the credit of ${uncredited.map((s) => `${s.name} ("${s.credit}")`).join(', ')}: import the open data again (npm run osm:import) and build the block again`);
   const licences = layerLicences(sources, published);
   return { attribution, datasets, terms: [...new Set(sources.flatMap((s) => s.terms))], ...(licences.length ? { licences } : {}) };
@@ -557,19 +561,20 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
   const parts: PlaceOverviewPart[] = [];
   // the revisions the overview counts as made from: those read, and those without places; never one whose read failed
   const madeFrom: Record<string, string> = {};
-  // the credits of the blocks whose map layer, and so its places, is share-alike: the overview is then too
-  const shareAlike: Credits[] = [];
+  // the credits of the blocks read, and the licences of those whose map layer, and so its places, is share-alike: the overview is then too
+  const attributions = new Set<string>();
+  const licences = new Map<string, { licence: string; url: string }>();
   for (const [block, revision] of Object.entries(active).sort(([a], [b]) => (a < b ? -1 : 1))) {
     // a block whose index or places cannot be read is left out of the overview, never a reason to stop publishing; it is
     // not counted as made from, so the next run reads it again
     let places: PlacesFile | undefined;
     let origin: { e0: number; n0: number };
     let placesPath: string | undefined;
-    let credits: Credits;
+    let credits: { attribution: string; licences: LayerLicence[] };
     try {
       const index = checkBlockIndex(await readJson(indexKey(block, revision)));
       origin = index.origin;
-      credits = index.credits;
+      credits = checkCredits(index.credits);
       const manifest = (await readJson(fileKey(index.manifest.sha256, 'manifest.json'))) as Partial<WorldManifest>;
       placesPath = manifest.map?.places;
       const entry = placesPath ? index.files[placesPath] : undefined;
@@ -591,12 +596,14 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
     }
     madeFrom[block] = revision;
     parts.push({ block, revision, places, origin });
-    if (credits?.licences?.some((l) => l.layers.includes('map'))) shareAlike.push(credits);
+    attributions.add(credits.attribution);
+    for (const l of credits.licences) if (l.layers.includes('map')) licences.set(l.licence, { licence: l.licence, url: l.url });
   }
   // no block read (the store failing, not a map without places): the overview named now stays
   if (!parts.length) return Object.keys(madeFrom).length < Object.keys(active).length ? opts.current : undefined;
-  const licences = new Map(shareAlike.flatMap((c) => c.licences!.filter((l) => l.layers.includes('map')).map((l) => [l.licence, { licence: l.licence, url: l.url }] as const)));
-  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom, ...(licences.size ? { attribution: [...new Set(shareAlike.map((c) => c.attribution))].join('; '), licences: [...licences.values()] } : {}) };
+  // a credit that is part of a longer one is said already
+  const attribution = [...attributions].filter((a) => ![...attributions].some((b) => b !== a && b.includes(a))).join('; ');
+  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom, ...(licences.size ? { attribution, licences: [...licences.values()] } : {}) };
   const bytes = json(overview);
   const file: IndexedFile = { sha256: sha256(bytes), size: bytes.length, type: 'application/json' };
   const key = fileKey(file.sha256, PLACE_OVERVIEW_PATH);
@@ -605,6 +612,14 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
   if (!sameBytes(await store.getBytes(key), bytes)) throw new Error(`verify failed for the place overview ${key}`);
   log(`place overview: ${overview.places.length} places of ${parts.length} blocks, ${(file.size / 1024).toFixed(0)} KB (${key})`);
   return file;
+}
+
+/** The credits of a published index as the place overview needs them; throws when they are malformed. An index without `licences` has none. */
+function checkCredits(c: unknown): { attribution: string; licences: LayerLicence[] } {
+  const licences = isObject(c) ? (c.licences ?? []) : undefined;
+  const isLicence = (l: unknown): boolean => isObject(l) && typeof l.licence === 'string' && typeof l.url === 'string' && Array.isArray(l.layers) && l.layers.every((x) => typeof x === 'string');
+  if (!isObject(c) || typeof c.attribution !== 'string' || !Array.isArray(licences) || !licences.every(isLicence)) throw new Error('place overview: its credits are malformed');
+  return { attribution: c.attribution, licences: licences as LayerLicence[] };
 }
 
 function sameRevisions(a: Record<string, string>, b: Record<string, string>): boolean {

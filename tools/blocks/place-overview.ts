@@ -25,7 +25,7 @@ export interface PlaceOverview extends PlacesFile {
   origin: { e0: number; n0: number };
   /** The block revisions it was made from, by block id. */
   blocks: Record<string, string>;
-  /** Set when it holds places of a share-alike source (OpenStreetMap): the credits of those blocks and the licence of this file. */
+  /** Set when it holds places of a share-alike source (OpenStreetMap): the credits of all its blocks and the licence of this file. */
   attribution?: string;
   licences?: { licence: string; url: string }[];
 }

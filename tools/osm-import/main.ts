@@ -274,10 +274,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
     if (replaced.size) log(`terrain: ${replaced.size} swisstopo files end within their cell; open data fills the rest`);
   }
+  // (dated as a scene that gave the mean, so the credit names its year)
   for (const r of missing) {
     const data = new Uint8Array((KM / GSD) ** 2 * 3);
     for (let i = 0; i < data.length; i += 3) data.set(mean, i);
-    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(0));
+    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(Math.min(...used)));
   }
   const cells = area.ring.length;
   if (missing.length) log(`imagery: ${missing.length} of the ${cells} km cells lie outside every scene and take the mean colour of the area`);

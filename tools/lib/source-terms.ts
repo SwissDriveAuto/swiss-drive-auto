@@ -1,3 +1,6 @@
+import { BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
+import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
+
 /**
  * The terms of use of the map's source data: the credit each source asks for,
  * its terms pages and, for a share-alike source, the licence of the layers
@@ -9,9 +12,10 @@
 
 export interface SourceTerms {
   name: string;
-  /** What a map with this source must say; `credit` for a person to read, `credited` the test of an attribution. */
+  /** What a map with this source must say, for a person to read. */
   credit: string;
-  credited: RegExp;
+  /** Whether an attribution says it, for data of these years (`dates` of the dataset). */
+  credited: (attribution: string, years: readonly string[]) => boolean;
   /** Pages with the terms of use, for people. */
   terms: readonly string[];
   /** Set when a layer that holds this source falls under its licence as a whole. */
@@ -35,38 +39,48 @@ export const sentinelCredit = (years: readonly string[]): string => `Contains mo
 const SWISSTOPO: SourceTerms = {
   name: 'swisstopo',
   credit: '© swisstopo',
-  credited: /© swisstopo/,
+  // (the terms name both forms)
+  credited: (a) => a.includes('© swisstopo') || a.includes('Federal Office of Topography swisstopo'),
   terms: ['https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices'],
 };
 const OPENSTREETMAP: SourceTerms = {
   name: 'OpenStreetMap',
   credit: OSM_CREDIT,
-  credited: /© OpenStreetMap contributors \(ODbL\)/,
+  credited: (a) => a.includes(OSM_CREDIT),
   terms: ['https://www.openstreetmap.org/copyright'],
   shareAlike: { licence: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' },
 };
 const COPERNICUS_DEM: SourceTerms = {
   name: 'Copernicus DEM GLO-30',
   credit: COPERNICUS_DEM_CREDIT,
-  credited: new RegExp(COPERNICUS_DEM_CREDIT.replaceAll('.', '\\.')),
+  credited: (a) => a.includes(COPERNICUS_DEM_CREDIT),
   terms: ['https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf'],
 };
 const SENTINEL_2: SourceTerms = {
   name: 'Sentinel-2',
   credit: sentinelCredit(['<year>']),
-  // (WorldCover's credit has its year in brackets)
-  credited: /Contains modified Copernicus Sentinel data \d{4}/,
+  // every year of the images; more are fine, as one import covers several blocks (WorldCover's credit has its year in brackets)
+  credited: (a, years) => {
+    const named = [...a.matchAll(/Contains modified Copernicus Sentinel data (\d{4}(?:, \d{4})*)/g)].flatMap((m) => m[1]!.split(', '));
+    return named.length > 0 && years.every((y) => named.includes(y));
+  },
   terms: ['https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice'],
 };
 const WORLDCOVER: SourceTerms = {
   name: 'ESA WorldCover',
   credit: WORLDCOVER_CREDIT,
-  credited: /© ESA WorldCover project 2021 \/ Contains modified Copernicus Sentinel data \(2021\) processed by ESA WorldCover consortium \(CC BY 4\.0\)/,
+  credited: (a) => a.includes(WORLDCOVER_CREDIT),
   terms: ['https://esa-worldcover.org/en/data-access', 'https://creativecommons.org/licenses/by/4.0/'],
 };
 
+/** The swisstopo collections our builds use, all under its terms for free geodata. Not every `ch.swisstopo.` collection is (swissALTIRegio and swissEO are not). */
+const SWISSTOPO_COLLECTIONS: readonly string[] = [TERRAIN_COLLECTION, IMAGERY_COLLECTION, BUILDINGS_COLLECTION, ROADS_COLLECTION, BOUNDARIES_COLLECTION, ADDRESSES_COLLECTION, DHM25_COLLECTION];
+
 /** The collection of all open data that is not swisstopo's, in a package's `sources`. */
 export const OPEN_DATA_COLLECTION = 'open-data';
+
+/** The dataset of the roads, land cover and names beyond the border: what the map, the places, the roads and the ground are made from. */
+const OPEN_ROADS = 'OpenStreetMap and ESA WorldCover';
 
 /**
  * The datasets of `OPEN_DATA_COLLECTION` by name, with what each is made of.
@@ -74,17 +88,28 @@ export const OPEN_DATA_COLLECTION = 'open-data';
  * (`stampDiffers` compares by name): add names, never change one.
  */
 const OPEN_DATASETS: Readonly<Record<string, readonly SourceTerms[]>> = {
-  'Copernicus DEM GLO-30': [COPERNICUS_DEM],
+  // the import clears the heights of the roofs with the buildings of OpenStreetMap
+  'Copernicus DEM GLO-30': [COPERNICUS_DEM, OPENSTREETMAP],
   'Sentinel-2': [SENTINEL_2],
   'OpenStreetMap buildings': [OPENSTREETMAP],
-  'OpenStreetMap and ESA WorldCover': [OPENSTREETMAP, WORLDCOVER],
+  [OPEN_ROADS]: [OPENSTREETMAP, WORLDCOVER],
   'OpenStreetMap addresses': [OPENSTREETMAP],
 };
 
 /** The sources a dataset of a package is made of; undefined when its terms are not known. */
 export function termsOf(d: { dataset: string; collection: string }): readonly SourceTerms[] | undefined {
-  if (d.collection.startsWith('ch.swisstopo.')) return [SWISSTOPO];
+  if (SWISSTOPO_COLLECTIONS.includes(d.collection)) return [SWISSTOPO];
   return d.collection === OPEN_DATA_COLLECTION && Object.hasOwn(OPEN_DATASETS, d.dataset) ? OPEN_DATASETS[d.dataset] : undefined;
+}
+
+/**
+ * Whether a package holds open data but does not name the roads and names of OpenStreetMap among its sources. Builds
+ * before 2026-12-23 left them out when the package had neither roads nor ground, also when its map was made from them.
+ */
+export function lacksOpenRoads(m: { attribution?: string; sources?: readonly { dataset: string; collection: string }[] }): boolean {
+  const sources = m.sources ?? [];
+  const open = sources.some((s) => s.collection === OPEN_DATA_COLLECTION) || !!m.attribution?.includes('OpenStreetMap');
+  return open && !sources.some((s) => s.collection === OPEN_DATA_COLLECTION && s.dataset === OPEN_ROADS);
 }
 
 /** Credits that earlier imports wrote, shorter than the terms ask for, and what they are now. */

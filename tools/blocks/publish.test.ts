@@ -243,8 +243,8 @@ test('--no-activate keeps the active revision; dry run uploads nothing', async (
 
 // ------------------------------------------------------------------ review fixes
 
-const editManifest = (mapDir: string, f: (m: Record<string, any>) => void) => {
-  const file = path.join(mapDir, BLOCK, 'manifest.json');
+const editManifest = (mapDir: string, f: (m: Record<string, any>) => void, block = BLOCK) => {
+  const file = path.join(mapDir, block, 'manifest.json');
   const m = JSON.parse(readFileSync(file, 'utf8'));
   f(m);
   writeFileSync(file, JSON.stringify(m));
@@ -360,11 +360,36 @@ test('a block across the border: the terms and credits of all its sources, its O
   assert.deepEqual(credits.licences?.map((l) => [l.licence, l.layers]), [['ODbL-1.0', ['terrain', 'roads', 'map']]]);
 });
 
-test('swisstopo data only: no licence entry; heights and images of open data alone put no layer under the ODbL', async () => {
+test('swisstopo data only: no licence entry, both forms of its credit kept as they are, other swisstopo collections refused', async () => {
   const { mapDir } = setup();
   assert.deepEqual(Object.keys((await planBlock(mapDir, BLOCK)).index.credits), ['attribution', 'datasets', 'terms']);
-  editManifest(mapDir, (m) => (m.sources.push(OPEN[0], OPEN[1]), (m.attribution = MIXED_CREDITS)));
-  assert.equal((await planBlock(mapDir, BLOCK)).index.credits.licences, undefined);
+  editManifest(mapDir, (m) => (m.attribution = 'Federal Office of Topography swisstopo'));
+  assert.equal((await planBlock(mapDir, BLOCK)).index.credits.attribution, 'Federal Office of Topography swisstopo');
+  editManifest(mapDir, (m) => m.sources.push({ dataset: 'swissALTIRegio', collection: 'ch.swisstopo.swissaltiregio', dates: ['2020'], tiles: 1 }));
+  await assert.rejects(planBlock(mapDir, BLOCK), /no terms of use known for the source\(s\) swissALTIRegio/);
+});
+
+test('an older border block that does not name the source of its map is refused; its open terrain alone is under the ODbL', async () => {
+  const { mapDir } = setup();
+  const layers = ['terrain', 'map'] as const;
+  editManifest(mapDir, (m) => (m.sources = [m.sources[0], OPEN[0]], (m.attribution = MIXED_CREDITS)));
+  await assert.rejects(planBlock(mapDir, BLOCK, layers), /2592-1200: .*not whether map holds OpenStreetMap data: build the block again/);
+  // the heights of the import are cleared with the buildings of OpenStreetMap
+  assert.deepEqual((await planBlock(mapDir, BLOCK, ['terrain'])).index.credits.licences?.map((l) => l.layers), [['terrain']]);
+  // Swiss heights only, but the credits name OpenStreetMap
+  editManifest(mapDir, (m) => (m.sources = [m.sources[0]]));
+  await assert.rejects(planBlock(mapDir, BLOCK, ['terrain']), /not whether the terrain holds/);
+  // as a build of today writes it
+  editManifest(mapDir, (m) => m.sources.push(OPEN[3]));
+  assert.deepEqual((await planBlock(mapDir, BLOCK, layers)).index.credits.licences?.map((l) => l.layers), [['terrain', 'map']]);
+});
+
+test('the Sentinel-2 credit names every year of the images; more years are fine', async () => {
+  const { mapDir } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN.map((o) => (o.dataset === 'Sentinel-2' ? { ...o, dates: ['2024', '2025'] } : o))), (m.attribution = MIXED_CREDITS)));
+  await assert.rejects(planBlock(mapDir, BLOCK), /lacks the credit of Sentinel-2/);
+  editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS.replace('data 2025, 2026', 'data 2024, 2025, 2026')));
+  await planBlock(mapDir, BLOCK);
 });
 
 test('the shorter credits of an earlier import are published in full; a missing credit or unknown source is refused', async () => {
@@ -382,10 +407,11 @@ test('the shorter credits of an earlier import are published in full; a missing 
   await assert.rejects(planBlock(mapDir, BLOCK), /2592-1200: no terms of use known for the source\(s\) Other heights \(open-data\)/);
 });
 
-test('a slash between two spaces is no local path', () => {
+test('the slash in the WorldCover credit is no local path, in the attribution only', () => {
   const raw = manifestOf(2592000);
-  assert.ok(sanitizeManifest({ ...raw, generator: 'one / two' }, ['terrain']));
-  for (const bad of ['built in /home/x', '/', '~ x', 'a /']) assert.throws(() => sanitizeManifest({ ...raw, generator: bad }, ['terrain']), /local path/, bad);
+  assert.equal(sanitizeManifest({ ...raw, attribution: MIXED_CREDITS }, ['terrain']).manifest.attribution, MIXED_CREDITS);
+  for (const bad of ['/ Map Work/build', 'one / two', WORLDCOVER_CREDIT]) assert.throws(() => sanitizeManifest({ ...raw, generator: bad }, ['terrain']), /local path/, bad);
+  assert.throws(() => sanitizeManifest({ ...raw, attribution: `${MIXED_CREDITS}; / Map Work/build` }, ['terrain']), /local path/);
 });
 
 // ------------------------------------------------------------------ place overview
@@ -438,6 +464,33 @@ test('place overview: the active blocks\' settlements and stations in the grid f
   const o3 = await read((await catalogOf(store))!);
   assert.equal(o3.attribution, MIXED_CREDITS);
   assert.deepEqual(o3.licences, [{ licence: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' }]);
+  // every block that gives places is credited, also one without share-alike data
+  editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS.replace('© swisstopo; ', '')), NEIGHBOUR);
+  const open = MIXED_CREDITS.replace('© swisstopo; ', '');
+  editManifest(mapDir, (m) => (m.sources = [...OPEN]), NEIGHBOUR);
+  editManifest(mapDir, (m) => (m.sources = m.sources.slice(0, 2), (m.attribution = '© swisstopo')));
+  await publishBlocks({ mapDir, blocks: [BLOCK, NEIGHBOUR], store });
+  const o4 = await read((await catalogOf(store))!);
+  assert.equal(o4.attribution, `© swisstopo; ${open}`);
+  assert.equal(o4.licences?.length, 1);
+});
+
+test('place overview: a block with malformed licences is left out and does not stop another block', async () => {
+  const { mapDir, store } = setup();
+  writeBlock(mapDir, NEIGHBOUR, 2608000);
+  writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
+  writePlaces(mapDir, NEIGHBOUR, ['Beispielstadt', 'Beispielstadt Bahnhof']);
+  const { revision } = (await publishBlocks({ mapDir, blocks: [BLOCK], store })).blocks[0]!;
+  const key = indexKey(BLOCK, revision);
+  const index = JSON.parse(new TextDecoder().decode(await store.getBytes(key)));
+  index.credits.licences = [{}];
+  await store.put(key, new TextEncoder().encode(JSON.stringify(index)), { contentType: 'application/json' });
+  const lines: string[] = [];
+  const res = await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store, log: (l) => lines.push(l) });
+  assert.ok(res.catalogWritten);
+  assert.ok(lines.some((l) => l.includes(`${BLOCK}/${revision} could not be read (its credits are malformed)`)));
+  const overview = JSON.parse(new TextDecoder().decode(await store.getBytes(fileKey(res.catalog.places!.sha256, 'places-overview.json')))) as PlaceOverview;
+  assert.deepEqual(Object.keys(overview.blocks), [NEIGHBOUR]);
 });
 
 test('place overview: a block whose place index cannot be read is left out; placeOverview false writes none', async () => {
