@@ -213,7 +213,7 @@ function withMissing(group: ChangedGroup, around: Around): Replacement {
       return replaceGroup({ ...group, added }, around);
     } catch (err) {
       if (!(err instanceof Missing)) throw err;
-      const more = roads.filter((r) => r.refs.includes(err.node) && r.level !== 'tunnel' && !MINOR.has(r.tags.highway!)).flatMap((road): Stretch<OsmRoad>[] => {
+      const more = roads.filter((r) => r.refs.includes(err.node) && r.level !== 'tunnel' && r.group !== 'motorway' && !MINOR.has(r.tags.highway!)).flatMap((road): Stretch<OsmRoad>[] => {
         const length = lengthOf(road.pts);
         const own = added.find((x) => x.road === road);
         const s = lengthOf(road.pts.slice(0, road.refs.indexOf(err.node) + 1));

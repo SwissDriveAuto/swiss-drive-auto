@@ -137,6 +137,29 @@ test('a street under a motorway joins no bridge above it', async () => {
   assert.ok(replacement!.roads.every((r) => r.values.objektart !== 'Verbindung' && r.line.every((v, i) => i % 3 !== 2 || v === 500)));
 });
 
+test('the arm that a roundabout had before goes where the new one leads there', async () => {
+  // a ring on a street, whose arm leaves from the junction with a side road and bends to the north
+  const ring = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [10 + i, [18 * Math.cos((i * Math.PI) / 6), 18 * Math.sin((i * Math.PI) / 6)] as const]));
+  const map = osm({ ...ring, 1: [-400, 0], 2: [-60, 0], 3: [-35, 14], 4: [400, 0], 7: [-60, -400] }, { 1: [MAIN, [1, 2]], 2: [MAIN, [2, 3, 15]], 3: [MAIN, [10, 4]], 4: [{ highway: 'tertiary' }, [2, 7]], 5: [{ ...MAIN, junction: 'roundabout' }, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 10]] });
+  const rows = [row('west', [[-400, 0], [-60, 0]]), row('middle', [[-60, 0], [0, 0]]), row('east', [[0, 0], [400, 0]]), row('side', [[-60, 0], [-60, -400]])];
+  const [{ group, replacement }] = (await run(map, rows)) as [GroupResult];
+  assert.equal(group.kept, undefined);
+  const after = editedRows(rows, editsOfCut({ groups: [], ...replacement! }, 2056)!, ['uuid', 'kreisel'], AROUND);
+  const atRing = new Set(after.filter((r) => r.kreisel === 'Wahr').flatMap((r) => [node(lineOf(r), false), node(lineOf(r), true)]));
+  assert.deepEqual(after.filter((r) => r.kreisel !== 'Wahr' && [false, true].some((end) => atRing.has(node(lineOf(r), end)))).map((r) => (r.uuid as string).split('-')[0]).sort(), ['east', 'osm2']);
+  assert.ok(!after.some((r) => r.uuid === 'middle'), 'nothing of it is left');
+});
+
+test('a ramp far below its carriageway, and a farm track that would end, keep the place as it is', async () => {
+  const link = osm({ 1: [-450, 95], 2: [-100, 95], 3: [450, 95], 4: [-60, 85], 5: [0, 50], 6: [60, 10], 7: [100, 0], 8: [-450, 0], 9: [450, 0] }, { 1: [{ highway: 'motorway', oneway: 'yes' }, [1, 2, 3]], 2: [{ highway: 'motorway_link', oneway: 'yes' }, [2, 4, 5, 6, 7]], 3: [MAIN, [8, 7, 9]] });
+  const rows = [row('m', [[-450, 100], [450, 100]], MOTORWAY), row('a', [[-450, 0], [100, 0]]), row('b', [[100, 0], [450, 0]])];
+  assert.match((await keptOf(link, rows, (_e, n) => (n > N + 60 ? 496 : 500)))[0] ?? 'taken', /not at the same height|no road to join/);
+  // the track begins in the middle of the piece that goes, too far from the new road
+  const track = row('track', [[0, 0], [0, -200]], { objektart: '3m Strasse', belagsart: 'Natur', verkehrsbedeutung: 'k_W' });
+  const halves = [row('west', [[-400, 0], [0, 0]]), row('east', [[0, 0], [400, 0]]), track];
+  assert.match((await keptOf(bent(60), halves))[0] ?? 'taken', /lose its connection/);
+});
+
 test('a new bridge rises until there is room over a track, a path and a railway', async () => {
   const track = (kind: string) => at(498, 'under', [[0, -100], [0, 100]], { objektart: kind, belagsart: 'Natur', verkehrsbedeutung: 'k_W' });
   const rail = (kunstbaute: string) => ({ kunstbaute, geom: gpkgLine([[E, N - 100, 498], [E, N + 100, 498]]) });
