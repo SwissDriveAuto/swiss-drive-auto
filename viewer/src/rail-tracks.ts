@@ -174,15 +174,15 @@ export function railGeometry(t: TrackTile): BufferGeometry | undefined {
 
 /** Broken stone with concrete sleepers across it: `REPEAT` m along the track (v) and twice `BED.foot` across (u). */
 function bedTexture(anisotropy: number): DataTexture {
-  const n = 256;
+  const n = 512;
   const data = new Uint8Array(n * n * 4);
   const across = 2 * BED.foot;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const c = cellular(i / n, j / n, 44, 7);
+      const c = cellular(i / n, j / n, 80, 7);
       // grey stones with dark gaps, brownish beside the rails
-      const stone = 0.62 + 0.38 * hash(Math.floor(c.id * 4096), 3, 5);
-      const gap = Math.min(1, 0.45 + (c.f2 - c.f1) * 1.6);
+      const stone = 0.78 + 0.22 * hash(Math.floor(c.id * 4096), 3, 5);
+      const gap = Math.min(1, 0.68 + (c.f2 - c.f1) * 0.9);
       const x = ((i + 0.5) / n - 0.5) * across;
       const rust = Math.exp(-(((Math.abs(x) - 0.75) / 0.35) ** 2));
       let rgb = [118 - 4 * rust, 110 - 14 * rust, 102 - 24 * rust].map((v) => v * stone * gap * 1.12);
