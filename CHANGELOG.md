@@ -46,7 +46,7 @@ Maps outside Switzerland, a livelier picture, race leaderboards and several play
 - Maps made with `npm run osm:import` carry the credits of Copernicus DEM GLO-30 and ESA WorldCover in the exact words their terms ask for, so the credits line is longer.
 - A package built without roads and ground, but with a map, an address line or terrain fitted to the roads, now names swissTLM3D (across the border also "OpenStreetMap and ESA WorldCover") in its `sources`. Only a new build changes the manifest; races made before stay valid.
 - The credits on screen are those of every block of a world, not only of the block it started in, and they are updated when a block joins. `PublishedWorld.credits` changes as blocks open: read it again in a `watch` listener when you show the credits yourself. They stand one per line, and the links to the terms pages are named by their site; the box on the map (`.map-attribution`) scrolls when it is long.
-- A world manifest has an optional `survey`: per layer the cantons and dates of the cadastral survey in it. It is not part of the race stamp. `publish` adds the credits and terms of GE, TI and ZH and stops for any other canton. No build writes it yet, and older engines ignore it.
+- A world manifest has an optional `survey`: per layer the cantons and dates of the cadastral survey in it. It is not part of the race stamp. `publish` adds the credits and terms of GE, TI and ZH and stops for any other canton. `npm run blocks -- build --survey` writes it for the roads and the ground: the roads then have measured widths (`width` of the road lines, any number instead of one per class). Older engines ignore it and draw these widths too.
 
 ## 0.2.10 — 2026-12-19
 
