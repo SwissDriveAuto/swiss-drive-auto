@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
-import { ClassRaster, clearanceField, groundTile, nudgeTree, widenRect, type ClearLine, type GroundSources } from './ground.ts';
+import { ClassRaster, clearanceField, groundTile, nudgeTree, widenMedians, widenRect, type ClearLine, type GroundSources } from './ground.ts';
 import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
 import type { CoverArea } from './survey-cover.ts';
 import type { AreaKind, MappedArea } from '../../osm-additions/format.ts';
@@ -25,6 +25,35 @@ describe('ground raster', () => {
     // the sample at E+15, N+55 lies in row 44 (from the north), column 15
     assert.equal(r.data[44 * 100 + 15], 1);
     assert.equal(r.data[(100 - 25) * 100 + 25], 0, 'the hole');
+  });
+
+  it('keeps a narrow strip between two carriageways whole, also at an angle to the pixels', () => {
+    // two carriageways of 9 m, 2 m apart, at 20° to the grid; pixels of 2 m from 4 × 4 samples
+    const d = [Math.cos(0.35), Math.sin(0.35)] as const;
+    const at = (s: number, u: number) => [E + 10 + d[0] * s - d[1] * u, N + 25 + d[1] * s + d[0] * u] as const;
+    const lines = [
+      { points: [...at(-20, -5.5), 0, ...at(110, -5.5), 0], width: 9 },
+      { points: [...at(110, 5.5), 0, ...at(-20, 5.5), 0], width: 9 },
+    ];
+    const paved = (widen: boolean): number[] => {
+      const r = new ClassRaster(rect, 200);
+      for (const l of lines) r.strokeLine(l.points, 3, l.width, 'asphalt');
+      if (widen) widenMedians(r, lines, 4);
+      const { b } = r.shares(4);
+      const share = (e: number, n: number) => b[(Math.floor((N + 100 - n) / 2) * 50 + Math.floor((e - E) / 2)) * 4 + 3]! / 255;
+      return Array.from({ length: 60 }, (_, s) => share(...at(s + 5, 0)));
+    };
+    assert.ok(Math.max(...paved(false)) >= 0.5, 'it breaks up without the widening');
+    assert.ok(Math.max(...paved(true)) < 0.3, `paved up to ${Math.max(...paved(true))} in the middle of the strip`);
+    // a wide strip, and none at all, stay as they are
+    for (const gap of [0, 7]) {
+      const r = new ClassRaster(rect, 200);
+      const two = [-1, 1].map((k) => ({ points: [E, N + 50 + k * (4.5 + gap / 2), 0, E + 100, N + 50 + k * (4.5 + gap / 2), 0], width: 9 }));
+      for (const l of two) r.strokeLine(l.points, 3, l.width, 'asphalt');
+      const before = Buffer.from(r.data);
+      widenMedians(r, two, 4);
+      assert.ok(before.equals(Buffer.from(r.data)), `a strip of ${gap} m`);
+    }
   });
 
   it('gives each image pixel the share of its samples, and strokes lines at their width', () => {
@@ -173,8 +202,8 @@ describe('ground tile from swissTLM3D', () => {
       };
       const built = () => 0.2;
       const town = at(rect, { pavements: { built } });
-      const paved = (f: (e: number, n: number) => number) => [13, 15, 25, 26, 35, 45, 53, 67, 80, 90, 91].map((n) => f(50, n + 0.1));
-      // the street is 7 m wide, its pavements 2.2 m; none on the bridge and the motorway, and on the divided street only on the right (south)
+      const paved = (f: (e: number, n: number) => number) => [13, 15, 25, 26, 35, 45, 53, 67, 76, 87, 90].map((n) => f(50, n + 0.1));
+      // the street is 7 m wide, its pavements 2.2 m; none on the bridge and the motorway, and on the divided street, which lies south of its line, only on the right
       assert.deepEqual(paved(town), [0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
       assert.deepEqual(paved(at(rect, { pavements: { built: () => 0.05 } })), Array(11).fill(0), 'open country');
       assert.deepEqual(paved(at(rect, {})), Array(11).fill(0), 'without the rule');

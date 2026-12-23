@@ -15,9 +15,10 @@ import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib
 import { pointInPolygon } from '../../house/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
+import { centreStreets } from '../street-shift.ts';
 import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
-import { roadRowsInRect } from '../road-rows.ts';
-import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
+import { centredRows, roadRowsInRect } from '../road-rows.ts';
+import { classifyRoad, isImported, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-additions/format.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
@@ -76,6 +77,15 @@ export const BUILDING_MARGIN = 3;
 export const STREAM_WIDTH = 1.6;
 /** Samples per image pixel side. */
 const SUPERSAMPLE = 4;
+
+/** The strip between two carriageways is looked for this far beside the edge of the left lane, m, */
+const MEDIAN_REACH = 8;
+/** at places this far apart along the road, m. */
+const MEDIAN_STEP = 1;
+/** Pixels of the image across which a strip keeps straight edges; a narrower one that runs at an angle breaks up into beads. */
+const MEDIAN_PIXELS = 3;
+/** The coarsest image in which strips are widened, m per pixel. */
+const MEDIAN_FINE = 2.5;
 
 const CLASS_INDEX = new Map(GROUND_CLASS_IDS.map((c, i) => [c, i]));
 /** Classes under a closed canopy: a footpath through them stays mostly hidden. */
@@ -197,6 +207,53 @@ export class ClassRaster {
       }
     return { a, b };
   }
+}
+
+/**
+ * Widens the narrow unpaved strip left of each divided carriageway (the bank or the green between the two) to
+ * `least` m around its middle, over the edges of the paving. Where there is no such strip, nothing changes.
+ */
+export function widenMedians(raster: ClassRaster, roads: Iterable<{ points: readonly number[]; width: number }>, least: number): void {
+  const { rect } = raster;
+  const inside = (e: number, n: number): boolean => e >= rect.minE && e < rect.maxE && n > rect.minN && n <= rect.maxN;
+  const strips: { ring: number[]; cls: GroundClass }[] = [];
+  for (const { points, width } of roads) {
+    let before: { a: [number, number]; b: [number, number]; cls: GroundClass } | undefined;
+    for (let i = 0; i + 5 < points.length; i += 3) {
+      const [ae, an, be, bn] = [points[i]!, points[i + 1]!, points[i + 3]!, points[i + 4]!];
+      const l = Math.hypot(be - ae, bn - an);
+      if (l < 1e-6) continue;
+      const [le, ln] = [-(bn - an) / l, (be - ae) / l];
+      const steps = Math.max(1, Math.round(l / MEDIAN_STEP));
+      for (let k = 0; k < steps; k++) {
+        const [e, n] = [ae + ((be - ae) * k) / steps, an + ((bn - an) * k) / steps];
+        // from the paving at the edge of the lane over the strip to the next paving
+        let from: number | undefined;
+        let to: number | undefined;
+        for (let u = width / 2 - raster.step; u <= width / 2 + MEDIAN_REACH; u += raster.step) {
+          const [pe, pn] = [e + le * u, n + ln * u];
+          if (!inside(pe, pn)) break;
+          const cls = raster.classAt(pe, pn);
+          const paved = cls === 'asphalt' || cls === 'gravel';
+          if (from === undefined && !paved) from = u;
+          else if (from !== undefined && paved) {
+            to = u;
+            break;
+          }
+        }
+        if (from === undefined || to === undefined || to - from >= least) {
+          before = undefined;
+          continue;
+        }
+        const mid = (from + to - raster.step) / 2;
+        const at = (u: number): [number, number] => [e + le * u, n + ln * u];
+        const now = { a: at(mid - least / 2), b: at(mid + least / 2), cls: raster.classAt(...at(mid)) };
+        if (before && now.cls !== 'water') strips.push({ ring: [...before.a, ...now.a, ...now.b, ...before.b], cls: now.cls });
+        before = now;
+      }
+    }
+  }
+  for (const { ring, cls } of strips) raster.fillPolygon([ring], cls);
 }
 
 /** A building's plan rectangle (LV95 corners), as in the far-box cache. */
@@ -457,7 +514,6 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     const rows = (name: string, columns: string[], r: Rect) => featuresInRect(gpkg, name, columns, r, 'geom', { optional: true });
     const roadRows = (columns: string[], r: Rect) => roadRowsInRect(gpkg, columns, r, { optional: true, ...(src.widths ? { widths: src.widths } : {}) });
     const known = { ...(src.widths ? { widths: src.widths } : {}), ...(src.lanes ? { lanes: src.lanes } : {}) };
-    const uuid = src.widths || src.lanes ? ['uuid'] : [];
     const paintAreas = (tables: typeof AREAS) => {
       for (const [name, classes] of Object.entries(tables))
         for (const row of rows(name, ['objektart'], q)) {
@@ -472,22 +528,22 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     if (src.pavements) {
       const { built, decks = [] } = src.pavements;
       const decided = src.pavements.decided ?? survey?.covered;
-      const roadsIn = (r: Rect) => roadRows([...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...uuid], r).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
+      const rowsIn = (r: Rect) => roadRows([...ROAD_COLUMNS, 'verkehrsbeschraenkung', 'uuid'], r);
       // (all that decides about a place in the tile, so the tile beside it finds the same)
-      const streets = roadsIn(pad(rect, PAVEMENT_REACH));
+      const streets = centredRows(rowsIn, pad(rect, PAVEMENT_REACH), known).map(({ row, lines }) => ({ a: row as unknown as RoadAttributes & StreetAttributes, lines }));
       // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
       const oneSided = (a: RoadAttributes): boolean => a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
       const key = (e: number, n: number): string => `${Math.round(e * 10)},${Math.round(n * 10)}`;
-      const oneSidedEnds = new Set(streets.flatMap(({ row, a }) => (oneSided(a) && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines.flatMap((l) => [key(l[0]!, l[1]!), key(l[l.length - 3]!, l[l.length - 2]!)]) : [])));
+      const oneSidedEnds = new Set(streets.flatMap(({ a, lines }) => (oneSided(a) ? lines.flatMap((l) => [key(l[0]!, l[1]!), key(l[l.length - 3]!, l[l.length - 2]!)]) : [])));
       // the island of a roundabout, all of it: a street may meet the ring between its ends or at a small angle
-      const ringLines = (of: typeof streets) => of.flatMap(({ row, a }) => (a.kreisel === 'Wahr' && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines : []));
-      const islands = ringsOf(ringLines(streets), (e, n) => ringLines(roadsIn({ minE: e - 0.1, minN: n - 0.1, maxE: e + 0.1, maxN: n + 0.1 })));
+      const ringLines = (rows: readonly Record<string, unknown>[]) => rows.flatMap((row) => (row.kreisel === 'Wahr' && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines : []));
+      const islands = ringsOf(streets.flatMap(({ a, lines }) => (a.kreisel === 'Wahr' ? lines : [])), (e, n) => ringLines(rowsIn({ minE: e - 0.1, minN: n - 0.1, maxE: e + 0.1, maxN: n + 0.1 })));
       const skip = islands.length ? (e: number, n: number): boolean => !!decided?.(e, n) || islands.some((ring) => pointInPolygon([e, n], ring)) : decided;
-      for (const { row, a } of streets) {
-        const c = row.geom instanceof Uint8Array && isStreet(a) ? classifyRoad(a, known) : 'other';
+      for (const { a, lines } of streets) {
+        const c = isStreet(a) ? classifyRoad(a, known) : 'other';
         if (typeof c === 'string') continue;
         const how = oneSided(a) ? { rightOnly: true } : { stops: (e: number, n: number) => oneSidedEnds.has(key(e, n)) };
-        for (const l of parseGpkg(row.geom as Uint8Array).lines) for (const p of pavementAreas(l, c.width, built, { ...how, without: stretchesOf(l, decks) })) raster.fillPolygon(flatRings(p), 'asphalt', undefined, skip);
+        for (const l of lines) for (const p of pavementAreas(l, c.width, built, { ...how, without: stretchesOf(l, decks) })) raster.fillPolygon(flatRings(p), 'asphalt', undefined, skip);
       }
     }
     // the clearance reaches further than the painting: what lies within its range
@@ -523,13 +579,13 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     // the roads as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle
     const roadsNear = (r: Rect): RoadLine[] => {
       const linesIn = (of: Rect): RoadLine[] =>
-        roadRows([...ROAD_COLUMNS, ...uuid], of).flatMap((row) => {
+        roadRows([...ROAD_COLUMNS, 'uuid'], of).flatMap((row) => {
           const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes, { tunnels: true, ...known }) : 'other';
-          return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, points }));
+          return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, ...(isImported(row.uuid) ? { open: true } : {}), points }));
         });
       let lines = linesIn(r);
       // where a carriageway lies depends on the roads it goes on in
-      if (lines.some((l) => l.axisOffset !== 0)) lines = shiftCarriageways(linesIn(pad(r, SHIFT_REACH))).filter((l) => rectsOverlap(pointsBox(l.points), r));
+      if (lines.some((l) => l.axisOffset !== 0 || l.leftEdge)) lines = shiftCarriageways(centreStreets(linesIn(pad(r, SHIFT_REACH)))).filter((l) => rectsOverlap(pointsBox(l.points), r));
       return lines.filter((l) => !l.tunnel);
     };
     let drawn: RoadLine[] | undefined;
@@ -561,7 +617,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       }
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
-      for (const { points, width, surface } of drawn ?? roadsNear(qc)) {
+      const divided: { points: number[]; width: number }[] = [];
+      for (const { points, width, surface, leftEdge, carried } of drawn ?? roadsNear(qc)) {
+        if (leftEdge && !carried) divided.push({ points, width });
         roads.push({ width, cls: surface === 'paved' ? 'asphalt' : 'gravel', points });
         clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
@@ -570,6 +628,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         raster.strokeLine(r.points, 3, r.width, r.cls, r.cls === 'gravel' && r.width < PATH_WIDTH ? 'forestPath' : undefined);
         stats.lines++;
       }
+      // (only what is seen from close by: in a coarser image the strip would cover the lanes)
+      const pixel = (rect.maxE - rect.minE) / size;
+      if (pixel <= MEDIAN_FINE) widenMedians(raster, divided, MEDIAN_PIXELS * pixel);
     }
     if (src.trees)
       for (const row of rows('tlm_bb_einzelbaum', [], rect)) {

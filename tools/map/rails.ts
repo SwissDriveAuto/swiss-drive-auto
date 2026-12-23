@@ -11,9 +11,11 @@
  * only on the lines near it, so two blocks that read the same lines around their border cut the same point there.
  */
 import type { Polygon, Rect } from '../lib/geometry.ts';
-import { pad, pointsBox } from '../lib/geometry.ts';
+import { pad, pointsBox, rectsOverlap } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from './geopackage.ts';
 import { readRoads } from './road-rows.ts';
+import { SHIFT_REACH } from './road-shift.ts';
+import { centreStreets } from './street-shift.ts';
 import type { ClassifyOptions, RoadLine } from './roads.ts';
 import type { Origin } from './terrain.ts';
 import { RAILS_FORMAT, RAILS_VERSION, STREET_RAMP, type RailPath, type RailsFile, type RailSpanKind, type RailStation, type RailStop } from './world/rails-format.ts';
@@ -132,8 +134,8 @@ export function readRails(gpkg: string, rect: Rect, roadOpts: ClassifyOptions = 
   let osm = lines.some((l) => l.open);
   for (const r of featuresInRect(gpkg, 'tlm_oev_haltestelle', ['objektart'], rect, 'geom', OPTIONAL)) if (r.objektart === 'Haltestelle Bahn' && r.geom instanceof Uint8Array && parseGpkg(r.geom).points.some((p) => p[2] === undefined)) osm = true;
   const platforms = featuresInRect(gpkg, 'tlm_bauten_verkehrsbaute_ply', ['objektart'], rect, 'geom', OPTIONAL).flatMap((r) => (r.objektart === 'Perron' && r.geom instanceof Uint8Array ? parseGpkg(r.geom).polygons : []));
-  // (no railway, no crossings)
-  const roads = lines.length ? readRoads(gpkg, rect, { ...roadOpts, tunnels: true }).lines.filter((r) => !r.connector) : [];
+  // (no railway, no crossings); divided streets and ramps where they are drawn, which depends on the roads they go on in
+  const roads = lines.length ? centreStreets(readRoads(gpkg, pad(rect, SHIFT_REACH), { ...roadOpts, tunnels: true }).lines).filter((r) => !r.connector && rectsOverlap(pointsBox(r.points), rect)) : [];
   return { osm, lines, stops, platforms, roads };
 }
 

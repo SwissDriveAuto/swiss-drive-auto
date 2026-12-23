@@ -42,7 +42,8 @@ const PROBE = 0.25;
 
 /** Sets `room` for the lines whose width by their lanes does not fit beside their neighbours. */
 export function fitRoom(lines: readonly TlmLine[], values: ReadonlyMap<string, RoadAttributes>): void {
-  const all = lines.filter((l) => !l.connector);
+  // (a divided street and a ramp are drawn in the middle of their carriageway, tools/map/street-shift.ts)
+  const all = lines.filter((l) => !l.connector).map((l) => (l.leftEdge ? { ...l, offset: l.width / 2 } : l));
   const index = new SegmentIndex(all);
   /** How much wider than its class each line would get. */
   const extras = new Map<TlmLine, number>();
@@ -51,7 +52,7 @@ export function fitRoom(lines: readonly TlmLine[], values: ReadonlyMap<string, R
     const more = a ? (laneWidth(l.kind, l.width, { ...a, room: null }, l.offset > 0)?.width ?? 0) - l.width : 0;
     if (more > 0) extras.set(l, more);
   }
-  /** Of it, how much reaches out on one side: a carriageway grows on the right only. */
+  /** Of it, how much reaches out on one side: a carriageway and a ramp grow on the right only. */
   const onSide = (l: TlmLine, right: boolean): number => (l.offset ? (right ? 1 : 0) : 0.5) * (extras.get(l) ?? 0);
   /** The bridges and tunnels that end at a node. */
   const structures = new Map<string, TlmLine[]>();
@@ -95,7 +96,8 @@ export function fitRoom(lines: readonly TlmLine[], values: ReadonlyMap<string, R
         const theirs = isRight === along < 0;
         const own = onSide(line, isRight);
         if (!own) continue;
-        const middles = isRight ? right + (theirs ? 1 : -1) * o.offset - line.offset : -right + (theirs ? 1 : -1) * o.offset + line.offset;
+        // (each is drawn to the right of its line: nearer when that is the side of the other one)
+        const middles = Math.abs(right) + (isRight ? -1 : 1) * line.offset + (theirs ? -1 : 1) * o.offset;
         limit(middles - (line.width + o.width) / 2, own, onSide(o, theirs));
       }
       const others = near.filter(({ item: o }) => !meet(line, o, axis, MERGING));
