@@ -43,6 +43,7 @@ export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
   buildings: { layer: 'buildings', files: (m) => tileFiles(m.buildings), parts: glbShape },
   // where the guessed parked cars and street lamps stand
   ground: { layer: 'ground', files: (m) => (m.ground ? m.terrain.tiles.filter((t) => t[5] & TILE_FLAG_GROUND).map(([level, x, y]) => fill(m.ground!.files, { level, x, y })) : []) },
+  walls: { layer: 'walls', files: (m) => tileFiles(m.walls), parts: glbShape },
   // where the mapped objects stand, and where they and the painted crossings keep the guessed lamps and the parked cars away
   objects: { layer: 'objects', files: (m) => tileFiles(m.objects), parts: standingObjects },
 };
