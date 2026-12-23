@@ -974,9 +974,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walker.flyFloor = (x, z, y) => {
         if (overHouse(x, z)) return undefined;
         // in a road tunnel its deck, not the hill above
-        const tube = y === undefined ? undefined : worldPkg?.network.tubeAt(x, z, y, 1);
-        if (tube) return tube.deck + FLY_CLEARANCE;
         const g = v.terrainHeightAt(x, z);
+        const tube = y === undefined ? undefined : worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
+        if (tube) return tube.deck + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
@@ -1274,7 +1274,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const t = v.terrainHeightAt(x, z);
       if (t === undefined) return undefined;
       // a junction on a bridge is meant, not the road under it
-      return driving?.groundAt(x, z, Math.max(t, driving.world.roads.junctionAt(x, z) ?? t)) ?? t;
+      const near = Math.max(t, driving?.world.roads.junctionAt(x, z) ?? t);
+      // over a low tunnel without a road on top, the road in the tunnel
+      const tube = driving?.world.roads.tubeAt(x, z, near);
+      const level = tube && !driving!.world.roads.coversTunnel(x, z, near + 1, t, tube.deck, true) ? tube.deck : near;
+      return driving?.groundAt(x, z, level) ?? t;
     };
     const stamp = packageStamp((worldPkg?.manifest ?? (v as { manifest?: object }).manifest) as Parameters<typeof packageStamp>[0]);
     const r = new Races({
@@ -2598,7 +2602,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           surface: v.surface,
           grounded: v.grounded,
           hit: v.hit,
-          ground: driving.groundAt(v.position.x, v.position.z, v.position.y),
+          ground: driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
           /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
           topSpeedScale: { car: driving.car.topSpeedScale, bike: driving.bike.topSpeedScale },
           treeCollisions: worldPkg?.treeCollisions,
