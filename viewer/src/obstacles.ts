@@ -42,6 +42,8 @@ const SPECS = {
   parkedCars: { free: (o) => ({ share: PARKED_CARS_SHARE[PARKED_CARS_CHOICES[o.parkedCars] ?? 'many'], solid: true }) },
   // (by night they light an arcade race too, and the vehicle drives through them)
   streetLamps: { arcade: (o) => (o.night ? SHOWN : GONE) },
+  /** The mapped traffic lights, benches, fountains and bus stops (street-furniture.ts). */
+  streetFurniture: {},
   /** They keep the vehicle on the bridge in every race. */
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
 } satisfies Record<string, ObstacleKindSpec>;

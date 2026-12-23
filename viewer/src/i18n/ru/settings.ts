@@ -168,7 +168,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Нет',
   'settings.option.guardrails.label': 'Ограждения: мосты удерживают транспорт на дороге',
   'settings.option.guardrails.note': 'свободная езда; выключено: транспорт проезжает сквозь них; в гонках они держат всегда',
-  'settings.option.realisticRaces.label': 'Реалистичные гонки: припаркованные машины и фонари стоят на пути',
+  'settings.option.realisticRaces.label': 'Реалистичные гонки: припаркованные машины, фонари и другие объекты у дороги стоят на пути',
   'settings.option.realisticRaces.note': 'выключено (аркада): на время гонки они исчезают; у обоих видов свои лучшие времена и призраки; изменение действует со следующего заезда',
   'settings.option.ghostCar.label': 'Машина-призрак: повтор лучшего заезда гонки',
   'settings.option.ghostCar.note': 'полупрозрачная машина без столкновений',

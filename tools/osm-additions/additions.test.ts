@@ -333,6 +333,18 @@ test('objects stand clear of a road whose width was measured', () => {
   assert.deepEqual(r.objects.map((o) => o.z), [4.2, -4.2, 4.2]);
 });
 
+test('a traffic light where two lines of its road meet keeps the direction of its traffic, whatever the rounding', () => {
+  for (let turn = 0; turn < 360; turn += 7) {
+    const [x, y] = [Math.sin((turn * Math.PI) / 180), Math.cos((turn * Math.PI) / 180)];
+    const rows = [row('to', [[-90 * x, -90 * y], [-31.7 * x, -31.7 * y], [0, 0]]), row('on', [[0, 0], [33.3 * x, 33.3 * y], [90 * x, 90 * y]])];
+    // (mapped a little past the end, so that the end is the nearest place on the first line)
+    for (const direction of [turn, (turn + 180) % 360]) {
+      const [light] = place(rows, [at('traffic-light', 1, 0.5 * x, 0.5 * y, { uuid: 'to', direction })]).objects;
+      assert.ok(Math.cos(light!.heading! - ((direction + 180) * Math.PI) / 180) > 0.99, `${direction}`);
+    }
+  }
+});
+
 test('a traffic light in the middle of a junction goes back until it is clear of the other road', () => {
   const rows = [row('west', [[-150, 0], [0, 0]]), row('east', [[0, 0], [150, 0]]), row('south', [[0, -150], [0, 0]]), row('north', [[0, 0], [0, 150]])];
   const arms = [['west', 90], ['east', 270], ['south', 0], ['north', 180]] as const;

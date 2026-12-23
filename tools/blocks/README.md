@@ -9,7 +9,7 @@ npm run blocks -- download --canton UR,SZ --yes       # download, one block at a
 npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-1200
 npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
 npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
-npm run blocks -- build --blocks 2592-1200 --survey --yes  # build with the road widths measured in it
+npm run blocks -- build --blocks 2592-1200 --survey --yes  # build with what it says
 npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, traffic lights, benches … of OpenStreetMap (below)
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
@@ -50,7 +50,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 
 **Cut.** `survey-cut` writes one small GeoPackage per block (60 to 95 MB in dense areas, 5 to 15 seconds) to `data/swisstopo/ch.geodienste.av.cut/`. Its format is in [tools/map/README.md](../map/README.md#cadastral-survey). A cut has no date inside and its name holds its checksum, so a new download gives another file only for the blocks whose data changed. A block without survey data gets no cut. Older cuts stay on disk. The step also measures the width of every road that the build of the block reads, so it needs swissTLM3D on disk; after a new swissTLM3D release, cut again. Near a canton border it uses the survey of the cantons around the block too. When two runs cut the same block, the cut for the newest swissTLM3D release stays, then the one from the survey files of now.
 
-**Build.** `build --survey` gives the roads the widths measured in the cut (the rule is in [tools/map/README.md](../map/README.md#road-widths)). It is off by default, and the option takes no value (`--survey off` stops with a message).
+**Build.** `build --survey` gives the roads the widths measured in the cut ([Road widths](../map/README.md#road-widths)) and paints its pavements, traffic islands and paved yards ([Pavements, islands and yards](../map/README.md#pavements-islands-and-yards)). It is off by default, and the option takes no value (`--survey off` stops with a message).
 
 - A block without a cut is built as without the option, and the command says so.
 - Give the option at every build of such a block. Without it, the roads get the width of their class again; the command warns.
@@ -59,7 +59,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 
 ## Street objects from OpenStreetMap
 
-swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)), the other kinds not yet (#57, #157).
+swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws all of them, the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)).
 
 ```sh
 npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --out data   # once: the extract of the block, into data/swisstopo (needs osmium)

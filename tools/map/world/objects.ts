@@ -166,6 +166,8 @@ const isStreet = (l: NetLine): boolean => l.surface === 'paved' && !/Weg|Spur/.t
 function onward(from: { line: NetLine; s: number; way: 1 | -1 }, d: number, open: readonly NetLine[]): { line: NetLine; s: number; way: 1 | -1 } | undefined {
   let { line, s, way } = from;
   s += way * d;
+  // (not by the sign of d: at the end of a line, s can be over it by a rounding error when d is 0)
+  const ahead = s > line.length === way > 0;
   // (a short line can be passed whole)
   for (let i = 0; i < 4 && (s < 0 || s > line.length); i++) {
     const last = line;
@@ -179,7 +181,7 @@ function onward(from: { line: NetLine; s: number; way: 1 | -1 }, d: number, open
       if (end < 0) continue;
       const out = bearing(directionAt(l, end ? l.length : 0)) + (end ? HALF_TURN : 0);
       const angle = Math.acos(Math.max(-1, Math.min(1, Math.cos(out - dir))));
-      if (angle < turn) [turn, line, s, way] = [angle, l, end ? l.length - over : over, (end > 0) === d > 0 ? -1 : 1];
+      if (angle < turn) [turn, line, s, way] = [angle, l, end ? l.length - over : over, end > 0 === ahead ? -1 : 1];
     }
     if (line === last) return undefined;
   }

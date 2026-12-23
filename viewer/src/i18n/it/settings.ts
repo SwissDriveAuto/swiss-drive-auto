@@ -163,7 +163,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.none': 'Nessuna',
   'settings.option.guardrails.label': 'Guardrail: i ponti trattengono il veicolo sulla strada',
   'settings.option.guardrails.note': 'guida libera; disattivati: il veicolo li attraversa; nelle gare tengono sempre',
-  'settings.option.realisticRaces.label': 'Gare realistiche: auto parcheggiate e lampioni sono d’intralcio',
+  'settings.option.realisticRaces.label': 'Gare realistiche: auto parcheggiate, lampioni e altri oggetti lungo la strada sono d’intralcio',
   'settings.option.realisticRaces.note': 'disattivate (arcade): durante la gara spariscono; i due tipi hanno i propri migliori tempi e fantasmi; una modifica vale dal prossimo tentativo',
   'settings.option.ghostCar.label': 'Auto fantasma: rivedi la corsa migliore di una gara',
   'settings.option.ghostCar.note': 'un’auto trasparente, senza collisioni',

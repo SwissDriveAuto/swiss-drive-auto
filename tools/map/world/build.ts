@@ -23,7 +23,7 @@ import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { dropRaceBuild, withPackage, writeRaceBuild } from './race-build.ts';
-import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
+import type { OpenDataInfo, SurveyCut } from '../../swisstopo-download/manifest.ts';
 import { dropJobs, hashOf, needsBuild, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
@@ -39,7 +39,7 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 16, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 5, address: 2, dhm25: 1, 'roads-national': 15, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 17, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 6, address: 2, dhm25: 1, 'roads-national': 15, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -51,6 +51,8 @@ export function roadsVersions(file: string): Record<'roads' | 'roads-national', 
 
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
 const PAVEMENTS_VERSION = 2;
+/** Version of what the ground layer takes from the cadastral survey (survey-cover.ts): only in the keys of a build with the survey. */
+const COVER_VERSION = 2;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
 const PAVEMENTS_TILE = 16_000;
 
@@ -213,11 +215,12 @@ function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: 
   return [...(swiss.length ? [sourceOf(dataset, collection, swiss)] : []), ...(other.length ? [sourceOf(open.datasets[collection] ?? dataset, OPEN_DATA_COLLECTION, other)] : [])];
 }
 
-/** The file of a cut, and the cantons (with the days of their extracts) that gave its road widths; throws when it does not fit the program or the roads of this build. */
-function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): { file: string; roads: SurveyRecord[string] } {
+/** The file of a cut, and the cantons (with the days of their extracts) that gave its road widths, and those that gave anything in it; throws when it does not fit the program or the roads of this build. */
+function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): { file: string; roads: SurveyRecord[string]; ground: SurveyRecord[string] } {
   const why = cut.version !== CUT_VERSION ? 'was made by another version of the program' : tlm && cut.widths?.roads !== fingerprint(tlm) ? 'measured the roads of another swissTLM3D release' : undefined;
   if (why) throw new Error(`${path.basename(file)} ${why}: cut the survey again (npm run blocks -- survey-cut --blocks <id> --yes), then build`);
-  return { file, roads: cut.cantons.filter((c) => cut.widths?.cantons.includes(c.canton)).map(({ canton, date }) => ({ canton, date })) };
+  const record = (cantons: SurveyCut['cantons']) => cantons.map(({ canton, date }) => ({ canton, date }));
+  return { file, roads: record(cut.cantons.filter((c) => cut.widths?.cantons.includes(c.canton))), ground: record(cut.cantons) };
 }
 
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
@@ -268,6 +271,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
+  const coverKey = opts.survey ? `:cover=${COVER_VERSION},${opts.survey.cut.tables.cover},${opts.survey.cut.tables.coverage}` : '';
   // the national road tiles: the cells of the national roads outside the region's road tiles
   const nationalCells: NationalCell[] = [];
   if (nationalPlan && tlm) {
@@ -515,7 +519,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
@@ -633,7 +637,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   // and a build of some layers leaves the others as they are
   const roadsSurvey = tlm && (layers.has('terrain') || layers.has('roads')) ? survey?.roads : (state.jobs.roads?.result.survey as SurveyRecord[string] | undefined);
   for (const j of jobs) {
-    const from = j.kind === 'ground' ? survey?.roads : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
+    const from = j.kind === 'ground' ? survey?.ground : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
     if (from) j.notes = { ...j.notes, survey: from };
   }
 
