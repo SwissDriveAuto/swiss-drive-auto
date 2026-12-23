@@ -61,7 +61,7 @@ import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
-import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
+import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import { PathFollower, Walker } from './walker.ts';
 import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
@@ -1681,6 +1681,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return ok;
     });
   }
+
+  const formatSummary = (s: FrameSummary): string =>
+    t('game.stats.summary', { seconds: s.seconds.toFixed(1), count: s.frames, fps: s.avgFps.toFixed(1), ms: s.avgFrameMs.toFixed(1), low: s.low1Fps.toFixed(1), p99: s.p99FrameMs.toFixed(1), max: s.maxFrameMs.toFixed(1) });
 
   function measure(ms = MEASURE_MS): Promise<FrameSummary> {
     return new Promise((resolve, reject) => {
