@@ -51,7 +51,7 @@ function localStore(): Storage | undefined {
 }
 
 /** Which packages the local server serves (undefined: a server that does not say). */
-async function served(): Promise<{ house?: boolean; map?: boolean; interior?: boolean } | undefined> {
+async function served(): Promise<{ house?: boolean; map?: boolean; interior?: string | false } | undefined> {
   const res = await fetch('./packages.json', { cache: 'no-store' });
   if (res.status === 404) return undefined;
   if (!res.ok) throw new Error(`./packages.json: HTTP ${res.status}`);
@@ -122,7 +122,7 @@ export async function boot(): Promise<GameHandle> {
     // the country outline under the map (also served for the block picker)
     outline: './ch-overview.json',
     countryPlaces: './ch-places.json',
-    ...(published || packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
+    ...(published || packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: params.get('interior') !== '0' && (packages?.interior ?? false) } }),
     // both stores stay on this computer, so the players' names may be kept in them (features.localPlayers)
     userStore,
     settingsStorage: storage,

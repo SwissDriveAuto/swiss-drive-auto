@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
 import { DETAIL_CHOICES, DETAIL_OFF } from './graphics.ts';
-import { MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
+import { MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultOptions, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -292,6 +292,45 @@ describe('a new default against saved bindings', () => {
     // a saved map binding is the user's own too: nothing is taken
     const both = fromStored({ version: 1, bindings: { colours: { keys: ['KeyM'] }, map: { keys: ['KeyM'] } } });
     assert.deepEqual([both.settings.bindings.colours.keys, both.settings.bindings.map.keys], [['KeyM'], ['KeyM']]);
+  });
+});
+
+describe("a device's own default quality", () => {
+  const phone = defaultOptions('lowest');
+  const memory = (): SettingsStorage & { text: () => string | null } => {
+    const items = new Map<string, string>();
+    return { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => void items.set(k, v), removeItem: (k) => void items.delete(k), text: () => [...items.values()][0] ?? null };
+  };
+
+  it('is what loads while nothing is saved, and is not written by another change', () => {
+    const store = memory();
+    const { settings } = loadSettings(store, phone);
+    assert.equal(settings.options.quality, 0);
+    settings.options.night = true;
+    saveSettings(store, settings, phone);
+    assert.deepEqual(JSON.parse(store.text()!).options, { night: true });
+  });
+
+  it('keeps a chosen quality, also the one that other devices start on', () => {
+    const store = memory();
+    const s = defaultSettings(phone);
+    s.options.quality = DEFAULT_OPTIONS.quality;
+    saveSettings(store, s, phone);
+    assert.equal(loadSettings(store, phone).settings.options.quality, DEFAULT_OPTIONS.quality);
+  });
+
+  it('does not change a saved quality', () => {
+    assert.equal(fromStored({ version: 1, options: { quality: 2 } }, phone).settings.options.quality, 2);
+    assert.equal(defaultOptions().quality, DEFAULT_OPTIONS.quality);
+  });
+});
+
+describe('the defaults of a touch screen', () => {
+  it('leave out the key help and the frame rate, and keep them when the player chose them', () => {
+    const touch = defaultOptions('lowest', true);
+    assert.deepEqual([touch.helpLevel, touch.showStats], [0, false]);
+    const { settings } = fromStored({ version: 1, options: { helpLevel: 2, showStats: true } }, touch);
+    assert.deepEqual([settings.options.helpLevel, settings.options.showStats], [2, true]);
   });
 });
 

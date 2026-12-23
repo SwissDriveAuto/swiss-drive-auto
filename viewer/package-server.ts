@@ -13,7 +13,7 @@
  *   served as one world (stitch.ts), in the frame of block `MAP_START`
  *   (default: the first).
  *
- * `/packages.json` says which of the two are served. User-made data (races,
+ * `/packages.json` says which of the two are served, and the name of the file with the furniture (`interior`). User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
  * `USER_DIR` (default `data/user`), see user-storage.ts; the vehicles in its
  * `vehicles/` are served at `/vehicles/` (vehicles-server.ts). The block picker's
@@ -24,7 +24,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
-import type { Manifest } from '../tools/house/types.ts';
+import { INTERIOR_FILES, type Manifest } from '../tools/house/types.ts';
 import { blocksApi } from './blocks-server.ts';
 import { isBlocksFolder, readBlocks, StitchedWorld } from './stitch.ts';
 import { vehiclesMiddleware } from './vehicles-server.ts';
@@ -194,7 +194,7 @@ function install(dirs: { house?: string; map?: string; user?: string }, use: (h:
     if ((req.url ?? '').split('?')[0] !== '/packages.json') return next();
     res.setHeader('Content-Type', TYPES['.json']!);
     res.setHeader('Cache-Control', 'no-store');
-    res.end(JSON.stringify({ house: !!dirs.house, map: !!dirs.map, interior: !!dirs.house && existsSync(path.join(dirs.house, 'interior.glb')) }));
+    res.end(JSON.stringify({ house: !!dirs.house, map: !!dirs.map, interior: INTERIOR_FILES.find((f) => dirs.house && existsSync(path.join(dirs.house, f))) ?? false }));
   });
   use(middleware('/house/', dirs.house, resolveHouseFile));
   if (blocks) {

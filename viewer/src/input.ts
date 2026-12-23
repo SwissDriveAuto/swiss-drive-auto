@@ -6,6 +6,8 @@ export type { Action } from './bindings.ts';
 
 /** Mouse look, radians per pixel at the default speed. */
 export const MOUSE_SENSITIVITY = 0.0022;
+/** A finger's way over a small screen is short: it turns the view this much more than the mouse. */
+const TOUCH_LOOK = 2.2;
 
 export class DesktopInput {
   readonly keys = new Set<string>();
@@ -21,7 +23,8 @@ export class DesktopInput {
   /** The tool that is on: its keys win (see `keyActions`). */
   layer: Layer | undefined;
   private paused = false;
-  private drag: { x: number; y: number } | null = null;
+  /** The pointer that looks around, the last one put on the picture (several fingers may be on it). */
+  private drag: { x: number; y: number; id: number; touch: boolean } | null = null;
   private readonly onAction: (a: Action) => void;
   /** Aborted by `dispose`: removes the window listeners. */
   private readonly listening = new AbortController();
@@ -39,20 +42,21 @@ export class DesktopInput {
     canvas.addEventListener('pointerdown', (e) => {
       if (this.paused) return;
       if (document.pointerLockElement === canvas) return;
-      this.drag = { x: e.clientX, y: e.clientY };
+      this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === 'touch' };
       canvas.setPointerCapture?.(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (this.paused) return;
       if (document.pointerLockElement === canvas) {
         look(e.movementX, e.movementY);
-      } else if (this.drag) {
-        look(e.clientX - this.drag.x, e.clientY - this.drag.y);
-        this.drag = { x: e.clientX, y: e.clientY };
+      } else if (this.drag?.id === e.pointerId) {
+        const f = this.drag.touch ? TOUCH_LOOK : 1;
+        look((e.clientX - this.drag.x) * f, (e.clientY - this.drag.y) * f);
+        this.drag = { ...this.drag, x: e.clientX, y: e.clientY };
       }
     });
-    const endDrag = (): void => {
-      this.drag = null;
+    const endDrag = (e: PointerEvent): void => {
+      if (this.drag?.id === e.pointerId) this.drag = null;
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
@@ -83,7 +87,12 @@ export class DesktopInput {
     this.listening.abort();
   }
 
-  /** Whether a mouse button is held to look around. */
+  /** Lets go of a finger that looks around (the page was hidden, …); the mouse keeps its drag. */
+  endTouch(): void {
+    if (this.drag?.touch) this.drag = null;
+  }
+
+  /** Whether a mouse button is held, or a finger is down, to look around. */
   get dragging(): boolean {
     return this.drag !== null;
   }

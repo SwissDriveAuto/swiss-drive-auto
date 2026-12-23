@@ -113,6 +113,13 @@ export const game = {
   'game.hint.flyingNoHouse': 'Flying: {fly} to land and walk',
   'game.house.failed': 'The house could not be loaded. The game runs without it.',
   'game.hint.onFoot': 'On foot: walking ({fly} to fly, {drive} to drive again)',
+  // the controls on a touch screen
+  'game.touch.stick': 'Stick: move and steer',
+  'game.touch.getIn': 'Get in and drive',
+  'game.touch.land': 'Land and walk',
+  'game.touch.hint.fly': 'Flying: touch the picture and the controls appear. The stick moves you, a finger on the picture looks around.',
+  'game.touch.hint.foot': 'On foot: the stick walks (push it past its edge to run), a finger on the picture looks around.',
+  'game.touch.hint.drive': 'Driving: steer on the left, throttle and brake on the right. A finger on the picture looks around.',
   'game.crouch.on': 'Crouching',
   'game.crouch.off': 'Standing',
   'game.crouch.tooLow': 'Too low to stand here',

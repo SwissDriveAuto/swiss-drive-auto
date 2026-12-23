@@ -325,3 +325,20 @@ pre {
   color: var(--mute);
   font-size: 13px;
 }
+
+/* a phone: the introduction under the title, over the whole width; fingers get targets they can hit (as style.css) */
+@media (max-width: 599px) {
+  header p {
+    flex-basis: 100%;
+    order: 1;
+  }
+}
+@media (pointer: coarse), (max-width: 599px) {
+  header a {
+    display: inline-block;
+    min-height: 24px;
+  }
+  .row button {
+    min-height: 44px;
+  }
+}

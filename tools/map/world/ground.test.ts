@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
+import { gpkgLine, gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
 import { ClassRaster, clearanceField, groundTile, nudgeTree, widenMedians, widenRect, type ClearLine, type GroundSources } from './ground.ts';
 import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
 import type { CoverArea } from './survey-cover.ts';
@@ -185,6 +185,60 @@ describe('ground tile from swissTLM3D', () => {
       assert.equal(grass(50, 30), 1, 'the airport area between the runways');
       assert.equal(share('asphalt', 90, 90), 1, 'platform over the track area');
       assert.equal(share('gravel', 82, 82), 1, 'track area');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a stream one line at every angle, up to its culvert and under a road, and takes nothing from the paving beside it', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      let files = 0;
+      /** The image, with pixels of `pixel` m, of streams given by their ends (from the middle of the tile). */
+      const paint = (pixel: number, streams: { from: [number, number]; to: [number, number]; verlauf?: string }[], more: (file: string) => void = () => {}) => {
+        const file = path.join(dir, `${files++}.gpkg`);
+        more(file);
+        const db = new DatabaseSync(file);
+        db.exec(`CREATE TABLE tlm_gewaesser_fliessgewaesser (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, geom BLOB, objektart TEXT, verlauf TEXT);
+          CREATE VIRTUAL TABLE rtree_tlm_gewaesser_fliessgewaesser_geom USING rtree(id, minx, maxx, miny, maxy);`);
+        const half = 32 * pixel;
+        for (const { from, to, verlauf = 'Oberirdisch' } of streams) {
+          const [[e0, n0], [e1, n1]] = [from, to].map(([e, n]) => [E + half + e, N + half + n]) as [[number, number], [number, number]];
+          const { lastInsertRowid } = db.prepare("INSERT INTO tlm_gewaesser_fliessgewaesser (geom, objektart, verlauf) VALUES (?, 'Fliessgewaesser', ?)").run(gpkgLine([[e0, n0, 0], [e1, n1, 0]]), verlauf);
+          db.prepare('INSERT INTO rtree_tlm_gewaesser_fliessgewaesser_geom VALUES (?, ?, ?, ?, ?)').run(lastInsertRowid, Math.min(e0, e1), Math.max(e0, e1), Math.min(n0, n1), Math.max(n0, n1));
+        }
+        db.close();
+        const { tile } = groundTile({ minE: E, minN: N, maxE: E + 2 * half, maxN: N + 2 * half }, 64, { gpkg: file, buildings: [], trees: false });
+        /** The share at a place as the graphics card reads it, between the pixels. */
+        return (channel: GroundChannel, e: number, n: number): number => {
+          const [x, y] = [(half + e) / pixel - 0.5, (half - n) / pixel - 0.5];
+          const [i, j] = [Math.floor(x), Math.floor(y)];
+          const [s, t] = [x - i, y - j];
+          const at = (a: number, b: number) => groundShare(tile, channel, a, b);
+          return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
+        };
+      };
+      // the viewer draws water from a share of 0.5 on, moved by at most 0.072 with its noise (vtSharp in viewer/src/ground-material.ts)
+      for (const pixel of [2, 4])
+        for (const deg of [0, 5, 20, 45, 70, 90])
+          for (const off of [0, 0.25, 0.5, 0.75]) {
+            const d = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)] as const;
+            const at = (s: number): [number, number] => [(d[0] * s + off) * pixel, (d[1] * s + off) * pixel];
+            const share = paint(pixel, [{ from: at(-60), to: at(60) }]);
+            for (let s = -25; s <= 25; s += 0.5) assert.ok(share('water', ...at(s)) > 0.572, `${pixel} m, ${deg}°, ${off}: ${share('water', ...at(s))} at ${s}`);
+            const beside = [-d[1] * 1.7 * pixel, d[0] * 1.7 * pixel] as const;
+            assert.ok(share('water', at(0)[0] + beside[0], at(0)[1] + beside[1]) < 0.3, `${pixel} m, ${deg}°: a narrow line`);
+          }
+      // into a culvert in the east, under a road in the middle
+      const share = paint(2, [{ from: [-60, 1], to: [30, 1] }, { from: [30, 1], to: [60, 1], verlauf: 'Unterirdisch' }], (file) => writeRoadsGpkg(file, [{ objektart: '6m Strasse', points: [[E + 64, N - 50, 500], [E + 64, N + 200, 500]] }]));
+      assert.deepEqual([-20, 0, 20, 34, 50].map((e) => share('water', e, 1) > 0.5), [true, false, true, false, false], 'not on the road, not in the culvert');
+      assert.equal(share('asphalt', 0, 1), 1, 'the road');
+      // a yard that ends 1 m beside the stream keeps its edge
+      const yard = (file: string) => writeTable(file, 'tlm_areale_verkehrsareal', [{ objektart: 'Privates Fahrareal', e0: 0, n0: 66, e1: 128, n1: 90 }]);
+      const [without, beside] = [paint(2, [], yard), paint(2, [{ from: [-60, 1], to: [60, 1] }], yard)];
+      for (let n = -4; n < 20; n += 0.5) assert.equal(beside('asphalt', 5, n), without('asphalt', 5, n), `the yard at ${n}`);
+      // seen from far away it fades: no wider than it is
+      assert.ok(paint(8, [{ from: [-200, 4], to: [200, 4] }])('water', 0, 4) < 0.25);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

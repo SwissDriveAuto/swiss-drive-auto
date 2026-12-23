@@ -6,6 +6,8 @@ A private house is a folder (a "house package"):
 myhouse/
 ├── manifest.json   # georeference and file list
 ├── plan.json       # canonical parametric source
+├── furniture.glb   # furniture of the drawing, made by `import-sh3d`
+├── interior.glb    # optional: furnishings that you made; shown instead of furniture.glb
 └── build/          # derived by `build`, never edited by hand
     ├── floor_0.glb # one GLB per level, lowest first
     ├── floor_1.glb
@@ -18,12 +20,13 @@ The JSON Schemas are the contract: [`tools/house/schema/plan.schema.json`](../to
 
 ```
 npm run house -- import-sh3d <file...> --out <dir> (--site <site.json> | --anchor <E,N>)
+npm run house -- import-sh3d <file...> --out <dir> --furniture-only
 npm run house -- validate <dir>
 npm run house -- build <dir>
 npm run house -- checksums <dir>
 ```
 
-- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json` and `manifest.json`. It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf. The name says which is a door (the words for door and window in English, German, French, Italian and Spanish; a word for window wins). One that reaches into a corner is moved out of it. A straight staircase becomes a stair with its hole in the floor above; it climbs from the front of the piece to its back, and the number of steps is a guess from the height, so check both. Curved staircases, and pieces that do not go from one floor to the next (half flights, garden steps), are left out with a warning. Sweet Home 3D has no roofs of its own: a piece of furniture at least 2 m wide and deep whose name says roof (roof, Dach, toit, tetto, tejado) becomes a roof part from its box, hipped, flat, lean-to or gabled by its name (gabled when it says nothing), and the walls of the highest level then reach up to it. A warning names each piece taken as a roof. Roofs below the highest level (a porch) are left out with a warning, and roof windows, roof terraces and the like are no roofs. The heights are guesses from the box: check them.
+- `import-sh3d` reads `Home.xml` from one multi-level `.sh3d` file or from several single-floor files (lowest floor first; a bare `Home.xml` also works) and writes `plan.json`, `manifest.json` and, when the drawing has furniture, `furniture.glb` (see [Furniture](#furniture)). It is one-way and refuses to overwrite an existing `plan.json` without `--force`. Single-floor files are stacked with `--floor-height` (default 2.8 m) and `--slab` (default 0.25 m). Doors and windows keep their colour, their number of leaves, and the hinge and side of a door; a "door frame" gets no leaf. The name says which is a door (the words for door and window in English, German, French, Italian and Spanish; a word for window wins). One that reaches into a corner is moved out of it. A straight staircase becomes a stair with its hole in the floor above; it climbs from the front of the piece to its back, and the number of steps is a guess from the height, so check both. Curved staircases, and pieces that do not go from one floor to the next (half flights, garden steps), are left out with a warning. Sweet Home 3D has no roofs of its own: a piece of furniture at least 2 m wide and deep whose name says roof (roof, Dach, toit, tetto, tejado) becomes a roof part from its box, hipped, flat, lean-to or gabled by its name (gabled when it says nothing), and the walls of the highest level then reach up to it. A warning names each piece taken as a roof. Roofs below the highest level (a porch) are left out with a warning, and roof windows, roof terraces and the like are no roofs. The heights are guesses from the box: check them.
 - `validate` runs the JSON Schema and geometry checks: unique ids, references, zero-length walls, openings inside their wall (length and height, after roof clipping), stairs whose total rise equals the level difference, slab holes inside their slab, sane roof parts. It warns of openings in corners and joints, twin walls and roofs that start below their floor. Exit code 1 on errors.
 - `build` validates, then writes the GLBs and updates `floors` and `roof` in `manifest.json`.
 - `checksums` writes the size and SHA-256 of the package's files into `manifest.json` (see [Checksums](#checksums)).
@@ -61,7 +64,7 @@ Check: with north = plan right (θ = 90°), house-local +X maps to world −Z, w
 
 ### Checksums
 
-A viewer that gets the package from somewhere else (a host's `house: { resolve }`, [viewer/ENGINE.md](../viewer/ENGINE.md), "A house from your own storage") checks every file against `files`. `npm run house -- checksums <dir>` writes it for the plan, the floors, the roof and `interior.glb` when there is one. It is the last step before you upload the package: run it again when you change `plan.json` or `interior.glb` by hand. A manifest that has `files` gets it updated by every `build`.
+A viewer that gets the package from somewhere else (a host's `house: { resolve }`, [viewer/ENGINE.md](../viewer/ENGINE.md), "A house from your own storage") checks every file against `files`. `npm run house -- checksums <dir>` writes it for the plan, the floors, the roof and the furniture that a viewer shows: `interior.glb`, or else `furniture.glb`. It is the last step before you upload the package: run it again when you change `plan.json` or `interior.glb` by hand, and after an import. A manifest that has `files` gets it updated by every `build`.
 
 A package without `files` still loads; then only the limits on the size and the form of the files are checked, not that they are the files you built.
 
@@ -148,11 +151,31 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 
 - Walls that cross in the middle still overlap: split them where they meet. Corners sharper than about 20° are cut square.
 - Doors and windows are plain: no window sills or shutters, every door leaf turns (sliding doors too), windows stay closed, and round openings are imported as rectangles.
-- Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture is ignored except doors, windows, straight staircases and roofs.
+- Curved and sloped Sweet Home 3D walls are imported straight with the higher height; stairs of a shape that the import cannot read are left out (a warning names them), also as furniture.
 - Rooms are not used by `build` (only the viewer reads them, for their names); floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
 - Stairs have no winders and no headroom check. Slab holes without a stair get no railing.
 - Each roof part has a convex outline with one eave height and one ridge height: no kinked slopes (mansard, bell-cast eaves), no chimneys, windows or gutters. The roof underside is the visible ceiling where a level has `hasCeiling: false`.
 - The importer's slabs are bounding rectangles of the walls.
+
+## Furniture
+
+`import-sh3d` writes the furniture of the drawing to `furniture.glb`, next to the manifest. `build` does not read or change it, so it stays when you edit `plan.json` and build again. Import again when the furniture of the drawing changes; `--furniture-only` then keeps `plan.json` and `manifest.json` (and puts the pieces on the floors of your `plan.json`). When the drawing has no furniture any more, the import removes the file. It replaces or removes only a file that it made itself.
+
+An `interior.glb` that you made (see [Optional furnishings](#optional-furnishings)) always wins: the viewer then shows only that one. No tool changes it.
+
+**What is read.** Pieces, lights and shelves, also in groups. Doors, windows, staircases and roofs are parts of the house and do not come twice. Hidden pieces and those on a floor that is switched off are left out. A bare `Home.xml` works too, with the model files in folders beside it, as in `examples/sample-house/sweet-home/`.
+
+**Place.** The rules are those of Sweet Home 3D, in this order: the model is centred, turned by `modelRotation`, stretched to the width, depth and height of the piece, mirrored, tilted (`pitch`, then `roll`), turned by `angle` (clockwise on the plan), and put on its elevation above the floor. The pieces of a group have their own place in the house; the group only adds its floor.
+
+**Looks.** The colour or the image of the piece, or of a single material, else the materials of the model. `d` in the material file and window panes are see-through. An image has at most 512 pixels on its longer side in the file: a JPEG, or a PNG when it is see-through. Shine, the light of lamps and lines are not taken over. Parts that were moved in Sweet Home 3D (an opened drawer) stand in their first position, and the import says so.
+
+**Models.** OBJ with MTL files, with JPEG and PNG images. Sweet Home 3D saves a model that one imports as OBJ. Collada (DAE), 3DS, LWS and KMZ are left out: each needs a large reader of its own for files from strangers. To get such a piece, import its model again in Sweet Home 3D, or convert it to OBJ first.
+
+**What stops the player.** A piece whose top is more than 0.35 m above its floor and whose bottom is less than 1.6 m above it. So the player walks over carpets and under lamps. A piece that leaves less than 0.6 m of a doorway free does not stop the player either, so nobody is locked in. The start point of a floor keeps clear of the pieces that stop.
+
+**Limits.** A drawing of 512 MB with 50 000 files, 64 MB for `Home.xml` or one model, 1 GB unpacked in all; 200 000 triangles and 500 000 points for a model; 2000 pieces, 1 000 000 triangles, 40 MB of models and 12 MB of images for the whole house; images up to 32 MB and 40 million pixels. What is over a limit is left out and named, the models with the most triangles first. A model that stands several times is stored once.
+
+In the file, each piece is a node (one for each material) with its name, a `matrix`, and the extras `kind: "furniture"`, `level` and `solid`.
 
 ## Optional furnishings
 

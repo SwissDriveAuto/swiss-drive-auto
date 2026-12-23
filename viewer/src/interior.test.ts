@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
-import { prepareHinges, prepareInterior } from './interior.ts';
+import { BoxGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, Raycaster, Vector3 } from 'three';
+import { mergeFurniture, prepareHinges, prepareInterior } from './interior.ts';
 import { computeSpawn } from './spawn.ts';
 import { samplePlan } from './test-helpers.ts';
 
@@ -64,5 +64,37 @@ describe('optional house interior', () => {
     assert.ok(root.visible && !panel.visible);
     interior.update(new Vector3(), 1, true);
     assert.ok(panel.visible);
+  });
+
+  it('draws the pieces of a floor with one material as one mesh, mirrored ones with their outside out, and stops at each', () => {
+    const root = new Group();
+    root.position.set(100, 5, -40);
+    root.rotation.y = 1;
+    const box = new BoxGeometry(1, 1, 1), material = new MeshLambertMaterial();
+    const piece = (x: number, width: number, extras: object) => {
+      const mesh = new Mesh(box, material);
+      mesh.applyMatrix4(new Matrix4().makeScale(width, 1, 1).setPosition(x, 0.5, 0));
+      Object.assign(mesh.userData, { kind: 'furniture', level: 'L0', solid: true }, extras);
+      root.add(mesh);
+      return mesh;
+    };
+    const pieces = [piece(0, 1, {}), piece(4, -2, {}), piece(8, 1, { solid: false }), piece(12, 1, { level: 'L1' })];
+    const interior = prepareInterior(root);
+    mergeFurniture(root);
+    assert.deepEqual(pieces.map((p) => p.visible), [false, false, false, true], 'one piece alone stays as it is');
+    const merged = root.children.at(-1) as Mesh;
+    root.updateWorldMatrix(true, true);
+    const at = (x: number, y: number, z: number) => root.localToWorld(new Vector3(x, y, z));
+    // one looks at the outside only: the face in front is hit, not the one behind it
+    for (const [x, face] of [[0, 0.5], [4, 0.5], [8, 0.5]] as const) {
+      const ray = new Raycaster(at(x, 0.5, 5), new Vector3(0, 0, -1).transformDirection(root.matrixWorld));
+      const hit = ray.intersectObject(merged)[0]!;
+      assert.ok(Math.abs(hit.distance - (5 - face)) < 1e-4, `at ${x}: ${hit.distance}`);
+      assert.ok(hit.normal!.z > 0.99);
+    }
+    const stands = (x: number) => !interior.spawnClear(at(x, 0, 0.6));
+    assert.deepEqual([stands(0), stands(4.9), stands(5.5), stands(8)], [true, true, false, false]);
+    const top = at(4, 3, 0);
+    assert.ok(Math.abs(interior.collider!.groundAt(top.x, top.z, top.y, 5)! - 6) < 1e-4, 'the top of a mirrored piece looks up');
   });
 });

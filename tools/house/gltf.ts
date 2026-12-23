@@ -13,8 +13,8 @@ export interface SceneNode {
   color?: string;
   /** Name of a material shared by every node that gives the same name (the first node's colour and texture win). */
   material?: string;
-  /** Base colour image embedded in the GLB; the mesh needs `uvs`. */
-  texture?: { mimeType: 'image/jpeg' | 'image/png'; data: Uint8Array };
+  /** Base colour image embedded in the GLB; the mesh needs `uvs`. `repeat`: it goes on outside 0…1; `alpha`: parts of it are see-through. */
+  texture?: { mimeType: 'image/jpeg' | 'image/png'; data: Uint8Array; repeat?: boolean; alpha?: 'mask' | 'blend' };
   /** KHR_materials_unlit: shown with its colour or texture as is (e.g. aerial imagery, which has its own shading). */
   unlit?: boolean;
   doubleSided?: boolean;
@@ -22,6 +22,8 @@ export interface SceneNode {
   opacity?: number;
   /** Moves the node (and its children) from its parent, m; e.g. the hinge a door turns around. */
   translation?: [number, number, number];
+  /** Places the node instead of `translation`: 16 numbers, column by column. Nodes with a matrix that share a `mesh` and a `material` store it once. */
+  matrix?: number[];
   children?: SceneNode[];
   extras?: Record<string, unknown>;
 }
@@ -95,14 +97,17 @@ export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules ho
     if (shared !== undefined) return shared;
     const pbr: Record<string, unknown> = { baseColorFactor: hexToLinear(node.color ?? (node.texture ? '#ffffff' : '#cccccc')), metallicFactor: 0, roughnessFactor: 0.9 };
     if (node.texture) {
-      if (json.samplers.length === 0) json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 });
+      const wrap = node.texture.repeat ? 10497 : 33071;
+      let sampler = json.samplers.findIndex((s) => s.wrapS === wrap);
+      if (sampler < 0) sampler = json.samplers.push({ magFilter: 9729, minFilter: 9987, wrapS: wrap, wrapT: wrap }) - 1;
       json.images.push({ bufferView: addView(node.texture.data), mimeType: node.texture.mimeType });
-      json.textures.push({ sampler: 0, source: json.images.length - 1 });
+      json.textures.push({ sampler, source: json.images.length - 1 });
       pbr.baseColorTexture = { index: json.textures.length - 1 };
     }
     if (node.opacity !== undefined) (pbr.baseColorFactor as number[])[3] = node.opacity;
     const material: Record<string, unknown> = { name: node.material ?? node.name, pbrMetallicRoughness: pbr };
     if (node.opacity !== undefined && node.opacity < 1) material.alphaMode = 'BLEND';
+    else if (node.texture?.alpha) material.alphaMode = node.texture.alpha.toUpperCase();
     if (node.doubleSided) material.doubleSided = true;
     if (node.unlit) {
       material.extensions = { KHR_materials_unlit: {} };
@@ -168,13 +173,18 @@ export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules ho
     return json.meshes.length - 1;
   };
 
+  const sharedMeshes = new Map<Mesh, number>();
   const addNode = (node: SceneNode): number => {
     const entry: Record<string, unknown> = { name: node.name };
     if (node.extras) entry.extras = node.extras;
     if (node.translation) entry.translation = node.translation;
     json.nodes.push(entry);
     const index = json.nodes.length - 1;
-    if (node.mesh && !node.mesh.isEmpty) entry.mesh = addMesh(node, node.mesh);
+    if (node.matrix) entry.matrix = node.matrix;
+    if (node.mesh && !node.mesh.isEmpty) {
+      entry.mesh = (node.matrix && sharedMeshes.get(node.mesh)) ?? addMesh(node, node.mesh);
+      if (node.matrix) sharedMeshes.set(node.mesh, entry.mesh as number);
+    }
     const children = (node.children ?? []).map(addNode);
     if (children.length) entry.children = children;
     return index;
@@ -214,10 +224,11 @@ export function writeGlb(roots: SceneNode[], generator = 'your-map-your-rules ho
   return out;
 }
 
-/** Parsed view of a GLB, for tests and build summaries. */
+/** Parsed view of a GLB, for tests and build summaries. `min` and `max` do not know a node's `matrix`. */
 export interface GlbInfo {
   json: {
-    nodes: { name: string; mesh?: number; children?: number[]; translation?: number[]; extras?: Record<string, unknown> }[];
+    asset: { generator?: string };
+    nodes: { name: string; mesh?: number; children?: number[]; translation?: number[]; matrix?: number[]; extras?: Record<string, unknown> }[];
     meshes: { name: string; primitives: { attributes: { POSITION: number; NORMAL?: number; TEXCOORD_0?: number; TEXCOORD_1?: number; COLOR_0?: number }; indices: number; material: number }[] }[];
     materials: { name: string; doubleSided?: boolean; alphaMode?: string; extensions?: Record<string, unknown>; pbrMetallicRoughness?: { baseColorTexture?: { index: number } } }[];
     images?: { bufferView: number; mimeType: string }[];

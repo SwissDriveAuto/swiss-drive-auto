@@ -19,6 +19,7 @@ import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './
 import type { Route } from './route.ts';
 import { creditElements, type MapCredits } from './credits.ts';
 import { t } from './locale.ts';
+import { pinch } from './touch-mapper.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
 import type { Arrival } from './teleport.ts';
 
@@ -198,6 +199,8 @@ export class MapScreen {
   private hits: SearchHit[] = [];
   private selected = 0;
   private drag: { x: number; y: number; moved: boolean; id: number; overlay?: boolean } | undefined;
+  /** A second finger beside the drag's: both move and zoom the map. */
+  private second: { x: number; y: number; id: number } | undefined;
   /** Pad: buttons held since before (they act only once released and pressed again), when the pad was last used. */
   private padHeld = new Set<number>();
   private padUsed = 0;
@@ -319,7 +322,7 @@ export class MapScreen {
     this.root.hidden = true;
     this.editMenu.close();
     this.search.blur();
-    this.drag = undefined;
+    this.drag = this.second = undefined;
     this.host.onClose();
   }
 
@@ -780,9 +783,12 @@ export class MapScreen {
       ...hits.map((h, i) => {
         const li = el('li', { className: i === 0 ? 'selected' : '' }, el('span', { textContent: h.name }), el('small', { textContent: ` ${this.resultNote(h)}` }));
         li.addEventListener('pointerdown', (e) => {
+          // a finger may scroll the list; its tap is a click
+          if (e.pointerType === 'touch') return;
           e.preventDefault();
           this.choose(h);
         });
+        li.addEventListener('click', () => this.choose(h));
         return li;
       }),
     );
@@ -803,6 +809,15 @@ export class MapScreen {
       return this.worldAt(e.clientX - r.left, e.clientY - r.top);
     };
     cv.addEventListener('pointerdown', (e) => {
+      const first = this.drag;
+      if (first && e.pointerType === 'touch') {
+        // a further finger: with the first it moves and zooms the map, unless the overlay has that one
+        if (first.overlay || this.second) return;
+        this.second = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        first.moved = true;
+        cv.setPointerCapture?.(e.pointerId);
+        return;
+      }
       const w = at(e);
       const overlay = e.button === 0 && !!this.host.overlay?.down?.(w.x, w.z, e, this.view.mpp);
       this.drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId, overlay };
@@ -813,6 +828,16 @@ export class MapScreen {
     });
     cv.addEventListener('pointermove', (e) => {
       const d = this.drag;
+      const s = this.second;
+      if (d && s && (e.pointerId === d.id || e.pointerId === s.id)) {
+        const to = { x: e.clientX, y: e.clientY };
+        const p = e.pointerId === d.id ? pinch(d, s, to, s) : pinch(d, s, d, to);
+        Object.assign(e.pointerId === d.id ? d : s, to);
+        this.pan(p.dx, p.dy);
+        const r = cv.getBoundingClientRect();
+        this.zoom(p.factor, p.x - r.left, p.y - r.top);
+        return;
+      }
       if (!d && this.host.overlay?.hover) {
         const w = at(e);
         if (this.host.overlay.hover(w.x, w.z)) this.dirty = true;
@@ -828,7 +853,8 @@ export class MapScreen {
       }
       const dx = e.clientX - d.x;
       const dy = e.clientY - d.y;
-      if (!d.moved && Math.hypot(dx, dy) < 5) return;
+      // a finger is never quite still: its tap may move further
+      if (!d.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 10 : 5)) return;
       d.moved = true;
       this.pan(dx, dy);
       d.x = e.clientX;
@@ -836,6 +862,12 @@ export class MapScreen {
     });
     const end = (e: PointerEvent) => {
       const d = this.drag;
+      if (d && this.second && (e.pointerId === d.id || e.pointerId === this.second.id)) {
+        // the finger that stays goes on moving the map
+        if (e.pointerId === d.id) Object.assign(d, this.second);
+        this.second = undefined;
+        return;
+      }
       if (!d || d.id !== e.pointerId) return;
       this.drag = undefined;
       if (d.overlay) {
@@ -853,6 +885,11 @@ export class MapScreen {
     };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
+    // the lift of a finger may not come any more
+    document.addEventListener('visibilitychange', () => {
+      this.second = undefined;
+      if (!this.drag?.overlay) this.drag = undefined;
+    }, { signal: this.listening.signal });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener(
       'wheel',

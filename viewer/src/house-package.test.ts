@@ -174,3 +174,13 @@ test('errors of the host and of the browser lose their text, and silence ends', 
   await fails(openHouse({ resolve: storage(files).resolve, interior: false }, { fetch: offline }), /^manifest\.json: no connection/, 'network');
   await fails(openHouse({ resolve: () => new Promise(() => undefined), interior: false }, { timeoutMs: 30 }), /^manifest\.json: no answer in time/, 'network');
 });
+
+test('the furniture of the drawing is used when nobody made an interior.glb', async () => {
+  const rename = (files: Files) => {
+    files.set('furniture.glb', files.get('interior.glb')!);
+    files.delete('interior.glb');
+  };
+  assert.equal((await open(sample(undefined, rename))).interior, 'furniture.glb');
+  assert.equal((await open(sample(undefined, (files) => void files.set('furniture.glb', files.get('interior.glb')!)))).interior, 'interior.glb');
+  assert.equal((await open(sample((m) => delete m.files, rename))).interior, 'interior.glb', 'without a list of files the host has to name it');
+});

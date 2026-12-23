@@ -8,7 +8,7 @@
  */
 import { LEGACY_SETTINGS_KEY, readMigrated, SETTINGS_KEY } from './storage-keys.ts';
 import { CAR_TOP_SPEED, RACE_TOP_SPEED_KMH } from './car-specs.ts';
-import { DETAIL_OFF } from './graphics.ts';
+import { DEFAULT_QUALITY, DETAIL_OFF, QUALITIES, type Quality } from './graphics.ts';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, findConflicts, keyName, MAX_KEYS, MAX_PAD_SOURCES, padName, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
 
@@ -176,6 +176,14 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
 
 export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
+/**
+ * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
+ * and without the help of the keys and the frame rate where the first pointer is a finger.
+ * Stored settings are the differences from these, so the device's own default is never written, and a chosen quality
+ * always is when it differs from it.
+ */
+export const defaultOptions = (quality: Quality = DEFAULT_QUALITY, coarsePointer = false): Readonly<Options> => ({ ...DEFAULT_OPTIONS, quality: QUALITIES.indexOf(quality), ...(coarsePointer ? { helpLevel: 0, showStats: false } : {}) });
+
 /** Ranges of the number options (the settings page's sliders); `colour`: a whole number 0xRRGGBB or `MODEL_COLOUR` (a colour picker); `id`: the id of a vehicle. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean' | 'colour' | 'id'>> = {
   mouseLook: { min: 0.2, max: 3, step: 0.05 },
@@ -252,13 +260,13 @@ export interface StoredSettings {
   options?: Partial<Options>;
 }
 
-export const defaultSettings = (): Settings => ({ bindings: defaultBindings(), options: { ...DEFAULT_OPTIONS } });
+export const defaultSettings = (defaults: Readonly<Options> = DEFAULT_OPTIONS): Settings => ({ bindings: defaultBindings(), options: { ...defaults } });
 
 const FIELDS: readonly Field[] = ['keys', 'neg', 'pad'];
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** The stored form: only what differs from the defaults. */
-export function toStored(s: Settings): StoredSettings {
+export function toStored(s: Settings, defaults: Readonly<Options> = DEFAULT_OPTIONS): StoredSettings {
   const bindings: NonNullable<StoredSettings['bindings']> = {};
   for (const a of ACTIONS) {
     const d = defaultBinding(a.id);
@@ -268,7 +276,7 @@ export function toStored(s: Settings): StoredSettings {
   }
   const options: Partial<Options> = {};
   for (const k of Object.keys(DEFAULT_OPTIONS) as (keyof Options)[]) {
-    if (s.options[k] !== DEFAULT_OPTIONS[k]) (options as Record<string, unknown>)[k] = s.options[k];
+    if (s.options[k] !== defaults[k]) (options as Record<string, unknown>)[k] = s.options[k];
   }
   const out: StoredSettings = { version: SETTINGS_VERSION };
   if (Object.keys(bindings).length) out.bindings = bindings;
@@ -303,8 +311,8 @@ function checkList(id: ActionId, field: Field, value: unknown): string[] | strin
  * Settings from stored (or imported) data. Never throws: what cannot be read
  * is left at its default and listed in `warnings`.
  */
-export function fromStored(raw: unknown): { settings: Settings; warnings: string[] } {
-  const settings = defaultSettings();
+export function fromStored(raw: unknown, defaults: Readonly<Options> = DEFAULT_OPTIONS): { settings: Settings; warnings: string[] } {
+  const settings = defaultSettings(defaults);
   const warnings: string[] = [];
   if (!isRecord(raw)) return { settings, warnings: raw === undefined || raw === null ? [] : ['the saved settings are not an object; defaults used'] };
   let data = raw;
@@ -414,31 +422,31 @@ export interface SettingsStorage {
   removeItem(key: string): void;
 }
 
-export function loadSettings(storage: SettingsStorage | undefined): { settings: Settings; warnings: string[] } {
-  if (!storage) return { settings: defaultSettings(), warnings: [] };
+export function loadSettings(storage: SettingsStorage | undefined, defaults: Readonly<Options> = DEFAULT_OPTIONS): { settings: Settings; warnings: string[] } {
+  if (!storage) return { settings: defaultSettings(defaults), warnings: [] };
   let text: string | null = null;
   try {
     text = readMigrated(storage, SETTINGS_KEY, LEGACY_SETTINGS_KEY);
   } catch {
-    return { settings: defaultSettings(), warnings: ['the browser did not let the page read its settings'] };
+    return { settings: defaultSettings(defaults), warnings: ['the browser did not let the page read its settings'] };
   }
-  if (text === null) return { settings: defaultSettings(), warnings: [] };
+  if (text === null) return { settings: defaultSettings(defaults), warnings: [] };
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    return { settings: defaultSettings(), warnings: ['the saved settings are not valid JSON; defaults used'] };
+    return { settings: defaultSettings(defaults), warnings: ['the saved settings are not valid JSON; defaults used'] };
   }
-  return fromStored(raw);
+  return fromStored(raw, defaults);
 }
 
 /**
  * Saves the settings (removes the entry when everything is at its default); false when the browser refuses.
  * An entry under the old key is removed too, so a reset cannot bring old settings back on the next load.
  */
-export function saveSettings(storage: SettingsStorage | undefined, s: Settings): boolean {
+export function saveSettings(storage: SettingsStorage | undefined, s: Settings, defaults: Readonly<Options> = DEFAULT_OPTIONS): boolean {
   if (!storage) return false;
-  const stored = toStored(s);
+  const stored = toStored(s, defaults);
   try {
     storage.removeItem(LEGACY_SETTINGS_KEY);
     if (!stored.bindings && !stored.options) storage.removeItem(SETTINGS_KEY);
