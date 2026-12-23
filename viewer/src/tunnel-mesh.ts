@@ -15,9 +15,9 @@
  * sources: the lamps are colour only, so the inside looks the same by night;
  * what one sees from outside darkens with the night and shows in the headlights.
  */
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
 import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
-import { HEADLIGHTS_GLSL, headlightUniforms, type NightUniforms } from './headlights.ts';
+import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 
 /** Lamps along the crown every this many metres. */
@@ -336,7 +336,7 @@ const FRAGMENT_BODY = /* glsl */ `
   }`;
 
 /** The one material of the tubes, collars and head walls (unlit, both sides, in the fog). */
-export function tunnelMaterial(night: NightUniforms = { ...headlightUniforms(), vtUnlit: { value: new Vector3(1, 1, 1) } }): MeshBasicMaterial {
+export function tunnelMaterial(night: NightUniforms = nightUniforms()): MeshBasicMaterial {
   const m = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
   m.name = 'tunnel';
   m.onBeforeCompile = (shader) => {
