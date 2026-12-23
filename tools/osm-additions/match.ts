@@ -32,6 +32,8 @@ export interface TlmLine {
   length: number;
   /** The drawn road lies this far to the right of the line, m (`axisOffset`). */
   offset: number;
+  /** One carriageway of a divided street, or a ramp: the line is its left edge (`leftEdge`), however wide it is drawn. */
+  leftEdge: boolean;
   /** The width of its class, m. */
   width: number;
   accepts: ReadonlySet<Group>;
@@ -101,6 +103,7 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
         zs,
         length: pts.reduce((s, p, i) => (i ? s + distance(p, pts[i - 1]!) : 0), 0),
         offset: c.axisOffset,
+        leftEdge: !!c.leftEdge && !way,
         width: c.width,
         accepts: acceptedBy(c.kind),
         level: c.tunnel ? 'tunnel' : c.covered ? 'covered' : c.carried ? 'bridge' : 'open',

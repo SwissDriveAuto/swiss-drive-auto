@@ -9,7 +9,8 @@ import { ROAD_STYLE_CODES } from '../../tools/map/types.ts';
 import type { RoadLine } from '../../tools/map/roads.ts';
 import { NavGraph, findRoute } from './route.ts';
 import { changePath, DesignLayer, layChanges, selection, type RoadStorage, type Span } from './road-design.ts';
-import { changesOfV1, checkRoads, roadsId, ROADS_FORMAT, type RoadChange, type StyleChange } from './road-changes.ts';
+import { mapDocId } from './map-doc.ts';
+import { changesOfV1, checkRoads, ROADS_FORMAT, type RoadChange, type StyleChange } from './road-changes.ts';
 import { MemoryUserStore, type UserStore } from './user-store.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { pavingData } from './paving.ts';
@@ -133,6 +134,38 @@ describe('Road design', () => {
     const wide = ribbon(road, { kind: '10m Strasse', width: 9, markings: 'lanes-edges' });
     assert.equal(new RibbonDesign(roads, path.slice(0, 1)).bind(wide), undefined, 'the style of the expressway');
     assert.deepEqual(painted(new RibbonDesign(roads, [{ ...path[0]!, edge: 1 }]).bind(wide)!), [20, 100, 0, 80]);
+  });
+  it('covers a divided street and a ramp beside their line, and in the middle in packages from before', () => {
+    for (const [cls, over] of [['road6', { width: 7, markings: 'edges' as const }], ['ramp', { kind: 'Ausfahrt', width: 6, markings: 'edges' as const }], ['ramp', { kind: 'Ausfahrt', width: 9.5, markings: 'lanes-edges' as const }], ['road10', { kind: '10m Strasse', width: 11, markings: 'edges' as const }]] as const) {
+      // the opposite direction 2 m to the left, and a two-way road to the right
+      const road = { ...first, cls };
+      const roads = graph(road, { ...line(100, -2, 0, -2, 3), cls }, line(0, 14, 100, 14));
+      for (const axisOffset of [over.width / 2, 0]) {
+        const said = `${cls}, ${over.width} m, offset ${axisOffset}`;
+        const design = new RibbonDesign(roads, path.slice(0, 1));
+        assert.deepEqual(painted(design.bind(ribbon(road, { ...over, axisOffset }))!), [20, 100, 0, 80], said);
+        assert.equal(design.skipped, false, said);
+        assert.equal(design.bind(ribbon({ ...line(100, -2, 0, -2, 3), cls }, { ...over, axisOffset })), undefined, `${said}: the opposite direction`);
+      }
+    }
+  });
+  it('tells two ramps half a width apart by what the build did with the others', () => {
+    const ramp = (z: number): GraphLine => ({ ...line(0, z, 100, z, 3), cls: 'ramp' });
+    // two in the same direction, 3 m apart, and the start of a third that nothing is beside
+    const roads = graph(ramp(0), ramp(3), ramp(40));
+    const drawnAs = (offset: number): BufferGeometry => {
+      const make = (z: number): RoadLine => ({ kind: 'Ausfahrt', surface: 'paved', width: 6, carried: false, markings: 'edges', axisOffset: offset, points: ramp(z).points });
+      return ribbon(ramp(0), { kind: 'Ausfahrt', width: 6, markings: 'edges', axisOffset: offset }, area, [make(3), make(40)]);
+    };
+    const across = (geo: BufferGeometry, edge: number): number => {
+      const out = new RibbonDesign(roads, [{ ...path[0]!, edge }]).bind(geo)!;
+      const [p, s] = [out.getAttribute('position'), out.getAttribute('vtRoadStyle')];
+      const zs = Array.from({ length: s.count }, (_, i) => i).filter((i) => s.getZ(i) > 0).map((i) => p.getZ(i));
+      return (Math.min(...zs) + Math.max(...zs)) / 2;
+    };
+    const design = (offset: number, edge: number): number => Math.round(across(drawnAs(offset), edge));
+    assert.deepEqual([design(3, 0), design(3, 1), design(3, 2)], [3, 6, 43], 'moved');
+    assert.deepEqual([design(0, 0), design(0, 1), design(0, 2)], [0, 3, 40], 'on their lines');
   });
   it('gives the strips where roads merge the road\'s surface, without its lines', () => {
     for (const [cls, over] of [['road6', {}], ['motorway', { width: 11, axisOffset: 5, markings: 'motorway' as const }], ['expressway', { width: 9, axisOffset: 4, markings: 'lanes-edges' as const }]] as const) {
@@ -273,7 +306,7 @@ describe('Road changes', () => {
     const reader = await DesignLayer.open({ mapId: 'sample', storage: { getItem: storage.getItem } }, frame);
     assert.deepEqual([reader.changes.length, reader.writable, await reader.save([])], [1, false, false]);
     const abroad = { origin, projection: { kind: 'tmerc' as const, lat0: 40, lon0: -30.5, e0: 0, n0: 0 } };
-    assert.equal(roadsId(abroad.projection), 'local-n40-00000-w30-50000');
+    assert.equal(mapDocId(abroad.projection), 'local-n40-00000-w30-50000');
     assert.equal((await DesignLayer.open({ store }, abroad)).changes.length, 0);
   });
   it('does not overwrite what another tab saved, also when the store does not compare', async () => {
@@ -307,6 +340,22 @@ describe('Road changes', () => {
     };
     assert.ok(await layer.save(mine));
     assert.deepEqual(layer.changes, mine);
+  });
+  it('is not in conflict with a save of its own whose answer was lost while the store was away', async () => {
+    const store = new MemoryUserStore();
+    const layer = await DesignLayer.open({ store }, frame);
+    const [get, put] = [store.get.bind(store), store.put.bind(store)];
+    const mine = changePath(g, origin, [], path);
+    const away = () => Promise.reject(new Error('no connection'));
+    store.put = async (...args) => {
+      await put(...args);
+      store.get = away;
+      return away();
+    };
+    assert.equal(await layer.save(mine), false);
+    Object.assign(store, { get, put });
+    assert.ok(await layer.save(mine));
+    assert.deepEqual([layer.conflict, (await get<{ changes: unknown[] }>('roads', 'lv95'))!.changes.length], [false, 1]);
   });
   it('does not touch a document it cannot read', async () => {
     const storage = new Shelf();
@@ -474,7 +523,7 @@ describe('Road styles of version 1 in the browser', () => {
   it('a host that moves from a storage to a store takes its styles along, once', async () => {
     const storage = new Shelf();
     storage.setItem(key(0, 0), v1(g, path.slice(1)));
-    const crossing = { id: 'c-9', kind: 'crossing' };
+    const crossing = { id: 'c-9', kind: 'crossing', at: { line: [[48, 0, 500], [52, 0, 500]], cls: 'road6', flags: 1 } };
     const before = await DesignLayer.open({ mapId: '/map/', storage }, frame);
     // the old layer was reset in the meantime
     assert.ok(await before.save([crossing, ...changePath(g, origin, [], path.slice(0, 1))]));
