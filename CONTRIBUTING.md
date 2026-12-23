@@ -31,6 +31,8 @@ You can improve the map directly inside the viewer using its built-in tools and 
 - **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
 
+3D objects (a fountain, a bench, a landmark) get their own place: the [workshop](https://github.com/firepol-ai/ymyr-workshop), where people will share and review them. It is in planning; its tasks are open for everybody.
+
 You can also help with photos of real places: see [Photos for the map](docs/photos-for-the-map.md).
 
 ### Where edits are saved

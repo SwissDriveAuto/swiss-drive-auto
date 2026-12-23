@@ -75,6 +75,12 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 - **Give the credit in [`CREDITS.md`](CREDITS.md).** Add each model, texture, sound or other file from others there in the same change: title, author, link, licence, files and changes. This is where we give every attribution that a licence asks for, so do not ask where it goes. MIT, BSD and Apache works also need their copyright and licence text in a file next to them. Read the licence on the page of the work itself: one site can hold several. When you remove a file, remove its line.
 - **Make it fit the game:** real size in metres, few triangles, small textures, the look of the objects around it.
 
+### Objects from the community: the workshop
+
+- [ymyr-workshop](https://github.com/firepol-ai/ymyr-workshop) is the place where people will share, review and improve 3D objects. It is in planning. The site, the objects of the community, their review and the prompts for chat AIs belong there.
+- This repository keeps what every host needs: the object standard, the check that decides if a file is valid, and the engine option that shows extra objects. Change them here first, never as a copy in the workshop.
+- Objects that ship with the engine itself stay here, with their credit in `CREDITS.md`.
+
 ### Photos by the person you work for
 
 - When a place, a facade or a texture has no good open source, suggest that the person takes photos, where it is worth the walk. Give a short shot list: the place, what to take, from where and at which angle. The how-to is [`docs/photos-for-the-map.md`](docs/photos-for-the-map.md).
