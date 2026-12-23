@@ -39,6 +39,8 @@ export interface JoinRoad {
   oneWay: boolean;
   /** On a bridge or in a tunnel: the line's own heights count, not the ground's. */
   own: boolean;
+  /** In a tunnel. */
+  tunnel?: boolean;
 }
 
 export interface RoadJoins {
@@ -69,7 +71,7 @@ const SIDE = 6;
 /** A one-way lane without a partner joins a carriageway beside it that runs in the same direction, up to this far away, m (a motorway line is the inner edge of its lanes); lanes that join within `MERGE_NODE` m along it share a node. */
 const MERGE = 12;
 const MERGE_NODE = 5;
-/** Beside a bridge or a tunnel, or further than `SIDE` away, it joins only what lies at most this far over or under it, m (the open heights are estimates). So does a bridge with a road on the ground that ends further inside the country; two bridges may be as far off there as the estimate of a deck over other roads, m. */
+/** Beside a bridge or a tunnel, or further than `SIDE` away, it joins only what lies at most this far over or under it, m (the open heights are estimates). So does a bridge with a road on the ground that ends further inside the country; two bridges, or two tunnels, may be as far off there as the estimate of their heights, m. A bridge never goes on in a tunnel there. */
 const SIDE_HEIGHT = 3;
 const DECK_HEIGHT = 8;
 /** The direction of a road at its end is taken over this length, m, also across nodes. */
@@ -423,10 +425,12 @@ export function joinRoads(swiss: readonly JoinRoad[], open: readonly JoinRoad[],
               if (across > ACROSS || Math.abs(along) > (inland.has(to) ? SLIP_GAP : ALONG)) continue;
               // an end further inside may belong to a road under or over this one
               const off = Math.abs(q[2] - p[2]);
-              const mixed = a.road.own !== o.own;
+              const unlike = a.road.own && o.own && !a.road.tunnel !== !o.tunnel;
+              if (inland.has(to) && unlike) continue;
+              const mixed = unlike || a.road.own !== o.own;
               if (inland.has(to) && off > (mixed ? SIDE_HEIGHT : DECK_HEIGHT)) continue;
               const same = alike(a.road.width, o.width);
-              // a bridge beside a road on the ground: rather each with its own kind
+              // a bridge beside a road on the ground or a tunnel: rather each with its own kind
               const level = mixed && off > SIDE_HEIGHT ? ACROSS : 0;
               const cost = across + 0.3 * Math.abs(along) + 4 * turn + 0.2 * Math.abs(a.road.width - o.width) + level;
               if (!best || (same === best.same ? cost < best.cost : same)) best = { out, same, cost };
@@ -764,5 +768,5 @@ export function joinRoadOf(values: Record<string, unknown>, line: number[]): Joi
   const c = classifyRoad(values as unknown as RoadAttributes, { tunnels: true });
   if (typeof c === 'string' || c.connector) return undefined;
   const nav = classifyNavRoad(values as unknown as NavRoadAttributes);
-  return { line, width: c.width, oneWay: !!nav && !!(nav.flags & NAV_FLAG.oneway), own: c.carried || !!c.tunnel };
+  return { line, width: c.width, oneWay: !!nav && !!(nav.flags & NAV_FLAG.oneway), own: c.carried || !!c.tunnel, ...(c.tunnel ? { tunnel: true } : {}) };
 }
