@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
-import { gpkgPolygon, writeRoadsGpkg } from '../test-helpers.ts';
+import { gpkgPolygon, writeRoadsGpkg, type RoadFeature } from '../test-helpers.ts';
 import { ClassRaster, clearanceField, groundTile, nudgeTree, widenRect, type ClearLine } from './ground.ts';
 import { clearanceAt, CLEARANCE_MAX, decodeGround, encodeGround, GROUND_CHANNELS, groundShare, type GroundChannel } from './ground-format.ts';
 
@@ -153,6 +153,94 @@ describe('ground tile from swissTLM3D', () => {
       assert.equal(grass(50, 30), 1, 'the airport area between the runways');
       assert.equal(share('asphalt', 90, 90), 1, 'platform over the track area');
       assert.equal(share('gravel', 82, 82), 1, 'track area');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('paints the pavements of a town from the edge of its streets on, the same in the tiles beside each other', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      const road = (n: number, over: Partial<RoadFeature> = {}): RoadFeature => ({ objektart: '6m Strasse', points: [[E - 100, N + n, 500], [E + 300, N + n, 500]], ...over });
+      writeRoadsGpkg(file, [road(20), road(40, { kunstbaute: 'Bruecke' }), road(60, { objektart: 'Autobahn' }), road(85, { richtungsgetrennt: 'Wahr' })]);
+      const at = (r: typeof rect, src: Partial<Parameters<typeof groundTile>[2]>) => {
+        const { tile } = groundTile(r, 200, { gpkg: file, buildings: [], trees: false, ...src });
+        return (e: number, n: number) => groundShare(tile, 'asphalt', Math.floor((e * 200) / (r.maxE - r.minE)), 199 - Math.floor((n * 200) / (r.maxN - r.minN)));
+      };
+      const built = () => 0.2;
+      const town = at(rect, { pavements: { built } });
+      const paved = (f: (e: number, n: number) => number) => [13, 15, 25, 26, 35, 45, 53, 67, 80, 90, 91].map((n) => f(50, n + 0.1));
+      // the street is 7 m wide, its pavements 2.2 m; none on the bridge and the motorway, and on the divided street only on the right (south)
+      assert.deepEqual(paved(town), [0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
+      assert.deepEqual(paved(at(rect, { pavements: { built: () => 0.05 } })), Array(11).fill(0), 'open country');
+      assert.deepEqual(paved(at(rect, {})), Array(11).fill(0), 'without the rule');
+      const wide = at(rect, { pavements: { built }, widths: new Map([['{ROAD 1}', { uuid: '{ROAD 1}', width: 9, share: 1, source: 'measured' }]]) });
+      assert.deepEqual([13.6, 26.1, 27.1].map((n) => wide(50, n)), [1, 1, 0], 'beside the measured width');
+      const other = at(rect, { pavements: { built, decided: (e) => e < E + 50 } });
+      assert.deepEqual([[40, 15.1], [40, 20], [60, 15.1]].map(([e, n]) => other(e!, n!)), [0, 1, 1], 'another source decides in the west: only the street');
+      const ring = path.join(dir, 'ring.gpkg');
+      const circle = Array.from({ length: 25 }, (_, i): [number, number, number] => [E + 50 + 12 * Math.cos((i * Math.PI) / 12), N + 50 + 12 * Math.sin((i * Math.PI) / 12), 500]);
+      writeRoadsGpkg(ring, [{ objektart: '4m Strasse', kreisel: 'Wahr', points: circle }, { objektart: '8m Strasse', points: [circle[0]!, [E + 150, N + 50, 500]] }]);
+      const island = at(rect, { gpkg: ring, pavements: { built } });
+      assert.deepEqual([[50, 50], [56.6, 50], [56.6, 54], [50, 34.5], [70, 55.5]].map(([e, n]) => island(e!, n!)), [0, 0, 0, 1, 1], 'nothing is paved on the island of a roundabout');
+      // one tile of 200 m and the 100 m tile in its south-west corner, with pixels of 1 m and half a metre
+      const big = at({ minE: E, minN: N, maxE: E + 200, maxN: N + 200 }, { pavements: { built } });
+      for (let n = 0; n < 99; n++) assert.ok(Math.abs(big(99, n) - (town(99, n) + town(99, n + 0.5) + town(99.5, n) + town(99.5, n + 0.5)) / 4) <= 0.26, `${n}`);
+      const east = at({ minE: E + 100, minN: N, maxE: E + 200, maxN: N + 100 }, { pavements: { built } });
+      for (let n = 0.25; n < 100; n += 0.5) assert.equal(east(0.2, n), town(99.8, n), `at the edge, ${n}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('paints no pavement on the island of a roundabout, wherever and however the streets meet it', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const ringAt = (from: number, to: number, radius: number) => Array.from({ length: to - from + 1 }, (_, i): [number, number, number] => [E + 50 + radius * Math.cos(((from + i) * Math.PI) / 12), N + 50 + radius * Math.sin(((from + i) * Math.PI) / 12), 500]);
+      const ring = (from: number, to: number, radius = 12): RoadFeature => ({ objektart: '4m Strasse', kreisel: 'Wahr', points: ringAt(from, to, radius) });
+      const street = (...points: [number, number][]): RoadFeature => ({ objektart: '8m Strasse', points: points.map(([e, n]) => [E + e, N + n, 500]) });
+      const cases: Record<string, RoadFeature[]> = {
+        // the ring starts in the west, so the street from the east meets it at a point between
+        between: [ring(12, 36), street([62, 50], [150, 50])],
+        // the street comes in along the ring
+        flat: [ring(0, 24), street([62, 50], [58, 150])],
+      };
+      for (const [name, roads] of Object.entries(cases)) {
+        const file = path.join(dir, `${name}.gpkg`);
+        writeRoadsGpkg(file, roads);
+        for (const r of [rect, { minE: E + 40, minN: N + 40, maxE: E + 52, maxN: N + 52 }]) {
+          const [tile, plain] = [{ pavements: { built: () => 0.2 } }, {}].map((src) => groundTile(r, 100, { gpkg: file, buildings: [], trees: false, ...src }).tile);
+          const side = r.maxE - r.minE;
+          // only the end of the street itself may reach in; the ring is 5 m wide, so its inner edge lies 9.5 m from the middle; a metre less for the polygon
+          for (let x = 0; x < 100; x++)
+            for (let y = 0; y < 100; y++) {
+              const [e, n] = [r.minE + ((x + 0.5) * side) / 100, r.maxN - ((y + 0.5) * side) / 100];
+              if (Math.hypot(e - E - 50, n - N - 50) < 8.5) assert.equal(groundShare(tile!, 'asphalt', x, y), groundShare(plain!, 'asphalt', x, y), `${name}: ${e - E}, ${n - N}`);
+            }
+        }
+      }
+      // two halves of a big ring, the western one far beyond the edge of the tile
+      const big = path.join(dir, 'big.gpkg');
+      writeRoadsGpkg(big, [ring(6, 18, 40), ring(18, 30, 40), street([90, 50], [94, 150])]);
+      const [tile, plain] = [{ pavements: { built: () => 0.2 } }, {}].map((src) => groundTile({ minE: E + 78, minN: N + 40, maxE: E + 90, maxN: N + 52 }, 100, { gpkg: big, buildings: [], trees: false, ...src }).tile);
+      for (let x = 0; x < 100; x++) for (let y = 0; y < 100; y++) if (Math.hypot(28 + (x + 0.5) * 0.12, 2 - (y + 0.5) * 0.12) < 36.5) assert.equal(groundShare(tile!, 'asphalt', x, y), groundShare(plain!, 'asphalt', x, y), `big: ${x}, ${y}`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('gives the tiles beside each other the same pavement where a wide street turns back to a divided one', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'tlm.gpkg');
+      const line = (points: [number, number][], over: Partial<RoadFeature> = {}): RoadFeature => ({ objektart: '10m Strasse', points: points.map(([e, n]) => [E + e, N + n, 500]), ...over });
+      // the edge of the tiles is at 0; the street, 14 m wide, comes from the west and turns back to its end at -20.25
+      writeRoadsGpkg(file, [line([[-80, 30], [-12.6, 47], [-20.25, 52.05]]), line([[-20.25, 52.05], [-20.3, 120]], { richtungsgetrennt: 'Wahr' })]);
+      const src = { gpkg: file, buildings: [], trees: false, pavements: { built: () => 0.2 }, widths: new Map([['{ROAD 1}', { uuid: '{ROAD 1}', width: 14, share: 1, source: 'most' as const }]]) };
+      const east = groundTile({ minE: E, minN: N, maxE: E + 100, maxN: N + 100 }, 400, src).tile;
+      const both = groundTile({ minE: E - 100, minN: N - 50, maxE: E + 100, maxN: N + 150 }, 800, src).tile;
+      for (let y = 0; y < 400; y++) for (let x = 0; x < 20; x++) assert.equal(groundShare(east, 'asphalt', x, y), groundShare(both, 'asphalt', 400 + x, 200 + y), `${x}, ${y}`);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
