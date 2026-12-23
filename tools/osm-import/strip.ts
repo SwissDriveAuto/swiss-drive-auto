@@ -20,7 +20,7 @@ import { IMPORT_LINES_VERSION } from '../map/roads.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
-import { limitGrades } from './grades.ts';
+import { landEnds, limitGrades } from './grades.ts';
 import { joinRoadOf, joinRoads, keyOf as nodeOf, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
 import { geometryBlob, heightTiff, insertRows } from './package.ts';
 
@@ -350,7 +350,7 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
           const joined = open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : []));
           // the Swiss roads keep their heights, so the open ones start from these
           const ends = new Set(own.flatMap((o, i) => (joins.split.get(i) ?? [o.road.line]).flatMap((l) => [nodeOf(l[0]!, l[1]!), nodeOf(l.at(-3)!, l.at(-2)!)])));
-          outside = { ...open, [ROADS]: limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node) => ends.has(node)) };
+          outside = { ...open, [ROADS]: landEnds(limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node) => ends.has(node)), ground, (node) => ends.has(node)) };
           Object.assign(stats, { joined: joins.joined, doubles: joins.doubles, loose: joins.loose });
         }
       }

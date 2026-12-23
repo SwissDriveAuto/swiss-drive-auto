@@ -26,7 +26,7 @@ import { buildings, builtShare, cityGml, extendWalls, openBuildings, type Buildi
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row, type Tables } from './features.ts';
 import { passagesOf } from './passages.ts';
-import { dugGround, limitGrades } from './grades.ts';
+import { dugGround, landEnds, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, landCover, TREES, type Raster, type Scene } from './rasters.ts';
@@ -223,7 +223,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   if (strip) addressList.push(...strip.addresses);
   const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
   // (a strip does it after its roads are joined to the Swiss ones)
-  if (!strip) all.tlm_strassen_strasse = limitGrades(all.tlm_strassen_strasse!, all.tlm_oev_eisenbahn!, ground);
+  if (!strip) all.tlm_strassen_strasse = landEnds(limitGrades(all.tlm_strassen_strasse!, all.tlm_oev_eisenbahn!, ground), ground);
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);

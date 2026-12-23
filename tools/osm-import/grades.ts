@@ -47,6 +47,8 @@ const MOST_MOVE = 8;
 const STEP = 10;
 /** Times the bridges are raised over roads that were raised themselves (or the roads under them lowered). */
 const PASSES = 6;
+/** A road that ends higher over the ground than this ends in the air, m. */
+const IN_THE_AIR = 0.3;
 /** Heights closer than this are the same, m. */
 const TOLERANCE = 0.01;
 /** Times two fixed points that are too close make the road between them steeper. */
@@ -559,6 +561,43 @@ function crossings(roads: readonly Road[], rails: readonly Row[]): Crossing[] {
       }
     }
   return out;
+}
+
+/**
+ * The road rows without an end in the air: where a road ends more than
+ * `IN_THE_AIR` m over the ground and nothing goes on. A ramp there becomes a
+ * road on the ground, which the map build fills the terrain up to near its
+ * bridge and lets down to it further on. A bridge to nowhere is left out, back
+ * to where it meets a road (but not one for walkers, which often ends at a
+ * building). `fixed`: whether a road of the country goes on at a node.
+ */
+export function landEnds(rows: readonly Row[], ground: Ground, fixed: (node: string) => boolean = () => false): Row[] {
+  const out: (Row | undefined)[] = [...rows];
+  const at = new Map<string, number[]>();
+  const nodes = ({ line }: Row): [string, string] => [keyOf(line![0]!, line![1]!), keyOf(line!.at(-3)!, line!.at(-2)!)];
+  rows.forEach((r, i) => {
+    if (r.line && r.line.length >= 6) for (const k of nodes(r)) at.set(k, [...(at.get(k) ?? []), i]);
+  });
+  const todo = [...at.keys()];
+  for (const k of todo) {
+    const list = at.get(k)!;
+    const row = list.length === 1 ? out[list[0]!] : undefined;
+    if (!row || !isOwn(row) || fixed(k)) continue;
+    const line = row.line!;
+    const from = nodes(row)[0] === k ? 0 : line.length - 3;
+    if (!(line[from + 2]! - ground(line[from]!, line[from + 1]!) > IN_THE_AIR)) continue;
+    if (row.ramp) {
+      const { ramp: _, ...rest } = row;
+      out[list[0]!] = { ...rest, values: { ...row.values, kunstbaute: 'Keine' } };
+    } else if (!isPath(row)) {
+      out[list[0]!] = undefined;
+      for (const n of nodes(row)) {
+        at.set(n, at.get(n)!.filter((i) => i !== list[0]));
+        todo.push(n);
+      }
+    }
+  }
+  return out.filter((r) => !!r);
 }
 
 /**
