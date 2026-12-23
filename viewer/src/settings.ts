@@ -177,11 +177,12 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
 export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
- * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`).
+ * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
+ * and without the help of the keys and the frame rate where the first pointer is a finger.
  * Stored settings are the differences from these, so the device's own default is never written, and a chosen quality
  * always is when it differs from it.
  */
-export const defaultOptions = (quality: Quality = DEFAULT_QUALITY): Readonly<Options> => ({ ...DEFAULT_OPTIONS, quality: QUALITIES.indexOf(quality) });
+export const defaultOptions = (quality: Quality = DEFAULT_QUALITY, coarsePointer = false): Readonly<Options> => ({ ...DEFAULT_OPTIONS, quality: QUALITIES.indexOf(quality), ...(coarsePointer ? { helpLevel: 0, showStats: false } : {}) });
 
 /** Ranges of the number options (the settings page's sliders); `colour`: a whole number 0xRRGGBB or `MODEL_COLOUR` (a colour picker); `id`: the id of a vehicle. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean' | 'colour' | 'id'>> = {

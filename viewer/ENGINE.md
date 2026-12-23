@@ -45,7 +45,7 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `placedObjects` | Optional `{ store }`: where the objects are kept that the player places on the map (see [Placed objects](#placed-objects)). Omit it for none. |
 | `vehicles` | Optional list of `VehicleSource`: where the cars and motorbikes from model files come from (see [Vehicles from files](#vehicles-from-files)). Omit it for the built-in ones only. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts, removals and the place of the house: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. A store can also give summaries of the races, so that the game does not read them all ([below](#summaries-of-races)). Undefined: no races and no removals. |
-| `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. While it has no graphics quality and `visit` names none, a phone (coarse primary pointer, shorter side of the screen under 600 CSS px) starts on `lowest`, other devices on `high`. |
+| `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. While it has no graphics quality and `visit` names none, a phone (coarse primary pointer, shorter side of the screen under 600 CSS px) starts on `lowest`, other devices on `high`; a device whose primary pointer is a finger starts without the key help and the frame-rate box. |
 | `features` | `{ imagery, removals, xr, addresses, localPlayers }`, all on by default except `localPlayers` (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing trees for good, WebXR, the package's address layer (location line, building addresses as map destinations), several players on one computer (the driver in the race start panel, the "Players" dialog, results per player; the names are kept in the user store's `players` collection, so turn it on only for a store that stays on the player's computer). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
 | `start` | `{ e, n, height, heading }`: start over this LV95 point instead of over the house or the site centre. A function returning the point (or undefined) is called once, after the world's manifest has been read: a source that opens on its first read, behind a sign-in, has opened by then, so the host can decide from what it learned. |
 | `visit` | Choices for one visit that are not stored: settings overrides (`urlOptions(params)` reads the local app's), quality, depth buffer, XR buffer scale and foveation, house colours, roads, building and ground look. |
@@ -76,13 +76,20 @@ dialog.addEventListener('close', release, { once: true });
 dialog.showModal();
 ```
 
-- While held, the keyboard, the mouse on the 3D view, the gamepad and the VR controllers do nothing: no driving, walking or flying, no race start, no shortcut; the engine's own panels and dialogs ignore keys and the gamepad too. The picture goes on: a moving car rolls on, a race's clock runs, the head of a VR player still moves the view.
+- While held, the keyboard, the mouse on the 3D view, the gamepad, the touch controls (they are hidden) and the VR controllers do nothing: no driving, walking or flying, no race start, no shortcut; the engine's own panels and dialogs ignore keys and the gamepad too. The picture goes on: a moving car rolls on, a race's clock runs, the head of a VR player still moves the view.
 - Several holds work at once: the input is back after the last release. Calling one release again does nothing. A plugin's holds are also released when the game is disposed.
 - After the last release, a key or button that is still down (also a trigger or a stick pushed past half way) acts only once it is pressed again.
 - It works at any time, also before `handle.ready`, for example from a `LoadingScreen` of your own whose `done()` keeps a card open: the plugin context has it from `setup` on.
 - The mouse on your screen is yours: the engine releases the pointer lock and takes the focus from its own controls, but its buttons stay clickable where your screen does not cover them. A modal `<dialog>` (`showModal()`) covers everything and keeps Tab inside it. Call `holdInput` before you focus something of your own inside the game's container.
 
 [`examples/custom-host/main.ts`](../examples/custom-host/main.ts) shows a card like this.
+
+### Phones and tablets
+
+The touch controls ([README.md](README.md#touch)) come with the engine and its stylesheet; there is no option to set.
+
+- The page needs `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`. With `viewport-fit=cover` the picture goes to the edges of the screen and the engine keeps its boxes out of the notch and the home bar; without it the browser leaves bars there, and all works too.
+- With a coarse primary pointer the lower corners belong to the thumbs (upright about 220 px high over the whole width, sideways about 160 px), the minimap and the dashboard are at the top left and ⚙ at the top right. Put nothing of your own there while the player plays; for a dialog over the game call `holdInput`, which hides the controls.
 
 ## Messages while the map loads
 

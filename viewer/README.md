@@ -79,6 +79,24 @@ A gamepad works on the desktop alongside the keyboard and mouse, with nothing to
 - **Disconnecting** the pad, even with a trigger or button held, releases everything at once (no stuck throttle); the overlay says so and the keyboard carries on. A pad plugged back in is switched on again by a button press.
 - Not in VR: in a WebXR session the Quest controllers are used as before. The mapping is a pure function of the pad state (`src/gamepad.ts`), tested in `src/gamepad.test.ts` with synthetic pads; it has not been tried with a real pad yet.
 
+## Touch
+
+On a phone or a tablet (the primary pointer is a finger, `pointer: coarse`) the controls appear with the first touch. A key or a button of a gamepad hides them, the next touch brings them back; what is typed into a field with the keyboard on the screen does not count. A mouse and a desktop never show them.
+
+| On the screen | What it does |
+|---|---|
+| Stick, bottom left | Walks (pushed past its edge: runs) and flies, analogue; in a vehicle it steers |
+| Pedals, bottom right, in a vehicle | Throttle (tall), brake and reverse, handbrake above it. A finger keeps its pedal until it is lifted, also when it slides off |
+| A finger on the free picture | Looks around, also around the car |
+| Buttons above the pedals (held sideways: at the top right) | Back on the road, the map, get in or out; when flying: land and walk; in a race: restart, and end the race (it asks first) instead of getting out. A button acts when the finger is lifted on it, so sliding off cancels |
+| The map | One finger moves it, two zoom, a tap picks a place |
+
+- The fingers give the same intents as the gamepad (they add up with one), so a race counts the same. They are no imitated gamepad: re-mapped pad buttons and the pad's sensitivities do not change the pedals and the stick.
+- Everything is let go of when a menu, the map, a dialog or an editor opens, the player gets in or out, the vehicle changes, the screen is turned, or the page is hidden or loses the focus. A finger that is still down then does nothing until it is put down again.
+- With a coarse pointer the minimap and the dashboard are at the top left, and a race's box is above the controls, so nothing lies under the thumbs. The boxes keep out of the notch and the home bar (`env(safe-area-inset-*)`).
+- Without touch controls yet: camera, vehicle change (in the settings), jump, leaning and wheelies, flying up and down and its speed, and the editors, which need a mouse.
+- `src/touch-mapper.ts` is the pure mapping (tested), `src/touch-controls.ts` the page around it; `browser-tests/touch.spec.ts` plays with real touch events. It has not been tried on a real phone yet.
+
 ## Map and routes
 
 A world package built with the `map` layer (`tools/map/README.md`) has a full-screen map: M opens and closes it (also Esc, or View on the pad while walking or flying). World packages without the layer show a note instead; nothing else changes. The game is paused while the map is open: no key, mouse or pad input reaches the walker or the car, and the 3D view is not drawn.
@@ -116,7 +134,7 @@ The settings page has one page per topic: **Driving and sound**, **Graphics**, *
 - **Reset:** the keyboard, the gamepad, or everything (at the bottom of every page, with Export and Import) back to the defaults, each after a confirmation; each slider has its own default button.
 - **Saving:** in the browser's `localStorage` under `yourmap.settings.v1` (a value saved under the old key `vt.settings.v1` is moved there when the page first loads): `{ "version": 1, "bindings": { "<action>": { "keys": [...], "neg": [...], "pad": [...] } }, "options": { ... } }`, with only what differs from the defaults (keys are `KeyboardEvent.code` values, so W A S D stay in place on any layout; pad inputs are `b7` for button 7, `a1-` for axis 1 pushed past half way one way, and axis sources `a0`, `-a1`, `b7`, `-b6`). Unknown actions and malformed entries are ignored on load; data of another version gives the defaults. Where the browser does not allow storage (some private modes) the page says so and changes last until the page is reloaded. Export and Import save and load the same JSON as a file.
 - Key names follow the keyboard layout where the browser tells it (Chromium); elsewhere US names.
-- Not covered: the VR controllers (Quest) keep their fixed layout; touch controls. Nothing has been tried with a real gamepad yet.
+- Not covered: the VR controllers (Quest) keep their fixed layout; the [touch controls](#touch). Nothing has been tried with a real gamepad yet.
 
 ## Map and house
 
@@ -315,7 +333,7 @@ B cycles a world package's buildings through three looks: facades (the default),
 
 O (or the right-stick click on a pad) cycles the graphics quality and remembers it in the settings, where it is also chosen (the Graphics tab); `?quality=lowest|low|medium|high` sets it for one visit. The overlay shows the level (`gfx high`). In a WebXR session the viewer uses low (lowest stays lowest; no real-time shadows on the Quest 2), and returns to the chosen level afterwards.
 
-**First start** (`deviceQuality` in `src/graphics.ts`): while no quality is saved and the visit names none, a small touch screen starts on **lowest** and everything else on **high**. Small touch screen: the primary pointer is a finger (`pointer: coarse`) and the shorter side of the screen (not of the window, so turning the phone changes nothing) is under 600 CSS px, where Android's tablets begin. So a tablet, a desktop with a touch screen and a small desktop window keep high. The device's default is never written to the settings; a quality that the player chooses is, also "high" on a phone.
+**First start** (`deviceQuality` in `src/graphics.ts`): while no quality is saved and the visit names none, a small touch screen starts on **lowest** and everything else on **high**. Small touch screen: the primary pointer is a finger (`pointer: coarse`) and the shorter side of the screen (not of the window, so turning the phone changes nothing) is under 600 CSS px, where Android's tablets begin. So a tablet, a desktop with a touch screen and a small desktop window keep high. The device's default is never written to the settings; a quality that the player chooses is, also "high" on a phone. A device used with a finger, a tablet too, also starts without the key help and the frame-rate box; both can be switched on in the settings.
 
 **Fingers and small screens** (`src/style.css`, `src/map.css`): with a coarse pointer or a window under 600 px wide, fields have 16 px text (a phone zooms into smaller ones), targets are at least 24 px and the main buttons 44 px, and panels fit 360 px. `browser-tests/phone.spec.ts` checks this in an emulated phone.
 
@@ -637,6 +655,7 @@ On a new Linux computer the browser may need libraries of the system: `npx playw
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
 - `src/vehicle.ts` is the car model (pure, no rendering), `src/car-specs.ts` its numbers; `src/roadnet.ts` indexes the road centrelines and junction patches on a 32 m grid (the driving surface under a point, bridge decks, nearest road); `src/roundabouts.ts` finds the roundabouts in them and levels their islands; `src/road-material.ts` makes the road texture and material; `src/race.ts` plans and times the checkpoint run; `src/drive.ts` gets in and out, steps the car and places the camera; `src/car.ts` builds the car from primitives; `src/drive-hud.ts` draws the dashboard and the minimap; `src/beacon.ts` draws the checkpoint beacons.
 - `src/bindings.ts` is the table of every bindable action with its default keys and pad input, and the pure functions to read, re-map and name them; `src/settings.ts` stores the bindings and options; `src/settings-page.ts` is the settings page; `src/controls-help.ts` builds the help, the pad layout and the driving hints from the bindings. `src/controls.test.ts` checks that the default bindings reproduce the earlier fixed layout (every key combination, and a recorded pad sequence).
+- `src/touch-mapper.ts` maps the fingers on the [touch controls](#touch) to those intents too (pure), and `src/touch-controls.ts` shows the controls.
 - `src/gamepad.ts` maps a gamepad's state through the bindings to the same intents as the keyboard (pure, tested with synthetic pads) and polls the browser's gamepads.
 - `src/footprint.ts` finds the house footprint, the ground floor height from the terrain under it, the plinth, and cuts the terrain under the house. `src/drive.test.ts` tests them on fictional terrain and roads.
 - `src/collider.ts` merges all triangles into one BVH; `src/walker.ts` is a capsule (radius 0.25 m, 1.60 m standing, 0.90 m crouched) that collides with walls, steps up to 0.35 m, follows the floor down 0.4 m and otherwise falls with gravity. Desktop eye height is 1.48 m standing and 0.78 m crouched.
