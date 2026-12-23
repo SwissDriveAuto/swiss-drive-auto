@@ -23,7 +23,8 @@ import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, builtShare, cityGml, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
-import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row } from './features.ts';
+import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row, type Tables } from './features.ts';
+import { limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, landCover, TREES, type Raster, type Scene } from './rasters.ts';
@@ -221,7 +222,9 @@ export async function run(argv: string[], log: (line: string) => void = console.
   land.tlm_bb_bodenbedeckung = [...wooded, ...land.tlm_bb_bodenbedeckung!];
   const addressList: Address[] = addresses(map, municipality).filter((a) => !strip?.border.inside([a.e, a.n]));
   if (strip) addressList.push(...strip.addresses);
-  const all = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  // (a strip does it after its roads are joined to the Swiss ones)
+  if (!strip) all.tlm_strassen_strasse = limitGrades(all.tlm_strassen_strasse!, all.tlm_oev_eisenbahn!, ground);
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
   log(`buildings: ${volumes.models.length}, ${volumes.estimated} of them with an estimated height; ${addressList.length} addresses`);

@@ -19,7 +19,8 @@ import { parseGpkg } from '../map/geopackage.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
-import { joinRoadOf, joinRoads, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
+import { limitGrades } from './grades.ts';
+import { joinRoadOf, joinRoads, keyOf as nodeOf, lengthOf, SLIVER, type JoinRoad } from './joins.ts';
 import { geometryBlob, heightTiff, insertRows } from './package.ts';
 
 type P = readonly [number, number];
@@ -344,7 +345,10 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
           const joins = joinRoads(own.map((o) => o.road), drawn.map((r) => r.road), (p, reach) => border.distance(p, reach), ground);
           for (const [i, parts] of joins.split) replace(own[i]!.id, parts);
           const lines = new Map(drawn.map(({ row }, i) => [row, joins.open[i]]));
-          outside = { ...open, [ROADS]: open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : [])) };
+          const joined = open[ROADS].flatMap((row) => (!lines.has(row) ? [row] : lines.get(row) ? [{ ...row, line: lines.get(row)! }] : []));
+          // the Swiss roads keep their heights, so the open ones start from these
+          const ends = new Set(own.flatMap((o, i) => (joins.split.get(i) ?? [o.road.line]).flatMap((l) => [nodeOf(l[0]!, l[1]!), nodeOf(l.at(-3)!, l.at(-2)!)])));
+          outside = { ...open, [ROADS]: limitGrades(joined, open.tlm_oev_eisenbahn ?? [], ground, (node) => ends.has(node)) };
           Object.assign(stats, { joined: joins.joined, doubles: joins.doubles, loose: joins.loose });
         }
       }

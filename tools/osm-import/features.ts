@@ -22,12 +22,19 @@ export interface Row {
   /** Flat [E, N, H, …]. */
   line?: number[];
   point?: [number, number];
+  /** A road raised towards a bridge: it is carried like one, but no deck of its own. */
+  ramp?: boolean;
+  /** What runs over what: a bridge crosses over the lines of a lower layer. */
+  layer?: number;
 }
 
 /** Table name to rows. */
 export type Tables = Record<string, Row[]>;
 
 type P = readonly [number, number];
+
+/** The layer of a road or a railway: the mapped one, else 1 for a bridge and −1 for a tunnel. */
+export const layerOf = (t: Tags): number => Number.parseInt(t.layer ?? '', 10) || (t.bridge && t.bridge !== 'no' ? 1 : t.tunnel && t.tunnel !== 'no' ? -1 : 0);
 
 export const signedArea = (r: readonly P[]): number => {
   let a = 0;
@@ -247,7 +254,7 @@ export function landTables(map: LocalMap): Tables {
     const line = pts.flatMap(([e, n]) => [e, n, 0]);
     if (stream) put('tlm_gewaesser_fliessgewaesser', { values: { objektart: 'Fliessgewaesser', verlauf: t.tunnel ? 'Unterirdisch' : 'Oberirdisch', name: t.name ?? null }, line });
     if (rail) {
-      put('tlm_oev_eisenbahn', { values: { kunstbaute: t.tunnel ? 'Tunnel' : t.bridge ? 'Bruecke' : 'Keine', ausser_betrieb: 'Falsch' }, line });
+      put('tlm_oev_eisenbahn', { values: { kunstbaute: t.tunnel ? 'Tunnel' : t.bridge ? 'Bruecke' : 'Keine', ausser_betrieb: 'Falsch' }, line, layer: layerOf(t) });
       if (!t.tunnel && !t.bridge) for (const p of strips(pts, t.railway === 'tram' ? 3 : 4.5)) put('tlm_areale_verkehrsareal', { values: { objektart: 'Gleisareal' }, polygons: [p] });
     }
     if (paved) for (const p of strips(pts, metres(t.width) ?? paved)) put('tlm_bauten_verkehrsbaute_ply', { values: { objektart: t.aeroway === 'runway' ? 'Hartbelagpiste' : 'Rollfeld Hartbelag' }, polygons: [p] });

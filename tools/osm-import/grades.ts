@@ -1,0 +1,386 @@
+/**
+ * Bridges and the roads beside them at a grade their class allows.
+ *
+ * OpenStreetMap has no heights, so the import takes those of a bridge's ends
+ * from the terrain. The open terrain (30 m pixels, with the bridges and trees
+ * on it) shows the bank or the hillside beside a road rather than the road,
+ * so a deck of a few metres could climb by a half of its length. Near a
+ * bridge the map build uses the lines' own heights; these are changed here:
+ *
+ * 1. **Grade:** each point gets the middle between the highest and the lowest
+ *    road that stay within the grade of their class and touch the old heights
+ *    from below and from above. Where the old heights are not too steep, both
+ *    are the old heights, and nothing changes.
+ * 2. **Limits:** the joins with the Swiss roads, the tunnels and the roads
+ *    away from a bridge keep their heights, and nothing moves by more than
+ *    `MOST_MOVE`. Where that leaves too little room, the road is as steep as it
+ *    must be, evenly.
+ * 3. **Clearance:** a bridge too near to a road or a railway under it goes up
+ *    as far as that allows, and the road under it down by what is still
+ *    missing (the map build digs its cutting). Both take the roads they meet
+ *    with them, at the same grade.
+ */
+import type { Row } from './features.ts';
+import { keyOf } from './joins.ts';
+import { CLEARANCE, crossing } from './roads.ts';
+
+/** The steepest a bridge or a road beside it may be, by the class of the road. */
+export const MAX_GRADE = { motorway: 0.06, main: 0.1, minor: 0.15, path: 0.25, steps: 0.7 };
+/** Along the roads this far from a bridge they keep their heights, m: beyond it the map build takes them from the terrain. */
+const REACH = 100;
+/** The most a road moves up or down from the terrain or its ramp, m; where that is not enough for the grade, it stays steeper. */
+const MOST_MOVE = 8;
+/** Spacing of the points on a road under a bridge, m. */
+const STEP = 10;
+/** Times the bridges are raised over roads that were raised themselves (or the roads under them lowered). */
+const PASSES = 6;
+/** Heights closer than this are the same, m. */
+const TOLERANCE = 0.01;
+/** Times two fixed points that are too close make the road between them steeper. */
+const STEEPER = 200;
+/** A line is straight in height when no point lies further from it than this, m. */
+const STRAIGHT = 0.01;
+const CELL = 100;
+
+type P = readonly [number, number];
+
+type Ground = (e: number, n: number) => number;
+
+const isOwn = (r: Row): boolean => r.values.kunstbaute === 'Bruecke' || r.values.kunstbaute === 'Steg';
+const isPath = (r: Row): boolean => /Weg$/.test(r.values.objektart ?? '');
+
+/** The steepest grade of a road row. */
+export function maxGrade(r: Row): number {
+  const kind = r.values.objektart ?? '';
+  if (r.values.kunstbaute === 'Treppe') return MAX_GRADE.steps;
+  if (isPath(r)) return MAX_GRADE.path;
+  if (kind === 'Autobahn' || kind === 'Ausfahrt') return MAX_GRADE.motorway;
+  return r.values.verkehrsbedeutung === 'k_W' ? MAX_GRADE.minor : MAX_GRADE.main;
+}
+
+/** Points joined by stretches of road, each with the most its height may change. */
+class Net {
+  readonly z: number[] = [];
+  readonly links: { to: number; link: number }[][] = [];
+  /** Per stretch the most the height may change along it, and its length, m. */
+  readonly most: number[] = [];
+  readonly length: number[] = [];
+
+  point(z: number): number {
+    this.links.push([]);
+    return this.z.push(z) - 1;
+  }
+
+  join(a: number, b: number, length: number, grade: number): void {
+    const link = this.most.push(length * grade) - 1;
+    this.length.push(length);
+    this.links[a]!.push({ to: b, link });
+    this.links[b]!.push({ to: a, link });
+  }
+
+  /**
+   * The highest surface under the heights `from` (by point) that is nowhere
+   * steeper than allowed: at each point the least of them plus the way there.
+   * With `sign` −1 the lowest surface over them.
+   */
+  surface(from: ReadonlyMap<number, number>, sign: 1 | -1): Float64Array {
+    const { z } = this.ways(from, sign);
+    return sign === 1 ? z : z.map((v) => -v);
+  }
+
+  /** The same, times `sign`, and the stretch each point got its height over (−1: its own). */
+  ways(from: ReadonlyMap<number, number>, sign: 1 | -1): { z: Float64Array; by: Int32Array } {
+    const out = new Float64Array(this.z.length).fill(Infinity);
+    const by = new Int32Array(this.z.length).fill(-1);
+    // a binary heap of [height, point]
+    const heap: [number, number][] = [];
+    const push = (v: number, p: number): void => {
+      let i = heap.push([v, p]) - 1;
+      while (i > 0) {
+        const up = (i - 1) >> 1;
+        if (heap[up]![0] <= heap[i]![0]) break;
+        [heap[up], heap[i]] = [heap[i]!, heap[up]!];
+        i = up;
+      }
+    };
+    const pop = (): [number, number] => {
+      const top = heap[0]!;
+      const last = heap.pop()!;
+      if (heap.length) {
+        heap[0] = last;
+        for (let i = 0; ; ) {
+          let least = i;
+          for (const k of [2 * i + 1, 2 * i + 2]) if (k < heap.length && heap[k]![0] < heap[least]![0]) least = k;
+          if (least === i) break;
+          [heap[least], heap[i]] = [heap[i]!, heap[least]!];
+          i = least;
+        }
+      }
+      return top;
+    };
+    for (const [p, v] of from) {
+      out[p] = sign * v;
+      push(sign * v, p);
+    }
+    while (heap.length) {
+      const [v, p] = pop();
+      if (v > out[p]!) continue;
+      for (const { to, link } of this.links[p]!) {
+        const w = v + this.most[link]!;
+        if (w >= out[to]! - 1e-9) continue;
+        out[to] = w;
+        by[to] = link;
+        push(w, to);
+      }
+    }
+    return { z: out, by };
+  }
+
+  /** The point at the other end of a stretch. */
+  other(p: number, link: number): number {
+    return this.links[p]!.find((l) => l.link === link)!.to;
+  }
+}
+
+const lengthsOf = (line: readonly number[]): number[] => {
+  const out = [0];
+  for (let i = 3; i < line.length; i += 3) out.push(out.at(-1)! + Math.hypot(line[i]! - line[i - 3]!, line[i + 1]! - line[i - 2]!));
+  return out;
+};
+
+/** A road line with the lengths along it, m. */
+interface Road {
+  row: Row;
+  line: number[];
+  at: number[];
+  /** Its nodes. */
+  ends: [string, string];
+  /** A bridge; and one or its ramp, which the map build takes at its own heights. */
+  deck: boolean;
+  own: boolean;
+  /** Where it runs under a bridge, m along it (roads on the ground only). */
+  under: number[];
+}
+
+const lengthOf = (r: Road): number => r.at.at(-1)!;
+
+/** Whether the heights of a line go evenly from its first to its last point. */
+function isStraight({ line, at }: Road): boolean {
+  const [z0, z1, length] = [line[2]!, line.at(-1)!, at.at(-1)!];
+  return at.every((s, i) => Math.abs(line[i * 3 + 2]! - z0 - ((z1 - z0) * s) / length) <= STRAIGHT);
+}
+
+/** The value at `s` between those at the stations `at`. */
+function between(at: readonly number[], s: number, value: (i: number) => number): number {
+  let i = 0;
+  while (i < at.length - 2 && at[i + 1]! < s) i++;
+  const step = at[i + 1]! - at[i]!;
+  const t = step > 0 ? Math.max(0, Math.min(1, (s - at[i]!) / step)) : 0;
+  return value(i) + (value(i + 1) - value(i)) * t;
+}
+
+/** Points every `STEP` m on the ground where a road goes under a bridge, as its own nodes may lie far apart. */
+function follow(r: Road, ground: Ground): void {
+  const line: number[] = [];
+  for (let i = 0; i + 3 < r.line.length; i += 3) {
+    const [e0, n0, h0, e1, n1, h1] = r.line.slice(i, i + 6) as [number, number, number, number, number, number];
+    const [s0, s1] = [r.at[i / 3]!, r.at[i / 3 + 1]!];
+    const steps = r.under.some((s) => s > s0 - REACH && s < s1 + REACH) ? Math.max(1, Math.ceil((s1 - s0) / STEP)) : 1;
+    const [over0, over1] = [h0 - ground(e0, n0), h1 - ground(e1, n1)];
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      const [e, n] = [e0 + (e1 - e0) * t, n0 + (n1 - n0) * t];
+      line.push(e, n, k ? ground(e, n) + over0 + (over1 - over0) * t : h0);
+    }
+  }
+  r.line = [...line, ...r.line.slice(-3)];
+  r.at = lengthsOf(r.line);
+}
+
+/**
+ * The road rows with the bridges, and the roads near and under them, no
+ * steeper than `maxGrade`. `rails`: the railway rows a bridge must clear.
+ * `fixed` says whether a node keeps its height; `ground` is the height of the
+ * terrain the map shows. Rows that do not change are returned as they are.
+ */
+export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground: Ground, fixed: (node: string) => boolean = () => false): Row[] {
+  const roads = new Map<Row, Road>();
+  const tunnelEnds = new Set<string>();
+  for (const row of rows) {
+    const { line } = row;
+    if (!line || line.length < 6 || !line.every(Number.isFinite)) continue;
+    const ends: [string, string] = [keyOf(line[0]!, line[1]!), keyOf(line.at(-3)!, line.at(-2)!)];
+    if (row.values.kunstbaute === 'Tunnel') for (const k of ends) tunnelEnds.add(k);
+    else roads.set(row, { row, line, at: lengthsOf(line), ends, deck: isOwn(row) && !row.ramp, own: isOwn(row), under: [] });
+  }
+  const crossed = crossings([...roads.values()], rails);
+  for (const { lower, sLower } of crossed) if (lower && !lower.own) lower.under.push(sLower);
+  for (const r of roads.values()) if (r.under.length) follow(r, ground);
+
+  // ---- the distance of the nodes along the roads from the next bridge or ramp, or from where they are under one
+  const roadsAt = new Map<string, Road[]>();
+  for (const r of roads.values()) for (const k of new Set(r.ends)) roadsAt.set(k, [...(roadsAt.get(k) ?? []), r]);
+  const near = new Map<string, number>();
+  const todo: string[] = [];
+  const reach = (k: string, d: number): void => {
+    if (d >= REACH || d >= (near.get(k) ?? Infinity)) return;
+    near.set(k, d);
+    todo.push(k);
+  };
+  const used = new Set<Road>();
+  for (const r of roads.values()) {
+    if (!r.own && !r.under.length) continue;
+    used.add(r);
+    if (r.own) for (const k of r.ends) reach(k, 0);
+    for (const s of r.under) reach(r.ends[0], s), reach(r.ends[1], lengthOf(r) - s);
+  }
+  for (const k of todo)
+    for (const r of roadsAt.get(k)!) {
+      used.add(r);
+      for (const to of r.ends) reach(to, near.get(k)! + lengthOf(r));
+    }
+
+  // ---- the points: the nodes, and those between them, but for a deck, which stays straight
+  const net = new Net();
+  const pins = new Set<number>();
+  const nodes = new Map<string, number>();
+  const pointsOf = new Map<Road, { points: number[]; at: number[] }>();
+  for (const r of used) {
+    const { line, at, ends } = r;
+    const whole = lengthOf(r);
+    const node = (k: string, z: number): number => {
+      let p = nodes.get(k);
+      if (p === undefined) {
+        nodes.set(k, (p = net.point(z)));
+        if (fixed(k) || tunnelEnds.has(k) || !near.has(k)) pins.add(p);
+      }
+      return p;
+    };
+    const straight = r.own && isStraight(r);
+    const inner = straight ? [] : at.slice(1, -1).map((s, k) => {
+      const p = net.point(line[k * 3 + 5]!);
+      const away = Math.min((near.get(ends[0]) ?? Infinity) + s, (near.get(ends[1]) ?? Infinity) + whole - s, ...r.under.map((u) => Math.abs(u - s)));
+      if (!r.own && away >= REACH) pins.add(p);
+      return p;
+    });
+    const points = [node(ends[0], line[2]!), ...inner, node(ends[1], line.at(-1)!)];
+    const stations = straight ? [0, whole] : at;
+    pointsOf.set(r, { points, at: stations });
+    for (let k = 1; k < points.length; k++) net.join(points[k - 1]!, points[k]!, Math.max(TOLERANCE, stations[k]! - stations[k - 1]!), maxGrade(r.row));
+  }
+  /** How low and how high each point may go. */
+  const bound = (move: number): Map<number, number> => new Map(net.z.map((v, p) => [p, pins.has(p) ? v : v + move]));
+  const [lowest, highest] = [bound(-MOST_MOVE), bound(MOST_MOVE)];
+  for (let pass = 0; pass < STEEPER && steeper(net, lowest, highest); pass++);
+
+  // ---- the grade; then bridges go up where they come too low, and the roads under them down where that is not enough
+  const all = bound(0);
+  const [high, low, most, least] = [net.surface(all, 1), net.surface(all, -1), net.surface(highest, 1), net.surface(lowest, -1)];
+  const kept = (v: number, p: number): number => Math.min(most[p]!, Math.max(least[p]!, v));
+  let z = high.map((v, p) => kept((v + low[p]!) / 2, p));
+  const heightOf = (r: Road, s: number): number => {
+    const { points, at } = pointsOf.get(r)!;
+    return between(at, s, (i) => z[points[i]!]!);
+  };
+  /** How much a bridge lacks to be clear of what is under it, m. */
+  const lacks = ({ upper, sUpper, lower, sLower, p, clear }: Crossing): number => (lower ? heightOf(lower, sLower) : ground(...p)) + clear - heightOf(upper, sUpper);
+  /** Moves the roads at the crossings by what is lacking, and the roads from there with them at their grade. */
+  const move = (sign: 1 | -1, places: (c: Crossing) => [Road, number] | undefined): boolean => {
+    const to = new Map<number, number>();
+    for (const c of crossed) {
+      const place = places(c);
+      const by = lacks(c);
+      if (!place || !(by > TOLERANCE)) continue;
+      const { points, at } = pointsOf.get(place[0])!;
+      const i = Math.max(0, Math.min(at.length - 2, at.findIndex((s) => s > place[1]) - 1));
+      for (const p of [points[i]!, points[i + 1]!]) to.set(p, sign * Math.max(sign * (to.get(p) ?? -sign * Infinity), sign * z[p]! + by));
+    }
+    if (!to.size) return false;
+    const cone = net.surface(to, sign === 1 ? -1 : 1);
+    z = z.map((v, p) => kept(sign * Math.max(sign * v, sign * cone[p]!), p));
+    return true;
+  };
+  for (let pass = 0; pass < PASSES && move(1, (c) => [c.upper, c.sUpper]); pass++);
+  for (let pass = 0; pass < PASSES && move(-1, (c) => c.lower && !c.lower.own ? [c.lower, c.sLower] : undefined); pass++);
+
+  return rows.map((row) => {
+    const r = roads.get(row);
+    const has = r && pointsOf.get(r);
+    if (!has || has.points.every((p) => Math.abs(z[p]! - net.z[p]!) < TOLERANCE)) return row;
+    const line = [...r.line];
+    r.at.forEach((s, k) => (line[k * 3 + 2] = heightOf(r, s)));
+    return { ...row, line };
+  });
+}
+
+/** Lets the road between two points that cannot come close enough in height be as steep as it must; whether there were such two. */
+function steeper(net: Net, lowest: ReadonlyMap<number, number>, highest: ReadonlyMap<number, number>): boolean {
+  const { z, by } = net.ways(highest, 1);
+  let found = false;
+  for (const [p, height] of lowest) {
+    if (z[p]! >= height - 1e-6 || by[p]! < 0) continue;
+    const links: number[] = [];
+    let q = p;
+    for (; by[q]! >= 0 && links.length <= net.most.length; q = net.other(q, by[q]!)) links.push(by[q]!);
+    const rise = height - highest.get(q)!;
+    // (a way that an earlier pair made steeper already is looked at again in the next pass)
+    if (links.reduce((s, l) => s + net.most[l]!, 0) >= rise - 1e-6) continue;
+    // the flattest stretches first, up to the one grade that is enough
+    links.sort((a, b) => net.most[a]! / net.length[a]! - net.most[b]! / net.length[b]!);
+    let [length, left] = [0, rise - links.reduce((s, l) => s + net.most[l]!, 0)];
+    let grade = 0;
+    links.forEach((l, i) => {
+      const next = i + 1 < links.length ? net.most[links[i + 1]!]! / net.length[links[i + 1]!]! : Infinity;
+      if (left <= 0) return;
+      length += net.length[l]!;
+      const own = Math.max(grade, net.most[l]! / net.length[l]!);
+      grade = Math.min(next, own + left / length);
+      left -= (grade - own) * length;
+    });
+    for (const l of links) net.most[l] = Math.max(net.most[l]!, net.length[l]! * grade * (1 + 1e-9));
+    found = true;
+  }
+  return found;
+}
+
+/** Where a bridge runs over a road or a railway: how far along both, m, and the place. */
+interface Crossing {
+  upper: Road;
+  sUpper: number;
+  /** The road under it; none for a railway. */
+  lower?: Road;
+  sLower: number;
+  p: P;
+  /** The free height wanted, m. */
+  clear: number;
+}
+
+function crossings(roads: readonly Road[], rails: readonly Row[]): Crossing[] {
+  const cells = function* (l: readonly number[], i: number): Generator<string> {
+    for (let x = Math.floor(Math.min(l[i]!, l[i + 3]!) / CELL); x * CELL <= Math.max(l[i]!, l[i + 3]!); x++) for (let y = Math.floor(Math.min(l[i + 1]!, l[i + 4]!) / CELL); y * CELL <= Math.max(l[i + 1]!, l[i + 4]!); y++) yield `${x},${y}`;
+  };
+  const decks = roads.filter((r) => r.deck);
+  /** The segments below, by the cells that a bridge meets. */
+  const grid = new Map<string, { line: readonly number[]; i: number; at: readonly number[]; layer: number; clear: number; road?: Road }[]>();
+  for (const { line } of decks) for (let i = 0; i + 3 < line.length; i += 3) for (const c of cells(line, i)) grid.set(c, []);
+  const put = (line: readonly number[], at: readonly number[], layer: number, clear: number, road?: Road): void => {
+    for (let i = 0; i + 3 < line.length; i += 3) for (const c of cells(line, i)) grid.get(c)?.push({ line, i, at, layer, clear, ...(road ? { road } : {}) });
+  };
+  for (const r of roads) put(r.line, r.at, r.row.layer ?? 0, isPath(r.row) ? CLEARANCE.foot : CLEARANCE.road, r);
+  for (const r of rails) if (r.line && r.values.kunstbaute !== 'Tunnel') put(r.line, lengthsOf(r.line), r.layer ?? 0, CLEARANCE.rail);
+  const out: Crossing[] = [];
+  const point = (l: readonly number[], i: number): P => [l[i]!, l[i + 1]!];
+  for (const upper of decks)
+    for (let i = 0; i + 3 < upper.line.length; i += 3) {
+      const [a, b] = [point(upper.line, i), point(upper.line, i + 3)];
+      for (const o of new Set([...cells(upper.line, i)].flatMap((c) => grid.get(c)!))) {
+        if (o.layer >= (upper.row.layer ?? 1) || o.road?.ends.some((e) => upper.ends.includes(e))) continue;
+        const [c, d] = [point(o.line, o.i), point(o.line, o.i + 3)];
+        const [t, u] = [crossing(a, b, c, d), crossing(c, d, a, b)];
+        if (t === undefined || u === undefined) continue;
+        const along = (at: readonly number[], k: number, share: number): number => at[k]! + (at[k + 1]! - at[k]!) * share;
+        out.push({ upper, sUpper: along(upper.at, i / 3, t), ...(o.road ? { lower: o.road } : {}), sLower: along(o.at, o.i / 3, u), p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], clear: o.clear });
+      }
+    }
+  return out;
+}
