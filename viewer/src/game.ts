@@ -59,6 +59,7 @@ import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './st
 import { PathFollower, Walker } from './walker.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
+import type { HeadlightPose } from './headlights.ts';
 import type { VehicleInput } from './vehicle.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
@@ -325,7 +326,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
-  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny');
+  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
 
   const rig = new Group(); // at the feet; the camera is the head
   const camera = new PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
@@ -514,7 +515,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     graphics.setShadows(o.shadows);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
-    graphics.setLook(o.snowing ? 'snowing' : 'sunny');
+    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
     if (o.resolution !== resolution) {
       resolution = o.resolution;
       // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
@@ -695,7 +696,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The motorbike's look, on the player's bike and on the ghost. */
   function useBikeLook(o: Options): void {
     const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
-    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root);
+    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
     races?.scene.ghost.setBikeLook(look);
   }
 
@@ -778,7 +779,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       ground.name = 'ground';
       roots.push(ground);
     }
-    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground' });
+    for (const r of roots) graphics.adopt(r, { cast: r.name !== 'ground', ...(r.name === 'ground' ? {} : { lamps: 'rooms' }) });
     scene.add(...roots);
     // The house is static: compute matrices once.
     for (const root of roots) {
@@ -802,7 +803,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         model.name = 'interior';
         house.add(model);
         interior = prepareInterior(model);
-        graphics.adopt(model);
+        graphics.adopt(model, { lamps: 'rooms' });
         const { bounds, collider: furniture } = interior;
         if (furniture) world.add({ name: 'interior', box: bounds, make: () => furniture });
       } catch (error) {
@@ -888,6 +889,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldArea = { size, atmosphere: { fogDensity: Math.max(WORLD_FOG, 3.6e-4 * Math.min(1, 3000 / size)), edgeWidth: Math.min(2000, Math.max(350, size * 0.05)) } };
       graphics.setArea(size, e, worldArea.atmosphere);
       worldEdge = new WorldEdge();
+      graphics.dimAtNight(worldEdge.material);
       worldEdge.update(w);
       scene.add(worldEdge.root);
       camera.far = 60000;
@@ -1286,7 +1288,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       stamp,
       scene,
       world,
-      adopt: (root) => graphics.adopt(root),
+      adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
+      keepBright: (root) => graphics.lightTree(root, 'marks'),
       groundAt,
       async enterCar() {
         if (!driving?.active) await toggleDriving();
@@ -1789,8 +1792,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         cameraObstacles: world.subset((name) => name === 'house' || name.startsWith('buildings/') || name === 'tunnels'),
       },
     );
-    graphics.adopt(d.model.root);
-    graphics.adopt(d.bikeModel.root);
+    graphics.adopt(d.model.root, { lamps: 'vehicle' });
+    graphics.adopt(d.bikeModel.root, { lamps: 'vehicle' });
     scene.add(d.model.root, d.bikeModel.root);
     d.bike.onCrash = (cause) => {
       hud.setNote(t(`game.crash.${cause}`));
@@ -2198,6 +2201,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
   }
 
+  /** The headlights of the vehicle in use, also where it was left, and whether it stands in a tunnel. */
+  function vehicleLight(): { headlights?: HeadlightPose; inTunnel?: boolean } {
+    if (!driving?.placed) return {};
+    const { x, y, z } = driving.vehicle.position;
+    return { headlights: driving.headlights(), inTunnel: !!driving.world.roads.tubeAt(x, z, y + 0.5) };
+  }
+
   let houseInside: OpeningBox | undefined;
 
   /** Where no snow falls within r of (x, z): the tunnels and the house (the box around its lowest level, up to its top). */
@@ -2365,7 +2375,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     engineSound.update(dt, soundInput && driving?.active ? driving.vehicle : undefined, soundInput, driving?.kind === 'bike' && !!driving.bike.crash);
     soundInput = undefined;
     aimEl.hidden = !designer?.on || paused;
-    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters }, dt);
+    graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
     markProgress();
     cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
