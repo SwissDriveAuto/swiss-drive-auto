@@ -68,7 +68,7 @@ import { tileImage } from './texture.ts';
 import { encodeTerrain, skirtBorder } from './terrain-format.ts';
 import { cutTubes, tubeBoxes } from '../tunnel-cut.ts';
 import { regionTest } from './region.ts';
-import type { BuildingTileExtras, ImagerySet, SurveyRecord, WorldLevel } from './types.ts';
+import type { BuildingTileExtras, ImagerySet, WorldLevel } from './types.ts';
 import { readRoadWidths, type RoadWidth } from '../../survey/format.ts';
 import { widthStats } from '../width-stats.ts';
 
@@ -89,8 +89,8 @@ export interface JobContext {
   addressFile?: SourceFile;
   /** swissBOUNDARIES3D (zipped GeoPackage), when downloaded: the national border on the map. */
   boundariesFile?: SourceFile;
-  /** The block's cut of the cadastral survey, in a build with the survey: the file, and the cantons (with the days of their extracts) that gave its road widths. */
-  survey?: { file: string; roads: SurveyRecord[string] };
+  /** The block's cut of the cadastral survey, in a build with the survey. */
+  survey?: { file: string };
   /** The national base (v0.22): the zipped DHM25 and what the package covers with it. */
   national?: { zip: string; extent: Rect };
 }
@@ -469,7 +469,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,
     classes: [...classes.values()].map((c) => ({ ...c, length: Math.round(c.length) })),
-    ...(ctx.survey ? { widths: widthStats(lengths), survey: ctx.survey.roads } : {}),
+    ...(ctx.survey ? { widths: widthStats(lengths) } : {}),
     seconds: { heights: (tHeights - t0) / 1000, network: (tNet - tHeights) / 1000, shards: (performance.now() - tNet) / 1000 },
   };
 }
@@ -1165,7 +1165,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);
-  return { files: [file], bytes: data.byteLength, ...stats, ...(ctx.survey ? { survey: ctx.survey.roads } : {}) };
+  return { files: [file], bytes: data.byteLength, ...stats };
 }
 
 // ------------------------------------------------------------------ map and navigation
