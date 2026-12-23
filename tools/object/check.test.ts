@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { zipSync, type Zippable } from 'fflate';
 import { testFolder } from '../lib/test-folder.ts';
-import { OBJECT_KINDS } from '../map/world/objects-format.ts';
+import { isCalming, OBJECT_KINDS } from '../map/world/objects-format.ts';
 import { checkFiles, checkZip, KINDS, LICENCES, OBJECT_JSON, PACKAGE_LIMITS, type ObjectReport, type Rule } from './check.ts';
 import { checkPath } from './files.ts';
 import { imageHeader } from './image-size.ts';
@@ -107,7 +107,7 @@ test('the check has no Node imports, so a page can use it', () => {
 });
 
 test('the kinds of the map are kinds of objects too, except the painted crossing', () => {
-  for (const kind of OBJECT_KINDS) assert.equal(Object.hasOwn(KINDS, kind), kind !== 'crossing');
+  for (const kind of OBJECT_KINDS) assert.equal(Object.hasOwn(KINDS, kind), kind !== 'crossing' && !isCalming(kind));
 });
 
 test('the guide has the limits, the licences and the example of the standard', () => {

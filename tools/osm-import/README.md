@@ -143,7 +143,7 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 
 ## Design: OpenStreetMap additions to the Swiss maps
 
-Design for [issue #32](https://github.com/firepol-ai/your-map-your-rules/issues/32), December 2026. **Built so far:** `osm-cut`, the matching of the roads and the layer `objects` with crossings, street lamps, traffic lights, benches, fountains and bus stops (#43), street-side parking and squares (#112), and the viewer that draws them (#57, #157). The formats are in [tools/map/README.md](../map/README.md#openstreetmap-additions), the commands in [tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap). The rest is a plan. It says which OpenStreetMap (OSM) data goes into the Swiss blocks, how it is matched with swisstopo, and under which terms. It follows the order of sources of the [cadastral survey design](../../docs/cadastral-survey.md): swissTLM3D, then the survey, then OSM, then a rule. The numbers come from the OSM extract of 2026-12-20 and swissTLM3D 2026 (see "What was measured").
+Design for [issue #32](https://github.com/firepol-ai/your-map-your-rules/issues/32), December 2026. **Built so far:** `osm-cut`, the matching of the roads and the layer `objects` with crossings, street lamps, traffic lights, benches, fountains and bus stops (#43), street-side parking and squares (#112), speed tables, humps, bumps and cushions (the first step of #158), and the viewer that draws them (#57, #157, #158). The formats are in [tools/map/README.md](../map/README.md#openstreetmap-additions), the commands in [tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap). The rest is a plan. It says which OpenStreetMap (OSM) data goes into the Swiss blocks, how it is matched with swisstopo, and under which terms. It follows the order of sources of the [cadastral survey design](../../docs/cadastral-survey.md): swissTLM3D, then the survey, then OSM, then a rule. The numbers come from the OSM extract of 2026-12-20 and swissTLM3D 2026 (see "What was measured").
 
 ### Decided by the owner
 
@@ -347,7 +347,7 @@ The issues say the same since 2026-12-22.
 | #57 | No change. |
 | #58 | Needs #43, not #42: the first blocks with OSM data come from there. Do it before any such block is published. |
 | **#157** (new): benches, fountains and bus stops in the viewer | Draws what #43 writes. Needs #43, #57, #131 (models). Claude Opus, medium. About 200k to 350k new tokens. |
-| **#158** (new): traffic calming | Step 1: tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
+| **#158** (new): traffic calming | Step 1, **built:** tables, humps, bumps and cushions lift the car. Step 2: chicanes, narrowings and islands. Needs #43 and #150 (the setting). #63 is done. Claude Opus, high. About 400k to 700k new tokens. |
 | **#159** (new): wall colours from OSM | Table `building_look` and the `buildings` job. Needs #43. Claude Opus, medium. About 100k to 200k new tokens. |
 | **#160** (new): churches look like churches | Church windows, stone or plaster, a clock on the tower. In Switzerland from swissTLM3D, so for the whole country and without the ODbL. Abroad from OSM, with the same style. Needs nothing. Claude Opus, medium. About 250k to 450k new tokens. |
 

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { withLock } from '../../lib/lock.ts';
 import { packageFile } from '../../lib/package-path.ts';
-import type { ObjectKind, ObjectsFile } from './objects-format.ts';
+import { CALMING, type CalmingKind, type ObjectKind, type ObjectsFile } from './objects-format.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, type RaceBuild, type RaceGroup, type WorldLayer, type WorldManifest } from './types.ts';
 
 interface RaceGroupSpec {
@@ -48,17 +48,17 @@ export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
   objects: { layer: 'objects', files: (m) => tileFiles(m.objects), parts: standingObjects },
 };
 
-/** The kinds of street objects that are solid in the viewer (viewer/src/street-life.ts, street-furniture.ts). */
-const SOLID: ReadonlySet<string> = new Set<ObjectKind>(['street-lamp', 'traffic-light', 'bench', 'fountain', 'bus-stop', 'parking-space', 'parking-street']);
+/** The kinds of street objects that are solid in the viewer (viewer/src/street-life.ts, street-furniture.ts) or lift a vehicle (speed-tables.ts). */
+const SOLID: ReadonlySet<string> = new Set<ObjectKind>(['street-lamp', 'traffic-light', 'bench', 'fountain', 'bus-stop', 'parking-space', 'parking-street', ...(Object.keys(CALMING) as CalmingKind[])]);
 
 /**
  * What of the street objects decides where something solid stands: the solid kinds (the places of parked cars and the
- * streets where none is guessed among them), with the shelter and the bench of a bus stop, and the crossings that are painted. Places and headings only, in one order: the same map with new
+ * streets where none is guessed among them), with the shelter and the bench of a bus stop and the size of a speed table, and the crossings that are painted. Places and headings only, in one order: the same map with new
  * OpenStreetMap ids is the same race. A kind that becomes solid joins here; a package without it keeps its id.
  */
 function standingObjects(file: Uint8Array): Uint8Array[] | undefined {
   const { objects } = JSON.parse(new TextDecoder().decode(file)) as ObjectsFile;
-  const standing = objects.filter((o) => SOLID.has(o.kind) || (o.kind === 'crossing' && o.marked !== false)).map((o) => `${o.kind} ${o.x} ${o.z} ${o.heading ?? ''}${o.shelter ? ' shelter' : ''}${o.bench ? ' bench' : ''}${o.length ? ` ${o.length}` : ''}\n`);
+  const standing = objects.filter((o) => SOLID.has(o.kind) || (o.kind === 'crossing' && o.marked !== false)).map((o) => `${o.kind} ${o.x} ${o.z} ${o.heading ?? ''}${o.shelter ? ' shelter' : ''}${o.bench ? ' bench' : ''}${o.length ? ` ${o.length}` : ''}${o.height ? ` ${o.width} ${o.height}` : ''}\n`);
   return standing.length ? [new TextEncoder().encode(standing.sort().join(''))] : undefined;
 }
 

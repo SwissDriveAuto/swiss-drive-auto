@@ -68,7 +68,7 @@ Commands:
   download --survey  Instead: the cadastral survey (geodienste.ch) of the cantons named with --canton,
                      or of the cantons of the blocks: one file per canton, at most once a day.
   survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
-  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains, bus stops, street-side parking and squares,
+  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains, bus stops, speed tables, street-side parking and squares,
                      and the lanes and widths of the roads, of OpenStreetMap out of the extract of each block
                      ("npm run osm:import -- cut") into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).

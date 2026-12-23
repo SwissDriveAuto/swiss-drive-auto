@@ -7,7 +7,7 @@
  * files made before stay valid.
  */
 import { formatId } from '../lib/format-id.ts';
-import type { PointKind } from '../map/world/objects-format.ts';
+import type { CalmingKind, PointKind } from '../map/world/objects-format.ts';
 
 export const OBJECT_FORMAT = formatId('object');
 export const OBJECT_VERSION = 1;
@@ -67,7 +67,7 @@ export const KINDS = {
   /** A car or a motorbike that the player can choose: a look only, every one of a type drives the same. */
   vehicle: VEHICLE,
   other: SINGLE,
-} as const satisfies Record<Exclude<PointKind, 'crossing'>, ModelLimits> & Record<string, ModelLimits>;
+} as const satisfies Record<Exclude<PointKind, 'crossing' | CalmingKind>, ModelLimits> & Record<string, ModelLimits>;
 export type ModelKind = keyof typeof KINDS;
 
 export const isKind = (v: unknown): v is ModelKind => typeof v === 'string' && Object.hasOwn(KINDS, v);

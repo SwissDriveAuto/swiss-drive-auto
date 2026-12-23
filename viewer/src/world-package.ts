@@ -89,7 +89,8 @@ import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
-import { crossingsNear, StreetLife, type Crossing, type StreetGround, type StreetSource } from './street-life.ts';
+import { STREET_REACH, crossingsNear, StreetLife, type Crossing, type StreetGround, type StreetSource } from './street-life.ts';
+import { SpeedTableLayer, SpeedTables } from './speed-tables.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
@@ -689,6 +690,8 @@ export class WorldStreamer implements Scenery {
   private season: TreeSeason = 'summer';
   private readonly street: StreetLife;
   private readonly streetSource: StreetSource;
+  private readonly speedTables: SpeedTables;
+  private readonly speedTableLayer: SpeedTableLayer;
   private readonly lights: StreetLights;
   private spills: TileSpill[] = [];
   private readonly grass: Grass;
@@ -780,6 +783,11 @@ export class WorldStreamer implements Scenery {
     opts.world.add({ name: 'trees', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => trunks });
     this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat), opts.graphics.night.vtStreetLight);
     this.root.add(this.street.root);
+    this.speedTables = new SpeedTables(this.network);
+    this.speedTableLayer = new SpeedTableLayer(this.speedTables, this.network, this.roadMats.textured, (mat) => opts.graphics.fadeAtEdge(mat));
+    // (it can be drawn before the first road, whose material it has)
+    opts.graphics.adoptTerrain(this.speedTableLayer.root);
+    this.root.add(this.speedTableLayer.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
@@ -1253,6 +1261,11 @@ export class WorldStreamer implements Scenery {
     this.lights.setShare(rules.streetLamps.share);
     this.network.railsSolid = rules.bridgeRails.solid;
     this.setIslands(rules.roundabouts.solid);
+    if (rules.speedTables.solid !== this.speedTables.on) {
+      this.speedTables.on = rules.speedTables.solid;
+      // (the crossings on them go up or down)
+      this.linesVersion++;
+    }
     this.barriers.setRule('wall', rules.walls);
     this.barriers.setRule('island', rules.islandWalls);
     for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
@@ -1846,6 +1859,7 @@ export class WorldStreamer implements Scenery {
     }
     if (this.opts.graphics.snowLies) this.rimRoofs();
     if (this.obstaclesStand) this.street.update(this.camPos, this.opts.quality(), this.streetSource, now);
+    this.speedTableLayer.update(this.camPos, STREET_REACH[this.opts.quality()], this.linesVersion);
     if (this.lampsShine) {
       this.lights.setSpills(this.spillsNear());
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
@@ -2135,7 +2149,10 @@ export class WorldStreamer implements Scenery {
           this.loadVersion++;
         }
       }
-      if (it.objects) this.streetObjects.addTile(it.id, it.box, it.objects);
+      if (it.objects) {
+        this.streetObjects.addTile(it.id, it.box, it.objects);
+        this.speedTables.addTile(it.id, it.objects);
+      }
       this.linesVersion++;
       it.state = 'ready';
       this.counters.loaded++;
@@ -2394,8 +2411,11 @@ export class WorldStreamer implements Scenery {
       this.network.removeTile(it.id);
       this.islands.removeTile(it.id);
       this.tunnels?.removeTile(it.id);
-    } else if (it.kind === 'objects') this.streetObjects.removeTile(it.id);
-    else if (it.kind === 'ground') {
+    } else if (it.kind === 'objects') {
+      this.streetObjects.removeTile(it.id);
+      this.speedTables.removeTile(it.id);
+      this.linesVersion++;
+    } else if (it.kind === 'ground') {
       const t = this.items.get(`terrain:${it.id}`);
       if (t?.game) this.setGame(t, undefined);
       for (const tex of it.textures) tex.dispose();
@@ -2436,6 +2456,7 @@ export class WorldStreamer implements Scenery {
     this.trees.dispose();
     this.cards.dispose();
     this.street.dispose();
+    this.speedTableLayer.dispose();
     this.lights.dispose();
     this.grass.dispose();
     this.tunnels?.dispose();
