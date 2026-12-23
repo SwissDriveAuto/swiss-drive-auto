@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Tekrar dene',
   'game.settingsButton.title': 'Ayarlar: tuşlar, oyun kumandası, bakış hızı (virgül tuşu)',
   'game.settingsButton.label': 'Ayarlar',
+  'game.menu.label': 'Menü',
   'game.help.loading': 'Yükleniyor…',
   'game.help.look': 'Etrafa bakmak için bir fare tuşunu basılı tut ve sürükle.',
   'game.help.vr': 'VR: sol çubuk hareket ettirir, sağ çubuk adım adım döndürür. Sol <kbd>X</kbd> çatı, <kbd>Y</kbd> sonraki kat; sağ <kbd>A</kbd> 30 s ölçüm, <kbd>B</kbd> katman.',

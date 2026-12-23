@@ -29,6 +29,16 @@ describe('gamepad mapping', () => {
     assert.ok(near(shapeTrigger(0.525, 0.05), 0.5));
   });
 
+  it('a button pressed while silent (A on a page) is no handbrake until it is pressed again', () => {
+    const m = new PadMapper();
+    m.update(pad({ axes: [1] }), 'drive');
+    m.update(pad(), 'drive', 0, true);
+    m.update(pad({ pressed: [BUTTON.south] }), 'drive', 0, true);
+    assert.equal(m.update(pad({ pressed: [BUTTON.south] }), 'drive').intent.handbrake, false);
+    m.update(pad(), 'drive');
+    assert.equal(m.update(pad({ pressed: [BUTTON.south] }), 'drive').intent.handbrake, true);
+  });
+
   it('activates on the first button press or stick push, without acting on it', () => {
     const m = new PadMapper();
     let f = m.update(pad(), 'walk');
