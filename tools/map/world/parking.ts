@@ -28,8 +28,8 @@ const PITCH: Readonly<Record<Orientation, readonly [usual: number, least: number
 export const FREE_WIDTH = 3.5;
 /** A car that takes more goes at most this far out of the street, m. */
 const MOVE_OUT = 1.2;
-/** Two cars on both sides of a street are met at once when they are nearer than this along it, m. */
-const GAP_ALONG = 3;
+/** Between two cars on both sides of a street a vehicle needs this much of its length to go from one side to the other, m. */
+const GAP_ALONG = 8;
 /** The street of a place is this near to it, m. */
 const STREET_REACH = 15;
 /** Lines that turn away from each other by less run the same way. */

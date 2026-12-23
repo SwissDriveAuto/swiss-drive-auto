@@ -22,6 +22,9 @@
  *   gap, a street that crosses it or runs beside it keeps its own guessed ones,
  *   and where the mapped row ends the guessed one goes on after a while. Nor is
  *   one guessed where something else stands (`occupied`).
+ * - **Parked cars** (`guessesCar`): none is guessed beside a street whose
+ *   parking is mapped, as no more is mapped there than there is, nor near a
+ *   mapped place for a car.
  */
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { OBJECTS_FORMAT, OBJECTS_VERSION, type MapObject, type ObjectKind, type ObjectsFile } from '../../tools/map/world/objects-format.ts';
@@ -38,6 +41,14 @@ const LAMP_ASIDE = 8;
 const BEND = 0.15;
 /** The light of a lamp hangs across the street it lights, up to this cosine. */
 const ACROSS = Math.sin((40 * Math.PI) / 180);
+/** The middle of a drawn street lies this near to its road in OpenStreetMap, m, and runs the same way up to this cosine. */
+const SAME_STREET = { aside: 6, along: Math.cos((25 * Math.PI) / 180) };
+/** The pieces of streets with mapped parking are at most this long, m (tools/map/world/parking.ts). */
+const STREET_PIECE = 40;
+/** No car is guessed this near to a mapped place for one, m. */
+const SPACE_CLEAR = 7;
+/** A post stands this far from the middle of a mapped place for a car at least: along the car and beside it, m. */
+const SPACE_POST = [2.4, 1.2] as const;
 const CELL = 64;
 /** The cells that the tiles are looked up by, m. */
 const TILE_CELL = 500;
@@ -152,8 +163,24 @@ export class StreetObjects {
     });
   }
 
-  /** Whether a mapped traffic light, bench, fountain or bus stop stands at (x, z), or so close that nothing guessed may. */
+  /** Whether a parked car may be guessed at (x, z), beside the street whose middle is at (mx, mz) and which runs along the unit vector (ux, uz). */
+  guessesCar(x: number, z: number, mx: number, mz: number, ux: number, uz: number): boolean {
+    if (this.awaits(mx, mz, STREET_PIECE / 2 + SAME_STREET.aside)) return false;
+    if (this.near('parking-space', x, z, SPACE_CLEAR).some((o) => Math.hypot(o.x - x, o.z - z) < SPACE_CLEAR)) return false;
+    return !this.near('parking-street', mx, mz, STREET_PIECE / 2 + SAME_STREET.aside).some((o) => {
+      const [hx, hz] = facing(o.heading ?? 0);
+      const [dx, dz] = [mx - o.x, mz - o.z];
+      // (a little longer than it is: a bend has no gap)
+      return Math.abs(hx * ux + hz * uz) >= SAME_STREET.along && Math.abs(dx * hz - dz * hx) <= SAME_STREET.aside && Math.abs(dx * hx + dz * hz) <= (o.length ?? 0) / 2 + 3;
+    });
+  }
+
+  /** Whether a mapped traffic light, bench, fountain, bus stop or parking space is at (x, z), or so close that nothing guessed may stand there. */
   occupied(x: number, z: number): boolean {
-    return ROOM.some(([kind, room]) => this.near(kind, x, z, SHELTER_ROOM).some((o) => Math.hypot(o.x - x, o.z - z) < (o.shelter ? SHELTER_ROOM : o.bench ? STOP_BENCH_ROOM : room)));
+    const inSpace = this.near('parking-space', x, z, SPACE_POST[0]).some((o) => {
+      const [hx, hz] = facing(o.heading ?? 0);
+      return Math.abs((x - o.x) * hx + (z - o.z) * hz) < SPACE_POST[0] && Math.abs((x - o.x) * hz - (z - o.z) * hx) < SPACE_POST[1];
+    });
+    return inSpace || ROOM.some(([kind, room]) => this.near(kind, x, z, SHELTER_ROOM).some((o) => Math.hypot(o.x - x, o.z - z) < (o.shelter ? SHELTER_ROOM : o.bench ? STOP_BENCH_ROOM : room)));
   }
 }

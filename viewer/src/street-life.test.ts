@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { Box3, Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
+import { StreetObjects } from './street-objects.ts';
+import type { MapObject } from '../../tools/map/world/objects-format.ts';
 import { CAR_OFFSET, furnish, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
@@ -167,4 +169,64 @@ test('the rules hide and free the cars and lamps at once, with the camera still,
   assert.equal(life.count.lamps, all.lamps);
   assert.equal(seen().length, 0);
   life.dispose();
+});
+
+const BOX = { minX: -500, maxX: 500, minZ: -500, maxZ: 500 };
+const mapped = (...objects: MapObject[]): StreetObjects => {
+  const m = new StreetObjects();
+  m.addTile('a', BOX, objects);
+  return m;
+};
+const EAST = Math.PI / 2;
+/** Mapped places along the south side of the street, across it. */
+const bays = (from: number, to: number, z = 5): MapObject[] => Array.from({ length: Math.floor((to - from) / 2.5) }, (_, i) => ({ kind: 'parking-space', osm: 'w1', x: from + 1.25 + i * 2.5, z, heading: Math.PI }));
+const piece = (x: number, length = 40, z = 0, heading = EAST): MapObject => ({ kind: 'parking-street', osm: 'w2', x, z, heading, length });
+const cars = (m: StreetObjects | undefined, lines = [street()], x = 0) => furnish(new RoadNetwork(lines), x, 0, 150, town, () => 10, m).cars;
+
+test('cars stand in most of the mapped places, in their direction, and the same ones in every view', () => {
+  const list = bays(-100, 100);
+  const here = cars(mapped(...list, ...[-160, -120, -80, -40, 0, 40, 80, 120, 160].map((x) => piece(x))));
+  assert.ok(here.length > list.length * 0.4 && here.length < list.length * 0.95, `${here.length} of ${list.length}`);
+  for (const c of here) assert.ok(c.z === 5 && Math.abs(c.dx) < 1e-9 && Math.abs(Math.abs(c.dz) - 1) < 1e-9);
+  assert.ok(here.some((c) => c.dz > 0) && here.some((c) => c.dz < 0), 'some are backed in');
+  const key = (c: { x: number; z: number; dz: number; paint: number }): string => `${c.x} ${c.z} ${c.dz} ${c.paint}`;
+  const other = new Set(cars(mapped(...[...list].reverse()), [street()], 60).map(key));
+  for (const c of here) if (Math.hypot(c.x - 60, c.z) < 140) assert.ok(other.has(key(c)));
+  // on a slope they lie on it, and stand in the same places
+  const slope = furnish(new RoadNetwork([street()]), 0, 0, 150, town, (_x, z) => 10 + (z - 5) * 0.1, mapped(...list, piece(0))).cars.filter((c) => c.z === 5);
+  assert.deepEqual(slope.map((c) => c.x), here.map((c) => c.x));
+  assert.ok(slope.every((c) => Math.abs(c.dy / c.dz - 0.1) < 0.02));
+});
+
+test('no car is guessed beside a street whose parking is mapped, nor near a mapped place; other streets keep theirs', () => {
+  const guess = cars(undefined).length;
+  assert.ok(guess > 5);
+  assert.equal(cars(mapped(...[-180, -140, -100, -60, -20, 20, 60, 100, 140, 180].map((x) => piece(x)))).length, 0);
+  const some = cars(mapped(piece(0)));
+  assert.deepEqual(some, cars(undefined).filter((c) => Math.abs(c.x) > 23));
+  assert.ok(some.length < guess);
+  // one that crosses it, or runs beside it
+  assert.equal(cars(mapped(piece(0, 40, 0, 0))).length, guess);
+  assert.equal(cars(mapped(piece(0, 40, 20))).length, guess);
+  const near = cars(mapped(...bays(-20, 20, -5)));
+  assert.ok(near.filter((c) => c.z !== -5).every((c) => Math.abs(c.x) > 20));
+  // a tile that is not loaded could say so
+  const m = mapped();
+  m.expect([{ id: 'a', box: BOX }, { id: 'b', box: { minX: -500, maxX: 500, minZ: -500, maxZ: 500 } }]);
+  assert.equal(cars(m).length, 0);
+});
+
+test('no car in a mapped place on a painted crossing, in a junction or on another object, and no guessed lamp in one', () => {
+  const list = bays(-100, 100, 4);
+  const all = cars(mapped(...list));
+  const without = (...more: MapObject[]) => cars(mapped(...list, ...more)).filter((c) => c.z === 4);
+  const hit = all[Math.floor(all.length / 2)]!;
+  const crossing: MapObject = { kind: 'crossing', osm: 'n1', x: hit.x, z: 0, heading: EAST };
+  assert.ok(without(crossing).every((c) => Math.abs(c.x - hit.x) >= ZEBRA.length / 2 + 0.95) && without(crossing).length < all.length);
+  assert.equal(without({ ...crossing, marked: false }).length, all.filter((c) => c.z === 4).length);
+  for (const kind of ['street-lamp', 'traffic-light', 'bench', 'fountain', 'bus-stop']) assert.ok(!without({ kind, osm: 'n2', x: hit.x, z: 4.5, heading: 0 }).some((c) => c.x === hit.x), kind);
+  const roads = new RoadNetwork([street()], 32, [{ points: [hit.x, 10, 0, hit.x - 6, 10, -6, hit.x - 6, 10, 6, hit.x + 6, 10, 6, hit.x + 6, 10, -6] }]);
+  assert.ok(furnish(roads, 0, 0, 150, town, () => 10, mapped(...list)).cars.every((c) => Math.abs(c.x - hit.x) > 6));
+  const lamp = furnish(new RoadNetwork([street()]), 0, 0, 150, town, () => 10).lamps[0]!;
+  assert.ok(!furnish(new RoadNetwork([street()]), 0, 0, 150, town, () => 10, mapped({ kind: 'parking-space', osm: 'w1', x: lamp.x + 0.5, z: lamp.z, heading: 0 })).lamps.some((l) => l.x === lamp.x));
 });

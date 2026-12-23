@@ -19,6 +19,9 @@
  *   instead: those that are guessed keep away from them, and no parked car
  *   stands where a mapped lamp or a painted mapped crossing is. A package
  *   without them looks and drives as if there were none anywhere.
+ * - **Mapped parking:** where a package has the places of single cars
+ *   (`parking-space`), cars stand in most of them, in their direction. Beside
+ *   the streets whose parking is mapped (`parking-street`) none is guessed.
  * - **Mapped only:** traffic lights, benches, fountains and bus stops
  *   (street-furniture.ts). No car is parked and no lamp is guessed on them.
  * - **Kerbs** run along the paved edge of the streets; **zebra crossings** lie
@@ -277,6 +280,15 @@ function paintedPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject)
   return c;
 }
 
+/** How many of the mapped places have a car: this share, up to this much more on a full stretch. */
+const FULL = { least: 0.5, more: 0.4 };
+/** A car in a mapped place stands with its tail to the front as often as this. */
+const BACKED = 0.2;
+/** Half a parked car's length and width with a little room, m. */
+const CAR_HALF = [2.15, 0.95] as const;
+/** What stands this near to a car in a mapped place is in it, beside its half length and width, m. */
+const POST_ROOM: readonly (readonly [ObjectKind, number])[] = [['street-lamp', 0.2], ['traffic-light', 0.2], ['bench', 0.9], ['fountain', 1.2], ['bus-stop', 1]];
+
 /** How far along a parked car and beside it, m from its middle, no object of a kind may be: a bus needs more room than a post. */
 const KEEPS_CARS: readonly (readonly [ObjectKind, number, number])[] = [
   ['street-lamp', 2.4, 1.2],
@@ -290,6 +302,14 @@ const KEEPS_CARS: readonly (readonly [ObjectKind, number, number])[] = [
 const BAR_PIECES = 3;
 /** The asphalt is drawn up to this far above the surface the wheels roll on, m. */
 const ASPHALT = 0.035;
+
+/** Whether a car with these corners is on a crossing or right beside it: it has all of itself before or behind it, or beside the road. */
+function onZebra(c: Along, corners: readonly (readonly [number, number])[]): boolean {
+  const along = corners.map(([x, z]) => (x - c.x) * c.ux + (z - c.z) * c.uz);
+  const aside = corners.map(([x, z]) => (x - c.x) * c.uz - (z - c.z) * c.ux);
+  const meets = (v: readonly number[], half: number): boolean => Math.min(...v) < half && Math.max(...v) > -half;
+  return meets(along, ZEBRA.length / 2 + 0.5) && meets(aside, c.s.half + 1.5);
+}
 
 /** The height of the road in the middle of a crossing. */
 const levelOf = (roads: CrossingRoads, c: Along): number => roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
@@ -408,6 +428,28 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     // (nor where one may still turn out to be: a crossing moves, and is as wide as its road)
     return mapped!.awaits(px, pz, CROSSING_SHIFT + 10) || crossings.some((c) => over(c, ZEBRA.length / 2 + 2.6, c.s.half + 1.5)) || KEEPS_CARS.some(([kind, along, across]) => mapped!.near(kind, px, pz, along + across).some((o) => over(o, along, across)));
   };
+  /** The height of what a wheel stands on. */
+  const floor = (px: number, pz: number): number | undefined => {
+    const y = terrain(px, pz);
+    return y === undefined ? undefined : Math.max(y, roads.groundAt(px, pz, y, y) ?? -Infinity);
+  };
+  for (const o of mapped?.near('parking-space', x, z, reach) ?? []) {
+    if (!near(o.x, o.z)) continue;
+    const full = FULL.least + FULL.more * hash(Math.floor(o.x / 45) & 0xffff, Math.floor(o.z / 45) & 0xffff, 961);
+    if (at(o.x, o.z, 963) > full || mapped!.awaits(o.x, o.z, CROSSING_SHIFT + 10)) continue;
+    const [hx, hz] = facing(o.heading ?? 0);
+    /** The place `along` and `aside` of the middle, in half cars. */
+    const of = (along: number, aside: number): [number, number] => [o.x + hx * along * CAR_HALF[0] - hz * aside * CAR_HALF[1], o.z + hz * along * CAR_HALF[0] + hx * aside * CAR_HALF[1]];
+    const corners = [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, 0]].map(([a, b]) => of(a!, b!));
+    if (corners.some(([cx, cz]) => roads.junctionAt(cx, cz) !== undefined)) continue;
+    if (POST_ROOM.some(([kind, room]) => mapped!.near(kind, o.x, o.z, CAR_HALF[0] + room).some((q) => Math.abs((q.x - o.x) * hx + (q.z - o.z) * hz) < CAR_HALF[0] + room && Math.abs((q.x - o.x) * hz - (q.z - o.z) * hx) < CAR_HALF[1] + room))) continue;
+    if (crossings.some((c) => onZebra(c, corners))) continue;
+    const [a, b] = [floor(...of(1, 0)), floor(...of(-1, 0))];
+    if (a === undefined || b === undefined) continue;
+    const nose = at(o.x, o.z, 967) < BACKED ? -1 : 1;
+    const l = Math.hypot(1, (a - b) / (2 * CAR_HALF[0])) * nose;
+    out.cars.push({ x: o.x, y: (a + b) / 2, z: o.z, dx: hx / l, dy: (a - b) / (2 * CAR_HALF[0]) / l, dz: hz / l, paint: at(o.x, o.z, 971) });
+  }
   roads.forEachNear(x, z, reach, (s: Segment) => {
     if (!furnished(s)) return;
     const ux = (s.bx - s.ax) / s.length;
@@ -430,7 +472,7 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
           // beyond the car there is still pavement, and no wall, at both its ends
           const beyond = s.half + 2;
           if ([-2.2, 2.2].some((e) => !free(...place(d + e, side * beyond), 0.9))) continue;
-          if (mapped && taken(px, pz, ux, uz)) continue;
+          if (mapped && (!mapped.guessesCar(px, pz, mx, mz, ux, uz) || taken(px, pz, ux, uz))) continue;
           const y = terrain(px, pz);
           if (y === undefined) continue;
           const nose = at(px, pz, 967) < 0.85 ? -side : side;
