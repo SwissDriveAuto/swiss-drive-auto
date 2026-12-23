@@ -461,9 +461,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let races: Races | undefined;
   let raceMap: RaceMap | undefined;
   let roadEditor: RoadEditor | undefined;
-  /** The objects placed on the map: their tool there, and what is drawn of them. */
+  /** The objects placed on the map: their tool there, and what is drawn of them and of the pitches that the map has (`pitchesDrawn`: as of this version). */
   let objectEditor: ObjectEditor | undefined;
   let objectScene: ObjectScene | undefined;
+  let pitchesDrawn = 0;
   let designer: Designer3d | undefined;
   /** Removing trees in the race designers, and the buildings removed earlier (removal-tool.ts); world packages only. */
   let removals: RemovalTool | undefined;
@@ -1236,6 +1237,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
+    if (worldPkg?.manifest.objects) drawObjects(worldPkg);
     if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
     if (scenery && userStore) setupRaces(scenery, userStore);
     if (worldPkg && userStore && houseManifest) housePlacer = makeHousePlacer(userStore, placeOf(houseManifest));
@@ -1458,14 +1460,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return list.length > 1 ? { overlay: stackOverlays(...list) } : list[0] ? { overlay: list[0] } : {};
   }
 
+  /** What draws the placed objects and the mapped pitches. */
+  function drawObjects(w: WorldStreamer): ObjectScene {
+    if (objectScene) return objectScene;
+    objectScene = new ObjectScene((m) => graphics.fadeAtEdge(m));
+    scene.add(objectScene.root);
+    w.grassMask = objectScene;
+    return objectScene;
+  }
+
   /** The objects placed on the map: read, drawn and changed with the tool "Objects". */
   async function setupObjects(w: WorldStreamer, store: PlacedObjectsStore): Promise<void> {
     const layer = await ObjectLayer.open(store, projectionOf(w.manifest));
     alive();
-    const drawn = new ObjectScene((m) => graphics.fadeAtEdge(m));
-    objectScene = drawn;
-    scene.add(drawn.root);
-    w.grassMask = drawn;
+    const drawn = drawObjects(w);
     objectEditor = new ObjectEditor({
       layer,
       origin: w.origin,
@@ -3109,7 +3117,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
     }
-    if (objectScene && worldPkg) objectScene.update(camera.getWorldPosition(camPos), worldPkg);
+    if (objectScene && worldPkg) {
+      if (pitchesDrawn !== worldPkg.pitchesVersion) {
+        pitchesDrawn = worldPkg.pitchesVersion;
+        objectScene.setMapped(worldPkg.pitches);
+      }
+      objectScene.update(camera.getWorldPosition(camPos), worldPkg);
+    }
     if (races && walker) {
       camera.getWorldPosition(camPos);
       races.update(time / 1000, camPos.x, camPos.z, camPos.y);

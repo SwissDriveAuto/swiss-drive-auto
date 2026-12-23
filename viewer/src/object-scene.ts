@@ -1,6 +1,7 @@
 /**
- * Draws the placed objects (object-doc.ts) that the catalogue knows, near the camera. Only a picture: nothing here
- * collides, and neither the terrain nor its heights change.
+ * Draws the placed objects (object-doc.ts) that the catalogue knows, and the sports pitches that the map has
+ * (mapped-pitches.ts), near the camera. Only a picture: nothing here collides, and neither the terrain nor its heights
+ * change.
  *
  * - **On the ground:** the flat areas of an object (a pitch and its lines) are cut along the triangles of the terrain
  *   that is drawn there (object-drape.ts), so they follow every slope. When other terrain tiles are drawn, they are laid
@@ -9,10 +10,14 @@
  * - **Standing:** parts with a foot of their own (each goal) stand upright on the ground there; equal parts of all
  *   objects are instances of one mesh.
  * - **Grass:** `bare` tells the grass layer where no blades may stand.
- * - **Hidden** (`shown = false`, in races): as if there were none, the grass included.
+ * - **Hidden** (`shown = false`, in races): as if there were none that the player placed, the grass included. Those of
+ *   the map stay, as they are the same for everybody.
+ * - **Never twice:** a pitch of the map is not drawn where a placed object lies on it.
  */
 import { BufferAttribute, BufferGeometry, DataTexture, DoubleSide, Group, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshLambertMaterial, RepeatWrapping, Sphere, Vector3, type Material } from 'three';
-import { objectType, partsOf, type ObjectParts, type ObjectType, type SharedMaterial } from './object-catalog.ts';
+import type { MapObject } from '../../tools/map/world/objects-format.ts';
+import { placeOfPitch, type MappedPlace } from './mapped-pitches.ts';
+import { objectType, partsOf, type GroundArea, type ObjectParts, type SharedMaterial } from './object-catalog.ts';
 import type { PlacedObject } from './object-doc.ts';
 import { drapeSteps, type Draped, type GroundTile } from './object-drape.ts';
 import { cornersOf, onPlot, plotOf, toWorld, type Plot } from './object-plot.ts';
@@ -45,8 +50,15 @@ const LAYERS = ['areas', 'lines'] as const;
 type Layer = (typeof LAYERS)[number];
 
 interface Entry {
-  object: PlacedObject;
-  type: ObjectType;
+  /** What it was made from: the same one keeps what is drawn. */
+  from: object;
+  name: string;
+  /** Of the map, not placed by the player. */
+  mapped: boolean;
+  /** A pitch of the map under a placed object. */
+  covered: boolean;
+  bare?: number | undefined;
+  make: () => ObjectParts;
   plot: Plot;
   /** Made when the object comes near. */
   parts?: ObjectParts;
@@ -66,6 +78,13 @@ interface Job {
   steps?: Generator<undefined, Draped>;
 }
 
+/** The stripes across the length of a plot, in the world (object-plot.ts `toLocal`). */
+function stripesOf(p: Plot, { from, wide }: NonNullable<GroundArea['stripes']>): readonly [number, number, number] {
+  const a = (p.heading * Math.PI) / 180;
+  const [x, z] = [-Math.sin(a) / wide, Math.cos(a) / wide];
+  return [x, z, -p.x * x - p.z * z - from / wide];
+}
+
 const cellOf = (v: number): number => Math.floor(v / CELL);
 const cellKey = (i: number, j: number): string => `${i} ${j}`;
 
@@ -74,19 +93,21 @@ function groundMaterial(): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ vertexColors: true, name: 'object-ground' });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float vtLine;\nvarying vec3 vtOnGround;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 vtPaint;\nvarying vec3 vtOnGround;\nvarying float vtStripe;')
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
   // the same place on the screen, nearer in depth
-  gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - mix(${NEARER.area}, ${NEARER.line}, vtLine)), 1.0);
-  vtOnGround = vec3(mod((modelMatrix * vec4(transformed, 1.0)).xz, 4096.0), vtLine);`,
+  gl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - mix(${NEARER.area}, ${NEARER.line}, vtPaint.x)), 1.0);
+  vtOnGround = vec3(mod((modelMatrix * vec4(transformed, 1.0)).xz, 4096.0), vtPaint.x);
+  vtStripe = vtPaint.y;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec3 vtOnGround;
+varying float vtStripe;
 float vtSpeckHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vtSpeck(vec2 p) {
   vec2 i = floor(p), f = p - i;
@@ -98,6 +119,10 @@ float vtSpeck(vec2 p) {
         '#include <color_fragment>',
         `#include <color_fragment>
   {
+    // the stripes of a mower: every second one is lighter, and far away all are one colour
+    float vtSoft = max(fwidth(vtStripe), 1e-4);
+    float vtLight = clamp((0.25 - abs(fract(vtStripe * 0.5) - 0.75)) * 2.0 / vtSoft + 0.5, 0.0, 1.0);
+    diffuseColor.rgb *= 1.0 + 0.22 * mix(vtLight, 0.5, smoothstep(0.5, 1.5, vtSoft));
     // blades near the camera, patches farther away
     float vtFar = length(vViewPosition);
     float fine = mix(vtSpeck(vtOnGround.xy * vec2(31.0, 23.0)) * 0.6 + vtSpeck(vtOnGround.xy * 9.0) * 0.4, 0.5, smoothstep(8.0, 45.0, vtFar));
@@ -157,32 +182,46 @@ export class ObjectScene {
 
   /** The objects to draw, in world coordinates of the map with this origin. Those that did not change keep their meshes. */
   set(objects: readonly PlacedObject[], origin: { e0: number; n0: number }): void {
-    const before = new Map(this.entries.map((e) => [e.object, e]));
     const unknown = new Set<string>();
-    this.entries = objects.flatMap((object): Entry[] => {
-      const had = before.get(object);
+    this.renew(false, objects, (object) => {
+      const type = objectType(object.type);
+      if (type) return { name: object.type, plot: plotOf(object, origin), ...(type.bare === undefined ? {} : { bare: type.bare }), parts: () => partsOf(type, object.size, object.options) };
+      unknown.add(object.type);
+      return undefined;
+    });
+    if (unknown.size) console.info(`[placed objects] types this viewer does not have, kept and not drawn: ${[...unknown].join(', ')}`);
+  }
+
+  /** The pitches of the map tiles that are loaded. */
+  setMapped(pitches: readonly MapObject[]): void {
+    this.renew(true, pitches, placeOfPitch);
+  }
+
+  /** Replaces the entries of one of the two sources. */
+  private renew<T extends object>(mapped: boolean, list: readonly T[], place: (o: T) => MappedPlace | undefined): void {
+    const before = new Map(this.entries.filter((e) => e.mapped === mapped).map((e) => [e.from, e]));
+    const others = this.entries.filter((e) => e.mapped !== mapped);
+    const own = list.flatMap((from): Entry[] => {
+      const had = before.get(from);
       if (had) {
-        before.delete(object);
+        before.delete(from);
         return [had];
       }
-      const type = objectType(object.type);
-      if (!type) {
-        unknown.add(object.type);
-        return [];
-      }
-      const plot = plotOf(object, origin);
+      const found = place(from);
+      if (!found) return [];
+      const { name, plot, bare, parts } = found;
       // (what lies on the ground can be wider than the object's size: the turf around a pitch)
-      const beside = Math.max(0, type.bare ?? 0);
+      const beside = Math.max(0, bare ?? 0);
       const corners = cornersOf(plot, beside);
       const [xs, zs] = [corners.map((c) => c[0]), corners.map((c) => c[1])];
       const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-      return [{ object, type, plot, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, laid: {} }];
+      return [{ from, name, mapped, covered: false, bare, make: parts, plot, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, laid: {} }];
     });
-    if (unknown.size) console.info(`[placed objects] types this viewer does not have, kept and not drawn: ${[...unknown].join(', ')}`);
+    this.entries = [...others, ...own];
     for (const gone of before.values()) this.drop(gone);
     this.cells.clear();
     for (const e of this.entries) {
-      if (e.type.bare === undefined) continue;
+      if (e.bare === undefined) continue;
       for (let i = cellOf(e.box.minX); i <= cellOf(e.box.maxX); i++)
         for (let j = cellOf(e.box.minZ); j <= cellOf(e.box.maxZ); j++) {
           const key = cellKey(i, j);
@@ -191,25 +230,38 @@ export class ObjectScene {
           else this.cells.set(key, [e]);
         }
     }
+    this.look();
+  }
+
+  /** Says which entries are there to see, after a change of them or of `shown`. */
+  private look(): void {
+    const placed = this.visible ? this.entries.filter((e) => !e.mapped && e.bare !== undefined) : [];
+    for (const e of this.entries) {
+      e.covered = e.mapped && placed.some((p) => onPlot(p.plot, e.plot.x, e.plot.z) && onPlot(e.plot, p.plot.x, p.plot.z));
+      for (const layer of LAYERS) if (e.laid[layer]?.mesh) e.laid[layer].mesh.visible = this.sees(e);
+    }
+    this.root.visible = this.visible || this.entries.some((e) => e.mapped);
     this.stale = true;
     this.version++;
   }
 
-  /** Whether the objects are there to see. */
+  private sees(e: Entry): boolean {
+    return e.mapped ? !e.covered : this.visible;
+  }
+
+  /** Whether the placed objects are there to see. */
   get shown(): boolean {
     return this.visible;
   }
   set shown(on: boolean) {
     if (on === this.visible) return;
-    this.visible = this.root.visible = on;
-    this.stale = true;
-    this.version++;
+    this.visible = on;
+    this.look();
   }
 
-  /** Whether a placed object keeps the grass off (x, z). */
+  /** Whether an object keeps the grass off (x, z). */
   bare(x: number, z: number): boolean {
-    if (!this.visible) return false;
-    return this.cells.get(cellKey(cellOf(x), cellOf(z)))?.some((e) => onPlot(e.plot, x, z, e.type.bare)) ?? false;
+    return this.cells.get(cellKey(cellOf(x), cellOf(z)))?.some((e) => this.sees(e) && onPlot(e.plot, x, z, e.bare)) ?? false;
   }
 
   /** How many objects are near, what is drawn of them, and what is still to be laid (tests). */
@@ -219,7 +271,7 @@ export class ObjectScene {
   }
 
   update(eye: Vector3, ground: ObjectGround): void {
-    if (!this.visible || (!this.entries.length && !this.near.length)) return;
+    if (!this.root.visible || (!this.entries.length && !this.near.length)) return;
     const away = (e: Entry): number => Math.hypot(e.plot.x - eye.x, e.plot.z - eye.z) - e.radius;
     const chosen = this.stale || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) > REFRESH;
     if (chosen) {
@@ -233,13 +285,13 @@ export class ObjectScene {
     if (chosen || this.last.drawn !== ground.drawnVersion) {
       this.last.drawn = ground.drawnVersion;
       this.plan(ground, away);
-      this.stand(ground, this.near.filter((e) => away(e) < REACH.standing));
+      this.stand(ground, this.near.filter((e) => this.sees(e) && away(e) < REACH.standing));
     }
     this.lay();
   }
 
   private partsOf(e: Entry): ObjectParts {
-    return (e.parts ??= partsOf(e.type, e.object.size, e.object.options));
+    return (e.parts ??= e.make());
   }
 
   /** Lists what does not lie on the tiles that are drawn now. */
@@ -247,7 +299,7 @@ export class ObjectScene {
     const started = this.jobs.filter((j) => j.steps);
     this.jobs = [];
     for (const entry of this.near) {
-      if (!this.partsOf(entry).ground?.length) continue;
+      if (!this.sees(entry) || !this.partsOf(entry).ground?.length) continue;
       const tiles = ground.drawnGround(entry.box);
       const on = tiles.map((t) => t.id).join(' ');
       for (const layer of LAYERS) {
@@ -267,7 +319,7 @@ export class ObjectScene {
       job.steps ??= drapeSteps(
         this.partsOf(job.entry)
           .ground!.filter((a) => !!a.line === (job.layer === 'lines'))
-          .map((a) => ({ ring: a.ring.map(([x, z]) => toWorld(plot, x, z)), colour: a.colour, line: !!a.line })),
+          .map((a) => ({ ring: a.ring.map(([x, z]) => toWorld(plot, x, z)), colour: a.colour, line: !!a.line, ...(a.stripes ? { stripes: stripesOf(plot, a.stripes) } : {}) })),
         job.tiles,
         plot.x,
         plot.z,
@@ -290,9 +342,9 @@ export class ObjectScene {
     g.setAttribute('position', new BufferAttribute(d.position, 3));
     g.setAttribute('normal', new BufferAttribute(d.normal, 3));
     g.setAttribute('color', new BufferAttribute(d.colour, 3));
-    g.setAttribute('vtLine', new BufferAttribute(d.lines, 1));
+    g.setAttribute('vtPaint', new BufferAttribute(d.paint, 2));
     const mesh = new Mesh(g, this.materials.ground);
-    mesh.name = `${entry.object.type} ${layer}`;
+    mesh.name = `${entry.name} ${layer}`;
     mesh.position.set(entry.plot.x, 0, entry.plot.z);
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;

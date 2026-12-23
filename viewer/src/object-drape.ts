@@ -24,15 +24,20 @@ export interface Laid {
   ring: readonly Point[];
   colour: Rgb;
   line?: boolean;
+  /** The stripe of a mower at a place: a·x + b·z + c, a whole number where one begins. */
+  stripes?: readonly [a: number, b: number, c: number];
 }
 
-/** Triangles with their corners; positions are relative to `(cx, 0, cz)`. `lines`: 1 for the corners of painted lines, else 0. */
+/** Triangles with their corners; positions are relative to `(cx, 0, cz)`. `paint`: two numbers for each corner, 1 on a painted line (else 0) and the stripe of the mower (`NO_STRIPE` without them). */
 export interface Draped {
   position: Float32Array;
   normal: Float32Array;
   colour: Float32Array;
-  lines: Float32Array;
+  paint: Float32Array;
 }
+
+/** In the middle of a stripe that is not lighter. */
+const NO_STRIPE = 0.5;
 
 /** The part of a convex ring where a·x + b·z ≤ c. */
 export function cutRing(ring: readonly Point[], a: number, b: number, c: number): readonly Point[] {
@@ -64,8 +69,25 @@ function area2(ring: readonly Point[]): number {
   return sum;
 }
 
+/** Where a convex ring is at the height `z` of the plan: from the first x to the last one; undefined beside it. */
+function chord(ring: readonly Point[], z: number): readonly [number, number] | undefined {
+  let [from, to] = [Infinity, -Infinity];
+  let p = ring.at(-1)!;
+  for (const q of ring) {
+    if (Math.min(p[1], q[1]) <= z && Math.max(p[1], q[1]) >= z) {
+      const xs = p[1] === q[1] ? [p[0], q[0]] : [p[0] + ((q[0] - p[0]) * (z - p[1])) / (q[1] - p[1])];
+      for (const x of xs) [from, to] = [Math.min(from, x), Math.max(to, x)];
+    }
+    p = q;
+  }
+  return from <= to ? [from, to] : undefined;
+}
+
 /** Pieces smaller than this are left out, m² (twice the area). */
 const SLIVER = 1e-6;
+
+/** The corners of the two triangles of a cell, looking up. */
+const WHOLE = [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]] as const;
 
 /** The slope of the ground at (x, z) between the posts around it, as the x and z of an upward normal with y = 1. */
 function slopeAt(t: GroundTile, x: number, z: number): readonly [number, number] {
@@ -85,12 +107,31 @@ export function drape(...args: Parameters<typeof drapeSteps>): Draped {
   return step.value;
 }
 
-/** As `drape`, but it pauses after each row of cells and between the lists of the result, so that the caller can go on in the next frame. */
+/** As `drape`, but it pauses after each row of cells, so that the caller can go on in the next frame. */
 export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[], cx: number, cz: number, lift: { area: number; line: number }): Generator<undefined, Draped> {
-  const position: number[] = [];
-  const normal: number[] = [];
-  const colour: number[] = [];
-  const lines: number[] = [];
+  // (typed lists that double when they are full: a large object has some ten thousand corners)
+  let [position, normal, colour, paint] = [3, 3, 3, 2].map((n) => new Float32Array(n * 1024)) as [Float32Array, Float32Array, Float32Array, Float32Array];
+  let count = 0;
+  const longer = (list: Float32Array): Float32Array => {
+    const next = new Float32Array(2 * list.length);
+    next.set(list);
+    return next;
+  };
+  const add = (area: Laid, x: number, y: number, z: number, nx: number, ny: number, nz: number): void => {
+    if (2 * count === paint.length) [position, normal, colour, paint] = [longer(position), longer(normal), longer(colour), longer(paint)];
+    const [i, k, c] = [3 * count, 2 * count++, area.colour];
+    position[i] = x - cx;
+    position[i + 1] = y;
+    position[i + 2] = z - cz;
+    normal[i] = nx;
+    normal[i + 1] = ny;
+    normal[i + 2] = nz;
+    colour[i] = c[0];
+    colour[i + 1] = c[1];
+    colour[i + 2] = c[2];
+    paint[k] = area.line ? 1 : 0;
+    paint[k + 1] = area.stripes ? area.stripes[0] * x + area.stripes[1] * z + area.stripes[2] : NO_STRIPE;
+  };
   /** The slopes at the posts of each tile, which many pieces share. */
   const posts = tiles.map(() => new Map<number, readonly [number, number]>());
   for (const area of areas) {
@@ -118,15 +159,17 @@ export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[]
           const [ka, kb, kc, kd] = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v];
           const [nx, nz] = [ka * a[0] + kb * b[0] + kc * c[0] + kd * d[0], ka * a[1] + kb * b[1] + kc * c[1] + kd * d[1]];
           const long = Math.hypot(nx, 1, nz);
-          return [x - cx, (t.at(x, z) ?? 0) + up, z - cz, nx / long, 1 / long, nz / long] as const;
+          return [x, (t.at(x, z) ?? 0) + up, z, nx / long, 1 / long, nz / long] as const;
         });
         for (let k = 2; k < corners.length; k++)
-          for (const e of [corners[0]!, corners[k - 1]!, corners[k]!]) {
-            position.push(e[0], e[1], e[2]);
-            normal.push(e[3], e[4], e[5]);
-            colour.push(area.colour[0], area.colour[1], area.colour[2]);
-            lines.push(area.line ? 1 : 0);
-          }
+          for (const e of [corners[0]!, corners[k - 1]!, corners[k]!]) add(area, ...e);
+      };
+      /** The light and the height at the posts, for the cells that lie wholly in the area: most of them. */
+      const corner = (i: number, j: number): void => {
+        const [sx, sz] = post(i, j);
+        const long = Math.hypot(sx, 1, sz);
+        const [x, z] = [t.x0 + i * t.dx, t.z0 + j * t.dz];
+        add(area, x, (t.at(x, z) ?? 0) + up, z, sx / long, 1 / long, sz / long);
       };
       const range = (values: number[], from: number, step: number): [number, number] => [Math.max(0, Math.floor((Math.min(...values) - from) / step)), Math.min(t.n - 1, Math.floor((Math.max(...values) - from) / step))];
       const [j0, j1] = range(onTile.map((p) => p[1]), t.z0, t.dz);
@@ -134,9 +177,15 @@ export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[]
         const z = t.z0 + j * t.dz;
         const row = cutRing(cutRing(onTile, 0, -1, -z), 0, 1, z + t.dz);
         if (row.length < 3) continue;
+        const [top, bottom] = [chord(onTile, z), chord(onTile, z + t.dz)];
+        const [full0, full1] = top && bottom ? [Math.max(top[0], bottom[0]), Math.min(top[1], bottom[1])] : [Infinity, -Infinity];
         const [i0, i1] = range(row.map((p) => p[0]), t.x0, t.dx);
         for (let i = i0; i <= i1; i++) {
           const x = t.x0 + i * t.dx;
+          if (x >= full0 && x + t.dx <= full1) {
+            for (const [a, b] of WHOLE) corner(i + a, j + b);
+            continue;
+          }
           const cell = cutRing(cutRing(row, -1, 0, -x), 1, 0, x + t.dx);
           if (cell.length < 3) continue;
           // the two triangles of the cell: u + v up to 1, and beyond
@@ -148,13 +197,5 @@ export function* drapeSteps(areas: readonly Laid[], tiles: readonly GroundTile[]
       }
     }
   }
-  // (each takes a moment for a large object)
-  const out = { position: new Float32Array(position), normal: new Float32Array(), colour: new Float32Array(), lines: new Float32Array() };
-  yield;
-  out.normal = new Float32Array(normal);
-  yield;
-  out.colour = new Float32Array(colour);
-  yield;
-  out.lines = new Float32Array(lines);
-  return out;
+  return { position: position.slice(0, 3 * count), normal: normal.slice(0, 3 * count), colour: colour.slice(0, 3 * count), paint: paint.slice(0, 2 * count) };
 }
