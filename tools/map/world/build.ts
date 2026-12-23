@@ -227,18 +227,20 @@ const MANIFEST_KEYS: Readonly<Partial<Record<Layer, readonly string[]>>> = { ter
 
 /** What a build reads that holds OpenStreetMap data. */
 interface OsmInputs {
-  /** The layers the run builds. */
-  layers: ReadonlySet<Layer>;
   /** Roads and building sheets of the open data (tools/osm-import), and its addresses, which only the address layer holds. */
   open: readonly SourceFile[];
   /** Of these the roads file, which the rail paths are made from. */
   roads: readonly SourceFile[];
   addresses: readonly SourceFile[];
   additions: readonly AdditionsFile[];
+  /** The manifest's keys of the layers that the run builds. */
+  keys: ReadonlySet<string>;
+  /** Those of all jobs of the run that lanes can shape: a build of the terrain alone makes the road tiles of the package again. */
+  lanes: ReadonlySet<string>;
 }
 
 /** The inputs of an area: of open data its files in swisstopo's formats (not the rasters), and the additions read. */
-async function osmInputs(files: SwisstopoFiles, area: Rect, layers: ReadonlySet<Layer>, additions: readonly AdditionsFile[]): Promise<OsmInputs> {
+async function osmInputs(files: SwisstopoFiles, area: Rect, layers: ReadonlySet<Layer>, additions: readonly AdditionsFile[], jobs: readonly { id: string }[]): Promise<OsmInputs> {
   const isOpen = (f: SourceFile): boolean => !!files.open && (!files.open.mixed || !!f.entry.open);
   const sheets: SourceFile[] = [];
   for (const f of files.buildings.filter(isOpen)) {
@@ -246,24 +248,23 @@ async function osmInputs(files: SwisstopoFiles, area: Rect, layers: ReadonlySet<
     if (!env || rectsOverlap(env, area)) sheets.push(f);
   }
   const roads = files.roads.slice(0, 1).filter(isOpen);
-  return { layers, roads, open: [...roads, ...sheets], addresses: files.addresses.slice(0, 1).filter(isOpen), additions };
+  return { roads, open: [...roads, ...sheets], addresses: files.addresses.slice(0, 1).filter(isOpen), additions, keys: new Set([...layers].flatMap((l) => MANIFEST_KEYS[l] ?? [])), lanes: new Set(jobs.flatMap((j) => laneLayersOf(j.id))) };
 }
 
 /**
- * The manifest's `osmFiles` for the layers this run builds, empty for a layer without OpenStreetMap data, so that the
+ * The manifest's `osmFiles` for the layers this run writes, empty for a layer without OpenStreetMap data, so that the
  * merge takes out an older entry. `osm`: the layers that hold additions.
  */
 function osmFilesOf(inputs: OsmInputs, osm: OsmRecord | undefined, surveyedRails: boolean): OsmFiles {
   const record = (f: SourceFile) => ({ path: f.entry.path, sha256: f.entry.sha256!, size: f.entry.size });
   const out: OsmFiles = {};
-  for (const layer of inputs.layers)
-    for (const key of MANIFEST_KEYS[layer] ?? []) {
-      // the tracks come from the roads file alone; surveyed tracks only hold nothing of OpenStreetMap
-      // built without `--osm` on roads that have lanes: the entry of the build that read them stays
-      if (osm?.[key] && !inputs.additions.length) continue;
-      const open = key === 'rails' ? (surveyedRails ? [] : inputs.roads) : inputs.open;
-      out[key] = [...open, ...(key === 'address' ? inputs.addresses : []), ...(osm?.[key] ? inputs.additions : [])].filter((f) => f.entry.sha256).map(record);
-    }
+  for (const key of new Set([...inputs.keys, ...[...inputs.lanes].filter((k) => osm?.[k])])) {
+    // built without `--osm` on roads that have lanes: the entry of the build that read them stays
+    if (osm?.[key] && !inputs.additions.length) continue;
+    // the tracks come from the roads file alone; surveyed tracks only hold nothing of OpenStreetMap
+    const open = key === 'rails' ? (surveyedRails ? [] : inputs.roads) : inputs.open;
+    out[key] = [...open, ...(key === 'address' ? inputs.addresses : []), ...(osm?.[key] ? inputs.additions : [])].filter((f) => f.entry.sha256).map(record);
+  }
   return out;
 }
 
@@ -744,7 +745,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (nationalPlan) log(`national base: ${((plan.extent.maxE - plan.extent.minE) / 1000).toFixed(0)} × ${((plan.extent.maxN - plan.extent.minN) / 1000).toFixed(0)} km, levels 0-${NATIONAL_LEVELS - 1}, ${nationalCells.length} national road tiles`);
   log(`world build: ${(area.maxE - area.minE) / 1000} × ${(area.maxN - area.minN) / 1000} km, ${g.cols - (g.x0 ?? 0)} × ${g.rows - (g.y0 ?? 0)} roots of ${g.rootSize / 1000} km, ${g.levels} levels (${plan.levels.map((l) => `${l.size} m: ${levelCount(l.level)}`).join(', ')} terrain tiles), ${plan.cells.length} building/road tiles, ${plan.far.length} far tiles; ${jobs.length} jobs in this run, ${concurrency} at once -> ${out}`);
   // in this process the jobs share one set of open files: one at a time
-  const inputs = await osmInputs(files, area, layers, additions);
+  const inputs = await osmInputs(files, area, layers, additions, jobs);
   const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
   let run: RunSummary;
   try {
@@ -1043,14 +1044,16 @@ function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect:
 /** The layers whose files a job writes, of those that the lanes of OpenStreetMap can shape. */
 const LANE_LAYERS: Readonly<Record<string, readonly string[]>> = { roads: ['tunnels'], 'roads-tile': ['roads', 'roadLines'], terrain: ['terrain'], buildings: ['buildings'], ground: ['ground'], /* its level crossings have the heights of the roads */ rails: ['rails'] };
 
+/** The keys of LANE_LAYERS that a job writes, by its id. */
+const laneLayersOf = (id: string): readonly string[] => LANE_LAYERS[id.startsWith('roads:') ? 'roads-tile' : id.split(':')[0]!] ?? [];
+
 /** The manifest's `osm` entries of the layers that are made with the lanes and widths of OpenStreetMap, from the build state: the days of the extracts. */
 function lanesRecord(state: BuildState): OsmRecord {
   const out: Record<string, Set<string>> = {};
   for (const [id, { result }] of Object.entries(state.jobs)) {
     const dates = result.lanes as string[] | undefined;
     if (!dates) continue;
-    const kind = id.startsWith('roads:') ? 'roads-tile' : id.split(':')[0]!;
-    for (const layer of LANE_LAYERS[kind] ?? []) for (const d of dates) (out[layer] ??= new Set()).add(d);
+    for (const layer of laneLayersOf(id)) for (const d of dates) (out[layer] ??= new Set()).add(d);
   }
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)).map(([layer, dates]) => [layer, [...dates].sort()]));
 }
