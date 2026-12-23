@@ -85,6 +85,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D11 | Drive fast through a town. Look at the speed and the minimap for a moment. | You can read both at one glance. |
 | D12 | Drive as fast as you can straight over the middle of three roundabouts. Fly over them after that. | The car stays on the ground, or nearly. The islands are flat and tidy, without a step at the road. No tree stands in them. |
 | D13 | Settings, "World": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
+| D14 | Settings, "Driving and sound": paint the car black, white and strong yellow. Look at it from all sides in the sun and in the shade. | You see the shape of the black car. The white one does not glow. The yellow one looks like paint. |
+| D15 | Do D14 with both motorbikes. | The painted parts change together. The rider, the tyres and the metal stay as they are. |
 
 ## B: Motorbike
 
