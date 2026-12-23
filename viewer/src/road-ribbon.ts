@@ -1,5 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, type Mesh } from 'three';
-import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
+import { ROAD_LANES_CODE, ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { NAV_CLASSES, NAV_FLAG } from '../../tools/map/world/nav-format.ts';
 import type { NavGraph } from './route.ts';
 import type { Span } from './road-design.ts';
@@ -101,7 +101,7 @@ const styleOf = (code: number): number => Math.floor((code % ROAD_TUNNEL_CODE) /
 const isOpening = (style: number): boolean => style === ROAD_STYLE_CODES.opening || style === ROAD_STYLE_CODES['opening-motorway'];
 const isMotorway = (style: number): boolean => style === ROAD_STYLE_CODES.motorway || style === ROAD_STYLE_CODES['opening-motorway'];
 /** Whether a ribbon may be a carriageway beside its line: a motorway's, or by its lines and width an expressway's (the mesh holds the width as a Float32). */
-const isDivided = (style: number, half: number): boolean => isMotorway(style) || (half > EXPRESSWAY_WIDTH / 2 - 1e-3 && (style === ROAD_STYLE_CODES['lanes-edges'] || style === ROAD_STYLE_CODES.opening));
+const isDivided = (style: number, half: number): boolean => isMotorway(style) || (half > EXPRESSWAY_WIDTH / 2 - 1e-3 && (style === ROAD_STYLE_CODES['lanes-edges'] || style === ROAD_STYLE_CODES.edges || style === ROAD_STYLE_CODES.opening));
 
 export class RibbonDesign {
   readonly groups = new Map<number, Group>();
@@ -174,7 +174,7 @@ export class RibbonDesign {
       const b = stations.get(other);
       if (!b || !near(b) || ids.some((i) => stations.get(i) !== a && stations.get(i) !== b)) continue;
       const code = style.getY(ids[0]!);
-      const hit = match(this.graph, a, b, code >= ROAD_TUNNEL_CODE, styleOf(code), Math.sign(uv.getY(other) - uv.getY(ids[0]!)));
+      const hit = match(this.graph, a, b, code % ROAD_LANES_CODE >= ROAD_TUNNEL_CODE, styleOf(code), Math.sign(uv.getY(other) - uv.getY(ids[0]!)));
       if (!hit) {
         // A bounding box may contain unrelated roads or a sub-millimetre
         // terminal sliver. Only report uncertainty near an actual edit.

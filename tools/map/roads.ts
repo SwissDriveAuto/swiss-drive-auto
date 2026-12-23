@@ -149,7 +149,7 @@ export interface RoadLine {
 export const classWidthOf = (l: { width: number; classWidth?: number }): number => l.classWidth ?? l.width;
 
 export interface RoadAttributes {
-  /** The line's id; read only with measured widths. */
+  /** The line's id; read only with measured widths or with lanes. */
   uuid?: string | null;
   objektart: string;
   belagsart: string | null;

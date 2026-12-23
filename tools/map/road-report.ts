@@ -5,10 +5,13 @@
  * counts grade breaks, the vertical curvature a car feels (as vertical
  * acceleration at a speed), side-tilt flips and zero-length profile segments.
  * In a package with the road widths of the cadastral survey, also how much of
- * each class was measured and how the widths changed. The output has counts
- * and maxima only, no coordinates, so it can be shared.
+ * each class was measured and how the widths changed; in one with the lanes of
+ * OpenStreetMap, how much of each class was matched, in both directions, and
+ * what it got. The output has counts
+ * and maxima only, no coordinates, so it can be shared; but for `--unmatched`,
+ * which names the longest roads without a match.
  *
- *   node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]
+ *   node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--unmatched n] [--json]
  *
  * `--radius` keeps the lines with a point within that many metres of the
  * package origin (world packages: only the road tiles that reach it are
@@ -21,7 +24,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RoadCentreline, RoadJunction } from './types.ts';
 import { classWidthOf } from './roads.ts';
-import type { WidthStats } from './width-stats.ts';
+import type { MatchStats, UnmatchedRoad } from '../osm-additions/format.ts';
+import type { LaneWidthStats, WidthStats } from './width-stats.ts';
 import { STATE_FILE, type BuildState } from './world/schedule.ts';
 
 export interface ReportOptions {
@@ -276,10 +280,37 @@ export function readWidthStats(dir: string): WidthStats[] | undefined {
   return (JSON.parse(readFileSync(file, 'utf8')) as BuildState).jobs.roads?.result.widths as WidthStats[] | undefined;
 }
 
+export interface LaneReport {
+  /** Per file of additions. */
+  matching: { classes: MatchStats[]; unmatched: UnmatchedRoad[] }[];
+  widths: LaneWidthStats[];
+}
+
+/** The lanes of a package and how its roads were matched with OpenStreetMap, from the state of its build; undefined without them. */
+export function readLaneReport(dir: string): LaneReport | undefined {
+  const file = path.join(dir, STATE_FILE);
+  if (!existsSync(file)) return undefined;
+  const roads = (JSON.parse(readFileSync(file, 'utf8')) as BuildState).jobs.roads?.result;
+  return roads?.osm ? { matching: roads.matching as LaneReport['matching'], widths: roads.laneWidths as LaneWidthStats[] } : undefined;
+}
+
+function printLanes({ matching, widths }: LaneReport, unmatched: number): void {
+  const km = (m: number): string => (m / 1000).toFixed(1);
+  const share = (m: number, of: number): string => `${Math.round((100 * m) / (of || 1))} %`;
+  for (const { classes, unmatched: list } of matching)
+    for (const side of ['tlm', 'osm'] as const) {
+      console.log(side === 'tlm' ? 'roads of swissTLM3D that found their road in OpenStreetMap:' : 'roads of OpenStreetMap that a line of swissTLM3D found:');
+      for (const c of classes.filter((x) => x.side === side).sort((a, b) => b.length - a.length)) console.log(`  ${c.kind}: ${c.foundLines} of ${c.lines} lines, ${share(c.foundLength, c.length)} of ${km(c.length)} km; without a match ${c.lines - c.foundLines} lines, ${km(c.length - c.foundLength)} km; with lanes ${share(c.lanesLength, c.length)}${c.besideLength ? ` (${share(c.besideLength, c.length)} from the road before and after)` : ''}`);
+      if (unmatched) for (const u of list.filter((x) => x.side === side).slice(0, unmatched)) console.log(`    without a match: ${u.id} ${u.kind} ${u.length} m`);
+    }
+  console.log('lanes and widths from OpenStreetMap, as drawn (lanes in the direction of the line + against it):');
+  for (const w of widths) console.log(`  ${w.kind} (${w.width} m): lanes known ${share(w.lanes, w.length)} of ${km(w.length)} km, width as tagged ${share(w.tagged, w.length)}, width by the lanes ${share(w.byLanes, w.length)}; ${Object.entries(w.layouts).map(([k, v]) => `${k}: ${km(v)} km`).join(', ')}`);
+}
+
 function main(argv: string[]): void {
   const dir = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
   if (!dir) {
-    console.log('usage: node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--json]');
+    console.log('usage: node tools/map/road-report.ts <package dir> [--radius m] [--threshold pp] [--within m] [--speed km/h] [--min-width m] [--unmatched n] [--json]');
     process.exitCode = 1;
     return;
   }
@@ -291,8 +322,9 @@ function main(argv: string[]): void {
   const { lines, junctions } = readPackageRoads(dir, opt('radius', Infinity));
   const r = roadReport(lines, junctions, { threshold: opt('threshold', 5) / 100, within: opt('within', 10), speed: speed / 3.6, minWidth: opt('min-width', 3) });
   const widths = readWidthStats(dir);
+  const lanes = readLaneReport(dir);
   if (argv.includes('--json')) {
-    console.log(JSON.stringify({ ...r, ...(widths ? { widths } : {}) }, null, 2));
+    console.log(JSON.stringify({ ...r, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}) }, null, 2));
     return;
   }
   const f = (v: number, d = 1) => v.toFixed(d);
@@ -301,6 +333,7 @@ function main(argv: string[]): void {
   console.log(`vertical curvature (1/m over 2 m): per crossing max ${f(r.curvature.crossing, 4)} (p95 ${f(r.curvature.crossingP95, 4)}, ${r.curvature.crossingOver} crossings over 1/50 m), inside lines max ${f(r.curvature.inside, 4)} (p99 ${f(r.curvature.insideP99, 4)})`);
   console.log(`vertical acceleration at ${speed} km/h: across nodes max ${f(r.acceleration.crossing)} m/s², inside lines max ${f(r.acceleration.inside)} m/s²`);
   console.log(`side tilt: ${r.bank.flipsInside} sign flips inside lines, ${r.bank.flipsCrossing} across nodes; largest jump at a join ${f(r.bank.nodeJump * 100, 2)} %, steepest change ${f(r.bank.rate * 100, 2)} %/m`);
+  if (lanes) printLanes(lanes, opt('unmatched', 0));
   if (!widths) return;
   console.log('road widths from the cadastral survey (whole package; change against the class at 5, 25, 50, 75 and 95 % of the length):');
   for (const w of widths) {

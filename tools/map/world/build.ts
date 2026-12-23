@@ -34,7 +34,8 @@ import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
 import { OPEN_DATA_COLLECTION, withOsmCredit, withSurveyCredits } from '../../lib/source-terms.ts';
 import { readMeta } from '../../lib/geopackage-write.ts';
-import { ADDITIONS_VERSION } from '../../osm-additions/format.ts';
+import { ADDITIONS_VERSION, readMatching } from '../../osm-additions/format.ts';
+import { LANES_VERSION } from '../road-lanes.ts';
 import { addCounts, countLines, type ObjectCounts } from './objects.ts';
 import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
@@ -89,7 +90,8 @@ export interface WorldBuildOptions {
   levels?: number[];
   layers?: Layer[];
   /**
-   * Read the OpenStreetMap additions (tools/osm-additions) for the layer `objects`. Off by default: the layer is then
+   * Read the OpenStreetMap additions (tools/osm-additions): for the layer `objects`, and for the lanes and widths of the
+   * roads. Off by default: the roads are then as swissTLM3D and the survey have them, and the layer `objects` is
    * taken out, except in a world that is made from open data and has additions.
    */
   osm?: boolean;
@@ -257,6 +259,9 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     nationalPlan = { extent: nc.rect, inside: regionTest(nc.cells), levels: NATIONAL_LEVELS };
     nationKey = `:national=${hashOf(...nc.cells)}:${fingerprint(opts.national.heights)}`;
   }
+  const layers = new Set<Layer>(opts.layers ?? LAYERS);
+  /** What a layer needs of the additions: the objects, and with `--osm` the lanes of the roads that are drawn, cut into the terrain and painted on the ground. */
+  const readsLanes = !!opts.osm && (['objects', 'roads', 'terrain', 'ground'] as const).some((l) => layers.has(l));
   const plan = planWorld(area, origin, coverage, shape, inRegion, nationalPlan);
   // with the national base, imagery only for the region's tiles where some lies (the others show the game ground in every look)
   const imageryCells = new Set(files.imagery.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
@@ -269,9 +274,13 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(own, plan.layerLevel), rows: levelRows(own, plan.layerLevel) };
   const addressCsv = files.addresses[0];
   const boundaries = files.boundaries[0];
-  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}) };
+  const additions = readsLanes || (layers.has('objects') && files.open) ? additionsFor(files, area, plan.cells, !!opts.osm) : [];
+  // (the area of an import has none: its widths are from OpenStreetMap already)
+  const lanes = readsLanes ? additions.filter((a) => a.tables.road_attr) : [];
+  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}), ...(lanes.length ? { lanes: lanes.map((a) => a.file) } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
+  const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}` : '';
   // (the rings of an import are not moved, so its packages stay as they are; one with a strip of the other country can have both)
   const ringsKey = tlm && (!path.basename(tlm.file).startsWith('osm_') || hasMovedRings(await extractFirstEntry(tlm.file, log))) ? `:rings=${RINGS_VERSION}` : '';
   const coverKey = opts.survey ? `:cover=${COVER_VERSION},${opts.survey.cut.tables.cover},${opts.survey.cut.tables.coverage}` : '';
@@ -290,8 +299,6 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     }
     nationalCells.sort((a, b) => a.t.y - b.t.y || a.t.x - b.t.x);
   }
-  const layers = new Set<Layer>(opts.layers ?? LAYERS);
-  const additions = layers.has('objects') && (opts.osm || files.open) ? additionsFor(files, area, plan.cells, !!opts.osm) : [];
   if (layers.has('objects') && !additions.length) layers.delete('objects');
   /** Whether this build says what the layer `objects` holds: without `--osm`, nothing. */
   const ownsObjects = (opts.layers ?? LAYERS).includes('objects');
@@ -336,7 +343,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           },
     );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}${ringsKey}` : '';
+  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}${lanesKey}${ringsKey}` : '';
   const buildsRoads = layers.has('terrain') || layers.has('roads');
   const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
@@ -522,7 +529,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
@@ -642,6 +649,13 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   for (const j of jobs) {
     const from = j.kind === 'ground' ? survey?.ground : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
     if (from) j.notes = { ...j.notes, survey: from };
+  }
+  // the same for the lanes of OpenStreetMap; the matching is for the report only, so another one builds nothing
+  const lanesDates = [...new Set(lanes.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
+  const roadsOsm = tlm && (layers.has('terrain') || layers.has('roads')) ? lanesDates : (state.jobs.roads?.result.osm as string[] | undefined);
+  for (const j of jobs) {
+    const from = j.kind === 'ground' ? lanesDates : j.id === 'roads' || j.deps.includes('roads') ? roadsOsm : undefined;
+    if (from?.length) j.notes = { ...j.notes, osm: from, ...(j.id === 'roads' ? { matching: lanes.map((a) => readMatching(a.file)) } : {}) };
   }
 
   const preview = previewJobs(jobs, state, out);
@@ -900,9 +914,11 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const survey = surveyManifest(state);
   if (survey) manifest.survey = survey;
   manifest.attribution = withSurveyCredits(manifest.attribution, survey);
+  const lanes = lanesRecord(state);
+  if (Object.keys(lanes).length) manifest.osm = lanes;
   if (objects) {
     manifest.objects = objects;
-    manifest.osm = { objects: [...new Set(plan.cells.flatMap((c) => (built(`objects:${c.id}`)?.dates as string[] | undefined) ?? []))].sort() };
+    manifest.osm = { ...lanes, objects: [...new Set(plan.cells.flatMap((c) => (built(`objects:${c.id}`)?.dates as string[] | undefined) ?? []))].sort() };
   }
   // (also when the last object is gone: nothing else takes out a layer that no build writes)
   return writeMergedManifest(out, manifest, national.ownsObjects && !objects ? ['objects'] : []);
@@ -918,6 +934,21 @@ function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect:
     if (meta.version !== String(ADDITIONS_VERSION) || !tlm || meta.roads !== fingerprint(tlm)) throw new Error(`${path.basename(a.file)} was made ${meta.version === String(ADDITIONS_VERSION) ? 'from another swissTLM3D file' : 'by another version of the tool'}: cut it again (npm run blocks -- osm-cut) before the build`);
   }
   return list;
+}
+
+/** The layers whose files a job writes, of those that the lanes of OpenStreetMap can shape. */
+const LANE_LAYERS: Readonly<Record<string, readonly string[]>> = { roads: ['tunnels'], 'roads-tile': ['roads', 'roadLines'], terrain: ['terrain'], buildings: ['buildings'], ground: ['ground'] };
+
+/** The manifest's `osm` entries of the layers that are made with the lanes and widths of OpenStreetMap, from the build state: the days of the extracts. */
+function lanesRecord(state: BuildState): OsmRecord {
+  const out: Record<string, Set<string>> = {};
+  for (const [id, { result }] of Object.entries(state.jobs)) {
+    const dates = result.osm as string[] | undefined;
+    if (!dates) continue;
+    const kind = id.startsWith('roads:') ? 'roads-tile' : id.split(':')[0]!;
+    for (const layer of LANE_LAYERS[kind] ?? []) for (const d of dates) (out[layer] ??= new Set()).add(d);
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)).map(([layer, dates]) => [layer, [...dates].sort()]));
 }
 
 /** The manifest's `survey` entry from the build state: the cantons whose survey is in the ground, and in the roads with everything shaped by them (terrain, tunnels, buildings over a tunnel), or undefined without any. */
@@ -1028,7 +1059,10 @@ export async function writeMergedManifest(out: string, manifest: WorldManifest, 
   // a package built again without the survey no longer has it
   if (!manifest.survey) delete merged.survey;
   delete merged.raceBuild;
-  const osm: OsmRecord = { ...(old.osm as OsmRecord | undefined), ...manifest.osm };
+  const osm: OsmRecord = { ...(old.osm as OsmRecord | undefined) };
+  // (what this build says of them comes from the state of all its jobs)
+  for (const l of Object.values(LANE_LAYERS).flat()) delete osm[l];
+  Object.assign(osm, manifest.osm);
   for (const l of without) {
     delete merged[l];
     delete osm[l];

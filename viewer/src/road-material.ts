@@ -20,6 +20,8 @@
  *   through a gravelly verge), so it blends into the aerial imagery.
  * - with snow on the land (`vtSnow` of lighting.ts) a thin white edge outside
  *   the lanes and their lines; the lanes stay clear.
+ * - more or fewer lanes than the style has (style code plus ROAD_LANES_CODE
+ *   times their number): the lane lines and the wheel tracks follow them;
  * - in a tunnel (style code plus ROAD_TUNNEL_CODE): darker, in pools of
  *   light under the tube's lamps (tunnel-mesh.ts).
  *
@@ -29,7 +31,7 @@
  * v0.12 (no road coordinates) keep the plain unlit vertex colours.
  */
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
-import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
+import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_LANES_CODE, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { LAMP_SPACING } from './tunnel-mesh.ts';
 import { pavingData, pavingShader } from './paving.ts';
 import { SNOW_GLSL } from './ground-material.ts';
@@ -110,20 +112,32 @@ float vtDash(float v, float period, float on) {
   float w = max(fwidth(v), 1e-4);
   return clamp((vtDashInt(v + 0.5 * w, period, on) - vtDashInt(v - 0.5 * w, period, on)) / w, 0.0, 1.0);
 }
-float vtPaint(float style, float u, float v, float hw) {
+// lanes: in the direction of the line (on the right, u < 0) and against it; (0, 0): the ones the style always has
+float vtPaint(float style, float u, float v, float hw, vec2 lanes) {
   float p = 0.0;
   float edge = hw - 0.25;
   if (style == ${f(S['centre-dashed'])} || style == ${f(S['centre-dashed-edges'])}) p = max(p, vtLine(u, 0.0, 0.12) * vtDash(v, 9.0, 3.0));
-  if (style == ${f(S['centre-solid-edges'])}) p = max(p, vtLine(u, 0.0, 0.15));
-  if (style == ${f(S['lanes-edges'])}) p = max(p, vtLine(u, 0.0, 0.12) * vtDash(v, 9.0, 3.0));
+  if (style == ${f(S['centre-solid-edges'])}) {
+    if (lanes.x + lanes.y == 0.0) p = max(p, vtLine(u, 0.0, 0.15));
+    else p = max(p, vtLine(u, -edge + 2.0 * edge * lanes.x / (lanes.x + lanes.y), 0.15));
+  }
+  if (style == ${f(S['lanes-edges'])} && lanes.x + lanes.y == 0.0) p = max(p, vtLine(u, 0.0, 0.12) * vtDash(v, 9.0, 3.0));
+  if (style != ${f(S.motorway)} && lanes.x + lanes.y > 0.0) {
+    // the line between two lanes nearest to here, but not the one between the directions
+    float w = 2.0 * edge / (lanes.x + lanes.y);
+    float k = floor((u + edge) / w + 0.5);
+    if (k > 0.5 && k < lanes.x + lanes.y - 0.5 && (k != lanes.x || lanes.y == 0.0)) p = max(p, vtLine(u, -edge + k * w, 0.12) * vtDash(v, 9.0, 3.0));
+  }
   if (style == ${f(S['centre-dashed-edges'])} || style == ${f(S['centre-solid-edges'])} || style == ${f(S['lanes-edges'])} || style == ${f(S.edges)})
     p = max(p, max(vtLine(u, edge, 0.15), vtLine(u, -edge, 0.15)));
   if (style == ${f(S.motorway)}) {
-    // the carriageway's own left: edge line; two 3.75 m lanes; the hard shoulder on the right
+    // the carriageway's own left: edge line; 3.75 m lanes, two unless the code counts them; the hard shoulder on the right
     float left = hw - 0.6;
     p = max(p, vtLine(u, left, 0.2));
-    p = max(p, vtLine(u, left - 3.75, 0.15) * vtDash(v, 18.0, 6.0));
-    p = max(p, vtLine(u, left - 7.5, 0.25));
+    float n = lanes.x + lanes.y > 0.0 ? lanes.x + lanes.y : 2.0;
+    float k = floor((left - u) / 3.75 + 0.5);
+    if (k > 0.5 && k < n - 0.5) p = max(p, vtLine(u, left - 3.75 * k, 0.15) * vtDash(v, 18.0, 6.0));
+    p = max(p, vtLine(u, left - 3.75 * n, 0.25));
   }
   return p;
 }`;
@@ -132,6 +146,9 @@ const FRAGMENT_BODY = /* glsl */ `
   {
     float hw = vtStyle.x;
     float code = floor(vtStyle.y + 0.5);
+    float layout = floor(code / ${ROAD_LANES_CODE.toFixed(1)} + 0.001);
+    code -= ${ROAD_LANES_CODE.toFixed(1)} * layout;
+    vec2 lanes = vec2(mod(layout, 8.0), floor(layout / 8.0 + 0.01));
     float tunnel = step(${(ROAD_TUNNEL_CODE - 0.5).toFixed(1)}, code);
     code -= ${ROAD_TUNNEL_CODE.toFixed(1)} * tunnel;
     vtInTunnel = tunnel;
@@ -165,11 +182,17 @@ const FRAGMENT_BODY = /* glsl */ `
         float roll = texture2D(vtRoadTex, vec2(u * 0.61, vtUv.y * 0.085) + 0.12 * mid).a - 0.5;
         float lane = hw >= 2.5 ? hw * 0.5 : 0.0;
         float d = abs(au - lane);
-        if (style == ${f(S.motorway)}) d = min(abs(u - (hw - 0.6 - 1.875)), abs(u - (hw - 0.6 - 5.625)));
+        if (style == ${f(S.motorway)}) {
+          float n = layout > 0.0 ? lanes.x + lanes.y : 2.0;
+          d = abs(u - (hw - 0.6 - 3.75 * (clamp(floor((hw - 0.6 - u) / 3.75), 0.0, n - 1.0) + 0.5)));
+        } else if (layout > 0.0) {
+          float w = 2.0 * (hw - 0.25) / (lanes.x + lanes.y);
+          d = abs(u + hw - 0.25 - w * (clamp(floor((u + hw - 0.25) / w), 0.0, lanes.x + lanes.y - 1.0) + 0.5));
+        }
         float wheels = 1.0 - smoothstep(0.04, 0.62, abs(d - 0.8 + 0.22 * (mid - 0.5)));
         col *= 1.0 + 0.14 * roll + (0.5 - wheels) * (0.12 + 0.12 * mottling);
         // Keep the box-filtered stripe silhouette, with aggregate showing through the paint.
-        float paint = vtPaint(style, u, vtUv.y, hw);
+        float paint = vtPaint(style, u, vtUv.y, hw, lanes);
         float wear = smoothstep(0.2, 0.7, 0.5 * (fine2.r + mid));
         paint *= clamp(0.65 + 0.25 * wear + 0.52 * fleck, 0.35, 1.0);
         col = mix(col, vec3(0.72, 0.72, 0.70), paint);

@@ -10,10 +10,15 @@ import type { MarkingStyle } from './roads.ts';
 /** Lanes painted: in the direction of the line, and against it. */
 export type Lanes = readonly [forward: number, backward: number];
 
+/** Raise it when the rules here or in lane-tapers.ts change: only the packages built with `--osm` are then built again. */
+export const LANES_VERSION = 1;
+
 /** Width of a lane, m. */
 export const LANE_WIDTH = 3.5;
 /** No narrower lane is painted, m. */
 export const NARROWEST_LANE = 2.5;
+/** No more lanes are painted: the style code has three bits for each direction. */
+const MOST_LANES = 7;
 /** The lanes that the width of a class is made for; what is left of it are its shoulders. Streets have none. */
 const CLASS_LANES: Readonly<Record<string, number>> = { Autobahn: 2, Autostrasse: 2, Ausfahrt: 1, Einfahrt: 1, Raststaette: 1, Zufahrt: 2 };
 /** The classes of swissTLM3D that are ranges of the real width end here, m: lanes do not make a road wider than it was measured to be. */
@@ -28,15 +33,15 @@ export function laneWidth(kind: string, classWidth: number, a: OsmAttributes, ca
   const shoulders = kind in CLASS_LANES ? Math.max(0, classWidth - CLASS_LANES[kind]! * LANE_WIDTH) : 0;
   const byLanes = a.lanes ? a.lanes * LANE_WIDTH + shoulders : classWidth;
   if (a.width && a.width >= TAGGED.least * classWidth && a.width <= Math.min(Math.max(classWidth, byLanes), CLASS_END[kind] ?? Infinity) + TAGGED.more) return { width: a.width, source: 'tagged' };
-  // only a carriageway with one lane gets narrower than its class: that is made for two
-  const width = carriageway ? byLanes : Math.max(classWidth, Math.min(byLanes, CLASS_END[kind] ?? Infinity));
+  // only a carriageway of a motorway gets narrower than its class: that is made for two lanes, and one keeps the shoulders
+  const width = carriageway && kind === 'Autobahn' ? byLanes : Math.max(classWidth, Math.min(byLanes, CLASS_END[kind] ?? Infinity));
   return Math.abs(width - classWidth) < 0.05 ? undefined : { width: Math.round(width * 10) / 10, source: 'lanes' };
 }
 
 /** The lanes that fit into a width, or undefined where their number or their directions are not known (an odd lane of a two-way road is left out). */
 export function lanesThatFit(a: OsmAttributes, width: number): Lanes | undefined {
   if (!a.lanes) return undefined;
-  const room = Math.max(1, Math.floor(width / NARROWEST_LANE + 1e-6));
+  const room = Math.max(1, Math.min(MOST_LANES, Math.floor(width / NARROWEST_LANE + 1e-6)));
   if (a.oneWay) {
     const n = Math.min(a.lanes, room);
     return a.oneWay > 0 ? [n, 0] : [0, n];

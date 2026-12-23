@@ -169,6 +169,6 @@ export const movedRows = (gpkg: string, rows: readonly Row[], widths?: Widths): 
 
 /** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
 export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
-  const columns = [...(opts.tunnels ? TUNNEL_COLUMNS : ROAD_COLUMNS), ...(opts.widths ? ['uuid'] : [])];
+  const columns = [...(opts.tunnels ? TUNNEL_COLUMNS : ROAD_COLUMNS), ...(opts.widths || opts.lanes ? ['uuid'] : [])];
   return roadsOf(roadRowsInRect(gpkg, columns, rect, { ...(opts.widths ? { widths: opts.widths } : {}), optional: !!opts.tunnels }), opts);
 }
