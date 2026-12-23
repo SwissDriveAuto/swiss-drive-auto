@@ -94,6 +94,9 @@ import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
+import { createWallMaterial, type WallMaterial } from './wall-material.ts';
+import { WallBarriers, wallExtras } from './walls.ts';
+import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
@@ -272,13 +275,13 @@ export function checkWorld(manifest: unknown): WorldManifest {
   const m = manifest as unknown as WorldManifest;
   if (!isObject(m.origin) || !isObject(m.grid) || !Array.isArray(m.levels) || !isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('world: "origin", "grid", "levels" or "terrain" is missing');
   if (!m.terrain.tiles.some((t) => t[0] === 0)) throw new Error('world: no root terrain tile is built yet');
-  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files, m.objects?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
+  for (const pattern of [m.terrain.files, m.imagery?.files.replace('{set}', 'low'), m.buildings?.files, m.buildingsFar?.files, m.roads?.files, m.roadLines?.files, m.objects?.files, m.walls?.files]) if (pattern) packageUrl('/', tileFile(pattern, { level: 0, x: 0, y: 0 }));
   return m;
 }
 
 // ------------------------------------------------------------------ loaded items
 
-type ItemKind = 'terrain' | 'imagery' | 'buildings' | 'far' | 'roads' | 'lines' | 'objects' | 'ground';
+type ItemKind = 'terrain' | 'imagery' | 'buildings' | 'far' | 'roads' | 'walls' | 'lines' | 'objects' | 'ground';
 
 export type { GroundLookId };
 
@@ -297,6 +300,10 @@ const TROUBLE_MS = 60000;
 const TUNNEL_BUILD_MS = 3;
 /** Road centreline tiles within this of a point must be loaded before a vehicle may drive there, m. */
 const DRIVE_LINES_REACH = 100;
+/** So must the tiles of the walls this near: every racer meets the same ones, m. */
+const DRIVE_WALLS_REACH = 60;
+/** The walls are drawn as far as the roads, but no farther than this, m: beyond, they are a pixel high. */
+const WALLS_RADIUS = 800;
 /**
  * In a realistic race, so must the mapped street objects there, but a vehicle waits for them no longer than this, ms:
  * then it drives on without them, and the run is not one on the map's build (`objectsKnownAt`).
@@ -358,6 +365,8 @@ interface Item {
   islands?: Map<Ring, IslandPosts>;
   /** Terrain of a version 2 package: its mesh, how flat its patches are, and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
   thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
+  /** Walls: the meshes that this version knows. */
+  barriers?: { extras: WallExtras; mesh: Mesh }[];
   /** Buildings: count shown. */
   count?: number;
   /** Buildings: whether the walls carry facade attributes (absent in older tiles). */
@@ -594,6 +603,10 @@ export class WorldStreamer implements Scenery {
   private roadTiles: LayerTile[];
   private lineTiles: LayerTile[];
   private objectTiles: LayerTile[] = [];
+  private wallTiles: LayerTile[] = [];
+  /** The walls beside the roads: where they stop somebody, and their material (made with the first tile). */
+  private readonly barriers = new WallBarriers();
+  private wallMaterial: WallMaterial | undefined;
   private readonly wallMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
@@ -742,6 +755,7 @@ export class WorldStreamer implements Scenery {
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
     this.lineTiles = layerTiles(m, m.roadLines);
+    this.wallTiles = layerTiles(m, m.walls);
     this.setObjectTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.fittedLevel = m.levels.find((l) => l.roadsFitted)?.level ?? ROADS_FITTED_LEVEL_DEFAULT;
@@ -772,6 +786,7 @@ export class WorldStreamer implements Scenery {
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
+    opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.barriers });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     this.trains = new Trains((mat) => opts.graphics.fadeAtEdge(mat));
@@ -950,6 +965,7 @@ export class WorldStreamer implements Scenery {
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
     this.lineTiles = layerTiles(m, m.roadLines);
+    this.wallTiles = layerTiles(m, m.walls);
     this.setObjectTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.readTunnels(m.tunnels?.files ?? []);
@@ -1237,6 +1253,21 @@ export class WorldStreamer implements Scenery {
     this.lights.setShare(rules.streetLamps.share);
     this.network.railsSolid = rules.bridgeRails.solid;
     this.setIslands(rules.roundabouts.solid);
+    this.barriers.setRule('wall', rules.walls);
+    this.barriers.setRule('island', rules.islandWalls);
+    for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
+  }
+
+  private showWalls(it: Item): void {
+    for (const { extras, mesh } of it.barriers ?? []) mesh.visible = this.barriers.isShown(extras.walls);
+  }
+
+  private makeWallMaterial(): WallMaterial {
+    const made = createWallMaterial(this.opts.renderer.capabilities.getMaxAnisotropy());
+    // (before the light of the world, as for the roofs)
+    snowOn(made.material);
+    this.opts.graphics.fadeAtEdge(made.material);
+    return made;
   }
 
   /** Places the street's objects around (x, z) now, from all that is loaded: before the camera is there, or before a vehicle that waited drives on. */
@@ -1694,6 +1725,7 @@ export class WorldStreamer implements Scenery {
       ['buildings', this.buildingTiles, b.buildingRadius, 500],
       ['far', this.farTiles, this.farBuildings ? b.farRadius : -1, 1500],
       ['roads', this.roadTiles, b.roadRadius, 300],
+      ['walls', this.wallTiles, Math.min(b.roadRadius, WALLS_RADIUS), 350],
     ] as const)
       for (const t of selectLayer(tiles, p, radius, HYSTERESIS, (id) => loaded(`${kind}:${id}`))) {
         const d = boxDistance(t.box, p.x, p.y, p.z);
@@ -1707,6 +1739,9 @@ export class WorldStreamer implements Scenery {
     // and those a vehicle there waits for (drivableAt), whatever their height
     for (const t of this.lineTiles)
       if (!wanted.has(`lines:${t.id}`) && boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_LINES_REACH) wanted.set(`lines:${t.id}`, { kind: 'lines', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
+    // the walls that stop it there
+    for (const t of this.wallTiles)
+      if (boxDistanceXz(t.box, focus.x, focus.z) <= DRIVE_WALLS_REACH) wanted.set(`walls:${t.id}`, { kind: 'walls', id: t.id, file: t.file, box: t.box, priority: 0, bytes: 0 });
     // what is mapped beside all of them, and a little beyond
     for (const t of selectLayer(this.objectTiles, { x: focus.x, y: focus.y, z: focus.z }, LINES_RADIUS + OBJECTS_MARGIN, HYSTERESIS, (id) => loaded(`objects:${id}`)))
       wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: boxDistanceXz(t.box, focus.x, focus.z) * 0.5, bytes: 0 });
@@ -2064,6 +2099,24 @@ export class WorldStreamer implements Scenery {
       });
       this.opts.graphics.adoptTerrain(obj);
     }
+    if (it.kind === 'walls') {
+      const mats = (this.wallMaterial ??= this.makeWallMaterial());
+      const known: { extras: WallExtras; mesh: Mesh }[] = [];
+      obj.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh) return;
+        (m.material as Material).dispose();
+        m.material = mats.material;
+        const extras = wallExtras(m);
+        // (a kind of a later version is neither drawn nor solid)
+        if (extras) known.push({ extras, mesh: m });
+        else m.visible = false;
+        it.bytes += m.geometry.getAttribute('position').count * 36 + (m.geometry.index?.array.byteLength ?? 0);
+      });
+      it.barriers = known;
+      this.showWalls(it);
+      this.opts.graphics.adoptBuildings(obj);
+    }
     obj.traverse((o) => (o.matrixAutoUpdate = false));
   }
 
@@ -2107,6 +2160,7 @@ export class WorldStreamer implements Scenery {
     obj.visible = false;
     if (it.kind === 'roads') this.roads.add(obj);
     else this.root.add(obj);
+    if (it.barriers) this.barriers.addTile(it.id, it.barriers);
     it.state = 'ready';
     this.loadedBytes += it.bytes;
     this.counters.loaded++;
@@ -2277,9 +2331,9 @@ export class WorldStreamer implements Scenery {
         }
       it.object.visible = !all && wanted.has(it.key);
     }
-    // roads: only over terrain fitted to them
+    // roads and the walls beside them: only over terrain fitted to the roads
     for (const it of this.items.values()) {
-      if (it.kind !== 'roads' || it.state !== 'ready' || !it.object) continue;
+      if ((it.kind !== 'roads' && it.kind !== 'walls') || it.state !== 'ready' || !it.object) continue;
       let ok = wanted.has(it.key);
       if (ok)
         for (const t of shownTerrain) {
@@ -2291,7 +2345,7 @@ export class WorldStreamer implements Scenery {
           }
         }
       it.object.visible = ok;
-      if (!ok) continue;
+      if (!ok || it.kind === 'walls') continue;
       const data = this.network.bridgeTile(it.id);
       const detail = boxDistanceXz(it.box, p.x, p.z) < 300;
       if (it.bridge && (it.bridge.data !== data || it.bridge.detail !== detail)) {
@@ -2355,13 +2409,14 @@ export class WorldStreamer implements Scenery {
     } else if (it.object) {
       it.object.removeFromParent();
       this.opts.graphics.release(it.object);
+      if (it.kind === 'walls') this.barriers.removeTile(it.id);
       if (it.kind === 'buildings') {
         let k = 0;
         while (this.opts.world.remove(`buildings/${it.id}/${k}`)) k++;
       }
       if (it.game) this.setGame(it, undefined);
       it.shown?.dispose();
-      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : []);
+      disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : it.kind === 'walls' && this.wallMaterial ? [this.wallMaterial.material] : []);
       for (const m of it.materials ?? []) m.dispose();
     }
     if (it.state === 'ready') this.loadedBytes -= it.bytes;
@@ -2389,6 +2444,7 @@ export class WorldStreamer implements Scenery {
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();
     this.roadMats.dispose();
+    this.wallMaterial?.dispose();
     this.facadeMats.dispose();
     this.wallMat.dispose();
     this.roofMat.dispose();
@@ -2401,6 +2457,7 @@ export class WorldStreamer implements Scenery {
     if (!this.lineTiles.length) return t('world.drive.noRoads');
     return {
       roads: this.network,
+      barriers: this.barriers,
       around: (x, z) => this.linesAround(x, z),
       collarRoofAt: (x, z, y, level) => this.tunnels?.collarRoofAt(x, z, y, level),
     };
@@ -2448,7 +2505,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels), in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
+   * tunnels) and the walls beside them, in a realistic race the land cover that places its obstacles too, and for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
    * is not waited for. Outside the package's tiles there is nothing to wait for.
    */
   drivableAt(x: number, z: number): DriveData {
@@ -2482,6 +2539,11 @@ export class WorldStreamer implements Scenery {
     for (const lt of this.lineTiles) {
       if (boxDistanceXz(lt.box, x, z) > DRIVE_LINES_REACH) continue;
       const key = `lines:${lt.id}`;
+      if (has(key) && this.isLost(key)) data.lost.push(key);
+    }
+    for (const wt of this.wallTiles) {
+      if (boxDistanceXz(wt.box, x, z) > DRIVE_WALLS_REACH) continue;
+      const key = `walls:${wt.id}`;
       if (has(key) && this.isLost(key)) data.lost.push(key);
     }
     if (this.obstaclesAwaited && this.obstaclesStand) {

@@ -41,10 +41,10 @@ export function fbm(x: number, y: number, cells: number, octaves: number, seed: 
   return sum / norm;
 }
 
-/** Distances to the nearest and second-nearest feature point of a tiling cellular pattern, and the nearest cell's hash. */
-export function cellular(x: number, y: number, cells: number, seed: number): { f1: number; f2: number; id: number } {
+/** Distances to the nearest and second-nearest feature point of a tiling cellular pattern (`cells` along x, `rows` along y), and the nearest cell's hash. */
+export function cellular(x: number, y: number, cells: number, seed: number, rows = cells): { f1: number; f2: number; id: number } {
   const fx = x * cells;
-  const fy = y * cells;
+  const fy = y * rows;
   const ix = Math.floor(fx);
   const iy = Math.floor(fy);
   let f1 = 9;
@@ -53,7 +53,7 @@ export function cellular(x: number, y: number, cells: number, seed: number): { f
   for (let j = -1; j <= 1; j++)
     for (let i = -1; i <= 1; i++) {
       const cx = wrap(ix + i, cells);
-      const cy = wrap(iy + j, cells);
+      const cy = wrap(iy + j, rows);
       const px = ix + i + hash(cx, cy, seed);
       const py = iy + j + hash(cx, cy, seed + 1);
       const d = Math.hypot(px - fx, py - fy);

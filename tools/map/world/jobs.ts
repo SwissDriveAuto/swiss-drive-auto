@@ -16,6 +16,7 @@
  * - `roads-tile`: the road mesh and the centreline file of one road tile.
  * - `far`: one far-building tile of boxes.
  * - `objects`: the crossings, lamps and other single objects of one road tile (objects.ts).
+ * - `walls`: the walls beside the roads of one road tile (../walls.ts).
  * - `ground`: the land-cover image of one terrain tile (ground.ts).
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
  * - `border`: the national border of the whole area, for the minimap.
@@ -32,7 +33,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import { boundingRect, pad, pointsBox, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, pointsBox, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
@@ -67,6 +68,10 @@ import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
 import { placeParking, type ParkingCounts } from './parking.ts';
+import { buildWalls, WALLS_MARGIN } from '../walls.ts';
+import { wallFaces } from '../wall-faces.ts';
+import { closedRings } from '../road-rings.ts';
+import { WALL_COLOUR as WALLS_COLOUR, WALLS_FILES, type WallExtras } from './walls-format.ts';
 import { OBJECTS_FILES, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectsFile } from './objects-format.ts';
 import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
@@ -133,6 +138,7 @@ export type JobDef =
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; /** The shards of the tile and those around it. */ around: string[]; additions: { file: string; date: string }[] }
+  | { kind: 'walls'; id: string; rect: Rect; /** The shards of the tile and those around it. */ shards: string[] }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
@@ -255,6 +261,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return groundJob(def, ctx);
     case 'objects':
       return objectsJob(def, ctx);
+    case 'walls':
+      return wallsJob(def, ctx);
     case 'nav':
       return navJob(def, ctx);
     case 'address':
@@ -1072,6 +1080,84 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const json = JSON.stringify({ format: OBJECTS_FORMAT, version: OBJECTS_VERSION, objects: r.objects } satisfies ObjectsFile);
   await put(path.join(ctx.out, file), json);
   return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
+}
+
+// ------------------------------------------------------------------ walls
+
+/** The thickness of a wall that a source has as a line only, m: of the survey, and of swissTLM3D (large walls). */
+const LINE_WALL = 0.3;
+const TLM_WALL = 0.5;
+/** How far around a tile the lines of its walls are read, m. */
+const WALL_EDGES = 200;
+/** How far beyond the margin of the walls the terrain is read, m: to both sides of a wall, whole posts. */
+const WALL_TERRAIN = 12;
+
+/** The islands of roundabouts: the land inside their rings. */
+function roundaboutIslands(gpkg: string, rect: Rect, widths: Map<string, RoadWidth> | undefined): Polygon[] {
+  const rows = roadRowsInRect(gpkg, ['uuid', 'kreisel'], rect, { ...(widths ? { widths } : {}), optional: true }) as { uuid: string; kreisel: string | null; geom: Uint8Array }[];
+  const lines = rows.filter((r) => r.kreisel === 'Wahr').flatMap((r) => parseGpkgLines(r.geom).map((points, i) => ({ id: `${r.uuid}#${i}`, points, width: 0 })));
+  return closedRings(lines).map((ring) => [
+    ring.flatMap(({ line, flip }) => {
+      const pts = sourceLine(line.points).pts.map(([e, n]): [number, number] => [e, n]);
+      return flip ? pts.reverse() : pts;
+    }),
+  ]);
+}
+
+async function wallsJob(def: Extract<JobDef, { kind: 'walls' }>, ctx: JobContext): Promise<JobResult> {
+  const file = WALLS_FILES.replace('{x}_{y}', def.id);
+  const nothing = async (): Promise<JobResult> => {
+    // one from an earlier build
+    await rm(path.join(ctx.out, file), { force: true });
+    return { files: [], bytes: 0, walls: 0, triangles: 0 };
+  };
+  const { heights } = worker(ctx);
+  if (!ctx.roadsFile || !heights.covers(def.rect)) return nothing();
+  const gpkg = await roadsOfBuild(ctx, ctx.roadsFile);
+  const read = pad(def.rect, WALLS_MARGIN);
+  const shapes = (source: string, table: string, rect = read) => featuresInRect(source, table, [], rect, 'geom', { optional: true }).flatMap((r) => (r.geom instanceof Uint8Array ? [parseGpkg(r.geom)] : []));
+  const flat = (l: ArrayLike<number>): P2[] => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!]);
+  const cover = coverOf(ctx, gpkg);
+  // most lines of the survey are the edges of a wall (read further, so that two tiles find the same walls)
+  const edges = ctx.survey ? wallFaces(shapes(ctx.survey.file, 'wall_line', pad(def.rect, WALL_EDGES)).flatMap((g) => g.lines.map(flat))) : undefined;
+  const areas = ctx.survey ? [...shapes(ctx.survey.file, 'wall_area').flatMap((g) => g.polygons), ...edges!.areas] : [];
+  const surveyed = (edges?.lines ?? []).map((points) => ({ points, width: LINE_WALL }));
+  // the large walls of swissTLM3D where the survey has no data
+  const large = shapes(gpkg, 'tlm_bauten_mauer').flatMap((g) => g.lines.map((l) => ({ points: flat(l), width: TLM_WALL }))).filter((l) => !cover || !l.points.some(([e, n]) => cover.covered(e, n)));
+  if (!areas.length && !surveyed.length && !large.length) return nothing();
+  const net = await loadShards(def.shards);
+  if (!net.lines.length) return nothing();
+  const spacing = 2;
+  const around = pad(read, WALL_TERRAIN);
+  const { grid } = await heights.read(pad(around, 2 * spacing), spacing);
+  if (grid.data.some((v) => Number.isNaN(v))) applyFill(grid, await fillOf(ctx));
+  const ground = new TerrainPosts(around, spacing, grid);
+  const fitted = new TerrainPosts(around, spacing, grid);
+  fitTerrainToRoads(fitted, net);
+  const r = buildWalls(def.rect, ctx.origin, {
+    areas,
+    lines: [...surveyed, ...large],
+    net,
+    ground,
+    fitted,
+    buildings: shapes(gpkg, 'tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
+    islands: [...(cover?.areas(read) ?? []).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])), ...roundaboutIslands(gpkg, read, widthsOf(ctx))],
+    built: builtShareOf(ctx, gpkg),
+  });
+  if (!r.meshes.length) return nothing();
+  const nodes = r.meshes.map(({ kind, mesh, sides }): SceneNode => ({ name: `walls/${def.id}/${kind}`, mesh, material: 'walls', color: WALLS_COLOUR, extras: { kind: 'walls', tile: def.id, walls: kind, sides } satisfies WallExtras }));
+  const glb = writeGlb(nodes, GENERATOR);
+  await put(path.join(ctx.out, file), glb);
+  const boxes = r.meshes.map((m) => m.mesh.bounds());
+  return {
+    files: [file],
+    bytes: glb.byteLength,
+    walls: Math.max(1, Math.round(r.length)),
+    triangles: r.meshes.reduce((s, m) => s + m.mesh.triangleCount, 0),
+    minY: Math.min(...boxes.map((b) => b.min[1])),
+    maxY: Math.max(...boxes.map((b) => b.max[1])),
+    counts: r.counts,
+  };
 }
 
 // ------------------------------------------------------------------ far buildings

@@ -167,7 +167,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.parkedCars.choice.many': 'Çok',
   'settings.option.parkedCars.choice.few': 'Az',
   'settings.option.parkedCars.choice.none': 'Yok',
-  'settings.option.guardrails.label': 'Bariyerler: köprüler aracı yolda tutar',
+  'settings.option.guardrails.label': 'Bariyerler ve duvarlar: aracı yolda tutarlar',
   'settings.option.guardrails.note': 'serbest sürüş; kapalı: araç içlerinden geçer; yarışlarda her zaman tutarlar',
   'settings.option.roadHumps.label': 'Dönel kavşaklar ve hız tümsekleri: ağaçlar ve tepecikler yolda engel olur',
   'settings.option.roadHumps.note': 'serbest sürüş; kapalı: araç düz zeminde dümdüz üzerinden geçer; yarışlarda “Gerçekçi yarışlar” belirler',

@@ -62,7 +62,7 @@ export interface Options {
   treeCollisions: boolean;
   /** Free drives: how many of the parked cars stand along town streets: 0 many, 1 few, 2 none (obstacles.ts `PARKED_CARS_CHOICES`). */
   parkedCars: number;
-  /** Free drives: the guardrails of bridges stop the vehicle; in races they always do. */
+  /** Free drives: the guardrails of bridges and the walls beside the roads stop the vehicle; in races they always do. */
   guardrails: boolean;
   /** Free drives: the trees and mounds of roundabouts stand (and later the humps of the roads); off: a clear, level way. */
   roadHumps: boolean;

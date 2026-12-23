@@ -58,8 +58,8 @@ export interface StitchOptions {
   has?: (block: string, file: string) => boolean;
 }
 
-const LAYERS = ['buildings', 'buildingsFar', 'roads', 'roadLines', 'objects'] as const;
-const LAYER_SHIFT: Record<(typeof LAYERS)[number], Shift> = { buildings: 'glb', buildingsFar: 'glb', roads: 'glb', roadLines: 'road-lines', objects: 'objects' };
+const LAYERS = ['buildings', 'buildingsFar', 'roads', 'roadLines', 'objects', 'walls'] as const;
+const LAYER_SHIFT: Record<(typeof LAYERS)[number], Shift> = { buildings: 'glb', buildingsFar: 'glb', roads: 'glb', roadLines: 'road-lines', objects: 'objects', walls: 'glb' };
 export const GRAPH_FILE = 'nav/graph.json';
 export const PLACES_FILE = 'nav/places.json';
 const BLOCK_FILE = /^blocks\/(\d{4}-\d{4})\/(.+)$/;
