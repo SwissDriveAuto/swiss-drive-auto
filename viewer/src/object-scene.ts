@@ -18,8 +18,8 @@ import { drape, type GroundTile } from './object-drape.ts';
 import { cornersOf, onPlot, plotOf, toWorld, type Plot } from './object-plot.ts';
 import { snowOn } from './snow-cover.ts';
 
-/** How far from the camera (in plan, from the edge) flat areas and standing parts are drawn, m. */
-const REACH = { ground: 1500, standing: 450 } as const;
+/** How far from the camera (in plan, from the edge) flat areas, standing parts and painted lines are drawn, m. Farther away a line is much thinner than a pixel and would only flicker. */
+const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
 /** The camera moves this far before the objects around it are chosen again, m. */
 const REFRESH = 20;
 /** Time to lay areas on the ground, per frame, ms. */
@@ -46,8 +46,8 @@ interface Entry {
   radius: number;
   box: { minX: number; maxX: number; minZ: number; maxZ: number };
   mesh?: Mesh<BufferGeometry, Material>;
-  /** The tiles the mesh lies on. */
-  tiles: string;
+  /** What the mesh was laid for: the tiles it lies on, and whether with its lines. */
+  laid: string;
 }
 
 /** The look of an area on the ground: the colours of its corners, a little uneven like grass and worn paint, and drawn before the ground it lies on. */
@@ -154,7 +154,7 @@ export class ObjectScene {
       const corners = cornersOf(plot, beside);
       const [xs, zs] = [corners.map((c) => c[0]), corners.map((c) => c[1])];
       const box = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-      return [{ object, plot, parts, bare: type.bare, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, tiles: '' }];
+      return [{ object, plot, parts, bare: type.bare, radius: Math.hypot(plot.size[0] / 2 + beside, plot.size[1] / 2 + beside), box, laid: '' }];
     });
     if (unknown.size) console.info(`[placed objects] types this viewer does not have, kept and not drawn: ${[...unknown].join(', ')}`);
     for (const gone of before.values()) this.drop(gone);
@@ -202,24 +202,27 @@ export class ObjectScene {
     let all = true;
     for (const e of this.near) {
       const tiles = ground.drawnGround(e.box);
-      const key = tiles.map((t) => t.id).join(' ');
-      if (key === e.tiles) continue;
+      const lines = away(e) < REACH.lines;
+      const key = tiles.length ? `${lines ? 'lines ' : ''}${tiles.map((t) => t.id).join(' ')}` : '';
+      if (key === e.laid) continue;
       if (performance.now() - start > LAY_MS) {
         all = false;
         break;
       }
-      this.lay(e, tiles.map((t) => t.heights));
-      e.tiles = key;
+      this.lay(e, tiles.map((t) => t.heights), lines);
+      e.laid = key;
     }
     this.last.drawn = all ? ground.drawnVersion : -1;
-    this.stand(ground, this.near.filter((e) => away(e) < REACH.standing));
+    // (not in every frame while there is still something to lay)
+    if (chosen || all) this.stand(ground, this.near.filter((e) => away(e) < REACH.standing));
   }
 
-  private lay(e: Entry, tiles: readonly GroundTile[]): void {
+  private lay(e: Entry, tiles: readonly GroundTile[], lines: boolean): void {
     this.drop(e);
-    if (!e.parts.ground?.length || !tiles.length) return;
+    const areas = e.parts.ground?.filter((a) => lines || !a.line);
+    if (!areas?.length || !tiles.length) return;
     const { x, z } = e.plot;
-    const d = drape(e.parts.ground.map((a) => ({ ring: a.ring.map(([lx, lz]) => toWorld(e.plot, lx, lz)), colour: a.colour, line: !!a.line })), tiles, x, z, LIFT);
+    const d = drape(areas.map((a) => ({ ring: a.ring.map(([lx, lz]) => toWorld(e.plot, lx, lz)), colour: a.colour, line: !!a.line })), tiles, x, z, LIFT);
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(d.position, 3));
     g.setAttribute('normal', new BufferAttribute(d.normal, 3));
@@ -241,7 +244,7 @@ export class ObjectScene {
     e.mesh?.removeFromParent();
     e.mesh?.geometry.dispose();
     delete e.mesh;
-    e.tiles = '';
+    e.laid = '';
   }
 
   /** Puts the standing parts of the objects on the ground, equal ones as instances. */
