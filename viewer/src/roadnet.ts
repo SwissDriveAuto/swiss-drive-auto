@@ -512,8 +512,8 @@ export class RoadNetwork {
    * plus cross-fall), blending into the terrain over ROAD_BLEND m beside it;
    * on a junction patch the patch as drawn; where roads overlap, the one
    * drawn on top (paved over unpaved, then the wider; else the nearest), of those at the wheels when others
-   * cross far above or below. In a tunnel its deck; over a low
-   * tunnel the wheels choose the level (`tunnelAt`). A bridge deck within
+   * cross far above or below. In a tunnel its deck; over a low tunnel the
+   * wheels choose the level (`tunnelAt`). A bridge deck within
    * `reach` above the wheels wins over the ground below it. A junction or a
    * road that is not marked as a bridge, but stands more than `reach` above
    * the wheels and the terrain, is overhead: the car drives under it. Without
@@ -562,12 +562,9 @@ export class RoadNetwork {
     }
     let deck: number | undefined;
     let best: { w: number; d: number; y: number; top: number; near: boolean } | undefined;
-    // a road at the wheels goes before one that crosses more than `reach` above or below them (next to the mouth of a low underpass)
-    const near = (y: number): boolean => Math.abs(y - nearY) <= reach;
     const overhead = (y: number): boolean => terrain !== undefined && y > nearY + reach && y > terrain + reach;
-    // a junction inside the tunnel under the wheels
-    const buried = (y: number): boolean => terrain !== undefined && y < nearY - reach && y < terrain - reach && this.tubeAt(x, z, y) !== undefined;
-    const patch = this.junctionAt(x, z, (y) => overhead(y) || buried(y));
+    // not a junction inside the tunnel under the wheels either
+    const patch = this.junctionAt(x, z, (y) => overhead(y) || (terrain !== undefined && y < nearY - reach && y < terrain - reach && this.tubeAt(x, z, y) !== undefined));
     if (patch !== undefined) best = { w: 1, d: 0, y: patch, top: Infinity, near: patch >= nearY - reach };
     this.forEachNear(x, z, 0, (s) => {
       const surf = this.surfaces[s.line];
@@ -588,7 +585,8 @@ export class RoadNetwork {
       const w = d <= surf.ext ? 1 : 1 - (d - surf.ext) / ROAD_BLEND;
       // where roads overlap the car is on the one drawn on top (paved over unpaved, then the wider), else the nearest
       const top = w === 1 ? (s.surface === 'paved' ? 1000 : 0) + s.half : 0;
-      const level = w === 1 && near(y);
+      // a road at the wheels goes before one that crosses more than `reach` above or below them (next to the mouth of a low underpass)
+      const level = w === 1 && Math.abs(y - nearY) <= reach;
       if (best && level !== best.near ? level : !best || top > best.top || (top === best.top && (w > best.w || (w === best.w && d < best.d)))) best = { w, d, y, top, near: level };
     });
     // without terrain (too steep to stand on) only the road itself carries the car
