@@ -169,6 +169,8 @@ export function takeLanes(link: NetLine, a: NetLine, b: NetLine): void {
   const from = a.width <= b.width ? a : b;
   if (link.surface !== 'paved' || a.kind !== link.kind || b.kind !== link.kind || from.width <= link.width) return;
   link.classWidth ??= link.width;
+  if (from.widthSource) link.widthSource = from.widthSource;
+  else delete link.widthSource;
   link.width = from.width;
   link.ext += from.hw - link.hw;
   link.hw = from.hw;

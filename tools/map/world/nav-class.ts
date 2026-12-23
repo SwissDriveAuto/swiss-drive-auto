@@ -1,6 +1,6 @@
 /** What a road line is for a route: its class, who may use it and in which direction. */
 import { isMotorwayAccess } from '../roads.ts';
-import { NAV_FLAG, type NavClass } from './nav-format.ts';
+import { CLASS_OF, NAV_FLAG, type NavClass } from './nav-format.ts';
 
 /** The swissTLM3D road attributes the layer reads. */
 export interface NavRoadAttributes {
@@ -14,27 +14,6 @@ export interface NavRoadAttributes {
   verkehrsbedeutung?: string | null;
 }
 
-const CLASS_OF: Readonly<Record<string, NavClass>> = {
-  Autobahn: 'motorway',
-  Autostrasse: 'expressway',
-  Einfahrt: 'ramp',
-  Ausfahrt: 'ramp',
-  '10m Strasse': 'road10',
-  '8m Strasse': 'road8',
-  '6m Strasse': 'road6',
-  '4m Strasse': 'road4',
-  Verbindung: 'link',
-  '3m Strasse': 'road3',
-  Zufahrt: 'access',
-  Dienstzufahrt: 'access',
-  Platz: 'square',
-  Raststaette: 'square',
-  '2m Weg': 'path2',
-  '2m Wegfragment': 'path1',
-  '1m Weg': 'path1',
-  '1m Wegfragment': 'path1',
-  'Markierte Spur': 'trail',
-};
 const MOTOR_ONLY = new Set<NavClass>(['motorway', 'expressway', 'ramp']);
 export const NO_CARS = new Set<NavClass>(['path2', 'path1', 'trail']);
 const CARRIED = new Set(['Bruecke', 'Bruecke mit Galerie', 'Bruecke mit Treppe', 'Gedeckte Bruecke', 'Steg', 'Staudamm', 'Staumauer, Wehr']);

@@ -66,6 +66,8 @@ export class FakeNode extends FakeTarget {
   /** Refuses the focus, as a button in a disabled group. */
   refuses = false;
   dataset: Record<string, string> = {};
+  value = '';
+  style = { setProperty: (): void => {} };
   /** Laid out (the settings page skips controls that are not). */
   get offsetParent(): object | null {
     return this.hidden || (this.parent && !this.parent.offsetParent) ? null : {};

@@ -248,6 +248,8 @@ export const STREAM_BUDGETS: Record<Quality, StreamBudget> = {
 
 /** Road centrelines (for driving and the nearest road) within this distance of the player, m. */
 const LINES_RADIUS = 1500;
+/** Files of road lines kept for the road tool (`roadLinesAt`). */
+const LINE_FILES_KEPT = 12;
 const HYSTERESIS = 1.2;
 /** Fitted terrain levels start here (posts of 8 m and finer): roads are drawn only over them. */
 const ROADS_FITTED_LEVEL_DEFAULT = 3;
@@ -939,6 +941,25 @@ export class WorldStreamer implements Scenery {
     const boxes = this.tree.roots.filter((r) => r.level === 0).map((r) => r.box);
     const e = { ...this.extent };
     return (x, z) => x >= e.minX && x <= e.maxX && z >= e.minZ && z <= e.maxZ && boxes.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
+  }
+
+  private readonly lineFiles = new Map<string, Promise<RoadLinesFile>>();
+
+  /** The files of road lines within 10 m of a point (a carriageway may be drawn in the next tile), read when they are not kept from the last times; rejects when one cannot be read. */
+  roadLinesAt(x: number, z: number): Promise<RoadLinesFile[]> {
+    const near = this.lineTiles.filter((lt) => boxDistanceXz(lt.box, x, z) <= 10);
+    return Promise.all(
+      near.map(({ file }) => {
+        const known = this.lineFiles.get(file);
+        if (known) return known;
+        const read = readJson(this.source, file).then(checkRoadLines);
+        this.lineFiles.set(file, read);
+        // not kept when it failed: the next click asks again
+        read.catch(() => this.lineFiles.delete(file));
+        for (const old of [...this.lineFiles.keys()].slice(0, -LINE_FILES_KEPT)) this.lineFiles.delete(old);
+        return read;
+      }),
+    );
   }
 
   /** The point lies on the root tile of a joined block whose terrain is still loading. */
