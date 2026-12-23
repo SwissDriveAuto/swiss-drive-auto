@@ -352,6 +352,13 @@ describe('the national border on the map', () => {
     assert.deepEqual(Object.keys(north.tile.lines), ['border']);
   });
 
+  it('is absent from the minimap file of a narrow package it passes beside', () => {
+    // 4 km wide and 8 km tall, about 1 km west of the border: only the square around it would reach the line
+    const narrow = { minE: E, minN: N, maxE: E + 4000, maxN: N + 8000 };
+    assert.equal(borderTile(lines, narrow, { e0: E, n0: N }), undefined);
+    assert.ok(borderTile(lines, { ...narrow, maxE: E + 6000 }, { e0: E, n0: N })?.lines.border);
+  });
+
   it('is absent from a block it does not cross', () => {
     const inside = block(E - 19000, N - 16000);
     assert.equal(inside.tiles.size, 0);

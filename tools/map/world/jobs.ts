@@ -1226,7 +1226,8 @@ async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): P
   const a = pad(def.national && ctx.national ? ctx.national.extent : ctx.area, 50);
   const rect = { minE: Math.max(def.rect.minE, a.minE), minN: Math.max(def.rect.minN, a.minN), maxE: Math.min(def.rect.maxE, a.maxE), maxN: Math.min(def.rect.maxN, a.maxN) };
   if (rect.minE >= rect.maxE || rect.minN >= rect.maxN) return { files: [], bytes: 0, tiles: [] };
-  const features = [...readMapFeatures(gpkg, rect), ...borderFeatures(await readBorder(ctx), rect)];
+  // the border also from just outside the block: the tiles draw a margin beyond their edge
+  const features = [...readMapFeatures(gpkg, rect), ...borderFeatures(await readBorder(ctx), pad(rect, 50))];
   const tiles = def.national ? buildMapTiles(features.filter((f) => f.minLevel === 0 && NATIONAL_MAP_CLASSES.has(f.cls)), def.rect, def.grid, ctx.origin, [NATIONAL_MAP_LEVEL]) : buildMapTiles(features, def.rect, def.grid, ctx.origin);
   const files: string[] = [];
   let bytes = 0;

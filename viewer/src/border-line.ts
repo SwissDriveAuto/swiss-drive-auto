@@ -21,14 +21,13 @@ export class BorderLine {
     for (const f of files) {
       if (this.files.has(f)) continue;
       this.files.set(f, []);
-      readJson(this.source, f).then(
-        (json) => this.files.set(f, decodeTile(json as MapTileFile).lines.get('border') ?? []),
-        (err: unknown) => {
+      readJson(this.source, f)
+        .then((json) => this.files.set(f, decodeTile(json as MapTileFile).lines.get('border') ?? []))
+        .catch((err: unknown) => {
           // read again when the world grows next
           this.files.delete(f);
           console.warn(`[map] ${f}:`, err);
-        },
-      );
+        });
     }
   }
 

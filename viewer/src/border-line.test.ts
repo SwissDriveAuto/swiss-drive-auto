@@ -9,11 +9,12 @@ const file = (x0: number, z: number): MapTileFile => ({ format: MAP_TILE_FORMAT,
 
 test('the border is read once per file, again after a failure, and found near a point', async () => {
   const asked: string[] = [];
-  let broken = true;
+  let broken: 'missing' | 'unreadable' | '' = 'missing';
   const source = {
     fetch: (rel: string) => {
       asked.push(rel);
-      if (rel === 'b.json' && broken) return Promise.resolve(undefined);
+      if (rel === 'b.json' && broken === 'missing') return Promise.resolve(undefined);
+      if (rel === 'b.json' && broken) return Promise.resolve(new TextEncoder().encode('{}').buffer);
       return Promise.resolve(new TextEncoder().encode(JSON.stringify(file(rel === 'a.json' ? 0 : 1000, 100))).buffer);
     },
   } as unknown as TileSource;
@@ -31,15 +32,18 @@ test('the border is read once per file, again after a failure, and found near a 
   try {
     border.add(['a.json', 'b.json']);
     await settled();
+    broken = 'unreadable';
+    border.add(['a.json', 'b.json']);
+    await settled();
   } finally {
     console.warn = warn;
   }
   assert.deepEqual(near(500, 120), [[0, 100, 1000, 100]]);
   assert.deepEqual(near(500, 200), []);
   assert.deepEqual(near(1500, 120), []);
-  broken = false;
+  broken = '';
   border.add(['a.json', 'b.json']);
   await settled();
   assert.deepEqual(near(1500, 120), [[1000, 100, 2000, 100]]);
-  assert.deepEqual(asked, ['a.json', 'b.json', 'b.json']);
+  assert.deepEqual(asked, ['a.json', 'b.json', 'b.json', 'b.json']);
 });
