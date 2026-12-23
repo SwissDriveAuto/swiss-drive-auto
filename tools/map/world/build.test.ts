@@ -8,15 +8,17 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { writeCut } from '../../survey/cut.ts';
 import { CUT_VERSION, emptyCoverage, readRoadWidths, type RoadWidth } from '../../survey/format.ts';
 import { readWidthStats } from '../road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
-import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, writeFixture, writeFootprints, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
+import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, imageryLevels, JOB_VERSIONS, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
+import type { RailsFile } from './rails-format.ts';
 import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
 import { tileAt, tileFile, tileRect } from './quadtree.ts';
@@ -466,6 +468,63 @@ describe('world build', () => {
       return groundShare(tile, 'asphalt', Math.floor(((pe - r.minE) / 250) * 50), Math.floor(((r.maxN - pn) / 250) * 50));
     }));
     assert.ok(paved[0]! > paved[1]! + 0.2 && paved[0]! > paved[2]! + 0.2, paved.join());
+  });
+
+  it('adds the rail paths to a built package alone, and says in the log what they are', async () => {
+    const gpkg = path.join(fx.dataDir, 'rails.gpkg');
+    writeRoadsGpkg(gpkg, fixtureRoads());
+    writeRailway(gpkg, [[[c.e - 2000, c.n, 520], [c.e, c.n, 530]], [[c.e, c.n, 530], [c.e + 2000, c.n, 540]]], [{ name: 'Eckdorf Bahnhof', e: c.e + 100, n: c.n + 5 }]);
+    const zip = path.join(fx.dataDir, 'rails.gpkg.zip');
+    await writeFile(zip, zipSync({ 'rails.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const dir = path.join(fx.dataDir, 'world-rails');
+    const o = { ...opts, out: dir, files: { ...opts.files, roads: [{ entry: { ...opts.files.roads[0]!.entry, asset: 'rails.gpkg.zip' }, file: zip }] } };
+    const { manifest: before } = await buildWorld({ ...o, layers: ['map'] });
+    const lines: string[] = [];
+    const { manifest: m, run } = await buildWorld({ ...o, layers: ['rails'], log: (l) => lines.push(l) });
+    assert.deepEqual([run.failed, run.built], [[], 1]);
+    assert.deepEqual(m.rails, { files: ['rails/rails.json'], paths: 1, length: 2500, tunnel: 0, stations: 1 });
+    assert.deepEqual(m.map, before.map);
+    assert.ok(lines.some((l) => l.startsWith('rails: 1 paths, 2.5 km, 0 tunnels (0.0 km), 1 stations; steepest 100 m of a main line 0.5 %')), lines.join('\n'));
+    const file = JSON.parse(await readFile(path.join(dir, 'rails', 'rails.json'), 'utf8')) as RailsFile;
+    assert.deepEqual([file.x0, file.z0, file.stations[0]!.name], [-1250, -1250, 'Eckdorf Bahnhof']);
+    assert.equal((await buildWorld({ ...o, layers: ['rails'] })).run.built, 0);
+    // the fixture has no railway: no file, and no key
+    assert.equal(manifest.rails, undefined);
+    // in a package with open data, surveyed tracks only: marked so, and no file with OpenStreetMap data behind them
+    const open = { attribution: '© OpenStreetMap contributors (ODbL)', datasets: {}, mixed: true };
+    const [tlm] = o.files.roads;
+    const joined = { ...o.files, open, roads: [{ ...tlm!, entry: { ...tlm!.entry, open: 'part' as const, sha256: 'f'.repeat(64) } }] };
+    const { manifest: mixed } = await buildWorld({ ...o, files: joined, layers: ['rails'] });
+    assert.deepEqual([mixed.rails!.surveyed, mixed.osmFiles?.rails], [true, undefined]);
+  });
+
+  it('gives imported railway lines the heights of the terrain of now, not those kept from an earlier build', async () => {
+    const gpkg = path.join(fx.dataDir, 'open-rails.gpkg');
+    writeRoadsGpkg(gpkg, fixtureRoads());
+    writeRailway(gpkg, [[[c.e - 400, c.n + 300, 0], [c.e + 400, c.n + 300, 0]]], []);
+    const db = new DatabaseSync(gpkg);
+    db.exec('UPDATE tlm_oev_eisenbahn SET objektart = NULL');
+    db.close();
+    const zip = path.join(fx.dataDir, 'open-rails.gpkg.zip');
+    await writeFile(zip, zipSync({ 'open-rails.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const dir = path.join(fx.dataDir, 'world-open-rails');
+    const files = { ...opts.files, roads: [{ entry: { ...opts.files.roads[0]!.entry, asset: 'open-rails.gpkg.zip' }, file: zip }] };
+    const height = async (): Promise<number> => (JSON.parse(await readFile(path.join(dir, 'rails', 'rails.json'), 'utf8')) as RailsFile).paths[0]!.points[1]! / 100;
+    await buildWorld({ ...opts, out: dir, files, layers: ['roads', 'rails'] });
+    const before = await height();
+    // imported tracks in a border package: the roads file they come from is recorded with the layer
+    const [tlm] = files.roads;
+    const joined = { ...files, open: { attribution: '© OpenStreetMap contributors (ODbL)', datasets: {}, mixed: true }, roads: [{ ...tlm!, entry: { ...tlm!.entry, open: 'part' as const, sha256: 'f'.repeat(64) } }] };
+    const { manifest: open } = await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-open-rails-record'), files: joined, layers: ['roads', 'rails'] });
+    assert.deepEqual([open.rails!.surveyed, open.osmFiles!.rails], [undefined, [{ path: tlm!.entry.path, sha256: 'f'.repeat(64), size: tlm!.entry.size }]]);
+    const terrain = await Promise.all(files.terrain.map(async (t, i) => {
+      const file = path.join(fx.dataDir, `higher-${i}.tif`);
+      await writeFile(file, new Uint8Array(heightTiff(t.rect.minE, t.rect.maxN, 50, 20, (e, n) => fixtureHeight(e, n) + 23)));
+      return { ...t, file, entry: { ...t.entry, sha256: `higher-${i}` } };
+    }));
+    const { run } = await buildWorld({ ...opts, out: dir, files: { ...files, terrain }, layers: ['rails'] });
+    assert.deepEqual([run.failed, run.built], [[], 1]);
+    assert.ok(Math.abs((await height()) - before - 23) < 0.05, `${before} ${await height()}`);
   });
 
   it('builds only a sub-area and only some levels when asked', async () => {

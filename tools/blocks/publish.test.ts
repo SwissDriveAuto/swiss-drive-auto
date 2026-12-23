@@ -161,7 +161,7 @@ test('sanitized manifest: current format id, no excluded layers, flags cleared, 
 
 test('every top-level field of a world manifest is classified', () => {
   // the fields of the test manifest are the full WorldManifest set: a new one must be added to MANIFEST_FIELDS
-  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'raceBuild', 'survey', 'objects', 'osm', 'osmFiles').sort();
+  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'raceBuild', 'survey', 'objects', 'osm', 'osmFiles', 'rails').sort();
   assert.deepEqual(Object.keys(MANIFEST_FIELDS).sort(), fields);
 });
 
@@ -523,6 +523,25 @@ test('a border block is published with the source files of its ODbL layers, name
   assert.equal((await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir })).blocks[0]!.uploaded, 0);
   const withAddress = await planBlock(mapDir, BLOCK, [...DEFAULT_LAYERS, 'address'], swisstopoDir);
   assert.ok(withAddress.data.some((d) => d.name === 'osm_addresses.csv.zip'));
+});
+
+test('the rail paths of a border block are under the ODbL with their file, unless their tracks are surveyed only', async () => {
+  const { mapDir, swisstopoDir } = setup();
+  mkdirSync(path.join(mapDir, BLOCK, 'rails'), { recursive: true });
+  writeFileSync(path.join(mapDir, BLOCK, 'rails/rails.json'), '{}');
+  const rails = { files: ['rails/rails.json'], paths: 1, length: 100, tunnel: 0, stations: 0 };
+  const layers = ['terrain', 'rails'] as const;
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.rails = rails), (m.osmFiles = BORDER_FILES)));
+  await assert.rejects(planBlock(mapDir, BLOCK, layers, swisstopoDir), /layer\(s\) rails were made from/);
+  editManifest(mapDir, (m) => (m.osmFiles = { ...BORDER_FILES, rails: recorded(ROADS_FILE) }));
+  const open = await planBlock(mapDir, BLOCK, layers, swisstopoDir);
+  assert.deepEqual(open.index.credits.licences?.map((l) => l.layers), [['terrain', 'rails']]);
+  assert.ok(open.data.some((d) => d.name === 'osm_0123456789ab.gpkg.zip'));
+  editManifest(mapDir, (m) => ((m.rails = { ...rails, surveyed: true }), (m.osmFiles = BORDER_FILES)));
+  assert.deepEqual((await planBlock(mapDir, BLOCK, layers, swisstopoDir)).index.credits.licences?.map((l) => l.layers), [['terrain']]);
+  // swisstopo data alone: no licence at all
+  editManifest(mapDir, (m) => ((m.sources = m.sources.slice(0, 2)), (m.attribution = '© swisstopo'), (m.rails = rails), delete m.osmFiles));
+  assert.equal((await planBlock(mapDir, BLOCK, layers)).index.credits.licences, undefined);
 });
 
 test('a block with OpenStreetMap objects is published with its additions file', async () => {

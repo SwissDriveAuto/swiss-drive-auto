@@ -85,7 +85,7 @@ import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { Grass, type GrassGround, type GrassSource } from './grass.ts';
+import { bareGround, Grass, type GrassGround, type GrassSource } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
@@ -104,8 +104,11 @@ import type { Bridge } from './bridge.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import { checkRails, RailNet } from './rail-paths.ts';
+import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
+import type { RailsFile } from '../../tools/map/world/rails-format.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
@@ -525,6 +528,10 @@ export class WorldStreamer implements Scenery {
   private readonly streetObjects = new StreetObjects();
   /** The road tunnels, in packages that have them (or a world that may grow). */
   readonly tunnels: Tunnels | undefined;
+  /** The railway tracks, in packages that have them, once their files are read. */
+  rails: RailNet | undefined;
+  private tracks: RailTracks | undefined;
+  private readonly railFiles = new Map<string, RailsFile | undefined>();
   /** The tunnel files read so far, in manifest order (undefined while one is on its way or could not be read). */
   private readonly tunnelFiles = new Map<string, TunnelsFile | undefined>();
   /** Root tiles of joined blocks whose terrain has not loaded yet: not ground to stand on (`outside`, `nearestInside`). */
@@ -677,7 +684,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), version: () => this.loadVersion + this.linesVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
@@ -707,6 +714,7 @@ export class WorldStreamer implements Scenery {
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
       this.readTunnels(m.tunnels?.files ?? []);
     }
+    this.readRails(m.rails?.files ?? []);
   }
 
   /** Reads tunnel files not read yet and sets the portals of all once they are in. */
@@ -733,6 +741,47 @@ export class WorldStreamer implements Scenery {
         const file = this.tunnelFiles.get(f);
         if (file) this.clearGrowth(tunnels.growthAt(file));
       }
+    });
+  }
+
+  /** Reads rail files not read yet and adds their tracks; a package without any never gets the layer. */
+  private readRails(files: readonly string[]): void {
+    const fresh = files.filter((f) => !this.railFiles.has(f));
+    if (!fresh.length) return;
+    for (const f of fresh) this.railFiles.set(f, undefined);
+    void Promise.all(
+      fresh.map(async (f) => {
+        try {
+          const buf = await this.source.fetch(f);
+          if (buf) this.railFiles.set(f, checkRails(JSON.parse(new TextDecoder().decode(buf))));
+        } catch (err) {
+          // read again when the world grows next
+          this.railFiles.delete(f);
+          if (!this.closed) console.warn(`[world] ${f}:`, err);
+        }
+      }),
+    ).then(() => {
+      if (this.closed) return;
+      if (!this.tracks) {
+        this.tracks = new RailTracks((m) => {
+          this.opts.graphics.snowOn(m);
+          this.opts.graphics.fadeAtEdge(m);
+        }, this.opts.renderer.capabilities.getMaxAnisotropy());
+        this.root.add(this.tracks.root);
+      }
+      this.rails ??= new RailNet([]);
+      for (const f of fresh) {
+        const file = this.railFiles.get(f);
+        try {
+          if (file) this.rails.add(file);
+        } catch (err) {
+          // the other blocks keep their tracks
+          console.warn(`[world] ${f}:`, err);
+        }
+      }
+      this.tracks.grow(this.rails);
+      // the grass keeps off the ballast
+      this.loadVersion++;
     });
   }
 
@@ -769,6 +818,7 @@ export class WorldStreamer implements Scenery {
     this.setObjectTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.readTunnels(m.tunnels?.files ?? []);
+    this.readRails(m.rails?.files ?? []);
     return added;
   }
 
@@ -1294,13 +1344,14 @@ export class WorldStreamer implements Scenery {
 
   /** What the blades of grass ask of the ground: the share of grass, the room to roads, buildings and paths, the height. */
   private grassGround(x: number, z: number): GrassGround | undefined {
-    if (this.treeSource.blocked?.(x, z)) return { grass: 0, forest: 0, clear: 0, y: 0 };
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
     let n = this.tree.roots.find(inside);
     while (n?.children.length) n = n.children.find(inside);
     const g = n && this.readyGround(n.id);
     const y = this.terrainHeightAt(x, z);
     if (!n || !g || y === undefined) return undefined;
+    // (with its height: the grass asks it under the camera too)
+    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return bareGround(y);
     const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
     const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
     const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;
@@ -1562,6 +1613,7 @@ export class WorldStreamer implements Scenery {
 
     this.applyVisibility(wanted, p, focal);
     this.tunnels?.update(this.camPos.x, this.camPos.z, TUNNEL_BUILD_MS);
+    this.tracks?.update(this.camPos, this.opts.quality());
     if (this.plantsTrees) {
       const tb = TREE_BUDGETS[this.opts.quality()];
       // planting shares about 2 ms per frame, the 3D trees first
@@ -2101,6 +2153,7 @@ export class WorldStreamer implements Scenery {
     this.lights.dispose();
     this.grass.dispose();
     this.tunnels?.dispose();
+    this.tracks?.dispose();
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();
     this.roadMats.dispose();

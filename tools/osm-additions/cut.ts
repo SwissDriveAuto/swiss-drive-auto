@@ -18,7 +18,7 @@ import { distance, footOf, type P } from '../lib/polyline.ts';
 import { featuresInRect } from '../map/geopackage.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
 import { ADDITIONS_COLLECTION, fingerprint, roadEntries, type SourceFile } from '../map/sources.ts';
-import { OBJECT_KINDS, type ObjectKind } from '../map/world/objects-format.ts';
+import { OBJECT_KINDS, type PointKind } from '../map/world/objects-format.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { cutOf } from '../osm-import/cut.ts';
 import { LocalMap } from '../osm-import/features.ts';
@@ -26,8 +26,9 @@ import { geometryBlob } from '../osm-import/package.ts';
 import { readExtract, type Tags } from '../osm-import/pbf.ts';
 import { frameBbox } from '../osm-import/rasters.ts';
 import { readManifest, replaceEntries, type ManifestEntry } from '../swisstopo-download/manifest.ts';
+import { areasOf, isInside } from './areas.ts';
 import { busStops } from './bus-stops.ts';
-import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, OBJECT_COLUMNS, type MappedObject } from './format.ts';
+import { ADDITIONS_FORMAT, ADDITIONS_MARGIN, ADDITIONS_VERSION, AREA_COLUMNS, OBJECT_COLUMNS, STREET_COLUMNS, type AreaKind, type MappedArea, type MappedObject, type MappedStreet } from './format.ts';
 import { forCars, MATCH_COLUMNS, osmRoads, RoadMatcher, SegmentIndex, STATION_STEP, tlmLines, type OsmRoad, type TlmLine } from './match.ts';
 import { trafficLights } from './signals.ts';
 
@@ -59,7 +60,7 @@ export function isMarked(t: Tags): boolean {
 }
 
 /** What stands beside the road and needs no road of its own, by its tags. */
-function besideKind(t: Tags): ObjectKind | undefined {
+function besideKind(t: Tags): PointKind | undefined {
   if (t.highway === 'street_lamp') return 'street-lamp';
   return t.amenity === 'bench' ? 'bench' : t.amenity === 'fountain' || t.amenity === 'drinking_water' ? 'fountain' : undefined;
 }
@@ -70,9 +71,6 @@ const middleOf = (pts: readonly P[]): P => {
   const [es, ns] = [pts.map((q) => q[0]), pts.map((q) => q[1])];
   return [(Math.min(...es) + Math.max(...es)) / 2, (Math.min(...ns) + Math.max(...ns)) / 2];
 };
-
-/** Not on the ground outside: in a building, under the ground or on another floor. */
-const isInside = (t: Tags): boolean => Number(t.layer) < 0 || Number(t.level) < 0 || t.indoor === 'yes' || t.location === 'underground' || t.location === 'indoor';
 
 const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 
@@ -106,7 +104,10 @@ export interface KindStats {
 
 export interface Additions {
   objects: MappedObject[];
-  stats: Record<ObjectKind, KindStats>;
+  /** Parking beside the streets, squares and pedestrian areas, and the streets whose parking is mapped. */
+  areas: MappedArea[];
+  streets: MappedStreet[];
+  stats: Record<PointKind, KindStats>;
   /** Per class of swissTLM3D: the stations in the area, and those with an OpenStreetMap road. */
   roads: Record<string, { stations: number; matched: number }>;
 }
@@ -145,10 +146,10 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
   for (const r of roads) for (const id of new Set(r.refs)) if (crossings.has(id)) roadsAt.set(id, [...(roadsAt.get(id) ?? []), r]);
   const objects: MappedObject[] = [];
   const stats = Object.fromEntries(OBJECT_KINDS.map((k) => [k, { kept: 0, matched: 0, dropped: {} } satisfies KindStats])) as Additions['stats'];
-  const drop = (kind: ObjectKind, p: P | undefined, why: Dropped): void => {
+  const drop = (kind: PointKind, p: P | undefined, why: Dropped): void => {
     if (p && inside(rect, ...p)) stats[kind].dropped[why] = (stats[kind].dropped[why] ?? 0) + 1;
   };
-  const add = (kind: ObjectKind, osm: string, p: P, more: Partial<MappedObject> = {}): void => {
+  const add = (kind: PointKind, osm: string, p: P, more: Partial<MappedObject> = {}): void => {
     if (!inside(wide, ...p)) return;
     const o: MappedObject = { kind, osm, e: cm(p[0]), n: cm(p[1]), uuid: null, direction: null, marked: null, ...more };
     if (inside(rect, ...p)) {
@@ -162,14 +163,14 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
     return near.length > 0 && near.every((r) => r.item.level === 'tunnel');
   };
   /** Why an object beside the road is not taken. A lamp under the ground was always counted with the tunnels. */
-  const unfit = (kind: ObjectKind, t: Tags, p: P): Dropped | undefined => {
+  const unfit = (kind: PointKind, t: Tags, p: P): Dropped | undefined => {
     if (kind === 'street-lamp') return isInside(t) || inTunnel(p) ? 'tunnel' : undefined;
     if (isInside(t) || Number(t.level) > 0) return 'inside';
     if (t.access === 'private' || t.access === 'no') return 'private';
     // (a bench can stand in the park over a tunnel)
     return kind === 'bus-stop' && inTunnel(p) ? 'tunnel' : undefined;
   };
-  const beside = (kind: ObjectKind, osm: string, t: Tags, p: P): void => {
+  const beside = (kind: PointKind, osm: string, t: Tags, p: P): void => {
     if (!inside(wide, ...p)) return;
     const why = unfit(kind, t, p);
     if (why) drop(kind, p, why);
@@ -222,10 +223,13 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
     k.stations += found.length;
     k.matched += found.filter(Boolean).length;
   }
-  return { objects, stats, roads: byKind };
+  return { objects, ...areasOf(map, roads, wide), stats, roads: byKind };
 }
 
 const objectRow = (o: MappedObject, srs: number): FeatureRow => ({ values: [o.kind, o.osm, o.uuid, o.direction, o.marked === null ? null : Number(o.marked), ...(o.kind === 'bus-stop' ? [Number(!!o.shelter), Number(!!o.bench)] : [null, null])], ...geometryBlob({ values: {}, point: [o.e, o.n] }, srs)! });
+
+const areaRow = (a: MappedArea, srs: number): FeatureRow => ({ values: [a.kind, a.osm, Number(a.gravel), a.orientation, a.capacity], ...geometryBlob({ values: {}, polygons: a.polygons }, srs)! });
+const streetRow = (s: MappedStreet, srs: number): FeatureRow => ({ values: [s.osm], ...geometryBlob({ values: {}, line: s.pts.flatMap(([e, n]) => [e, n, NaN]) }, srs)! });
 
 /** An area to cut and where its OpenStreetMap data is. */
 export interface CutArea {
@@ -268,14 +272,18 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
       const { map, date } = await read();
       const cut = additionsOf(map, featuresInRect(gpkg, ROADS_TABLE, MATCH_COLUMNS, pad(rect, ADDITIONS_MARGIN + LIGHT_REACH), 'geom', { optional: true }), rect);
       const srs = o.lv95 ? LV95_SRS : LOCAL_SRS;
-      const rows = cut.objects.map((x) => objectRow(x, srs));
+      const features = [
+        { name: 'object', columns: OBJECT_COLUMNS, geometry: 'POINT', rows: cut.objects.map((x) => objectRow(x, srs)) },
+        { name: 'area', columns: AREA_COLUMNS, geometry: 'MULTIPOLYGON', rows: cut.areas.map((x) => areaRow(x, srs)) },
+        { name: 'parking_street', columns: STREET_COLUMNS, geometry: 'LINESTRING', rows: cut.streets.map((x) => streetRow(x, srs)) },
+      ];
       const file = path.join(tmp, `${name}.gpkg`);
-      writePackage(file, { rect: pad(rect, ADDITIONS_MARGIN), srs, features: [{ name: 'object', columns: OBJECT_COLUMNS, geometry: 'POINT', rows }], meta: { format: ADDITIONS_FORMAT, version: String(ADDITIONS_VERSION), roads: fingerprint(o.roads) } });
+      writePackage(file, { rect: pad(rect, ADDITIONS_MARGIN), srs, features, meta: { format: ADDITIONS_FORMAT, version: String(ADDITIONS_VERSION), roads: fingerprint(o.roads) } });
       const bytes = await readFile(file);
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const asset = `${name}-${sha256.slice(0, 12)}.gpkg`;
       if (!existsSync(path.join(target, asset))) await rename(file, path.join(target, asset));
-      done.push({ dataset: 'osm-additions', collection: ADDITIONS_COLLECTION, item: additionsItem(name), itemDate: date, asset, size: bytes.length, sha256, path: `${ADDITIONS_COLLECTION}/${asset}`, href: '', additions: { version: ADDITIONS_VERSION, rect: [rect.minE, rect.minN, rect.maxE, rect.maxN], tables: { object: featuresChecksum(rows) } } });
+      done.push({ dataset: 'osm-additions', collection: ADDITIONS_COLLECTION, item: additionsItem(name), itemDate: date, asset, size: bytes.length, sha256, path: `${ADDITIONS_COLLECTION}/${asset}`, href: '', additions: { version: ADDITIONS_VERSION, rect: [rect.minE, rect.minN, rect.maxE, rect.maxN], tables: Object.fromEntries(features.map((f) => [f.name, featuresChecksum(f.rows)])) } });
       const old = before.find((e) => e.collection === ADDITIONS_COLLECTION && e.item === additionsItem(name));
       log(`${name}: ${summary(cut)}, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${old?.sha256 === sha256 ? ', unchanged' : ''}`);
     }
@@ -299,18 +307,19 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
 
 const percent = (part: number, all: number): string => `${all ? Math.round((part / all) * 100) : 0}%`;
 
-const NAMES: Readonly<Record<ObjectKind, string>> = { crossing: 'crossings', 'street-lamp': 'street lamps', 'traffic-light': 'traffic lights', bench: 'benches', fountain: 'fountains', 'bus-stop': 'bus stops' };
+const NAMES: Readonly<Record<PointKind, string>> = { crossing: 'crossings', 'street-lamp': 'street lamps', 'traffic-light': 'traffic lights', bench: 'benches', fountain: 'fountains', 'bus-stop': 'bus stops' };
 const WHY: Readonly<Record<Dropped, string>> = { 'no-road': 'on no street', tunnel: 'in a tunnel', inside: 'indoors or on another floor', private: 'private', double: 'mapped twice' };
 
 /** The counts of a cut in words, for the log. */
-function summary({ stats, roads }: Additions): string {
+function summary({ stats, areas, streets, roads }: Additions): string {
   const kinds = OBJECT_KINDS.map((k) => {
     const { kept, matched, dropped } = stats[k];
     const notes = [...(k === 'crossing' || k === 'traffic-light' ? [`${percent(matched, kept)} with their road`] : []), ...(Object.keys(dropped).length ? [`left out: ${(Object.keys(WHY) as Dropped[]).filter((w) => dropped[w]).map((w) => `${dropped[w]} ${WHY[w]}`).join(', ')}`] : [])];
     return `${kept} ${NAMES[k]}${notes.length ? ` (${notes.join('; ')})` : ''}`;
   });
   const all = Object.values(roads).reduce((a, r) => ({ stations: a.stations + r.stations, matched: a.matched + r.matched }), { stations: 0, matched: 0 });
-  return `${kinds.join(', ')}, ${percent(all.matched, all.stations)} of the roads and paths matched`;
+  const count = (...of: AreaKind[]): number => areas.filter((a) => of.includes(a.kind)).length;
+  return `${kinds.join(', ')}, ${count('parking')} parking areas beside ${streets.length} roads, ${count('square', 'pedestrian')} squares and pedestrian areas, ${percent(all.matched, all.stations)} of the roads and paths matched`;
 }
 
 /** Cuts blocks of the Swiss grid out of their extracts (`osm-import cut`). */

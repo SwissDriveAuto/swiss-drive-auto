@@ -256,6 +256,8 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 | Table | Contents |
 |---|---|
 | `object` | One point per object, where it is mapped. `kind` (`crossing`, `street-lamp`, `traffic-light`, `bench`, `fountain`, `bus-stop`), `osm` (`n` or `w` and the number of the node or way), `uuid` (the swissTLM3D line of the road of a crossing or a traffic light; null when no line was found, and for the other kinds), `direction` (degrees clockwise from north: for a crossing that of its OpenStreetMap road, 0 to 180; for a traffic light, and for a bus stop on a one-way road without a platform, the way its traffic drives; for the others where they point, only when OpenStreetMap says so), `marked` (a crossing: 1 with paint, 0 without), `shelter` and `bench` (a bus stop: 1 or 0) |
+| `area` | One multipolygon per area. `kind` (`parking` beside a street, `square`, `pedestrian`, or `green`: a lawn, a bed or water in one of the last two), `osm`, `gravel` (1 when the surface is mapped as gravel or the like), `orientation` (`parallel`, `diagonal` or `perpendicular`) and `capacity` of a parking, only when mapped |
+| `parking_street` | One line per OpenStreetMap road of a street whose parking is mapped: `osm` |
 | `meta` | `format` (`yourmap-osm-additions`), `version` and `roads`, the fingerprint of the swissTLM3D file that the lines come from |
 
 - Crossings and traffic lights that are on no street for cars, objects in a tunnel, and benches, fountains and bus stops that are indoors, on another floor or private are not in the file.
@@ -265,7 +267,10 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
   - Lights for the same direction within 20 m along the road and 12 m across it (its lanes) are one: the one on the right, where the traffic stops first.
 - **Bus stops** (`bus-stops.ts`) come from `highway=bus_stop` only. A stop that is a point on the road stands at the platform beside it (within 12 m, of the same name), one per side with a platform. When a stop beside the road is mapped as well, there is only that one; when one of two stops close together has the platforms of both sides, there is only that one too. On a one-way road without a platform the stop is on the right of the traffic. **Limits:** in a bus station a platform on the left of a one-way lane has a stop too, as it is mapped there, also when the bus of another lane uses it; and a stop on a lane that is not drawn stays where it is mapped, on that lane. `shelter` and `bench` come from the stop or its platform.
 - **Benches and fountains** come from `amenity=bench`, `fountain` and `drinking_water`, points and ways (the middle of it). A drinking water point in a basin, or within 1 m of it, belongs to the basin.
-- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `objects` job names the table `object` only, so a later table does not build it again.
+- **Parking** (`areas.ts`) comes from `amenity=parking` with `parking=street_side`, `lane`, `on_kerb` or `half_on_kerb`, not from car parks, which swissTLM3D has. The tags `parking:left`, `right` and `both` of the roads are not read: in the town of the test block only 2% of the length of the streets has one, and most of these say "no".
+- **Streets with mapped parking:** the road beside a parking area, and all roads of the same name that it joins. Who maps the parking of a street maps all of it, so the rest of the street has none. A road without a name counts alone. **Limit:** a cut sees 300 m beyond its block. A street whose only mapped parking is farther beyond the edge counts as mapped in the other block and not in this one, where cars are guessed beside it.
+- **Squares and pedestrian areas** come from `place=square` and `highway=pedestrian` with `area=yes`, not from parks, and not on another floor, a bridge or in a tunnel.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `ground` job names the table `area` only, the `objects` job all three, so a later table does not build them again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
 **Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.
@@ -280,7 +285,9 @@ One file per road tile, only for tiles that have an object:
   { "kind": "crossing", "osm": "n124", "x": 40.2, "z": -80.3, "heading": 1.57, "marked": false },
   { "kind": "street-lamp", "osm": "n125", "x": 20, "z": -75.5, "heading": 0.2 },
   { "kind": "traffic-light", "osm": "n126", "x": 31.5, "z": -76, "heading": 4.71 },
-  { "kind": "bus-stop", "osm": "n127", "x": 60, "z": -84.6, "heading": 3.14, "shelter": true }
+  { "kind": "bus-stop", "osm": "n127", "x": 60, "z": -84.6, "heading": 3.14, "shelter": true },
+  { "kind": "parking-space", "osm": "w128", "x": 71.2, "z": -84.1, "heading": 0 },
+  { "kind": "parking-street", "osm": "w129", "x": 80, "z": -80.1, "heading": 1.57, "length": 38.5 }
 ] }
 ```
 
@@ -289,7 +296,8 @@ One file per road tile, only for tiles that have an object:
 | `kind` | A reader skips a kind that it does not know |
 | `osm` | The mapped object. An object without it is guessed (none today). Not unique: a traffic light can give one object at each arm of its junction, a bus stop one on each side of the road |
 | `x`, `z` | World frame, m, rounded to centimetres. No height: take it from the road or the ground |
-| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. Absent when none is within 20 m, and for a fountain |
+| `length` | A `parking-street`: how long the piece is, m |
+| `heading` | Radians clockwise from north: the object looks towards (sin, −cos) in (x, z). A crossing: along its road, 0 to π. A lamp: towards the street that it lights. A traffic light: against the traffic that it is for, so towards the drivers. A bus stop: towards its street. A bench: where the people on it look, to the nearest road or path. A `parking-space`: where the nose of its car points. A `parking-street`: along the street, 0 to π. Absent when none is within 20 m, and for a fountain |
 | `marked` | `false` for a crossing without paint |
 | `shelter`, `bench` | `true` for a bus stop that has one |
 
@@ -304,15 +312,59 @@ The `objects` job (`world/objects.ts`) puts each object in its place on the draw
 - **Edges of tiles and blocks:** the job reads 50 m around the tile and keeps what ends up in it. West and south edges belong to the tile, so each object comes once.
 - The log of the build has a line per kind: how many are placed, moved and left out, and why.
 
-**Manifest:** `objects` is a layer like `roads` (its tiles have the number of objects, and no heights or triangles). `osm` names the layers with OpenStreetMap data and the days of the extracts: `{ "objects": ["2026-12-20"] }`. The credit of OpenStreetMap goes into `attribution`. OpenStreetMap is not in `sources`, because the stamps of races come from there. `osmFiles` records per layer the source files with OpenStreetMap data that the layer was made from, as paths in the data folder with their checksums: the additions, and in an imported or border world the roads, building and address files of the import. The publisher uploads them with the block ([tools/blocks/README.md](../blocks/README.md), "Data sources and credits") and does not publish the record.
+#### Mapped parking
+
+`world/parking.ts` makes the places of single cars (`parking-space`) out of the parking areas. The build decides all that the map can decide, so every viewer has the same places, whatever it has loaded.
+
+- **Shape:** an area is cut in halves until each piece fills 82% of its smallest rectangle, so an area that bends with its street gives cars that turn with it. The side of a piece that runs along the nearest drawn street (within 15 m of its edge, 30°) counts as its length.
+- **Direction:** the tag, else the depth: below 3.4 m the cars stand along the street, else across it. In the two test blocks the areas with a tag are about 2 m or 4 m and more deep. Cars along the street point where the traffic on their side drives, cars across it away from the street, diagonal ones between the two.
+- **Number:** one car per 5.5 m (along), 2.5 m (across) or 3.4 m (diagonal), or the mapped `capacity` when it fits the length. Two rows from 9.5 m depth on.
+- **Room to drive:** at least 3.5 m of the drawn road stay free in one piece (of a narrower road: all of it). A car that takes more moves out of the street by up to 1.2 m, else it is left out. Of two cars on both sides that together leave too little, within 8 m along the street, the one of the area with the smaller id (as text) stays.
+- **No car** with any part of it on another drawn road, a drive or a path that does not run along the street, on a bridge, in a gap of its area (a bed or a tree pit), in a building, a single tree of swissTLM3D or a traffic island of the survey, over another car, or within 8 m of a bus stop on its side.
+- **Edges of tiles and blocks:** an area belongs to the street at the middle of each of its pieces, so the job reads the roads of the tiles around its own for an area that goes over the edge. Within a block nothing is lost. At the edge of a block the roads are known for 40 m beyond it: an area is complete in both blocks when the middle of its piece lies at most 20 m beyond the edge. Of a longer one (more than about 40 m beyond) the places in this block can be missing.
+- A `parking-street` is a piece of at most 40 m of a street whose parking is mapped: the viewer guesses no car there.
+- The log of the build has a line with the counts.
+
+#### Squares and parking on the ground
+
+The `ground` job paints squares, pedestrian areas and the ground of the parking as asphalt, or as gravel where OpenStreetMap says so. The order of the sources is: the survey where it has data, then OpenStreetMap, then the rule for the pavements. What is `green`, water and what the survey covers stay as they are. Without additions the keys and the files of the ground tiles are as before.
+
+**Manifest:** `objects` is a layer like `roads` (its tiles have the number of objects, and no heights or triangles). `osm` names the layers with OpenStreetMap data and the days of the extracts: `{ "objects": ["2026-12-20"], "ground": ["2026-12-20"] }`; `ground` only when an area of OpenStreetMap lies in one of its tiles. The credit of OpenStreetMap goes into `attribution`. OpenStreetMap is not in `sources`, because the stamps of races come from there. `osmFiles` records per layer the source files with OpenStreetMap data that the layer was made from, as paths in the data folder with their checksums: the additions, and in an imported or border world the roads, building and address files of the import. The publisher uploads them with the block ([tools/blocks/README.md](../blocks/README.md), "Data sources and credits") and does not publish the record.
 
 **Switch:** the layer is built only with `--osm` (`world` and `blocks -- build`), and always in a world of `osm-import`. A build with this layer but without `--osm` takes an earlier one out, with its files, its entry and its credit. A build of other layers leaves it as it is. `--layers objects` alone needs the current roads of the package and stops without them, also when a build of the terrain alone has made the road network again and the drawn roads are older.
 
 **Races:** in a realistic race the mapped lamps, traffic lights, benches, fountains and bus stops stop a vehicle, they keep the guessed lamps away, and no car is parked where one of them or a painted crossing is. So `objects` is a group of `raceBuild` that counts in realistic races (`standingObjects` in `world/race-build.ts`). It holds the place and heading of these objects, and of a bus stop also `shelter` and `bench`. A package whose objects are all crossings without paint has no such group. A kind that becomes solid later must join there; a package that does not have it keeps its id. A package without the layer keeps its ids. When a map gets the layer, times of realistic races driven before are marked as from another build; those of arcade races are not.
 
-**What changed for the ids:** at first the group held lamps and painted crossings only. Since traffic lights, benches, fountains and bus stops are solid too, a package that has any of them gets another `objects` id with its next build with `--osm`, or with `npm run blocks -- race-build --yes`. Run the latter once for a package that was built with these kinds before: without it, times driven with and without the new obstacles look the same. A package with lamps and crossings only keeps its id.
+**Limit at the edge of blocks:** the ids are per block, and what a neighbour has mapped within some 50 m of the edge (a place for a car, a street with mapped parking, a crossing, a lamp) can keep a guessed car or lamp away on this side. When only the neighbour is built again with other data there, a run that stays in this block keeps its build id.
+
+**What changed for the ids:** at first the group held lamps and painted crossings only. The places of parked cars and the streets with mapped parking count too: a package without them keeps its id. Since traffic lights, benches, fountains and bus stops are solid too, a package that has any of them gets another `objects` id with its next build with `--osm`, or with `npm run blocks -- race-build --yes`. Run the latter once for a package that was built with these kinds before: without it, times driven with and without the new obstacles look the same. A package with lamps and crossings only keeps its id.
 
 **In the viewer:** `viewer/src/street-objects.ts` holds the loaded objects and says where nothing may be guessed, `viewer/src/street-life.ts` draws them, `viewer/src/street-furniture.ts` has the traffic lights, benches, fountains and bus stops ([viewer/README.md](../../viewer/README.md#ground-game-look)).
+
+### Rail paths (layer `rails`)
+
+The railway tracks as long paths that a train can follow (`tools/map/rails.ts`, format in `world/rails-format.ts`). The viewer draws the tracks in 3D from them. A package without the layer loads as before. To add it to a built package: `--layers rails` (some seconds; nothing else is built).
+
+- **Source:** `tlm_oev_eisenbahn` of swissTLM3D. It has one line for **each track**, not for each route, cut at every switch, bridge end and tunnel portal, and its heights are those of the track: beside the terrain model they differ by a few centimetres, on a bridge and in a tunnel they are the height of the track there. So the heights come from these lines and are only smoothed (40 m to each side). Funiculars and lines out of use are left out. A gallery counts as a tunnel, a covered bridge as a bridge, a tram on a bridge of the road as a street; a track in an underpass or in a building counts as one on the ground.
+- **Open data:** the railway lines of an OpenStreetMap import, as in the strip across the border, have no heights, gauge, siding or street. They get the heights of the terrain, evenly from end to end in a tunnel or on a bridge, and join a surveyed line that ends within 0.5 m of them. A line where the terrain is not known is left out, and so are bridges and tunnels of which the build sees only one end (it reads 1 km beyond the area; the next block would lay them at another height); the build log says how many. Limit: a bridge that branches can still have another height in the next block, when that one sees more of its ends. The gauge counts as 1435 mm.
+- **Joining:** where lines meet, the two that go on most straight become one path, a track of the line before a siding; the third track ends there, at the height of the other. A narrow and a standard track are not joined; rails of both gauges (`Schmalspur mit Normalspur`) join either. The corners of the lines are rounded to a curve through their points, which goes up to about 0.4 m beside the lines in a curve and follows a long straight.
+- **Level crossings:** where a road's line crosses a track within 1.2 m of its height, and neither is on a bridge or in a tunnel there, the width of the road (and what the ballast needs at a slant) is a `street` span: the viewer draws only the rails there, flush with the road. The track comes to the height of the road there, as the roads of the package were built (`.cache/roads`; without it, the height of the road's line), and evenly back over 15 m or more on both sides. A crossing up to 4 m beyond the end of a path is in its `spans` too, so the track comes down to it in both blocks. A tram in a street keeps the heights of its own line.
+- **Stations:** `Haltestelle Bahn` of `tlm_oev_haltestelle`, on each main track of the same gauge within 45 m, with the part of the track beside a platform (`Perron` areas within 3.2 m of the middle of the track). A track that ends at a switch before the station has no stop, nor has one more than 7 m above or below the station where another fits better. The stops and the platforms are found on the whole track and then cut with it: a platform on the border is in the files of both blocks, each with its part, and `at` is the end of the path when the stop lies in the other block. So is a station with tracks on both sides. A reader joins them by number and name.
+- **Borders:** a path is cut exactly at the edge of the area (and of the region's 1 km cells). The lines are read 1 km beyond it, so the next block cuts the same track at the same point and height. Indices are those of the file. There is no id that is the same in both blocks: a reader joins the ends that lie on each other by place and height. `kind` is decided for each piece, so a track can be `main` in one block and `siding` in the next.
+- **File:** `rails/rails.json`, `format: "yourmap-rails"`, version 1. `x0`, `z0`: the corner the points are counted from, world frame, m.
+
+  | Key | Contents |
+  |---|---|
+  | `paths[].points` | `[x, y, z, …]` in whole centimetres; `y` is the ground at the track, not the top of the rail |
+  | `paths[].kind` | `main`, or `siding` (a track to a works or a yard) |
+  | `paths[].narrow` | `true` when the gauge is not 1435 mm |
+  | `paths[].spans` | `[from, to, kind]`: `tunnel`, `bridge` or `street`; elsewhere the track is on the ground. `street` is a track in a street, and the width of each road at a level crossing; it can begin up to 4 m before the path or end up to 4 m after it |
+  | `paths[].switches` | where another track joins or leaves, also at an end of the path |
+  | `stations[]` | `name`, `number` (of the timetable data) and `stops`: `path` (index), `at`, and `platform` (`[from, to]`) where there is one |
+
+  All distances are horizontal metres from the first point of the path.
+- **Manifest:** the key `rails` names the file and the counts (paths, metres of track and of tunnel, stations). It is not part of the race build: tracks stop no vehicle.
+- **Check:** the build log says the kilometres, the tunnels, the stations, and the steepest 100 m of the main standard-gauge tracks: a mainline climbs less than 3 %.
 
 ## Tests
 

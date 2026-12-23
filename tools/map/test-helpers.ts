@@ -169,6 +169,23 @@ export function writeFootprints(file: string, rects: readonly { box: readonly [n
   db.close();
 }
 
+/** Railway lines and stations of a swissTLM3D-like GeoPackage. */
+export function writeRailway(file: string, lines: readonly [number, number, number][][], stations: readonly { name: string; e: number; n: number; h?: number }[]): void {
+  const db = new DatabaseSync(file);
+  writeTable(
+    db,
+    'tlm_oev_eisenbahn',
+    lines.map((l) => {
+      const [es, ns] = [l.map((p) => p[0]), l.map((p) => p[1])];
+      return { geom: gpkgLine(l), objektart: 'Normalspur', box: [Math.min(...es), Math.max(...es), Math.min(...ns), Math.max(...ns)] };
+    }),
+  );
+  writeTable(db, 'tlm_oev_haltestelle', stations.map(({ e, n, h }) => ({ geom: gpkgPoint(e, n, h ?? 0), objektart: 'Haltestelle Bahn', box: [e, e, n, n] })));
+  db.exec('ALTER TABLE tlm_oev_haltestelle ADD COLUMN name TEXT');
+  stations.forEach((s, i) => db.prepare('UPDATE tlm_oev_haltestelle SET name = ? WHERE id = ?').run(s.name, i + 1));
+  db.close();
+}
+
 /** Fictional names of the fixture's places, one per 1 km cell (west to east, south to north). */
 export const FIXTURE_PLACE_NAMES = ['Eckdorf', 'Nordeck', 'Ostweiler', 'Kantenhof'] as const;
 
@@ -286,7 +303,7 @@ export interface Fixture {
  * `fixtureRoads` (and with `places` those of `writePlacesGpkg`). With `offset` (whole kilometres) everything, heights
  * included, is moved by it; the default writes exactly the unmoved fixture.
  */
-export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean } = {}): Promise<Fixture> {
+export async function writeFixture(opts: { offset?: FixtureOffset; places?: boolean; /** Beside those of `fixtureRoads`. */ roads?: readonly RoadFeature[] } = {}): Promise<Fixture> {
   const offset = opts.offset ?? NO_OFFSET;
   const height = shiftedHeight(offset);
   const c = fixtureCentre(offset);
@@ -316,7 +333,7 @@ export async function writeFixture(opts: { offset?: FixtureOffset; places?: bool
   );
   await add('ch.swisstopo.swissbuildings3d_3_0', 'buildings', 'swissbuildings3d_3_0_2022_9999-11_2056_5728.citygml.zip', zipText('sheet.gml', gml), '2022');
   const gpkg = path.join(dataDir, 'roads.gpkg');
-  writeRoadsGpkg(gpkg, fixtureRoads(offset));
+  writeRoadsGpkg(gpkg, [...fixtureRoads(offset), ...(opts.roads ?? [])]);
   writeLandCover(gpkg, offset);
   if (opts.places) writePlacesGpkg(gpkg, offset);
   await add('ch.swisstopo.swisstlm3d', 'roads', 'swisstlm3d_2024-03_2056_5728.gpkg.zip', zipSync({ 'SWISSTLM3D_2024.gpkg': new Uint8Array(await readFile(gpkg)) }), '2024');

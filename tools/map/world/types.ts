@@ -9,6 +9,7 @@
 import type { SourceDataset } from '../types.ts';
 import type { MapManifest } from './nav-format.ts';
 import type { AddressManifest } from './address-format.ts';
+import type { RailsManifest } from './rails-format.ts';
 import { formatId } from '../../lib/format-id.ts';
 import type { LocalFrame } from '../../lib/tmerc.ts';
 
@@ -180,6 +181,8 @@ export interface WorldManifest {
   objects?: WorldLayer;
   /** Road tunnels (spec v0.24): the portal files of the road networks (tunnels.ts); the tunnel lines themselves are in the road tiles. Absent in packages built before. */
   tunnels?: WorldTunnels;
+  /** The railway tracks as paths (layer `rails`, rails-format.ts). Absent in packages built before, and without a railway. */
+  rails?: RailsManifest;
   /** Which build of the layers that can change a race this is (race-build.ts): one entry, in a world of joined blocks one for each block. Absent in packages built before, and while a build runs. */
   raceBuild?: RaceBuild[];
   totals: { terrainTiles: number; terrainTriangles: number; buildings: number; buildingTriangles: number; roadTriangles: number; textureBytes: number; bytes: number };
