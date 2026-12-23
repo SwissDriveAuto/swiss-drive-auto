@@ -325,6 +325,15 @@ describe("a device's own default quality", () => {
   });
 });
 
+describe('the defaults of a touch screen', () => {
+  it('leave out the key help and the frame rate, and keep them when the player chose them', () => {
+    const touch = defaultOptions('lowest', true);
+    assert.deepEqual([touch.helpLevel, touch.showStats], [0, false]);
+    const { settings } = fromStored({ version: 1, options: { helpLevel: 2, showStats: true } }, touch);
+    assert.deepEqual([settings.options.helpLevel, settings.options.showStats], [2, true]);
+  });
+});
+
 describe('nextHelpLevel', () => {
   it('steps full, driving keys only, none and back while driving', () => {
     assert.deepEqual([2, 1, 0].map((l) => nextHelpLevel(l, true)), [1, 0, 2]);

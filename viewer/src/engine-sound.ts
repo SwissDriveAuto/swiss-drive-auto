@@ -304,7 +304,8 @@ export class EngineSound {
   constructor(target: EventTarget = globalThis) {
     // the browser starts audio only after a gesture on the page
     const wake = () => void this.ctx?.resume().catch(() => undefined);
-    for (const t of ['keydown', 'pointerdown', 'touchstart']) target.addEventListener(t, wake, { passive: true, signal: this.listening.signal });
+    // a touch counts as one only when the finger is lifted
+    for (const t of ['keydown', 'pointerdown', 'touchstart', 'pointerup', 'touchend']) target.addEventListener(t, wake, { passive: true, signal: this.listening.signal });
   }
 
   /** Stops listening and closes the audio context; the sound stays silent afterwards. */

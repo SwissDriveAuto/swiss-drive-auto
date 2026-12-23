@@ -1,0 +1,17 @@
+# Your Map, Your Rules: sample house, CC0 1.0, made by make-models.ts
+mtllib carpet.mtl
+usemtl linen
+v 0 0 0
+v 240 0 0
+v 240 0 170
+v 0 0 170
+v 0 1 0
+v 240 1 0
+v 240 1 170
+v 0 1 170
+f 1 2 3 4
+f 8 7 6 5
+f 1 5 6 2
+f 2 6 7 3
+f 3 7 8 4
+f 4 8 5 1

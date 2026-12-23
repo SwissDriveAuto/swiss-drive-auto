@@ -223,6 +223,9 @@ export interface Plan extends Annotated {
   roof?: Roof;
 }
 
+/** The furniture in a package (one of them is shown): the file that a person made comes before the one that `house import-sh3d` makes, so none is ever overwritten. */
+export const INTERIOR_FILES = ['interior.glb', 'furniture.glb'] as const;
+
 export interface Manifest extends Annotated {
   $schema?: string;
   schemaVersion: 1;

@@ -32,13 +32,14 @@ npm run house -- import-sh3d examples/sample-house/sweet-home/Home.xml --out dat
 
 This makes the folder `data/practice-house`. It is called a house package. `--anchor` is the place of the house in Swiss coordinates. The numbers here are a made-up place for practice.
 
-You see two warnings and then this line:
+You see two warnings and then these lines:
 
 ```text
 Imported 2 level(s), 11 walls, 11 openings, 5 rooms -> data/practice-house
+Furniture: 15 piece(s) of 9 model(s), 1152 triangles, 60 kB -> furniture.glb
 ```
 
-A warning tells you what the import left out or had to guess. Here it skipped a wall with no length, and it guessed the heights of the roof.
+A warning tells you what the import left out or had to guess. Here it skipped a wall with no length, and it guessed the heights of the roof. If a piece of furniture cannot be used, a line `Left out …` names it and says why.
 
 ### 2. Check the house
 
@@ -70,7 +71,8 @@ This makes one 3D file for each floor and one for the roof. The last line is `Up
 5. Walk with W, A, S and D, or with the arrow keys. To look around, hold a mouse button and drag.
 6. Press 2 to go to the upper floor. Press 1 to come back.
 7. Press G on a floor with a staircase. The game walks the stairs for you.
-8. Press R to take the roof off and to put it back.
+8. Walk around the furniture. Tables and beds stop you, a carpet does not.
+9. Press R to take the roof off and to put it back.
 
 When you are done, click in the terminal and press Ctrl+C. This stops the game.
 
@@ -109,12 +111,14 @@ The game keeps the place of your house for the next time. To change it, open **Y
 
 ### 1. Check your drawing
 
-The import reads walls, doors, windows, straight staircases, roofs and rooms. It does not read your other furniture. Look at these points in Sweet Home 3D first:
+The import reads walls, doors, windows, straight staircases, roofs, rooms and furniture. Look at these points in Sweet Home 3D first:
 
 - Each floor is one level of the same file.
 - Each door has "door" in its name, and each window has "window" in its name. German, French, Italian and Spanish words work too.
 - A staircase is straight and goes from one floor to the next. The import leaves out curved stairs and half flights.
 - A roof is one piece of furniture on the top floor, at least 2 m wide and deep, with "roof" in its name. Without one, the house has no roof.
+- Furniture that you hid in the drawing is not in the game.
+- The import reads 3D models in the format OBJ. Sweet Home 3D normally saves a model that you import in this format. The import names each piece that it cannot read.
 - The compass of the drawing points to north. You can also turn the house later in the game.
 - You saved the file with Sweet Home 3D 5.3 or newer.
 
@@ -162,6 +166,12 @@ Then do steps 2 to 7 of [part 2](#part-2-place-the-house-on-the-map), but skip s
 
 `--force` writes `plan.json` and `manifest.json` new. If you edited them by hand, those changes are lost.
 
+You only moved the furniture, or you want to keep your `plan.json`? Then import only the furniture. You do not need `build` after it:
+
+```sh
+npm run house -- import-sh3d data/personal/myhouse.sh3d --out data/personal/house --furniture-only
+```
+
 ## When something is wrong
 
 | You see | Do this |
@@ -169,8 +179,10 @@ Then do steps 2 to 7 of [part 2](#part-2-place-the-house-on-the-map), but skip s
 | `plan.json exists` | See [Change your house later](#change-your-house-later). |
 | `no Home.xml inside` | Open the drawing in a newer Sweet Home 3D and save it again. |
 | A door or a window is missing | Look at its name, then look at the warnings of the import. |
+| A piece of furniture is missing | Read the lines `Left out …` of the import. |
+| None of your new furniture is there | If the folder of the house has an `interior.glb`, the game shows only that one. Rename it. |
 | The house looks the wrong way | Turn it in the game with **Your house**, and click **Save**. |
 | A second building stands in your house | Import again with `--egid` and `--force`, then build. |
 | The floor is too low or too high | In **Your house**, drag with the right button, or press PgUp and PgDn. |
 
-To add doors that open, measured heights or furniture, read [House schema and tools](house-schema.md). If you use a coding agent, it can do this with you.
+To add doors that open, measured heights or furniture of your own making, read [House schema and tools](house-schema.md). If you use a coding agent, it can do this with you.

@@ -1,5 +1,6 @@
-import { Box3, MathUtils, Quaternion, Vector3, type Mesh, type Object3D } from 'three';
-import { Collider } from './collider.ts';
+import { Box3, MathUtils, Matrix4, Mesh, Quaternion, Vector3, type BufferGeometry, type Material, type Object3D } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Collider, flipFaces } from './collider.ts';
 import { DEFAULT_WALKER } from './walker.ts';
 
 interface Hinge {
@@ -46,6 +47,37 @@ export function prepareHinges(root: Object3D) {
       }
     },
   };
+}
+
+/**
+ * Draws the furniture of a drawing (`furniture.glb`: a mesh for each piece) as one mesh for each floor and material:
+ * a house with 200 pieces would else need some hundred draw calls. The pieces stay in the tree, not drawn, for their collision.
+ */
+export function mergeFurniture(root: Object3D): void {
+  root.updateWorldMatrix(true, true);
+  const toRoot = new Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map<string, Mesh[]>();
+  root.traverse((o) => {
+    if (!(o as Mesh).isMesh || o.userData.kind !== 'furniture') return;
+    const key = `${String(o.userData.level)} ${((o as Mesh).material as Material).uuid}`;
+    const group = groups.get(key);
+    if (group) group.push(o as Mesh);
+    else groups.set(key, [o as Mesh]);
+  });
+  for (const pieces of groups.values()) {
+    if (pieces.length < 2) continue;
+    const merged = mergeGeometries(pieces.map((p) => {
+      const matrix = new Matrix4().multiplyMatrices(toRoot, p.matrixWorld);
+      const g: BufferGeometry = p.geometry.clone().applyMatrix4(matrix);
+      if (matrix.determinant() < 0) flipFaces(g);
+      return g;
+    })) as BufferGeometry | null;
+    if (!merged) continue;
+    const mesh = new Mesh(merged, pieces[0]!.material);
+    mesh.name = 'furniture';
+    root.add(mesh);
+    for (const p of pieces) p.visible = false;
+  }
 }
 
 /** An optional house-local GLB. Only fixed meshes explicitly marked solid enter the BVH. */

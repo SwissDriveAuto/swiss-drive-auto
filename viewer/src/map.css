@@ -31,7 +31,7 @@
   top: 14px;
   left: 14px;
   /* beside the side panel (286 px with its padding, at the right) */
-  width: min(600px, calc(100vw - 328px));
+  width: min(600px, calc(100% - 328px));
   box-sizing: border-box;
   padding: 6px;
 }
@@ -165,7 +165,7 @@
 #map-screen .map-keys {
   left: 14px;
   bottom: 14px;
-  max-width: min(640px, calc(100vw - 300px));
+  max-width: min(640px, calc(100% - 300px));
   padding: 6px 10px;
   font-size: 12px;
   color: #b7c4cc;
@@ -175,7 +175,7 @@
   position: absolute;
   right: 14px;
   bottom: 12px;
-  max-width: max(240px, calc(100vw - 700px));
+  max-width: max(240px, calc(100% - 700px));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -249,7 +249,7 @@
 #map-screen :is(.map-races, .object-editor) {
   top: 74px;
   left: 14px;
-  width: min(380px, calc(100vw - 320px));
+  width: min(380px, calc(100% - 320px));
   max-height: calc(100vh - 150px);
   overflow-x: hidden;
   overflow-y: auto;
@@ -298,7 +298,7 @@
 }
 /* the races list: a table (race-map.ts `raceTable`); on a narrow screen each race takes two lines */
 #map-screen .map-races.with-table {
-  width: min(982px, calc(100vw - 328px));
+  width: min(982px, calc(100% - 328px));
   box-sizing: border-box;
   /* never narrower than the table at its narrowest (names and kinds wrapped, the actions on one line) */
   min-width: min-content;
@@ -713,7 +713,7 @@
   #map-screen .map-side {
     top: 74px;
     right: 8px;
-    width: min(260px, calc(100vw - 190px));
+    width: min(260px, calc(100% - 190px));
   }
   #map-screen :is(.map-races, .object-editor),
   #map-screen .map-races.with-table {
@@ -772,9 +772,29 @@
     max-height: 45dvh;
   }
 }
-/* the keys and the gamepad of the map: not for a finger on a narrow screen, where it would cover half of the map */
-@media (pointer: coarse) and (max-width: 599px) {
+/* the keys and the gamepad of the map: not for a finger on a phone, where it would cover half of the map */
+@media (pointer: coarse) and (max-width: 599px), (pointer: coarse) and (max-height: 500px) {
   #map-screen .map-keys {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  /* the map and its panels keep out of the notch and the home bar; the rest of the screen has its colour */
+  #map-screen {
+    inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    box-shadow: 0 0 0 100px #26333b;
+  }
+  #map-screen .map-results {
+    max-height: 45dvh;
+    overflow-y: auto;
+  }
+}
+/* a phone held sideways: the panels use the height down to the edge */
+@media (pointer: coarse) and (max-height: 500px) {
+  #map-screen .map-races:not(:has(.race-edit, .road-editor:not([hidden]))) {
+    max-height: calc(100% - 100px);
+  }
+  #map-screen:has(:is(.map-races, .object-editor):not(.collapsed, [hidden])) .map-side {
     display: none;
   }
 }

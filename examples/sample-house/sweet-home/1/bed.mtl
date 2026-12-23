@@ -1,0 +1,7 @@
+# Your Map, Your Rules: sample house, CC0 1.0, made by make-models.ts
+newmtl darkwood
+Kd 0.36 0.24 0.16
+newmtl linen
+Kd 0.93 0.91 0.86
+newmtl cloth
+Kd 0.35 0.47 0.55
