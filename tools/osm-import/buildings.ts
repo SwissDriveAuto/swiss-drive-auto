@@ -10,6 +10,7 @@ import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
 import { builtShare } from '../map/pavements.ts';
 import { inRing, type LocalMap } from './features.ts';
+import { footprint, HEADROOM, isRoof, posts, withoutLanes, type Lane, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -367,8 +368,47 @@ export function extendWalls(models: readonly BuildingModel[], ground: (e: number
     }
 }
 
-/** The volume of one outline. `ground(e, n)` is the terrain height. */
-export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): (BuildingModel & { estimated: boolean }) | undefined {
+/** The thickness of a roof on posts, and what stays of a house over a passage at least, m. */
+const ROOF_DEPTH = 0.4;
+const OVER_PASSAGE = 0.6;
+/** Height of a roof over a road when the data has none, m. */
+const YARD_ROOF = 5;
+/** Half the width of a post, m. */
+const POST = 0.2;
+
+/** The highest point of the lanes, m. */
+const topOf = (lanes: readonly Lane[]): number => Math.max(-Infinity, ...lanes.map((l) => l.top));
+
+/** A roof on posts: its edge and its underside as walls, with the posts first. `rings`: the outline, then the holes. */
+function canopy(rings: readonly P2[][], z: number, clear: readonly Lane[], ground: (e: number, n: number) => number): { walls: P3[][]; standing: number } {
+  const under = z - ROOF_DEPTH;
+  const feet = posts(rings, clear).flatMap(([e, n]) => roofBox([e, n], [1, 0], 2 * POST, 2 * POST, ground(e, n) - FOOT, under).walls);
+  const edges = rings.flatMap((r, k) => sides(k ? [...r].reverse() : r).map(([a, b]): P3[] => [[...a, under], [...b, under], [...b, z], [...a, z]]));
+  // (a hole keeps its edge; the underside is not cut out over it, as nothing is seen there but the sky)
+  return { walls: [...feet, ...edges, ...(rings.length > 1 ? [] : [up([...rings[0]!].reverse(), under)])], standing: feet.length };
+}
+
+const sides = (r: readonly P2[]): [P2, P2][] => r.map((a, i) => [a, r[(i + 1) % r.length]!]);
+
+/** The walls of a house with openings for the lanes, up to `ceiling`; those on the ground first. `rings`: the outline, then the holes. */
+function withOpenings(rings: readonly P2[][], z: number, ceiling: number, lanes: readonly Lane[], foot: (a: P2, b: P2) => [number, number]): { walls: P3[][]; standing: number } {
+  const low: P3[][] = [];
+  const high: P3[][] = [];
+  const wall = (a: P2, b: P2, top: number): void => {
+    const [f, g] = foot(a, b);
+    low.push([[...a, f], [...b, g], [...b, top], [...a, top]]);
+  };
+  const cut = footprint(rings, lanes.map((l) => l.ring));
+  for (const [a, b] of cut.solid) wall(a, b, z);
+  for (const [a, b] of cut.open) high.push([[...a, ceiling], [...b, ceiling], [...b, z], [...a, z]]);
+  // the sides of the passage, seen from the road, and its ceiling
+  for (const [a, b] of cut.sides) wall(a, b, ceiling);
+  for (const p of cut.parts) high.push(up([...p].reverse(), ceiling));
+  return { walls: [...low, ...high], standing: low.length };
+}
+
+/** The volume of one outline. `ground(e, n)` is the terrain height; `passage`: the roads that run through it (passages.ts). */
+export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0, passage?: Passage): (BuildingModel & { estimated: boolean }) | undefined {
   const outer = cleanRing(polygon[0]!);
   const area = signedArea(outer);
   if (outer.length < 3 || area < 4) return undefined;
@@ -378,8 +418,9 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
   const heights = outer.flatMap((a, i) => samples(a, outer[(i + 1) % outer.length]!).map((p) => ground(...p))).sort((a, b) => a - b);
   // the ground floor above most of the ground round the building: on the low side a plinth shows
   const base = heights[Math.floor((heights.length - 1) * 0.8)]!;
-  const z = base + eave;
-  const open = t.building === 'roof' || t.building === 'carport';
+  const open = passage ? passage.kind === 'roof' : isRoof(t);
+  const top = topOf(passage?.lanes ?? []);
+  const z = open ? Math.max(estimated && top > -Infinity ? top + YARD_ROOF : base + eave, top + HEADROOM + ROOF_DEPTH) : Math.max(base + eave, top + HEADROOM + OVER_PASSAGE);
   const walls: P3[][] = [];
   const lowest = ([e, n]: P2): number => Math.min(ground(e, n), ...CUTTINGS.flatMap((d) => DIRECTIONS.map(([x, y]) => ground(e + x * d, n + y * d))));
   const wall = (r: readonly P2[]): void => r.forEach((a, i) => {
@@ -387,13 +428,22 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
     const foot = footOf(a, b, lowest);
     walls.push([[...a, foot[0]], [...b, foot[1]], [...b, z], [...a, z]]);
   });
-  if (!open) {
+  let standing = 0;
+  if (open) {
+    const roof = canopy([outer, ...holes], z, passage?.clear ?? [], ground);
+    walls.push(...roof.walls);
+    standing = roof.standing;
+  } else if (passage) {
+    const house = withOpenings([outer, ...holes], z, top + HEADROOM, passage.lanes, (a, b) => footOf(a, b, lowest));
+    walls.push(...house.walls);
+    standing = house.standing;
+  } else {
     wall(outer);
     for (const h of holes) wall([...h].reverse());
+    standing = walls.length;
   }
-  const standing = walls.length;
   const wanted = !open && isPitched(t, area, eave, urban);
-  const look = open ? {} : { standing, ...facadeOf(t, area, eave, urban, seed), floor: base };
+  const look = open ? { standing, facade: 'shed' as const } : { standing, ...facadeOf(t, area, eave, urban, seed), floor: base };
   const yards = wanted && holes.length ? courtyardRoof(outer, holes, z) : undefined;
   if (yards) return { id, walls, roofs: yards, roofColour: roofColour(t, true, seed), ...look, estimated };
   const pitched = wanted && !holes.length;
@@ -422,14 +472,16 @@ const HALL_AREA = 500;
  * material and colour as it does for those, its tiles have their colours, and
  * more roofs are flat. What is mapped stays, and churches keep their own look.
  */
-export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0): ReturnType<typeof buildingModel> {
+export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: number, n: number) => number, urban = 0, passage?: Passage): ReturnType<typeof buildingModel> {
   const sacred = SACRED.has(t.building ?? '') || t.amenity === 'place_of_worship';
   const flat = !sacred && !t['roof:shape'] && hash32(`flat:${id}`) % 100 < SWISS_FLAT;
-  const model = buildingModel(id, flat ? { ...t, 'roof:shape': 'flat' } : t, polygon, ground, urban);
+  const model = buildingModel(id, flat ? { ...t, 'roof:shape': 'flat' } : t, polygon, ground, urban, passage);
   if (!model) return undefined;
   const tile = TILES.indexOf(model.roofColour ?? '');
   if (!sacred && !t['roof:colour'] && tile >= 0) model.roofColour = SWISS_TILES[tile]!;
-  if (!sacred && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
+  // (a roof on posts has no walls to change)
+  const open = passage ? passage.kind === 'roof' : isRoof(t);
+  if (!open && !sacred && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
     if (t['building:colour']) {
       // a material that shows the mapped colour; the map build could choose stone, which hides it
       if (model.facade === 'town') model.facade = 'plaster';
@@ -443,24 +495,64 @@ export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: nu
   return model;
 }
 
+/** How a building is made: `buildingModel` or `swissModel`. */
+type Look = typeof buildingModel;
+
+/** What a building was made from, to make it again when the roads are known. */
+export interface Plan {
+  id: string;
+  tags: Tags;
+  polygon: Polygon;
+  urban: number;
+}
+
+/** How many buildings a road runs through, by what became of them; `left`: a road cuts a corner that could not be taken off. */
+export type Opened = Record<Passage['kind'] | 'left', number>;
+
+/**
+ * Makes the buildings over a road again, as roofs on posts, with openings or
+ * without the corner in the lane. `passage` finds the roads through one
+ * (passages.ts), `look` makes one (as in `buildings`).
+ */
+export function openBuildings(models: BuildingModel[], plans: readonly Plan[], ground: (e: number, n: number) => number, passage: (t: Tags, polygon: Polygon) => Passage | undefined, look: Look = buildingModel): Opened {
+  const count: Opened = { roof: 0, opening: 0, corner: 0, left: 0 };
+  plans.forEach((p, i) => {
+    const through = passage(p.tags, p.polygon);
+    if (!through) return;
+    // first the corners off, then the openings in the rest
+    const cut = through.corners && withoutLanes(p.polygon, through.corners.map((l) => l.ring));
+    if (through.corners) count[cut ? 'corner' : 'left']++;
+    if (through.kind === 'corner' && !cut) return;
+    const m = look(p.id, p.tags, cut ?? p.polygon, ground, p.urban, through.kind === 'corner' ? undefined : through);
+    if (!m) return;
+    const { estimated: _, ...model } = m;
+    models[i] = model;
+    if (through.kind !== 'corner' && through.lanes.length) count[through.kind]++;
+  });
+  return count;
+}
+
 /** Every building of the map; a building drawn in parts by its parts. `look`: how one is made (`swissModel` in a strip). */
-export function buildings(map: LocalMap, ground: (e: number, n: number) => number, look: typeof buildingModel = buildingModel): { models: BuildingModel[]; outlines: Polygon[]; estimated: number } {
+export function buildings(map: LocalMap, ground: (e: number, n: number) => number, look: Look = buildingModel): { models: BuildingModel[]; outlines: Polygon[]; plans: Plan[]; estimated: number } {
   const models: BuildingModel[] = [];
   const outlines: Polygon[] = [];
+  const plans: Plan[] = [];
   let estimated = 0;
   const skip = (t: Tags): boolean => t.location === 'underground' || t.building === 'no' || t.building === 'ruins' || Number(t.layer ?? 0) < 0;
   const areas = [...map.areas((t) => !!t.building && !skip(t))];
   const urban = urbanity(areas.flatMap((a) => a.polygons));
   for (const a of areas)
     a.polygons.forEach((polygon, i) => {
-      const m = look(`osm-${a.id}${i ? `-${i}` : ''}`, a.tags, polygon, ground, urban(...polygon[0]![0]!));
+      const plan: Plan = { id: `osm-${a.id}${i ? `-${i}` : ''}`, tags: a.tags, polygon, urban: urban(...polygon[0]![0]!) };
+      const m = look(plan.id, plan.tags, polygon, ground, plan.urban);
       if (!m) return;
       const { estimated: guess, ...model } = m;
       if (guess) estimated++;
       models.push(model);
       outlines.push(polygon);
+      plans.push(plan);
     });
-  return { models, outlines, estimated };
+  return { models, outlines, plans, estimated };
 }
 
 const ring = (pts: readonly P3[]): string => [...pts, pts[0]!].map((p) => p.map((v) => v.toFixed(2)).join(' ')).join(' ');
