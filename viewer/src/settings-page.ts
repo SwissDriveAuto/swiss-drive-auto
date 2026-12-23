@@ -8,6 +8,7 @@
  * `menu.pages` slot, game-menu.ts) opens in the same panel, without the tabs
  * and the foot of the settings.
  */
+import { inputHeld } from './input-hold.ts';
 import {
   actionLabel,
   actionNeg,
@@ -969,7 +970,7 @@ export class SettingsPage {
   // ---------------------------------------------------------------- keyboard and pad navigation
 
   private onKey(e: KeyboardEvent): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inputHeld(this.root)) return;
     if (this.page) {
       this.pageKey = { e, page: this.page, overlay: hostOverlayOpen(e) };
       // with the focus nowhere no field of the page wants them, and the race editor would undo on Ctrl+Z

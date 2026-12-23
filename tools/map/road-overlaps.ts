@@ -290,9 +290,13 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
   const apart = Math.abs(at.h - own('h', first));
   // smoothstep's tightest curve has a radius of length² / (6 × rise); it turns the cross-fall by 1.5 × change / length
   const easeFor = (s: number): number => Math.max(EASE, Math.sqrt(6 * RETURN_RADIUS * Math.abs(hostAt(s).h - own('h', s))), (1.5 * Math.abs(hostAt(s).b - own('b', s))) / RETURN_BANK_RATE);
-  let ease = easeFor(first);
-  // the two may part further along it
-  if (!start.on) for (let s = first; s < Math.min(first + ease, hold); s += STEP) ease = Math.max(ease, Math.min(easeFor(s), (hold - first) / 2));
+  const easeTo = (hold: number): number => {
+    let ease = easeFor(first);
+    // the two may part further along it
+    if (!start.on) for (let s = first; s < Math.min(first + ease, hold); s += STEP) ease = Math.max(ease, Math.min(easeFor(s), (hold - first) / 2));
+    return ease;
+  };
+  let ease = easeTo(hold);
   // it is not on that surface after all: two ramps that leave one road at places too far apart
   if (start.on && apart > 2 * SEEN) return false;
   if (!start.on && (hold <= first + ease || apart > LEVEL)) return false;
@@ -314,6 +318,11 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], base: H
   // a road that ends before the way back is over starts it earlier; not for the grade it starts with, as that would open a step beside the other road
   while (hold > first && end - hold < RETURN_NEED && !enough(hold, end - hold)) hold -= STEP;
   if (hold <= first) return false;
+  // the way back starts on the other's surface: the road must have come to it by then
+  if (!start.on && hold < first + ease) {
+    ease = easeTo(hold);
+    if (hold < first + ease) return false;
+  }
   const back = hostAt(hold);
   const grade = back.h - hostAt(hold - 1).h;
   const most = Math.min(RETURN_NEED, end - hold);
