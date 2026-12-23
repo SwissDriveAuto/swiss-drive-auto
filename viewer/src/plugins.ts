@@ -174,7 +174,7 @@ export class EventBus {
 export interface RaceRef {
   id: string;
   name: string;
-  /** The saved race (undefined while it is only a draft). */
+  /** The saved race (undefined while it is only a draft). The engine reads a race before it asks a plugin about it. */
   race: RaceDoc | undefined;
 }
 

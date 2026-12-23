@@ -16,10 +16,10 @@ export function formatEstimate(s: number): string {
 }
 
 /** The estimate's headline: "12.4 km · about 3:05". */
-export const estimateHead = (e: RaceEstimate): string => `${formatDistance(e.length)} · ${formatEstimate(e.seconds)}`;
+export const estimateHead = (e: Pick<RaceEstimate, 'length' | 'seconds'>): string => `${formatDistance(e.length)} · ${formatEstimate(e.seconds)}`;
 
 /** The estimate's headline and its fine print (how it was measured, the laps). */
-export function estimateText(e: RaceEstimate & { routed: boolean }, laps: number, topKmh: number): { head: string; detail: string } {
+export function estimateText(e: Pick<RaceEstimate, 'length' | 'seconds'> & { routed: boolean }, laps: number, topKmh: number): { head: string; detail: string } {
   const how = t(e.routed ? 'races.estimate.roads' : 'races.estimate.straight');
   return {
     head: estimateHead(e),

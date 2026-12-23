@@ -9,7 +9,7 @@
  * custom width for the ones created after it.
  */
 import { isNumberField } from './number-field.ts';
-import { GATE_TONES, LIMITS, raceProblem, runGates, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind } from './race-model.ts';
+import { GATE_TONES, LIMITS, raceProblem, runGates, type Gate, type GateTone, type Pose, type RaceDoc, type RaceKind, type RaceProblem } from './race-model.ts';
 import { DEFAULT_RAMP, RAMP_LIMITS, type Ramp } from './ramp.ts';
 import { rampLeg, type LegDeps } from './race-approach.ts';
 import { t } from './locale.ts';
@@ -498,8 +498,8 @@ export function selectionName(s: Selection | undefined): string {
 }
 
 /** Why a race cannot be driven, in the player's language ('' when it can). */
-export function problemText(r: RaceDoc): string {
-  const p = raceProblem(r);
+export const problemText = (r: RaceDoc): string => problemWords(raceProblem(r));
+export function problemWords(p: RaceProblem | ''): string {
   return p ? t(({ 'no-start': 'races.problem.noStart', 'circuit-checkpoint': 'races.problem.circuitCheckpoint', 'no-gates': 'races.problem.noGates' } as const)[p]) : '';
 }
 
