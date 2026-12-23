@@ -7,7 +7,7 @@ import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
 import { roadCutOf } from './cut.ts';
 import type { RoadAttributes } from './format.ts';
-import { laneCount, matchRoads, metres, valuesOf } from './road-attributes.ts';
+import { laneCount, laneRuns, matchRoads, metres, valuesOf } from './road-attributes.ts';
 
 type XY = readonly [number, number];
 const [E, N] = [2600000, 1200000];
@@ -213,4 +213,14 @@ test('a divided street and a ramp have the room for their lanes measured where t
   // a two-way road beside its outer edge is in the way: 7 m wide, and 0.8 m to the next
   const beside = attributes(osm({ 1: [oneway('3'), [[0, -4], [400, -4]]] }), [row('east', [[0, 0], [400, 0]], DIVIDED), row('road', [[0, -11.3], [400, -11.3]])]);
   assert.ok(beside.east?.room && beside.east.room >= 7 && beside.east.room <= 7.8, `room ${beside.east?.room}`);
+});
+
+test('a carriageway says where its lanes change along the line', () => {
+  assert.deepEqual(laneRuns([2, 2, 2, 2, 2, 2, 3, 3, null, 3, 3, 3], 120), [[0, 2], [60, 3]]);
+  assert.deepEqual(laneRuns([null, 2, 2, 2, 2, 3, 2, 2, 2, 2, 2, 2], 120), undefined, 'a short stretch goes to its neighbours');
+  const map = osm({ 1: [motorway(2), [[0, -5.7], [600, -5.7]]], 2: [motorway(3), [[600, -5.7], [800, -5.7]]], 3: [motorway(2), [[800, -5.7], [1200, -5.7]]] });
+  const got = attributes(map, [row('east', [[0, 0], [1200, 0]], MOTORWAY)]).east!;
+  assert.equal(got.lanes, 2);
+  assert.deepEqual(got.runs?.map(([, lanes]) => lanes), [2, 3, 2]);
+  assert.ok(got.runs!.every(([at], i) => Math.abs(at - [0, 600, 800][i]!) <= 10));
 });
