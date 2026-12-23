@@ -22,7 +22,7 @@ import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
-import { builtCover, checkOutput, namedScene, readBlock, run } from './main.ts';
+import { builtCover, checkOutput, namedScene, readAround, readBlock, run } from './main.ts';
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
 import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
@@ -721,6 +721,23 @@ test('the objects of a block have the date of its own extract', async () => {
     const extracts = [{ file, date: '2026-02-03', block: '2592-1200' }, { file, date: '2026-02-05', block: '2608-1200' }];
     const dateOf = async (list: { file: string; date?: string; block?: string }[], block: string) => (await readBlock(list, block, [0, 0, 1, 1], LV95)).date;
     assert.deepEqual([await dateOf(extracts, '2592-1200'), await dateOf(extracts, '2608-1200'), await dateOf([{ file }], '2608-1200')], ['2026-02-03', '2026-02-05', '2020-01-01T00:00:00.000Z']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the lanes of a border block are cut with the roads as far around it as its build reads them', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-around-'));
+  try {
+    const rect = { minE: 2592000, minN: 1200000, maxE: 2608000, maxN: 1216000 };
+    // a road 1 km west of the block
+    const nodes = [0, 100].map((n) => LV95.toWgs84({ e: rect.minE - 1000, n: rect.minN + 8000 + n }));
+    const strings = ['', 'highway', 'primary'];
+    const dense = [...bytes(1, deltas([1, 2])), ...bytes(8, deltas(nodes.map((p) => Math.round(p.lat * 1e7)))), ...bytes(9, deltas(nodes.map((p) => Math.round(p.lon * 1e7))))];
+    const way = bytes(3, [...varint(8), ...varint(7), ...bytes(2, [1]), ...bytes(3, [2]), ...bytes(8, deltas([1, 2]))]);
+    const file = path.join(dir, 'x.osm.pbf');
+    await writeFile(file, Buffer.concat([blob('OSMHeader', []), blob('OSMData', [...bytes(1, strings.flatMap((s) => bytes(1, text(s)))), ...bytes(2, bytes(2, dense)), ...bytes(2, way)])]));
+    assert.deepEqual([...(await readAround([{ file }], { name: '2592-1200', rect }, LV95)).map.osm.ways.keys()], [7]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

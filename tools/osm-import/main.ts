@@ -22,7 +22,7 @@ import { builtShare } from '../map/pavements.ts';
 import { readAddresses } from '../map/world/address.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { filesRect } from '../blocks/build.ts';
-import { cutAdditions } from '../osm-additions/cut.ts';
+import { cutAdditions, READ_MARGIN } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, cityGml, extendWalls, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
@@ -347,7 +347,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const { roads: [written] } = await readSwisstopoFiles(sources, area.rect);
   // (a strip read the data round its cells only, and its blocks reach far into the country)
   const units = lv95 ? blocksOfCells(strip?.build ?? keys).map((b) => ({ name: b.id, rect: blockRect(b) })) : [{ name: 'area', rect: area.rect }];
-  await cutAdditions({ swisstopoDir: sources, areas: units.map((u) => ({ ...u, read: async () => (strip ? readBlock(extracts, u.name, frameBbox(crs, u.rect, 300), crs, log) : { map, date }) })), roads: written!, lv95, log: (l) => log(`objects of ${l}`) });
+  await cutAdditions({ swisstopoDir: sources, areas: units.map((u) => ({ ...u, read: async () => (strip ? readAround(extracts, u, crs, log) : { map, date }) })), roads: written!, lv95, log: (l) => log(`objects of ${l}`) });
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);
@@ -442,6 +442,9 @@ export async function readBlock(extracts: readonly BlockExtract[], block: string
   const osm = await readExtract(file, bbox, log);
   return { map: new LocalMap(osm, crs), date: date ?? osm.date ?? new Date().toISOString() };
 }
+
+/** The same for the cut of a block's additions: as far around it as the lanes of the roads that its build reads depend on. */
+export const readAround = (extracts: readonly BlockExtract[], block: { name: string; rect: Rect }, crs: Converter, log?: (line: string) => void): Promise<{ map: LocalMap; date: string }> => readBlock(extracts, block.name, frameBbox(crs, block.rect, READ_MARGIN), crs, log);
 
 /**
  * The source folder written may be new, empty or one this tool wrote before:
