@@ -17,6 +17,7 @@
 import type { RoadEditor } from './road-editor.ts';
 import type { ActionId } from './bindings.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
+import { numberInput } from './number-field.ts';
 import type { BoardClass, PluginButton, PluginPage, RaceRef, TabRace } from './plugins.ts';
 import { editorUndoInField, selectionLabel, sameSelection, shortcutLetter, testTip, type RaceEditor, type Selection } from './race-editor.ts';
 import { formatRaceTime, GATE_TONES, gateWidth, LIMITS, toneCss, type GateTone, type Pose, type RaceDoc } from './race-model.ts';
@@ -56,6 +57,8 @@ export interface RaceMapHost {
   fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, cover?: number): void;
   /** Asks a yes / no question in a dialog; `onYes` runs on yes. */
   confirm(question: string, onYes: () => void): void;
+  /** Closes the other tools' panels, which take the same place: the race list or a race's designer opens. */
+  closeOthers?(): void;
   /** The keys (and pad button) of an action, for the panel's hints. */
   keys(id: ActionId): string;
   /** Extra tabs of the list beside "My races" (plugins' `races.tabs`). */
@@ -178,18 +181,14 @@ export const button = (text: string, title: string, onClick: () => void, disable
 
 /** A number field that applies on change and steps with the wheel. */
 export function numberField(label: string, value: number, opts: { min: number; max: number; step: number; unit?: string }, apply: (v: number) => void): HTMLElement {
-  const input = el('input', { type: 'number', min: String(opts.min), max: String(opts.max), step: String(opts.step), value: String(Math.round(value * 100) / 100), className: 'race-number' });
-  input.addEventListener('change', () => {
-    const v = Number(input.value);
-    if (Number.isFinite(v)) apply(v);
-  });
+  const { input, show, step } = numberInput(opts, apply);
+  show(value);
   input.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const v = Number(input.value) + (e.deltaY < 0 ? opts.step : -opts.step);
-      apply(Math.min(opts.max, Math.max(opts.min, v)));
+      step(e.deltaY < 0 ? opts.step : -opts.step);
     },
     { passive: false },
   );
@@ -530,7 +529,10 @@ export class RaceMap implements MapOverlay {
     this.timeFilter = select(TIME_BANDS, TIME_BAND_KEYS, 'races.filter.timeTip');
     this.lapFilter = select(LAP_BANDS, LAP_BAND_KEYS, 'races.filter.kindTip');
     host.races.subscribe(() => {
-      if (host.races.racing || host.races.editor) host.roadEditor?.close();
+      if (host.races.racing || host.races.editor) {
+        host.roadEditor?.close();
+        host.closeOthers?.();
+      }
       this.render();
       this.redraw?.();
     });
@@ -638,7 +640,10 @@ export class RaceMap implements MapOverlay {
 
   /** Shows or hides the race list and the start flags; it opens on "My races" while the player has races, else on the first tab that stands before it. */
   toggleList(open = !this.listOpen): void {
-    if (open) this.host.roadEditor?.close();
+    if (open) {
+      this.host.roadEditor?.close();
+      this.host.closeOthers?.();
+    }
     if (open && !this.listOpen) {
       const first = this.tabs()[0]!;
       this.tab = this.own().length ? MY_RACES : first.id;

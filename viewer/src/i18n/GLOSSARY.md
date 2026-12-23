@@ -52,4 +52,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | sign in | accedi | se connecter | anmelden | iniciar sesión | iniciar sessão | conectare | s'annunziar | войти | hyr | prijavi se | prisijungti | giriş yap |
 | map coordinates | coordinate della mappa | coordonnées de la carte | Kartenkoordinaten | coordenadas del mapa | coordenadas do mapa | coordonatele hărții | coordinatas da la charta | координаты карты | koordinatat e hartës | koordinate mape | žemėlapio koordinatės | harita koordinatları |
 | credits | crediti | crédits | Nachweise | créditos | créditos | credite | funtaunas | авторы | meritat | zasluge | autoriai | emeği geçenler |
+| object (placed on the map) | oggetto | objet | Objekt | objeto | objeto | obiect | object | объект | objekt | objekat | objektas | nesne |
+| football pitch | campo da calcio | terrain de football | Fussballfeld | campo de fútbol | campo de futebol | teren de fotbal | plazza da ballape | футбольное поле | fushë futbolli | fudbalski teren | futbolo aikštė | futbol sahası |
+| goal (football) | porta | but | Tor | portería | baliza | poartă | gol | ворота | portë | gol | vartai | kale |
 | zebra crossing | strisce pedonali | passage piéton | Zebrastreifen | paso de peatones | passadeira | trecere de pietoni | strivlas da zebra | пешеходный переход | vijat e bardha | pešački prelaz | pėsčiųjų perėja | yaya geçidi |

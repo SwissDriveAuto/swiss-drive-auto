@@ -5,11 +5,12 @@
  */
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { t } from './locale.ts';
-import { changesOfV1, checkRoads, isCrossingChange, isStyleChange, newChangeId, newRevision, partOfStyle, roadsId, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
+import { assertReplaces, mapDocId, newRevision, Revisions, type SaveProblem } from './map-doc.ts';
+import { changesOfV1, checkRoads, isCrossingChange, isStyleChange, newChangeId, partOfStyle, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
 import { findStretch, stretchLength, stretchOf, type Found, type Origin, type Stretch } from './road-place.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
 import { sha256Plain } from './sha256.ts';
-import { assertReplaces, type UserStore } from './user-store.ts';
+import type { UserStore } from './user-store.ts';
 
 /** The surfaces, markings and layouts by index (the saved changes keep the index: add new ones at the end); names for the player: `edit.road.surface.<id>` and so on. */
 export const surfaces = ['freshAsphalt', 'wornAsphalt', 'dirt', 'gravel', 'cobbles', 'setts', 'fanSetts', 'slabs'] as const;
@@ -250,8 +251,7 @@ export class DesignLayer {
   private readonly shelf: Shelf;
   readonly frame: RoadFrame;
   private doc: RoadsDoc;
-  /** The revision last read or written here (none: there is no document yet). */
-  private revision: string | undefined;
+  private readonly saves: Revisions<RoadsDoc>;
   undo: RoadChange[][] = [];
   redo: RoadChange[][] = [];
   error = '';
@@ -262,14 +262,15 @@ export class DesignLayer {
 
   private constructor(shelf: Shelf, frame: RoadFrame) {
     this.shelf = shelf;
+    this.saves = new Revisions({ read: shelf.read, write: (doc) => shelf.write!(doc) }, '[road styles]');
     this.frame = frame;
-    this.doc = { format: ROADS_FORMAT, version: ROADS_VERSION, id: roadsId(frame.projection), revision: newRevision(), copied: [], changes: [] };
+    this.doc = { format: ROADS_FORMAT, version: ROADS_VERSION, id: mapDocId(frame.projection), revision: newRevision(), copied: [], changes: [] };
   }
 
   /** Reads the changes, and copies those of version 1 into the document. Never rejects: a problem is in `error`. */
   static async open(options: RoadStorage | RoadStore, frame: RoadFrame): Promise<DesignLayer> {
     const inStore = 'store' in options;
-    const id = roadsId(frame.projection);
+    const id = mapDocId(frame.projection);
     const shelf: Shelf = inStore ? { read: () => options.store.get<RoadsDoc>('roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options, id);
     const layer = new DesignLayer(shelf, frame);
     try {
@@ -284,10 +285,9 @@ export class DesignLayer {
   }
 
   private async read(): Promise<void> {
-    const doc = await this.shelf.read();
+    const doc = await this.saves.read();
     if (doc && doc.id !== this.doc.id) throw new Error(`the road styles of ${doc.id}, not of ${this.doc.id}`);
     if (doc) this.doc = checkRoads(doc);
-    this.revision = doc?.revision;
   }
 
   /**
@@ -340,23 +340,10 @@ export class DesignLayer {
   }
 
   /** Writes the document made from the revision read last. */
-  private async write(next: RoadsDoc): Promise<'saved' | 'conflict' | 'failed'> {
-    const { replaces: _, ...rest } = next;
-    const doc: RoadsDoc = { ...rest, revision: newRevision(), ...(this.revision ? { replaces: this.revision } : {}) };
-    try {
-      // a host's store may not compare the revisions itself
-      assertReplaces(await this.shelf.read(), doc);
-      await this.shelf.write!(doc);
-    } catch (err) {
-      const there = await this.shelf.read().catch(() => undefined);
-      // written, only the answer was lost
-      if (there?.revision !== doc.revision) {
-        console.warn('[road styles] not saved:', err);
-        return there && there.revision !== this.revision ? 'conflict' : 'failed';
-      }
-    }
+  private async write(next: RoadsDoc): Promise<'saved' | SaveProblem> {
+    const doc = await this.saves.write(next);
+    if (typeof doc === 'string') return doc;
     this.doc = doc;
-    this.revision = doc.revision;
     return 'saved';
   }
 

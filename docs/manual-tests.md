@@ -109,6 +109,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | M7 | Get out of the car. Make a route on foot. | The route uses paths and short ways, and no motorway. |
 | M8 | Teleport into a town, a forest and a mountain side. Do it on foot and in the car. | You arrive at a sensible place, free to move. |
 | M9 | Walk or drive along streets that you know. Read the line at the top left. | It names the right street, house number or motorway exit. |
+| M10 | Press M, "Edit map", "Objects". Place a football pitch with two corners. Move it, turn it and pull a corner. Zoom out and move it again. | The tool is easy to use. The pitch does what your hand does. |
+| M11 | Place a pitch on a steep meadow. Look at it from the ground, from the air and from 600 m. | The grass and the lines follow the slope. Nothing floats, sinks or flickers. The goals stand upright. |
 
 ## R: Races
 

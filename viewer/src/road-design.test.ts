@@ -9,7 +9,8 @@ import { ROAD_STYLE_CODES } from '../../tools/map/types.ts';
 import type { RoadLine } from '../../tools/map/roads.ts';
 import { NavGraph, findRoute } from './route.ts';
 import { changePath, DesignLayer, layChanges, selection, type RoadStorage, type Span } from './road-design.ts';
-import { changesOfV1, checkRoads, roadsId, ROADS_FORMAT, type RoadChange, type StyleChange } from './road-changes.ts';
+import { mapDocId } from './map-doc.ts';
+import { changesOfV1, checkRoads, ROADS_FORMAT, type RoadChange, type StyleChange } from './road-changes.ts';
 import { MemoryUserStore, type UserStore } from './user-store.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { pavingData } from './paving.ts';
@@ -305,7 +306,7 @@ describe('Road changes', () => {
     const reader = await DesignLayer.open({ mapId: 'sample', storage: { getItem: storage.getItem } }, frame);
     assert.deepEqual([reader.changes.length, reader.writable, await reader.save([])], [1, false, false]);
     const abroad = { origin, projection: { kind: 'tmerc' as const, lat0: 40, lon0: -30.5, e0: 0, n0: 0 } };
-    assert.equal(roadsId(abroad.projection), 'local-n40-00000-w30-50000');
+    assert.equal(mapDocId(abroad.projection), 'local-n40-00000-w30-50000');
     assert.equal((await DesignLayer.open({ store }, abroad)).changes.length, 0);
   });
   it('does not overwrite what another tab saved, also when the store does not compare', async () => {
@@ -339,6 +340,22 @@ describe('Road changes', () => {
     };
     assert.ok(await layer.save(mine));
     assert.deepEqual(layer.changes, mine);
+  });
+  it('is not in conflict with a save of its own whose answer was lost while the store was away', async () => {
+    const store = new MemoryUserStore();
+    const layer = await DesignLayer.open({ store }, frame);
+    const [get, put] = [store.get.bind(store), store.put.bind(store)];
+    const mine = changePath(g, origin, [], path);
+    const away = () => Promise.reject(new Error('no connection'));
+    store.put = async (...args) => {
+      await put(...args);
+      store.get = away;
+      return away();
+    };
+    assert.equal(await layer.save(mine), false);
+    Object.assign(store, { get, put });
+    assert.ok(await layer.save(mine));
+    assert.deepEqual([layer.conflict, (await get<{ changes: unknown[] }>('roads', 'lv95'))!.changes.length], [false, 1]);
   });
   it('does not touch a document it cannot read', async () => {
     const storage = new Shelf();

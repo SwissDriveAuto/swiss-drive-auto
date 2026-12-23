@@ -9,7 +9,7 @@
  *   block or on an edge number.
  * - Changes are in the order they were made: where two lie on the same road, the later one shows.
  * - `revision` is new with each save and `replaces` names the one the save was made from. A store refuses a save that
- *   was made from another revision than the one it has (`assertReplaces` in user-store.ts), so two tabs cannot
+ *   was made from another revision than the one it has (`assertReplaces` in map-doc.ts), so two tabs cannot
  *   overwrite each other.
  * - Version 1 (`{ version: 1, spans }`) was kept in the browser only, one text per map and start block, with edge
  *   numbers. `changesOfV1` reads it without the road graph: each span holds the points of its edge.
@@ -17,6 +17,7 @@
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { NAV_CLASSES, NAV_FLAG } from '../../tools/map/world/nav-format.ts';
+import { newId } from './map-doc.ts';
 import { isNum, isObj, isSlug, Problems } from './race-model.ts';
 import { partOf, stretchLength, type Origin, type Stretch } from './road-place.ts';
 
@@ -57,7 +58,7 @@ export interface RoadChange {
 export interface RoadsDoc {
   format: typeof ROADS_FORMAT;
   version: number;
-  /** The document's id: the map's coordinates (`roadsId`). */
+  /** The document's id: the map's coordinates (map-doc.ts `mapDocId`). */
   id: string;
   revision: string;
   /** The revision this one was made from; absent in the first. */
@@ -69,16 +70,7 @@ export interface RoadsDoc {
 
 const LIMITS = { changes: 20_000, parts: 5_000, points: 10_000, copied: 1_000, index: 1_000, coordinate: 10_000_000 } as const;
 
-/** The document of a map: `lv95` for every Swiss map (a place has the same coordinates in each), else one per projection. */
-export const roadsId = (projection: LocalFrame | undefined): string =>
-  projection ? `local-${[projection.lat0, projection.lon0].map((v, i) => `${(v < 0 ? 'sw' : 'ne')[i]}${Math.abs(v).toFixed(5).replace('.', '-')}`).join('-')}` : 'lv95';
-
-const newId = (letter: string): string =>
-  `${letter}-${Date.now().toString(36)}-${Math.floor(Math.random() * 36 ** 6)
-    .toString(36)
-    .padStart(6, '0')}`;
 export const newChangeId = (): string => newId('c');
-export const newRevision = (): string => newId('r');
 
 export const isStyleChange = (c: RoadChange): c is StyleChange => c.kind === 'style';
 export const isCrossingChange = (c: Pick<RoadChange, 'kind'>): c is CrossingChange => c.kind === 'crossing' || c.kind === 'no-crossing';
