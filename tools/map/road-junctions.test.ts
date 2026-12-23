@@ -183,6 +183,13 @@ describe('road junctions on slopes', () => {
 });
 
 describe('road report', () => {
+  it('counts the roads that lie on each other at different heights, not a bridge nor two of one height', () => {
+    const line = (z: number, h: number, width = 9) => ({ kind: '8m Strasse', surface: 'paved' as const, width, carried: false, points: [0, h, z, 100, h, z], profile: [0, h, 0, 100, h, 0] });
+    const apart = (...lines: ReturnType<typeof line>[]) => roadReport(lines, []).apart;
+    assert.deepEqual(apart(line(0, 500), line(4, 501.5)), { pairs: 1, length: 200, largest: 1.5 }, 'both middles lie on the other road');
+    const none = { pairs: 0, length: 0, largest: 0 };
+    for (const [z, h] of [[4, 500.3], [4, 506], [7, 501.5]] as const) assert.deepEqual(apart(line(0, 500), line(z, h)), none, `${z} m beside it at ${h} m`);
+  });
   const file = (h: (x: number) => number, at: number[]) => {
     const line = (x0: number, x1: number) => {
       const s: number[] = [];
