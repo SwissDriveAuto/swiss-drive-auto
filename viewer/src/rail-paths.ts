@@ -1,8 +1,6 @@
 /**
  * The railway tracks of a world package (`yourmap-rails` files, tools/map/world/rails-format.ts) as the viewer uses them:
- * the paths in the world frame, the place and the direction at a distance along one, and the way a train takes from a
- * place on a track to both sides, over the switches where its track runs into another and over the borders of the blocks.
- * Pure: no three.js.
+ * the paths in the world frame, and the place and the direction at a distance along one. Pure: no three.js.
  */
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { RAILS_FORMAT, RAILS_VERSION, type RailPath, type RailsFile, type RailSpanKind } from '../../tools/map/world/rails-format.ts';
