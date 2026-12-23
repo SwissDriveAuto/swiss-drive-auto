@@ -9,7 +9,8 @@
 import { basename } from 'node:path';
 import { bbox2, distToSegment, pointInPolygon, round } from './geometry.ts';
 import { clearRange, wallFrame, type WallFrame } from './model.ts';
-import { parseHomeXml, readHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dHome, type Sh3dPiece, type Sh3dWall } from './sh3d.ts';
+import { openHomeFile, type HomeFiles } from './home-file.ts';
+import { nameOf, parseHomeXml, sh3dColor, type Sh3dDoorOrWindow, type Sh3dFurniture, type Sh3dHome, type Sh3dPiece, type Sh3dWall } from './sh3d.ts';
 import type { Level, Manifest, Opening, Plan, Roof, Room, Slab, SlopedRoof, Stair, Vec2, Wall } from './types.ts';
 
 /** Sweet Home 3D's built-in default wall height (8 ft), cm. Walls with it carry no real measurement. */
@@ -33,12 +34,24 @@ export interface ImportInput {
   /** Label used in messages and `source` fields, e.g. the file name. */
   label: string;
   xml: string;
+  /** The models and images of the drawing; without them there is no furniture. */
+  files?: HomeFiles;
+}
+
+/** A piece of furniture on its floor, for furniture.ts. */
+export interface PlacedPiece {
+  piece: Sh3dFurniture;
+  level: Level;
+  files?: HomeFiles;
 }
 
 export interface ImportResult {
   plan: Plan;
   manifest: Manifest;
   warnings: string[];
+  furniture: PlacedPiece[];
+  /** Furniture that is not taken over: its name, and why. */
+  leftOut: { name: string; reason: string }[];
 }
 
 const cm = (v: number): number => round(v / 100);
@@ -59,12 +72,16 @@ const ROOF_THICKNESS = 0.2;
 const NEAR_WALL = 0.3;
 
 export function readInputs(files: readonly string[]): ImportInput[] {
-  return files.map((f) => ({ label: basename(f), xml: readHomeXml(f) }));
+  return files.map((f) => {
+    const { xml, ...files } = openHomeFile(f);
+    return { label: basename(f), xml, files };
+  });
 }
 
 interface SourceLevel {
   level: Level;
   home: Sh3dHome;
+  files?: HomeFiles;
   label: string;
   /** Sweet Home level id this level comes from, or undefined for a whole single-floor file. */
   sh3dLevel?: string;
@@ -75,19 +92,20 @@ interface SourceLevel {
 export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions): ImportResult {
   if (inputs.length === 0) throw new Error('no input files');
   const warnings: string[] = [];
-  const homes = inputs.map((i) => ({ label: i.label, home: parseHomeXml(i.xml) }));
+  const homes = inputs.map((i) => ({ label: i.label, home: parseHomeXml(i.xml), files: i.files }));
 
   // ---- levels
   const sources: SourceLevel[] = [];
   const multi = homes.filter((h) => h.home.levels.length > 0);
   if (multi.length > 0 && homes.length > 1) throw new Error('give either one multi-level file or several single-floor files, not a mix');
   if (multi.length === 1) {
-    const { home, label } = multi[0]!;
+    const { home, label, files } = multi[0]!;
     const sorted = [...home.levels].sort((a, b) => a.elevation - b.elevation || a.elevationIndex - b.elevationIndex);
     sorted.forEach((l, i) =>
       sources.push({
         level: { id: `L${i}`, name: l.name ?? `Level ${i}`, elevation: cm(l.elevation), ceilingHeight: cm(l.height), slabThickness: cm(l.floorThickness) },
         home,
+        files,
         label,
         sh3dLevel: l.id,
         defaultHeights: [SH3D_DEFAULT_WALL_HEIGHT, l.height, ...(home.wallHeight ? [home.wallHeight] : [])],
@@ -95,7 +113,7 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     );
   } else {
     const ceiling = opts.ceilingHeight ?? opts.floorHeight - opts.slabThickness;
-    homes.forEach(({ home, label }, i) =>
+    homes.forEach(({ home, label, files }, i) =>
       sources.push({
         level: {
           id: `L${i}`,
@@ -107,6 +125,7 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
           assumed: ['elevation', 'ceilingHeight', 'slabThickness'],
         },
         home,
+        files,
         label,
         defaultHeights: [SH3D_DEFAULT_WALL_HEIGHT, ...(home.wallHeight ? [home.wallHeight] : [])],
       }),
@@ -315,6 +334,27 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     for (const w of wallsByLevel.get(topLevel.id)!) w.height ??= 'roof';
   }
 
+  // ---- furniture: every other piece; the stairs and roofs are parts of the house, or a warning above names them
+  const furniture: PlacedPiece[] = [];
+  const leftOut = homes.flatMap((h) => h.home.unreadable);
+  for (const { home } of homes) {
+    for (const piece of [...home.pieces, ...home.lightsAndShelves]) {
+      const src = sources.find((s) => s.home === home && belongs(s, piece.level));
+      if (piece.staircaseCutOutShape || (home.pieces.includes(piece) && isRoof(piece))) continue;
+      const reason = !src
+        ? 'its floor is not in the file'
+        : piece.hidden
+          ? 'it is hidden in the drawing'
+          : home.levels.find((l) => l.id === src.sh3dLevel)?.viewable === false
+            ? 'its floor is switched off in the drawing'
+            : piece.doorOrWindow
+              ? 'it is a door or a window from an old version; open the drawing in a newer Sweet Home 3D and save it again'
+              : undefined;
+      if (reason) leftOut.push({ name: nameOf(piece), reason });
+      else furniture.push({ piece, level: src!.level, files: src!.files });
+    }
+  }
+
   // ---- north / rotation
   let north = opts.northDeg;
   if (north === undefined) {
@@ -356,7 +396,7 @@ export function importSh3d(inputs: readonly ImportInput[], opts: ImportOptions):
     floors: sources.map((s, i) => ({ level: s.level.id, ...(s.level.name ? { name: s.level.name } : {}), glb: `build/floor_${i}.glb` })),
     roof: roof ? { glb: 'build/roof.glb' } : null,
   };
-  return { plan, manifest, warnings };
+  return { plan, manifest, warnings, furniture, leftOut };
 }
 
 /**

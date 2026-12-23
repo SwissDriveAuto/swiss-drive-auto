@@ -29,6 +29,27 @@
 
   <pieceOfFurniture id='g-stairs' level='level-ground' catalogId='eTeks#staircase' name='Staircase' x='738.0' y='270.0' width='90.0' depth='400.0' height='280.0' staircaseCutOutShape='M0,0 v1 h1 v-1 z'/>
 
+  <!-- furniture: the number in "model" is a folder beside this file, as inside a .sh3d (made by make-models.ts) -->
+  <pieceOfFurniture id='g-carpet' level='level-ground' name='Carpet' model='5/carpet.obj' x='250.0' y='175.0' width='240.0' depth='170.0' height='1.0'>
+    <texture name='Woven' width='50.0' height='50.0' image='10/carpet.png'/>
+  </pieceOfFurniture>
+  <pieceOfFurniture id='g-sofa' level='level-ground' name='Sofa' model='4/sofa.obj' x='250.0' y='70.0' width='200.0' depth='90.0' height='80.0'/>
+  <pieceOfFurniture id='g-armchair' level='level-ground' name='Armchair' model='4/sofa.obj' x='85.0' y='230.0' angle='5.4977871' width='90.0' depth='80.0' height='80.0' color='FF9A5B3C'/>
+  <pieceOfFurniture id='g-cabinet' level='level-ground' name='Glass cabinet' model='8/cabinet.obj' x='470.0' y='200.0' angle='1.5707964' width='90.0' depth='35.0' height='180.0'/>
+  <pieceOfFurniture id='g-plant' level='level-ground' name='Plant' model='9/plant.obj' x='50.0' y='50.0' width='68.0' depth='68.0' height='130.0'/>
+  <light id='g-lamp' level='level-ground' name='Hanging lamp' model='6/hanging%20lamp.obj' x='170.0' y='430.0' elevation='190.0' width='40.0' depth='40.0' height='60.0' power='0.5'/>
+  <furnitureGroup id='g-dining' level='level-ground' name='Dining corner' x='170.0' y='430.0' width='160.0' depth='190.0' height='90.0' angle='0.0'>
+    <pieceOfFurniture id='g-table' name='Table' model='2/table.obj' x='170.0' y='430.0' width='160.0' depth='90.0' height='75.0'/>
+    <furnitureGroup id='g-chairs' name='Chairs' x='170.0' y='430.0' width='125.0' depth='190.0' height='90.0' angle='0.0'>
+      <pieceOfFurniture id='g-chair-1' name='Chair' model='3/chair.obj' x='130.0' y='365.0' width='45.0' depth='45.0' height='90.0'/>
+      <pieceOfFurniture id='g-chair-2' name='Chair' model='3/chair.obj' x='210.0' y='365.0' width='45.0' depth='45.0' height='90.0'/>
+      <pieceOfFurniture id='g-chair-3' name='Chair' model='3/chair.obj' x='130.0' y='495.0' angle='3.1415927' width='45.0' depth='45.0' height='90.0'/>
+      <pieceOfFurniture id='g-chair-4' name='Red chair' model='3/chair.obj' x='215.0' y='505.0' angle='3.6651914' width='45.0' depth='45.0' height='90.0'>
+        <material name='cloth' color='FFB03A2E'/>
+      </pieceOfFurniture>
+    </furnitureGroup>
+  </furnitureGroup>
+
   <room id='g-living' level='level-ground' name='Living room'>
     <point x='15.0' y='15.0'/>
     <point x='494.0' y='15.0'/>
@@ -57,8 +78,12 @@
   <pieceOfFurniture id='u-roof' level='level-upper' name='Gable roof' x='400.0' y='300.0' elevation='215.0' width='890.0' depth='730.0' height='240.0' color='FF7A3B2E'/>
   <furnitureGroup id='u-group' level='level-upper' name='Gable windows'>
     <doorOrWindow id='u-window-east' catalogId='eTeks#window' name='Window' x='800.0' y='450.0' elevation='90.0' angle='1.5707964' width='100.0' depth='30.0' height='120.0'/>
-    <pieceOfFurniture id='u-bed' name='Bed' x='250.0' y='150.0' width='140.0' depth='200.0' height='50.0'/>
+    <pieceOfFurniture id='u-bed' name='Bed' model='1/bed.obj' x='250.0' y='125.0' width='140.0' depth='200.0' height='95.0'/>
   </furnitureGroup>
+
+  <pieceOfFurniture id='u-desk' level='level-upper' name='Desk' model='7/desk.obj' x='120.0' y='345.0' width='140.0' depth='65.0' height='74.0'/>
+  <pieceOfFurniture id='u-desk-mirrored' level='level-upper' name='Mirrored desk' model='7/desk.obj' x='300.0' y='345.0' width='140.0' depth='65.0' height='74.0' modelMirrored='true'/>
+  <pieceOfFurniture id='u-chair' level='level-upper' name='Chair' model='3/chair.obj' x='110.0' y='405.0' angle='3.1415927' width='45.0' depth='45.0' height='90.0'/>
 
   <room id='u-bedroom' level='level-upper' name='Bedroom'>
     <point x='15.0' y='15.0'/>

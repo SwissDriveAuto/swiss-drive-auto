@@ -12,6 +12,7 @@ None from others yet. The other vehicles, the trees, the facades and the street 
 |---|---|---|---|---|
 | [Marmotta](https://github.com/firepol-ai/your-map-your-rules/blob/main/tools/object/vehicles/marmotta.mjs) (invented car) | Your Map, Your Rules | `viewer/public/models/vehicles/marmotta/model.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, made for this game by our own script |
 | [Lucertola](https://github.com/firepol-ai/your-map-your-rules/blob/main/tools/object/vehicles/lucertola.mjs) (invented motorbike) | Your Map, Your Rules | `viewer/public/models/vehicles/lucertola/model.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, made for this game by our own script |
+| [Furniture of the sample house](https://github.com/firepol-ai/your-map-your-rules/blob/main/examples/sample-house/sweet-home/make-models.ts) | Your Map, Your Rules | `examples/sample-house/sweet-home/`, `examples/sample-house/furniture.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, simple shapes made for the sample by our own script |
 
 ## Sounds
 

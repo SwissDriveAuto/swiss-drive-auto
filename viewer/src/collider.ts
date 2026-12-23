@@ -46,6 +46,17 @@ export function mergePositions(geometries: readonly BufferGeometry[]): BufferGeo
   return merged;
 }
 
+/** Turns the triangles around: a mirrored mesh needs it to keep its outside out. */
+export function flipFaces(g: BufferGeometry): void {
+  g.index ??= new BufferAttribute(Uint32Array.from({ length: g.attributes.position!.count }, (_, i) => i), 1);
+  const index = g.index;
+  for (let i = 0; i + 2 < index.count; i += 3) {
+    const b = index.getX(i + 1);
+    index.setX(i + 1, index.getX(i + 2));
+    index.setX(i + 2, b);
+  }
+}
+
 /** World-space copies of the geometries of all meshes under `roots`, except those marked `solid: false` in their extras (doors). */
 export function worldGeometries(roots: readonly Object3D[]): BufferGeometry[] {
   const out: BufferGeometry[] = [];
@@ -58,6 +69,7 @@ export function worldGeometries(roots: readonly Object3D[]): BufferGeometry[] {
       g.setAttribute('position', mesh.geometry.attributes.position.clone());
       if (mesh.geometry.index) g.setIndex(mesh.geometry.index.clone());
       g.applyMatrix4(mesh.matrixWorld);
+      if (mesh.matrixWorld.determinant() < 0) flipFaces(g);
       out.push(g);
     });
   }

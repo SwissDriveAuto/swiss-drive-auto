@@ -210,14 +210,14 @@ const houseUrls: HouseSource['resolve'] = async (files, _signal, opts) => {
 /** Whether the dev server serves a house (the sample house without MAP_DIR, or the one of HOUSE_DIR). */
 const served = (await fetch('./packages.json')
   .then((r) => r.json())
-  .catch(() => ({}))) as { house?: boolean; interior?: boolean };
+  .catch(() => ({}))) as { house?: boolean; interior?: string | false };
 
 const store = new MemoryUserStore();
 const handle = await startGame({
   container: document.getElementById('game')!,
   gameName: 'Example Drive',
   source: new PackageSource('./map/'),
-  ...(served.house ? { house: { resolve: houseUrls, interior: !!served.interior } } : {}),
+  ...(served.house ? { house: { resolve: houseUrls, interior: served.interior ?? false } } : {}),
   userStore: store,
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },
