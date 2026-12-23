@@ -134,6 +134,17 @@ describe('Motorways off the terrain', () => {
     assert.ok(Math.abs(offAt(net, 0) + 3) < 0.05);
   });
 
+  it('is the same in the national roads up to the edge of the detailed heights', () => {
+    // the edge runs through the dip; beyond it the national heights are 5 m off
+    const known: Ground = (e, n) => (e < 0 ? dip(e, n) : Number.NaN);
+    const detailed = build([ramp(-300, 300, z)], known);
+    const national = build([ramp(-300, 300, z)], (e, n) => (e < 0 ? dip(e, n) : z(e) - 5), { detailedAt: (e, n) => known(e - E, n - N) });
+    assert.deepEqual(national.lines.map((l) => l.carried), detailed.lines.map((l) => l.carried));
+    for (let e = -200; e <= 0; e += 5) assert.ok(Math.abs(offAt(national, e) - offAt(detailed, e)) < 0.02, `at ${e}: ${offAt(national, e)} and ${offAt(detailed, e)}`);
+    // further on, the national road lies on the national terrain
+    assert.ok(Math.abs(offAt(national, 250) + 5) < 0.05);
+  });
+
   it('is the same where the network is cut elsewhere, as in the next block', () => {
     const west = build([ramp(-300, 300, z)], dip, {}, { ...area, maxE: E + 107 });
     const east = build([ramp(-300, 300, z)], dip, {}, { ...area, minE: E - 101 });
