@@ -116,6 +116,14 @@ const ELSEWHERE: Partial<Record<ActionId, string>> = {
   'level-up': 'house.spec.ts',
   'level-down': 'house.spec.ts',
   design: 'race-3d.spec.ts',
+  'place-forward': 'house-place.spec.ts',
+  'place-side': 'house-place.spec.ts',
+  'place-turn': 'house-place.spec.ts',
+  'place-raise': 'house-place.spec.ts',
+  'place-fine': 'house-place.spec.ts',
+  'place-ground': 'house-place.spec.ts',
+  'place-here': 'house-place.spec.ts',
+  'place-save': 'house-place.spec.ts',
 };
 
 /** All keys of an action, with the direction of an axis. */

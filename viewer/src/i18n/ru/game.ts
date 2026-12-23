@@ -43,7 +43,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Чтение пакетов…',
   'game.loading.tiles': 'Загрузка тайлов окружения…',
   'game.loading.tilesCount': 'Загрузка тайлов окружения… {done}/{total}',
-  'game.loading.ground': 'Формирование рельефа под домом…',
   'game.loading.house': 'Строительство дома…',
   'game.loading.view': 'Подготовка вида…',
   'game.status.loaded': 'Загружено: {info}.',

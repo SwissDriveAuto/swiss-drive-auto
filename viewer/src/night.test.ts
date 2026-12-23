@@ -217,7 +217,6 @@ describe('the light of one game', () => {
       world: new CompositeWorld([]),
       source: { fetch: async () => undefined },
       quality: () => 'high',
-      cutMaterial: () => {},
     });
   };
 

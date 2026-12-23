@@ -43,7 +43,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Skaitomi paketai…',
   'game.loading.tiles': 'Įkeliamos aplinkos plytelės…',
   'game.loading.tilesCount': 'Įkeliamos aplinkos plytelės… {done}/{total}',
-  'game.loading.ground': 'Formuojamas reljefas po namu…',
   'game.loading.house': 'Statomas namas…',
   'game.loading.view': 'Ruošiamas vaizdas…',
   'game.status.loaded': 'Įkelta: {info}.',

@@ -542,7 +542,7 @@ export class SettingsPage {
           this.keyRow(table, a, t('settings.binding.axis', { action: actionLabel(a), direction: actionNeg(a) }), { id, field: 'neg', index: 0 }, b);
         } else this.keyRow(table, a, actionLabel(a), { id, field: 'keys', index: 0 }, b);
       }
-      out.push(this.fold(`keys:${group}`, groupLabel(group), table));
+      if (table.rows.length) out.push(this.fold(`keys:${group}`, groupLabel(group), table));
     }
     out.push(
       el('p', { className: 'small' }, t('settings.keys.note')),
@@ -600,7 +600,7 @@ export class SettingsPage {
         if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad)) || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         this.padRow(table, a, b);
       }
-      out.push(this.fold(`pad:${group}`, groupLabel(group), table));
+      if (table.rows.length) out.push(this.fold(`pad:${group}`, groupLabel(group), table));
     }
     out.push(
       el('p', { className: 'small' }, t('settings.pad.note')),
