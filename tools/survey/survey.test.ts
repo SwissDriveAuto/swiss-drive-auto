@@ -67,7 +67,7 @@ function writeExtract(file: string, shapes: readonly Shape[]): void {
   db.close();
 }
 
-/** The names that the platform gives some cantons instead. */
+/** The names in the French file of a canton. */
 const FRENCH: Readonly<Record<string, string>> = { Strasse_Weg: 'route_chemin', Trottoir: 'trottoir', Verkehrsinsel: 'ilot', uebrige_befestigte: 'autre_revetement_dur', Reben: 'vigne', Acker_Wiese_Weide: 'champ_pre_paturage', Mauer: 'mur', gueltig: 'valable', projektiert: 'projete' };
 
 /** Gives a canton file French names. */
@@ -109,10 +109,12 @@ function platform(zip: Buffer, updated = '2026-12-02T21:00:00Z') {
     ranges: true,
     gets: [] as (string | undefined)[],
     urls: [] as string[],
+    languages: new Set<string | undefined>(),
     fetch: undefined as unknown as FetchFn,
   };
   p.fetch = async (url, init) => {
     p.urls.push(url);
+    p.languages.add((init?.headers as Record<string, string> | undefined)?.['Accept-Language']);
     if (url.startsWith(`${ROOT}/info/services.json`)) return Response.json({ services: [{ canton: 'XX', publication_data: 'Frei erhältlich', terms_of_use_data: 'https://xx.test/terms' }, { canton: 'YY', publication_data: 'Frei erhältlich' }, { canton: 'ZZ', publication_data: 'Freigabe erforderlich' }] });
     if (/\/stac\/collections\/av\/items\/av-(XX|YY)$/.test(url))
       return Response.json({ id: 'av-XX', assets: { interlis: { href: `${ROOT}/other` }, geopackage_zip: { href: FILE_URL, 'file:size': p.zip.length, md5: p.md5 ?? createHash('md5').update(p.zip).digest('hex'), updated: p.updated } } });
@@ -146,6 +148,7 @@ test('download: one canton with its date, checksums and terms page; nothing agai
   assert.equal(surveyEntries((await readManifest(d.dir))?.entries).length, 0);
 
   assert.deepEqual(await d.run('2026-12-03T08:00:00Z'), []);
+  assert.deepEqual([...p.languages], ['de'], 'always the German file');
   const [entry] = surveyEntries((await readManifest(d.dir))?.entries);
   assert.equal(entry!.itemDate, '2026-12-02T21:00:00Z');
   assert.equal(entry!.sha256, createHash('sha256').update(p.zip).digest('hex'));
