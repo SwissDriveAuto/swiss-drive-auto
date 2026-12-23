@@ -21,7 +21,7 @@ test.beforeEach(async ({ game }) => {
 /** How far the road at `x` stands over the straight line between 10 m before and 10 m after it, m. */
 const lift = (game: Game, x: number) =>
   game.vt((vt: Vt, at: number) => {
-    const y = (e: number): number => vt.roads.groundAt(e, -20, vt.village.terrainHeightAt(e, -20), vt.village.terrainHeightAt(e, -20));
+    const y = (e: number): number => vt.village.network.groundAt(e, -20, vt.village.terrainHeightAt(e, -20), vt.village.terrainHeightAt(e, -20));
     return y(at) - (y(at - 10) + y(at + 10)) / 2;
   }, x);
 
@@ -32,7 +32,7 @@ const setting = async (game: Game, tab: 'driving' | 'world', id: string) => {
 
 test('the car goes up and down on a mapped speed table and a hump with the setting, and stays on the ground', async ({ game }) => {
   await game.open({ x: 420, y: 18.3, heading: 90 });
-  await game.until('the road is loaded', (vt) => vt.roads.segmentCount > 0);
+  await game.until('the road is loaded', (vt) => vt.village.network.segmentCount > 0);
   expect(Math.abs(await lift(game, 480)), 'flat by default').toBeLessThan(0.02);
   await setting(game, 'world', '#opt-roadHumps');
   await expect.poll(() => lift(game, 480)).toBeGreaterThan(0.06);
