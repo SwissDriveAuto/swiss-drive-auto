@@ -7,6 +7,7 @@
  * warning), and data of an unknown version gives the defaults.
  */
 import { LEGACY_SETTINGS_KEY, readMigrated, SETTINGS_KEY } from './storage-keys.ts';
+import { DETAIL_OFF } from './graphics.ts';
 import { ACTIONS, actionSpec, canBind, cloneBindings, defaultBinding, defaultBindings, findConflicts, keyName, MAX_KEYS, MAX_PAD_SOURCES, padName, parsePad, RESERVED_KEYS, type ActionId, type Bindings, type Field } from './bindings.ts';
 
 export const SETTINGS_VERSION = 1;
@@ -96,6 +97,12 @@ export interface Options {
   resolution: number;
   /** The game look's trees (3D trees and the cards beyond them). */
   trees: boolean;
+  /** How many 3D trees and cards, and how far: a detail level (`DETAIL_OPTIONS`) without off (the `trees` switch is off). */
+  treeDetail: number;
+  /** The grass at the camera in the game look: a detail level (`DETAIL_OPTIONS`). */
+  grassDetail: number;
+  /** The clouds (and their shadows) and the haze of medium and high; off: a clear sky. */
+  sky: boolean;
   /** The distant buildings: simple boxes beyond the detailed ones. */
   farBuildings: boolean;
   /** Sun shadows (medium and high have them; low and lowest never). */
@@ -152,7 +159,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 2, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, showRemoved: false, treeCollisions: true, parkedCars: 0, guardrails: true, trains: true, realisticRaces: false, ghostCar: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, bikeLook: 0, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /** Ranges of the number options (the settings page's sliders) and their URL parameter names. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean'>> = {
@@ -199,10 +206,20 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   quality: { min: 0, max: 3, step: 1 },
   resolution: { min: 0.25, max: 1, step: 0.05 },
   trees: 'boolean',
+  treeDetail: { min: 0, max: DETAIL_OFF - 1, step: 1 },
+  grassDetail: { min: 0, max: DETAIL_OFF, step: 1 },
+  sky: 'boolean',
   farBuildings: 'boolean',
   shadows: 'boolean',
   antialias: 'boolean',
 };
+
+/**
+ * The options that are a detail level: an index into graphics.ts `DETAIL_CHOICES`, 0 "as the quality level" (the
+ * default), resolved with `detailLevel`. A switch saved before it became a level loads as "as the quality level" (on)
+ * or off.
+ */
+export const DETAIL_OPTIONS: ReadonlySet<keyof Options> = new Set(['treeDetail', 'grassDetail']);
 
 export interface Settings {
   bindings: Bindings;
@@ -348,6 +365,8 @@ function setOption(o: Options, name: string, v: unknown): boolean {
     (o as unknown as Record<string, boolean>)[key] = v;
     return true;
   }
+  // a switch that became a detail level: on follows the quality level, off stays off
+  if (typeof v === 'boolean' && DETAIL_OPTIONS.has(key)) v = v ? 0 : DETAIL_OFF;
   if (typeof v !== 'number' || !Number.isFinite(v)) return false;
   (o as unknown as Record<string, number>)[key] = Math.min(range.max, Math.max(range.min, v));
   return true;

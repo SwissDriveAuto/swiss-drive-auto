@@ -37,6 +37,33 @@ export function nextQuality(q: Quality): Quality {
   return QUALITIES[(QUALITIES.indexOf(q) + 1) % QUALITIES.length]!;
 }
 
+/**
+ * A detail level: how much of one kind of object is drawn (grass, trees, …). It is named like the quality levels, so a
+ * kind keeps one table by `Quality`; `off` draws none.
+ */
+export type Detail = Quality | 'off';
+
+/**
+ * The choices of a detail option, by the index that is saved: 0 "as the quality level" (the default), then the levels,
+ * then off. A kind that cannot be switched off ends its range one before `DETAIL_OFF`.
+ */
+export const DETAIL_CHOICES = ['quality', ...QUALITIES, 'off'] as const;
+export const DETAIL_OFF = DETAIL_CHOICES.length - 1;
+
+const rank = (d: Detail): number => (d === 'off' ? -1 : QUALITIES.indexOf(d));
+
+/**
+ * The level one kind draws: the chosen one, or with "as the quality level" the quality shown, or what `byQuality` gives
+ * for it (a kind that has none at some qualities). A WebXR session keeps its forced quality: no level above what the
+ * quality gives there.
+ */
+export function detailLevel(choice: number, quality: Quality, xr = false, byQuality: Partial<Record<Quality, Detail>> = {}): Detail {
+  const asQuality = byQuality[quality] ?? quality;
+  const chosen = DETAIL_CHOICES[choice] ?? 'quality';
+  if (chosen === 'quality') return asQuality;
+  return xr && rank(chosen) > rank(asQuality) ? asQuality : chosen;
+}
+
 export interface QualitySettings {
   /** Real-time sun shadows. */
   shadows: boolean;

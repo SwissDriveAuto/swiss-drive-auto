@@ -85,17 +85,17 @@ import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures } from './ground-material.ts';
 import { inSwitzerland } from './in-switzerland.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { bareGround, Grass, type GrassGround, type GrassSource } from './grass.ts';
+import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
 import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
-import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import type { Graphics } from './lighting.ts';
-import { LOWEST_VIEW, type Quality } from './graphics.ts';
+import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
@@ -669,6 +669,9 @@ export class WorldStreamer implements Scenery {
   private treesOn = true;
   /** Whether the distant buildings (far boxes) are loaded. */
   farBuildings = true;
+  /** The detail levels of the trees and the grass: the settings' choices (graphics.ts `DETAIL_CHOICES`, 0 as the quality level). */
+  treeDetail = 0;
+  grassDetail = 0;
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
   /** Called when a removed building without an id was found by its position (the record can take the id). */
@@ -1136,6 +1139,13 @@ export class WorldStreamer implements Scenery {
   /** The trees stand: drawn (the game look with trees on), so their trunks can stop a vehicle. */
   get treesStand(): boolean {
     return this.plantsTrees;
+  }
+
+  /** The trees' budget at their detail level (they have no level off: `showTrees` switches them off). */
+  private treeBudget(): TreeBudget {
+    const q = this.opts.quality();
+    const level = detailLevel(this.treeDetail, q, this.opts.graphics.inXr);
+    return TREE_BUDGETS[level === 'off' ? q : level];
   }
 
   private get plantsTrees(): boolean {
@@ -1606,7 +1616,7 @@ export class WorldStreamer implements Scenery {
         }
       if (this.plantsTrees) {
         // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
-        const tb = TREE_BUDGETS[this.opts.quality()];
+        const tb = this.treeBudget();
         const ahead = this.treeView.ahead;
         for (const [at, r] of [
           [p, tb.radius + PLANT_MARGIN],
@@ -1669,7 +1679,7 @@ export class WorldStreamer implements Scenery {
     this.tunnels?.update(this.camPos.x, this.camPos.z, TUNNEL_BUILD_MS);
     this.tracks?.update(this.camPos, this.opts.quality());
     if (this.plantsTrees) {
-      const tb = TREE_BUDGETS[this.opts.quality()];
+      const tb = this.treeBudget();
       // planting shares about 2 ms per frame, the 3D trees first
       const spent = this.trees.update(this.treeView, tb, this.treeSource, 2);
       this.cards.update(this.treeView, tb, this.treeSource, Math.max(0.5, 2 - spent));
@@ -1680,7 +1690,7 @@ export class WorldStreamer implements Scenery {
       this.lights.setSpills(this.spillsNear());
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
-    if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
+    if (this.look === 'game') this.grass.update(this.camPos, detailLevel(this.grassDetail, this.opts.quality(), this.opts.graphics.inXr, GRASS_BY_QUALITY), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);
