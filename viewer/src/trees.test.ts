@@ -62,6 +62,10 @@ test('conifers grow higher up, and trees thin out with distance', () => {
   assert.equal(visibleCount(p.broadleaf, b.radius, b), 0);
 });
 
+test('every tree level keeps all trees within 100 m of the camera, so the trunks near the car are the same', () => {
+  for (const b of Object.values(TREE_BUDGETS)) for (let d = 0; d <= 100; d += 5) assert.equal(treeDensity(d, b), 1, `${d} m`);
+});
+
 /** The trees of a planting as "x,z,rank" strings. */
 const keys = (p: Planted): string[] =>
   [p.broadleaf, p.conifer]

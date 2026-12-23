@@ -313,7 +313,7 @@ describe('Road changes', () => {
     const memory = new MemoryUserStore();
     // a host's store that writes whatever it gets
     const docs = new Map<string, unknown>();
-    const careless: UserStore = { list: async () => [], get: async <T>(_: string, id: string) => docs.get(id) as T | undefined, put: async (_, id, doc) => void docs.set(id, doc), remove: async () => {} };
+    const careless: UserStore = { list: async () => [...docs.keys()].map((id) => ({ id, bytes: 0, modified: 0 })), get: async <T>(_: string, id: string) => docs.get(id) as T | undefined, put: async (_, id, doc) => void docs.set(id, doc), remove: async () => {} };
     for (const options of [{ store: memory }, { store: careless }, { mapId: 'sample', storage: new Shelf() }]) {
       const [a, b] = [await DesignLayer.open(options, frame), await DesignLayer.open(options, frame)];
       const mine = changePath(g, origin, [], path);
@@ -325,6 +325,19 @@ describe('Road changes', () => {
     const layer = await DesignLayer.open({ store: memory }, frame);
     await assert.rejects(memory.put('roads', 'lv95', { format: ROADS_FORMAT, version: 2, id: 'lv95', revision: 'r-x', copied: [], changes: [] }), /changed meanwhile/);
     assert.equal(layer.changes.length, 1);
+  });
+  it('asks a store only for a document that its list names', async () => {
+    const store = new MemoryUserStore();
+    const get = store.get.bind(store);
+    let asked = 0;
+    store.get = async <T>(...args: Parameters<UserStore['get']>) => {
+      asked++;
+      return get<T>(...args);
+    };
+    const layer = await DesignLayer.open({ store }, frame);
+    assert.ok(await layer.save(changePath(g, origin, [], path)));
+    assert.equal(asked, 0, 'nothing there: nothing asked for');
+    assert.equal((await DesignLayer.open({ store }, frame)).changes.length, 1);
   });
   it('knows a save whose answer was lost, and keeps its state when one fails', async () => {
     const store = new MemoryUserStore();
@@ -543,6 +556,7 @@ describe('Road styles of version 1 in the browser', () => {
     assert.equal((await DesignLayer.open({ mapId: 'm', storage }, at(60))).changes.length, 0);
     assert.equal((await DesignLayer.open({ mapId: 'm', storage }, at(50))).changes.length, 1);
     const wrong: UserStore = new MemoryUserStore();
+    wrong.list = async () => [{ id: mapDocId(at(50).projection), bytes: 0, modified: 0 }];
     wrong.get = async <T>() => ({ format: ROADS_FORMAT, version: 2, id: 'lv95', revision: 'r-1', copied: [], changes: [] }) as T;
     assert.equal((await DesignLayer.open({ store: wrong }, at(50))).writable, false);
   });

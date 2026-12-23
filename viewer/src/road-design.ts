@@ -10,7 +10,7 @@ import { changesOfV1, checkRoads, isCrossingChange, isStyleChange, newChangeId, 
 import { findStretch, stretchLength, stretchOf, type Found, type Origin, type Stretch } from './road-place.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
 import { sha256Plain } from './sha256.ts';
-import type { UserStore } from './user-store.ts';
+import { getListed, type UserStore } from './user-store.ts';
 
 /** The surfaces, markings and layouts by index (the saved changes keep the index: add new ones at the end); names for the player: `edit.road.surface.<id>` and so on. */
 export const surfaces = ['freshAsphalt', 'wornAsphalt', 'dirt', 'gravel', 'cobbles', 'setts', 'fanSetts', 'slabs'] as const;
@@ -271,7 +271,7 @@ export class DesignLayer {
   static async open(options: RoadStorage | RoadStore, frame: RoadFrame): Promise<DesignLayer> {
     const inStore = 'store' in options;
     const id = mapDocId(frame.projection);
-    const shelf: Shelf = inStore ? { read: () => options.store.get<RoadsDoc>('roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options, id);
+    const shelf: Shelf = inStore ? { read: () => getListed<RoadsDoc>(options.store, 'roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options, id);
     const layer = new DesignLayer(shelf, frame);
     try {
       await layer.read();

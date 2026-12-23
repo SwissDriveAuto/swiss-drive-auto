@@ -1,5 +1,6 @@
 import type { PlayersDoc } from '../src/players.ts';
-import { expect, test, text } from './game.ts';
+import type { PlayerResults } from '../src/race-model.ts';
+import { expect, gate, test, text } from './game.ts';
 
 test('players: add, rename, the question at a close name, and P picks the next one', async ({ game }) => {
   game.addRace({ id: 'street' });
@@ -36,4 +37,42 @@ test('players: add, rename, the question at a close name, and P picks the next o
   }, { message: 'the driver in the user folder' }).toBe('Sam');
   await game.reload();
   await expect(driver, 'the driver is remembered').toContainText('Sam');
+});
+
+test('players: each has their best time, the ghost is the fastest of all, "All times" lists both, and a merge keeps the best', async ({ game }) => {
+  game.addRace({ id: 'street', name: 'Street race', checkpoints: [], finish: gate(460) });
+  game.addResults('street', ['player-1', 1.5]);
+  game.put('players', { format: 'yourmap-players', version: 1, id: 'local', created: '2020-01-02T00:00:00.000Z', updated: '2020-01-02T00:00:00.000Z', current: 'player-1', counter: 2, players: [{ id: 'player-1', name: 'Alex', colour: '#3b82f6' }, { id: 'player-2', name: 'Sam', colour: '#ef4444' }] } as never);
+  const results = () => game.saved<{ players: Record<string, PlayerResults> }>('results')[0]!.players;
+  await game.open({ x: 420, y: 15 });
+  const prompt = game.page.locator('#race-prompt');
+  await expect(prompt).toContainText('0:01.50');
+  await game.press('KeyP');
+  await expect(prompt).toContainText(text('races.prompt.noBestCar'));
+  await game.press('Enter');
+  await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
+  await game.hold('KeyW', 'the car reaches the finish', (vt) => vt.races.run?.summary);
+  await expect.poll(() => results()['player-2']?.best, { message: "Sam's own best time" }).toBeTruthy();
+  expect(results()['player-1']!.best!.time, "Alex's stays").toBe(1.5);
+  expect(game.saved('ghosts'), 'slower than Alex: no new ghost').toEqual([]);
+  await game.press('Backspace', 'Enter');
+  await game.until('the run is over', (vt) => !vt.races.racing);
+  await game.openMap(440, 20, 1);
+  await game.page.locator('.map-races-button').click();
+  await game.page.locator('.map-races .race-table').getByRole('button', { name: text('races.board.openTip') }).click();
+  const board = game.page.getByRole('dialog', { name: text('races.board.title', { name: 'Street race' }) });
+  await expect(board.locator('tbody tr')).toHaveText([/Alex.*0:01\.50/, /Sam/]);
+  await game.press('Escape');
+  await expect(board).toBeHidden();
+  await expect(game.page.locator('#map-screen'), 'the map stays').toBeVisible();
+  await game.press('KeyM');
+  await game.vt((vt) => vt.placeCar(418, -18, -Math.PI / 2));
+  await game.page.locator('.race-prompt-driver').click();
+  const dialog = game.page.locator('.players-dialog');
+  await dialog.getByRole('button', { name: text('races.players.mergeTip', { name: 'Alex' }) }).click();
+  await dialog.getByRole('button', { name: text('races.players.merge'), exact: true }).click();
+  await game.page.locator('.confirm-dialog').getByRole('button', { name: text('races.players.merge'), exact: true }).click();
+  await expect(dialog.locator('.players-row')).toHaveCount(1);
+  await expect.poll(() => Object.keys(results())).toEqual(['player-2']);
+  expect(results()['player-2']!.best!.time, 'the best of both').toBe(1.5);
 });
