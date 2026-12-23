@@ -118,7 +118,7 @@ The import reads walls, doors, windows, straight staircases, roofs, rooms and fu
 - A staircase is straight and goes from one floor to the next. The import leaves out curved stairs and half flights.
 - A roof is one piece of furniture on the top floor, at least 2 m wide and deep, with "roof" in its name. Without one, the house has no roof.
 - Furniture that you hid in the drawing is not in the game.
-- The furniture of the catalog works. A model that you imported yourself works too, because Sweet Home 3D normally saves it in the format OBJ. The import names each piece that it cannot read.
+- The import reads 3D models in the format OBJ. Sweet Home 3D normally saves a model that you import in this format. The import names each piece that it cannot read.
 - The compass of the drawing points to north. You can also turn the house later in the game.
 - You saved the file with Sweet Home 3D 5.3 or newer.
 
