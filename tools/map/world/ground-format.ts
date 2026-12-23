@@ -64,6 +64,8 @@ export const GROUND_CLASSES = {
   asphalt: { asphalt: 1 },
   /** A footpath under trees: mostly hidden by the canopy from above, but no tree stands on it. */
   forestPath: { forest: 0.6, gravel: 0.4 },
+  /** The paved ground beside a motorway: the asphalt of its road, without the slabs that a viewer shows on pavements and squares. The wetland in it is only the sign (nothing else has both, `isTarmac` in the shader of viewer/src/ground-material.ts); a viewer that does not know it draws slabs. */
+  tarmac: { asphalt: 0.85, wetland: 0.15 },
 } as const satisfies Record<string, Partial<Record<GroundChannel, number>>>;
 export type GroundClass = keyof typeof GROUND_CLASSES;
 export const GROUND_CLASS_IDS: readonly GroundClass[] = Object.keys(GROUND_CLASSES) as GroundClass[];

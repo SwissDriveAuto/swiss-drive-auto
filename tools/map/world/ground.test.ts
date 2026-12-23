@@ -289,6 +289,29 @@ describe('ground tile from swissTLM3D', () => {
     }
   });
 
+  it('makes all paved ground beside a motorway asphalt of the road, without the slabs of a pavement', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
+    try {
+      const file = path.join(dir, 'roads.gpkg');
+      const box = (n0: number, n1: number): Polygon => [[[E - 50, N + n0], [E + 150, N + n0], [E + 150, N + n1], [E - 50, N + n1], [E - 50, N + n0]]];
+      const cover: CoverArea[] = [{ kind: 'road', polygon: box(35, 50) }, { kind: 'paved', polygon: box(32, 35) }, { kind: 'pavement', polygon: box(82, 84) }, { kind: 'paved', polygon: box(10, 14) }];
+      const marks = (objektart: string): number[][] => {
+        writeRoadsGpkg(file, [
+          // drawn from N + 39.5 to 50.5, on the right of its line
+          { objektart, richtungsgetrennt: 'Wahr', verkehrsbedeutung: 'Hochleistungsstrasse', points: [[E - 100, N + 50, 500], [E + 200, N + 50, 500]] },
+          { objektart: '8m Strasse', points: [[E - 100, N + 86, 500], [E + 200, N + 86, 500]] },
+        ]);
+        const { tile } = groundTile(rect, 200, { gpkg: file, buildings: [], trees: false, survey: { areas: () => cover, covered: () => true, built: () => 0.01 } });
+        return [37, 33, 45, 83, 12].map((n) => (['asphalt', 'wetland', 'gravel'] as const).map((c) => Math.round(groundShare(tile, c, 100, 199 - n * 2) * 100) / 100));
+      };
+      const [tarmac, slabs, gravel] = [[0.85, 0.15, 0], [1, 0, 0], [0, 0, 1]];
+      assert.deepEqual(marks('Autobahn'), [tarmac, tarmac, tarmac, slabs, gravel], 'the road area, the yard beside it, under the road, the pavement of a street, a yard far from it');
+      assert.deepEqual(marks('8m Strasse').slice(0, 2), [slabs, gravel], 'not beside a street');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('gives the area of a road the surface of the road on the ground beside it, and nothing of a bridge to the ground', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {

@@ -24,7 +24,7 @@ import { classifyRoad, ROAD_COLUMNS, sourceOf, type RoadAttributes, type RoadLin
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-additions/format.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
-import { islandClass, ROAD_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
+import { islandClass, MOTORWAY_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
 
 /** swissTLM3D land cover (`tlm_bb_bodenbedeckung.objektart`) to ground classes; anything else stays grass. */
@@ -236,7 +236,7 @@ export function widenMedians(raster: ClassRaster, roads: Iterable<{ points: read
           const [pe, pn] = [e + le * u, n + ln * u];
           if (!inside(pe, pn)) break;
           const cls = raster.classAt(pe, pn);
-          const paved = cls === 'asphalt' || cls === 'gravel';
+          const paved = cls === 'asphalt' || cls === 'gravel' || cls === 'tarmac';
           if (from === undefined && !paved) from = u;
           else if (from !== undefined && paved) {
             to = u;
@@ -602,12 +602,12 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     };
     let drawn: RoadLine[] | undefined;
     if (survey && cover.length) {
-      const near = roadsNear(pad(qc, ROAD_AREA_REACH));
+      const near = roadsNear(pad(qc, MOTORWAY_AREA_REACH));
       drawn = near.filter((l) => rectsOverlap(pointsBox(l.points), qc));
       const decks = src.pavements?.decks ?? [];
       const places = roadPlaces(
-        near.flatMap(({ points, width, surface, carried }) =>
-          (carried ? [{ points, on: true }] : partsOf(points, stretchesOf(points, decks))).flatMap(({ points: part, on }): NearRoad[] => (on && surface !== 'paved' ? [] : [{ points: part, half: width / 2, kind: on ? 'above' : surface === 'paved' ? 'paved' : 'unpaved' }])),
+        near.flatMap(({ points, width, surface, carried, motorway = false }) =>
+          (carried ? [{ points, on: true }] : partsOf(points, stretchesOf(points, decks))).flatMap(({ points: part, on }): NearRoad[] => (on && surface !== 'paved' ? [] : [{ points: part, half: width / 2, kind: on ? 'above' : surface === 'paved' ? 'paved' : 'unpaved', motorway }])),
         ),
         survey.built,
       );
@@ -617,6 +617,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       };
       paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n));
       paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n));
+      // beside a motorway all of it is the asphalt of the road, also what counts as a yard
+      const slabs = (e: number, n: number): boolean => ['asphalt', 'gravel'].includes(raster.classAt(e, n)) && places.tarmac(e, n);
+      for (const kind of ['road', 'pavement', 'paved'] as const) paint(kind, () => 'tarmac', (e, n) => !slabs(e, n));
       paint('island', islandClass, water);
       if (withClearance) for (const { kind, polygon } of cover) if (kind === 'road' || kind === 'island') clearAreas.push(kind === 'road' ? { polygon, counts: places.asphalt } : { polygon });
     }
@@ -630,18 +633,19 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
       const divided: { points: number[]; width: number }[] = [];
-      for (const { points, width, surface, leftEdge, carried } of drawn ?? roadsNear(qc)) {
+      for (const { points, width, surface, leftEdge, carried, motorway } of drawn ?? roadsNear(qc)) {
         if (leftEdge && !carried) divided.push({ points, width });
-        roads.push({ width, cls: surface === 'paved' ? 'asphalt' : 'gravel', points });
+        roads.push({ width, cls: surface !== 'paved' ? 'gravel' : drawn && motorway ? 'tarmac' : 'asphalt', points });
         clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
       // tracks and paths first, so paved roads win where they meet
-      for (const r of roads.sort((a, b) => (a.cls === b.cls ? 0 : a.cls === 'gravel' ? -1 : 1))) {
+      const last = ({ cls }: { cls: GroundClass }): number => Number(cls !== 'gravel');
+      for (const r of roads.sort((a, b) => last(a) - last(b))) {
         raster.strokeLine(r.points, 3, r.width, r.cls, r.cls === 'gravel' && r.width < PATH_WIDTH ? 'forestPath' : undefined);
         stats.lines++;
       }
       for (const ring of gores) {
-        raster.fillPolygon([ring.flat()], 'asphalt');
+        raster.fillPolygon([ring.flat()], drawn ? 'tarmac' : 'asphalt');
         if (withClearance) clearAreas.push({ polygon: [ring] });
       }
       // (only what is seen from close by: in a coarser image the strip would cover the lanes)
