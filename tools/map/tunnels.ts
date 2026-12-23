@@ -15,6 +15,7 @@
 
 import { formatId } from '../lib/format-id.ts';
 
+/** The room between the road's verge and the wall, m, where a line or a portal gives none of its own (`walkway`). */
 export const TUBE_WALKWAY = 0.9;
 /** The collar: the tube reaches this far out of the hill beyond the portal, m. */
 export const TUBE_COLLAR = 3;
@@ -53,9 +54,9 @@ export interface TubeSection {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** The tube of a road of drawn `width` and `shoulder` (m): 3.8 m wide and 3.0 m high for a footpath, 7.7 × 4.6 m for a 5 m road, 13.7 × 6.6 m for a motorway carriageway. `roof`: a flat roof that high over the deck instead of the arch. */
-export function tubeSection(width: number, shoulder = 0, roof?: number): TubeSection {
-  const halfWidth = width / 2 + shoulder + TUBE_WALKWAY;
+/** The tube of a road of drawn `width` and `shoulder` (m): 3.8 m wide and 3.0 m high for a footpath, 7.7 × 4.6 m for a 5 m road, 11.3 × 6.1 m for a motorway carriageway (its `walkway`, tunnel-lanes.ts). `roof`: a flat roof that high over the deck instead of the arch. `walkway`: the room between the verge and the wall. */
+export function tubeSection(width: number, shoulder = 0, roof?: number, walkway = TUBE_WALKWAY): TubeSection {
+  const halfWidth = width / 2 + shoulder + walkway;
   if (roof !== undefined) return { halfWidth, wallHeight: roof, rise: 0, height: roof };
   const wallHeight = clamp(1.6 + 0.25 * width, 2.2, 3.6);
   const rise = clamp(0.45 * halfWidth, 0.8, 3);
@@ -112,6 +113,8 @@ export interface TunnelPortal {
   name?: string;
   /** A low tunnel's flat roof, this high over the deck, m (`tubeSection`; absent: the arch). */
   roof?: number;
+  /** The room between the verge and the wall, m (`tubeSection`; absent: TUBE_WALKWAY). Not the default at the bore of a motorway's carriageway. */
+  walkway?: number;
   /** The line ends deep under ground: no mouth (the viewer closes the tube there). */
   closed?: boolean;
   /** How far the head wall rises above the tube's crown, m, where less than HEAD_WALL_TOP (a road passes over the mouth, v0.34). */
@@ -135,7 +138,7 @@ export interface TunnelsFile {
 export const TUNNELS_FORMAT = formatId('tunnels');
 
 /** The cross-section of a portal's tube. */
-export const portalSection = (p: Pick<TunnelPortal, 'width' | 'shoulder' | 'roof'>): TubeSection => tubeSection(p.width, p.shoulder, p.roof);
+export const portalSection = (p: Pick<TunnelPortal, 'width' | 'shoulder' | 'roof' | 'walkway'>): TubeSection => tubeSection(p.width, p.shoulder, p.roof, p.walkway);
 /** How far a portal's collar reaches out of the hill, m. */
 export const collarOf = (p: Pick<TunnelPortal, 'roof'>): number => (p.roof === undefined ? TUBE_COLLAR : BOX_COLLAR);
 /** How far its head wall reaches beside the tube, m. */
@@ -152,14 +155,14 @@ const MOUTH_COS = 0.866;
 /** ... and their decks, each followed to the other, by no more than this, m. */
 const MOUTH_STEP = 1;
 
-type Mouth = Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'closed'>;
+type Mouth = Pick<TunnelPortal, 'x' | 'y' | 'z' | 'dx' | 'dz' | 'grade' | 'width' | 'shoulder' | 'walkway' | 'closed'>;
 
 /** The portals (by index) that are one mouth each. */
 export function mouthGroups(portals: readonly Mouth[]): number[][] {
   const n = portals.length;
   const parent = Array.from({ length: n }, (_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
-  const hw = portals.map((p) => tubeSection(p.width, p.shoulder).halfWidth);
+  const hw = portals.map((p) => portalSection(p).halfWidth);
   const order = Array.from({ length: n }, (_, i) => i).filter((i) => !portals[i]!.closed).sort((a, b) => portals[a]!.x - portals[b]!.x);
   for (let oi = 0; oi < order.length; oi++) {
     const i = order[oi]!;
@@ -194,7 +197,7 @@ export function mouthGroups(portals: readonly Mouth[]): number[][] {
  * of theirs. Closed portals and portals that do not touch stay as they are.
  */
 export function mergeMouths(portals: readonly TunnelPortal[]): TunnelPortal[] {
-  const hw = portals.map((p) => tubeSection(p.width, p.shoulder).halfWidth);
+  const hw = portals.map((p) => portalSection(p).halfWidth);
   const out: TunnelPortal[] = [];
   for (const members of mouthGroups(portals)) {
     if (members.length === 1) {
@@ -277,7 +280,7 @@ export function collarDeck(p: TunnelPortal, x: number, z: number): number | unde
   if (p.closed) return undefined;
   const { a, u, deck } = portalLocal(p, x, z);
   if (a < -collarOf(p) || a > 0.5 + (p.reach ?? 0)) return undefined;
-  return Math.abs(u) <= tubeSection(p.width, p.shoulder).halfWidth ? deck : undefined;
+  return Math.abs(u) <= portalSection(p).halfWidth ? deck : undefined;
 }
 
 /** The top of the roof slab of a low tunnel's collar over (x, z), or its floor for who is under that top (`y`); undefined outside its walls. */

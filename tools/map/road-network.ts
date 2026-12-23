@@ -58,7 +58,8 @@ import { openingsOf, type Opening } from './road-openings.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { classWidthOf, clipPolyline, type ClippedLine, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
-import { tubeSection } from './tunnels.ts';
+import { flareAt, mostFlare, taperToTunnels } from './tunnel-lanes.ts';
+import { tubeSection, type TubeSection } from './tunnels.ts';
 import { ROAD_SHOULDERS, type RoadSurface } from './types.ts';
 
 export type P2 = [number, number];
@@ -152,6 +153,10 @@ export interface NetLine {
   open?: boolean;
   /** A low tunnel's flat roof, this high over the deck, m (tunnel-roofs.ts). */
   roof?: number;
+  /** In a tunnel: the room between the verge and the wall, m, where it is not TUBE_WALKWAY (tunnel-lanes.ts). */
+  walkway?: number;
+  /** Per end: how much each side widens towards the tunnel that the road goes on in there, m (tunnel-lanes.ts, `flareAt`). */
+  flare?: [number, number];
   markings: MarkingStyle;
   /** Half the road's width, and the drawn half width with the shoulder, m. */
   hw: number;
@@ -188,6 +193,8 @@ const unit = (a: P2): P2 => {
   const l = len(a);
   return l > 1e-12 ? [a[0] / l, a[1] / l] : [0, 0];
 };
+/** The tube of a tunnel line. */
+export const tubeOf = (l: NetLine): TubeSection => tubeSection(l.width, l.ext - l.hw, l.roof, l.walkway);
 /** Left normal of a direction (E, N): turned 90° counter-clockwise. */
 export const leftOf = (d: P2): P2 => [-d[1], d[0]];
 
@@ -206,6 +213,7 @@ function makeLine(src: Omit<RoadLine, 'points' | 'axisOffset'>, pts: P2[], zs: n
     ...(src.tunnel ? { tunnel: true } : {}),
     ...(src.name ? { name: src.name } : {}),
     ...(src.open ? { open: true } : {}),
+    ...(src.walkway !== undefined ? { walkway: src.walkway } : {}),
     markings: src.markings,
     hw,
     ext: hw + ROAD_SHOULDERS[src.surface],
@@ -438,7 +446,12 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     l.tunnel = true;
     const name = a.name ?? b.name;
     if (name !== undefined) l.name = name;
+    const walkway = a.walkway ?? b.walkway;
+    if (walkway !== undefined) l.walkway = walkway;
   });
+
+  // ---- the roads that widen to a tunnel
+  taperToTunnels(net);
 
   // ---- junction plan views (the trims), then the profiles
   const junctions = new Map<NetNode, JunctionGeometry>();
@@ -1369,7 +1382,7 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
   const cut = new Float64Array(count).fill(Infinity);
   for (const line of net.lines) {
     if (line.tunnel) continue;
-    const band = line.ext + 1.5 * spacing;
+    const band = line.ext + mostFlare(line) + 1.5 * spacing;
     const reach = band + (line.carried ? 0 : CUT_REACH);
     // past an end the terrain is fitted only where the road stops (a dead end, a tunnel mouth) or meets
     // other roads on the ground (the junction patch, the next ribbon); under a bridge and inside a tunnel's portal it is left alone
@@ -1412,7 +1425,7 @@ export function fitTerrainToRoads(posts: TerrainPosts, net: RoadNetwork, opts: F
           // past a dead end the posts go down with the end's grade; past a node with other roads (a junction's plane) the grade carries on
           const past = beyond > 0 ? beyond * (dropsPast[end] ? -Math.abs(outwardGrade(line, end === 0)) : outwardGrade(line, end === 0)) : 0;
           const target = k0.h + k0.b * (cross(ab, ap) / l) - sink + past;
-          if (d <= line.ext + insideReach) inside[idx] = Math.min(inside[idx]!, target);
+          if (d <= line.ext + flareAt(line, line.cum[i]! + t * l) + insideReach) inside[idx] = Math.min(inside[idx]!, target);
           else if (d <= band) lower[idx] = Math.min(lower[idx]!, target);
           // beyond the band a cutting: the ground higher than the road comes down to it at CUT_SLOPE, not in one step
           else cut[idx] = Math.min(cut[idx]!, target + CUT_SLOPE * (d - band));
@@ -1455,7 +1468,7 @@ export function skirtDepths(posts: TerrainPosts, nets: RoadNetwork[], skirt: num
   for (const net of nets)
     for (const line of net.lines) {
       if (!line.tunnel) continue;
-      const sec = tubeSection(line.width, line.ext - line.hw, line.roof);
+      const sec = tubeOf(line);
       const reach = sec.halfWidth + TUBE_OUTSIDE + spacing;
       border.forEach(([i, j], k) => {
         const p = posts.post(i, j);
