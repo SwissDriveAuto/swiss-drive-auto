@@ -23,8 +23,8 @@ const LAMPS: Readonly<Record<VehicleKind, { ahead: number; height: number; side:
   bike: { ahead: 0.75, height: 0.95, side: 0 },
 };
 
-/** How far the beam reaches, m: standing, and at `FAST` m/s (300 km/h), where the vehicle needs about four seconds for it. */
-const REACH = { standing: 130, fast: 420 } as const;
+/** How far the beam reaches, m: standing, and at `FAST` m/s (300 km/h), where the vehicle drives it in about six seconds. */
+const REACH = { standing: 130, fast: 520 } as const;
 const FAST = 300 / 3.6;
 
 /** How quickly the reach follows the speed and the beam the slope of the road, 1/s: bumps do not shake the light far ahead. */
@@ -118,7 +118,7 @@ vec3 vtHeadBeam(vec3 p) {
   float wide = exp(-1.7 * a * a - 25.0 * above * above) * 2.4 / (1.0 + d * d * 0.003);
   float r = d / vtHeadReach;
   float off = b + 0.012;
-  float beam = exp(-45.0 * a * a - 90.0 * off * off) * 2.8 / (1.0 + 5.0 * r * r);
+  float beam = exp(-45.0 * a * a - 90.0 * off * off) * 2.8 / (1.0 + 4.0 * r * r);
   float end = 1.0 - r * r;
   return vtHeadColour * ((wide + beam) * end * end * smoothstep(0.02, 0.4, q.z));
 }
