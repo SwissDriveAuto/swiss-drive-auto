@@ -58,7 +58,7 @@ import { mergeConnectors, type Taper } from './road-connectors.ts';
 import { splitDecks, type RawLine, type Span } from './road-decks.ts';
 import { fade, ownHeightAt, ownHeightWeights } from './road-heights.ts';
 import { openingsOf, type Opening } from './road-openings.ts';
-import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, clearOf, isGentle, neighbours, RETURN_MAX, smallerArm, surfaceOf, type Others } from './road-overlaps.ts';
+import { armPairs, chainFrom, followOverlap, FOLLOW_MAX, clearOf, curveAt, neighbours, RETURN_MAX, smallerArm, softReach, surfaceOf, type Others } from './road-overlaps.ts';
 import { shiftCarriageways } from './road-shift.ts';
 import { clipPolyline, type MarkingStyle, type RoadLine } from './roads.ts';
 import type { TerrainPosts } from './terrain.ts';
@@ -1049,7 +1049,7 @@ interface RampEnd extends LineEnd {
  * ground has in between; where the ramp really lies at another height that
  * takes longer. A ramp too short for the curves of both its ends is one curve
  * from taper to taper. On a motorway the curves are
- * longer (`isGentle`), up to `soft` m from each end.
+ * longer (`softReach`), up to `soft` m from each end.
  */
 function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[], soft?: readonly number[]): void {
   const own = { ...d, h: [...d.h], b: [...d.b] };
@@ -1058,7 +1058,6 @@ function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[], soft?: rea
     const [s0, s1] = [Math.max(0, s - 2), Math.min(ramp.length, s + 2)];
     return (at(e, s1) - at(e, s0)) / (s1 - s0);
   };
-  const curve = (x: number, reach: number, h0: number, g0: number, h1: number, g1: number): number => h0 * fade(x) + h1 * (1 - fade(x)) + reach * (g0 * x * (1 - x) * (1 - x) - g1 * x * x * (1 - x));
   const reaches = ends.map((e) => {
     const most = Math.max(1e-6, Math.min(RAMP_REACH, ramp.length - ramp.trim[e.atStart ? 1 : 0]));
     let reach = Math.min(most, Math.max(15, 3 * smoothingSigma(ramp)));
@@ -1069,9 +1068,7 @@ function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[], soft?: rea
     // for higher speeds a longer and softer curve, as far as both ends leave room for it
     const longer = ends.map((e, i) => {
       const most = Math.max(reaches[i]!, Math.min(soft[i]!, ramp.length - ramp.trim[e.atStart ? 1 : 0]));
-      let reach = reaches[i]!;
-      while (reach < most && !isGentle(reach, e.h, e.grade, at(e, reach), ownGrade(e, reach), e.bank - denseAt(own, 'b', e.atStart ? 0 : ramp.length))) reach = Math.min(most, reach + 2);
-      return reach;
+      return softReach(reaches[i]!, most, e.h, e.grade, e.bank - denseAt(own, 'b', e.atStart ? 0 : ramp.length), (s) => at(e, s), (s) => ownGrade(e, s));
     });
     const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
     const [short, long] = [sum(reaches), sum(longer)];
@@ -1083,7 +1080,7 @@ function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[], soft?: rea
   if (start && end && reaches.reduce((a, b) => a + b, 0) > ramp.length + 1e-6) {
     for (let k = 0; k < d.h.length; k++) {
       const x = Math.min(1, (k * d.step) / ramp.length);
-      d.h[k] = curve(x, ramp.length, start.h, start.grade, end.h, -end.grade);
+      d.h[k] = curveAt(x, ramp.length, start.h, start.grade, end.h, -end.grade);
       d.b[k] = start.bank * fade(x) + end.bank * (1 - fade(x));
     }
     return;
@@ -1094,7 +1091,7 @@ function bringRamp(ramp: NetLine, d: Dense, ends: readonly RampEnd[], soft?: rea
     for (let k = 0; k < d.h.length; k++) {
       const x = Math.max(0, (e.atStart ? k * d.step : ramp.length - k * d.step) / reach);
       if (x >= 1) continue;
-      d.h[k] = curve(x, reach, e.h, e.grade, h1, g1);
+      d.h[k] = curveAt(x, reach, e.h, e.grade, h1, g1);
       d.b[k] = own.b[k]! + (e.bank - own.b[k]!) * fade(x);
     }
   });

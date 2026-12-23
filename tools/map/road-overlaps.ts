@@ -29,6 +29,8 @@ const RETURN_GRADE = 0.04;
 const RETURN_RADIUS = 500;
 /** The softer curve bends the road over no tighter radius than this, m. */
 const SOFT_RADIUS = 1000;
+/** and does not take it further than this off its own profile, m, unless the shorter one does. */
+const SOFT_OFF = 0.5;
 /** Steepest change of the cross-fall on it, per metre. */
 const RETURN_BANK_RATE = 0.005;
 /** Two roads further apart in height than this, m, are on two levels. */
@@ -114,10 +116,35 @@ export function chainFrom(net: RoadNetwork, e: LineEnd, length: number, stop: Re
   return out;
 }
 
-/** Whether a curve of `r` m from height `h0` and grade `g0` to `h1` and `g1` (bent most at its two ends), which also turns the cross-fall by `turn`, is as soft as a motorway wants it. */
-export function isGentle(r: number, h0: number, g0: number, h1: number, g1: number, turn: number): boolean {
-  const mean = (6 * (h1 - h0)) / r;
-  return Math.max(Math.abs(mean - 4 * g0 - 2 * g1), Math.abs(mean - 2 * g0 - 4 * g1)) <= r / SOFT_RADIUS && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
+/** The height at `x` (0..1) of a curve `reach` m long from height `h0` and grade `g0` to `h1` and `g1`. */
+export function curveAt(x: number, reach: number, h0: number, g0: number, h1: number, g1: number): number {
+  return h0 * fade(x) + h1 * (1 - fade(x)) + reach * (g0 * x * (1 - x) * (1 - x) - g1 * x * x * (1 - x));
+}
+
+/**
+ * How long a way back of `reach` m, from height `h0` and grade `g0` to a road's
+ * own profile (`own` and `ownGrade` at a distance from its start), becomes for
+ * a soft ride on a motorway: up to `room` m, until it bends the road over no
+ * tighter radius than SOFT_RADIUS and turns its cross-fall by `turn` gently.
+ */
+export function softReach(reach: number, room: number, h0: number, g0: number, turn: number, own: (s: number) => number, ownGrade: (s: number) => number): number {
+  const isSoft = (r: number): boolean => {
+    // it bends most at its two ends
+    const [mean, g1] = [(6 * (own(r) - h0)) / r, ownGrade(r)];
+    return Math.max(Math.abs(mean - 4 * g0 - 2 * g1), Math.abs(mean - 2 * g0 - 4 * g1)) <= r / SOFT_RADIUS && 1.5 * Math.abs(turn) <= RETURN_BANK_RATE * r;
+  };
+  const off = (r: number): number => {
+    let most = 0;
+    for (let s = 0; s < r; s += STEP) most = Math.max(most, Math.abs(curveAt(s / r, r, h0, g0, own(r), ownGrade(r)) - own(s)));
+    return most;
+  };
+  const limit = Math.max(SOFT_OFF, off(reach));
+  while (reach < room && !isSoft(reach)) {
+    const longer = Math.min(room, reach + STEP);
+    if (off(longer) > limit) break;
+    reach = longer;
+  }
+  return reach;
 }
 
 /** The lines that come near each line (their ribbons may overlap). */
@@ -250,10 +277,9 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
   let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!)));
   while (reach < most && !enough(hold, reach)) reach = Math.min(most, reach + STEP);
   // softer where there is room for it
-  const isSoft = (): boolean => isGentle(reach, back.h, grade, own('h', hold + reach), ownGrade(hold + reach), back.b - own('b', hold));
-  if (start.others && !isSoft()) {
+  if (start.others) {
     const room = clearOf(net, dense, chain, start.others(chain.map((c) => c.line)), hold, Math.min(end, hold + RETURN_MAX)) - hold;
-    while (reach < room && !isSoft()) reach = Math.min(room, reach + STEP);
+    reach = softReach(reach, room, back.h, grade, back.b - own('b', hold), (s) => own('h', hold + s), (s) => ownGrade(hold + s));
   }
   const [h1, g1] = [own('h', hold + reach), ownGrade(hold + reach)];
   /** The surface it takes, every metre from `first` to `hold`. */
@@ -281,7 +307,7 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
       return [(on.h - own('h', s)) * w, (on.b - own('b', s)) * w];
     }
     const x = (s - hold) / reach;
-    const h = back.h * fade(x) + h1 * (1 - fade(x)) + reach * (grade * x * (1 - x) * (1 - x) - g1 * x * x * (1 - x));
+    const h = curveAt(x, reach, back.h, grade, h1, g1);
     return [h - own('h', s), (back.b - own('b', s)) * fade(x)];
   };
   const changes = chain.map(({ line, forward }, i) => {
