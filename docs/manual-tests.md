@@ -340,6 +340,7 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 | H6 | With a map and your own house: look at the house from all sides. | It stands well on the ground, at its real place, in the right direction. |
 | H7 | Walk through your own house. Compare it with the real one. | Rooms, doors, windows and stairs are at their place. |
 | H8 | Stand in the house at night. Look out of a window. | The room is light, the land outside is dark. |
+| H9 | Walk slowly through some doors. Read the line at the top left. | It names the room that you are in. It does not jump between two names in a doorway. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 
