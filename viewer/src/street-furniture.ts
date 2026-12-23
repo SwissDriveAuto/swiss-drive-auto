@@ -14,7 +14,9 @@
  *   bench beside it, where there is room between road and wall. A bench mapped
  *   in the shelter is the shelter's; one mapped near the stop is the stop's.
  * - What collides depends only on the map, never on the graphics quality or on
- *   the clock.
+ *   the clock. So where a thing stands and whether it does comes from the mapped
+ *   objects, the roads and the land cover of the finest tiles, which are the same
+ *   for all; the terrain is loaded at different levels, and only says how high.
  */
 import { BoxGeometry, BufferAttribute, CircleGeometry, CylinderGeometry, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -66,13 +68,15 @@ const BY_DECK = { beside: 1.2, over: 1 } as const;
  * a road (`road`: it looks `to` that road or `along` it), on the edge of the
  * bridge that carries it. Undefined where nothing can stand, or while the map
  * there is not loaded. `other`: what one without a direction looks along.
+ * `bridge`: it is beside the deck of one, whether that is over the ground there
+ * or level with it.
  */
-export function standing(src: FurnitureSource, o: MapObject, other: readonly [number, number], road?: 'to' | 'along'): (Standing & { deck?: true }) | undefined {
+export function standing(src: FurnitureSource, o: MapObject, other: readonly [number, number], road?: 'to' | 'along'): (Standing & { bridge?: true }) | undefined {
   const [dx, dz] = o.heading === undefined ? other : facing(o.heading);
   const y = src.terrain(o.x, o.z);
   // no ground: not loaded, or a place kept clear; a junction is wider than the roads that meet in it
   if (y === undefined || !src.ground(o.x, o.z) || src.roads.junctionAt(o.x, o.z) !== undefined) return undefined;
-  let on: (Standing & { deck: true }) | undefined;
+  let on: (Standing & { bridge: true }) | undefined;
   if (road)
     src.roads.forEachNear(o.x, o.z, BY_DECK.beside, (s) => {
       if (on || !s.carried || s.tunnel) return;
@@ -80,10 +84,10 @@ export function standing(src: FurnitureSource, o: MapObject, other: readonly [nu
       const ext = src.roads.drawnHalf(s);
       const deck = src.roads.heightOn(s, hit.t);
       const [ox, oz] = [(o.x - hit.x) / hit.distance, (o.z - hit.z) / hit.distance];
-      if (hit.distance < ext || hit.distance > ext + BY_DECK.beside || deck < y + BY_DECK.over) return;
+      if (hit.distance < ext || hit.distance > ext + BY_DECK.beside) return;
       const out = ox * dx + oz * dz;
       if (road === 'to' ? out > -0.7 : Math.abs(out) > 0.7) return;
-      on = { x: hit.x + ox * (ext + 0.1), y: deck, z: hit.z + oz * (ext + 0.1), dx, dz, deck: true };
+      on = { x: hit.x + ox * (ext + 0.1), y: deck < y + BY_DECK.over ? y : deck, z: hit.z + oz * (ext + 0.1), dx, dz, bridge: true };
     });
   return on ?? { x: o.x, y, z: o.z, dx, dz };
 }
@@ -130,31 +134,137 @@ const BENCH_AT = [[1.6, 0.4], [-1.6, 0.4], [0, 0.9]] as const;
 const BENCH = { length: 1.8, depth: 0.6 } as const;
 /** A bench mapped this near a stop is the stop's, m. */
 const OWN_BENCH = 6;
-/** Two stops with a shelter nearer than this share one, m. */
+/** Stops nearer than this on the same side of the street share a shelter, m. */
 const OWN_SHELTER = 4;
 
 /** Whether (x, z) is in the rectangle of `width` × `depth` m around a thing, or no more than `more` m beside it. */
 const covers = (s: Standing, width: number, depth: number, more: number, x: number, z: number): boolean => Math.abs((z - s.z) * s.dx - (x - s.x) * s.dz) <= width / 2 + more && Math.abs((x - s.x) * s.dx + (z - s.z) * s.dz) <= depth / 2 + more;
 
-/** The first of the places beside a stop's post where a thing of this size has room: on level ground, clear of roads, walls and what else is mapped. */
-function roomBeside(src: FurnitureSource, mapped: StreetObjects, o: MapObject, post: Standing, places: readonly (readonly [number, number])[], width: number, depth: number): Standing | undefined {
+/** A rectangle of `width` × `depth` m around a thing. */
+interface Plot {
+  at: Standing;
+  width: number;
+  depth: number;
+}
+
+/** Whether two plots overlap: not when one of their four sides has all of the other plot beyond it. */
+function overlap(a: Plot, b: Plot): boolean {
+  const [dx, dz] = [b.at.x - a.at.x, b.at.z - a.at.z];
+  const half = (p: Plot, ux: number, uz: number): number => (Math.abs(p.at.dx * ux + p.at.dz * uz) * p.depth + Math.abs(p.at.dx * uz - p.at.dz * ux) * p.width) / 2;
+  return [a, b].every(({ at: { dx: ux, dz: uz } }) => Math.abs(dx * ux + dz * uz) < half(a, ux, uz) + half(b, ux, uz) && Math.abs(dx * uz - dz * ux) < half(a, uz, -ux) + half(b, uz, -ux));
+}
+
+/** The first of the places beside a stop's post where a thing of this size has room: clear of roads, walls, what else is mapped and the plots `taken`. Its height is no part of the choice: the terrain is not the same for all. */
+function roomBeside(src: FurnitureSource, mapped: StreetObjects, o: MapObject, post: Standing, places: readonly (readonly [number, number])[], width: number, depth: number, taken: readonly Plot[]): Plot | undefined {
   for (const [along, back] of places) {
     const [x, z] = from(post, along, back);
-    const y = src.terrain(x, z);
-    if (y === undefined || Math.abs(y - post.y) > 1) continue;
-    const at: Standing = { x, y, z, dx: post.dx, dz: post.dz };
+    const at: Standing = { x, y: src.terrain(x, z) ?? post.y, z, dx: post.dx, dz: post.dz };
+    const plot = { at, width, depth };
     const free = [-0.5, 0, 0.5].every((a) =>
       [-0.5, 0, 0.5].every((b) => {
         const [px, pz] = from(at, a * width, b * depth);
         const g = src.ground(px, pz);
-        const h = src.terrain(px, pz);
-        return g !== undefined && g.clear >= 0.2 && h !== undefined && Math.abs(h - y) < 0.4 && src.roads.junctionAt(px, pz) === undefined;
+        return g !== undefined && g.clear >= 0.2 && src.roads.junctionAt(px, pz) === undefined;
       }),
     );
     const others = (['street-lamp', 'traffic-light', 'fountain', 'bus-stop'] as const).some((kind) => mapped.near(kind, x, z, width).some((q) => q !== o && covers(at, width, depth, kind === 'fountain' ? FOUNTAIN_RADIUS : 0.2, q.x, q.z)));
-    if (free && !others) return at;
+    if (free && !others && !taken.some((t) => overlap(t, { at, width: width + 0.3, depth: depth + 0.3 }))) return plot;
   }
   return undefined;
+}
+
+/** Stops farther apart than this have nothing to do with each other: neither their shelters nor their benches can meet, m. */
+const NEXT_STOP = 8;
+
+/**
+ * The posts, shelters and benches of the bus stops. The stops choose in one
+ * order, by their place, so the result does not depend on which are asked for
+ * or were loaded first; each asks only the stops near it that come before it.
+ */
+class BusStops {
+  private readonly posts = new Map<MapObject, ReturnType<typeof standing>>();
+  private readonly shelters = new Map<MapObject, Plot | undefined>();
+  private readonly benches = new Map<MapObject, Plot | undefined>();
+  private readonly src: FurnitureSource;
+  private readonly mapped: StreetObjects;
+
+  constructor(src: FurnitureSource, mapped: StreetObjects) {
+    this.src = src;
+    this.mapped = mapped;
+  }
+
+  post(o: MapObject): ReturnType<typeof standing> {
+    if (!this.posts.has(o)) this.posts.set(o, standing(this.src, o, SOUTH, 'to'));
+    return this.posts.get(o);
+  }
+
+  private near(o: MapObject, r: number): MapObject[] {
+    return this.mapped.near('bus-stop', o.x, o.z, r).filter((q) => q !== o && Math.hypot(q.x - o.x, q.z - o.z) < r);
+  }
+
+  private before(o: MapObject): MapObject[] {
+    return this.near(o, NEXT_STOP).filter((q) => (q.x - o.x || q.z - o.z || (q.heading ?? 0) - (o.heading ?? 0)) < 0);
+  }
+
+  /** The stops whose shelter would do for `o` too: beside it, on its side of the street. */
+  private partners(o: MapObject): MapObject[] {
+    const post = this.post(o);
+    return this.near(o, OWN_SHELTER).filter((q) => {
+      const p = this.post(q);
+      return post && p && p.dx * post.dx + p.dz * post.dz > 0.7;
+    });
+  }
+
+  /** The shelter that stands at this stop itself. */
+  shelter(o: MapObject): Plot | undefined {
+    if (this.shelters.has(o)) return this.shelters.get(o);
+    const post = this.post(o);
+    let shelter: Plot | undefined;
+    // (none on a bridge: the ground beside its deck is not there)
+    if (o.shelter && post && !post.bridge) {
+      const before = this.before(o);
+      const partners = this.partners(o);
+      if (!before.some((q) => partners.includes(q) && this.shelter(q))) shelter = roomBeside(this.src, this.mapped, o, post, SHELTER_AT, SHELTER.width, SHELTER.depth, before.flatMap((q) => this.shelter(q) ?? []));
+    }
+    this.shelters.set(o, shelter);
+    return shelter;
+  }
+
+  /** The stop whose shelter this one uses, its own or that of a partner. */
+  private host(o: MapObject): MapObject | undefined {
+    if (!o.shelter || this.shelter(o)) return o.shelter ? o : undefined;
+    return this.partners(o)
+      .filter((q) => this.shelter(q))
+      .sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z) || a.x - b.x || a.z - b.z)[0];
+  }
+
+  /** Whether a mapped bench is in the shelter that stands at a stop. */
+  private holds(o: MapObject, bench: MapObject): boolean {
+    const s = this.shelter(o);
+    return !!s && covers(s.at, s.width, s.depth, BENCH.depth / 2, bench.x, bench.z);
+  }
+
+  sheltered(bench: MapObject): boolean {
+    return this.mapped.near('bus-stop', bench.x, bench.z, OWN_BENCH).some((o) => this.holds(o, bench));
+  }
+
+  /** The bench that stands at this stop and is not mapped as one: at the back wall of its shelter, for all that use it, or beside its post. */
+  bench(o: MapObject): Plot | undefined {
+    if (this.benches.has(o)) return this.benches.get(o);
+    const own = (q: MapObject): MapObject[] => this.mapped.near('bench', q.x, q.z, OWN_BENCH).filter((b) => Math.hypot(b.x - q.x, b.z - q.z) < OWN_BENCH);
+    const wants = (q: MapObject): boolean => !!q.bench && !own(q).length;
+    const [post, shelter] = [this.post(o), this.shelter(o)];
+    let bench: Plot | undefined;
+    if (shelter) {
+      const [x, z] = from(shelter.at, 0, SHELTER.depth / 2 - BENCH.depth / 2 - 0.1);
+      if (own(o).some((b) => this.holds(o, b)) || wants(o) || this.partners(o).some((q) => wants(q) && this.host(q) === o)) bench = { at: { ...shelter.at, x, z }, width: BENCH.length, depth: BENCH.depth };
+    } else if (post && !post.bridge && wants(o) && !this.host(o)) {
+      const taken = [...this.near(o, NEXT_STOP).flatMap((q) => this.shelter(q) ?? []), ...this.before(o).flatMap((q) => this.bench(q) ?? [])];
+      bench = roomBeside(this.src, this.mapped, o, post, BENCH_AT, BENCH.length, BENCH.depth, taken);
+    }
+    this.benches.set(o, bench);
+    return bench;
+  }
 }
 
 // ------------------------------------------------------------------ all of them
@@ -174,40 +284,17 @@ export function furnitureNear(src: FurnitureSource, x: number, z: number, reach:
     out.signals.push({ ...s, phase: phases.get(o)! });
   }
 
-  /** A bus stop's post and shelter; worked out once. */
-  const stops = new Map<MapObject, { post: ReturnType<typeof standing>; shelter: Standing | undefined }>();
-  const stopOf = (o: MapObject) => {
-    let stop = stops.get(o);
-    if (!stop) {
-      const post = standing(src, o, SOUTH, 'to');
-      const shared = mapped.near('bus-stop', o.x, o.z, OWN_SHELTER).some((q) => q !== o && q.shelter && Math.hypot(q.x - o.x, q.z - o.z) < OWN_SHELTER && (q.x - o.x || q.z - o.z) < 0);
-      // (no shelter on a bridge: the ground beside its deck is not there)
-      stop = { post, shelter: post && !post.deck && o.shelter && !shared ? roomBeside(src, mapped, o, post, SHELTER_AT, SHELTER.width, SHELTER.depth) : undefined };
-      stops.set(o, stop);
-    }
-    return stop;
-  };
-  const inShelter = (bench: MapObject, stop: MapObject): boolean => {
-    const { shelter } = stopOf(stop);
-    return !!shelter && covers(shelter, SHELTER.width, SHELTER.depth, BENCH.depth / 2, bench.x, bench.z);
-  };
+  const stops = new BusStops(src, mapped);
   for (const o of near('bus-stop')) {
-    const { post, shelter } = stopOf(o);
+    const post = stops.post(o);
     if (!post) continue;
     out.stops.push(post);
-    const benches = mapped.near('bench', o.x, o.z, OWN_BENCH).filter((b) => Math.hypot(b.x - o.x, b.z - o.z) < OWN_BENCH);
-    const inside = benches.some((b) => inShelter(b, o));
-    let bench: Standing | undefined;
-    if (shelter) {
-      out.shelters.push(shelter);
-      const [bx, bz] = from(shelter, 0, SHELTER.depth / 2 - BENCH.depth / 2 - 0.1);
-      if (inside || (o.bench && !benches.length)) bench = { ...shelter, x: bx, z: bz };
-    } else if (o.bench && !benches.length && !post.deck) bench = roomBeside(src, mapped, o, post, BENCH_AT, BENCH.length, BENCH.depth);
-    if (bench) out.benches.push(bench);
+    const [shelter, bench] = [stops.shelter(o), stops.bench(o)];
+    if (shelter) out.shelters.push(shelter.at);
+    if (bench) out.benches.push(bench.at);
   }
   for (const o of near('bench')) {
-    if (mapped.near('bus-stop', o.x, o.z, OWN_BENCH).some((stop) => inShelter(o, stop))) continue;
-    const s = standing(src, o, SOUTH);
+    const s = stops.sheltered(o) ? undefined : standing(src, o, SOUTH);
     if (s) out.benches.push(s);
   }
   for (const o of near('fountain')) {
@@ -226,6 +313,8 @@ const SOUTH = [0, 1] as const;
 type Post = readonly [number, number, number, number];
 const FOUNTAIN_RADIUS = 0.9;
 const WALL = 0.12;
+/** How far the walls of a shelter go down below its middle, m: it can stand on a slope. */
+const FOOT = 1.5;
 const [W, D] = [SHELTER.width / 2 - WALL, SHELTER.depth / 2 - WALL];
 const POSTS: Readonly<Record<keyof StreetFurniture, readonly Post[]>> = {
   signals: [[0, 0, 0.12, 3.4]],
@@ -241,7 +330,7 @@ export function postsOf(all: StreetFurniture, x: number, z: number, reach: numbe
   for (const kind of Object.keys(POSTS) as (keyof StreetFurniture)[])
     for (const s of all[kind]) {
       if (Math.abs(s.x - x) > reach + 2.5 || Math.abs(s.z - z) > reach + 2.5) continue;
-      for (const [along, back, r, height] of POSTS[kind]) visit(...from(s, along, back), s.y, s.y + height, r);
+      for (const [along, back, r, height] of POSTS[kind]) visit(...from(s, along, back), kind === 'shelters' ? s.y - FOOT : s.y, s.y + height, r);
     }
 }
 
@@ -363,16 +452,17 @@ export function stopGeometry(): BufferGeometry {
   return mergeGeometries([coloured(new CylinderGeometry(0.035, 0.035, 2.95, 6, 1, true).translate(0, 1.2, 0), STEEL), ...head, box([0.34, 0.48, 0.04], [0, 1.35, -0.05], STEEL), box([0.29, 0.42, 0.01], [0, 1.35, -0.076], PAPER)])!;
 }
 
-/** A shelter open to the street, with a flat roof: a frame of steel with panes. */
+/** A shelter open to the street, with a flat roof: a frame of steel with panes. Its walls go on below the ground, for the lower side of a slope. */
 export function shelterGeometry(): BufferGeometry {
   const { width, depth } = SHELTER;
   const [w, d] = [width / 2 - 0.05, depth / 2 - 0.05];
   const pane: Rgb = [0.24, 0.31, 0.33];
-  const parts = [box([width + 0.2, 0.09, depth + 0.3], [0, 2.42, -0.05], STEEL), box([width - 0.1, 1.75, 0.02], [0, 1.25, d], pane)];
+  /** A post or pane from the foot up to `top`. */
+  const wall = (wide: number, deep: number, top: number, x: number, z: number, rgb: Rgb): BufferGeometry => box([wide, top + FOOT, deep], [x, (top - FOOT) / 2, z], rgb);
+  const parts = [box([width + 0.2, 0.09, depth + 0.3], [0, 2.42, -0.05], STEEL), wall(width - 0.1, 0.02, 2.12, 0, d, pane), wall(0.06, 0.06, 2.4, 0, d, STEEL)];
   for (const x of [-w, w]) {
-    parts.push(box([0.02, 1.75, depth - 0.45], [x, 1.25, 0.15], pane));
-    for (const z of [-d + 0.35, d]) parts.push(box([0.07, 2.8, 0.07], [x, 1, z], STEEL));
+    parts.push(wall(0.02, depth - 0.45, 2.12, x, 0.15, pane));
+    for (const z of [-d + 0.35, d]) parts.push(wall(0.07, 0.07, 2.4, x, z, STEEL));
   }
-  parts.push(box([0.06, 2.8, 0.06], [0, 1, d], STEEL));
   return mergeGeometries(parts)!;
 }

@@ -57,9 +57,10 @@ export function readStreetObjects(bytes: ArrayBuffer): MapObject[] | undefined {
 /** The unit vector (x, z) of an object's heading. */
 export const facing = (heading: number): [number, number] => [Math.sin(heading), -Math.cos(heading)];
 
-/** How much room the things that a guessed lamp would stand in need around their place, m; `shelter`: a bus stop with one. */
+/** How much room the things that a guessed lamp would stand in need around their place, m; a bus stop with a shelter or a bench more, wherever beside it they stand. */
 const ROOM: readonly (readonly [ObjectKind, number])[] = [['traffic-light', 1], ['bench', 1.8], ['fountain', 1.8], ['bus-stop', 1.5]];
 const SHELTER_ROOM = 4;
+const STOP_BENCH_ROOM = 3;
 
 export class StreetObjects {
   private readonly tiles = new Map<string, { box: Extent; objects: readonly MapObject[]; crossings: boolean }>();
@@ -153,6 +154,6 @@ export class StreetObjects {
 
   /** Whether a mapped traffic light, bench, fountain or bus stop stands at (x, z), or so close that nothing guessed may. */
   occupied(x: number, z: number): boolean {
-    return ROOM.some(([kind, room]) => this.near(kind, x, z, SHELTER_ROOM).some((o) => Math.hypot(o.x - x, o.z - z) < (o.shelter ? SHELTER_ROOM : room)));
+    return ROOM.some(([kind, room]) => this.near(kind, x, z, SHELTER_ROOM).some((o) => Math.hypot(o.x - x, o.z - z) < (o.shelter ? SHELTER_ROOM : o.bench ? STOP_BENCH_ROOM : room)));
   }
 }

@@ -7,7 +7,7 @@ import type { MapObject, ObjectKind } from '../../tools/map/world/objects-format
 import { obstacleRules } from './obstacles.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
-import { benchGeometry, CYCLE, fountainGeometry, furnitureNear, JUNCTION, litAt, PHASE, SHELTER, shelterGeometry, signalGeometry, stopGeometry } from './street-furniture.ts';
+import { benchGeometry, CYCLE, fountainGeometry, furnitureNear, JUNCTION, litAt, PHASE, SHELTER, shelterGeometry, signalGeometry, stopGeometry, type Standing } from './street-furniture.ts';
 import { furnish, lampsNear, STREET_REACH, StreetLife, type StreetGround } from './street-life.ts';
 import { StreetObjects } from './street-objects.ts';
 
@@ -105,6 +105,82 @@ test('a bench is there once: one mapped in the shelter or beside the stop is the
   assert.equal(place([stop, thing('bus-stop', 22, -3, SOUTH, { shelter: true })]).shelters.length, 1);
 });
 
+/** The road and its verge, 5 m wide in all from the middle to the walls. */
+const verge = (_x: number, z: number): StreetGround => ({ paved: 1, clear: Math.max(0, Math.abs(z) - 2.5) });
+const both = { shelter: true, bench: true } as const;
+const spots = (list: readonly { x: number; z: number }[]): string[] => list.map((o) => `${o.x.toFixed(2)} ${o.z.toFixed(2)}`).sort();
+
+test('the terrain says how high a shelter stands, never whether or where: racers have it at different levels', () => {
+  const stop = thing('bus-stop', 20, -3, SOUTH, both);
+  const flat = place([stop], { ground: verge });
+  // a slope, a step in it, and none loaded yet behind the post
+  const grounds = [(_x: number, z: number) => 10 - z * 0.6, (_x: number, z: number) => (z < -3.5 ? 12 : 10), (x: number) => 10 + Math.sin(x * 9), (_x: number, z: number) => (z < -3.2 ? undefined : 10)];
+  for (const terrain of grounds) {
+    const f = place([stop], { ground: verge, terrain: terrain as () => number });
+    for (const kind of ['stops', 'shelters', 'benches'] as const) assert.deepEqual(spots(f[kind]), spots(flat[kind]), kind);
+    assert.equal(f.shelters.length, 1);
+  }
+  // beside a deck: the same whether the ground there is under it or as high
+  const roads = new RoadNetwork([street({ carried: true })]);
+  const at = (y: number) => place([stop, thing('traffic-light', 5, 3, WEST)], { roads, ground: verge, terrain: () => y });
+  assert.deepEqual([spots(at(2).stops), spots(at(2).signals), at(2).shelters.length], [spots(at(9.5).stops), spots(at(9.5).signals), at(9.5).shelters.length]);
+});
+
+test('the walls of a shelter reach the ground on a slope', () => {
+  const g = shelterGeometry();
+  g.computeBoundingBox();
+  const life = new StreetLife();
+  life.update(new Vector3(20, 12, 0), 'high', { roads: new RoadNetwork(), ground: verge, terrain: (_x, z) => 10 + z, mapped: mapped(thing('bus-stop', 20, -3, SOUTH, { shelter: true })), version: () => 1 }, 0);
+  const back: number[] = [];
+  life.trunksNear(20, -4.6, 0.5, (_x, z, y0) => z < -4.5 && back.push(y0 - (10 + z)));
+  assert.ok(back.length >= 7 && back.every((over) => over <= 0) && g.boundingBox!.min.y <= -1, back.join());
+  life.dispose();
+});
+
+test('a shelter is shared only on one side of the street, and only when it stands', () => {
+  const narrow = (_x: number, z: number): StreetGround => ({ paved: 1, clear: Math.max(0, Math.abs(z) - 1.49) });
+  const opposite = place([thing('bus-stop', 0, -1.99, SOUTH, both), thing('bus-stop', 0, 1.99, NORTH, both)], { ground: narrow });
+  assert.deepEqual([opposite.shelters.length, opposite.benches.length], [2, 2]);
+  // the first of the two has no room, whichever is mapped first
+  const pair = [thing('bus-stop', 0, -3, SOUTH, both), thing('bus-stop', 3.5, -3, SOUTH, both)];
+  for (const wall of [(x: number) => x < 1.6, (x: number) => x > 1.9]) {
+    const ground = (x: number, z: number): StreetGround => ({ paved: 1, clear: wall(x) ? 0.1 : verge(x, z).clear });
+    for (const list of [pair, [...pair].reverse()]) assert.deepEqual([place(list, { ground }).shelters.length, place(list, { ground }).benches.length], [1, 1]);
+  }
+});
+
+test('the bench of a stop is in the shelter that it shares, and what stands at near stops never overlaps', () => {
+  const shared = place([thing('bus-stop', 0, -3, SOUTH, { shelter: true }), thing('bus-stop', 3, -3, SOUTH, both)], { ground: verge });
+  assert.deepEqual([shared.shelters.length, shared.benches.length], [1, 1]);
+  assert.ok(Math.abs(shared.benches[0]!.x - shared.shelters[0]!.x) < 1e-6 && shared.benches[0]!.z < shared.shelters[0]!.z);
+
+  /** Points of a thing, 10 cm apart. */
+  const points = (s: Standing, width: number, depth: number): [number, number][] =>
+    Array.from({ length: Math.round(width * 10) + 1 }, (_, i) => i / 10 - width / 2).flatMap((a) => Array.from({ length: Math.round(depth * 10) + 1 }, (_, j) => j / 10 - depth / 2).map((b): [number, number] => [s.x - s.dz * a - s.dx * b, s.z + s.dx * a - s.dz * b]));
+  const within = (s: Standing, width: number, depth: number, x: number, z: number): boolean => Math.abs((x - s.x) * s.dz - (z - s.z) * s.dx) < width / 2 && Math.abs((x - s.x) * s.dx + (z - s.z) * s.dz) < depth / 2;
+  let seen = 0;
+  for (const turn of [0, 0.5, 1.4])
+    for (let gap = 1; gap < 8; gap += 0.5)
+      for (const more of [{ shelter: true }, { bench: true }, both] as const) {
+        const list = [thing('bus-stop', 0, -3, SOUTH, both), thing('bus-stop', gap, -3.2, SOUTH + turn, more), thing('bus-stop', 2 * gap, -3, SOUTH, both)];
+        const f = place(list, { ground: (_x, z) => ({ paved: 1, clear: Math.max(0, -z - 2.5) }) });
+        const all = [...f.shelters.map((s) => ({ s, w: SHELTER.width, d: SHELTER.depth })), ...f.benches.map((s) => ({ s, w: 1.8, d: 0.6 }))];
+        for (const a of all)
+          for (const b of all) {
+            // (the bench at the back wall of its own shelter)
+            if (a === b || a.w === b.w ? a === b : Math.min(...f.shelters.map((s) => Math.hypot(s.x - (a.w < b.w ? a : b).s.x, s.z - (a.w < b.w ? a : b).s.z))) < 0.4) continue;
+            assert.ok(!points(a.s, a.w, a.d).some(([x, z]) => within(b.s, b.w, b.d, x, z)), `gap ${gap}, turn ${turn}`);
+            seen++;
+          }
+        // in any order, and for each part of the street alone
+        const other = place([...list].reverse(), { ground: (_x, z) => ({ paved: 1, clear: Math.max(0, -z - 2.5) }) });
+        assert.deepEqual([spots(other.shelters), spots(other.benches)], [spots(f.shelters), spots(f.benches)]);
+        const alone = list.flatMap((o) => furnitureNear({ roads: new RoadNetwork([street()]), ground: (_x, z) => ({ clear: Math.max(0, -z - 2.5) }), terrain: () => 10, mapped: mapped(...list) }, o.x, o.z, 0.01, () => true).shelters);
+        assert.deepEqual(spots(alone), spots(f.shelters));
+      }
+  assert.ok(seen > 100);
+});
+
 test('no car is parked on them, at a bus stop none for a while, and no lamp is guessed in them', () => {
   const roads = new RoadNetwork([street()]);
   const of = (...o: MapObject[]) => furnish(roads, 0, 0, 250, town, () => 10, mapped(...o));
@@ -120,6 +196,9 @@ test('no car is parked on them, at a bus stop none for a while, and no lamp is g
   const [first] = lamps();
   for (const kind of ['traffic-light', 'bench', 'fountain', 'bus-stop'] as const) assert.equal(lamps(thing(kind, first!.x + 0.5, first!.z, SOUTH)).length, lamps().length - 1, kind);
   assert.equal(lamps(thing('bench', first!.x + 5, first!.z, SOUTH)).length, lamps().length);
+  // nor in the bench or the shelter beside a stop's post
+  const side = Math.sign(first!.z);
+  for (const dx of [-1.6, 1.6]) assert.equal(lamps(thing('bus-stop', first!.x + dx, side * 3.5, side < 0 ? SOUTH : NORTH, { bench: true })).length, lamps().length - 1);
 });
 
 test('they are solid in a free drive and in a realistic race at every graphics quality, and gone in an arcade race', () => {
