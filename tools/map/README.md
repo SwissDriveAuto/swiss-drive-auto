@@ -296,7 +296,12 @@ With `--osm` the roads get their lanes from the table `road_attr`. Without it, o
 3. The lanes: 3.5 m each, plus the shoulders that the class width has today (motorway 4 m, ramp 2.5 m). Not wider than the class was measured to be (for example 6.2 m for a `4m Strasse`) and not narrower than the class. Only a motorway carriageway with one lane gets narrower: 7.5 m.
 4. The class.
 
-The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a ramp of one lane stays as wide as before (6 m), and one of two lanes gets 9.5 m. The inner edge of a carriageway stays where it is, the lanes are added on the right. Two ramps side by side in opposite directions get no wider than there is room (`tools/osm-additions/road-room.ts`).
+The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a ramp of one lane stays as wide as before (6 m), and one of two lanes gets 9.5 m. The inner edge of a carriageway stays where it is, the lanes are added on the right.
+
+**Room** (`tools/osm-additions/road-room.ts`): a line gets no wider than there is room beside it, all along the line; at least it has the width of its class. The cut measures this, so both sides of a block border have the same width. In the way are:
+
+- A carriageway or ramp of the opposite direction, and a two-way road beside a carriageway, at any height.
+- Every other road or path that lies more than 0.3 m higher or lower: beside the road, or over or under it. Not a bridge or a tunnel with 3.5 m or more between the two, and not a road that meets this one at a node up to 150 m away, where their heights come together. When both would get wider, they share the space.
 
 **Changes of the width** (`lane-tapers.ts`): where the lanes change, the road gets wider or narrower evenly: over 155 m on a carriageway, with the same curve as the move of its middle, so the inner edge runs straight; over 20 m per metre and side on other roads. A bridge and a tunnel keep one width, so the change is beside them. Between two of them there is no room: a step stays.
 
@@ -304,7 +309,7 @@ The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a r
 
 **Report:** `node tools/map/road-report.ts <package dir>` also prints, for a package with lanes, the matched and unmatched roads per class in both directions, and the lanes and widths as drawn. `--unmatched 20` names the longest roads without a match. These names say where a road is: do not share them for the surroundings of a home.
 
-**Limits:** the route map, the addresses and the ground paint use one width per line, without the tapers. The driving surface is as wide as the line and blends into the ground beside it, so in a taper the edge of the drawn road can lie up to half a lane beside it. The room beside a road is only measured to the opposite carriageway or ramp: a road that gets wider can touch another street, a path or a wall beside it that lies higher or lower, with a step at that edge. Turn arrows, `maxspeed`, `lit` and `sidewalk*` are not read yet.
+**Limits:** the route map, the addresses and the ground paint use one width per line, without the tapers. The driving surface is as wide as the line and blends into the ground beside it, so in a taper the edge of the drawn road can lie up to half a lane beside it. The room of a road is measured between the classes of swissTLM3D and with its heights, before the build fits them to the ground: a neighbour that the survey measured wider than its class can still be touched. Turn arrows, `maxspeed`, `lit` and `sidewalk*` are not read yet.
 
 ### Street objects (layer `objects`)
 

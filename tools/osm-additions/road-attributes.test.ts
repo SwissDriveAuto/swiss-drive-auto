@@ -80,6 +80,32 @@ test('two ramps side by side in opposite directions get no wider than there is r
   assert.equal(attributes(ways(40, true), [down]).down?.room, null);
 });
 
+test('a road gets no wider than there is room beside a road or a path at another height', () => {
+  const at = (uuid: string, points: readonly (readonly [number, number, number])[], more: Record<string, unknown> = {}) => ({ ...row(uuid, [], more), geom: gpkgLine(points.map(([x, y, z]) => [E + x, N + y, z] as const)) });
+  const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [400, 0]]] });
+  const main = at('main', [[0, 0, 500], [400, 0, 500]], { objektart: '4m Strasse' });
+  // from 5 m to 6.2 m: 0.6 m on each side; the path beside it is 1.2 m wide
+  const room = (y: number, z: number, more: Record<string, unknown> = { objektart: '1m Weg' }) => attributes(map, [main, at('other', [[100, y, z], [200, y, z]], more)]).main?.room;
+  assert.deepEqual([room(3.4, 501), room(3.4, 499), room(-3.4, 501)], [5.6, 5.6, 5.6]);
+  assert.deepEqual([room(3.4, 500.2), room(4, 501)], [null, null], 'on the same height, or far enough away');
+  assert.equal(room(3, 501), 5, 'the width of its class, when they touch already');
+  // over it: a wall road stands in the way at any height, a bridge only when no car fits under it
+  assert.deepEqual([room(3.4, 506), room(3.4, 506, { objektart: '1m Weg', kunstbaute: 'Bruecke' }), room(3.4, 502, { objektart: '1m Weg', kunstbaute: 'Bruecke' })], [5.6, null, 5.6]);
+  // across it
+  const across = (z: number) => attributes(map, [main, at('other', [[200, -50, z], [200, 50, z]], { objektart: '3m Strasse', kunstbaute: 'Bruecke' })]).main?.room;
+  assert.deepEqual([across(506), across(502)], [null, 5]);
+  // one that branches off: only where it is far from their node
+  const branch = (length: number) => attributes(map, [main, at('other', [[0, 0, 500], [20, 3.4, 501], [length, 3.4, 501]], { objektart: '1m Weg' })]).main?.room;
+  assert.deepEqual([branch(120), branch(300)], [null, 5.6]);
+});
+
+test('two roads at different heights that both get wider share the space between them', () => {
+  const at = (uuid: string, y: number, z: number) => ({ ...row(uuid, [], { objektart: '4m Strasse' }), geom: gpkgLine([[E, N + y, z], [E + 300, N + y, z]]) });
+  const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [300, 0]]], 2: [{ highway: 'primary', lanes: '2' }, [[0, 5.6], [300, 5.6]]] });
+  const got = attributes(map, [at('a', 0, 500), at('b', 5.6, 502)]);
+  assert.deepEqual([got.a?.room, got.b?.room], [5.6, 5.6]);
+});
+
 test('no lanes for a ring, a path or a connector', () => {
   const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [300, 0]]] });
   const pts: XY[] = [[0, 0], [300, 0]];

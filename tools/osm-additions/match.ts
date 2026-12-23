@@ -27,6 +27,8 @@ export interface TlmLine {
   /** The class (`objektart`). */
   kind: string;
   pts: P[];
+  /** The height at each point, m. */
+  zs: number[];
   length: number;
   /** The drawn road lies this far to the right of the line, m (`axisOffset`). */
   offset: number;
@@ -84,15 +86,19 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
     const way = /^w(\d+)-\d+$/.exec(row.uuid)?.[1];
     return parseGpkgLines(row.geom).flatMap((flat): TlmLine[] => {
       const pts: P[] = [];
+      const zs: number[] = [];
       for (let i = 0; i + 2 < flat.length; i += 3) {
         const p: P = [flat[i]!, flat[i + 1]!];
-        if (!pts.length || distance(p, pts[pts.length - 1]!) > 1e-6) pts.push(p);
+        if (pts.length && distance(p, pts[pts.length - 1]!) <= 1e-6) continue;
+        pts.push(p);
+        zs.push(flat[i + 2]!);
       }
       if (pts.length < 2) return [];
       return [{
         uuid: row.uuid as string,
         kind: c.kind,
         pts,
+        zs,
         length: pts.reduce((s, p, i) => (i ? s + distance(p, pts[i - 1]!) : 0), 0),
         offset: c.axisOffset,
         width: c.width,
