@@ -6,9 +6,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { EPS, pointInPolygon, signedArea } from './geometry.ts';
-import { levelMap, openingClearance, nextLevel, sortedLevels, stairRise, wallFrame } from './model.ts';
+import { clearRange, levelMap, openingClearance, wallEnds, nextLevel, sortedLevels, stairRise, wallFrame } from './model.ts';
 import { isConvex } from './roof.ts';
-import type { Manifest, Plan } from './types.ts';
+import { tidyPlan } from './tidy.ts';
+import type { Manifest, Plan, Vec2 } from './types.ts';
 
 const require = createRequire(import.meta.url);
 // ajv ships CommonJS; the 2020-12 build lives in a sub-path.
@@ -49,7 +50,8 @@ function schemaIssues(kind: 'plan' | 'manifest', data: unknown): Issue[] {
 }
 
 /** Geometry and reference checks. Assumes the plan passed the schema. */
-export function checkPlan(plan: Plan): Issue[] {
+export function checkPlan(source: Plan): Issue[] {
+  const plan = tidyPlan(source);
   const issues: Issue[] = [];
   const err = (path: string, message: string) => issues.push({ level: 'error', path, message });
   const warn = (path: string, message: string) => issues.push({ level: 'warning', path, message });
@@ -94,6 +96,14 @@ export function checkPlan(plan: Plan): Issue[] {
     if (wallFrame(w).length < 0.001) err(path, `wall "${w.id}" has zero length`);
   }
 
+  for (const [i, w] of plan.walls.entries()) {
+    const twin = plan.walls.slice(0, i).find((v) => {
+      const same = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01;
+      return v.level === w.level && ((same(v.start, w.start) && same(v.end, w.end)) || (same(v.start, w.end) && same(v.end, w.start)));
+    });
+    if (twin) warn(`walls[${i}]`, `walls "${twin.id}" and "${w.id}" stand between the same two points; this leaves holes at their corners, remove one`);
+  }
+
   // openings
   const byWall = new Map<string, { a: number; b: number; id: string }[]>();
   for (const [i, o] of plan.openings.entries()) {
@@ -104,9 +114,27 @@ export function checkPlan(plan: Plan): Issue[] {
       continue;
     }
     const level = levels.get(wall.level);
-    const len = wallFrame(wall).length;
+    const f = wallFrame(wall);
+    const len = f.length;
     const a = o.offset - o.width / 2;
     const b = o.offset + o.width / 2;
+    if (len > EPS) {
+      const [from, to] = clearRange(plan, wall);
+      if (a < from - TOL || b > to + TOL) warn(path, `opening "${o.id}" (${a.toFixed(3)}..${b.toFixed(3)}) reaches into a corner of wall "${wall.id}" (free from ${from.toFixed(3)} to ${to.toFixed(3)})`);
+      const joint = plan.walls.find(
+        (w) =>
+          w !== wall &&
+          w.level === wall.level &&
+          wallFrame(w).length > EPS &&
+          wallEnds(plan, w).some((e, k) => {
+            if (e.behindLeft !== wall || e.behindRight !== wall) return false;
+            const p = k === 0 ? w.start : w.end;
+            const u = (p[0] - f.start[0]) * f.dir[0] + (p[1] - f.start[1]) * f.dir[1];
+            return u > w.thickness / 2 && u < len - w.thickness / 2 && a < u + w.thickness / 2 - TOL && b > u - w.thickness / 2 + TOL;
+          }),
+      );
+      if (joint) warn(path, `opening "${o.id}" lies where wall "${joint.id}" runs into wall "${wall.id}"`);
+    }
     if (a < -TOL || b > len + TOL) err(path, `opening "${o.id}" (${a.toFixed(3)}..${b.toFixed(3)}) runs past the ends of wall "${wall.id}" (length ${len.toFixed(3)})`);
     if (level && len > EPS) {
       const top = openingClearance(plan, wall, level, Math.max(0, a), Math.min(len, b));
@@ -161,6 +189,8 @@ export function checkPlan(plan: Plan): Issue[] {
     refLevel('roof.level', plan.roof.level);
     for (const [j, p] of plan.roof.parts.entries()) {
       const path = `roof.parts[${j}]`;
+      const eaves = p.type === 'lean-to' ? p.lowHeight : p.eaveHeight;
+      if (eaves < 0) warn(path, `roof part "${p.id}" starts ${(-eaves).toFixed(2)} m below the floor of level "${plan.roof.level}"; heights count from that floor`);
       if (p.type === 'sloped') {
         if (!isConvex(p.outline)) err(path, `roof part "${p.id}" needs an outline without inner corners; make an L-shaped roof from two parts that overlap`);
         if (p.gables?.some((g) => g >= p.outline.length)) err(path, `roof part "${p.id}" names a gable edge it does not have (edges 0 to ${p.outline.length - 1})`);

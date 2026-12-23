@@ -138,12 +138,15 @@ function cmdBuild(args: string[], log: (l: string) => void): number {
     log('Not building: fix the errors first.');
     return 1;
   }
+  let source = plan as Plan;
   const furniture = path.join(paths.dir, 'interior.glb');
-  if ((plan as Plan).fillOpenings !== false && existsSync(furniture) && (readGlbInfo(readFileSync(furniture)).json.nodes ?? []).some((n) => n.extras?.door))
-    log('note    interior.glb has doors of its own: set "fillOpenings": false in plan.json when they stand in the same openings.');
+  if (source.fillOpenings === undefined && existsSync(furniture) && (readGlbInfo(readFileSync(furniture)).json.nodes ?? []).some((n) => n.extras?.door)) {
+    source = { ...source, fillOpenings: false };
+    log('note    interior.glb has doors of its own, so all door and window openings stay empty, as before. Set "fillOpenings": true in plan.json to fill them, or false to hide this note.');
+  }
   const outDir = values.out ?? path.join(paths.dir, 'build');
   mkdirSync(outDir, { recursive: true });
-  const house = buildHouse(plan as Plan);
+  const house = buildHouse(source);
   const rel = (f: string) => path.relative(paths.dir, f).split(path.sep).join('/');
   const written: { file: string; glb: Uint8Array }[] = [];
   const floors: Manifest['floors'] = [];

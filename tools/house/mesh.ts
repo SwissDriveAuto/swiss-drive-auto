@@ -57,6 +57,14 @@ export class Mesh {
     this.indices.push(base, base + 1, base + 2);
   }
 
+  /** Adds the triangles of another mesh that has only positions and normals. */
+  append(other: Mesh): void {
+    const base = this.positions.length / 3;
+    for (const v of other.positions) this.positions.push(v);
+    for (const v of other.normals) this.normals.push(v);
+    for (const i of other.indices) this.indices.push(base + i);
+  }
+
   /** Adds a (nearly) planar quad given in order around its edge. */
   quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, hint: Vec3): void {
     this.triangle(a, b, c, hint);

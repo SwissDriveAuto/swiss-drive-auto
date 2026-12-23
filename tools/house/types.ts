@@ -212,7 +212,7 @@ export interface Plan extends Annotated {
   schemaVersion: 1;
   units: 'm';
   defaults?: Defaults;
-  /** False: `build` leaves the holes of doors and windows empty (e.g. when `interior.glb` has them). Default true. */
+  /** Whether `build` puts doors and windows into their openings. Default: true, but false when `interior.glb` has doors of its own. */
   fillOpenings?: boolean;
   levels: Level[];
   walls: Wall[];

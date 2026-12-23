@@ -28,7 +28,7 @@
         "railing": { "$ref": "#/$defs/finish" }
       }
     },
-    "fillOpenings": { "type": "boolean", "description": "False: the holes of doors and windows stay empty. Default true." },
+    "fillOpenings": { "type": "boolean", "description": "False: the holes of doors and windows stay empty. Default true, but false when interior.glb has doors of its own." },
     "levels": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/level" } },
     "walls": { "type": "array", "items": { "$ref": "#/$defs/wall" } },
     "openings": { "type": "array", "items": { "$ref": "#/$defs/opening" } },

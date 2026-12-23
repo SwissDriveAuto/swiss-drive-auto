@@ -157,14 +157,14 @@ describe('build', () => {
     assert.deepEqual(fill('L0-o1', { type: 'opening' }), []);
     const bare = { ...clone(plan), fillOpenings: false };
     const names = flatten(buildHouse(bare).levels[0]!.root).map((n) => n.name);
-    assert.ok(!names.some((n) => /^(door|window)\//.test(n)));
+    assert.ok(!names.some((n) => /^(door|window)/.test(n)));
   });
 
   it('writes hinges as node positions and glass as see-through', () => {
     const { json } = readGlbInfo(writeGlb([house.levels[0]!.root]));
     const leaf = json.nodes.find((n) => n.name === 'door/L0-o1/leaf-1')!;
     assert.ok(Math.abs(leaf.translation![0]! - 5.3) < 0.01);
-    assert.equal(json.materials.find((m) => m.name === 'window/L0-o4/glass')!.alphaMode, 'BLEND');
+    assert.equal(json.materials.find((m) => m.name === 'window-glass/L0/1')!.alphaMode, 'BLEND');
   });
 
   it('cuts the stair hole out of the upper floor and the ceiling below', () => {
@@ -253,5 +253,58 @@ describe('build', () => {
     assert.deepEqual(r(glb1.max), [8.15, 7.1, 6.15]); // gable walls up to the ridge underside
     const roof = readGlbInfo(writeGlb([house.roof!]));
     assert.deepEqual(r(roof.max), [8.45, 7.35, 6.65]);
+  });
+
+  it('joins the frames and panes of a level that look the same into one node', () => {
+    const p = clone(plan);
+    const names = () => levelNodesOf(p).map((n) => n.name).filter((n) => /^(door|window)/.test(n));
+    assert.equal(names().filter((n) => n.startsWith('window-glass/')).length, 1);
+    assert.equal(names().filter((n) => n.startsWith('window-frame/')).length, 1);
+    const leaves = names().filter((n) => /^door\/.*leaf-\d$/.test(n)).length;
+    p.openings.filter((o) => o.type === 'window')[0]!.finish = { color: '#112233' };
+    assert.equal(names().filter((n) => n.startsWith('window-frame/')).length, 2, 'another colour is another node');
+    assert.equal(names().filter((n) => /^door\/.*leaf-\d$/.test(n)).length, leaves, 'leaves move, so each stays its own node');
+    const { json } = readGlbInfo(writeGlb([buildHouse(p).levels[0]!.root]));
+    assert.equal(json.nodes.find((n) => n.name === 'door-frame/L0/1')!.extras!.solid, false);
+    assert.notEqual(json.nodes.find((n) => n.name === 'window-frame/L0/1')!.extras!.solid, false);
+  });
+  const levelNodesOf = (p: Plan) => flatten(buildHouse(p).levels[0]!.root);
+
+  it('builds the same house from outlines that repeat their first point', () => {
+    const size = (p: Plan) => {
+      const h = buildHouse(p);
+      return [...h.levels.map((l) => l.root), h.roof!].flatMap(flatten).map((n) => [n.name, n.mesh?.triangleCount]);
+    };
+    const open = clone(plan);
+    open.roof!.parts = [{ type: 'sloped', id: 'r', outline: [[0, 0], [8, 0], [8, 6], [0, 6]], gables: [1, 3], eaveHeight: 2.45, ridgeHeight: 4 }];
+    const closed = clone(open);
+    const landing = closed.stairs![0]!.parts[1]!;
+    const part = closed.roof!.parts[0]!;
+    assert.ok(landing.type === 'landing' && part.type === 'sloped');
+    for (const o of [closed.slabs[1]!, closed.slabs[1]!.holes![0]!, landing, part]) o.outline.push([...o.outline[0]!]);
+    assert.deepEqual(size(closed), size(open));
+    // a point repeated in the middle moves the numbers of the gables
+    part.outline = [[0, 0], [8, 0], [8, 0], [8, 6], [0, 6]];
+    part.gables = [2, 4];
+    assert.deepEqual(size(closed), size(open));
+  });
+
+  it('closes the end of a wall that an opening of the next wall uncovers', () => {
+    const p: Plan = { ...clone(plan), roof: undefined, stairs: [] };
+    p.walls = [
+      { id: 'a', level: 'L0', start: [0, 0], end: [5, 0], thickness: 0.3 },
+      { id: 'b', level: 'L0', start: [5, 0], end: [5, 5], thickness: 0.3 },
+      { id: 't', level: 'L0', start: [2, 0], end: [2, 4], thickness: 0.12 },
+    ];
+    const faces = (wall: string, offset: number) => {
+      p.openings = [{ id: 'o', wall: 'a', type: 'opening', offset, width: 1, height: 2, sill: 0 }];
+      const w = p.walls.find((x) => x.id === wall)!;
+      const dir: Vec3 = [w.end[0] === w.start[0] ? 0 : 1, 0, w.end[0] === w.start[0] ? 1 : 0];
+      return triangles(meshOf(levelNodesOf(p), `wall/${wall}/edges`)).filter((t) => dot3(t.n, dir) < -0.5 && Math.min(t.a[1], t.b[1], t.c[1]) < 0.1).length;
+    };
+    assert.equal(faces('b', 3.5), 0, 'free of the corner');
+    assert.ok(faces('b', 4.5) > 0, 'up to the corner');
+    assert.equal(faces('t', 3.5), 0);
+    assert.ok(faces('t', 2) > 0, 'over the joint');
   });
 });
