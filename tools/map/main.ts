@@ -45,7 +45,7 @@ Options:
   --only <e0,n0,e1,n1>  Build only the tiles overlapping this LV95 rectangle.
   --levels <a,b,..>   Build only these terrain levels (0 = roots).
   --layers <list>     Any of ${LAYERS.join(',')} (default all).
-  --osm               Also the crossings and street lamps of OpenStreetMap (npm run blocks -- osm-cut first);
+  --osm               Also the street objects, lanes and road widths of OpenStreetMap (npm run blocks -- osm-cut first);
                       without it the layer objects is left out. A world of osm-import has them without it.
   --dry-run           Only show what a run would build and skip, per kind of job.
   --base <kind>       national: the rest of the country around the area at the coarse levels, with

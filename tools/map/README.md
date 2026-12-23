@@ -251,11 +251,14 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
 
 ## OpenStreetMap additions
 
-`npm run blocks -- osm-cut` ([tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap)) writes what a block needs of OpenStreetMap into `data/swisstopo/org.openstreetmap.additions/<block>-<first 12 characters of its SHA-256>.gpkg`: a GeoPackage in LV95 with the data of the block and 50 m around it. A world of `osm-import` gets the same file in its own frame. The code and the types are in `tools/osm-additions/`.
+`npm run blocks -- osm-cut` ([tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap)) writes what a block needs of OpenStreetMap into `data/swisstopo/org.openstreetmap.additions/<block>-<first 12 characters of its SHA-256>.gpkg`: a GeoPackage in LV95 with the objects of the block and 50 m around it, and the lanes and widths of all the roads that its build reads. A world of `osm-import` gets the same file in its own frame. The code and the types are in `tools/osm-additions/`.
 
 | Table | Contents |
 |---|---|
 | `object` | One point per object, where it is mapped. `kind` (`crossing`, `street-lamp`, `traffic-light`, `bench`, `fountain`, `bus-stop`), `osm` (`n` or `w` and the number of the node or way), `uuid` (the swissTLM3D line of the road of a crossing or a traffic light; null when no line was found, and for the other kinds), `direction` (degrees clockwise from north: for a crossing that of its OpenStreetMap road, 0 to 180; for a traffic light, and for a bus stop on a one-way road without a platform, the way its traffic drives; for the others where they point, only when OpenStreetMap says so), `marked` (a crossing: 1 with paint, 0 without), `shelter` and `bench` (a bus stop: 1 or 0) |
+| `road_attr` | One row per swissTLM3D line that OpenStreetMap says something about: `uuid`, `lanes` (all of them), `forward` (those in the direction of the line, when the two directions are counted), `width` as tagged (m), `room` (the widest that it can be beside the next road, m, when its lanes ask for more), `one_way` (1 with the line, −1 against it, 0 both), `painted` (0 with `lane_markings=no`), `share` of the stations that have these lanes (0: taken from the road before and after it) and `way`, the OpenStreetMap way |
+| `road_match` | For the report only: per source (`tlm`, `osm`) and class the lines and their length, how much found its road in the other source, and how much has lanes |
+| `road_unmatched` | For the report only: the roads without a match, by `uuid` or way number |
 | `meta` | `format` (`yourmap-osm-additions`), `version` and `roads`, the fingerprint of the swissTLM3D file that the lines come from |
 
 - Crossings and traffic lights that are on no street for cars, objects in a tunnel, and benches, fountains and bus stops that are indoors, on another floor or private are not in the file.
@@ -265,10 +268,38 @@ With the survey, a road is drawn as wide as its road area in the survey, not as 
   - Lights for the same direction within 20 m along the road and 12 m across it (its lanes) are one: the one on the right, where the traffic stops first.
 - **Bus stops** (`bus-stops.ts`) come from `highway=bus_stop` only. A stop that is a point on the road stands at the platform beside it (within 12 m, of the same name), one per side with a platform. When a stop beside the road is mapped as well, there is only that one; when one of two stops close together has the platforms of both sides, there is only that one too. On a one-way road without a platform the stop is on the right of the traffic. **Limits:** in a bus station a platform on the left of a one-way lane has a stop too, as it is mapped there, also when the bus of another lane uses it; and a stop on a lane that is not drawn stays where it is mapped, on that lane. `shelter` and `bench` come from the stop or its platform.
 - **Benches and fountains** come from `amenity=bench`, `fountain` and `drinking_water`, points and ways (the middle of it). A drinking water point in a basin, or within 1 m of it, belongs to the basin.
-- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `objects` job names the table `object` only, so a later table does not build it again.
+- The rows have a fixed order and the file has no date, so the same data gives the same bytes. The date of the extract is in `swisstopo/manifest.json`, with one checksum per table (`additions`). The `objects` job names the table `object` only, the `roads` and `ground` jobs only `road_attr`, so a change in one does not build the others again.
 - The build stops when the file was made from another swissTLM3D file, or when it does not cover the whole area: cut the blocks again.
 
 **Matching** (`match.ts`): `RoadMatcher.at(line, s)` gives the OpenStreetMap road at a place of a swissTLM3D line: the nearest one within 5 m that is parallel within 20°, of a fitting class, at the same level (open, bridge or tunnel) and, for one carriageway of a divided road, with the same direction of travel. `stations` gives it every 10 m. A line that `osm-import` made has the number of its way in the `uuid` and needs no search. A crossing takes the nearest line whose match is the way that the crossing is a node of.
+
+### Lanes
+
+With `--osm` the roads get their lanes from the table `road_attr`. Without it, or in a block without a file, they are as before, byte for byte.
+
+**Matching** (`tools/osm-additions/road-attributes.ts`): every 10 m of a line looks for its road. For a motorway the place is where the build draws the carriageway (`road-shift.ts`), and the distance is measured from the middle of its lanes. A line takes the values that most of its stations have, when at least 60% of them have a clear road.
+
+- A wrong road is worse than none. Two roads that could both be the one (within 1.5 m) and have other values give nothing. So does a street that is one line in one source and two in the other.
+- A motorway line takes a `motorway_link` only when no motorway is within 12 m (many interchanges are a motorway in swissTLM3D and a link in OpenStreetMap). A ramp takes a `trunk` only when no link is near, and never a street beside a link.
+- A piece without a value (up to 500 m, often a bridge) and a piece with another value (up to 100 m) take that of the road before and after it, when both sides are the same.
+- Roundabouts, paths and tracks get nothing: a ring is one road with one width.
+
+**Width** (`road-lanes.ts`), the first that is there:
+
+1. The width measured in the cadastral survey.
+2. The `width` of OpenStreetMap, from 80% of the class width to 3 m more than the class or the lanes give.
+3. The lanes: 3.5 m each, plus the shoulders that the class width has today (motorway 4 m, ramp 2.5 m). Not wider than the class was measured to be (for example 6.2 m for a `4m Strasse`) and not narrower than the class. Only a motorway carriageway with one lane gets narrower: 7.5 m.
+4. The class.
+
+The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a ramp of one lane stays as wide as before (6 m), and one of two lanes gets 9.5 m. The inner edge of a carriageway stays where it is, the lanes are added on the right. Two ramps side by side in opposite directions get no wider than there is room (`tools/osm-additions/road-room.ts`).
+
+**Changes of the width** (`lane-tapers.ts`): where the lanes change, the road gets wider or narrower evenly: over 155 m on a carriageway, with the same curve as the move of its middle, so the inner edge runs straight; over 20 m per metre and side on other roads. A bridge and a tunnel keep one width, so the change is beside them. Between two of them there is no room: a step stays.
+
+**Markings:** as many lanes as OpenStreetMap counts, but at most as many as fit at 2.5 m each. An odd lane of a two-way road is painted only when `lanes:forward` or `lanes:backward` says whose it is. A one-way road has no centre line. The mesh carries the lanes in the style code (`ROAD_LANES_CODE` in `types.ts`), only where the style of the road does not already say it. A road tunnel has two lanes when OpenStreetMap counts two (`tunnel-lanes.ts`).
+
+**Report:** `node tools/map/road-report.ts <package dir>` also prints, for a package with lanes, the matched and unmatched roads per class in both directions, and the lanes and widths as drawn. `--unmatched 20` names the longest roads without a match. These names say where a road is: do not share them for the surroundings of a home.
+
+**Limits:** the route map, the addresses and the ground paint use one width per line, without the tapers. The driving surface is as wide as the line and blends into the ground beside it, so in a taper the edge of the drawn road can lie up to half a lane beside it. Turn arrows, `maxspeed`, `lit` and `sidewalk*` are not read yet.
 
 ### Street objects (layer `objects`)
 

@@ -10,7 +10,7 @@ npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-
 npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
 npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
 npm run blocks -- build --blocks 2592-1200 --survey --yes  # build with what it says
-npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, traffic lights, benches … of OpenStreetMap (below)
+npm run blocks -- osm-cut --blocks 2592-1200 --yes     # street objects and lanes of OpenStreetMap (below)
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
 npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json, ch-places.json and viewer/src/swiss-border.ts
@@ -59,7 +59,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 
 ## Street objects from OpenStreetMap
 
-swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws all of them, the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)).
+swissTLM3D has no pedestrian crossings, street lamps, traffic lights or benches, and only a few fountains. OpenStreetMap has many of them, and the bus stops on each side of the road. With `--osm` a build adds them as the layer `objects`, and gives the roads their lanes and widths ([Lanes](../map/README.md#lanes)); without it, a build gives the same files as before. The viewer draws all of them, the crossings and the lamps instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)).
 
 ```sh
 npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --out data   # once: the extract of the block, into data/swisstopo (needs osmium)
@@ -67,10 +67,10 @@ npm run blocks -- osm-cut --blocks 2592-1200 --yes                              
 npm run blocks -- build --blocks 2592-1200 --osm --yes
 ```
 
-- **Cut.** `osm-cut` finds the road of each crossing in swissTLM3D and writes one small GeoPackage per block (0.8 to 3 MB, 5 to 50 seconds) to `data/swisstopo/org.openstreetmap.additions/`. Its format, the matching and the format of the layer are in [tools/map/README.md](../map/README.md#openstreetmap-additions). Without `--yes` the command lists the extracts that it would read. A new extract gives another file only when an object or its road changed. Older files stay on disk.
+- **Cut.** `osm-cut` finds the road of each crossing in swissTLM3D and the lanes of each road in OpenStreetMap, and writes one small GeoPackage per block (1 to 5 MB, 20 to 60 seconds) to `data/swisstopo/org.openstreetmap.additions/`. Its format, the matching and the format of the layer are in [tools/map/README.md](../map/README.md#openstreetmap-additions). Without `--yes` the command lists the extracts that it would read. A new extract gives another file only when an object or its road changed. Older files stay on disk.
 - **Cut again** after a new extract, after a new edition of swissTLM3D, and when a new version of the tool takes more kinds: the build stops when the file belongs to another edition or version.
 - **Neighbouring blocks: the same extract.** An object that was moved over the edge between two days would be in both blocks, or in none. Cut the extracts of all neighbours from one country file, then `osm-cut` them all and build them again. A build warns when a neighbour is from another day.
-- **Off means off.** When you build a block again without `--osm`, the layer goes, with its credit. Give `--osm` each time to keep it.
+- **Off means off.** When you build a block again without `--osm`, the layer and the lanes go, with their credit. Give `--osm` each time to keep it.
 - A block without a file is not built with `--osm`; the command goes on with the next one and names it at the end.
 
 ## Publishing
@@ -166,6 +166,6 @@ A block made with the cadastral survey says so in the manifest's `survey`: for e
 A block built with `--osm` says so in the manifest's `osm`: for each layer with OpenStreetMap data the days of the extracts. `publish` takes the terms and the credit from there, and names only these layers as ODbL layers. When none of them is published, the credit goes too. The layer `objects` is not among the default layers: name it with `--layers`. **Do not publish it to others before #58 is done:** the publish does not upload the additions file yet, which the ODbL asks you to offer (below).
 
 - **Checks.** The publish stops when a dataset has no known terms, or when the manifest's `attribution` lacks the credit of one of its sources (for Sentinel-2: a year of its images). Of swisstopo's collections only those the builds use are known. Blocks built from an import before 2026-12-23 have shorter credits for GLO-30 and WorldCover; the publish writes them in full (the dry run says so), so you need not build them again. A border block built before that date without roads and ground (for example only `terrain` and `map`) does not say that its map comes from OpenStreetMap: the publish refuses it, and a new `blocks -- build` writes its sources.
-- **ODbL layers.** Decided by the owner (#32): a published layer that holds OpenStreetMap data is under the ODbL as a whole. In a block built with `--osm` this is `objects` only. In a block across the border these are all layers except `imagery`, also the terrain alone: the import clears its heights with the buildings of OpenStreetMap. The dry run lists them, and the block index names them in `credits.licences`.
+- **ODbL layers.** Decided by the owner (#32): a published layer that holds OpenStreetMap data is under the ODbL as a whole. In a block built with `--osm` this is `objects`, and with the lanes also `roads`, `roadLines`, `terrain`, `tunnels`, `ground` and `buildings`: they are all fitted to the width of the roads. The aerial imagery, the far buildings, the map and the addresses are not. In a block across the border these are all layers except `imagery`, also the terrain alone: the import clears its heights with the buildings of OpenStreetMap. The dry run lists them, and the block index names them in `credits.licences`.
 - **What you must do as the publisher** (ODbL 4.2 to 4.7): keep the credits and the licence with the data. Let people download the ODbL layers free of charge; a login is allowed, further terms or a technical lock are not. Offer also the data that is behind them: the files of the import (`org.openstreetmap.extract/`, `org.openstreetmap.additions/` and the `osm_*` files in its data folder), or your changes together with the open build tools (`tools` in the index; if you changed the tools, offer your version). The publish does not upload these files.
 - **On screen:** a world of several blocks shows the credits and the terms pages of all its open blocks, also of a block that joins while you play.

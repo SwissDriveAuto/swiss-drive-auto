@@ -260,9 +260,9 @@ An object in a tunnel is left out. The build log counts what was moved and left 
 3. Compatible classes only: motorways and expressways with `motorway` and `trunk`, ramps with `*_link`, other roads with other roads. A carriageway of a divided road takes only a road with the same direction of travel (mind `oneway=-1`). When the OSM road runs against the line, swap its left and right, and its forward and backward.
 4. **One value per line** for what shapes the road: `lanes`, `width`, `oneway`. A line takes a value when 60% of its stations have it. Else it has no value, and the next source decides.
 5. **Values per stretch** for what changes along a road: `sidewalk*`, `lit`, `maxspeed`. They are stored from station to station, so "no sidewalk" counts exactly where it is mapped.
-6. Match each line once, over its whole length, and write the result into every block that it touches. So a road has the same width on both sides of a block edge. The extract of one block is too small for this (it ends 2 km beyond the block): the step reads the roads from the extract of the whole country. (Not needed for the objects: they use the roads at their own place, which are the same in both extracts. #42 needs it.)
+6. Match each line once, over its whole length, and write the result into every block that it touches. So a road has the same width on both sides of a block edge. (The first build reads the roads from the extract of the block, which ends 2 km beyond it and holds whole ways: @@EDGE@@)
 
-The numbers 10 m, 5 m, 20° and 60% are start values. #42 tunes them on a test block.
+The numbers 10 m, 5 m, 20° and 60% were start values. #42 tried them on a town and a country block and kept them. What it changed: the place of a carriageway follows `road-shift.ts` and the middle of its own lanes, the classes of motorways and ramps overlap where nothing better is near, and places with two possible roads count as unclear. The motorway went from 83% to 92% matched in the town and from 96% to 100% in the country. **Built so far:** `lanes`, `width` and `oneway` ([tools/map/README.md](../map/README.md#lanes)). The values per stretch are the next step.
 
 **Areas: the place decides.** Pavements, squares and pedestrian areas count only in the 10 m cells that the survey does not cover (the coverage grid of its cut). Without a cut of the survey, no cell is covered. Street-side parking is different: it says where cars stand, not what the ground is. It counts everywhere, and paints the ground only in cells that are not covered. The viewer fills the mapped places first and guesses no car within them, so no two cars stand in one place.
 
@@ -279,7 +279,7 @@ OSM is an input next to swissTLM3D, as the survey is. It adds **no rows to the s
 | Table | Contents | Read by |
 |---|---|---|
 | `object` | OSM id, kind, place as mapped, compass direction, the `uuid` of the matched line, the few values the viewer needs | New job `objects`, after the `roads` job |
-| `road_attr` | `uuid` of the swissTLM3D line, `lanes`, `width`, `oneway`, the ids of the OSM roads | `roads`, `ground` |
+| `road_attr` (built) | `uuid` of the swissTLM3D line, `lanes`, `width`, `oneway`, the id of the OSM road | `roads`, `ground` |
 | `road_span` | `uuid`, from and to in metres along the line, `sidewalk` left and right, `lit`, `maxspeed` | `ground` (pavements), `objects` (signs, no lamps) |
 | `area` | OSM id, kind and outline of all pavements, squares and parking. The `ground` job leaves out the cells that the survey covers. | `ground`, `objects` (parking) |
 | `barrier` | OSM id, kind, line | The job of the walls (#127, #147) |
