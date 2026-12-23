@@ -15,7 +15,7 @@
  */
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
-import { NAV_CLASSES } from '../../tools/map/world/nav-format.ts';
+import { NAV_CLASSES, NAV_FLAG } from '../../tools/map/world/nav-format.ts';
 import { isNum, isObj, isSlug, Problems } from './race-model.ts';
 import { partOf, stretchLength, type Origin, type Stretch } from './road-place.ts';
 
@@ -54,7 +54,7 @@ export interface RoadsDoc {
   revision: string;
   /** The revision this one was made from; absent in the first. */
   replaces?: string;
-  /** The version 1 texts copied into this document (start block and hash), so that each is copied once. */
+  /** The texts of the browser copied into this document (where they were, and a hash), so that each is copied once. */
   copied: string[];
   changes: RoadChange[];
 }
@@ -86,6 +86,7 @@ function checkStyle(c: Record<string, unknown>, path: string, p: Problems): void
     if (!Array.isArray(s.line) || s.line.length < 2 || s.line.length > LIMITS.points || !s.line.every(isPoint)) p.add(`${at}.line`, `not 2–${LIMITS.points} [east, north, height] points`);
     if (typeof s.cls !== 'string' || s.cls.length > 40) p.add(`${at}.cls`, 'not a road class');
     if (!isIndex(s.flags)) p.add(`${at}.flags`, 'not flags');
+    if (s.against !== undefined && s.against !== true) p.add(`${at}.against`, 'not true');
     if (!isNum(s.phase, -LIMITS.coordinate, LIMITS.coordinate)) p.add(`${at}.phase`, 'not a distance');
   });
 }
@@ -119,28 +120,44 @@ export function checkRoads(json: unknown): RoadsDoc {
 /** The part of a styled stretch between `from` and `to` along its line; the pattern goes on where it was. */
 export const partOfStyle = (s: StylePart, from: number, to: number): StylePart => ({ ...partOf(s, from, to), phase: s.phase + from });
 
-/** The changes of a version 1 text of the browser, saved in a world with this origin; throws when it cannot be read. */
-export function changesOfV1(text: string, o: Origin): StyleChange[] {
-  const doc = JSON.parse(text) as { version?: unknown; spans?: unknown };
+/** The styled stretch of a version 1 span; undefined when it cannot be read. */
+function partOfV1(s: unknown, o: Origin): { style: Style; part: StylePart } | undefined {
+  if (!isObj(s) || typeof s.signature !== 'string') return undefined;
+  const { layout, surface, paint, lo, hi, offset, sign } = s;
+  // the edge as it was: flags, class, length, then x, z and height of each point
+  const [flags, cls, , ...points] = s.signature.split(',').map(Number);
+  const name = NAV_CLASSES[cls!];
+  if (!isIndex(layout) || !isIndex(surface) || !isIndex(paint) || !isIndex(flags) || !name || points.length < 6 || points.length % 3 || !points.every(Number.isFinite)) return undefined;
+  if (!isNum(lo, 0) || !isNum(hi) || hi <= lo || !isNum(offset) || (sign !== 1 && sign !== -1)) return undefined;
+  const line: Stretch['line'] = [];
+  for (let i = 0; i < points.length; i += 3) line.push([o.e0 + points[i]!, o.n0 - points[i + 1]!, points[i + 2]!]);
+  const stretch = partOf({ line, cls: name, flags }, lo, hi);
+  if (sign < 0) {
+    stretch.line.reverse();
+    if (flags & NAV_FLAG.oneway) stretch.against = true;
+  }
+  return { style: { layout, surface, paint }, part: { ...stretch, phase: offset + sign * (sign > 0 ? lo : hi) } };
+}
+
+/** The changes of a version 1 text of the browser, saved in a world with this origin, and how many of its spans cannot be read; throws when it is no such text. */
+export function changesOfV1(text: string, o: Origin): { changes: StyleChange[]; lost: number } {
+  const doc = JSON.parse(text) as { version?: unknown; spans?: unknown } | null;
   if (doc?.version !== 1 || !Array.isArray(doc.spans)) throw new Error('not a version 1 road styles layer');
-  const out: StyleChange[] = [];
+  const changes: StyleChange[] = [];
+  let lost = 0;
   let end = 0;
-  for (const s of doc.spans as Record<string, unknown>[]) {
-    // the edge as it was: flags, class, length, then x, z and height of each point
-    const [flags, cls, , ...points] = typeof s?.signature === 'string' ? s.signature.split(',').map(Number) : [];
-    const { layout, surface, paint, lo, hi, offset, sign } = s as unknown as Style & { lo: number; hi: number; offset: number; sign: number };
-    if (![layout, surface, paint, flags].every(isIndex) || !NAV_CLASSES[cls!] || points.length < 6 || points.length % 3 || !points.every(Number.isFinite) || ![lo, hi, offset].every(Number.isFinite) || lo < 0 || hi <= lo || Math.abs(sign) !== 1)
-      throw new Error('not a road styles span');
-    const line: Stretch['line'] = [];
-    for (let i = 0; i < points.length; i += 3) line.push([o.e0 + points[i]!, o.n0 - points[i + 1]!, points[i + 2]!]);
-    const stretch = partOf({ line, cls: NAV_CLASSES[cls!]!, flags: flags! }, lo, hi);
-    if (sign < 0) stretch.line.reverse();
-    const part: StylePart = { ...stretch, phase: offset + sign * (sign > 0 ? lo : hi) };
+  for (const s of doc.spans as unknown[]) {
+    const read = partOfV1(s, o);
+    if (!read) {
+      lost++;
+      continue;
+    }
+    const { style, part } = read;
     // one selection made the spans whose pattern goes on; the next one starts at 0 again
-    const last = out.at(-1);
-    if (last && last.layout === layout && last.surface === surface && last.paint === paint && part.phase > end - 0.1) last.parts.push(part);
-    else out.push({ id: newChangeId(), kind: 'style', layout, surface, paint, parts: [part] });
+    const last = changes.at(-1);
+    if (last && last.layout === style.layout && last.surface === style.surface && last.paint === style.paint && part.phase > end - 0.1) last.parts.push(part);
+    else changes.push({ id: newChangeId(), kind: 'style', ...style, parts: [part] });
     end = part.phase + stretchLength(part);
   }
-  return out;
+  return { changes, lost };
 }

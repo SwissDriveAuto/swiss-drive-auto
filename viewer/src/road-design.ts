@@ -6,7 +6,7 @@
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { t } from './locale.ts';
 import { changesOfV1, checkRoads, isStyleChange, newChangeId, newRevision, partOfStyle, roadsId, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
-import { findStretch, stretchLength, stretchOf, type Origin } from './road-place.ts';
+import { findStretch, stretchLength, stretchOf, type Found, type Origin } from './road-place.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
 import { sha256Plain } from './sha256.ts';
 import { assertReplaces, type UserStore } from './user-store.ts';
@@ -69,11 +69,24 @@ export function edit(previous: readonly Span[], path: readonly Span[]): Span[] {
 
 /** Pieces of a stretch shorter than this are dropped when a change is cut, m. */
 const SLIVER = 0.05;
+/** … and those up to this long that have no road any more (the road got a little shorter): nobody could select them, m. */
+const REMAINDER = 5;
+
+const places = new WeakMap<NavGraph, WeakMap<StylePart, Found[]>>();
+/** Where a saved stretch lies on the graph; asked again for the same two (each click on the map), the same answer. */
+function placeOf(g: NavGraph, o: Origin, part: StylePart): Found[] {
+  let known = places.get(g);
+  if (!known) places.set(g, (known = new WeakMap()));
+  let found = known.get(part);
+  if (!found) known.set(part, (found = findStretch(g, o, part)));
+  return found;
+}
 
 /** What is left of a styled stretch without the path; the stretch itself when they do not meet. */
 function cut(g: NavGraph, o: Origin, part: StylePart, path: readonly Span[]): StylePart[] {
+  const placed = placeOf(g, o, part);
   const out: [number, number][] = [];
-  for (const f of findStretch(g, o, part))
+  for (const f of placed)
     for (const p of path) {
       if (p.edge !== f.edge) continue;
       const [lo, hi] = [Math.max(p.lo, f.lo), Math.min(p.hi, f.hi)];
@@ -85,7 +98,8 @@ function cut(g: NavGraph, o: Origin, part: StylePart, path: readonly Span[]): St
   const rest: StylePart[] = [];
   let from = 0;
   for (const [a, b] of [...out.sort((x, y) => x[0] - y[0]), [stretchLength(part), Infinity] as const]) {
-    if (a - from > SLIVER) rest.push(partOfStyle(part, from, a));
+    const onRoad = placed.some((f) => Math.min(a, f.to) - Math.max(from, f.from) > SLIVER);
+    if (a - from > (onRoad ? SLIVER : REMAINDER)) rest.push(partOfStyle(part, from, a));
     from = Math.max(from, b);
   }
   return rest;
@@ -118,25 +132,25 @@ export interface Laid {
   gone: ReadonlySet<StylePart>;
 }
 
-/** Lays the changes on a road graph, the later ones on top. `covers`: whether the world has this point now (a stretch outside is not gone). */
+/** Lays the changes on a road graph, the later ones on top. `covers`: whether the graph has the roads of this point (a stretch outside is not gone). */
 export function layChanges(g: NavGraph, o: Origin, changes: readonly RoadChange[], covers: (x: number, z: number) => boolean): Laid {
-  let spans: Span[] = [];
+  const spans = new Map<number, Span[]>();
   const gone = new Set<StylePart>();
   for (const c of changes) {
     if (!drawable(c)) continue;
     const { layout, surface, paint } = c;
-    const own: Span[] = [];
+    const own = new Map<number, Span[]>();
     for (const part of c.parts) {
-      const found = findStretch(g, o, part);
+      const found = placeOf(g, o, part);
       if (!found.length && [part.line[0]!, part.line.at(-1)!].every(([e, n]) => covers(e - o.e0, o.n0 - n))) gone.add(part);
       for (const f of found) {
         const sign = f.forward ? 1 : -1;
-        own.push({ layout, surface, paint, edge: f.edge, lo: f.lo, hi: f.hi, offset: part.phase + f.from - sign * (f.forward ? f.lo : f.hi), sign });
+        own.set(f.edge, [...(own.get(f.edge) ?? []), { layout, surface, paint, edge: f.edge, lo: f.lo, hi: f.hi, offset: part.phase + f.from - sign * (f.forward ? f.lo : f.hi), sign }]);
       }
     }
-    spans = edit(spans, own);
+    for (const [edge, path] of own) spans.set(edge, edit(spans.get(edge) ?? [], path));
   }
-  return { spans, gone };
+  return { spans: [...spans.values()].flat(), gone };
 }
 
 /** Road changes kept as a text in a storage of the page or the host, one per `mapId`. Without `setItem` they are only shown. */
@@ -147,7 +161,7 @@ export interface RoadStorage {
 /** Road changes kept in a user store (collection `roads`). */
 export interface RoadStore {
   store: UserStore;
-  /** Where version 1 of the engine kept them: copied into the store once, and left there. */
+  /** Where they were kept before (`{ mapId, storage }`, also by version 1 of the format): copied into the store once, and left there. */
   copyFrom?: RoadStorage;
 }
 
@@ -165,8 +179,13 @@ interface Shelf {
 
 const KEY = 'yourmap.roads.';
 
-function storageShelf({ mapId, storage }: RoadStorage): Shelf {
-  const key = KEY + JSON.stringify([mapId]);
+/** The key of the document `id` of a map: a host may use one map id for maps with other projections. */
+const keyOf = (mapId: string, id: string): string => KEY + JSON.stringify([mapId, id]);
+
+const hashOf = (text: string): string => Array.from(sha256Plain(new TextEncoder().encode(text)).subarray(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+
+function storageShelf({ mapId, storage }: RoadStorage, id: string): Shelf {
+  const key = keyOf(mapId, id);
   const read = (): RoadsDoc | undefined => {
     const text = storage.getItem(key);
     return text === null ? undefined : checkRoads(JSON.parse(text));
@@ -184,9 +203,10 @@ function storageShelf({ mapId, storage }: RoadStorage): Shelf {
   };
 }
 
-/** The version 1 texts of a map in a storage: of this origin, and of the other start blocks of a Swiss map where the storage can list its keys. */
+/** The version 1 texts of a map in a storage, the one of this origin last (it was the one shown): it, and of the other start blocks of a Swiss map where the storage can list its keys. */
 function oldTexts({ mapId, storage }: RoadStorage, { origin, projection }: RoadFrame): { name: string; text: string; origin: Origin }[] {
-  const origins = new Map<string, Origin>([[JSON.stringify([mapId, origin.e0, origin.n0]), origin]]);
+  const here = JSON.stringify([mapId, origin.e0, origin.n0]);
+  const origins = new Map<string, Origin>();
   const { length, key } = storage as Partial<Storage>;
   if (!projection && typeof length === 'number' && typeof key === 'function')
     for (let i = 0; i < length; i++) {
@@ -195,16 +215,15 @@ function oldTexts({ mapId, storage }: RoadStorage, { origin, projection }: RoadF
       try {
         const [id, e0, n0] = JSON.parse(k.slice(KEY.length)) as unknown[];
         // maps outside Switzerland count from 5,500,000 east (tools/lib/tmerc.ts), beyond every LV95 east
-        if (id === mapId && typeof e0 === 'number' && typeof n0 === 'number' && e0 < 3_000_000) origins.set(k.slice(KEY.length), { e0, n0 });
+        if (id === mapId && typeof e0 === 'number' && typeof n0 === 'number' && e0 < 3_000_000 && k !== KEY + here) origins.set(k.slice(KEY.length), { e0, n0 });
       } catch {
         // not a key of ours
       }
     }
-  return [...origins].flatMap(([k, o]) => {
+  return [...origins, [here, origin] as const].flatMap(([k, o]) => {
     const text = storage.getItem(KEY + k);
     if (text === null) return [];
-    const hash = Array.from(sha256Plain(new TextEncoder().encode(text)).subarray(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
-    return [{ name: `${o.e0},${o.n0}:${hash}`, text, origin: o }];
+    return [{ name: `${o.e0},${o.n0}:${hashOf(text)}`, text, origin: o }];
   });
 }
 
@@ -220,6 +239,8 @@ export class DesignLayer {
   undo: RoadChange[][] = [];
   redo: RoadChange[][] = [];
   error = '';
+  /** What the player should know about the copy of older styles. */
+  notice = '';
   /** Another tab or host wrote the changes since they were read: saving would overwrite that. */
   conflict = false;
 
@@ -233,13 +254,12 @@ export class DesignLayer {
   static async open(options: RoadStorage | RoadStore, frame: RoadFrame): Promise<DesignLayer> {
     const inStore = 'store' in options;
     const id = roadsId(frame.projection);
-    const shelf: Shelf = inStore ? { read: () => options.store.get<RoadsDoc>('roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options);
+    const shelf: Shelf = inStore ? { read: () => options.store.get<RoadsDoc>('roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options, id);
     const layer = new DesignLayer(shelf, frame);
     try {
       await layer.read();
-      const from = inStore ? options.copyFrom : options;
       // another tab may copy at the same time: read what it wrote and look again
-      for (let tries = 0; from && tries < 3 && !(await layer.copyOld(from)); tries++) await layer.read();
+      for (let tries = 0; tries < 3 && !(await layer.copyOld(options)); tries++) await layer.read();
     } catch (err) {
       console.warn('[road styles]', err);
       layer.error = t('edit.road.unreadable');
@@ -249,25 +269,53 @@ export class DesignLayer {
 
   private async read(): Promise<void> {
     const doc = await this.shelf.read();
+    if (doc && doc.id !== this.doc.id) throw new Error(`the road styles of ${doc.id}, not of ${this.doc.id}`);
     if (doc) this.doc = checkRoads(doc);
     this.revision = doc?.revision;
   }
 
-  /** Adds the version 1 texts that were not copied yet, under the changes made since. False: another tab saved meanwhile. */
-  private async copyOld(from: RoadStorage): Promise<boolean> {
-    const copied: string[] = [];
-    const changes: RoadChange[] = [];
-    for (const old of oldTexts(from, this.frame)) {
-      if (this.doc.copied.includes(old.name)) continue;
+  /**
+   * Adds what a storage of the page has and was not copied yet, under the changes made since: the document of this
+   * version when the host moves from the storage to a store, and under it the texts of version 1. False: another tab
+   * saved meanwhile.
+   */
+  private async copyOld(options: RoadStorage | RoadStore): Promise<boolean> {
+    const from = 'store' in options ? options.copyFrom : options;
+    if (!from) return true;
+    const copied = new Set(this.doc.copied);
+    let newer: RoadChange[] = [];
+    let lost = false;
+    const text = 'store' in options ? from.storage.getItem(keyOf(from.mapId, this.doc.id)) : null;
+    const name = text === null ? '' : `v${ROADS_VERSION}:${hashOf(text)}`;
+    if (text !== null && !copied.has(name)) {
+      copied.add(name);
       try {
-        changes.push(...changesOfV1(old.text, old.origin));
-        copied.push(old.name);
+        const doc = checkRoads(JSON.parse(text));
+        const known = new Set(this.changes.map((c) => c.id));
+        newer = doc.changes.filter((c) => !known.has(c.id));
+        // what it had copied itself (and the player may have reset since)
+        for (const k of doc.copied) copied.add(k);
       } catch (err) {
-        console.warn('[road styles] an old layer in the browser cannot be read, it stays there:', err);
+        console.warn('[road styles] the styles in the browser cannot be read, they stay there:', err);
+        lost = true;
       }
     }
-    if (!copied.length) return true;
-    const next = { ...this.doc, copied: [...this.doc.copied, ...copied], changes: [...changes, ...this.doc.changes] };
+    const older: RoadChange[] = [];
+    for (const old of oldTexts(from, this.frame)) {
+      if (copied.has(old.name)) continue;
+      copied.add(old.name);
+      try {
+        const read = changesOfV1(old.text, old.origin);
+        older.push(...read.changes);
+        lost ||= read.lost > 0;
+      } catch (err) {
+        console.warn('[road styles] an old layer in the browser cannot be read, it stays there:', err);
+        lost = true;
+      }
+    }
+    if (lost) this.notice = t('edit.road.copyIncomplete');
+    if (copied.size === this.doc.copied.length) return true;
+    const next = { ...this.doc, copied: [...copied], changes: [...older, ...newer, ...this.doc.changes] };
     const saved = this.shelf.write ? await this.write(next) : 'failed';
     if (saved === 'conflict') return false;
     // not written (read-only, or no space): shown all the same, and written with the next change

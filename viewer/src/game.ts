@@ -1017,13 +1017,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       const projection = projectionOf(w.manifest);
       const layer = await DesignLayer.open(options.roadStyles, { origin: w.origin, ...(projection ? { projection } : {}) });
       alive();
-      roadEditor = new RoadEditor(
-        layer,
-        (x, z) => !w.outside(x, z),
-        (design) => {
-          if (!disposed) w.setRoadDesign(design);
-        },
-      );
+      roadEditor = new RoadEditor(layer, (design) => {
+        if (!disposed) w.setRoadDesign(design);
+      });
+      if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
     if (scenery && userStore) setupRaces(scenery, userStore);
@@ -1215,7 +1212,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         updatePause();
         if (!open) removals?.closePicked();
       },
-      onGraph: (graph) => roadEditor?.setGraph(graph),
+      onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
+      ...(worldPkg ? { coverage: () => worldPkg!.coverage() } : {}),
       ...(raceMap ? { overlay: removals ? stackOverlays(removals, raceMap) : raceMap } : roadEditor ? { overlay: roadEditor } : {}),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),

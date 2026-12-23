@@ -25,8 +25,8 @@ export class RoadEditor implements MapOverlay {
   readonly panel = document.createElement('div');
   readonly layer: DesignLayer;
   readonly show: (design?: RibbonDesign) => void;
-  /** Whether the world has this point now: only there can a road be gone. */
-  private readonly covers: (x: number, z: number) => boolean;
+  /** Whether the graph has the roads of this point: only there can a road be gone. */
+  private covers: (x: number, z: number) => boolean = () => false;
   redraw?: () => void;
   open = false;
   graph?: NavGraph;
@@ -39,15 +39,15 @@ export class RoadEditor implements MapOverlay {
   private gone: ReadonlySet<StylePart> = new Set();
   private saving = false;
   private saved: Span[] = [];
-  constructor(layer: DesignLayer, covers: (x: number, z: number) => boolean, show: (design?: RibbonDesign) => void) {
+  constructor(layer: DesignLayer, show: (design?: RibbonDesign) => void) {
     this.layer = layer;
-    this.covers = covers;
     this.show = show;
     this.panel.className = 'road-editor';
     this.render();
   }
-  setGraph(graph: NavGraph) {
+  setGraph(graph: NavGraph, covers: (x: number, z: number) => boolean) {
     this.graph = graph;
+    this.covers = covers;
     this.clear();
   }
   private clear(message = '') {
@@ -215,6 +215,7 @@ export class RoadEditor implements MapOverlay {
     const warning = document.createElement('small');
     warning.textContent = [
       this.message,
+      layer.notice,
       this.gone.size ? t('edit.road.stale', { count: this.gone.size }) : '',
       this.preview?.skipped ? t('edit.road.unmatched') : '',
       this.preview?.narrow ? t('edit.road.narrow') : '',

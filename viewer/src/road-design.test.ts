@@ -310,7 +310,7 @@ describe('Road changes', () => {
   });
   it('does not touch a document it cannot read', async () => {
     const storage = new Shelf();
-    const key = 'yourmap.roads.["sample"]';
+    const key = 'yourmap.roads.["sample","lv95"]';
     storage.setItem(key, JSON.stringify({ format: ROADS_FORMAT, version: 3 }));
     storage.setItem('yourmap.roads.["sample",0,0]', v1(g, path));
     const before = storage.getItem(key);
@@ -321,15 +321,75 @@ describe('Road changes', () => {
   });
 });
 
+const whole = (n: NavGraph, edge: number, sign = 1): Span => ({ ...style, edge, lo: 0, hi: n.planLength[edge]!, offset: sign > 0 ? 0 : n.planLength[edge]!, sign });
+const styled = (n: NavGraph, ...spans: Span[]) => changePath(n, origin, [], spans);
+const way = (z: number, back = false): GraphLine => ({ ...(back ? line(200, z, 0, z, 3) : line(0, z, 200, z, 3)), cls: 'motorway' });
+
+describe('Finding a road again after a rebuild', () => {
+  it('stays on its carriageway, also when both have the same line or moved, in the pattern\'s direction or against it', () => {
+    const same = graph(way(0), way(0, true));
+    const before = graph(way(0), way(1.7, true));
+    // both 1 m to the side: the other one is nearer now
+    const moved = graph(way(-1), way(0.7, true));
+    for (const edge of [0, 1])
+      for (const sign of [1, -1])
+        for (const [from, to] of [[same, same], [before, before], [before, moved]] as const) {
+          const [found, ...more] = lay(to, styled(from, whole(from, edge, sign))).spans;
+          assert.deepEqual([found?.edge, found?.sign, more.length], [edge, sign, 0]);
+          const [old] = lay(to, changesOfV1(v1(from, [whole(from, edge, sign)]), origin).changes).spans;
+          assert.deepEqual([old?.edge, old?.sign], [edge, sign], 'from version 1');
+        }
+    // its own carriageway gone: not on the opposite one
+    assert.equal(lay(graph(way(1.7, true)), styled(before, whole(before, 0))).gone.size, 1);
+    const opposite = changePath(before, origin, styled(before, whole(before, 0, -1)), [], true) as StyleChange[];
+    assert.equal(opposite[0]!.parts[0]!.against, true);
+    assert.throws(() => checkRoads({ format: ROADS_FORMAT, version: 2, id: 'lv95', revision: 'r-1', copied: [], changes: [{ ...opposite[0], parts: [{ ...opposite[0]!.parts[0], against: 'yes' }] }] }), /against/);
+  });
+  it('styles a short link between two new junctions, and nothing of a new ring', () => {
+    const road = graph(line(0, 0, 200, 0));
+    const saved = styled(road, whole(road, 0));
+    for (const len of [0.5, 1, 2, 3]) {
+      const links = graph(line(0, 0, 100, 0), line(100, 0, 100 + len, 0), line(100 + len, 0, 200, 0), line(100, 0, 100, 60), line(100 + len, 0, 100 + len, -60));
+      assert.deepEqual(pieces(lay(links, saved).spans).map(([e, lo, hi]) => [e, lo, Math.round(hi! * 10) / 10]), [[0, 0, 100], [1, 0, len], [2, 0, 100 - len]]);
+    }
+    const arc = (a: number): GraphLine => ({ cls: 'road6', flags: 35, points: Array.from({ length: 9 }, (_, i) => a + (Math.PI * i) / 8).flatMap((t) => [100 + 12 * Math.cos(t), 12 * Math.sin(t), 500]) });
+    const ring = graph(line(0, 0, 88, 0), line(112, 0, 200, 0), arc(Math.PI), arc(0));
+    assert.deepEqual(pieces(lay(ring, saved).spans), [[0, 0, 88], [1, 0, 88]]);
+  });
+  it('leaves nothing behind when a road that got a little shorter is styled again or reset', () => {
+    const saved = styled(graph(line(0, 0, 100, 0)), whole(graph(line(0, 0, 100, 0)), 0));
+    const shorter = graph(line(0, 0, 98, 0));
+    assert.deepEqual(changePath(shorter, origin, saved, [whole(shorter, 0)], true), []);
+    const again = changePath(shorter, origin, saved, [{ ...whole(shorter, 0), surface: 2 }]);
+    assert.deepEqual([again.length, lay(shorter, again).gone.size], [1, 0]);
+    // a longer stretch without a road is kept: it may come back
+    const half = graph(line(0, 0, 50, 0));
+    assert.equal(changePath(half, origin, saved, [whole(half, 0)], true).length, 1);
+  });
+  it('asks the graph once for each stretch while neither changes', () => {
+    const n = graph(line(0, 0, 100, 0));
+    const saved = styled(n, whole(n, 0));
+    let asked = 0;
+    const real = n.projections.bind(n);
+    n.projections = (...args) => (asked++, real(...args));
+    const first = lay(n, saved);
+    assert.ok(asked > 0);
+    asked = 0;
+    assert.deepEqual(lay(n, saved).spans, first.spans);
+    assert.equal(asked, 0);
+  });
+});
+
 describe('Road styles of version 1 in the browser', () => {
   const key = (e0: number, n0: number, mapId = '/map/') => `yourmap.roads.${JSON.stringify([mapId, e0, n0])}`;
   it('reads the spans without the graph, one change per selection', () => {
     const back = selection(g, [at(180), at(150)], style)!;
-    const changes = changesOfV1(v1(g, [...path, ...back]), origin);
+    const { changes, lost } = changesOfV1(v1(g, [...path, ...back]), origin);
+    assert.equal(lost, 0);
     assert.deepEqual(changes.map((c) => c.parts.length), [2, 1]);
     assert.deepEqual(lay(g, changes.slice(0, 1)).spans, path);
     assert.deepEqual(lay(g, changes.slice(1)).spans, back);
-    assert.throws(() => changesOfV1('{"version":1,"spans":[{}]}', origin));
+    assert.throws(() => changesOfV1('{"version":2,"spans":[]}', origin));
   });
   it('copies the layers of every start block into the file once, under newer changes, and leaves them in the browser', async () => {
     const storage = new Shelf();
@@ -345,7 +405,7 @@ describe('Road styles of version 1 in the browser', () => {
     const store = new MemoryUserStore();
     const copyFrom: RoadStorage = { mapId: '/map/', storage };
     const layer = await DesignLayer.open({ store, copyFrom }, frame);
-    assert.deepEqual(pieces(lay(g, layer.changes).spans), pieces(path));
+    assert.deepEqual(pieces(lay(g, layer.changes).spans).sort(), pieces(path));
     assert.deepEqual(storage.docs, before);
     // reset in the file: not copied again
     assert.ok(await layer.save([]));
@@ -380,5 +440,51 @@ describe('Road styles of version 1 in the browser', () => {
     // the same map from another start block
     const elsewhere = await DesignLayer.open({ mapId: '/map/', storage }, { origin: { e0: 1000, n0: -500 } });
     assert.deepEqual(elsewhere.changes, layer.changes);
+  });
+  it('shows after the copy what was shown before: the layer of this start block is on top', async () => {
+    const o = { e0: 1000, n0: 0 };
+    const elsewhere = new NavGraph(buildGraph([first], o));
+    for (const turn of [0, 1]) {
+      const storage = new Shelf();
+      const texts = [[key(0, 0), v1(g, [{ ...path[0]!, surface: 1 }])], [key(o.e0, o.n0), v1(elsewhere, [{ ...path[0]!, surface: 2 }])]] as const;
+      for (const [k, text] of turn ? [...texts].reverse() : texts) storage.setItem(k, text);
+      const layer = await DesignLayer.open({ store: new MemoryUserStore(), copyFrom: { mapId: '/map/', storage } }, frame);
+      assert.deepEqual(lay(g, layer.changes).spans.map((s) => s.surface), [1]);
+    }
+  });
+  it('copies the spans it can read and says that some are lost, once', async () => {
+    const storage = new Shelf();
+    const text = JSON.parse(v1(g, path)) as { spans: object[] };
+    storage.setItem(key(0, 0), JSON.stringify({ ...text, spans: [text.spans[0], { ...text.spans[1], hi: null }, null] }));
+    const options = { store: new MemoryUserStore(), copyFrom: { mapId: '/map/', storage } };
+    const layer = await DesignLayer.open(options, frame);
+    assert.deepEqual([pieces(lay(g, layer.changes).spans), layer.notice !== '', layer.writable], [pieces(path.slice(0, 1)), true, true]);
+    assert.equal((await DesignLayer.open(options, frame)).notice, '');
+  });
+  it('a host that moves from a storage to a store takes its styles along, once', async () => {
+    const storage = new Shelf();
+    storage.setItem(key(0, 0), v1(g, path.slice(1)));
+    const crossing = { id: 'c-9', kind: 'crossing' };
+    const before = await DesignLayer.open({ mapId: '/map/', storage }, frame);
+    // the old layer was reset in the meantime
+    assert.ok(await before.save([crossing, ...changePath(g, origin, [], path.slice(0, 1))]));
+    const options = { store: new MemoryUserStore(), copyFrom: { mapId: '/map/', storage } };
+    const kept = new Map(storage.docs);
+    const layer = await DesignLayer.open(options, frame);
+    assert.deepEqual(layer.changes, before.changes);
+    assert.ok(await layer.save([]));
+    assert.equal((await DesignLayer.open(options, frame)).changes.length, 0);
+    assert.deepEqual(storage.docs, kept);
+  });
+  it('keeps two maps with other projections apart under one map id, and refuses the document of another map', async () => {
+    const storage = new Shelf();
+    const at = (lat0: number) => ({ origin, projection: { kind: 'tmerc' as const, lat0, lon0: 10, e0: 5_500_000, n0: 5_200_000 } });
+    const one = await DesignLayer.open({ mapId: 'm', storage }, at(50));
+    assert.ok(await one.save(changePath(g, origin, [], path)));
+    assert.equal((await DesignLayer.open({ mapId: 'm', storage }, at(60))).changes.length, 0);
+    assert.equal((await DesignLayer.open({ mapId: 'm', storage }, at(50))).changes.length, 1);
+    const wrong: UserStore = new MemoryUserStore();
+    wrong.get = async <T>() => ({ format: ROADS_FORMAT, version: 2, id: 'lv95', revision: 'r-1', copied: [], changes: [] }) as T;
+    assert.equal((await DesignLayer.open({ store: wrong }, at(50))).writable, false);
   });
 });

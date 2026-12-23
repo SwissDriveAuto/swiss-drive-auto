@@ -22,7 +22,10 @@ import { t as translate } from './locale.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 
 export interface NavigationHost {
-  onGraph?(graph: NavGraph): void;
+  /** The road graph was read; `covers`: whether it has the roads of a point (what `coverage` said when the reading began). */
+  onGraph?(graph: NavGraph, covers: (x: number, z: number) => boolean): void;
+  /** What the world covers now, as an answer that stays the same when it grows. */
+  coverage?(): (x: number, z: number) => boolean;
   /** The package's map (undefined: a package without one). */
   map: MapManifest | undefined;
   /** Where the package files come from. */
@@ -226,6 +229,7 @@ export class Navigation {
     if (!map) return Promise.resolve();
     if (this.loading) return this.loading;
     const generation = ++this.loads;
+    const covers = this.host.coverage?.() ?? (() => true);
     const loading: Promise<void> = (this.loading = (async () => {
       // the overview is read in the background lane: the roads and the loaded area's places never wait for it
       const overview = this.overview();
@@ -233,7 +237,7 @@ export class Navigation {
       // a newer load (the world grew meanwhile) wins
       if (generation !== this.loads) return;
       this.graph = new NavGraph(checkGraph(g));
-      this.host.onGraph?.(this.graph);
+      this.host.onGraph?.(this.graph, covers);
       this.placeParts = { loaded: checkPlaces(p), ...(this.placeParts.country ? { country: this.placeParts.country } : {}) };
       this.rebuildPlaces();
       void overview.then((o) => {
