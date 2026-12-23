@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'повернуть влево',
   'bindings.action.designTurnRight.label': 'Повернуть выбранное на 5° вправо',
   'bindings.action.designTurnRight.short': 'повернуть вправо',
-  'bindings.action.designDelete.label': 'Удалить выбранное: ворота, трамплин, дерево или здание, по которому ты кликнул, иначе то, что в центре экрана (спросит; нажми ещё раз для подтверждения; дерево удаляется только в гонках; геймпад: удерживать)',
+  'bindings.action.designDelete.label': 'Удалить выбранное: ворота, трамплин или дерево, по которому ты кликнул, иначе то, что в центре экрана (спросит; нажми ещё раз для подтверждения; дерево удаляется только в гонках; геймпад: удерживать)',
   'bindings.action.designDelete.short': 'удалить (спросит)',
   'bindings.action.designRemoveMap.label': 'При вопросе о дереве: удалить его везде (с карты, и на прогулках), а не только в гонках (геймпад: удерживать)',
   'bindings.action.designRemoveMap.short': 'дерево: везде',

@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'rrotullo majtas',
   'bindings.action.designTurnRight.label': 'Rrotullo përzgjedhjen 5° djathtas',
   'bindings.action.designTurnRight.short': 'rrotullo djathtas',
-  'bindings.action.designDelete.label': 'Fshi përzgjedhjen: portën, rampën, pemën ose ndërtesën e klikuar, përndryshe atë në mes të pamjes (pyet; shtyp sërish për ta konfirmuar; një pemë hiqet në gara; leva e lojës: mbaje shtypur)',
+  'bindings.action.designDelete.label': 'Fshi përzgjedhjen: portën, rampën ose pemën e klikuar, përndryshe atë në mes të pamjes (pyet; shtyp sërish për ta konfirmuar; një pemë hiqet në gara; leva e lojës: mbaje shtypur)',
   'bindings.action.designDelete.short': 'fshi (pyet)',
   'bindings.action.designRemoveMap.label': 'Kur pyet për një pemë: hiqe kudo (nga harta, edhe kur ec në këmbë) në vend që ta heqësh vetëm në gara (leva e lojës: mbaje shtypur)',
   'bindings.action.designRemoveMap.short': 'pema: kudo',

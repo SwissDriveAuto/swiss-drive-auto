@@ -64,7 +64,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vehicul: motocicletă ({keys} pentru a urca)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Clădirile și copacii pot fi eliminați în editoarele de curse ale unui pachet de lume; niciunul nu este încărcat.',
+  'game.removed.none': 'Copacii pot fi eliminați în editoarele de curse ale unui pachet de lume; niciunul nu este încărcat.',
   'game.removed.loadFailed': 'Obiectele eliminate nu au putut fi încărcate: {message}',
 
   // teleports and races

@@ -107,7 +107,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.designTurnLeft.short': 'okreni levo',
   'bindings.action.designTurnRight.label': 'Okreni izbor 5° udesno',
   'bindings.action.designTurnRight.short': 'okreni desno',
-  'bindings.action.designDelete.label': 'Obriši izbor: kliknutu kapiju, rampu, drvo ili zgradu, inače onu u sredini prikaza (pita; pritisni ponovo za potvrdu; drvo nestaje samo u trkama; gejmped: drži)',
+  'bindings.action.designDelete.label': 'Obriši izbor: kliknutu kapiju, rampu ili drvo, inače onu u sredini prikaza (pita; pritisni ponovo za potvrdu; drvo nestaje samo u trkama; gejmped: drži)',
   'bindings.action.designDelete.short': 'obriši (pita)',
   'bindings.action.designRemoveMap.label': 'Na pitanje o drvetu: ukloni ga svuda (sa mape, i u šetnjama) umesto samo u trkama (gejmped: drži)',
   'bindings.action.designRemoveMap.short': 'drvo: svuda',

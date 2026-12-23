@@ -105,7 +105,7 @@ export const bindings = {
   'bindings.action.designTurnLeft.short': 'turn left',
   'bindings.action.designTurnRight.label': 'Turn the selection 5° right',
   'bindings.action.designTurnRight.short': 'turn right',
-  'bindings.action.designDelete.label': 'Delete the selection: a gate, ramp, tree or building clicked, else the one in the middle of the view (asks; press again to confirm; a tree goes in the races; pad: hold)',
+  'bindings.action.designDelete.label': 'Delete the selection: a gate, ramp or tree clicked, else the one in the middle of the view (asks; press again to confirm; a tree goes in the races; pad: hold)',
   'bindings.action.designDelete.short': 'delete (asks)',
   'bindings.action.designRemoveMap.label': 'Asked about a tree: remove it everywhere (from the map, also on walks) instead of in the races (pad: hold)',
   'bindings.action.designRemoveMap.short': 'tree: everywhere',

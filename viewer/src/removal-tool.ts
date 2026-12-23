@@ -1,5 +1,6 @@
 /**
- * Removing buildings and trees while a race is edited, and getting them back
+ * Removing trees while a race is edited, and getting them (and buildings removed
+ * earlier) back
  * (the records and their store are in removals.ts, the hiding in
  * world-package.ts):
  *
@@ -29,20 +30,19 @@
  * map while no race is in play, and, while any race is edited, test-driven
  * or raced, the trees removed in the races.
  */
-import { BoxGeometry, CylinderGeometry, EdgesGeometry, LineBasicMaterial, LineSegments, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { CylinderGeometry, EdgesGeometry, LineBasicMaterial, LineSegments, Vector3, type BufferGeometry, type Object3D } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import type { ActionId } from './bindings.ts';
-import { convexHull } from './footprint.ts';
 import type { XYZ } from './design-pick.ts';
 import type { MapOverlay } from './map-screen.ts';
 import type { WorldObjects } from './race-design.ts';
 import { button, el } from './race-map.ts';
 import type { Races } from './races.ts';
 import { activeLocale, t } from './locale.ts';
-import { appliesTo, isActive, LIMITS, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
+import { appliesTo, isActive, type RemovalBook, type RemovalInput, type RemovalRecord, type RemovalScope, type RemovalUndo } from './removals.ts';
 import { CROWN_RADIUS, TREE_HEIGHT, TREE_SPACING, type Box2, type PickedTree, type TreeRemoval } from './trees.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
-import type { PickedBuilding, WorldStreamer } from './world-package.ts';
+import type { WorldStreamer } from './world-package.ts';
 
 export interface RemovalHost {
   book: RemovalBook;
@@ -51,8 +51,8 @@ export interface RemovalHost {
   scene: Object3D;
   note(text: string): void;
   keys(id: ActionId): string;
-  /** A label for an object at (x, z): its address, or where it is. */
-  label(kind: 'building' | 'tree', x: number, z: number): Promise<string>;
+  /** A label for a tree at (x, z): where it is. */
+  label(x: number, z: number): Promise<string>;
   /** The mapped building outline under (x, z) on the map (world [x, z]), for places whose 3D tile is not loaded. */
   mapBuildingAt(x: number, z: number): [number, number][] | undefined;
   /** Opens the map centred on (x, z). */
@@ -69,7 +69,7 @@ export interface RemovalHost {
   changed(): void;
 }
 
-/** Buildings and trees are picked within these distances of the eye, m. */
+/** A building hides what is behind it, and a tree is picked, within these distances of the eye, m. */
 const PICK_BUILDING = 400;
 const PICK_TREE = 250;
 /** A question waits this long for its answer, s. */
@@ -98,9 +98,8 @@ const crownRadius = (t: { species: keyof typeof CROWN_RADIUS; scale: number }): 
 export const confirmsTree = (o: { distance: number; radius: number; mpp: number; marker?: number }): boolean =>
   o.marker === undefined ? o.distance <= Math.max(3, 8 * o.mpp) : o.distance <= Math.max(7 * o.mpp, o.radius) && o.distance <= o.marker;
 
-type Target =
-  | { kind: 'building'; x: number; z: number; ref?: string; ring: Vec2[]; w: number; d: number; min?: Vector3; max?: Vector3 }
-  | { kind: 'tree'; x: number; y: number; z: number; tree: PickedTree };
+/** A tree picked to be removed (buildings cannot be removed any more; see the top of the file). */
+type Target = { x: number; y: number; z: number; tree: PickedTree };
 
 /** The object picked: in 3D selected first (`asking` false), then asked about; on the map asked about at once. */
 interface Ask {
@@ -111,18 +110,6 @@ interface Ask {
   at: number;
   label: string;
   labelled: Promise<string>;
-}
-
-/** The plan's box: centre and extent. */
-function planBox(ring: readonly Vec2[]): { x: number; z: number; w: number; d: number } {
-  const xs = ring.map((p) => p[0]);
-  const zs = ring.map((p) => p[1]);
-  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-  return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 };
-}
-
-function buildingTarget(b: PickedBuilding): Target {
-  return { kind: 'building', ...planBox(b.hull), ref: b.ref, ring: b.hull, min: b.min, max: b.max };
 }
 
 /** A kind's name for the player (an unknown kind as it is written). */
@@ -261,12 +248,12 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   // ---------------------------------------------------------------- asking and removing
 
   private setAsk(target: Target, where: Ask['where'], asking = true): void {
-    const fallback = target.kind === 'tree' ? speciesName(target.tree) : t('edit.removal.buildingSize', { w: Math.round(target.w), d: Math.round(target.d) });
+    const fallback = speciesName(target.tree);
     const ask: Ask = { target, where, asking, at: this.now(), label: fallback, labelled: Promise.resolve(fallback) };
     ask.labelled = this.host
-      .label(target.kind, target.x, target.z)
+      .label(target.x, target.z)
       .then((l) => {
-        const text = target.kind === 'tree' ? (l ? t('edit.removal.treePlace', { tree: speciesName(target.tree), place: l }) : speciesName(target.tree)) : l || fallback;
+        const text = l ? t('edit.removal.treePlace', { tree: fallback, place: l }) : fallback;
         ask.label = text;
         if (this.ask === ask) this.renderAll();
         return text;
@@ -285,24 +272,12 @@ export class RemovalTool implements MapOverlay, WorldObjects {
   }
 
   private showHighlight(t: Target): void {
-    let geo: BufferGeometry;
-    const at = new Vector3();
-    if (t.kind === 'tree') {
-      const r = CROWN_RADIUS[t.tree.species] * t.tree.scale * 0.8;
-      const h = TREE_HEIGHT[t.tree.species] * t.tree.scale;
-      geo = new EdgesGeometry(new CylinderGeometry(r, r, h, 12, 1, true));
-      at.set(t.x, t.y + h / 2, t.z);
-    } else if (t.min && t.max) {
-      const size = t.max.clone().sub(t.min);
-      geo = new EdgesGeometry(new BoxGeometry(size.x + 0.6, size.y + 0.6, size.z + 0.6));
-      at.copy(t.min).add(t.max).multiplyScalar(0.5);
-    } else {
-      this.highlight.visible = false;
-      return;
-    }
+    const r = CROWN_RADIUS[t.tree.species] * t.tree.scale * 0.8;
+    const h = TREE_HEIGHT[t.tree.species] * t.tree.scale;
+    const geo = new EdgesGeometry(new CylinderGeometry(r, r, h, 12, 1, true));
     this.highlight.geometry.dispose();
     this.highlight.geometry = geo;
-    this.highlight.position.copy(at);
+    this.highlight.position.set(t.x, t.y + h / 2, t.z);
     this.highlight.updateMatrixWorld();
     this.highlight.material.color.setHex(this.ask?.asking ? ASKING_COLOUR : SELECTED_COLOUR);
     this.highlight.visible = this.ask?.where === '3d';
@@ -317,28 +292,27 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const w = this.host.world;
     const b = w.pickBuilding(o, d, PICK_BUILDING);
     const t = w.pickTree(o, d, Math.min(PICK_TREE, b?.distance ?? Infinity));
-    if (t) return { distance: o.distanceTo(new Vector3(t.x, t.y, t.z)), select: () => this.setAsk({ kind: 'tree', x: t.x, y: t.y, z: t.z, tree: t }, '3d', false) };
+    if (t) return { distance: o.distanceTo(new Vector3(t.x, t.y, t.z)), select: () => this.setAsk({ x: t.x, y: t.y, z: t.z, tree: t }, '3d', false) };
     return undefined;
   }
 
   /** The object selected in 3D, if any. */
-  get selected3d(): { kind: 'building' | 'tree'; label: string } | undefined {
+  get selected3d(): { label: string } | undefined {
     const a = this.ask;
-    return a?.where === '3d' ? { kind: a.target.kind, label: a.label } : undefined;
+    return a?.where === '3d' ? { label: a.label } : undefined;
   }
 
-  /** Delete: asks about the object selected in 3D, or, when asked, removes it (a tree in the races, a building from the map). */
+  /** Delete: asks about the object selected in 3D, or, when asked, removes it (in the races). */
   removeSelected(): void {
     const a = this.ask;
     if (a?.where !== '3d') return;
-    if (a.asking) return void this.commit(a.target.kind === 'building' ? 'map' : 'race');
+    if (a.asking) return void this.commit('race');
     a.asking = true;
     a.at = this.now();
     this.showHighlight(a.target);
     this.renderAll();
     const k = (id: ActionId) => this.host.keys(id);
-    if (a.target.kind === 'tree') this.host.note(t('edit.removal.askTree', { deleteKey: k('design-delete'), mapKey: k('design-remove-map') }));
-    else this.host.note(t('edit.removal.askBuilding', { deleteKey: k('design-delete') }));
+    this.host.note(t('edit.removal.askTree', { deleteKey: k('design-delete'), mapKey: k('design-remove-map') }));
   }
 
   /** Removes the tree asked about in 3D from the map; false when no tree is asked about. */
@@ -358,7 +332,7 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const a = this.ask;
     const marker = this.recordAt(x, z, mpp);
     if (a?.where === 'map' && a.asking && this.targetHit(a.target, x, z, mpp, marker?.distance)) {
-      void this.commit(a.target.kind === 'building' ? 'map' : 'race');
+      void this.commit('race');
       return;
     }
     const w = this.host.world;
@@ -370,15 +344,14 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       return this.pickRecord(marker.id);
     }
     this.closePicked();
-    if (tree && treeDistance <= Math.max(3, 8 * mpp)) return this.setAsk({ kind: 'tree', x: tree.x, y: tree.y, z: tree.z, tree }, 'map');
+    if (tree && treeDistance <= Math.max(3, 8 * mpp)) return this.setAsk({ x: tree.x, y: tree.y, z: tree.z, tree }, 'map');
     this.cancel();
     if (w.buildingAt(x, z) || (this.host.mapBuildingAt(x, z)?.length ?? 0) >= 3) return this.host.note(t('edit.removal.noBuildings'));
     this.host.note(t('edit.removal.noTree'));
   }
 
   private targetHit(t: Target, x: number, z: number, mpp: number, marker?: number): boolean {
-    if (t.kind === 'tree') return confirmsTree({ distance: Math.hypot(t.x - x, t.z - z), radius: crownRadius(t.tree), mpp, marker });
-    return insideRing(t.ring, x, z);
+    return confirmsTree({ distance: Math.hypot(t.x - x, t.z - z), radius: crownRadius(t.tree), mpp, marker });
   }
 
   /** Removes the asked-about object in `scope` (`race`: in the races, recording the race in play; none in play: from the map). */
@@ -394,21 +367,14 @@ export class RemovalTool implements MapOverlay, WorldObjects {
     const o = this.origin;
     const lv = (x: number, z: number): [number, number] => [Math.round((x + o.e0) * 100) / 100, Math.round((o.n0 - z) * 100) / 100];
     const [e, n] = lv(target.x, target.z);
-    let input: RemovalInput;
-    if (target.kind === 'building') {
-      let ring = convexHull(target.ring);
-      if (ring.length > LIMITS.ring) ring = ring.filter((_, i) => i % Math.ceil(ring.length / LIMITS.ring) === 0);
-      input = { kind: 'building', scope: 'map', e, n, label, building: { w: Math.round(target.w * 100) / 100, d: Math.round(target.d * 100) / 100, ring: ring.map(([x, z]) => lv(x, z)) }, ...(target.ref !== undefined ? { ref: target.ref } : {}) };
-    } else {
-      const p = target.tree;
-      input = { kind: 'tree', scope, ...(scope === 'race' ? { race: race! } : {}), e, n, label, tree: { species: p.species, scale: Math.round(p.scale * 1000) / 1000, rank: p.rank, grid: [Math.floor(p.x / TREE_SPACING), Math.floor(p.z / TREE_SPACING)] } };
-    }
+    const p = target.tree;
+    const input: RemovalInput = { kind: 'tree', scope, ...(scope === 'race' ? { race: race! } : {}), e, n, label, tree: { species: p.species, scale: Math.round(p.scale * 1000) / 1000, rank: p.rank, grid: [Math.floor(p.x / TREE_SPACING), Math.floor(p.z / TREE_SPACING)] } };
     try {
       const res = await this.host.book.remove(input);
       if (!res) this.host.note(t('edit.removal.already', { label }));
       else {
         this.lastUndo = { undo: res.undo, label, until: this.now() + UNDO_S };
-        this.host.note(t(target.kind === 'tree' ? (scope === 'race' ? 'edit.removal.removedRaces' : 'edit.removal.removedEverywhere') : 'edit.removal.removedBuilding', { label }));
+        this.host.note(t(scope === 'race' ? 'edit.removal.removedRaces' : 'edit.removal.removedEverywhere', { label }));
       }
     } catch (err) {
       this.host.note(t('edit.removal.saveFailed', { error: err instanceof Error ? err.message : String(err) }));
@@ -447,20 +413,15 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       parts.push(el('div', { className: 'race-title', textContent: t('edit.removal.selected', { label: a.label }) }));
       parts.push(el('small', { textContent: t('edit.removal.selectedHint', { deleteKey: this.host.keys('design-delete') }) }));
     } else if (a && a.where === where) {
-      const tree = a.target.kind === 'tree';
       const again = where === '3d' ? this.host.keys('design-delete') : t('edit.removal.clickAgain');
       parts.push(el('div', { className: 'race-title', textContent: t('edit.removal.ask', { label: a.label }) }));
-      parts.push(el('small', { textContent: tree ? t('edit.removal.askTreeHelp') : t('edit.removal.askBuildingHelp') }));
+      parts.push(el('small', { textContent: t('edit.removal.askTreeHelp') }));
       parts.push(
         el(
           'div',
           { className: 'map-buttons' },
-          ...(tree
-            ? [
-                button(t('edit.removal.inRaces'), t('edit.removal.inRacesTitle', { again }), () => void this.commit('race')),
-                button(t('edit.removal.everywhere'), where === '3d' ? t('edit.removal.everywhereTitleKey', { mapKey: this.host.keys('design-remove-map') }) : t('edit.removal.everywhereTitle'), () => void this.commit('map')),
-              ]
-            : [button(t('edit.removal.remove'), t('edit.removal.removeTitle', { again }), () => void this.commit('map'))]),
+          button(t('edit.removal.inRaces'), t('edit.removal.inRacesTitle', { again }), () => void this.commit('race')),
+          button(t('edit.removal.everywhere'), where === '3d' ? t('edit.removal.everywhereTitleKey', { mapKey: this.host.keys('design-remove-map') }) : t('edit.removal.everywhereTitle'), () => void this.commit('map')),
           button(t('edit.removal.cancel'), t('edit.removal.cancelTitle'), () => this.cancel()),
         ),
       );
@@ -629,11 +590,8 @@ export class RemovalTool implements MapOverlay, WorldObjects {
       c.strokeStyle = '#4fe3ff';
       c.fillStyle = 'rgba(79, 227, 255, 0.3)';
       c.lineWidth = 3 * k;
-      if (a.target.kind === 'building') ring(a.target.ring);
-      else {
-        c.beginPath();
-        c.arc(sx(a.target.x), sy(a.target.z), Math.max(7 * k, (crownRadius(a.target.tree) / mpp) * k), 0, Math.PI * 2);
-      }
+      c.beginPath();
+      c.arc(sx(a.target.x), sy(a.target.z), Math.max(7 * k, (crownRadius(a.target.tree) / mpp) * k), 0, Math.PI * 2);
       c.fill();
       c.stroke();
     }

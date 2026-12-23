@@ -65,7 +65,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Transporto priemonė: motociklas ({keys} – užsėsti)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Pastatus ir medžius galima pašalinti pasaulio paketo lenktynių kūrimo įrankiuose; nė vienas pasaulio paketas neįkeltas.',
+  'game.removed.none': 'Medžius galima pašalinti pasaulio paketo lenktynių kūrimo įrankiuose; nė vienas pasaulio paketas neįkeltas.',
   'game.removed.loadFailed': 'Nepavyko įkelti pašalintų objektų: {message}',
 
   // teleports and races

@@ -63,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Mjeti: motor ({keys} për të hipur)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Ndërtesat dhe pemët mund të hiqen te projektuesit e garave të një pakete bote; asnjë nuk është ngarkuar.',
+  'game.removed.none': 'Pemët mund të hiqen te projektuesit e garave të një pakete bote; asnjë nuk është ngarkuar.',
   'game.removed.loadFailed': 'Objektet e hequra nuk u ngarkuan: {message}',
 
   // teleports and races

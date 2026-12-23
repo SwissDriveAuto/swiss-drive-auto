@@ -8,10 +8,10 @@
  * a test drive starts from any checkpoint. Its keys and pad buttons win
  * while it is on (bindings.ts, group `design`); Ctrl+Z / Ctrl+Y undo and redo.
  *
- * Selecting and deleting: a click selects the gate, ramp, tree or building
+ * Selecting and deleting: a click selects the gate, ramp or tree
  * under the mouse (with the mouse locked: in the middle of the view). Delete
  * (the key, holding the pad's L3, or the button) acts on what was selected last: a
- * clicked tree or building, else a gate or ramp clicked or chosen with the
+ * clicked tree, else a gate or ramp clicked or chosen with the
  * select keys; with nothing chosen it picks what is in the middle of the view
  * (the pad's way), else the race's selection. It always asks first: Delete
  * again confirms (a tree goes in the races, every race), the "everywhere"
@@ -46,17 +46,17 @@ export interface Designer3dHost {
   ray(at?: { x: number; y: number }): { origin: XYZ; dir: XYZ };
   /** The ground height at (x, z), if loaded. */
   groundAt(x: number, z: number): number | undefined;
-  /** The world's buildings and trees, to remove (removal-tool.ts; world packages only). */
+  /** The world's trees, to remove (removal-tool.ts; world packages only). */
   objects?: WorldObjects;
 }
 
-/** Selecting and removing the world's buildings and trees in 3D (removal-tool.ts). */
+/** Selecting and removing the world's trees in 3D (removal-tool.ts). */
 export interface WorldObjects {
-  /** The building or tree the ray hits first, within range: its distance, and selecting it. */
+  /** The tree the ray hits first, within range: its distance, and selecting it. */
   peek(origin: XYZ, dir: XYZ): { distance: number; select(): void } | undefined;
   /** The object selected in 3D, if any. */
-  readonly selected3d: { kind: 'building' | 'tree'; label: string } | undefined;
-  /** Delete: asks about the selected object, or, when asked, removes it (a tree in the races, a building from the map). */
+  readonly selected3d: { label: string } | undefined;
+  /** Delete: asks about the selected object, or, when asked, removes it (a tree in the races). */
   removeSelected(): void;
   /** Removes the tree asked about from the map; false when no tree is asked about. */
   removeEverywhere(): boolean;
@@ -217,7 +217,7 @@ export class Designer3d {
   }
 
   /**
-   * A click in the world: selects the gate, ramp, tree or building under the
+   * A click in the world: selects the gate, ramp or tree under the
    * mouse (at `at`, CSS pixels), or in the middle of the view; false when the
    * designer is off.
    */
@@ -356,7 +356,7 @@ export class Designer3d {
     }
     const obj = this.host.objects?.selected3d;
     const c = this.confirming;
-    const deleteText = obj ? t(obj.kind === 'tree' ? 'races.design.deleteTree' : 'races.design.deleteBuilding') : s ? t('races.design.deleteItem', { item: selectionName(s) }) : t('races.design.delete');
+    const deleteText = obj ? t('races.design.deleteTree') : s ? t('races.design.deleteItem', { item: selectionName(s) }) : t('races.design.delete');
     const deleteTip = obj ? t('races.design.removeTip', { label: obj.label, key: k('design-delete') }) : t('races.design.deleteTip', { item: selectionName(s), key: k('design-delete') });
     parts.push(
       el(

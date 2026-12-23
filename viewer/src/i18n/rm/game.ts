@@ -63,7 +63,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosenKeys.bike': 'Vehichel: moto ({keys} per muntar)',
 
   // the settings page's tab of removed objects without a world package
-  'game.removed.none': 'Edifizis e plantas pon vegnir allontanads en ils editurs da cursas d\'in pachet dal mund; nagin n\'è chargià.',
+  'game.removed.none': 'Plantas pon vegnir allontanadas en ils editurs da cursas d\'in pachet dal mund; nagin n\'è chargià.',
   'game.removed.loadFailed': 'Ils objects allontanads n\'han betg pudì vegnir chargiads: {message}',
 
   // teleports and races

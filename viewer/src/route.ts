@@ -645,7 +645,7 @@ export function formatDistance(m: number): string {
 }
 
 /** A number with a fixed count of decimals in the active language ("4.3", "4,3"); plain digits where the runtime lacks the language. */
-function decimal(v: number, digits: number): string {
+export function decimal(v: number, digits: number): string {
   try {
     return new Intl.NumberFormat(activeLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(v);
   } catch {

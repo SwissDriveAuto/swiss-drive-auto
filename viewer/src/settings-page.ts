@@ -36,6 +36,7 @@ import {
   type GroupId,
   type Slot,
 } from './bindings.ts';
+import { decimal } from './route.ts';
 import { closeButton } from './ui-buttons.ts';
 import { creditsList, type WorkCredit } from './works-credits.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
@@ -97,11 +98,11 @@ const SCROLL_STEP = 80;
 const AXIS_CAPTURE = 0.6;
 
 /**
- * How each option is shown: a percentage, a note under its label, named choices. The texts are in the `settings`
+ * How each option is shown: a percentage or the unit of its number, a note under its label, named choices. The texts are in the `settings`
  * catalog: `settings.option.<key>.label`, `.note` (`note` true, or the note's placeholder values) and
  * `.choice.<name>` (an empty list: choices the host gives at run time).
  */
-const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() => Params); choices?: readonly string[] }> = {
+const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm'; note?: true | (() => Params); choices?: readonly string[] }> = {
   mouseLook: { percent: true },
   invertMouseY: {},
   padLook: { percent: true, note: true },
@@ -132,16 +133,16 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; note?: true | (() 
   realisticRaces: { note: true },
   ghostCar: { note: true },
   raceStarts: { note: true, choices: ['near', 'everywhere'] },
-  raceStartsRange: { note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
-  carTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
-  bikeTopSpeed: { note: () => ({ race: RACE_TOP_SPEED_KMH }) },
+  raceStartsRange: { unit: 'm', note: () => ({ choice: t('settings.option.raceStarts.choice.near') }) },
+  carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
+  bikeTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   vehicle: { note: true, choices: ['car', 'motorbike'] },
   bikeLook: { note: true, choices: BIKE_LOOKS },
   sound: { note: true },
   soundVolume: { percent: true },
   carSound: { choices: [] },
   bikeSound: { choices: [], note: () => ({ path: 'viewer/public/sounds/README.md' }) },
-  flySpeed: { note: true },
+  flySpeed: { unit: 'km/h', note: true },
   quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
   resolution: { percent: true, note: true },
   trees: { note: true },
@@ -155,6 +156,18 @@ function optionNote(key: keyof Options): string | undefined {
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
 const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
+/**
+ * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
+ * the language's way, and its unit.
+ */
+export function formatOption(key: keyof Options, v: number): string {
+  const { percent, unit } = OPTION_META[key];
+  if (percent) return `${Math.round(v * 100)} %`;
+  const range = OPTION_RANGES[key];
+  const digits = range === 'boolean' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
+  const text = decimal(v, digits);
+  return unit ? `${text} ${unit}` : text;
+}
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
@@ -735,7 +748,6 @@ export class SettingsPage {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
       if (this.host.hidden?.has(key)) continue;
-      const meta = OPTION_META[key];
       const label = optionLabel(key);
       const note = optionNote(key);
       const choices = this.host.choices?.(key) ?? optionChoices(key);
@@ -757,7 +769,7 @@ export class SettingsPage {
         this.host.apply(next);
         this.setStatus(t('settings.status.optionSaved', { label, value: format(v) }));
       };
-      const format = (v: number | boolean) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : choices ? (choices[v] ?? String(v)) : meta.percent ? `${Math.round(v * 100)} %` : v.toFixed(1));
+      const format = (v: number | boolean) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : choices ? (choices[v] ?? String(v)) : formatOption(key, v));
       if (choices) {
         const select = el('select', { id, disabled: fromUrl || off });
         select.dataset.key = id;
