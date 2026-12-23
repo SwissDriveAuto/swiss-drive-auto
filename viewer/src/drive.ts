@@ -333,8 +333,12 @@ export class Driving {
       const roof = this.world.roads.tunnelCeilingAt(this.cam.x, this.cam.z, Math.min(this.cam.y, tube.roof - 0.5));
       this.cam.y = Math.max(tube.deck + 0.8, Math.min(this.cam.y, (roof ?? tube.roof) - 0.6));
     } else {
-      // on the vehicle's level: behind a car that leaves a low underpass the camera is as high as the road over it
-      const g = this.groundAt(this.cam.x, this.cam.z, Math.min(this.cam.y, p.y + 0.3));
+      const { x, y, z } = this.cam;
+      // behind a car that has left a low underpass the camera stays on the tunnel's level: while it is under that road,
+      // or the deck is nearer to the vehicle's height than that road
+      const behind = this.world.roads.tubeAt(x, z, y, 1.5);
+      const top = this.groundAt(x, z, y);
+      const g = behind && (top === undefined || top > y || Math.abs(behind.deck - p.y) < Math.abs(top - p.y)) ? behind.deck : top;
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
