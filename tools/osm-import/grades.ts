@@ -591,17 +591,25 @@ function withPoints(line: readonly number[], step: number): number[] {
   return out;
 }
 
-/** A ramp as a road on the ground; with `down` its end there comes down as steeply as its class allows, from its other end on. */
+/**
+ * A ramp as a road on the ground; with `down` its end there comes down as
+ * steeply as its class allows, from its other end on. Where the ground drops
+ * faster than that, the road stays over it, but never over the ramp it was.
+ */
 function grounded(row: Row, ground: Ground, down?: 'start' | 'end'): Row {
   const { ramp: _, ...rest } = row;
   const line = down ? withPoints(row.line!, STEP) : row.line!;
   if (down) {
     const at = lengthsOf(line);
-    const [top, length] = [down === 'end' ? line[2]! : line.at(-1)!, at.at(-1)!];
-    at.forEach((s, i) => {
-      const h = Math.max(ground(line[i * 3]!, line[i * 3 + 1]!), top - maxGrade(row) * (down === 'end' ? s : length - s));
-      line[i * 3 + 2] = Math.min(line[i * 3 + 2]!, h);
-    });
+    const grade = maxGrade(row);
+    const old = at.map((_, i) => line[i * 3 + 2]!);
+    // the lowest road that is nowhere steeper, over the ground and from the height of the other end
+    const low = at.map((_, i) => Math.min(old[i]!, ground(line[i * 3]!, line[i * 3 + 1]!)));
+    const other = down === 'end' ? 0 : at.length - 1;
+    low[other] = old[other]!;
+    for (let i = 1; i < at.length; i++) low[i] = Math.max(low[i]!, low[i - 1]! - grade * (at[i]! - at[i - 1]!));
+    for (let i = at.length - 2; i >= 0; i--) low[i] = Math.max(low[i]!, low[i + 1]! - grade * (at[i + 1]! - at[i]!));
+    low.forEach((h, i) => (line[i * 3 + 2] = Math.min(old[i]!, h)));
   }
   return { ...rest, line, values: { ...row.values, kunstbaute: 'Keine' } };
 }

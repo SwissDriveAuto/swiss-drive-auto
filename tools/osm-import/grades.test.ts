@@ -267,6 +267,24 @@ test('a short ramp without a road at its end goes down as steeply as its class a
   assert.ok(long.every((h, i) => i % 3 !== 2 || h >= 100));
 });
 
+test('a ramp that comes down keeps the grade of its class where the ground drops under it', () => {
+  // the ground reaches 105 m at 50 m, and drops to 100 m within the next 10 m
+  const ground: Ground = (e) => (e <= 50 ? 100 + e / 10 : e <= 60 ? 105 - (e - 50) / 2 : 100);
+  const deck = row([-40, 0, 106, 0, 0, 106], BRIDGE);
+  const level = Array.from({ length: 13 }, (_, i) => [i * 10, 0, 106]).flat();
+  for (const line of [level, [0, 0, 106, 120, 0, 106]]) {
+    const [, ramp] = landEnds([deck, row(line, BRIDGE, { ramp: true })], ground, (k) => k === keyOf(-40, 0)) as [Row, Row];
+    assert.equal(ramp.values.kunstbaute, 'Keine');
+    assert.ok(steepest(ramp.line!) <= MAX_GRADE.main + 1e-9, `${steepest(ramp.line!)}`);
+    // from the height of the bridge down to the ground, and not under it
+    assert.deepEqual([ramp.line![2], ramp.line!.at(-1)], [106, 100]);
+    assert.ok(ramp.line!.every((h, i) => i % 3 !== 2 || h >= ground(ramp.line![i - 2]!, 0) - 1e-9));
+    const lines = [deck, ramp].map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), open: true, points: r.line! }));
+    const l = buildRoadNetwork(lines, { minE: -100, minN: -100, maxE: 200, maxN: 100 }, { heightAt: ground }).lines.find((x) => !x.carried)!;
+    for (let s = 0; s + 5 <= l.length; s++) assert.ok(Math.abs(profileAt(l.profile, s + 5).h - profileAt(l.profile, s).h) / 5 < MAX_GRADE.main + 0.02, `${Math.abs(profileAt(l.profile, s + 5).h - profileAt(l.profile, s).h) / 5} at ${s}`);
+  }
+});
+
 test('what goes on at the end of a bridge or a ramp', () => {
   const ground: Ground = () => 100;
   const ramp = { ramp: true };
