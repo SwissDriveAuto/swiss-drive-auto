@@ -126,6 +126,9 @@ function* pieces(line: readonly number[]): Generator<[P3, P3]> {
   }
 }
 
+/** Whether a side of an outline lies partly in a convex ring. */
+const touches = (ring: readonly P2[], outline: readonly (readonly P2[])[]): boolean => outline.some((r) => r.some((p, i) => insideConvex(p, r[(i + 1) % r.length]!, ring)));
+
 /** Finds how the roads run through a building. `roads`: the open data's, with their final heights. */
 export function passagesOf(roads: readonly Row[], ground: Ground): (t: Tags, polygon: Polygon) => Passage | undefined {
   const cells = new Map<string, Stretch[]>();
@@ -182,7 +185,10 @@ export function passagesOf(roads: readonly Row[], ground: Ground): (t: Tags, pol
       more = next.length > 0;
     }
     if (!passing.size && !roof) return undefined;
-    const list = [...passing];
+    // the next stretch of a road that leaves the building along its wall: its lane is free as well
+    const nodes = new Set([...passing].flatMap((s) => [nodeOf(s.a), nodeOf(s.b)]));
+    const beside = [...near].filter((s) => s.row.pass && !passing.has(s) && (nodes.has(nodeOf(s.a)) || nodes.has(nodeOf(s.b))) && touches(lane(s, 0).ring, rings));
+    const list = [...passing, ...beside];
     const main = list.filter((s) => s.row.values.verkehrsbedeutung && s.row.values.verkehrsbedeutung !== 'k_W');
     const mouths = main.reduce((n, s) => n + crossings(s.a, s.b, rings).length, 0);
     const paved = main.reduce((sum, s) => {

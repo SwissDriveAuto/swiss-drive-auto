@@ -106,3 +106,11 @@ test('a building beside a road stays solid, and so does one under a bridge', () 
   const bridge = road([[-40, 9], [40, 9]], 'public', { kunstbaute: 'Bruecke' }, H + 12);
   assert.deepEqual(make({ building: 'house' }, block(0, 9, 12, 12), [bridge]).model, solid);
 });
+
+test('a road that runs in and out along a wall has no piece of the wall in its lane', () => {
+  // into the house over the middle of its south side, out again, and in once more
+  const line: P2[] = [[-40, -3], [-7, -1], [-5, 0.4], [-1, -0.4], [8, -0.4], [11, 0.4], [14, -3], [40, -3]];
+  const { model, count } = make({ building: 'house' }, block(4, 6, 24, 12), [road(line, 'public')]);
+  assert.equal(count.opening, 1);
+  assert.ok(clearance(model, line) > CAR, `${clearance(model, line)}`);
+});
