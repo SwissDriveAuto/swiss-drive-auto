@@ -18,6 +18,7 @@
  * action (F8, pad: hold R3) takes a tree from the map. The
  * pad's short L3 click keeps running and fast flight.
  */
+import { inputHeld } from './input-hold.ts';
 import type { ActionId } from './bindings.ts';
 import { pickNearest, rampBox, rayBox, rayGate, type XYZ } from './design-pick.ts';
 import { boostModeText, button, el, estimateBox, heading, numberField, orderField, toneField, yawOfHeading } from './race-map.ts';
@@ -92,7 +93,7 @@ export class Designer3d {
     host.parent.appendChild(this.panel);
     host.races.subscribe(() => this.render());
     window.addEventListener('keydown', (e) => {
-      if (!this.on || !(e.ctrlKey || e.metaKey) || (e.target instanceof HTMLInputElement && !editorUndoInField(e))) return;
+      if (!this.on || inputHeld(this.panel) || !(e.ctrlKey || e.metaKey) || (e.target instanceof HTMLInputElement && !editorUndoInField(e))) return;
       const ed = host.races.editor;
       if (!ed) return;
       const letter = shortcutLetter(e);
