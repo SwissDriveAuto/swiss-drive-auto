@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Timp estimat: {time} pentru {length} (până la prima ta cursă)',
   'races.time.typicalTip': { one: 'Timpul tău obișnuit ({category}): {time}, din singura ta cursă de până acum (se păstrează ultimele {kept} curse)', few: 'Timpul tău obișnuit ({category}): {time}, mediana ultimelor tale {count} curse (se păstrează ultimele {kept})', other: 'Timpul tău obișnuit ({category}): {time}, mediana ultimelor tale {count} de curse (se păstrează ultimele {kept})' },
   'races.time.bestTip': 'Cel mai bun timp al tău ({category}): {time}',
+  'races.time.otherBuildTip': 'Obținut pe o altă versiune a hărții: drumurile puteau fi diferite',
+  'races.time.buildBestTip': 'Cel mai bun timp al tău pe harta actuală: {time}',
   'races.dest.start': 'Startul cursei {name}',
   'races.dest.teleport': 'startul cursei {name}',
 

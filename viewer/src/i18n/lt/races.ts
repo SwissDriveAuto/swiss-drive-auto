@@ -65,6 +65,8 @@ export const races: Messages<typeof en> = {
   'races.time.estimateTip': 'Numatomas laikas: {time} per {length} (iki tavo pirmo važiavimo)',
   'races.time.typicalTip': { one: 'Tavo įprastas laikas ({category}): {time}, paskutinio {count} važiavimo mediana (saugomi paskutiniai {kept})', few: 'Tavo įprastas laikas ({category}): {time}, paskutinių {count} važiavimų mediana (saugomi paskutiniai {kept})', many: 'Tavo įprastas laikas ({category}): {time}, paskutinių {count} važiavimo mediana (saugomi paskutiniai {kept})', other: 'Tavo įprastas laikas ({category}): {time}, paskutinių {count} važiavimų mediana (saugomi paskutiniai {kept})' },
   'races.time.bestTip': 'Tavo geriausias laikas ({category}): {time}',
+  'races.time.otherBuildTip': 'Pasiektas kitoje žemėlapio versijoje: keliai galėjo būti kitokie',
+  'races.time.buildBestTip': 'Tavo geriausias laikas dabartiniame žemėlapyje: {time}',
   'races.dest.start': 'Lenktynių „{name}“ startas',
   'races.dest.teleport': 'lenktynių „{name}“ startas',
 
