@@ -178,6 +178,29 @@ export function stretchesOf(line: readonly number[], pieces: readonly (readonly 
     return from === undefined || middle === undefined || to === undefined || from === to ? [] : [[Math.min(from, to), Math.max(from, to)] as const];
   });
 }
+/** A line (flat E, N, H) cut at the ends of some stretches; `on`: whether a part lies in one of them. */
+export function partsOf(line: readonly number[], stretches: readonly Stretch[]): { points: number[]; on: boolean }[] {
+  const out: { points: number[]; on: boolean }[] = [];
+  let from = 0;
+  for (let i = 0; i + 5 < line.length; i += 3) {
+    const l = Math.hypot(line[i + 3]! - line[i]!, line[i + 4]! - line[i + 1]!);
+    if (l === 0) continue;
+    const start = from;
+    const point = (s: number): number[] => [0, 1, 2].map((k) => line[i + k]! + ((line[i + 3 + k]! - line[i + k]!) * (s - start)) / l);
+    const cuts = [start, ...stretches.flat().filter((s) => s > start && s < start + l), start + l].sort((a, b) => a - b);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const [a, b] = [cuts[k]!, cuts[k + 1]!];
+      if (a === b) continue;
+      const on = stretches.some(([s0, s1]) => (a + b) / 2 > s0 && (a + b) / 2 < s1);
+      const last = out[out.length - 1];
+      if (last?.on === on) last.points.push(...point(b));
+      else out.push({ points: [...point(a), ...point(b)], on });
+    }
+    from += l;
+  }
+  return out;
+}
+
 /** A point this near to a line lies on it, m. */
 const ON_LINE = 0.05;
 
