@@ -246,7 +246,7 @@
 }
 
 /* the races panel and the 2D race designer (race-map.ts) */
-#map-screen .map-races {
+#map-screen :is(.map-races, .object-editor) {
   top: 74px;
   left: 14px;
   width: min(380px, calc(100vw - 320px));
@@ -261,8 +261,8 @@
   scrollbar-width: thin;
   scrollbar-color: #3d4a52 transparent;
 }
-#map-screen .map-races input,
-#map-screen .map-races select {
+#map-screen :is(.map-races, .object-editor) input,
+#map-screen :is(.map-races, .object-editor) select {
   font: inherit;
   color: inherit;
   background: #1b252c;
@@ -385,7 +385,7 @@
   gap: 4px 12px;
 }
 @media (max-width: 700px) {
-  #map-screen .map-races,
+  #map-screen :is(.map-races, .object-editor),
   #map-screen .map-races.with-table {
     left: 8px;
     right: 8px;
@@ -704,7 +704,7 @@
     right: 8px;
     width: min(260px, calc(100vw - 190px));
   }
-  #map-screen .map-races,
+  #map-screen :is(.map-races, .object-editor),
   #map-screen .map-races.with-table {
     left: 8px;
     right: 8px;
@@ -719,7 +719,7 @@
   #map-screen .map-races:has(.road-editor:not([hidden])) {
     max-height: 40vh;
   }
-  #map-screen:has(.map-races:not(.collapsed, [hidden])) .map-side {
+  #map-screen:has(:is(.map-races, .object-editor):not(.collapsed, [hidden])) .map-side {
     display: none;
   }
 }
@@ -732,10 +732,10 @@
     flex: 1 1 100%;
   }
   #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-side,
-  #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-races {
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) :is(.map-races, .object-editor) {
     top: 112px;
   }
-  #map-screen .map-races {
+  #map-screen :is(.map-races, .object-editor) {
     max-height: calc(100vh - 190px);
   }
 }

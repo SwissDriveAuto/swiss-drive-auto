@@ -49,7 +49,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 const sizeText = ([w, l]: Size): string => `${w} × ${l} m`;
 
 export class ObjectEditor implements MapOverlay {
-  readonly panel = el('div', { className: 'map-panel map-races object-editor', hidden: true });
+  readonly panel = el('div', { className: 'map-panel object-editor', hidden: true });
   redraw?: () => void;
   private readonly host: ObjectEditorHost;
   private readonly picker: ObjectPicker;

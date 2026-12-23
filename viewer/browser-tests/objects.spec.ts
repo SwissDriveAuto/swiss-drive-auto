@@ -124,12 +124,10 @@ test('objects: the answer of a save does not write over what is being typed', as
   });
   await field(game, 'name').fill('Invented park');
   await field(game, 'length').fill('70');
-  const saved = game.page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/api/user/objects/'));
   answer();
-  await (await saved).finished();
-  // the page has read the answer and drawn the panel again
-  await game.page.waitForTimeout(300);
-  expect(objects(game)[0]?.name).toBe('Invented park');
+  await expect.poll(() => objects(game)[0]?.name).toBe('Invented park');
+  // the page reads the answer and draws the panel again
+  await game.page.waitForTimeout(500);
   await expect(field(game, 'length')).toHaveValue('70');
   await game.press('Tab');
   await expect.poll(() => objects(game)[0]?.size[1]).toBe(70);

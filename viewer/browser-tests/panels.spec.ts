@@ -7,6 +7,7 @@ import { expect, test, text, type Game } from './game.ts';
 const PANELS: { name: string; box: string; open(game: Game): Promise<unknown> }[] = [
   { name: 'the settings', box: '.settings-panel', open: (game) => game.press('Comma') },
   { name: 'the map', box: '#map-screen .map-side', open: async (game) => { await game.press('Escape'); await game.openMap(530, -60, 0.8); } },
+  { name: 'the tool for objects', box: '.object-editor', open: async (game) => { await game.page.locator('.map-top-line button[aria-haspopup=menu]').click(); await game.page.getByRole('menuitem').first().click(); } },
   { name: 'the list of races', box: '.map-races', open: (game) => game.page.locator('.map-races-button').click() },
   { name: 'one race', box: '.race-picked', open: (game) => game.page.locator('.race-table .race-title').click() },
   { name: 'the race editor', box: '.map-races', open: (game) => game.page.locator('.race-picked .race-actions button').nth(4).click() },
