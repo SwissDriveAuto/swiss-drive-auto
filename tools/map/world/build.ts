@@ -39,7 +39,7 @@ import { OBJECTS_FILES } from './objects-format.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 16, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 4, address: 2, dhm25: 1, 'roads-national': 15, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 16, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 5, address: 2, dhm25: 1, 'roads-national': 15, 'address-national': 2 } as const;
 
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
 const PAVEMENTS_VERSION = 2;

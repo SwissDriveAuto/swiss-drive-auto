@@ -19,6 +19,8 @@ const SAME_LINE = 1.5;
 const VERGE = 0.5;
 /** And is moved at most this far, m. */
 const MOVE_REACH = 8;
+/** A bus stop on a one-way road farther, from one side of it to the other, m. */
+const STOP_REACH = 12;
 /** Two roads this far apart in height cross each other on a bridge, m (a drawn line keeps the heights of its line of swissTLM3D). */
 const SAME_HEIGHT = 2;
 /** Parallel crossings closer than this are one, m: a road mapped as two carriageways and drawn as one has two. */
@@ -247,8 +249,25 @@ function beside(o: MappedObject, open: readonly NetLine[], buildings: readonly P
       .map((line) => ({ line, ...projectOnLine(line, [...p]) }))
       .filter(({ line, d }) => d < line.hw + clear - 1e-6)
       .sort((a, b) => a.line.hw - a.d - (b.line.hw - b.d))[0];
-  let on = over(at);
   let first: P | undefined;
+  let reach = MOVE_REACH;
+  if (o.kind === 'bus-stop' && o.direction !== null) {
+    // on a one-way road: beyond the right edge, also when the drawn road lies beside the mapped one
+    const travel = (o.direction * Math.PI) / 180;
+    first = [Math.cos(travel), -Math.sin(travel)];
+    reach = STOP_REACH;
+    const road = open
+      .filter(isStreet)
+      .map((line) => ({ line, ...projectOnLine(line, [o.e, o.n]) }))
+      .filter(({ line, s, d }) => d <= MOVE_REACH && angleBetween(bearing(directionAt(line, s)), travel) <= PARALLEL)
+      .reduce<{ line: NetLine; s: number; d: number } | undefined>((a, b) => (a && a.d <= b.d ? a : b), undefined);
+    if (road) {
+      const c = pointAt(road.line, road.s);
+      const far = road.line.hw + Math.max(VERGE, clear);
+      if ((at[0] - c[0]) * first[0] + (at[1] - c[1]) * first[1] < far) at = [c[0] + first[0] * far, c[1] + first[1] * far];
+    }
+  }
+  let on = over(at);
   for (let i = 0; on && i < pushes; i++, on = over(at)) {
     const c = pointAt(on.line, on.s);
     const dir = directionAt(on.line, on.s);
@@ -260,9 +279,9 @@ function beside(o: MappedObject, open: readonly NetLine[], buildings: readonly P
     const far = on.line.hw + Math.max(VERGE, clear);
     at = [c[0] + out[0] * far, c[1] + out[1] * far];
   }
-  if (on || distance(at, [o.e, o.n]) > MOVE_REACH) return 'on-road';
+  if (on || distance(at, [o.e, o.n]) > reach) return 'on-road';
   if (inBuilding(at, buildings)) return 'in-building';
-  if (o.direction !== null) return { o, at, heading: (o.direction * Math.PI) / 180 };
+  if (o.direction !== null && o.kind !== 'bus-stop') return { o, at, heading: (o.direction * Math.PI) / 180 };
   if (!looks) return { o, at };
   let street: { line: NetLine; s: number; d: number } | undefined;
   for (const line of open) {

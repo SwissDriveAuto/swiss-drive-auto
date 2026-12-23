@@ -29,7 +29,7 @@ export interface MappedObject {
   n: number;
   /** The swissTLM3D line of the road it is on; null for one beside the road, or when the road has no match. */
   uuid: string | null;
-  /** Compass direction, degrees clockwise from north. A crossing: of its OpenStreetMap road, 0 to 180. A traffic light: the way its traffic drives. A lamp, a bench: where it points, if OpenStreetMap says so. */
+  /** Compass direction, degrees clockwise from north. A crossing: of its OpenStreetMap road, 0 to 180. A traffic light: the way its traffic drives. A bus stop on a one-way road, without a platform: the same. A lamp, a bench: where it points, if OpenStreetMap says so. */
   direction: number | null;
   /** A crossing: whether it is painted. */
   marked: boolean | null;
