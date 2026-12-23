@@ -21,6 +21,8 @@ export interface BenchmarkOptions {
   route?: string;
   /** The sweep's kinds of object (default all; `[]`: the baselines only). */
   items?: readonly SweepItem[];
+  /** Seconds of each part (default 60; the sweep's steps 20): shorter for a quick check, whose numbers compare only with runs of the same length. */
+  seconds?: number;
   /** Save the report (default true). */
   save?: boolean;
   /** Added to the report's header (`header.extra`). */
@@ -118,7 +120,8 @@ interface Leg {
 const pathInfo = (pts: readonly number[], length: number): PartReport['path'] => ({ length: Math.round(length), start: [Math.round(pts[0]!), Math.round(pts[1]!)], end: [Math.round(pts[pts.length - 3]!), Math.round(pts[pts.length - 2]!)] });
 
 function partLeg(p: BenchPart, seconds = p.seconds): Leg {
-  return { name: p.name, mode: p.mode, seconds, pose: (t) => partPose(p, t), waits: p.mode === 'drive', path: pathInfo(p.path.pts, Math.min(p.path.length, p.speed * seconds)) };
+  seconds = Math.max(1, seconds);
+  return { name: p.name, mode: p.mode, seconds, pose: (t) => partPose(p, t), waits: p.mode === 'drive', path: pathInfo(p.path.pts, p.path.length) };
 }
 
 /** A report's id: its kind and the time, `run-20261223-140512`. */
@@ -284,9 +287,9 @@ export class Benchmark {
     const { parts, missing } = chooseParts(data.manifest, data.graph);
     if (missing.length) console.warn(`[viewer] benchmark: ${missing.join('; ')}`);
     if (!parts.length) throw new Error(missing.join('; '));
-    if (opts.kind !== 'sweep') return parts.map((p) => ({ leg: partLeg(p), passes: twice(p.name === 'fast', partLeg(p).path) }));
+    if (opts.kind !== 'sweep') return parts.map((p) => partLeg(p, opts.seconds)).map((leg) => ({ leg, passes: twice(leg.name === 'fast', leg.path) }));
     const part = parts.find((p) => p.name === 'town') ?? parts[0]!;
-    const leg = partLeg(part, SWEEP_SECONDS);
+    const leg: Leg = { ...partLeg(part, opts.seconds ?? SWEEP_SECONDS), name: 'sweep' };
     const step = (off?: SweepItem) => ({ record: true, opts: { ...(off ? { off } : {}), path: leg.path }, ...(off ? { off } : {}) });
     const items = (opts.items ?? SWEEP_ITEMS).filter((i) => i !== 'antialias');
     // a pass that loads the tiles, the baseline, each kind off, the baseline again

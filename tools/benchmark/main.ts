@@ -33,6 +33,8 @@ Options of run:
   --user <dir>       The user folder (USER_DIR). Use a copy, never your own one.
   --sweep            The sweep instead: what each kind of object costs (antialiasing in a second start).
   --route <id>       An own route instead (recorded while playing, in the user folder's routes/).
+  --seconds <n>      Seconds of each part (default 60, the sweep's steps 20): a quick check compares only with
+                     runs of the same length.
   --at <E,N>         Start the game over this point (the route does not depend on it).
   --url <url>        Use a viewer server that already runs instead of starting one.
   --port <n>         Port of the server it starts (default 5190).
@@ -173,10 +175,11 @@ async function runBenchmark(values: Record<string, string | boolean | undefined>
       await context.close();
       return report;
     };
-    let report = await play('', { kind, ...(str('route') ? { route: str('route') } : {}), extra });
+    const seconds = str('seconds') ? { seconds: Number(str('seconds')) } : {};
+    let report = await play('', { kind, ...seconds, ...(str('route') ? { route: str('route') } : {}), extra });
     if (kind === 'sweep') {
       // antialiasing is chosen when the game starts: the baselines once more in a start without it
-      const without = await play('antialias=0', { kind: 'sweep', items: [], save: false, extra });
+      const without = await play('antialias=0', { kind: 'sweep', items: [], save: false, ...seconds, extra });
       report = withAntialias(report, without);
       const context = await browser.newContext({ ignoreHTTPSErrors: true });
       const page = await context.newPage();
@@ -210,6 +213,7 @@ export async function run(argv: string[], log: Log = (...lines: string[]) => lin
       sweep: { type: 'boolean' },
       route: { type: 'string' },
       at: { type: 'string' },
+      seconds: { type: 'string' },
       url: { type: 'string' },
       port: { type: 'string' },
       size: { type: 'string' },

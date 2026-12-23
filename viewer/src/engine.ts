@@ -47,7 +47,11 @@ export type {
   TabRace,
   BeforeRunEvent,
   BeforeRunHook,
+  BenchmarkFinishedEvent,
 } from './plugins.ts';
+export type { BenchmarkOptions } from './benchmark-run.ts';
+export { publicReport as publicBenchmark, SWEEP_ITEMS } from './benchmark-report.ts';
+export type { BenchmarkReport, BenchmarkHeader, PartReport as BenchmarkPart, SecondRow as BenchmarkRow, SweepRow, SweepItem } from './benchmark-report.ts';
 
 export { PackageSource } from './world-package.ts';
 export type { TileSource, FetchOptions, SourceCredits } from './world-package.ts';

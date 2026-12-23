@@ -2154,7 +2154,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         pixelRatio: renderer.getPixelRatio(),
         devicePixelRatio: window.devicePixelRatio,
         quality: graphics.quality,
-        settings: { ...effectiveOptions(settings, urlSettings), buildingStyle, groundLook: worldPkg?.look ?? null },
+        settings: { ...effectiveOptions(settings, urlSettings), buildingStyle, groundShown: worldPkg?.look ?? null },
         map: { revision: m ? mapRevision(JSON.stringify([m.raceBuild ?? null, m.totals, stamp.data])) : 'none', blocks: m?.raceBuild?.length ?? (m ? 1 : 0), data: stamp.data },
         game: ENGINE_API_VERSION,
       };
