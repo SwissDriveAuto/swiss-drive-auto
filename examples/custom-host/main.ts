@@ -4,7 +4,8 @@
  * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in
  * the start panel, a box after a finish, a corner line, a loading screen of its own with one of the player's keys, a log of every finish, and made-up race stats and leaderboards
  * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
- * and a "Popular" tab built with the engine's `raceTable`.
+ * and a "Popular" tab built with the engine's `raceTable`. When the server has a house package, its files come from
+ * URLs that a function of this host gives (`houseUrls`).
  */
 import {
   controlText,
@@ -20,6 +21,7 @@ import {
   startGame,
   type GameHandle,
   type GamePlugin,
+  type HouseSource,
   type LoadingScreen,
   type RaceDoc,
   type RaceFinishedEvent,
@@ -171,11 +173,26 @@ function loadingScreen(): LoadingScreen {
   };
 }
 
+/**
+ * The URL of each file of the house. A real host asks its server here for a signed URL of each `key`, and for new ones
+ * when `renew` is set (the old ones have expired); this one only adds a made-up token to the dev server's addresses.
+ */
+const houseUrls: HouseSource['resolve'] = async (files, _signal, opts) => {
+  const token = opts?.renew ? 'example-renewed' : 'example';
+  return new Map(files.map((f) => [f.key, new URL(`./house/${f.key}?token=${token}`, location.href).href]));
+};
+
+/** Whether the dev server serves a house (the sample house without MAP_DIR, or the one of HOUSE_DIR). */
+const served = (await fetch('./packages.json')
+  .then((r) => r.json())
+  .catch(() => ({}))) as { house?: boolean; interior?: boolean };
+
 const store = new MemoryUserStore();
 const handle = await startGame({
   container: document.getElementById('game')!,
   gameName: 'Example Drive',
   source: new PackageSource('./map/'),
+  ...(served.house ? { house: { resolve: houseUrls, interior: !!served.interior } } : {}),
   userStore: store,
   // settings last for the visit only; no imagery and no removals, as a hosted game might run
   features: { imagery: false, removals: false, xr: false, addresses: true },

@@ -477,7 +477,7 @@ From the console: `await vt.measure(30000)` returns the same summary; `vt.stats(
 
 ### Modules
 
-- `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files.
+- `src/manifest.ts` reads `manifest.json` and resolves the plan and GLB files; `src/house-package.ts` reads and checks a package from URLs a host gives (`house: { resolve }`, [ENGINE.md](ENGINE.md)).
 - `src/scenery.ts` is what the viewer needs from a world package; `src/tiles.ts` chooses the world tiles to draw, load and unload (pure, tested); `src/world-package.ts` streams them (loads, uploads, visibility, disposal, collision, house cut).
 - `src/terrain-cut.ts` cuts the terrain under the house out of the ground material; `src/placement.ts` places the house in the world frame; `src/world.ts` combines the collision parts.
 - `src/materials.ts` gives every surface node its own `MeshLambertMaterial` (P1b paints single wall sides) and switches between colours by node `kind` and the plan finishes.
