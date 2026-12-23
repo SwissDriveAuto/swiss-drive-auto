@@ -108,6 +108,13 @@ export function evenRims(count: number, cm = NO_RIM): BufferAttribute {
   return new BufferAttribute(data, 4, true);
 }
 
+/** A hash of two integers. */
+const mix = (a: number, b: number): number => {
+  const h = Math.imul(a ^ (a >>> 15), 0x9e3779b1) + b;
+  const g = Math.imul(h ^ (h >>> 13), 0x85ebca6b);
+  return g ^ (g >>> 16);
+};
+
 /**
  * The `RIM` attribute of a tile's roofs: per corner the distance to each edge
  * of its triangle that no other triangle shares, so it is right at every
@@ -118,42 +125,59 @@ export function snowRims(g: BufferGeometry): BufferAttribute | undefined {
   const p = g.getAttribute('position').array;
   const corners = p.length / 3;
   if (corners % 3 || (g.index && g.index.count !== corners)) return undefined;
-  // the corners by place, to the centimetre: equal places get one number
+  // the corners by place, to the centimetre: equal places get one number (open addressing: a Map takes tens of milliseconds for a large tile)
   const slots = 2 ** Math.ceil(Math.log2(corners * 2 + 2));
+  const mask = slots - 1;
   const table = new Int32Array(slots).fill(-1);
   const place = new Int32Array(corners);
   const q = new Int32Array(corners * 3);
   for (let i = 0; i < q.length; i++) q[i] = Math.round(p[i]! * 100);
   for (let c = 0; c < corners; c++) {
-    const [x, y, z] = [q[c * 3]!, q[c * 3 + 1]!, q[c * 3 + 2]!];
-    let s = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & (slots - 1);
-    for (; table[s]! >= 0; s = (s + 1) & (slots - 1)) {
+    const x = q[c * 3]!;
+    const y = q[c * 3 + 1]!;
+    const z = q[c * 3 + 2]!;
+    let s = mix(mix(x, y), z) & mask;
+    for (; table[s]! >= 0; s = (s + 1) & mask) {
       const o = table[s]! * 3;
       if (q[o] === x && q[o + 1] === y && q[o + 2] === z) break;
     }
     if (table[s]! < 0) table[s] = c;
     place[c] = table[s]!;
   }
-  // how many triangles have each edge
-  const shared = new Map<number, number>();
-  const edge = (a: number, b: number): number => Math.min(place[a]!, place[b]!) * corners + Math.max(place[a]!, place[b]!);
-  for (let t = 0; t < corners; t += 3) for (let k = 0; k < 3; k++) {
-    const e = edge(t + k, t + ((k + 1) % 3));
-    shared.set(e, (shared.get(e) ?? 0) + 1);
+  // the edges the same way, edge `c` from corner c to the next one of its triangle; and whether another triangle has it
+  table.fill(-1);
+  const next = (c: number): number => (c % 3 === 2 ? c - 2 : c + 1);
+  const shared = new Uint8Array(corners);
+  for (let c = 0; c < corners; c++) {
+    const a = place[c]!;
+    const b = place[next(c)]!;
+    let s = mix(Math.min(a, b), Math.max(a, b)) & mask;
+    for (; table[s]! >= 0; s = (s + 1) & mask) {
+      const o = table[s]!;
+      const oa = place[o]!;
+      const ob = place[next(o)]!;
+      if ((oa === a && ob === b) || (oa === b && ob === a)) break;
+    }
+    if (table[s]! < 0) table[s] = c;
+    else shared[c] = shared[table[s]!] = 1;
   }
   const rims = evenRims(corners);
   const out = rims.array;
-  for (let t = 0; t < corners; t += 3)
-    for (let k = 0; k < 3; k++) {
-      const [a, b, c] = [t + k, t + ((k + 1) % 3), t + ((k + 2) % 3)];
-      if (shared.get(edge(a, b))! > 1) continue;
-      const at = (i: number, d: number) => p[i * 3 + d]!;
-      const [ux, uy, uz] = [at(b, 0) - at(a, 0), at(b, 1) - at(a, 1), at(b, 2) - at(a, 2)];
-      const [vx, vy, vz] = [at(c, 0) - at(a, 0), at(c, 1) - at(a, 1), at(c, 2) - at(a, 2)];
-      const length = Math.hypot(ux, uy, uz);
-      const height = length > 0 ? Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / length : 0;
-      out[a * 4 + k] = out[b * 4 + k] = 0;
-      out[c * 4 + k] = Math.min(NO_RIM, Math.round(height * 100));
-    }
+  for (let a = 0; a < corners; a++) {
+    if (shared[a]) continue;
+    const k = a % 3;
+    const b = next(a);
+    const c = next(b);
+    const ux = p[b * 3]! - p[a * 3]!;
+    const uy = p[b * 3 + 1]! - p[a * 3 + 1]!;
+    const uz = p[b * 3 + 2]! - p[a * 3 + 2]!;
+    const vx = p[c * 3]! - p[a * 3]!;
+    const vy = p[c * 3 + 1]! - p[a * 3 + 1]!;
+    const vz = p[c * 3 + 2]! - p[a * 3 + 2]!;
+    const length = Math.sqrt(ux * ux + uy * uy + uz * uz);
+    const height = length > 0 ? Math.sqrt((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2) / length : 0;
+    out[a * 4 + k] = out[b * 4 + k] = 0;
+    out[c * 4 + k] = Math.min(NO_RIM, Math.round(height * 100));
+  }
   return rims;
 }

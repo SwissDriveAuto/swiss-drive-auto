@@ -856,7 +856,7 @@ export class WorldStreamer implements Scenery {
     return style;
   }
 
-  /** Gives the roofs of one more building tile in view the edges its snow stops at (a few milliseconds per tile, so one per frame; nothing without snow). */
+  /** Gives the roofs of one more building tile in view the edges its snow stops at (about a millisecond per tile, up to 14 ms for the largest, so one per frame; nothing without snow). */
   private rimRoofs(): void {
     for (const it of this.items.values()) {
       if (it.kind !== 'buildings' || it.rims || it.state !== 'ready' || !it.object?.visible) continue;
