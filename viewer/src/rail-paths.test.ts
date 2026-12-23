@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { RAILS_FORMAT, type RailPath, type RailsFile } from '../../tools/map/world/rails-format.ts';
+import { checkRails, lineOf, placeOn, RailNet, spanAt } from './rail-paths.ts';
+import { bedGeometry, railGeometry, trackTiles } from './rail-tracks.ts';
+
+/** A path through [x, z] points in metres at 100 m height. */
+const path = (points: [number, number][], more: Partial<RailPath> = {}): RailPath => ({ points: points.flatMap(([x, z]) => [x * 100, 10000, z * 100]), kind: 'main', spans: [], switches: [], ...more });
+const file = (paths: RailPath[], more: Partial<RailsFile> = {}): RailsFile => ({ format: RAILS_FORMAT, version: 1, x0: 0, z0: 0, paths, stations: [], ...more });
+
+describe('rail paths in the viewer', () => {
+  it('finds the place and an even direction along a line', () => {
+    const l = lineOf([0, 10, 0, 100, 11, 0, 200, 12, 10]);
+    const p = placeOn(l, 50);
+    assert.deepEqual([p.x, p.y, p.z], [50, 10.5, 0]);
+    assert.ok(Math.abs(p.slope - 0.01) < 1e-9);
+    let last = placeOn(l, 0);
+    for (let d = 1; d <= l.length; d++) {
+      const q = placeOn(l, d);
+      assert.ok(Math.abs(Math.hypot(q.dx, q.dz) - 1) < 1e-9);
+      assert.ok(Math.abs(q.dz - last.dz) < 0.003, `turn at ${d}`);
+      last = q;
+    }
+    assert.deepEqual([placeOn(l, -5).x, placeOn(l, 999).x], [0, 200]);
+  });
+
+  it('reads the files of several blocks into one frame and refuses another file', () => {
+    const net = new RailNet([file([path([[0, 0], [10, 0]])]), file([path([[0, 0], [10, 0]])], { x0: 500, z0: 20, stations: [{ name: 'Musterwil', stops: [{ path: 0, at: 5 }] }] })]);
+    assert.deepEqual([net.tracks[1]!.x[0], net.tracks[1]!.z[0]], [500, 20]);
+    assert.deepEqual(net.stations, [{ name: 'Musterwil', stops: [{ track: 1, at: 5 }] }]);
+    assert.throws(() => checkRails({ format: 'yourmap-tunnels', version: 1, paths: [], stations: [] }));
+  });
+
+  it('says what the track lies on', () => assert.deepEqual([5, 15, 20].map((d) => spanAt([[10, 20, 'tunnel']], d)), [undefined, 'tunnel', undefined]));
+});
+
+describe('rail tracks', () => {
+  const net = new RailNet([file([path([[10, 10], [1010, 10]], { spans: [[200, 400, 'tunnel'], [600, 700, 'bridge'], [800, 900, 'street']] })])]);
+  const tiles = [...trackTiles(net).values()];
+
+  it('puts every part of the track outside the tunnels in one tile', () => {
+    const parts = tiles.flatMap((t) => t.parts);
+    assert.ok(Math.abs(parts.reduce((s, p) => s + p.to - p.from, 0) - 800) < 1e-6);
+    assert.ok(parts.every((p) => p.to <= 200 || p.from >= 400));
+    assert.ok(tiles.length <= 4);
+  });
+
+  it('makes beds, decks on bridges and rails whose faces look outwards', () => {
+    let deck = 0;
+    for (const t of tiles) {
+      const g = bedGeometry(t);
+      if (g.deck) deck++;
+      for (const m of [g.bed, g.deck, railGeometry(t)]) {
+        if (!m) continue;
+        const [p, n, idx] = [m.getAttribute('position'), m.getAttribute('normal'), m.getIndex()!];
+        for (let i = 0; i < idx.count; i += 3) {
+          const [a, b, c] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
+          const u = [p.getX(b) - p.getX(a), p.getY(b) - p.getY(a), p.getZ(b) - p.getZ(a)] as const;
+          const v = [p.getX(c) - p.getX(a), p.getY(c) - p.getY(a), p.getZ(c) - p.getZ(a)] as const;
+          const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]] as const;
+          assert.ok(f[0] * n.getX(a) + f[1] * n.getY(a) + f[2] * n.getZ(a) > 0);
+          // up on top, or away from the middle of the track
+          assert.ok(n.getY(a) > -0.01 || p.getY(a) < 99.5);
+        }
+      }
+    }
+    assert.ok(deck > 0);
+  });
+});

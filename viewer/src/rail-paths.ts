@@ -1,0 +1,129 @@
+/**
+ * The railway tracks of a world package (`yourmap-rails` files, tools/map/world/rails-format.ts) as the viewer uses them:
+ * the paths in the world frame, the place and the direction at a distance along one, and the way a train takes from a
+ * place on a track to both sides, over the switches where its track runs into another and over the borders of the blocks.
+ * Pure: no three.js.
+ */
+import { isFormat } from '../../tools/lib/format-id.ts';
+import { RAILS_FORMAT, RAILS_VERSION, type RailPath, type RailsFile, type RailSpanKind } from '../../tools/map/world/rails-format.ts';
+
+/** Checks a parsed rails file. */
+export function checkRails(v: unknown): RailsFile {
+  const f = v as RailsFile;
+  if (!f || !isFormat(f.format, RAILS_FORMAT) || f.version !== RAILS_VERSION || !Array.isArray(f.paths) || !Array.isArray(f.stations)) throw new Error('rails: not a rails file');
+  return f;
+}
+
+/** A line with heights and the distance along it, m. */
+export interface Line {
+  x: Float64Array;
+  y: Float64Array;
+  z: Float64Array;
+  /** Horizontal distance from the first point. */
+  s: Float64Array;
+  length: number;
+}
+
+/** A place on a line and the unit direction of growing `s` in plan; `slope`: the rise per metre. */
+export interface Place {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+  slope: number;
+}
+
+export interface Track extends Line, Pick<RailPath, 'kind' | 'narrow' | 'spans' | 'switches'> {}
+
+export interface StationStop {
+  track: number;
+  at: number;
+  platform?: [from: number, to: number];
+}
+
+export interface Station {
+  name: string;
+  stops: StationStop[];
+}
+
+/** The part of a line that a distance lies on: the index of its first point. */
+export function segmentAt(s: Float64Array, d: number): number {
+  let lo = 0;
+  let hi = s.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (s[mid]! <= d) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** The unit direction at a point of the line: between those of the parts on both sides, the shorter one counting more. */
+function directionAt(l: Line, i: number): [number, number] {
+  const last = l.s.length - 1;
+  const part = (k: number): [number, number, number] => {
+    const d = l.s[k + 1]! - l.s[k]! || 1e-9;
+    return [(l.x[k + 1]! - l.x[k]!) / d, (l.z[k + 1]! - l.z[k]!) / d, d];
+  };
+  const p = part(Math.max(0, i - 1));
+  const q = part(Math.min(last - 1, i));
+  const w = q[2] / (p[2] + q[2]);
+  return [p[0] * w + q[0] * (1 - w), p[1] * w + q[1] * (1 - w)];
+}
+
+/** The place at `d` m along a line (held at its ends); the direction turns evenly from point to point. */
+export function placeOn(l: Line, d: number, out: Place = { x: 0, y: 0, z: 0, dx: 1, dz: 0, slope: 0 }): Place {
+  const at = Math.min(l.length, Math.max(0, d));
+  const i = segmentAt(l.s, at);
+  const len = l.s[i + 1]! - l.s[i]! || 1e-9;
+  const t = (at - l.s[i]!) / len;
+  const [ax, az] = directionAt(l, i);
+  const [bx, bz] = directionAt(l, i + 1);
+  const dx = ax + (bx - ax) * t;
+  const dz = az + (bz - az) * t;
+  const n = Math.hypot(dx, dz) || 1;
+  out.x = l.x[i]! + (l.x[i + 1]! - l.x[i]!) * t;
+  out.y = l.y[i]! + (l.y[i + 1]! - l.y[i]!) * t;
+  out.z = l.z[i]! + (l.z[i + 1]! - l.z[i]!) * t;
+  out.dx = dx / n;
+  out.dz = dz / n;
+  out.slope = (l.y[i + 1]! - l.y[i]!) / len;
+  return out;
+}
+
+/** A line through points `[x, y, z, …]`, each point once. */
+export function lineOf(p: ArrayLike<number>): Line {
+  const n = p.length / 3;
+  const l = { x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n), s: new Float64Array(n), length: 0 };
+  for (let i = 0; i < n; i++) {
+    l.x[i] = p[3 * i]!;
+    l.y[i] = p[3 * i + 1]!;
+    l.z[i] = p[3 * i + 2]!;
+    if (i) l.s[i] = l.s[i - 1]! + Math.hypot(l.x[i]! - l.x[i - 1]!, l.z[i]! - l.z[i - 1]!);
+  }
+  l.length = l.s[n - 1] ?? 0;
+  return l;
+}
+
+/** What a line lies on at `d`. */
+export function spanAt(spans: RailPath['spans'], d: number): RailSpanKind | undefined {
+  for (const [from, to, kind] of spans) if (d >= from && d < to) return kind;
+  return undefined;
+}
+
+export class RailNet {
+  readonly tracks: Track[] = [];
+  readonly stations: Station[] = [];
+
+  constructor(files: readonly RailsFile[]) {
+    for (const f of files) {
+      const first = this.tracks.length;
+      for (const p of f.paths) {
+        const points = p.points.map((v, i) => v / 100 + (i % 3 === 0 ? f.x0 : i % 3 === 2 ? f.z0 : 0));
+        this.tracks.push({ ...lineOf(points), kind: p.kind, ...(p.narrow ? { narrow: true as const } : {}), spans: p.spans, switches: p.switches });
+      }
+      for (const st of f.stations) this.stations.push({ name: st.name, stops: st.stops.map(({ path, ...o }) => ({ track: first + path, ...o })) });
+    }
+  }
+}

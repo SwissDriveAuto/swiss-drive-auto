@@ -104,8 +104,11 @@ import type { Bridge } from './bridge.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import { checkRails, RailNet } from './rail-paths.ts';
+import { RailTracks } from './rail-tracks.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
+import type { RailsFile } from '../../tools/map/world/rails-format.ts';
 import type { BuildingStyle, DriveRoads, GroundLookId, Scenery } from './scenery.ts';
 import { boxDistance, boxDistanceXz, imageryOwner, layerTiles, planUnload, selectLayer, selectTerrain, terrainPositionBytes, textureBytes, TileTree, type Box3Like, type LayerTile, type Resident, type TileNode } from './tiles.ts';
 import type { CompositeWorld } from './world.ts';
@@ -525,6 +528,10 @@ export class WorldStreamer implements Scenery {
   private readonly streetObjects = new StreetObjects();
   /** The road tunnels, in packages that have them (or a world that may grow). */
   readonly tunnels: Tunnels | undefined;
+  /** The railway tracks, in packages that have them, once their files are read. */
+  rails: RailNet | undefined;
+  private tracks: RailTracks | undefined;
+  private readonly railFiles = new Map<string, RailsFile | undefined>();
   /** The tunnel files read so far, in manifest order (undefined while one is on its way or could not be read). */
   private readonly tunnelFiles = new Map<string, TunnelsFile | undefined>();
   /** Root tiles of joined blocks whose terrain has not loaded yet: not ground to stand on (`outside`, `nearestInside`). */
@@ -707,6 +714,7 @@ export class WorldStreamer implements Scenery {
       opts.world.add({ name: 'tunnels', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => tunnels.collision() });
       this.readTunnels(m.tunnels?.files ?? []);
     }
+    this.readRails(m.rails?.files ?? []);
   }
 
   /** Reads tunnel files not read yet and sets the portals of all once they are in. */
@@ -733,6 +741,36 @@ export class WorldStreamer implements Scenery {
         const file = this.tunnelFiles.get(f);
         if (file) this.clearGrowth(tunnels.growthAt(file));
       }
+    });
+  }
+
+  /** Reads rail files not read yet, and makes the tracks again from all; a package without any never gets the layer. */
+  private readRails(files: readonly string[]): void {
+    const fresh = files.filter((f) => !this.railFiles.has(f));
+    if (!fresh.length) return;
+    for (const f of fresh) this.railFiles.set(f, undefined);
+    void Promise.all(
+      fresh.map(async (f) => {
+        try {
+          const buf = await this.source.fetch(f);
+          if (buf) this.railFiles.set(f, checkRails(JSON.parse(new TextDecoder().decode(buf))));
+        } catch (err) {
+          // read again when the world grows next
+          this.railFiles.delete(f);
+          if (!this.closed) console.warn(`[world] ${f}:`, err);
+        }
+      }),
+    ).then(() => {
+      if (this.closed) return;
+      if (!this.tracks) {
+        this.tracks = new RailTracks((m) => {
+          this.opts.graphics.snowOn(m);
+          this.opts.graphics.fadeAtEdge(m);
+        }, this.opts.renderer.capabilities.getMaxAnisotropy());
+        this.root.add(this.tracks.root);
+      }
+      this.rails = new RailNet([...this.railFiles.values()].filter((f): f is RailsFile => !!f));
+      this.tracks.setNet(this.rails);
     });
   }
 
@@ -769,6 +807,7 @@ export class WorldStreamer implements Scenery {
     this.setObjectTiles(m);
     this.hasRoads = this.roadTiles.length > 0;
     this.readTunnels(m.tunnels?.files ?? []);
+    this.readRails(m.rails?.files ?? []);
     return added;
   }
 
@@ -1562,6 +1601,7 @@ export class WorldStreamer implements Scenery {
 
     this.applyVisibility(wanted, p, focal);
     this.tunnels?.update(this.camPos.x, this.camPos.z, TUNNEL_BUILD_MS);
+    this.tracks?.update(this.camPos, this.opts.quality());
     if (this.plantsTrees) {
       const tb = TREE_BUDGETS[this.opts.quality()];
       // planting shares about 2 ms per frame, the 3D trees first
@@ -2101,6 +2141,7 @@ export class WorldStreamer implements Scenery {
     this.lights.dispose();
     this.grass.dispose();
     this.tunnels?.dispose();
+    this.tracks?.dispose();
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();
     this.roadMats.dispose();
