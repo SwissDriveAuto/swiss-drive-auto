@@ -91,7 +91,7 @@ Every wall is also clipped to the roof underside wherever a roof part covers it.
 
 **Openings** — attached to a wall: `type` (`door`, `window`, `opening`), `offset` (wall start to the opening's centre, along the wall), `width`, `height`, `sill` (above the level floor). The builder cuts a hole; there are no frames or glass yet.
 
-**Rooms** — optional: `level`, `name`, `outline`. Metadata only for now.
+**Rooms** — optional: `level`, `name`, `outline`. The viewer shows the name of the room one is in (the location line, [`viewer/README.md`](../viewer/README.md#location-and-coordinates)); `build` does not use rooms.
 
 **Slabs** — `level`, `outline`, `holes[]` (each with an `id` and `outline`, e.g. stair openings), `floor` and `underside` finishes. The slab of a level lies below its elevation; its holes are also cut from the ceiling of the level below. The importer creates one rectangular slab per level from the walls' bounding box.
 
@@ -128,7 +128,7 @@ Node `extras` carry `kind`, `id` (and `side`, `stair`, `material` where relevant
 - Wall joins are simple: an end that lies on another wall's centre line is extended by half that wall's thickness, and wall ends inside another wall get no end face. Corners overlap (coplanar tops can z-fight); there are no mitres.
 - Openings are plain holes; no frames, glass, doors or sills.
 - Curved and sloped Sweet Home 3D walls are imported straight with the higher height; furniture (railings included) is ignored.
-- Rooms are not used by `build`; floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
+- Rooms are not used by `build` (only the viewer reads them, for their names); floors and ceilings are per slab, not per room. `validate` does not check that rooms are closed by walls.
 - Stairs have no winders, no railings, and no headroom check.
 - Roof parts are axis-aligned rectangles (gable or lean-to); the roof underside is the visible ceiling where a level has `hasCeiling: false`.
 - The importer's slabs are bounding rectangles of the walls.
