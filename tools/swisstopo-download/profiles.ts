@@ -52,6 +52,9 @@ export interface Profile {
 /** The official directory of building addresses (Amtliches Verzeichnis der Gebäudeadressen). */
 export const ADDRESSES_COLLECTION = 'ch.swisstopo.amtliches-gebaeudeadressverzeichnis';
 
+/** The aerial imagery (SWISSIMAGE). */
+export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
+
 /**
  * The coarse national height model DHM25 (25 m matrix model, ESRI ASCII grid
  * in LV03, Switzerland and Liechtenstein), swisstopo open government data;
@@ -68,7 +71,6 @@ export const NATIONAL_HEIGHTS: DatasetSpec = {
 export const DEFAULT_CANTON = 'TI';
 
 const TERRAIN = 'ch.swisstopo.swissalti3d';
-const IMAGERY = 'ch.swisstopo.swissimage-dop10';
 
 /** The heights and imagery datasets by quality (`--heights`, `--imagery`). */
 export const HEIGHTS: Readonly<Record<string, DatasetSpec>> = {
@@ -76,8 +78,8 @@ export const HEIGHTS: Readonly<Record<string, DatasetSpec>> = {
   '0.5m': { name: 'terrain-0.5m', sources: [{ collection: TERRAIN, asset: { suffix: '.tif', gsd: 0.5 } }] },
 };
 export const IMAGERY_QUALITIES: Readonly<Record<string, DatasetSpec | undefined>> = {
-  low: { name: 'imagery-2m', sources: [{ collection: IMAGERY, asset: { suffix: '.tif', gsd: 2 } }] },
-  high: { name: 'imagery-0.1m', sources: [{ collection: IMAGERY, asset: { suffix: '.tif', gsd: 0.1 } }] },
+  low: { name: 'imagery-2m', sources: [{ collection: IMAGERY_COLLECTION, asset: { suffix: '.tif', gsd: 2 } }] },
+  high: { name: 'imagery-0.1m', sources: [{ collection: IMAGERY_COLLECTION, asset: { suffix: '.tif', gsd: 0.1 } }] },
   none: undefined,
 };
 
@@ -88,7 +90,7 @@ export const IMAGERY_QUALITIES: Readonly<Record<string, DatasetSpec | undefined>
 export function profileDatasets(profile: Profile, quality: { heights?: string; imagery?: string }): DatasetSpec[] {
   return profile.datasets.flatMap((d) => {
     if (quality.heights !== undefined && d.sources[0]?.collection === TERRAIN) return [HEIGHTS[quality.heights]!];
-    if (quality.imagery !== undefined && d.sources[0]?.collection === IMAGERY) return IMAGERY_QUALITIES[quality.imagery] ? [IMAGERY_QUALITIES[quality.imagery]!] : [];
+    if (quality.imagery !== undefined && d.sources[0]?.collection === IMAGERY_COLLECTION) return IMAGERY_QUALITIES[quality.imagery] ? [IMAGERY_QUALITIES[quality.imagery]!] : [];
     return [d];
   });
 }
