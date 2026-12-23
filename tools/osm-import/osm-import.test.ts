@@ -643,7 +643,7 @@ test('the source files keep the cuts in their manifest, and a zip of the same co
     const kept = { dataset: 'openstreetmap', collection: EXTRACT_COLLECTION, item: 'osm_2592-1200', itemDate: '', asset: 'c', size: 1, path: 'c', href: '' };
     const pkg = new SourcePackage(dir);
     await pkg.add('a', 'a', 'a.bin', Uint8Array.of(1), '2020-01-01');
-    await pkg.finish({ source: 'osm-import' }, [kept]);
+    await pkg.finish({ source: 'osm-import' }, () => [kept]);
     assert.deepEqual((await readManifest(dir))!.entries.map((e) => e.item), ['osm_2592-1200', 'a']);
     // the date and time in the zip's header: 1 January 1980, 0:00, whenever it is written
     assert.equal(Buffer.from(zipOne('a', Uint8Array.of(1, 2))).readUInt32LE(10), 0x00210000);

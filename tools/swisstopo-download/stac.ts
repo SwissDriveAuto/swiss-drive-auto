@@ -10,6 +10,9 @@ export interface StacAsset {
   'file:checksum'?: string;
   'file:size'?: number;
   'geoadmin:variant'?: string;
+  /** geodienste.ch: the MD5 of the file and when it was made. */
+  md5?: string;
+  updated?: string;
 }
 
 export interface StacItem {

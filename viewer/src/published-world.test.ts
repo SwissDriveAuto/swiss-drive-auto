@@ -1,7 +1,7 @@
 // The browser stitch (published-world.ts) over four blocks published from the synthetic corner map (tools/blocks/test-blocks.ts):
 // it must give what the local server's stitch (viewer/stitch.ts) gives for the same blocks, byte for byte.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -11,6 +11,7 @@ import { buildCornerBlocks, type CornerBlocks } from '../../tools/blocks/test-bl
 import type { NavGraphFile, PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { decodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import { TILE_FLAG_GROUND, type WorldManifest } from '../../tools/map/world/types.ts';
+import { currentCredits, OSM_CREDIT, withSurveyCredits } from '../../tools/lib/source-terms.ts';
 import { createLocalStore } from '../../tools/storage/local.ts';
 import { readBlocks, StitchedWorld } from '../stitch.ts';
 import { memoryContentCache, memoryRecords } from './content-cache.ts';
@@ -549,6 +550,41 @@ test('a resolver that signs per block revision and refuses the overview fails on
     assert.ok(merged.places.length > 0);
     assert.ok(calls.blockless > 0);
     assert.equal(calls.mixed, 0, 'block objects and the overview are never asked for together');
+  } finally {
+    w.dispose();
+  }
+});
+
+test('the credits on screen: the start block alone, then also those of a joined block across the border and its survey', async () => {
+  const mapDir = path.join(out, 'credits-map');
+  const dir = path.join(out, 'credits-published');
+  await cp(corner.mapDir, mapDir, { recursive: true });
+  const file = path.join(mapDir, '2592-1200', 'manifest.json');
+  const raw = JSON.parse(await readFile(file, 'utf8')) as WorldManifest;
+  raw.sources.push({ dataset: 'OpenStreetMap buildings', collection: 'open-data', dates: ['2026'], tiles: 1 }, { dataset: 'OpenStreetMap and ESA WorldCover', collection: 'open-data', dates: ['2026'], tiles: 1 });
+  raw.survey = { roads: [{ canton: 'TI', date: '2026-01-02' }] };
+  raw.attribution = withSurveyCredits(currentCredits(`${raw.attribution}; ${OSM_CREDIT}; ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0)`), raw.survey);
+  await writeFile(file, JSON.stringify(raw));
+  // an older block names no credit: its index does, and it opens
+  for (const id of ['2608-1184', '2608-1200']) {
+    const old = path.join(mapDir, id, 'manifest.json');
+    const { attribution: _, ...rest } = JSON.parse(await readFile(old, 'utf8')) as WorldManifest;
+    await writeFile(old, JSON.stringify(rest));
+  }
+  await publishBlocks({ mapDir, blocks: corner.blocks, store: createLocalStore({ dir, secret: 't', urlPrefix: '/' }), publicCache: true, log: () => {} });
+  const w = await openWorld('2608-1184', { fetch: folderFetch(dir) });
+  try {
+    const own = w.credits;
+    assert.equal(own.attribution, '© swisstopo');
+    await grow(w);
+    assert.equal(w.stitch.blocks.length, 4);
+    const all = w.credits;
+    for (const credit of [own.attribution, OSM_CREDIT, 'Canton Ticino (misurazione ufficiale, 2026-01-02']) assert.ok(all.attribution.includes(credit), credit);
+    for (const page of [...own.terms, 'https://www.openstreetmap.org/copyright']) assert.ok(all.terms.includes(page), page);
+    assert.ok(all.terms.some((t) => t.includes('ti.ch')));
+    assert.equal(all.licences?.[0]?.licence, 'ODbL-1.0');
+    // the manifest says the same, for a world whose source knows no credits
+    assert.equal(w.stitch.manifest.attribution, all.attribution);
   } finally {
     w.dispose();
   }

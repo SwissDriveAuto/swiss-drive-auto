@@ -99,6 +99,7 @@ body {
 #attribution {
   right: 10px;
   bottom: 10px;
+  max-width: min(720px, calc(100vw - 20px));
   padding: 3px 8px;
   font-size: 12px;
 }

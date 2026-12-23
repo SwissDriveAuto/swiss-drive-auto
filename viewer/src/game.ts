@@ -24,6 +24,7 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Plan, Vec2 } from '../../tools/house/types.ts';
 import type { Light } from 'three';
 import { prepareInterior } from './interior.ts';
+import { creditElements, mapCredits, type MapCredits } from './credits.ts';
 import { Collider } from './collider.ts';
 import { anchorWorld, houseBox, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
@@ -824,24 +825,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     return surfaces;
   }
 
-  /** The attribution line's text (without the terms links). */
-  let attributionText = '';
-
-  /** The data's credits on screen: the package's attribution and sources, the source's own credits if it has others, and its terms pages as links. */
-  function showCredits(w: WorldStreamer): void {
-    const credits = options.source?.credits;
-    attributionText = credits?.attribution && !w.attribution.includes(credits.attribution) ? `${credits.attribution} · ${w.attribution}` : w.attribution;
-    attributionEl.textContent = attributionText;
-    for (const url of credits?.terms ?? []) {
-      if (!/^https?:\/\//.test(url)) continue;
-      const a = document.createElement('a');
-      a.href = url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = t('game.credits.terms');
-      attributionEl.append(' · ', a);
-    }
-    attributionEl.hidden = false;
+  /** The data's credits on screen, of every block in the world now: its attributions and datasets, the source's own credits, and its terms pages as links. Again when the world grows. */
+  function showCredits(w: WorldStreamer): MapCredits {
+    const credits = mapCredits(w.manifest, options.source?.credits);
+    attributionEl.replaceChildren(...creditElements(credits));
+    // with a map the credits are on the map (M), not over the 3D view
+    attributionEl.hidden = !!w.manifest.map;
+    return credits;
   }
 
   /** Ends a load that `dispose` overtook (the catch below swallows it). */
@@ -959,8 +949,6 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       nav = makeNavigation(worldPkg);
       minimap.border = new BorderLine(worldPkg.source);
       minimap.border.add(worldPkg.manifest.map?.border);
-      // with a map the credits are on the map (M), not over the 3D view
-      attributionEl.hidden = !!worldPkg.manifest.map;
     }
     // the country's outline and places are in LV95: a world with its own frame lies elsewhere
     const swiss = !worldPkg || !projectionOf(worldPkg.manifest);
@@ -1040,9 +1028,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const layer = addressLayer(w);
     locationHud.setPackage(w.manifest.origin, layer, w.source, projectionOf(w.manifest));
     addressTiles = layer ? new AddressTiles(layer, w.source) : undefined;
-    nav?.setWorld(w.manifest.map);
+    const credits = showCredits(w);
+    nav?.setWorld(w.manifest.map, credits);
     minimap.border?.add(w.manifest.map?.border);
-    attributionEl.hidden = !!w.manifest.map;
     console.info(`[world] the map grew: ${w.tree.roots.length - before} more root tile(s), ${((w.extent.maxX - w.extent.minX) / 1000).toFixed(0)} × ${((w.extent.maxZ - w.extent.minZ) / 1000).toFixed(0)} km`);
   }
 
@@ -1120,15 +1108,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
-    // (open data in LV95 has no projection of its own; its datasets say so; blocks across the border hold both)
-    const open = v.manifest.sources.filter((s) => s.collection === 'open-data').length;
     return new Navigation({
       parent: container,
       map: worldPkg?.manifest.map,
       source: v.source,
-      attribution: attributionText,
-      ...(options.source?.credits?.terms ? { terms: options.source.credits.terms } : {}),
-      ...(open ? { mapSource: open === v.manifest.sources.length ? 'OpenStreetMap' : 'swissTLM3D and OpenStreetMap' } : {}),
+      credits: mapCredits(v.manifest, options.source?.credits),
       extent: v.extent,
       scene,
       player: () => {

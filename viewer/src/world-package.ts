@@ -488,7 +488,6 @@ export class WorldStreamer implements Scenery {
   readonly origin: { e0: number; n0: number };
   readonly extent: Extent;
   lowest: number;
-  attribution: string;
   private readonly hiddenIds = new Set<string>();
   readonly hasBuildingColours = true;
   readonly hasFacades = true;
@@ -612,7 +611,6 @@ export class WorldStreamer implements Scenery {
     this.origin = m.origin;
     this.extent = { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ };
     this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
-    this.attribution = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
     this.buildingTiles = layerTiles(m, m.buildings);
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
@@ -710,7 +708,6 @@ export class WorldStreamer implements Scenery {
     // in place: the driving keeps a reference to the extent as its bounds
     Object.assign(this.extent, { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ });
     this.lowest = Math.min(...m.terrain.tiles.filter((t) => t[0] === 0).map((t) => t[3]));
-    this.attribution = `Geodata ${m.attribution} (${m.sources.map((s) => `${s.dataset} ${s.dates.join('/')}`).join(', ')})`;
     this.buildingTiles = layerTiles(m, m.buildings);
     this.farTiles = layerTiles(m, m.buildingsFar);
     this.roadTiles = layerTiles(m, m.roads);
