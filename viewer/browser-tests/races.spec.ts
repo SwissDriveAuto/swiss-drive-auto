@@ -202,10 +202,10 @@ test.describe('races', () => {
   });
 
   test('gates on a bridge and in a tunnel are passed on the road, not on what is above or below', async ({ game }) => {
-    for (const [id, y, from, middle, to] of [['bridge', -600, -100, 50, 130], ['tunnel', 600, -280, -180, -130]] as const) {
+    for (const [id, y, from, middle, to] of [['bridge', -600, -40, 50, 100], ['tunnel', 600, -250, -200, -170]] as const) {
       game.addRace({ id, name: id, start: gate(from, y), checkpoints: [gate(middle, y)], finish: gate(to, y) });
     }
-    for (const [id, y, from] of [['bridge', -600, -100], ['tunnel', 600, -280]] as const) {
+    for (const [id, y, from] of [['bridge', -600, -40], ['tunnel', 600, -250]] as const) {
       await game.open({ x: from, y: y - 5 });
       await expect(prompt(game)).toContainText(id);
       await game.press('Enter');
