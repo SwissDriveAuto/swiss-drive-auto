@@ -310,7 +310,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   let swiss: readonly Row[] = [];
   if (strip) {
     const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead);
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead, crossesEdge(lv95Area(strip.build).cells));
       graded = n.roads;
       swiss = swissRoads(file, strip.rects, strip.border);
       log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
