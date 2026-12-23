@@ -616,7 +616,7 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
 
 /** The credits of a published index as the place overview needs them; throws when they are malformed. An index without `licences` has none. */
 function checkCredits(c: unknown): { attribution: string; licences: LayerLicence[] } {
-  const licences = isObject(c) ? (c.licences ?? []) : undefined;
+  const licences = isObject(c) ? (c.licences === undefined ? [] : c.licences) : undefined;
   const isLicence = (l: unknown): boolean => isObject(l) && typeof l.licence === 'string' && typeof l.url === 'string' && Array.isArray(l.layers) && l.layers.every((x) => typeof x === 'string');
   if (!isObject(c) || typeof c.attribution !== 'string' || !Array.isArray(licences) || !licences.every(isLicence)) throw new Error('place overview: its credits are malformed');
   return { attribution: c.attribution, licences: licences as LayerLicence[] };

@@ -230,6 +230,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   // the imagery of every cell first, so an area no scene holds data over stops the tool before a file is written
   const images = new Map<string, NonNullable<ReturnType<typeof imageCell>>>();
   const sum = { rgb: [0, 0, 0], pixels: 0 };
+  /** The scenes the mean of the area is made of. */
+  const averaged = new Set<number>();
   for (const { minE: e, minN: n } of area.ring) {
     const image = imageCell(colour, e, n + KM, GSD, KM / GSD);
     if (!image) continue;
@@ -237,6 +239,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     // the mean of the area weighs every pixel with data the same, however much of its cell is covered
     image.mean.forEach((v, k) => (sum.rgb[k]! += v * image.covered));
     sum.pixels += image.covered;
+    for (const i of image.scenes) averaged.add(i);
   }
   if (!sum.pixels) throw new Error('the Sentinel-2 scenes hold no data over the area: name others with --imagery');
   const mean = sum.rgb.map((v) => Math.round(v / sum.pixels));
@@ -274,11 +277,12 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
     if (replaced.size) log(`terrain: ${replaced.size} swisstopo files end within their cell; open data fills the rest`);
   }
-  // (dated as a scene that gave the mean, so the credit names its year)
+  // (the scenes that gave the mean may all lie in cells that keep their Swiss imagery; the credit names their years too)
+  if (missing.length) for (const i of averaged) used.add(i);
   for (const r of missing) {
     const data = new Uint8Array((KM / GSD) ** 2 * 3);
     for (let i = 0; i < data.length; i += 3) data.set(mean, i);
-    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(Math.min(...used)));
+    await pkg.add(IMAGERY_COLLECTION, 'imagery', `sentinel2_${r.minE / KM}-${r.minN / KM}_${GSD}_2056.tif`, rgbTiff(r.minE, r.maxN, GSD, KM / GSD, data, epsg), sceneDate(Math.min(...averaged)));
   }
   const cells = area.ring.length;
   if (missing.length) log(`imagery: ${missing.length} of the ${cells} km cells lie outside every scene and take the mean colour of the area`);

@@ -475,23 +475,24 @@ test('place overview: the active blocks\' settlements and stations in the grid f
   assert.equal(o4.licences?.length, 1);
 });
 
-test('place overview: a block with malformed licences is left out and does not stop another block', async () => {
-  const { mapDir, store } = setup();
-  writeBlock(mapDir, NEIGHBOUR, 2608000);
-  writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
-  writePlaces(mapDir, NEIGHBOUR, ['Beispielstadt', 'Beispielstadt Bahnhof']);
-  const { revision } = (await publishBlocks({ mapDir, blocks: [BLOCK], store })).blocks[0]!;
-  const key = indexKey(BLOCK, revision);
-  const index = JSON.parse(new TextDecoder().decode(await store.getBytes(key)));
-  index.credits.licences = [{}];
-  await store.put(key, new TextEncoder().encode(JSON.stringify(index)), { contentType: 'application/json' });
-  const lines: string[] = [];
-  const res = await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store, log: (l) => lines.push(l) });
-  assert.ok(res.catalogWritten);
-  assert.ok(lines.some((l) => l.includes(`${BLOCK}/${revision} could not be read (its credits are malformed)`)));
-  const overview = JSON.parse(new TextDecoder().decode(await store.getBytes(fileKey(res.catalog.places!.sha256, 'places-overview.json')))) as PlaceOverview;
-  assert.deepEqual(Object.keys(overview.blocks), [NEIGHBOUR]);
-});
+for (const licences of [[{}], null])
+  test(`place overview: a block with malformed licences (${JSON.stringify(licences)}) is left out and does not stop another block`, async () => {
+    const { mapDir, store } = setup();
+    writeBlock(mapDir, NEIGHBOUR, 2608000);
+    writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
+    writePlaces(mapDir, NEIGHBOUR, ['Beispielstadt', 'Beispielstadt Bahnhof']);
+    const { revision } = (await publishBlocks({ mapDir, blocks: [BLOCK], store })).blocks[0]!;
+    const key = indexKey(BLOCK, revision);
+    const index = JSON.parse(new TextDecoder().decode(await store.getBytes(key)));
+    index.credits.licences = licences;
+    await store.put(key, new TextEncoder().encode(JSON.stringify(index)), { contentType: 'application/json' });
+    const lines: string[] = [];
+    const res = await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store, log: (l) => lines.push(l) });
+    assert.ok(res.catalogWritten);
+    assert.ok(lines.some((l) => l.includes(`${BLOCK}/${revision} could not be read (its credits are malformed)`)));
+    const overview = JSON.parse(new TextDecoder().decode(await store.getBytes(fileKey(res.catalog.places!.sha256, 'places-overview.json')))) as PlaceOverview;
+    assert.deepEqual(Object.keys(overview.blocks), [NEIGHBOUR]);
+  });
 
 test('place overview: a block whose place index cannot be read is left out; placeOverview false writes none', async () => {
   const { mapDir, store } = setup();
