@@ -244,6 +244,9 @@ Choose places that you know. Compare with the real road or with an official map.
 | J19 | Do J18 with the motorbike, and drive over a round hump or a cushion too. | You feel each one. The bike stays on the road and does not shake. |
 | J20 | Stop before a speed table with a zebra crossing and look at it from the side and from above. | You see that it is higher than the road. The crossing lies on top, the white triangles look real, and nothing flickers. |
 | J21 | Drive over a raised junction from each street. | The whole junction is one flat level. You feel only the ramps. |
+| J40 | With a map built with `--osm`: fly over a football ground that you know, then walk on it. | The pitch has the right place, size and direction. The goals stand at its ends, and the lines do not flicker. |
+| J41 | Compare a grass pitch, a pitch of artificial turf and a small hard court. | You see at once what each is made of. None lies on a road or in a building. |
+| J42 | Look at a football pitch on sloping ground from the side. Then start a race near it. | The pitch follows the ground without holes. It is still there in the race. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
