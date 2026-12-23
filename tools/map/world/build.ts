@@ -580,6 +580,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
     return { manifest, run: { built: 0, skipped: 0, failed: [], left: jobs.length, ms: 0, perKind: {} }, plan, preview };
   }
   const gone = noObjects ? await dropJobs(out, state, (id) => id.startsWith('objects:')) : [];
+  if (gone.length) log(`objects: ${gone.length} tiles of an earlier build taken out (they need --osm)`);
   // ---- run
   const concurrency = opts.jobs ?? defaultJobs();
   const levelCount = (l: number) => [...plan.terrain.values()].filter((t) => t.t.level === l).length;

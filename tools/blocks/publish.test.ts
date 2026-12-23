@@ -145,7 +145,7 @@ test('sanitized manifest: current format id, no excluded layers, flags cleared, 
 
 test('every top-level field of a world manifest is classified', () => {
   // the fields of the test manifest are the full WorldManifest set: a new one must be added to MANIFEST_FIELDS
-  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'survey').sort();
+  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'survey', 'objects', 'osm').sort();
   assert.deepEqual(Object.keys(MANIFEST_FIELDS).sort(), fields);
 });
 
@@ -441,6 +441,44 @@ test('cadastral survey: a canton without read terms stops the publish; a malform
     editManifest(mapDir, (m) => (m.survey = survey as WorldManifest['survey']));
     await assert.rejects(planBlock(mapDir, BLOCK), /"survey" is not a list/);
   }
+});
+
+// ------------------------------------------------------------------ data added from OpenStreetMap
+
+test('street objects from OpenStreetMap: published with the credit and the terms, only their layer under the ODbL', async () => {
+  const { mapDir } = setup();
+  mkdirSync(path.join(mapDir, BLOCK, 'objects'), { recursive: true });
+  writeFileSync(path.join(mapDir, BLOCK, 'objects/0_0.json'), '{}');
+  // (as the build writes it)
+  editManifest(mapDir, (m) => Object.assign(m, { objects: { level: 1, files: 'objects/{x}_{y}.json', tiles: [[0, 0, 0, 0, 3, 0]] }, osm: { objects: ['2026-02-03'] }, attribution: `© swisstopo; ${OSM_CREDIT}` }));
+  const plan = await planBlock(mapDir, BLOCK, ['terrain', 'ground', 'roads', 'objects']);
+  assert.ok(plan.files.some((f) => f.path === 'objects/0_0.json'));
+  const { credits } = plan.index;
+  assert.equal(credits.attribution, `© swisstopo; ${OSM_CREDIT}`);
+  assert.deepEqual(credits.datasets.at(-1), { dataset: 'OpenStreetMap', collection: 'org.openstreetmap', dates: ['2026-02-03'] });
+  assert.equal(credits.terms.filter((t) => t.includes('openstreetmap.org/copyright')).length, 1);
+  assert.deepEqual(credits.licences?.map((l) => [l.licence, l.layers]), [['ODbL-1.0', ['objects']]]);
+  // without the layer nothing of OpenStreetMap is left, so neither is its credit
+  const without = await planBlock(mapDir, BLOCK, ['terrain', 'roads']);
+  assert.equal(without.index.credits.attribution, '© swisstopo');
+  assert.equal(without.index.credits.licences, undefined);
+  const m = JSON.parse(new TextDecoder().decode(without.manifestBytes)) as WorldManifest;
+  assert.deepEqual([m.osm, m.objects], [undefined, undefined]);
+  // a lost credit comes back; a malformed record is refused
+  editManifest(mapDir, (x) => (x.attribution = '© swisstopo'));
+  assert.equal((await planBlock(mapDir, BLOCK, ['terrain', 'objects'])).index.credits.attribution, `© swisstopo; ${OSM_CREDIT}`);
+  for (const osm of [{ objects: ['2026'] }, { objects: '2026-02-03' }, []] as unknown[]) {
+    editManifest(mapDir, (x) => (x.osm = osm as WorldManifest['osm']));
+    await assert.rejects(planBlock(mapDir, BLOCK), /"osm" is not a list/);
+  }
+});
+
+test('street objects in a block across the border: all layers of open data stay under the ODbL', async () => {
+  const { mapDir } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.osm = { objects: ['2026-02-03'] })));
+  const { credits } = (await planBlock(mapDir, BLOCK, ['terrain', 'roads'])).index;
+  assert.equal(credits.attribution, MIXED_CREDITS);
+  assert.deepEqual(credits.licences?.map((l) => l.layers), [['terrain', 'roads']]);
 });
 
 // ------------------------------------------------------------------ place overview

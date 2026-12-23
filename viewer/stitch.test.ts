@@ -174,3 +174,31 @@ test('the credits and the survey record of a stitched world are those of every b
   assert.deepEqual(m.survey, { ground: [{ canton: 'ZH', date: '2026-01-02' }], roads: [{ canton: 'GE', date: '2026-01-02' }, { canton: 'TI', date: '2026-01-01' }] });
   assert.equal('survey' in new StitchedWorld([block(1184000, {}), block(1200000, {})], '2592-1200').manifest, false);
 });
+
+test('the street objects of a joined block move with it, and the dates of OpenStreetMap are those of every block', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'vt-stitch-'));
+  try {
+    const objects = { level: 1, files: 'objects/{x}_{y}.json', tiles: [[1, 0, 0, 0, 2, 0]] } as WorldManifest['objects'];
+    const block = async (n: number, more: Partial<WorldManifest>) => {
+      const b = { id: `2592-${n / 1000}`, dir: path.join(dir, String(n)), manifest: { ...blockManifest(2592000, n), ...more } };
+      await mkdir(path.join(b.dir, 'objects'), { recursive: true });
+      await writeFile(path.join(b.dir, 'objects', '1_0.json'), JSON.stringify({ format: 'yourmap-objects', version: 1, objects: [{ kind: 'crossing', osm: 'n1', x: 100.1, z: 20.2, heading: 0.5 }, { kind: 'street-lamp', x: -3.35, z: -7999.99 }] }));
+      return b;
+    };
+    const south = await block(1184000, { objects, osm: { objects: ['2026-02-03'] } });
+    const north = await block(1200000, { objects, osm: { objects: ['2026-02-01', '2026-02-03'] } });
+    const w = new StitchedWorld([south, north], '2592-1200');
+    assert.deepEqual(w.manifest.objects!.tiles.map((t) => t.slice(0, 2)), [[1, 2], [1, 0]]);
+    assert.deepEqual(w.manifest.osm, { objects: ['2026-02-01', '2026-02-03'] });
+    const read = (rel: string) => (JSON.parse(w.read(w.route(rel)!)!.toString()) as { objects: unknown[] }).objects;
+    assert.deepEqual(read('objects/1_2.json'), [{ kind: 'crossing', osm: 'n1', x: 100.1, z: 16020.2, heading: 0.5 }, { kind: 'street-lamp', x: -3.35, z: 8000.01 }]);
+    assert.deepEqual(read('objects/1_0.json')[0], { kind: 'crossing', osm: 'n1', x: 100.1, z: 20.2, heading: 0.5 });
+    // beside a block of an earlier build, without the layer
+    const mixed = new StitchedWorld([await block(1184000, {}), north], '2592-1200').manifest;
+    assert.deepEqual([mixed.objects!.tiles.length, mixed.osm], [1, { objects: ['2026-02-01', '2026-02-03'] }]);
+    const none = new StitchedWorld([await block(1184000, {}), await block(1200000, {})], '2592-1200').manifest;
+    assert.deepEqual(['objects' in none, 'osm' in none], [false, false]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

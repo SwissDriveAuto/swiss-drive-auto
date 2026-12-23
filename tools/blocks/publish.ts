@@ -26,8 +26,8 @@ export { buildPlaceOverview, OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN, PLACE_
 /** The layers of a world package a publish can include (manifest keys). */
 export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address', 'objects'] as const;
 export type Layer = (typeof LAYERS)[number];
-/** Published unless asked otherwise: everything except the aerial imagery and the address layer. */
-export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address');
+/** Published unless asked otherwise: everything except the aerial imagery, the address layer and the street objects of OpenStreetMap (#58). */
+export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address' && l !== 'objects');
 
 /**
  * Every top-level field of a world manifest and what the publisher does with
