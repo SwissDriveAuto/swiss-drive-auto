@@ -226,7 +226,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const own = gridFor(area, shape.leafSize, shape.levels);
   const layerGrid: LayerGrid = { originE: g.originE, originN: g.originN, size: tileSize(g, plan.layerLevel), cols: levelCols(own, plan.layerLevel), rows: levelRows(own, plan.layerLevel) };
   const addressCsv = files.addresses[0];
-  const boundaries = opts.national?.boundaries ?? files.boundaries[0];
+  const boundaries = files.boundaries[0];
   const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}) };
   // the national road tiles: the cells of the national roads outside the region's road tiles
   const nationalCells: NationalCell[] = [];
