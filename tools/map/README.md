@@ -164,6 +164,24 @@ data/world/
   - A new layer that can stop or slow a vehicle joins in `RACE_GROUP_LAYERS`: in the group that counts in the same races, or as a group of its own when it counts in others (then also in `RACE_GROUPS`, `viewer/src/race-build.ts`). A group that a map did not have before counts as a change where it counts.
 - **Parallel with bounded memory:** jobs run in worker threads (one job per thread at a time, each thread keeps at most 32 source files open); the default number of threads leaves two cores free and allows about 1.5 GB of memory per thread. Progress, the jobs left per kind and an estimate of the time left are printed every 15 s.
 
+## Cadastral survey
+
+`npm run blocks -- survey-cut` ([tools/blocks/README.md](../blocks/README.md#cadastral-survey)) writes what a block needs of the cadastral survey into `data/swisstopo/ch.geodienste.av.cut/<block>-<first 12 characters of its SHA-256>.gpkg`: a GeoPackage in LV95 with the data of the block and 100 m around it. The code and the names are in `tools/survey/format.ts`. The world builds do not read it yet.
+
+| Table | Contents |
+|---|---|
+| `cover` | Areas, with `kind` (`road`, `pavement`, `island`, `paved`, `vineyard`) and `canton` |
+| `wall_area`, `wall_line` | The walls that stand, as areas and as lines, with `canton` |
+| `coverage` | One row: a grid that says where the survey has data. `min_e`, `min_n`, `cols`, `rows`, `cell` (10 m) and `bits`, one bit per cell: bit `row * cols + col`, the lowest bit of a byte first, columns to the east and rows to the north. A bit is set when the centre of the cell lies in the land cover of the survey, of any kind. `isCovered` reads it |
+| `meta` | `format` (`yourmap-survey-cut`) and `version` |
+
+- Areas and lines that touch the edge are whole, not clipped. One row is one polygon (geometry `MULTIPOLYGON`) or one line. The geometry column is `geom`, with an R-tree, so `featuresInRect` reads the tables.
+- All tables are always there, also when they are empty. There are no numbers of buildings, municipalities or parcels.
+- The rows have a fixed order and there is no date in the file, so the same data gives the same bytes (with the same version of Node.js, which writes the file).
+- The entry in `swisstopo/manifest.json` (collection `ch.geodienste.av.cut`, item `av-cut_<block>`) has the rest in `cut`: the version, for each canton the date of the extract, the SHA-256 of its file and its terms page, and in `tables` one checksum for each table. A build job that reads a table puts the checksum of that table in its key.
+
+A layer made with the survey is named in `survey` of the world manifest: `{ "ground": [{ "canton": "TI", "date": "2026-12-22" }] }`, with the layers `roads` (the measured widths, which also shape the terrain, the map and the tunnels), `ground` and `walls`. The credit of each canton goes into `attribution` (`withSurveyCredits` in `tools/lib/source-terms.ts`).
+
 ## Tests
 
 `npm test` runs the tests against tiny synthetic GeoTIFFs, CityGML and a GeoPackage (written with `node:sqlite`) generated at fictional coordinates around E 2'600'000 / N 1'200'000 (`test-helpers.ts`); no real tiles.

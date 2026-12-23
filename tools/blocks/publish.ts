@@ -13,9 +13,10 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
-import { currentCredits, lacksOpenRoads, termsOf, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
+import { mergeAttributions } from '../lib/credits.ts';
+import { currentCredits, lacksOpenRoads, surveyDatasets, termsOf, withSurveyCredits, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
-import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type SurveyRecord, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
 import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
 import { publishedRaceBuild } from '../map/world/race-build.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
@@ -49,6 +50,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   progress: 'keep',
   sources: 'keep', // race stamps are made from it; credits
   attribution: 'keep',
+  survey: 'keep', // the layers not published are taken out (publishedSurvey); terms and credits
   terrain: 'layer',
   ground: 'layer',
   imagery: 'layer',
@@ -120,6 +122,17 @@ function checkNoLocalStrings(v: unknown, where: string): void {
 }
 
 /**
+ * The survey record of the published layers. Without the road layer the widths measured in the survey are still in the
+ * terrain, the map and the tunnels, and a layer this publisher does not know keeps its entry: rather one canton too many.
+ */
+function publishedSurvey(raw: unknown, layers: readonly Layer[]): SurveyRecord | undefined {
+  const isEntry = (e: unknown): boolean => isObject(e) && typeof e.canton === 'string' && /^[A-Z]{2}$/.test(e.canton) && typeof e.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && Object.keys(e).length === 2;
+  if (!isObject(raw) || !Object.values(raw).every((l) => Array.isArray(l) && l.every(isEntry))) throw new Error('manifest: "survey" is not a list of cantons and dates per layer');
+  const kept = Object.entries(raw as SurveyRecord).filter(([layer, list]) => list.length && (layer === 'roads' || layers.includes(layer as Layer) || !LAYERS.includes(layer as Layer)));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/**
  * The manifest as published: only classified fields, layers not published
  * removed, the imagery flags of terrain tiles cleared without the imagery.
  */
@@ -141,6 +154,16 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
   if (out.format !== WORLD_FORMAT) {
     changed.push(`format: ${JSON.stringify(out.format)} → ${JSON.stringify(WORLD_FORMAT)}`);
     out.format = WORLD_FORMAT;
+  }
+  if (out.survey !== undefined) {
+    const survey = publishedSurvey(out.survey, layers);
+    if (JSON.stringify(survey) !== JSON.stringify(out.survey)) changed.push('survey: the layers not published taken out');
+    if (survey) out.survey = survey;
+    else delete out.survey;
+    const attribution = typeof out.attribution === 'string' ? out.attribution : '© swisstopo';
+    const credits = withSurveyCredits(attribution, survey);
+    if (credits !== attribution) changed.push('attribution: the credits of the cadastral survey added');
+    out.attribution = credits;
   }
   if (typeof out.attribution === 'string') {
     const credits = currentCredits(out.attribution);
@@ -221,7 +244,7 @@ export function layerLicences(sources: readonly SourceTerms[], published: readon
 
 /** The credits of a block's index: every source must have known terms and its credit in the manifest's attribution. */
 function creditsOf(m: WorldManifest, published: readonly Layer[]): Credits {
-  const datasets = (m.sources ?? []).map((s) => ({ dataset: s.dataset, collection: s.collection, dates: [...s.dates] }));
+  const datasets = [...(m.sources ?? []).map((s) => ({ dataset: s.dataset, collection: s.collection, dates: [...s.dates] })), ...surveyDatasets(m.survey)];
   const unknown = datasets.filter((d) => !termsOf(d));
   if (unknown.length) throw new Error(`no terms of use known for the source(s) ${unknown.map((d) => `${d.dataset} (${d.collection})`).join(', ')}: read them and add them to tools/lib/source-terms.ts`);
   const sources = [...new Set(datasets.flatMap((d) => termsOf(d)!))];
@@ -608,8 +631,7 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
   }
   // no block read (the store failing, not a map without places): the overview named now stays
   if (!parts.length) return Object.keys(madeFrom).length < Object.keys(active).length ? opts.current : undefined;
-  // a credit that is part of a longer one is said already
-  const attribution = [...attributions].filter((a) => ![...attributions].some((b) => b !== a && b.includes(a))).join('; ');
+  const attribution = mergeAttributions([...attributions]);
   const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom, ...(licences.size ? { attribution, licences: [...licences.values()] } : {}) };
   const bytes = json(overview);
   const file: IndexedFile = { sha256: sha256(bytes), size: bytes.length, type: 'application/json' };

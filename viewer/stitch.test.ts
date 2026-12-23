@@ -172,3 +172,14 @@ test('the race build of a stitched world has the entry of every block that has o
   assert.deepEqual(new StitchedWorld([of(1184000), of(1200000, 'bbbb0001')], '2592-1200').manifest.raceBuild, [entry('2592-1200', 'bbbb0001')]);
   assert.equal('raceBuild' in new StitchedWorld([of(1184000), of(1200000)], '2592-1200').manifest, false);
 });
+
+test('the credits and the survey record of a stitched world are those of every block', () => {
+  const block = (n: number, more: Partial<WorldManifest>) => ({ id: `2592-${n / 1000}`, dir: '/nonexistent', manifest: { ...blockManifest(2592000, n), ...more } });
+  const notice = 'Heights © Someone; all rights reserved';
+  const a = block(1184000, { attribution: `© swisstopo; ${notice}; Survey A 2026-01-01`, survey: { roads: [{ canton: 'TI', date: '2026-01-01' }] } });
+  const b = block(1200000, { attribution: '© swisstopo; Survey B 2026-01-02', survey: { ground: [{ canton: 'ZH', date: '2026-01-02' }], roads: [{ canton: 'GE', date: '2026-01-02' }, { canton: 'TI', date: '2026-01-01' }] } });
+  const m = new StitchedWorld([a, b], '2592-1200').manifest;
+  assert.equal(m.attribution, `© swisstopo; ${notice}; Survey A 2026-01-01; Survey B 2026-01-02`);
+  assert.deepEqual(m.survey, { ground: [{ canton: 'ZH', date: '2026-01-02' }], roads: [{ canton: 'GE', date: '2026-01-02' }, { canton: 'TI', date: '2026-01-01' }] });
+  assert.equal('survey' in new StitchedWorld([block(1184000, {}), block(1200000, {})], '2592-1200').manifest, false);
+});

@@ -42,6 +42,12 @@ test('a race made on a published block gets the stamp of one made on the same bl
   const made = packageStamp(new StitchedWorld([{ id: '2592-1200', dir: '/nonexistent', manifest: mixed }]).manifest);
   assert.equal(stampDiffers(made, packageStamp(sent)), '');
   assert.deepEqual(packageStamp(sent), made);
+
+  // the cadastral survey is not in the sources: a race made before it, or with an older extract, is not marked
+  const surveyed = { ...raw, survey: { ground: [{ canton: 'TI', date: '2026-01-02' }] } };
+  const withSurvey = sanitizeManifest(surveyed, ['terrain', 'ground']).manifest;
+  assert.ok(withSurvey.survey);
+  assert.equal(stampDiffers(packageStamp(published), packageStamp(withSurvey)), '');
 });
 
 test('a published block has the race build of the same block served locally', () => {

@@ -201,9 +201,13 @@
   text-shadow: 0 0 3px #000, 0 0 3px #000;
   pointer-events: none;
 }
+/* one credit per line; blocks across the border have many: on a small screen they scroll instead of covering the side panel */
 #map-screen .map-attribution {
   position: static;
-  text-align: right;
+  text-align: left;
+  max-height: 36vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   pointer-events: auto;
   padding: 2px 8px;
   font-size: 11px;

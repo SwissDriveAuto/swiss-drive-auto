@@ -14,9 +14,10 @@
  * by the grid and are used as they are. The road graph and the place index are merged (`mergeGraphs`, `mergePlaces`:
  * graph nodes at the same point are one). The result depends only on the set of blocks, not on the order they came in.
  */
+import { mergeAttributions } from '../../tools/lib/credits.ts';
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
 import { EDGE_FIELDS, NAV_FORMAT, PLACES_FORMAT, type MapManifest, type NavGraphFile, type PlacesFile } from '../../tools/map/world/nav-format.ts';
-import { WORLD_FORMAT, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
+import { WORLD_FORMAT, type SurveyRecord, type WorldLayer, type WorldLayerTile, type WorldManifest, type WorldTerrainTile } from '../../tools/map/world/types.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 
@@ -202,7 +203,11 @@ export class Stitch {
         built: P.reduce((a, p) => a + (p.manifest.progress.find((q) => q.level === l.level)?.built ?? 0), 0),
       })),
       sources: mergeSources(P.map((p) => p.manifest)),
+      attribution: mergeAttributions(P.map((p) => p.manifest.attribution)),
     };
+    const survey = mergeSurvey(P.map((p) => p.manifest));
+    if (survey) m.survey = survey;
+    else delete m.survey;
     for (const key of LAYERS) {
       const layers = P.filter((p) => p.manifest[key]);
       if (!layers.length) {
@@ -407,6 +412,18 @@ const fill = (pattern: string, t: Matched): string =>
     .replace('{set}', t.set ?? '')
     .replace('{x}', String(t.x))
     .replace('{y}', String(t.y));
+
+/** The cadastral survey of every block: per layer each canton and date once, in a fixed order. */
+function mergeSurvey(ms: readonly WorldManifest[]): SurveyRecord | undefined {
+  const layers = [...new Set(ms.flatMap((m) => Object.keys(m.survey ?? {})))].sort();
+  if (!layers.length) return undefined;
+  return Object.fromEntries(
+    layers.map((layer) => {
+      const by = new Map(ms.flatMap((m) => m.survey?.[layer] ?? []).map((e) => [`${e.canton} ${e.date}`, e]));
+      return [layer, [...by].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, e]) => ({ ...e }))];
+    }),
+  );
+}
 
 function mergeSources(ms: readonly WorldManifest[]): WorldManifest['sources'] {
   const by = new Map<string, WorldManifest['sources'][number]>();

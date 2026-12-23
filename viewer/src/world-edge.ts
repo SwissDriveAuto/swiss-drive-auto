@@ -99,7 +99,7 @@ function curtainTexture(): CanvasTexture | undefined {
 /** The curtain at the edge of the world's data (one mesh). */
 export class WorldEdge {
   readonly root = new Group();
-  private readonly material: MeshBasicMaterial;
+  readonly material: MeshBasicMaterial;
   private mesh: Mesh | undefined;
 
   constructor() {

@@ -15,6 +15,11 @@ export interface PlannedFile {
   size: number;
   sha256?: string;
   relPath: string;
+  /**
+   * MD5, where that is the published checksum (geodienste.ch). That platform allows one download of a file per day, so
+   * a file with one is never fetched again from its start: a wrong or restarted transfer ends the download.
+   */
+  md5?: string;
   /** No published checksum: verify the zip archive's own CRC-32s instead. */
   verify?: 'zip';
 }

@@ -6,9 +6,10 @@
  */
 import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { pipeline, type Readable } from 'node:stream';
 import { createInflateRaw, crc32 } from 'node:zlib';
 
-interface CentralEntry {
+export interface CentralEntry {
   name: string;
   method: number;
   crc: number;
@@ -18,7 +19,7 @@ interface CentralEntry {
 }
 
 /** The entries of the central directory (the end record is searched in the last 64 kB). */
-async function centralDirectory(file: string): Promise<CentralEntry[]> {
+export async function centralDirectory(file: string): Promise<CentralEntry[]> {
   const fh = await open(file, 'r');
   try {
     const { size } = await fh.stat();
@@ -61,6 +62,13 @@ async function centralDirectory(file: string): Promise<CentralEntry[]> {
   }
 }
 
+/** The inflated bytes of a part of a file. An error of the file ends this stream too, where a plain `pipe` would end the process. */
+export function inflateRange(file: string, start: number, end?: number): Readable {
+  const inflate = createInflateRaw();
+  pipeline(createReadStream(file, { start, ...(end === undefined ? {} : { end }) }), inflate, () => {});
+  return inflate;
+}
+
 /** Throws unless every entry of the zip archive inflates to its recorded size and CRC-32; returns the entry names. */
 export async function verifyZip(file: string): Promise<string[]> {
   const entries = await centralDirectory(file);
@@ -70,8 +78,8 @@ export async function verifyZip(file: string): Promise<string[]> {
       if (e.size !== 0) throw new Error(`${e.name}: empty data`);
       continue;
     }
-    const raw = createReadStream(file, { start: e.localOffset, end: e.localOffset + e.compressed - 1 });
-    const stream = e.method === 8 ? raw.pipe(createInflateRaw()) : raw;
+    const range = [e.localOffset, e.localOffset + e.compressed - 1] as const;
+    const stream = e.method === 8 ? inflateRange(file, ...range) : createReadStream(file, { start: range[0], end: range[1] });
     let crc = 0;
     let size = 0;
     for await (const chunk of stream) {
