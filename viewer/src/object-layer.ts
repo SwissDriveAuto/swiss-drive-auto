@@ -2,7 +2,8 @@
  * The player's placed objects of a map while the game runs: read once from a store (`open`), changed at once and then
  * saved whole, with undo and redo for the visit. object-doc.ts has the format.
  */
-import { asPlaced, checkObjects, newObjectId, objectsId, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
+import { mapDocId, writeRevision } from './map-doc.ts';
+import { asPlaced, checkObjects, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
 import type { UserStore } from './user-store.ts';
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 
@@ -36,7 +37,7 @@ export class ObjectLayer {
 
   /** Reads the objects of the map with this projection (none: LV95). Never rejects: a problem is in `state`. */
   static async open({ store }: PlacedObjectsStore, projection?: Pick<LocalFrame, 'lat0' | 'lon0'>): Promise<ObjectLayer> {
-    const layer = new ObjectLayer(store, objectsId(projection));
+    const layer = new ObjectLayer(store, mapDocId(projection));
     try {
       layer.saved = await layer.read();
       layer.list = layer.saved?.items ?? [];
@@ -137,21 +138,10 @@ export class ObjectLayer {
   }
 
   private async write(items: readonly ObjectItem[]): Promise<LayerState> {
-    const { replaces: _, ...rest } = this.saved ?? { format: OBJECTS_FORMAT, version: OBJECTS_VERSION, id: this.id };
-    const was = this.saved?.revision;
-    const doc: ObjectsDoc = { ...rest, revision: newObjectId('r'), ...(was ? { replaces: was } : {}), items: [...items] };
-    try {
-      // a host's store may not compare the revisions itself
-      if ((await this.read())?.revision !== was) return 'conflict';
-      await this.store.put!('objects', this.id, doc);
-    } catch (err) {
-      const there = await this.read().catch(() => undefined);
-      // (the same revision: it was written, and only the answer got lost)
-      if (there?.revision !== doc.revision) {
-        console.warn('[placed objects] not saved:', err);
-        return there && there.revision !== was ? 'conflict' : 'failed';
-      }
-    }
+    const { store, id, saved } = this;
+    const next = { ...(saved ?? { format: OBJECTS_FORMAT, version: OBJECTS_VERSION, id }), items: [...items] };
+    const doc = await writeRevision<ObjectsDoc>({ read: () => this.read(), write: (d) => store.put!('objects', id, d) }, next, saved?.revision, '[placed objects]');
+    if (typeof doc === 'string') return doc;
     this.saved = doc;
     return 'ok';
   }

@@ -85,6 +85,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.type.footballPitch': 'Campo de futebol',
 
   'edit.road.unreadable': 'Não foi possível ler os estilos de estrada. Edição desativada.',
+  'edit.road.copyIncomplete': 'Não foi possível ler alguns estilos de estrada antigos deste navegador. Não foram copiados.',
   'edit.road.disconnected': 'Percurso interrompido ou que passa duas vezes no mesmo troço. Escolhe outro ponto.',
   'edit.road.ambiguous': 'Ambíguo. Aproxima o zoom e clica ao longo de um só ramo.',
   'edit.road.tooFar': 'Clica mais perto de uma estrada.',

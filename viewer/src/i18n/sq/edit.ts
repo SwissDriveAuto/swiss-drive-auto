@@ -85,6 +85,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.type.footballPitch': 'Fushë futbolli',
 
   'edit.road.unreadable': 'Stilet e rrugëve nuk mund të lexoheshin. Redaktimi është çaktivizuar.',
+  'edit.road.copyIncomplete': 'Disa stile më të vjetra rrugësh në këtë shfletues nuk mund të lexoheshin. Ato nuk u kopjuan.',
   'edit.road.disconnected': 'Rrugë e ndërprerë ose që kalon dy herë në të njëjtin vend. Zgjidh një pikë tjetër.',
   'edit.road.ambiguous': 'E paqartë. Zmadho dhe kliko përgjatë një dege të vetme.',
   'edit.road.tooFar': 'Kliko më pranë një rruge.',

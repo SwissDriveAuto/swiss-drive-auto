@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MeshLambertMaterial, Vector3 } from 'three';
 import { LOCALES } from './i18n.ts';
+import { mapDocId } from './map-doc.ts';
 import { CATEGORIES, objectType, optionsOf, partsOf, searchObjects, type ObjectType } from './object-catalog.ts';
-import { asPlaced, checkObjects, objectsId, OBJECTS_FORMAT, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
+import { asPlaced, checkObjects, OBJECTS_FORMAT, type ObjectItem, type ObjectsDoc, type PlacedObject } from './object-doc.ts';
 import { drape, type GroundTile } from './object-drape.ts';
 import { ObjectLayer } from './object-layer.ts';
 import { cleanHeading, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toLocal, toWorld, type Plot } from './object-plot.ts';
@@ -44,8 +45,8 @@ describe('the document of placed objects', () => {
   });
 
   it('is one for all Swiss maps and one for each other projection', () => {
-    assert.equal(objectsId(), 'lv95');
-    assert.equal(objectsId({ lat0: 55.5, lon0: -12.25 }), 'local-n55-50000-w12-25000');
+    assert.equal(mapDocId(undefined), 'lv95');
+    assert.equal(mapDocId({ lat0: 55.5, lon0: -12.25 }), 'local-n55-50000-w12-25000');
   });
 });
 

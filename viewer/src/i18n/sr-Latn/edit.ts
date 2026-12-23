@@ -85,6 +85,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.type.footballPitch': 'Fudbalski teren',
 
   'edit.road.unreadable': 'Stilovi puteva nisu mogli da se pročitaju. Uređivanje je isključeno.',
+  'edit.road.copyIncomplete': 'Neki stariji stilovi puteva u ovom pregledaču nisu mogli da se pročitaju. Nisu kopirani.',
   'edit.road.disconnected': 'Putanja je prekinuta ili dvaput prelazi isti deo. Izaberi drugu tačku.',
   'edit.road.ambiguous': 'Nejasno. Uvećaj i klikni duž jednog kraka.',
   'edit.road.tooFar': 'Klikni bliže putu.',

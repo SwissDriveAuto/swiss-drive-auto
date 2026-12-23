@@ -79,7 +79,7 @@ import { packageStamp, Races } from './races.ts';
 import { ObjectEditor } from './object-editor.ts';
 import { ObjectLayer, type PlacedObjectsStore } from './object-layer.ts';
 import { ObjectScene } from './object-scene.ts';
-import { DesignLayer, type RoadStorage } from './road-design.ts';
+import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
 import { RaceMap } from './race-map.ts';
 import { LeaderboardDialog } from './race-board-dialog.ts';
@@ -210,8 +210,11 @@ export interface GameOptions {
   countryPlaces?: string;
   /** Where races, results, ghosts, drafts and removals are saved; undefined: no races and no removals. */
   userStore?: UserStore;
-  /** Optional map-specific visual overrides. Omit setItem for read-only access. */
-  roadStyles?: RoadStorage;
+  /**
+   * The player's road styles (surfaces and markings): in a user store (`{ store }`, collection `roads`), or as a text in
+   * a storage of the page (`{ mapId, storage }`; without `setItem` they are only shown). Undefined: none.
+   */
+  roadStyles?: RoadStorage | RoadStore;
   /** Where the objects that the player places on the map are kept (`{ store }`, collection `objects`; a store without `put` only shows them). Undefined: none. */
   placedObjects?: PlacedObjectsStore;
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
@@ -1042,9 +1045,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // races are saved in the user store: without one there are none (no list, no designers, no start flags)
     if (worldPkg?.manifest.map && options.roadStyles) {
       const w = worldPkg;
-      roadEditor = new RoadEditor(new DesignLayer(options.roadStyles, w.origin), (design) => {
+      const projection = projectionOf(w.manifest);
+      const layer = await DesignLayer.open(options.roadStyles, { origin: w.origin, ...(projection ? { projection } : {}) });
+      alive();
+      roadEditor = new RoadEditor(layer, (design) => {
         if (!disposed) w.setRoadDesign(design);
       });
+      if (layer.notice) hud.setNote(layer.notice);
       if (!userStore) roadEditor.panel.classList.add('map-panel', 'map-races');
     }
     if (worldPkg?.manifest.map && options.placedObjects) await setupObjects(worldPkg, options.placedObjects);
@@ -1058,7 +1065,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const swiss = !worldPkg || !projectionOf(worldPkg.manifest);
     if (nav && swiss && options.outline) void loadOutline(nav, options.outline, scenery!.origin);
     if (nav && swiss && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, scenery!.origin);
-    if (roadEditor?.layer.spans.length) void nav?.load();
+    if (roadEditor?.layer.changes.length) void nav?.load();
     if (worldPkg && options.source?.watch) {
       const w = worldPkg;
       const area = worldArea!;
@@ -1237,7 +1244,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         updatePause();
         if (!open) removals?.closePicked();
       },
-      onGraph: (graph) => roadEditor?.setGraph(graph),
+      onGraph: (graph, covers) => roadEditor?.setGraph(graph, covers),
+      ...(worldPkg ? { coverage: () => worldPkg!.coverage() } : {}),
       ...mapOverlay(),
       // the address lookup at the time of asking: a block with addresses may join later
       label: (x: number, z: number, kind: Parameters<typeof resolvePlaceLabel>[3]) => (addressTiles ? resolvePlaceLabel(addressTiles, x, z, kind) : Promise.resolve('')),

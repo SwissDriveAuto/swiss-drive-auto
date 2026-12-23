@@ -10,11 +10,10 @@
  *   that is broken as a whole (no list, an item without an id) is refused.
  * - Places are in the map's coordinates (LV95, or those of the map's own projection) without a height, so an object
  *   stays where it is from every start block and stands on the ground of the map it is drawn on.
- * - `revision` is new with each save and `replaces` names the one the save was made from. A store refuses a save made
- *   from another one than it has (`checkRevision` in user-store.ts), so two tabs cannot overwrite each other.
+ * - map-doc.ts has the id of the document and its revisions, which keep two tabs from overwriting each other.
  */
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
-import type { LocalFrame } from '../../tools/lib/tmerc.ts';
+import type { Revisioned } from './map-doc.ts';
 import { isNum, isObj, isSlug, Problems } from './race-model.ts';
 
 export const OBJECTS_FORMAT = formatId('objects');
@@ -48,26 +47,13 @@ export interface PlacedObject extends ObjectItem {
   name?: string;
 }
 
-export interface ObjectsDoc {
+export interface ObjectsDoc extends Revisioned {
   format: typeof OBJECTS_FORMAT;
   version: number;
-  /** The map's coordinates (`objectsId`). */
+  /** The map's coordinates (`mapDocId`). */
   id: string;
-  revision: string;
-  /** The revision this one was made from; absent in the first. */
-  replaces?: string;
   items: ObjectItem[];
 }
-
-/** The id of a map's document: `lv95` for all Swiss maps (a place has the same coordinates in each), else one for each projection. */
-export function objectsId(projection?: Pick<LocalFrame, 'lat0' | 'lon0'>): string {
-  if (!projection) return 'lv95';
-  const part = (v: number, plus: string, minus: string): string => (v < 0 ? minus : plus) + Math.abs(v).toFixed(5).replace('.', '-');
-  return `local-${part(projection.lat0, 'n', 's')}-${part(projection.lon0, 'e', 'w')}`;
-}
-
-/** A new id for an item (`o`) or a revision (`r`). */
-export const newObjectId = (letter: 'o' | 'r'): string => `${letter}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
 
 /** A document read from a store or about to be written; throws with every problem found. What is only unknown is no problem. */
 export function checkObjects(json: unknown): ObjectsDoc {

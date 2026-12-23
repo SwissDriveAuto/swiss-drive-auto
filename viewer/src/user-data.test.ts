@@ -19,12 +19,13 @@ describe('user-data entry', () => {
 
   it('imports no browser modules', () => {
     // the entry and what it pulls in must run in Node without a DOM: only these modules, value imports
-    const files = ['user-data.ts', 'user-store.ts', 'race-model.ts', 'ghost.ts', 'object-doc.ts', 'race-build.ts', 'removals.ts', 'ramp.ts', 'players.ts'];
+    const files = ['user-data.ts', 'user-store.ts', 'race-model.ts', 'ghost.ts', 'map-doc.ts', 'object-doc.ts', 'race-build.ts', 'removals.ts', 'ramp.ts', 'players.ts', 'road-changes.ts', 'road-place.ts'];
+    const shared = ['format-id.ts', 'nav-format.ts'];
     for (const f of files) {
       const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
       for (const m of src.matchAll(/^import (?!type )[^;]*from '([^']+)'/gm)) {
         const target = m[1]!.replace(/^\.\//, '');
-        assert.ok(files.includes(target) || target.endsWith('format-id.ts'), `${f} imports ${m[1]}`);
+        assert.ok(files.includes(target) || shared.some((x) => target.endsWith(`/${x}`)), `${f} imports ${m[1]}`);
       }
     }
   });

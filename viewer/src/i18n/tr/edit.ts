@@ -85,6 +85,7 @@ export const edit: Messages<typeof en> = {
   'edit.object.type.footballPitch': 'Futbol sahası',
 
   'edit.road.unreadable': 'Yol stilleri okunamadı. Düzenleme kapalı.',
+  'edit.road.copyIncomplete': 'Bu tarayıcıdaki bazı eski yol stilleri okunamadı. Kopyalanmadılar.',
   'edit.road.disconnected': 'Kopuk ya da aynı yerden iki kez geçen yol. Başka bir nokta seç.',
   'edit.road.ambiguous': 'Belirsiz. Yakınlaştır ve tek bir kol boyunca tıkla.',
   'edit.road.tooFar': 'Bir yola daha yakın tıkla.',

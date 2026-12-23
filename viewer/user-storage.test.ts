@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -103,6 +103,20 @@ describe('user storage', () => {
       assert.equal((await put(JSON.stringify(r), 'application/json', r.id, { Origin: new URL(base).origin })).status, 200);
       assert.equal((await fetch(`${base}races/..%2F..%2Fpackage`)).status, 404);
       assert.equal((await fetch(`${base}races`, { method: 'POST' })).status, 405);
+    });
+
+    it('refuses road styles made from another revision than the stored one', async () => {
+      const doc = (revision: string, replaces?: string) => ({ format: 'yourmap-roads', version: 2, id: 'lv95', revision, ...(replaces ? { replaces } : {}), copied: [], changes: [] });
+      const put = async (body: unknown) => (await fetch(`${base}roads/lv95`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+      assert.equal(await put(doc('r-1')), 200);
+      assert.equal(await put(doc('r-2', 'r-1')), 200);
+      assert.equal(await put(doc('r-3', 'r-1')), 409, 'a second tab');
+      assert.equal(await put(doc('r-3')), 409, 'a tab that saw no file');
+      assert.equal(((await (await fetch(`${base}roads/lv95`)).json()) as { revision: string }).revision, 'r-2');
+      // a file that cannot be read stays as it is
+      writeFileSync(path.join(dir, 'http', 'roads', 'lv95.json'), '{');
+      assert.equal(await put(doc('r-4', 'r-2')), 409);
+      assert.equal(readFileSync(path.join(dir, 'http', 'roads', 'lv95.json'), 'utf8'), '{');
     });
 
     it('keeps removed objects, one document per kind, with the first deletion date', async () => {

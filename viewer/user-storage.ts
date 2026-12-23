@@ -12,7 +12,7 @@
  * Collections and their validators are in src/user-store.ts. Safety: only
  * the known collections and slug ids (so no path ever leaves the folder),
  * JSON only, a size limit per collection checked while reading the body,
- * schema-checked before anything is written; placed objects made from another
+ * schema-checked before anything is written; road styles and placed objects made from another
  * revision than the stored one are refused (409); writes go to a temporary file
  * that is renamed over the old one, after the old one was copied to
  * `<id>.json.bak`; nothing is ever deleted: DELETE moves the file (and its
@@ -24,7 +24,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect } from 'vite';
 import { isSlug } from './src/race-model.ts';
-import { checkRevision, COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './src/user-store.ts';
+import { assertReplaces, COLLECTIONS, isCollection, validateDoc, type Collection, type StoredEntry } from './src/user-store.ts';
 
 export const API_PREFIX = '/api/user/';
 
@@ -93,11 +93,11 @@ export class FileStore {
     } catch (err) {
       throw new HttpError(422, err instanceof Error ? err.message : String(err));
     }
-    if (collection === 'objects') {
-      // read and written without a pause, so no other request comes between; a file that cannot be read is not replaced
+    if (collection === 'roads' || collection === 'objects') {
+      // read and written in one go, so no other request comes between; a file that cannot be read is not replaced
       try {
         const stored = this.read(collection, id);
-        if (stored !== undefined) checkRevision(COLLECTIONS.objects.check(JSON.parse(stored)), doc);
+        if (stored !== undefined) assertReplaces(COLLECTIONS[collection].check(JSON.parse(stored)), doc);
       } catch (err) {
         throw new HttpError(409, err instanceof Error ? err.message : String(err));
       }

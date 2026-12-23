@@ -28,6 +28,7 @@ No `Signed-off-by` line is needed.
 You can improve the map directly inside the viewer using its built-in tools and designers:
 
 - **Road styles** (see [Road styles](viewer/README.md#road-styles)): change the surface and the markings of a stretch of road, from the map.
+- **Objects** (see [Objects](viewer/README.md#objects)): place a football pitch on the map, from the map.
 - **Removals** (see "Removing buildings and trees" in [Races](viewer/README.md#races)): while you edit a race, take out a building or a tree that is not there in reality. [Settings](viewer/README.md#settings) → Removed objects lists them and restores them.
 - **Races** (see [Races](viewer/README.md#races)): create, edit, and save sprint or circuit courses, checkpoints, and ramps.
 
@@ -37,12 +38,12 @@ You can also help with photos of real places: see [Photos for the map](docs/phot
 
 ### Where edits are saved
 
-- Races and removals are JSON files in the user folder, `USER_DIR` (default `data/user`, git-ignored): `races/<id>.json`, `removals/buildings.json` and `removals/trees.json` (see "Storage" in [Races](viewer/README.md#races)).
-- Road styles are saved in your browser, for each map, not in `USER_DIR`. They cannot be exported as a file yet.
+- Races, removals and placed objects are JSON files in the user folder, `USER_DIR` (default `data/user`, git-ignored): `races/<id>.json`, `removals/buildings.json`, `removals/trees.json` and `objects/lv95.json` (see "Storage" in [Races](viewer/README.md#races)).
+- Road styles are a JSON file there too: `roads/lv95.json` for all Swiss maps, `roads/local-….json` for a map of another country (see [Road styles](viewer/README.md#road-styles)). Styles that an earlier version saved in your browser are copied into the file when you start the viewer; they stay in the browser too.
 
 ### Exporting and sending your edits
 
-To send races or removals, attach the JSON files to an issue. Road styles cannot be sent yet. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
+To send races, removals, road styles or placed objects, attach the JSON files to an issue. Export and import of contributions, which will replace these steps, is planned in [#29](https://github.com/firepol-ai/your-map-your-rules/issues/29).
 
 All map-data improvements you contribute are licensed under the **ODbL** (with contents under the DbCL), as described in [LICENSE-DATA.md](LICENSE-DATA.md).
 

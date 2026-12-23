@@ -5,9 +5,10 @@
  * (object-layer.ts) and can be undone.
  */
 import { t } from './locale.ts';
+import { newId } from './map-doc.ts';
 import type { MapOverlay, MapTool } from './map-screen.ts';
 import { nearestPreset, objectType, optionsOf, type ObjectType } from './object-catalog.ts';
-import { cleanName, newObjectId, type PlacedObject, type Size } from './object-doc.ts';
+import { cleanName, type PlacedObject, type Size } from './object-doc.ts';
 import type { ObjectLayer } from './object-layer.ts';
 import { ObjectPicker } from './object-picker.ts';
 import { cleanHeading, cleanSize, CORNERS, cornersOf, headingTo, onPlot, placeOfPlot, plotBetween, plotOf, pullCorner, toWorld, type Corner, type Plot } from './object-plot.ts';
@@ -155,7 +156,7 @@ export class ObjectEditor implements MapOverlay {
     const plot = this.outline({ x, z });
     if (!plot) return true;
     this.heading = plot.heading;
-    const o: PlacedObject = { id: newObjectId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) };
+    const o: PlacedObject = { id: newId('o'), kind: 'object', type: placing.type.id, ...placeOfPlot(plot, this.host.origin) };
     this.placing = undefined;
     this.picked = o.id;
     this.host.layer.add(o);
