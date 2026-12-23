@@ -45,7 +45,8 @@ import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Param
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
-import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { DETAIL_CHOICES } from './graphics.ts';
+import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, fromStored, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
 
 export interface SettingsHost {
@@ -147,6 +148,9 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
   resolution: { percent: true, note: true },
   trees: { note: true },
+  treeDetail: { note: true },
+  grassDetail: { note: true },
+  sky: { note: true },
   farBuildings: { note: true },
   shadows: { note: true },
   antialias: { note: true },
@@ -156,7 +160,12 @@ function optionNote(key: keyof Options): string | undefined {
   const note = OPTION_META[key].note;
   return note && t(`settings.option.${key}.note` as EngineKey, note === true ? undefined : note());
 }
-const optionChoices = (key: keyof Options): string[] | undefined => OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
+/** The named choices of an option; a detail level's are the same for every kind, up to the end of its range. */
+function optionChoices(key: keyof Options): string[] | undefined {
+  const range = OPTION_RANGES[key];
+  if (DETAIL_OPTIONS.has(key) && range !== 'boolean') return DETAIL_CHOICES.slice(0, range.max + 1).map((c) => t(`settings.detail.${c}`));
+  return OPTION_META[key].choices?.map((c) => t(`settings.option.${key}.choice.${c}` as EngineKey));
+}
 /**
  * A slider's number as the player reads it: a percentage, else with the decimals of its step (none for whole steps) in
  * the language's way, and its unit.
@@ -172,7 +181,7 @@ export function formatOption(key: keyof Options, v: number): string {
 const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'bikeLook', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
-const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
+const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'trains'];
 /** On the "Removed objects" page, above the list. */

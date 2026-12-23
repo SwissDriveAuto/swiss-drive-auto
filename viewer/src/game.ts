@@ -370,6 +370,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
   graphics.setShadows(startOptions.shadows);
+  graphics.setSky(startOptions.sky);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
   graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
 
@@ -556,6 +557,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       worldPkg.showTrees = o.trees;
       if (worldPkg.treesStand !== before || o.realisticRaces !== wasRealistic) races?.classChanged();
       worldPkg.farBuildings = o.farBuildings;
+      worldPkg.treeDetail = o.treeDetail;
+      worldPkg.grassDetail = o.grassDetail;
       worldPkg.treeSeason = treeSeason(o);
     }
     if (o.quality !== storedQuality) {
@@ -564,6 +567,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       graphics.setQuality(QUALITIES[o.quality] ?? DEFAULT_QUALITY);
     }
     graphics.setShadows(o.shadows);
+    graphics.setSky(o.sky);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
     graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
     if (o.resolution !== resolution) {
@@ -1074,6 +1078,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       w.trains.enabled = wo.trains;
       w.showTrees = wo.trees;
       w.farBuildings = wo.farBuildings;
+      w.treeDetail = wo.treeDetail;
+      w.grassDetail = wo.grassDetail;
       w.treeSeason = treeSeason(wo);
       w.roads.visible = showRoads;
       buildingStyle = w.setBuildingStyle(buildingStyle);
