@@ -147,8 +147,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (gravado)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Não foi possível carregar os dados do mapa aqui (ligação perdida?). O veículo espera; o carregamento volta a ser tentado automaticamente.',
-  'game.dataWait.loading': 'A carregar os dados do mapa aqui… o veículo espera.',
+  'game.dataWait.loading': 'A carregar o mapa mais à frente… O veículo espera.',
+  'game.dataWait.block': 'A carregar o mapa mais à frente: bloco {block}…',
+  'game.dataWait.slow': 'Está a demorar mais do que o normal. O veículo espera; o mapa continua a carregar sozinho.',
+  'game.dataWait.offline': 'Ligação perdida? O veículo espera; o mapa continua a carregar assim que a ligação voltar.',
+  'game.dataWait.missing': 'Falta aqui uma parte do mapa. Podes continuar a conduzir.',
 
   // the gamepad
   'game.pad.fallbackName': 'comando',

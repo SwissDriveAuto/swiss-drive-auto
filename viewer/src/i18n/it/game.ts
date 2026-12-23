@@ -147,8 +147,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (registrato)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Impossibile caricare i dati della mappa qui (connessione persa?). Il veicolo attende; il caricamento riprova da solo.',
-  'game.dataWait.loading': 'Caricamento dei dati della mappa qui… il veicolo attende.',
+  'game.dataWait.loading': 'Caricamento della mappa davanti a te… Il veicolo attende.',
+  'game.dataWait.block': 'Caricamento della mappa davanti a te: blocco {block}…',
+  'game.dataWait.slow': 'Ci vuole più del solito. Il veicolo attende; la mappa continua a caricarsi da sola.',
+  'game.dataWait.offline': 'Connessione persa? Il veicolo attende; la mappa riprende a caricarsi appena torna la connessione.',
+  'game.dataWait.missing': 'Qui manca una parte della mappa. Puoi continuare a guidare.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

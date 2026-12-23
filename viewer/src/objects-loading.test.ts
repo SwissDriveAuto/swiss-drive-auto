@@ -5,6 +5,7 @@ import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { OBJECT_KINDS } from '../../tools/map/world/objects-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { Graphics } from './lighting.ts';
+import { LoadError } from './load-failure.ts';
 import { obstacleRules } from './obstacles.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
@@ -30,8 +31,13 @@ const LINES = { format: 'yourmap-road-lines', version: 1, lines: [{ kind: '4m St
 const OBJECTS = { format: 'yourmap-objects', version: 1, objects: [{ kind: 'street-lamp', x: 500, z: 495, heading: Math.PI }] };
 const bytes = (v: unknown): ArrayBuffer => new TextEncoder().encode(JSON.stringify(v)).buffer as ArrayBuffer;
 
+const drivable = (w: WorldStreamer) => {
+  const { ok, failed } = w.drivableAt(500, 500);
+  return { ok, failed };
+};
+
 /** The world with this answer for its objects file, and a clock that the test moves. */
-function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>) {
+function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES)) {
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
   const warn = t.mock.method(console, 'warn', () => undefined);
@@ -41,7 +47,7 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>) 
     loader: {} as WorldOptions['loader'],
     graphics: new Graphics(renderer, new Scene(), 'low'),
     world: new CompositeWorld([]),
-    source: { fetch: async (file) => (file.startsWith('o/') ? objects() : file.startsWith('l/') ? bytes(LINES) : undefined) },
+    source: { fetch: async (file) => (file.startsWith('o/') ? objects() : file.startsWith('l/') ? lines() : undefined) },
     quality: () => 'low',
     cutMaterial: () => {},
   });
@@ -71,14 +77,14 @@ test('a failed objects file keeps neither the roads nor an arcade vehicle waitin
   race('arcade');
   await frames();
   assert.ok(w.network.hasTile('0_0'));
-  assert.deepEqual(w.drivableAt(500, 500), { ok: true, failed: false });
+  assert.deepEqual(drivable(w), { ok: true, failed: false });
   assert.equal(w.objectsKnownAt(500, 500), false);
   race('realistic');
-  assert.deepEqual(w.drivableAt(500, 500), { ok: false, failed: true });
+  assert.deepEqual(drivable(w), { ok: false, failed: true });
   up = true;
   await frames(2500);
   assert.equal(asked, 2);
-  assert.deepEqual(w.drivableAt(500, 500), { ok: true, failed: false });
+  assert.deepEqual(drivable(w), { ok: true, failed: false });
   assert.equal(w.objectsKnownAt(500, 500), true);
 });
 
@@ -87,7 +93,7 @@ test('a file with kinds that nothing draws yet loads without a warning', async (
   const { w, frames, race, warnings } = world(t, async () => bytes({ ...OBJECTS, objects }));
   race('realistic');
   await frames();
-  assert.deepEqual([w.objectsKnownAt(500, 500), w.drivableAt(500, 500), warnings()], [true, { ok: true, failed: false }, []]);
+  assert.deepEqual([w.objectsKnownAt(500, 500), drivable(w), warnings()], [true, { ok: true, failed: false }, []]);
 });
 
 test('a realistic race waits for a slow objects file, but not for ever', async (t) => {
@@ -96,7 +102,7 @@ test('a realistic race waits for a slow objects file, but not for ever', async (
   race('realistic');
   await frames();
   assert.ok(w.network.hasTile('0_0'));
-  assert.deepEqual(w.drivableAt(500, 500), { ok: false, failed: false });
+  assert.deepEqual(drivable(w), { ok: false, failed: false });
   await frames(9000);
   assert.equal(w.drivableAt(500, 500).ok, false);
   await frames(1500);
@@ -119,4 +125,34 @@ test('an objects file that is missing or broken counts as empty, with a warning,
       // far from it there is nothing to know
       assert.equal(w.objectsKnownAt(5000, 5000), true);
     });
+});
+
+test('a vehicle waits for its road; the reason of a failure is kept, and a road missing for good lets it go on', async (t) => {
+  let answer = (): ArrayBuffer => {
+    throw new TypeError('Failed to fetch');
+  };
+  const { w, frames } = world(t, async () => bytes(OBJECTS), () => answer());
+  await frames();
+  await frames(2100);
+  await frames(4100);
+  const lost = 'terrain:0/0_0';
+  assert.deepEqual(w.drivableAt(500, 500), { ok: false, failed: true, networkErrors: 3, reason: 'network', lost: [lost] });
+  answer = () => {
+    throw new LoadError('l', { status: 429, retryAfterMs: 50000 });
+  };
+  await frames(8100);
+  assert.deepEqual(w.drivableAt(500, 500), { ok: false, failed: true, networkErrors: 0, reason: 'busy', lost: [lost] });
+  answer = () => {
+    throw new LoadError('l', { status: 404 });
+  };
+  await frames(40000);
+  assert.equal(w.drivableAt(500, 500).reason, 'busy', 'not asked again before the time the server named');
+  await frames(10100);
+  await frames(30100);
+  assert.equal(w.drivableAt(500, 500).ok, false);
+  await frames(30100);
+  assert.deepEqual(w.drivableAt(500, 500), { ok: true, failed: false, networkErrors: 0, reason: undefined, lost: [lost, 'lines:0_0'] });
+  answer = () => bytes(LINES);
+  await frames(300100);
+  assert.ok(w.network.hasTile('0_0'), 'it is still asked for now and then');
 });

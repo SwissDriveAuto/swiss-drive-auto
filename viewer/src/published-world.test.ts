@@ -132,8 +132,12 @@ test('the world grows without a restart: the start block alone first, the neighb
     assert.ok(!log.some((k) => k.startsWith('indexes/2592')), 'no neighbour index read while far away');
     // near the corner: all three join (metadata only: their indexes and manifests)
     const before = log.length;
+    assert.equal(w.joining(CORNER.e + 200, CORNER.n - 200, 1000), undefined);
     w.near(CORNER.e + 200, CORNER.n - 200);
+    assert.ok(['2592-1184', '2608-1200'].includes(w.joining(CORNER.e + 200, CORNER.n - 200, 1000)!), 'the nearest block on its way is named');
+    assert.equal(w.joining(CORNER.e + 2000, CORNER.n - 2000, 1000), undefined);
     await grow(w);
+    assert.equal(w.joining(CORNER.e + 200, CORNER.n - 200, 1000), undefined);
     assert.equal(heard.length, 3);
     const readAhead = log.slice(before);
     assert.equal(readAhead.filter((k) => k.startsWith('indexes/')).length, 3);

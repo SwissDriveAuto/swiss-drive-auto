@@ -1063,7 +1063,7 @@ kbd {
   padding-top: 8px;
   border-top: 1px solid rgba(255, 79, 216, 0.35);
 }
-/* the vehicle waits for the map data under it (a slow or lost connection): Retry tries the failed files at once */
+/* map data on its way (data-wait.ts): calm with a turning ring; yellow when the connection is lost or data is missing */
 #data-wait {
   left: 50%;
   top: 28%;
@@ -1071,8 +1071,34 @@ kbd {
   max-width: min(480px, 92vw);
   z-index: 6;
   pointer-events: auto;
-  color: #ffe680;
   text-align: center;
+}
+#data-wait[data-kind='offline'],
+#data-wait[data-kind='missing'] {
+  color: #ffe680;
+}
+#data-wait[data-kind='loading']::before,
+#data-wait[data-kind='slow']::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: data-wait-turn 1.2s linear infinite;
+}
+@keyframes data-wait-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #data-wait::before {
+    animation: none !important;
+  }
 }
 #data-wait[hidden],
 #data-wait-retry[hidden] {

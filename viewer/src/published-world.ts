@@ -26,6 +26,7 @@ import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { PreloadArea, PreloadKind } from './area-files.ts';
 import { mergeCredits } from '../../tools/lib/credits.ts';
 import { Stitch } from './block-stitch.ts';
+import { failureOf } from './load-failure.ts';
 import { t } from './locale.ts';
 import { indexedDbRecords } from './content-cache.ts';
 import { CatalogUnreachable, PublishedError, PublishedSource, readCatalog, savedRecordKey, type PreloadResult, type PublishedSourceOptions, type PublishedStats } from './published-source.ts';
@@ -227,6 +228,16 @@ export class PublishedWorld implements TileSource {
     return [...this.states.values()].map(({ id, state, revision, why }) => ({ id, state, ...(revision ? { revision } : {}), ...(why ? { why } : {}) }));
   }
 
+  /** The nearest block within `within` m of (e, n) that is being opened or waits for its turn. */
+  joining(e: number, n: number, within: number): string | undefined {
+    let best: { id: string; d: number } | undefined;
+    for (const id of [...this.queue, ...[...this.states.values()].filter((s) => s.state === 'opening').map((s) => s.id)]) {
+      const d = distanceToBlock(id, e, n);
+      if (d <= within && d < (best?.d ?? Infinity)) best = { id, d };
+    }
+    return best?.id;
+  }
+
   /** The open blocks' rectangles, LV95. */
   loadedAreas(): { minE: number; minN: number; maxE: number; maxN: number }[] {
     return [...this.sources.keys()].map((id) => blockRect(parseBlockId(id)));
@@ -383,7 +394,7 @@ export class PublishedWorld implements TileSource {
       if (this.abort.signal.aborted) return void this.states.delete(id);
       const failures = (before?.failures ?? 0) + 1;
       const why = err instanceof Error ? err.message : String(err);
-      this.states.set(id, { id, state: 'unavailable', why, failures, retryAt: Date.now() + Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (failures - 1)) });
+      this.states.set(id, { id, state: 'unavailable', why, failures, retryAt: Date.now() + Math.max(failureOf(err).retryAfterMs ?? 0, Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (failures - 1))) });
       if (failures === 1) this.log(`block ${id} could not be opened: ${why}`);
     } finally {
       this.abort.signal.removeEventListener('abort', link);

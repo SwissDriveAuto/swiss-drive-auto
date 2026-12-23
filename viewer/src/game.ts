@@ -57,6 +57,7 @@ import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts'
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
 import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
 import { PathFollower, Walker } from './walker.ts';
+import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
@@ -217,6 +218,12 @@ export interface GameOptions {
    * the browser's first supported language, else English (`gameLocale(settingsStorage)`).
    */
   locale?: Locale;
+  /**
+   * The host's own text for a message about map data on its way (data-wait.ts `DataMessage`: what it says, whether the
+   * vehicle waits, the block ahead, why the last try failed); '' shows nothing, undefined the engine's text. Asked each
+   * time the message changes.
+   */
+  dataMessage?: (message: DataMessage) => string | undefined;
 }
 
 export interface GameHandle {
@@ -2262,48 +2269,31 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- waiting for map data
 
-  /** Map data under a vehicle missing this long shows the waiting panel, ms (shorter waits pass unnoticed). */
-  const DATA_WAIT_SHOW_MS = 400;
-  const dataWaitEl = $('data-wait');
-  const dataWaitText = $('data-wait-text');
-  const dataWaitRetry = $<HTMLButtonElement>('data-wait-retry');
-  /** Since when the vehicle waits for the map data under it (performance.now() ms), and what the panel says. */
-  let dataWait: { since: number; shown: string } | undefined;
+  /** A block that is being opened is named to a driver within this distance of it, m. */
+  const JOINING_NEAR = 1000;
+  const dataWait = new DataWaitPanel(container, options.dataMessage, () => worldPkg?.retryFailed(), signal);
+  window.addEventListener('online', () => worldPkg?.retryFailed(), { signal });
   /** The vehicle waited since the obstacles around it were last placed for it. */
   let dataWaited = false;
-  dataWaitRetry.addEventListener('click', () => worldPkg?.retryFailed(), { signal });
 
   /**
-   * Whether the vehicle must wait: the terrain or the roads under it are not loaded (a slow or lost connection to a
-   * streamed map). It then stands still where it is (never falls through the ground), and after a moment a panel says
-   * why, with Retry when a file could not be loaded (failed files are also tried again by themselves).
+   * Whether the vehicle must wait: the terrain or the roads under it are not loaded yet. It then stands still where it
+   * is (never falls through the ground), and after a moment a panel says why (data-wait.ts; failed files are tried
+   * again by themselves).
    */
   function waitForData(now: number, active: boolean): boolean {
     const v = active && driving?.active && worldPkg ? driving.vehicle.position : undefined;
     const state = v && worldPkg!.drivableAt(v.x, v.z);
-    if (!state || state.ok) {
-      if (dataWait) dataWaitEl.hidden = true;
-      dataWait = undefined;
-      if (v && dataWaited) {
-        // what stands there is placed before the vehicle drives on
-        dataWaited = false;
-        worldPkg!.placeObstacles(v.x, v.z);
-        races?.dataReady();
-      }
-      return false;
+    const block = v && state!.ok && scenery ? options.source?.joining?.(scenery.origin.e0 + v.x, scenery.origin.n0 - v.z, JOINING_NEAR) : undefined;
+    dataWait.update(now, state && { waiting: !state.ok, online: navigator.onLine, networkErrors: state.networkErrors, reason: state.reason, lost: state.lost, block });
+    if (state && !state.ok) return (dataWaited = true);
+    if (v && dataWaited) {
+      // what stands there is placed before the vehicle drives on
+      dataWaited = false;
+      worldPkg!.placeObstacles(v.x, v.z);
+      races?.dataReady();
     }
-    dataWaited = true;
-    dataWait ??= { since: now, shown: '' };
-    if (now - dataWait.since >= DATA_WAIT_SHOW_MS) {
-      const text = t(state.failed ? 'game.dataWait.failed' : 'game.dataWait.loading');
-      if (dataWait.shown !== text) {
-        dataWait.shown = text;
-        dataWaitText.textContent = text;
-        dataWaitRetry.hidden = !state.failed;
-        dataWaitEl.hidden = false;
-      }
-    }
-    return true;
+    return false;
   }
 
   /** Whether `load` has finished (the loading screen is gone): the frame loop then marks the first frame and the first drivable moment. */
