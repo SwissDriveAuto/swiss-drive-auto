@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rect } from '../lib/geometry.ts';
-import { buildRoadNetwork, profileAt } from '../map/road-network.ts';
+import { buildRoadNetwork, profileAt, projectOnLine } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
 import { limitGrades, MAX_GRADE } from './grades.ts';
@@ -120,4 +120,89 @@ test('an exit leaves a motorway bridge at the height of the motorway', () => {
   assert.ok(Math.abs(heightAt(a, 15, 0) - heightAt(b, 15, 5)) < 0.4, `${heightAt(a, 15, 0)} and ${heightAt(b, 15, 5)}`);
   assert.deepEqual([a[2], a.at(-1)], [101, 98]);
   assert.ok(steepest(b) <= MAX_GRADE.motorway + 1e-6);
+});
+
+/** The height of a line at the place on it that is nearest to a point. */
+const between = (l: readonly number[], e: number, n: number): number => {
+  let [least, h] = [Infinity, NaN];
+  for (let i = 0; i + 3 < l.length; i += 3) {
+    const [de, dn] = [l[i + 3]! - l[i]!, l[i + 4]! - l[i + 1]!];
+    const t = Math.max(0, Math.min(1, ((e - l[i]!) * de + (n - l[i + 1]!) * dn) / (de * de + dn * dn)));
+    const d = Math.hypot(e - l[i]! - de * t, n - l[i + 1]! - dn * t);
+    if (d < least) [least, h] = [d, l[i + 2]! + (l[i + 5]! - l[i + 2]!) * t];
+  }
+  return h;
+};
+const lines = (rows: readonly Row[]): number[][] => rows.map((r) => [...r.line!]);
+
+test('an exit that leaves on the ground before a bridge stays beside its motorway, also in the built map', () => {
+  for (const rise of [3, 6]) for (const fork of [80, 60]) {
+    // the terrain climbs to the bridge in the last 30 m; the exit leaves before that
+    const ground: Ground = (e) => 100 + rise * Math.max(0, Math.min(1, (e + 30) / 30));
+    const exit = [...onGround([-fork, 0], [0, -9], ground), ...onGround([0, -9], [100, -60], ground).slice(3)];
+    const rows = [
+      row(onGround([-300, 0], [-fork, 0], ground), MOTORWAY),
+      row(onGround([-fork, 0], [0, 0], ground), MOTORWAY),
+      row([0, 0, 100 + rise, 40, 0, 100 + rise], { ...MOTORWAY, ...BRIDGE }),
+      row(onGround([40, 0], [300, 0], ground), MOTORWAY),
+      row(exit, { objektart: 'Ausfahrt' }),
+    ];
+    const net = buildRoadNetwork(limitGrades(rows, [], ground).map((r): RoadLine => ({ ...(classifyRoad(r.values as unknown as RoadAttributes) as Omit<RoadLine, 'points'>), points: r.line! })), { minE: -400, minN: -200, maxE: 400, maxN: 200 }, { heightAt: ground });
+    const built = (kind: string, e: number, n: number): number => {
+      const near = net.lines.filter((l) => l.kind === kind).map((l) => ({ l, p: projectOnLine(l, [e, n]) })).sort((a, b) => a.p.d - b.p.d)[0]!;
+      return profileAt(near.l.profile, near.p.s).h;
+    };
+    // while their lanes overlap
+    for (let e = -fork + 10; e <= -fork / 4; e += 5) {
+      const n = (-9 * (e + fork)) / fork;
+      const step = Math.abs(built('Autobahn', e, n / 2) - built('Ausfahrt', e, n / 2));
+      assert.ok(step < 0.35, `${step} m at ${e}, a climb of ${rise} m and the fork ${fork} m before the bridge`);
+    }
+  }
+});
+
+test('the heights do not depend on the order of the roads', () => {
+  // the motorway and a side road at one node are pulled down from two fixed ends
+  const rows = [row([0, 0, 109, 40, 0, 116], { ...MOTORWAY, ...BRIDGE }), row([40, 0, 116, 80, 0, 119], MOTORWAY), row([40, 0, 116, 40, 40, 101], BRIDGE)];
+  const graded = (list: readonly Row[]): number[][] => lines(limitGrades(list, [], () => 100, (node) => node === keyOf(0, 0) || node === keyOf(40, 40)));
+  const [a, b] = [graded(rows), graded([...rows].reverse()).reverse()];
+  a.forEach((l, i) => l.forEach((v, k) => assert.ok(Math.abs(v - b[i]![k]!) < 0.01, `road ${i}: ${v} and ${b[i]![k]}`)));
+  for (const l of [a, b]) assert.ok(steepest(l[1]!) < 0.08, `${steepest(l[1]!)}`);
+});
+
+test('a ramp under a bridge is lowered, but not the bridge it leads to', () => {
+  const ground: Ground = () => 100;
+  const fixed = (node: string): boolean => node === keyOf(-20, 0) || node === keyOf(20, 0);
+  const above = row([-20, 0, 103, 20, 0, 103], BRIDGE);
+  const [, ramp] = lines(limitGrades([above, row(onGround([0, -100], [0, 100], () => 100.3), BRIDGE, { layer: 0, ramp: true })], [], ground, fixed)) as [number[], number[]];
+  assert.ok(103 - between(ramp, 0, 0) > 5.4, `${103 - between(ramp, 0, 0)} m free`);
+
+  // from under a bridge up to another one, over a railway
+  const climb: Ground = (_, n) => 100 + 6.5 * Math.max(0, Math.min(1, (n + 40) / 70));
+  const minor = { verkehrsbedeutung: 'k_W' };
+  const rows = [row([-20, 0, 102, 20, 0, 102], BRIDGE), row(onGround([0, -150], [0, 30], climb), minor), row([0, 30, 106.5, 0, 60, 106.5], { ...BRIDGE, ...minor }), row(onGround([0, 60], [0, 200], ground), minor)];
+  const rail: Row = { values: { kunstbaute: 'Keine' }, line: [-100, 45, 0, 100, 45, 0], layer: 0 };
+  const deck = lines(limitGrades(rows, [rail], ground, fixed))[2]!;
+  assert.ok(between(deck, 0, 45) >= 106.5 - 0.05, `${between(deck, 0, 45)}`);
+});
+
+test('a bridge beside the ramp of another layer keeps its height there', () => {
+  const ground: Ground = () => 100;
+  const exit = { ...MOTORWAY, objektart: 'Ausfahrt', ...BRIDGE };
+  const ramp = Array.from({ length: 9 }, (_, i) => [40 + i * 10, -6 - i / 8, 106.6 + i * 0.3]).flat();
+  const rows = [row([0, 0, 106, 120, 0, 106], { ...MOTORWAY, ...BRIDGE }), row([0, 0, 106, 40, -6, 106.6], exit), row(ramp, exit, { layer: 0, ramp: true })];
+  const [deck, , beside] = lines(limitGrades(rows, [], ground, (node) => node === keyOf(0, 0) || node === keyOf(120, 0))) as [number[], number[], number[]];
+  for (const e of [60, 80, 100]) assert.ok(Math.abs(between(deck, e, 0) - between(beside, e, -6.5)) < 0.3, `${between(beside, e, -6.5)} beside ${between(deck, e, 0)}`);
+});
+
+test('a bridge that is too low over a railway goes up, a storey more over a railway bridge', () => {
+  const ground: Ground = () => 100;
+  const deckOver = (layer: number): number => {
+    const rail: Row = { values: { kunstbaute: layer ? 'Bruecke' : 'Keine' }, line: [0, -100, 0, 0, 100, 0], layer };
+    const [deck] = lines(limitGrades([row([-30, 0, 104, 30, 0, 104], BRIDGE, { layer: layer + 1 })], [rail], ground)) as [number[]];
+    return between(deck, 0, 0);
+  };
+  assert.ok(Math.abs(deckOver(0) - 106.5) < 0.05, `${deckOver(0)}`);
+  // (at most 8 m from where it was)
+  assert.ok(deckOver(1) > 111.9, `${deckOver(1)}`);
 });
