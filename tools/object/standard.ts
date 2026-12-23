@@ -2,8 +2,9 @@
  * The standard for 3D objects that people make for the map (docs/make-an-object.md): the files, the fields of
  * `object.json`, the kinds and the limits. check.ts tests an object against it. Browser-safe: no Node imports.
  *
- * A new kind is a line in `KINDS`. A kind that needs more (a vehicle: named wheels, the paint) brings its own fields and
- * its own rules. Fields that this version does not know are kept and only noted, so the files made before stay valid.
+ * A new kind is a line in `KINDS`. A kind that needs more brings its own fields and its own rules: a vehicle has named
+ * parts and materials (`VEHICLES`, vehicle.ts). Fields that this version does not know are kept and only noted, so the
+ * files made before stay valid.
  */
 import { formatId } from '../lib/format-id.ts';
 import type { PointKind } from '../map/world/objects-format.ts';
@@ -44,6 +45,9 @@ const SINGLE: ModelLimits = { triangles: 5000, materials: 5, images: 4, imageSid
 /** One famous building or structure: there is only one of it. */
 const LANDMARK: ModelLimits = { triangles: 30_000, materials: 8, images: 4, imageSide: 1024, bytes: 5 * MB };
 
+/** The player drives one of it, and sees it from near all the time. */
+const VEHICLE: ModelLimits = { triangles: 20_000, materials: 12, images: 2, imageSide: 512, bytes: 2 * MB };
+
 /** The kinds of objects. Those that the map has too carry the same id (tools/map/world/objects-format.ts). */
 export const KINDS = {
   bench: MANY,
@@ -60,6 +64,8 @@ export const KINDS = {
   structure: SINGLE,
   /** One building or monument that everybody knows. */
   landmark: LANDMARK,
+  /** A car or a motorbike that the player can choose: a look only, every one of a type drives the same. */
+  vehicle: VEHICLE,
   other: SINGLE,
 } as const satisfies Record<Exclude<PointKind, 'crossing'>, ModelLimits> & Record<string, ModelLimits>;
 export type ModelKind = keyof typeof KINDS;
@@ -73,6 +79,44 @@ export const MAX_TEXT = { name: 80, author: 80, title: 200, url: 500 } as const;
 export const MAX_SIDE = 500;
 /** How far a part may go into the ground, m, so that the object also stands on a slope. */
 export const MAX_FOOT = 5;
+
+/** The types of vehicles, by the ids that the game has for them (viewer/src/vehicle.ts `VehicleKind`). */
+export type VehicleType = 'car' | 'bike';
+
+type Range = readonly [min: number, max: number];
+export interface VehicleRules {
+  /** The size of the whole model, m: it must fit the shape that the game uses for collisions, which is the same for all. */
+  size: Readonly<Record<keyof ObjectSize, Range>>;
+  /** The radius of the wheels and the distance between the axles, m. */
+  radius: Range;
+  wheelbase: Range;
+  /** Nodes with a shape, which the game moves. */
+  parts: readonly string[];
+  optional: readonly string[];
+  /** Nodes that only mark a place: how far each lies to the side (either side), over the ground, and in front of the middle, m. */
+  places: Readonly<Record<string, readonly [side: Range, up: Range, front: Range]>>;
+}
+export const VEHICLES: Readonly<Record<VehicleType, VehicleRules>> = {
+  car: {
+    size: { width: [1.5, 2.1], length: [3.4, 4.7], height: [1, 1.9] },
+    radius: [0.27, 0.42],
+    wheelbase: [2.1, 2.9],
+    parts: ['wheel-front-left', 'wheel-front-right', 'wheel-rear-left', 'wheel-rear-right'],
+    optional: [],
+    places: { seat: [[0, 0.7], [0.2, 1.2], [-1.2, 1]] },
+  },
+  bike: {
+    size: { width: [0.4, 1.1], length: [1.7, 2.5], height: [0.8, 1.5] },
+    radius: [0.24, 0.4],
+    wheelbase: [1.2, 1.65],
+    parts: ['wheel-front', 'wheel-rear', 'steering'],
+    optional: ['fork', 'swingarm'],
+    places: { seat: [[0, 0.05], [0.6, 1.1], [-0.6, 0.1]], grip: [[0.2, 0.5], [0.75, 1.3], [0, 0.6]], peg: [[0.1, 0.35], [0.2, 0.6], [-0.5, 0.2]] },
+  },
+};
+export const isVehicleType = (v: unknown): v is VehicleType => typeof v === 'string' && Object.hasOwn(VEHICLES, v);
+/** The materials that the game knows by name: the colour of the player, the lamps, and glass that mirrors the sky. */
+export const VEHICLE_MATERIALS = { needed: ['paint', 'headlight', 'taillight'], optional: ['glass'] } as const;
 
 export interface Licence {
   name: string;
@@ -155,5 +199,7 @@ export interface ObjectFile {
   place?: ObjectPlace;
   /** `none`: one can go through it. `box`: a box of the object's size. */
   collision: 'none' | 'box' | readonly CollisionShape[];
+  /** Only for the kind `vehicle`, and necessary there. */
+  vehicle?: VehicleType;
 }
-export const OBJECT_FIELDS: readonly string[] = ['format', 'version', 'id', 'kind', 'name', 'size', 'author', 'licence', 'sources', 'real', 'place', 'collision'] satisfies (keyof ObjectFile)[];
+export const OBJECT_FIELDS: readonly string[] = ['format', 'version', 'id', 'kind', 'name', 'size', 'author', 'licence', 'sources', 'real', 'place', 'collision', 'vehicle'] satisfies (keyof ObjectFile)[];

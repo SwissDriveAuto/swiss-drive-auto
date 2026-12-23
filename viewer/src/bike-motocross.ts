@@ -40,6 +40,7 @@ const PIVOT = v3(0, 0.5, 0.08);
 const PEG = v3(0.19, 0.4, 0.05);
 
 export const MOTOCROSS: BikeDesign = {
+  paint: MODEL_PAINT.motocross,
   rake: RAKE,
   fork: FORK,
   pivot: PIVOT,

@@ -42,6 +42,7 @@ const PIVOT = v3(0, 0.43, 0.17);
 const PEG = v3(0.2, 0.38, 0.24);
 
 export const NAKED: BikeDesign = {
+  paint: MODEL_PAINT.naked,
   rake: RAKE,
   fork: FORK,
   pivot: PIVOT,
@@ -325,7 +326,10 @@ function buildBike(b: BikeBuild): void {
   }
 }
 
-function buildRider(b: BikeBuild): { limbs: RiderLimbs; wind: (speed: number, time: number) => void } {
+/** The rider of the bikes from model files: the same without the hat. */
+export const roadRider = (b: BikeBuild): ReturnType<BikeDesign['build']> => buildRider(b, false);
+
+function buildRider(b: BikeBuild, hat = true): { limbs: RiderLimbs; wind?: (speed: number, time: number) => void } {
   const { parts: p, phong, lambert, geo, torso } = b;
   const leather = phong(LEATHER, 35, 0x4a4a4a);
   const trousers = phong(TROUSERS, 15, 0x333333);
@@ -365,40 +369,43 @@ function buildRider(b: BikeBuild): { limbs: RiderLimbs; wind: (speed: number, ti
     p.add(torso, new TorusGeometry(0.118, 0.014, 6, 20).rotateX(Math.PI / 2), black, at(0, -0.112, 0, 0, 0, 0, 0.95, 1, 1.05));
   });
 
+  const limbs: RiderLimbs = {
+    arm: [geo(new CylinderGeometry(0.056, 0.046, 1, 12)), leather],
+    forearm: [geo(new CylinderGeometry(0.046, 0.037, 1, 12)), leather],
+    thigh: [geo(new CylinderGeometry(0.078, 0.058, 1, 12)), trousers],
+    shin: [geo(new CylinderGeometry(0.056, 0.05, 1, 12)), trousers],
+    boot: [geo(boot()), black],
+    glove: black,
+    elbow: leather,
+    knee: trousers,
+  };
+  if (!hat) return { limbs };
+
   // the Santa hat over it: a white band around the crown, a red cone that bends back, and the tip with its pompom
-  const hat = new Group();
-  hat.position.set(0, 0.095, 0.012);
-  hat.rotation.x = 0.16;
-  head.add(hat);
+  const cap = new Group();
+  cap.position.set(0, 0.095, 0.012);
+  cap.rotation.x = 0.16;
+  head.add(cap);
   /** Round sections of a cone that bends: the centre's height and how far back it lies, the radius, the tilt back. */
   const cone = (rows: readonly (readonly [number, number, number, number])[]) =>
     skin(rows.map(([y, z, r, bend]) => Array.from({ length: 16 }, (_, i) => {
       const a = (i / 16) * Math.PI * 2;
       return v3(Math.cos(a) * r, y - Math.sin(a) * r * Math.sin(bend), z + Math.sin(a) * r * Math.cos(bend));
     })));
-  hat.updateMatrix();
-  p.inside(head.matrix.clone().multiply(hat.matrix), () => {
+  cap.updateMatrix();
+  p.inside(head.matrix.clone().multiply(cap.matrix), () => {
     p.add(torso, new TorusGeometry(0.128, 0.027, 10, 28).rotateX(Math.PI / 2), fur, at(0, 0, 0, 0, 0, 0, 0.95, 1.15, 1.1));
     p.add(torso, cone([[-0.01, 0, 0.128, 0], [0.05, 0.003, 0.122, 0.1], [0.1, 0.018, 0.1, 0.35], [0.135, 0.045, 0.078, 0.7], [0.152, 0.075, 0.062, 1.0], [0.156, 0.095, 0.05, 1.2]]), felt);
   });
   const tip = new Group();
   tip.position.set(0, 0.15, 0.08);
-  hat.add(tip);
+  cap.add(tip);
   // straight back from the fold; it hangs by its turn about x
   p.add(tip, cone([[0, -0.015, 0.05, 1.4], [0, 0.01, 0.057, 1.5], [0, 0.07, 0.042, 1.57], [0, 0.14, 0.024, 1.57], [0, 0.17, 0.014, 1.57]]), felt);
   p.add(tip, new SphereGeometry(0.036, 12, 9), fur, at(0, 0, 0.185));
 
   return {
-    limbs: {
-      arm: [geo(new CylinderGeometry(0.056, 0.046, 1, 12)), leather],
-      forearm: [geo(new CylinderGeometry(0.046, 0.037, 1, 12)), leather],
-      thigh: [geo(new CylinderGeometry(0.078, 0.058, 1, 12)), trousers],
-      shin: [geo(new CylinderGeometry(0.056, 0.05, 1, 12)), trousers],
-      boot: [geo(boot()), black],
-      glove: black,
-      elbow: leather,
-      knee: trousers,
-    },
+    limbs,
     wind(speed, time) {
       // hangs down behind at rest; the faster the ride, the straighter it trails, with a quick small flutter
       const w = Math.min(1, Math.max(0, speed) / 22);

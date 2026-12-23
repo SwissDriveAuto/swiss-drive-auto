@@ -25,10 +25,10 @@ export function between(a: Vector3, b: Vector3): Matrix4 {
 
 export const v3 = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
-/** The steering axis (a unit vector, up the fork) and the head tube's centre of a fork `length` m long from the front axle, raked by `rake` rad. */
-export function steeringHead(rake: number, length: number): { axis: Vector3; head: Vector3 } {
+/** The steering axis (a unit vector, up the fork) and the head tube's centre of a fork `length` m long from the front axle at `axle`, raked by `rake` rad. */
+export function steeringHead(rake: number, length: number, axle: Vector3 = v3(0, BIKE.wheelRadius, -BIKE.wheelbase / 2)): { axis: Vector3; head: Vector3 } {
   const axis = v3(0, Math.cos(rake), Math.sin(rake));
-  return { axis, head: v3(0, BIKE.wheelRadius, -BIKE.wheelbase / 2).addScaledVector(axis, length) };
+  return { axis, head: axle.clone().addScaledVector(axis, length) };
 }
 
 /** Geometry gathered per material and group, merged into one mesh each. */

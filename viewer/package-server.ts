@@ -15,7 +15,8 @@
  *
  * `/packages.json` says which of the two are served. User-made data (races,
  * best times, ghosts) is read and written under `/api/user/` in the folder
- * `USER_DIR` (default `data/user`), see user-storage.ts. The block picker's
+ * `USER_DIR` (default `data/user`), see user-storage.ts; the vehicles in its
+ * `vehicles/` are served at `/vehicles/` (vehicles-server.ts). The block picker's
  * API is under `/api/blocks/` (blocks-server.ts).
  */
 import { spawnSync } from 'node:child_process';
@@ -26,6 +27,7 @@ import type { Connect, Plugin } from 'vite';
 import type { Manifest } from '../tools/house/types.ts';
 import { blocksApi } from './blocks-server.ts';
 import { isBlocksFolder, readBlocks, StitchedWorld } from './stitch.ts';
+import { vehiclesMiddleware } from './vehicles-server.ts';
 import { FileStore, userDir, userStorage } from './user-storage.ts';
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -200,7 +202,10 @@ function install(dirs: { house?: string; map?: string; user?: string }, use: (h:
     log(`map blocks in ${dirs.map}: ${readBlocks(dirs.map!).map((b) => b.id).join(', ')}${start ? `, starting in ${start}` : ''}`);
     use(stitchedMiddleware('/map/', dirs.map!, start, log));
   } else use(middleware('/map/', dirs.map, resolveMapFile));
-  if (dirs.user) use(userStorage(new FileStore(dirs.user)));
+  if (dirs.user) {
+    use(userStorage(new FileStore(dirs.user)));
+    use(vehiclesMiddleware(dirs.user));
+  }
   // the block picker (blocks.html): downloads, builds and the saved selection
   const dataDir = dataFolder();
   use(blocksApi({ dataDir, mapDir: path.join(dataDir, 'ch'), repo: REPO_ROOT }));

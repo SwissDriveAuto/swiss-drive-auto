@@ -203,6 +203,14 @@ export class Game {
     writeFileSync(path.join(dir, `${doc.id}.json`), JSON.stringify(doc));
   }
 
+  /** Puts a vehicle into the user folder: its description, and the bytes of its model. */
+  addVehicle(id: string, object: Record<string, unknown>, model: string | Uint8Array): void {
+    const dir = path.join(userFolder(this.worker), 'vehicles', id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'object.json'), JSON.stringify({ id, ...object }));
+    writeFileSync(path.join(dir, 'model.glb'), model);
+  }
+
   /** Puts a race into the user folder; without gates of its own it runs east along the street. */
   addRace(race: Partial<RaceDoc> & { id: string }): RaceDoc {
     const doc: RaceDoc = {

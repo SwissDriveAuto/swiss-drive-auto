@@ -56,7 +56,7 @@ import { DrawnRoute, roadUnder } from './road-middle.ts';
 import { findRoute, type NavGraph } from './route.ts';
 import { obstacleRules } from './obstacles.ts';
 import { TrainRide } from './train-ride.ts';
-import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
+import { BIKE_TOP_SPEED_KMH, builtInBike, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
 import { worksCredits } from './engine-credits.ts';
@@ -75,8 +75,9 @@ import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
 import { engineChoices, EngineSound } from './engine-sound.ts';
 import type { HeadlightPose } from './headlights.ts';
-import type { VehicleInput } from './vehicle.ts';
+import type { VehicleInput, VehicleKind } from './vehicle.ts';
 import { paintOf, paintVehicle } from './vehicle-paint.ts';
+import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
@@ -231,6 +232,12 @@ export interface GameOptions {
   roadStyles?: RoadStorage | RoadStore;
   /** Where the objects that the player places on the map are kept (`{ store }`, collection `objects`; a store without `put` only shows them). Undefined: none. */
   placedObjects?: PlacedObjectsStore;
+  /**
+   * Where the vehicles from model files come from (docs/make-a-vehicle.md), for the lists "Car" and "Motorbike" of the
+   * settings; the first source that has an id wins. `vehicleFolder(url)` reads a folder of a web server, such as the
+   * engine's own `models/vehicles/`. Undefined: the built-in vehicles only.
+   */
+  vehicles?: readonly VehicleSource[];
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
@@ -542,6 +549,16 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const engineSound = new EngineSound();
   let soundInput: VehicleInput | undefined;
 
+  /** The vehicles from model files. */
+  const vehicles = new VehicleList({
+    sources: options.vehicles ?? [],
+    signal,
+    onChange: () => {
+      useVehicleLooks(effectiveOptions(settings, urlSettings));
+      settingsPage.refresh();
+    },
+  });
+
   /** Puts settings to use: the inputs, the help, the pad layout and the driving hints. */
   function useSettings(s: Settings): void {
     const before = effectiveOptions(settings, urlSettings);
@@ -748,6 +765,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     menu: { get hasPages() { return menu.hasPages; }, open: () => menu.open() },
     ...(features.removals && userStore ? { removed: removedTab } : {}),
     ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
+    vehicles: (key) => vehicles.of(key === 'carModel' ? 'car' : 'bike'),
+    modelPaint: (key) => {
+      const o = effectiveOptions(settings, urlSettings);
+      return (key === 'carPaint' ? vehicles.car(o.carModel) : vehicles.bike(o.bikeModel))?.paint;
+    },
     benchmark: { running: () => bench.running, routes: () => routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
   });
@@ -759,6 +781,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     })
     .catch((err: unknown) => console.warn('the credits of works by others could not be loaded', err));
   void engineSound.loadPacks();
+  void vehicles.load();
   container.appendChild(settingsPage.root);
   /** The button at the top right: the gear, or the menu with the plugins' pages. */
   const menu = new GameMenu($<HTMLButtonElement>('settings-button'), {
@@ -835,17 +858,30 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
   }
 
-  /** The motorbike's look and the rear lights, on the player's vehicle and on the ghost; the paint on the player's alone. */
+  /**
+   * The looks and the rear lights, on the player's vehicles and on the ghost; the paint, and a look from a model file, on
+   * the player's alone: the ghost is a built-in one, whoever drove the run.
+   */
   function useVehicleLooks(o: Options): void {
-    const look = BIKE_LOOKS[o.bikeLook] ?? BIKE_LOOKS[0];
-    if (driving?.setBikeLook(look)) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
-    races?.scene.ghost.setBikeLook(look);
+    const car = vehicles.car(o.carModel);
+    const bike = vehicles.bike(o.bikeModel);
+    if (driving?.setCarLook(car)) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
+    if (driving?.setBikeLook(bike ?? builtInBike(o.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
+    races?.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
     if (driving) {
       driving.night = o.night;
-      paintVehicle(driving.model.root, paintOf('carPaint', o));
-      paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o));
+      paintVehicle(driving.model.root, paintOf('carPaint', o, car?.paint));
+      paintVehicle(driving.bikeModel.root, paintOf('bikePaint', o, bike?.paint));
+      if (driving.active) tellVehicleProblem(driving.kind, o);
     }
     if (races) races.scene.ghost.night = o.night;
+  }
+
+  /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
+  function tellVehicleProblem(kind: VehicleKind, o: Options): boolean {
+    const name = vehicles.problemOf(kind, kind === 'car' ? o.carModel : o.bikeModel);
+    if (name) hud.setNote(t('game.vehicle.failed', { name }));
+    return !!name;
   }
 
   /** The chosen vehicle (switching mid-race restarts the race with the other one). */
@@ -2295,7 +2331,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     ]
       .filter(Boolean)
       .join(', ');
-    showHint(t(bike ? 'game.drive.hint.bike' : 'game.drive.hint.car', { list }));
+    if (!tellVehicleProblem(d.kind, effectiveOptions(settings, urlSettings))) showHint(t(bike ? 'game.drive.hint.bike' : 'game.drive.hint.car', { list }));
   }
 
   function leaveCar(): void {

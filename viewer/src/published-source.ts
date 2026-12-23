@@ -19,6 +19,7 @@
  *   `BusyGate`). A failure keeps its reason (`LoadError`). A read stops when every caller's signal is aborted.
  * - **Memory:** nothing keeps the bytes after a read: the cache is on disk, the streamer keeps what it has decoded.
  */
+import { readLimited } from './read-limited.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from '../../tools/blocks/publish-format.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { areaFiles, DEFAULT_PRELOAD_KINDS, type PreloadArea, type PreloadKind } from './area-files.ts';
@@ -173,19 +174,9 @@ type FetcherOptions = Pick<PublishedSourceOptions, 'resolve' | 'fetch' | 'log' |
 
 /** The bytes of an answer; stops as soon as there are more than `max`, whatever its headers say. */
 async function readAtMost(res: Response, max: number, what: string): Promise<ArrayBuffer> {
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  for (const reader = res.body?.getReader(); reader; ) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      void reader.cancel().catch(() => undefined);
-      throw new PublishedError(`${what}: larger than the ${max} bytes it may have`, { reason: 'broken' });
-    }
-    parts.push(value);
-  }
-  return new Blob(parts).arrayBuffer();
+  const bytes = await readLimited(res, max);
+  if (!bytes) throw new PublishedError(`${what}: larger than the ${max} bytes it may have`, { reason: 'broken' });
+  return bytes.buffer;
 }
 
 /** Downloads objects: URLs from the resolver in batches, a few downloads at once, each checked by its hash and cached. */

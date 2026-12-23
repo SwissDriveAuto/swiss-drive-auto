@@ -126,7 +126,7 @@ Everything else, including the gamepad, races, VR on the Quest 2 (open the `Netw
 
 | Path | Contents |
 |---|---|
-| `docs/` | [Vision](docs/VISION.md), [manual tests](docs/manual-tests.md), [house schema](docs/house-schema.md), [make a 3D object](docs/make-an-object.md), [report on street-level data](docs/street-level-data.md) and [design for the cadastral survey](docs/cadastral-survey.md) |
+| `docs/` | [Vision](docs/VISION.md), [manual tests](docs/manual-tests.md), [house schema](docs/house-schema.md), [make a 3D object](docs/make-an-object.md), [make a car or a motorbike](docs/make-a-vehicle.md), [report on street-level data](docs/street-level-data.md) and [design for the cadastral survey](docs/cadastral-survey.md) |
 | `tools/` | Command-line tools in TypeScript: [`setup`](tools/setup/main.ts), [`swisstopo-download`](tools/swisstopo-download/README.md), `house` (import, validate, build), `object` (check and show a 3D object), [`map`](tools/map/README.md) (world packages), `blocks` (the 16 km block grid), [`osm-import`](tools/osm-import/README.md) (a map outside Switzerland from OpenStreetMap and Copernicus data) |
 | `viewer/` | Web viewer (three.js, WebXR, Vite), see [`viewer/README.md`](viewer/README.md) |
 | `examples/sample-house/` | Fictional sample house: documentation example and test fixture |

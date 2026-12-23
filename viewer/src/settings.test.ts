@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings } from './bindings.ts';
 import { DETAIL_CHOICES, DETAIL_OFF } from './graphics.ts';
-import { BIKE_LOOKS, MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
+import { MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -38,13 +38,23 @@ describe('settings storage', () => {
     assert.deepEqual(toStored(s), { version: 1, bindings: { fly: { keys: ['Digit0'] } }, options: { padLook: 0.5 } });
   });
 
-  it('remembers the look of the motorbike, the motocross bike by default', () => {
-    assert.equal(BIKE_LOOKS[DEFAULT_OPTIONS.bikeLook], 'motocross');
+  it('remembers the vehicles by their ids, and keeps one that is not there', () => {
+    assert.deepEqual([DEFAULT_OPTIONS.carModel, DEFAULT_OPTIONS.bikeModel], ['coupe', 'motocross']);
     const s = defaultSettings();
-    s.options.bikeLook = BIKE_LOOKS.indexOf('naked');
-    assert.deepEqual(toStored(s).options, { bikeLook: 1 });
-    assert.equal(fromStored(toStored(s)).settings.options.bikeLook, 1);
-    assert.equal(fromStored({ version: 1, options: { bikeLook: 9 } }).settings.options.bikeLook, BIKE_LOOKS.length - 1);
+    s.options.bikeModel = 'naked';
+    s.options.carModel = 'a-car-of-a-friend';
+    assert.deepEqual(toStored(s).options, { carModel: 'a-car-of-a-friend', bikeModel: 'naked' });
+    assert.deepEqual(fromStored(toStored(s)).settings.options, s.options);
+    for (const bad of [1, '', '../x', 'Naked', {}]) assert.deepEqual(fromStored({ version: 1, options: { carModel: bad } }), { settings: defaultSettings(), warnings: ['option "carModel" ignored'] });
+  });
+
+  it('reads the look of the motorbike that earlier versions saved as a number', () => {
+    const saved = (bikeLook: unknown) => fromStored({ version: 1, options: { bikeLook } });
+    assert.equal(saved(1).settings.options.bikeModel, 'naked');
+    assert.equal(saved(0).settings.options.bikeModel, 'motocross');
+    assert.deepEqual(saved(1).warnings, []);
+    assert.deepEqual(saved(9), { settings: defaultSettings(), warnings: ['option "bikeLook" ignored'] });
+    assert.deepEqual(toStored(saved(1).settings).options, { bikeModel: 'naked' }, 'saved again in the new way');
   });
 
   it('remembers the paint of the vehicles, the colour of the model by default', () => {

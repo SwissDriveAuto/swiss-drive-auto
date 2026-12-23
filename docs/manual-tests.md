@@ -87,6 +87,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D13 | Settings, "World": switch on "Roundabouts and road humps". Look at the same roundabouts and drive over them. | The mounds and trees are back at once and look natural. A tree stops the car. |
 | D14 | Settings, "Driving and sound": paint the car black, white and strong yellow. Look at it from all sides in the sun and in the shade. | You see the shape of the black car. The white one does not glow. The yellow one looks like paint. |
 | D15 | Do D14 with both motorbikes. | The painted parts change together. The rider, the tyres and the metal stay as they are. |
+| D16 | Settings, "Driving and sound": choose the car "Marmotta". Drive it and look at it from all sides, in the sun and in the shade. | It looks as good as the game's own car. The wheels turn and steer, and stand on the road. |
+| D17 | Do D16 at night, and brake. | The headlights light the road. The rear lights shine, and shine more when you brake. |
 
 ## B: Motorbike
 
@@ -99,6 +101,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | B5 | Ride fast into a wall. | The crash looks believable. After about 2 seconds the bike stands again. |
 | B6 | Settings, "Driving and sound", "Motorbike": choose the other bike. Look at it from all sides. | Both bikes and riders look good. Hands, feet and seat fit. |
 | B7 | Press X and ride. | The view over the bars is good to ride with. |
+| B8 | Settings, "Driving and sound": choose the motorbike "Lucertola". Ride curves and lift the front wheel. | The rider sits well: hands on the grips, feet on the pegs. The bike leans and steers like the others. |
+| B9 | With the "Lucertola", press X and ride. | The view over the bars is good to ride with. |
 
 ## M: Map and routes
 

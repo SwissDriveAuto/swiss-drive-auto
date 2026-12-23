@@ -17,7 +17,16 @@ export interface ModelFacts {
   max: Vec3;
 }
 
-type Vec3 = [number, number, number];
+/** What stands where in the scene, for the rules of a kind (vehicle.ts). In the frame of the model, m. */
+export interface ModelScene {
+  /** By the number of the node in the file. */
+  nodes: ReadonlyMap<number, { name: string; at: Vec3; parent: number | undefined }>;
+  /** Each surface: the node that shows it, the number of its material, and the box around it. */
+  surfaces: readonly { node: number; material: number | undefined; min: Vec3; max: Vec3 }[];
+  materials: readonly { name: string; image: boolean }[];
+}
+
+export type Vec3 = [number, number, number];
 type Json = Record<string, unknown>;
 /** Column by column, as in the file. */
 type Matrix = readonly number[];
@@ -159,24 +168,25 @@ class Model {
   }
 
   /** Every mesh in the scene, with where it stands; a mesh that is used twice comes twice. */
-  parts(): { mesh: Json; matrix: Matrix }[] {
+  parts(): { nodes: ModelScene['nodes']; meshes: { node: number; mesh: Json; matrix: Matrix }[] } {
     const scenes = objects(this.json.scenes, 'scenes');
     if (scenes.length !== 1 || (this.json.scene ?? 0) !== 0) broken('it must have one scene');
     const roots = scenes[0]!.nodes;
-    const out: { mesh: Json; matrix: Matrix }[] = [];
-    const seen = new Set<number>();
-    const open: { index: unknown; parent: Matrix }[] = (Array.isArray(roots) ? roots : []).map((index: unknown) => ({ index, parent: IDENTITY }));
+    const meshes: { node: number; mesh: Json; matrix: Matrix }[] = [];
+    const seen = new Map<number, { name: string; at: Vec3; parent: number | undefined }>();
+    const open: { index: unknown; parent: Matrix; over?: number }[] = (Array.isArray(roots) ? roots : []).map((index: unknown) => ({ index, parent: IDENTITY }));
     while (open.length) {
-      const { index, parent } = open.pop()!;
+      const { index, parent, over } = open.pop()!;
       const node = pick(this.nodes, index, 'a node');
-      if (seen.has(index as number)) broken('a node is in the scene twice');
-      seen.add(index as number);
-      if (seen.size > MAX_NODES) broken(`it has more than ${MAX_NODES} nodes`);
+      const number = index as number;
+      if (seen.has(number)) broken('a node is in the scene twice');
       const matrix = multiply(parent, matrixOf(node));
-      if (node.mesh !== undefined) out.push({ mesh: pick(this.meshes, node.mesh, 'a mesh'), matrix });
-      if (node.children !== undefined) for (const child of Array.isArray(node.children) ? (node.children as unknown[]) : broken('the children of a node are not a list')) open.push({ index: child, parent: matrix });
+      seen.set(number, { name: typeof node.name === 'string' ? node.name : '', at: [matrix[12]!, matrix[13]!, matrix[14]!], parent: over });
+      if (seen.size > MAX_NODES) broken(`it has more than ${MAX_NODES} nodes`);
+      if (node.mesh !== undefined) meshes.push({ node: number, mesh: pick(this.meshes, node.mesh, 'a mesh'), matrix });
+      if (node.children !== undefined) for (const child of Array.isArray(node.children) ? (node.children as unknown[]) : broken('the children of a node are not a list')) open.push({ index: child, parent: matrix, over: number });
     }
-    return out;
+    return { nodes: seen, meshes };
   }
 }
 
@@ -198,8 +208,13 @@ function matrixOf(node: Json): Matrix {
 
 const m = (v: number): string => `${+v.toFixed(2)} m`;
 
+export interface CheckedModel {
+  facts: ModelFacts;
+  scene: ModelScene;
+}
+
 /** Checks the model; undefined when it is broken. `size`: what object.json says, when it says it. */
-export function checkModel(glb: Uint8Array, limits: ModelLimits, size: ObjectSize | undefined, out: Findings): ModelFacts | undefined {
+export function checkModel(glb: Uint8Array, limits: ModelLimits, size: ObjectSize | undefined, out: Findings): CheckedModel | undefined {
   const bad = (rule: Rule, problem: string, fix: string): void => out.problem(rule, MODEL_GLB, problem, fix);
   if (glb.byteLength > limits.bytes) {
     bad('file-size', `it has ${bytesText(glb.byteLength)}, more than ${bytesText(limits.bytes)}`, 'Use smaller images and fewer triangles.');
@@ -279,14 +294,15 @@ function checkTextures(json: Json, images: number, out: Findings): void {
   }
 }
 
-function checkShape(json: Json, model: Model, facts: Pick<ModelFacts, 'bytes' | 'images'>, limits: ModelLimits, size: ObjectSize | undefined, bad: Bad, out: Findings): ModelFacts | undefined {
+function checkShape(json: Json, model: Model, facts: Pick<ModelFacts, 'bytes' | 'images'>, limits: ModelLimits, size: ObjectSize | undefined, bad: Bad, out: Findings): CheckedModel | undefined {
   const materials = objects(json.materials, 'materials');
   const used = new Set<unknown>();
-  const surfaces: { position: Reader; index: Reader | undefined; matrix: Matrix }[] = [];
+  const surfaces: { position: Reader; index: Reader | undefined; matrix: Matrix; node: number; material: number | undefined }[] = [];
   let triangles = 0;
   let points = 0;
   // first count, with what the file says about itself, then read
-  for (const { mesh, matrix } of model.parts()) {
+  const { nodes, meshes } = model.parts();
+  for (const { node, mesh, matrix } of meshes) {
     for (const p of objects(mesh.primitives, 'primitives')) {
       if ((p.mode ?? 4) !== 4) broken('it has lines, points or strips: only triangles are allowed');
       const attributes = isObj(p.attributes) ? p.attributes : {};
@@ -299,7 +315,7 @@ function checkShape(json: Json, model: Model, facts: Pick<ModelFacts, 'bytes' | 
       if (corners % 3) broken('a surface has a triangle with less than three corners');
       if (p.material !== undefined) pick(materials, p.material, 'the material of a surface');
       used.add(p.material);
-      surfaces.push({ position, index, matrix });
+      surfaces.push({ position, index, matrix, node, material: p.material as number | undefined });
       if (surfaces.length > MAX_SURFACES) broken(`it has more than ${MAX_SURFACES} surfaces`);
       triangles += corners / 3;
       points += position.count;
@@ -316,7 +332,10 @@ function checkShape(json: Json, model: Model, facts: Pick<ModelFacts, 'bytes' | 
   const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   const corners = new Float64Array(points * 3);
   let n = 0;
-  for (const { position, index, matrix } of surfaces) {
+  const boxes: { node: number; material: number | undefined; min: Vec3; max: Vec3 }[] = [];
+  for (const { position, index, matrix, node, material } of surfaces) {
+    const box = { node, material, min: [Infinity, Infinity, Infinity] as Vec3, max: [-Infinity, -Infinity, -Infinity] as Vec3 };
+    boxes.push(box);
     if (index) for (let i = 0; i < index.count; i++) if (index.at(i, 0) >= position.count) broken('a triangle uses a corner that does not exist');
     for (let i = 0; i < position.count; i++) {
       const [x, y, z] = [position.at(i, 0), position.at(i, 1), position.at(i, 2)];
@@ -324,13 +343,18 @@ function checkShape(json: Json, model: Model, facts: Pick<ModelFacts, 'bytes' | 
         const v = matrix[k]! * x + matrix[k + 4]! * y + matrix[k + 8]! * z + matrix[k + 12]!;
         if (!Number.isFinite(v)) broken('a corner is not at a place');
         corners[n++] = v;
-        min[k] = Math.min(min[k]!, v);
-        max[k] = Math.max(max[k]!, v);
+        box.min[k] = Math.min(box.min[k]!, v);
+        box.max[k] = Math.max(box.max[k]!, v);
       }
+    }
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k]!, box.min[k]!);
+      max[k] = Math.max(max[k]!, box.max[k]!);
     }
   }
   if (size) checkSizeAndOrigin(corners, min, max, size, bad);
-  return { triangles, materials: used.size, ...facts, min, max };
+  const named = materials.map((material) => ({ name: typeof material.name === 'string' ? material.name : '', image: isObj(material.pbrMetallicRoughness) && material.pbrMetallicRoughness.baseColorTexture !== undefined }));
+  return { facts: { triangles, materials: used.size, ...facts, min, max }, scene: { nodes, surfaces: boxes, materials: named } };
 }
 
 function checkSizeAndOrigin(corners: Float64Array, min: Vec3, max: Vec3, size: ObjectSize, bad: Bad): void {

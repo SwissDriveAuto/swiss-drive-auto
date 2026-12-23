@@ -47,8 +47,11 @@ import { activeLocale, t, type EngineKey } from './locale.ts';
 import { PARKED_CARS_CHOICES } from './obstacles.ts';
 import type { PluginPage } from './plugins.ts';
 import { DETAIL_CHOICES } from './graphics.ts';
-import { BIKE_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, fromStored, MODEL_COLOUR, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
+import { BIKE_LOOKS, CAR_LOOKS, cloneSettings, DEFAULT_OPTIONS, DETAIL_OPTIONS, fromStored, MODEL_COLOUR, OPTION_RANGES, RACE_TOP_SPEED_KMH, toStored, TREE_SEASONS, URL_OPTIONS, type Options, type Settings } from './settings.ts';
 import { SETTINGS_KEY } from './storage-keys.ts';
+
+/** The options that are the id of a vehicle. */
+export type VehicleOption = 'carModel' | 'bikeModel';
 
 export interface SettingsHost {
   /** The settings as stored (not including URL overrides). */
@@ -69,6 +72,10 @@ export interface SettingsHost {
   removed?: HTMLElement;
   /** Choices known only at run time (the recorded engine sounds), by option. */
   choices?(key: keyof Options): readonly string[] | undefined;
+  /** The vehicles from model files that can be chosen as the car or the motorbike (vehicle-list.ts). */
+  vehicles?(key: VehicleOption): readonly { id: string; name: string }[];
+  /** The colour that the chosen model has itself, when it comes from a file and is loaded. */
+  modelPaint?(key: PaintOption): number | undefined;
   /** Options of features the game runs without (the ground look without imagery): not shown. */
   hidden?: ReadonlySet<keyof Options>;
   /** Actions of features the game runs without (removing trees everywhere without removals): not shown. */
@@ -143,7 +150,8 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   bikeTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   vehicle: { note: true, choices: ['car', 'motorbike'] },
-  bikeLook: { note: true, choices: BIKE_LOOKS },
+  carModel: { note: true, choices: CAR_LOOKS },
+  bikeModel: { note: true, choices: BIKE_LOOKS },
   carPaint: {},
   bikePaint: {},
   sound: { note: true },
@@ -183,11 +191,11 @@ export function formatOption(key: keyof Options, v: number): string {
   if (percent) return `${Math.round(v * 100)} %`;
   const range = OPTION_RANGES[key];
   if (range === 'colour') return v < 0 ? t('settings.colour.model') : hexColour(v);
-  const digits = range === 'boolean' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
+  const digits = typeof range === 'string' ? 0 : (String(range.step).split('.')[1]?.length ?? 0);
   const text = decimal(v, digits);
   return unit ? `${text} ${unit}` : text;
 }
-const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carPaint', 'bikeLook', 'bikePaint', 'carTopSpeed', 'bikeTopSpeed'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'carTopSpeed', 'bikeTopSpeed'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'raceStarts', 'raceStartsRange'];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
@@ -766,6 +774,14 @@ export class SettingsPage {
     ];
   }
 
+  private vehicleChoices(key: VehicleOption, chosen: string): Map<string, string> {
+    const own: readonly string[] = key === 'carModel' ? CAR_LOOKS : BIKE_LOOKS;
+    const names = optionChoices(key)!;
+    const all = new Map([...own.map((id, i): [string, string] => [id, names[i]!]), ...(this.host.vehicles?.(key) ?? []).map((v): [string, string] => [v.id, v.name])]);
+    if (!all.has(chosen)) all.set(chosen, t('settings.option.vehicleMissing', { name: chosen }));
+    return all;
+  }
+
   /** The benchmark's buttons (stop while it runs) and the recorded routes, each with its run button. */
   private benchmarkSection(): Node[] {
     const b = this.host.benchmark;
@@ -808,22 +824,30 @@ export class SettingsPage {
       if (note) labelCell.append(el('div', { className: 'small' }, note));
       if (fromUrl) labelCell.append(el('div', { className: 'small warn' }, t('settings.option.fromUrl', { param: URL_OPTIONS[key] ?? key })));
       const cell = tr.insertCell();
-      const commit = (v: number | boolean) => {
+      const commit = (v: Options[keyof Options]) => {
         const next = cloneSettings(this.host.settings());
-        (next.options as unknown as Record<string, number | boolean>)[key] = v;
+        (next.options as unknown as Record<string, Options[keyof Options]>)[key] = v;
         this.host.apply(next);
         this.setStatus(t('settings.status.optionSaved', { label, value: format(v) }));
       };
-      const format = (v: number | boolean) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : choices ? (choices[v] ?? String(v)) : formatOption(key, v));
-      if (choices) {
+      /** The vehicles to choose, by id: the built-in ones, those from files, and the saved one when it is not there now. */
+      const vehicles = range === 'id' ? this.vehicleChoices(key as VehicleOption, value as string) : undefined;
+      const format = (v: Options[keyof Options]) => (typeof v === 'boolean' ? t(v ? 'settings.on' : 'settings.off') : typeof v === 'string' ? (vehicles?.get(v) ?? v) : choices ? (choices[v] ?? String(v)) : formatOption(key, v));
+      if (vehicles) {
+        const select = el('select', { id, disabled: fromUrl });
+        select.dataset.key = id;
+        for (const [vehicle, name] of vehicles) select.append(el('option', { value: vehicle, selected: vehicle === value }, name));
+        select.addEventListener('change', () => {
+          commit(select.value);
+          // the colour of the model goes with it
+          this.render();
+        });
+        cell.append(select);
+      } else if (choices) {
         const select = el('select', { id, disabled: fromUrl || off });
         select.dataset.key = id;
         choices.forEach((text, i) => select.append(el('option', { value: String(i), selected: i === value }, text)));
-        select.addEventListener('change', () => {
-          commit(Number(select.value));
-          // the colour of the model goes with the motorbike's look
-          if (key === 'bikeLook') this.render();
-        });
+        select.addEventListener('change', () => commit(Number(select.value)));
         cell.append(select);
       } else if (range === 'boolean') {
         const box = el('input', { type: 'checkbox', id, checked: value as boolean, disabled: fromUrl });
@@ -835,7 +859,7 @@ export class SettingsPage {
         });
         cell.append(box);
       } else if (range === 'colour') {
-        const model = modelPaint(key as PaintOption, { ...s.options, ...this.host.url });
+        const model = this.host.modelPaint?.(key as PaintOption) ?? modelPaint(key as PaintOption, { ...s.options, ...this.host.url });
         const picker = el('input', { type: 'color', id, value: hexColour((value as number) < 0 ? model : (value as number)), disabled: fromUrl });
         picker.dataset.key = id;
         picker.addEventListener('input', () => commit(parseInt(picker.value.slice(1), 16)));
@@ -845,7 +869,7 @@ export class SettingsPage {
         }, fromUrl);
         reset.dataset.key = `${id}:d`;
         cell.append(picker, reset);
-      } else {
+      } else if (range !== 'id') {
         const out = el('output', { className: 'option-value' }, format(value as number));
         const slider = el('input', { type: 'range', id, min: String(range.min), max: String(range.max), step: String(range.step), value: String(value), disabled: fromUrl || off });
         slider.dataset.key = id;
