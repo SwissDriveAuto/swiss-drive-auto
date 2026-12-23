@@ -240,6 +240,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J15 | Leave a motorway at an exit and enter it again at an entry, once at 120 km/h and once as fast as you can. Change between the lanes beside the ramp. | The slip lane begins and ends softly. You feel no step and no gap between the motorway, the slip lane, the barred area and the ramp. |
 | J16 | Stand in the slip lane of an exit and of an entry. Look at the lines, the arrows and the barred area. | They look like on a real motorway. You see early which lane leaves. |
 | J17 | Drive towards an exit at 300 km/h and look at the lines and the barred area far ahead. | They do not flicker, and the picture stays smooth. |
+| J18 | Settings, "World": switch on "Roundabouts and road humps". Drive over a speed table by car, at 30 and at 50 km/h. | The car goes up and down softly. It does not jump at the edge. |
+| J19 | Do J18 with the motorbike, and drive over a round hump or a cushion too. | You feel each one. The bike stays on the road and does not shake. |
+| J20 | Stop before a speed table with a zebra crossing and look at it from the side and from above. | You see that it is higher than the road. The crossing lies on top, the white triangles look real, and nothing flickers. |
+| J21 | Drive over a raised junction from each street. | The whole junction is one flat level. You feel only the ramps. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
