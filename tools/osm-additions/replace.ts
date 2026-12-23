@@ -118,7 +118,7 @@ export interface GroupResult {
 export async function newerRoads(input: ReplaceInput, meets: Rect): Promise<GroupResult[]> {
   const [roads, lines] = [carRoads(input.map), tlmLines(input.rows)];
   const rowOf = new Map(input.rows.map((r) => [r.uuid as string, r]));
-  const near = (r: Rect, pts: readonly P[]): boolean => pts.some(([e, n]) => e >= r.minE && e <= r.maxE && n >= r.minN && n <= r.maxN);
+  const near = (r: Rect, pts: readonly P[]): boolean => pts.some((p, i) => i > 0 && rectsOverlap(r, { minE: Math.min(p[0], pts[i - 1]![0]), minN: Math.min(p[1], pts[i - 1]![1]), maxE: Math.max(p[0], pts[i - 1]![0]), maxN: Math.max(p[1], pts[i - 1]![1]) }));
   const attempt = async (group: ChangedGroup): Promise<GroupResult> => {
     if (group.kept) return { group };
     const wide = pad(group.rect, NETWORK);
