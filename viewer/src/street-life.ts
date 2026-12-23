@@ -207,8 +207,51 @@ type OnRoad = Along & { moved: boolean };
 
 type CrossingRoads = Pick<RoadNetwork, 'forEachNear' | 'heightOn' | 'junctionAt' | 'groundAt'>;
 
+/** A road goes on in another line within this cosine of straight on. */
+const ON = 0.9;
+
 /** The place `u` m to the left of a crossing's middle and `e` m along the road. */
 const onCrossing = (c: Along, e: number, u: number): [number, number] => [c.x + c.ux * e + c.uz * u, c.z + c.uz * e - c.ux * u];
+
+/**
+ * The places along a road from a point of it, `forward` along its segment or
+ * back: by their distance, m. It follows the road from one line to the next,
+ * as a road is cut into lines at the edges of tiles (and where its data
+ * changes): the one of the `near` segments that starts where this one ends and
+ * goes on most nearly straight.
+ */
+function roadFrom(near: readonly Segment[], from: { s: Segment; t: number }, forward: boolean): (distance: number) => Along | undefined {
+  const pieces: { s: Segment; forward: boolean; start: number; d0: number }[] = [];
+  let piece = { s: from.s, forward, start: 0, d0: from.t * from.s.length };
+  for (;;) {
+    pieces.push(piece);
+    const { s, forward: f } = piece;
+    const start = piece.start + (f ? s.length - piece.d0 : piece.d0);
+    if (start > CROSSING_SHIFT) break;
+    const [x, z] = f ? [s.bx, s.bz] : [s.ax, s.az];
+    const sign = (f ? 1 : -1) / s.length;
+    let next: { s: Segment; forward: boolean; straight: number } | undefined;
+    for (const n of near) {
+      if (pieces.some((p) => p.s === n)) continue;
+      for (const nf of [true, false]) {
+        if (Math.hypot((nf ? n.ax : n.bx) - x, (nf ? n.az : n.bz) - z) > 0.05) continue;
+        // its own line goes on, however sharply it bends
+        const straight = n.line === s.line ? 2 : ((n.bx - n.ax) * (s.bx - s.ax) + (n.bz - n.az) * (s.bz - s.az)) * sign * ((nf ? 1 : -1) / n.length);
+        if (straight > ON && (!next || straight > next.straight + 1e-6 || (straight > next.straight - 1e-6 && n.half > next.s.half))) next = { s: n, forward: nf, straight };
+      }
+    }
+    if (!next) break;
+    piece = { s: next.s, forward: next.forward, start, d0: next.forward ? 0 : next.s.length };
+  }
+  return (distance) => {
+    const p = pieces.findLast((q) => q.start <= distance)!;
+    const { s } = p;
+    const d = p.d0 + (p.forward ? 1 : -1) * (distance - p.start);
+    if (d < -1e-6 || d > s.length + 1e-6) return undefined;
+    const [ux, uz] = [(s.bx - s.ax) / s.length, (s.bz - s.az) / s.length];
+    return { s, d: s.s0 + d, x: s.ax + ux * d, z: s.az + uz * d, ux, uz };
+  };
+}
 
 /**
  * The place on the drawn road for a mapped crossing: where it is mapped, or
@@ -219,33 +262,31 @@ const onCrossing = (c: Along, e: number, u: number): [number, number] => [c.x + 
  */
 function crossingPlace(roads: CrossingRoads, o: MapObject): OnRoad | undefined {
   const [hx, hz] = facing(o.heading ?? 0);
-  let own: { s: Segment; t: number; distance: number } | undefined;
-  roads.forEachNear(o.x, o.z, 1, (s) => {
-    if (s.surface !== 'paved' || s.tunnel || Math.abs((s.bx - s.ax) * hx + (s.bz - s.az) * hz) < 0.95 * s.length) return;
-    const hit = RoadNetwork.project(s, o.x, o.z);
-    if (hit.distance < (own?.distance ?? 0.5)) own = { s, t: hit.t, distance: hit.distance };
+  const near: Segment[] = [];
+  roads.forEachNear(o.x, o.z, CROSSING_SHIFT + 1, (s) => {
+    if (s.surface === 'paved' && !s.tunnel) near.push(s);
   });
+  let own: { s: Segment; t: number; distance: number } | undefined;
+  for (const s of near) {
+    if (Math.abs((s.bx - s.ax) * hx + (s.bz - s.az) * hz) < 0.95 * s.length) continue;
+    const hit = RoadNetwork.project(s, o.x, o.z);
+    // where the width changes the wider one, whichever was loaded first
+    if (hit.distance < 0.5 && (!own || hit.distance < own.distance - 1e-6 || (hit.distance < own.distance + 1e-6 && s.half > own.s.half))) own = { s, t: hit.t, distance: hit.distance };
+  }
   if (!own) return undefined;
-  const { s: on, t } = own;
-  const line: Segment[] = [];
-  roads.forEachNear(o.x, o.z, CROSSING_SHIFT, (s) => s.line === on.line && line.push(s));
-  const at = (d: number): Along | undefined => {
-    const s = line.find((l) => d >= l.s0 && d <= l.s0 + l.length);
-    if (!s) return undefined;
-    const [ux, uz] = [(s.bx - s.ax) / s.length, (s.bz - s.az) / s.length];
-    return { s, d, x: s.ax + ux * (d - s.s0), z: s.az + uz * (d - s.s0), ux, uz };
-  };
   const free = (c: Along): boolean => [-ZEBRA.length / 2, 0, ZEBRA.length / 2].every((e) => [-c.s.half, 0, c.s.half].every((u) => roads.junctionAt(...onCrossing(c, e, u)) === undefined));
-  const d0 = on.s0 + t * on.length;
+  // the way its heading points first: of two places as near, that does not depend on how the road is cut or loaded
+  const ahead = (own.s.bx - own.s.ax) * hx + (own.s.bz - own.s.az) * hz > 0;
+  const ways = [ahead, !ahead].map((forward) => roadFrom(near, own!, forward));
   for (let shift = 0; shift <= CROSSING_SHIFT; shift += 0.5)
-    for (const d of shift ? [d0 - shift, d0 + shift] : [d0]) {
-      const c = at(d);
+    for (const way of shift ? ways : ways.slice(0, 1)) {
+      const c = way(shift);
       if (c && free(c)) return { ...c, moved: shift > 0 };
     }
   return undefined;
 }
 
-/** Where a mapped crossing is painted, if it is: one that had to move gives way to another that is already where it would go. */
+/** Where a mapped crossing is painted, if it is: one that had to move gives way to another that is already where it would go; of two that moved the one mapped farther west (then north) stays. */
 function paintedPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject): OnRoad | undefined {
   if (o.marked === false) return undefined;
   const c = crossingPlace(roads, o);
@@ -253,7 +294,7 @@ function paintedPlace(roads: CrossingRoads, mapped: StreetObjects, o: MapObject)
   for (const other of mapped.near('crossing', o.x, o.z, 2 * CROSSING_SHIFT + ZEBRA.length)) {
     if (other === o || other.marked === false) continue;
     const there = crossingPlace(roads, other);
-    if (there && Math.hypot(there.x - c.x, there.z - c.z) < ZEBRA.length + 1 && (!there.moved || (other.osm ?? '') < (o.osm ?? ''))) return undefined;
+    if (there && Math.hypot(there.x - c.x, there.z - c.z) < ZEBRA.length + 1 && (!there.moved || (other.x - o.x || other.z - o.z) < 0)) return undefined;
   }
   return c;
 }
@@ -263,27 +304,47 @@ const BAR_PIECES = 3;
 /** The asphalt is drawn up to this far above the surface the wheels roll on, m. */
 const ASPHALT = 0.035;
 
-/** The bars of a crossing across the whole width of the drawn road. */
-function zebra(roads: CrossingRoads, c: OnRoad): Strip[] {
+/** The height of the road in the middle of a crossing. */
+const levelOf = (roads: CrossingRoads, c: Along): number => roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
+
+/**
+ * Those painted before each crossing that its bars may meet: the drawn roads
+ * of two carriageways, or of two streets at a corner, overlap. The wider one
+ * is painted first, else the one farther west (then north).
+ */
+function under(roads: CrossingRoads, all: readonly OnRoad[], c: OnRoad): OnRoad[] {
+  const y = levelOf(roads, c);
+  return all.filter((o) => {
+    if (o === c || Math.hypot(o.x - c.x, o.z - c.z) > o.s.half + c.s.half + ZEBRA.length || Math.abs(levelOf(roads, o) - y) > 1.5) return false;
+    return Math.abs(o.s.half - c.s.half) > 0.01 ? o.s.half > c.s.half : (o.x - c.x || o.z - c.z) < 0;
+  });
+}
+
+/** The bars of a crossing across the whole width of the drawn road, without those that would lie on a crossing of `below`. */
+function zebra(roads: CrossingRoads, c: OnRoad, below: readonly OnRoad[]): Strip[] {
   // a path too narrow for a crossing
   if (c.s.half < 1.25) return [];
   // from edge to edge, one bar on the middle line, which would show between two
   const wide = 2 * c.s.half - ZEBRA.width - 0.2;
   const count = 2 * Math.round(wide / ZEBRA.pitch / 2) + 1;
   const pitch = wide / (count - 1);
-  const near = roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
+  const near = levelOf(roads, c);
+  const painted = (x: number, z: number): boolean =>
+    below.some((o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < ZEBRA.length / 2 + 0.2 && Math.abs((x - o.x) * o.uz - (z - o.z) * o.ux) < o.s.half + ZEBRA.width / 2);
   const height = ([x, z]: [number, number]): number => (roads.groundAt(x, z, near, near) ?? near) + ASPHALT;
   const half = ZEBRA.length / BAR_PIECES / 2;
   const out: Strip[] = [];
-  for (let k = 0; k < count; k++)
+  for (let k = 0; k < count; k++) {
+    const u = (k - (count - 1) / 2) * pitch;
+    if ([-1, 0, 1].some((e) => painted(...onCrossing(c, (e * ZEBRA.length) / 2, u)))) continue;
     for (let i = 0; i < BAR_PIECES; i++) {
-      const u = (k - (count - 1) / 2) * pitch;
       const e = (2 * i + 1 - BAR_PIECES) * half;
       const [x, z] = onCrossing(c, e, u);
       const [ya, yb] = [height(onCrossing(c, e - half, u)), height(onCrossing(c, e + half, u))];
       const tilt = (height(onCrossing(c, e, u + ZEBRA.width / 2)) - height(onCrossing(c, e, u - ZEBRA.width / 2))) / ZEBRA.width;
       out.push({ x, y: (ya + yb) / 2, z, dx: c.ux * half, dy: (yb - ya) / 2, dz: c.uz * half, tilt });
     }
+  }
   return out;
 }
 
@@ -352,11 +413,12 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     }
   };
   const crossings = (mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? []).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
-  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) paint(c.x, c.z, zebra(roads, c));
+  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) paint(c.x, c.z, zebra(roads, c, under(roads, crossings, c)));
   /** A car in the middle of (px, pz), along the unit vector (ux, uz), would stand on a mapped lamp's post or a painted crossing. */
   const taken = (px: number, pz: number, ux: number, uz: number): boolean => {
     const over = (o: { x: number; z: number }, along: number, across: number): boolean => Math.abs((o.x - px) * ux + (o.z - pz) * uz) < along && Math.abs((o.x - px) * uz - (o.z - pz) * ux) < across;
-    return crossings.some((c) => over(c, ZEBRA.length / 2 + 2.6, c.s.half + 1.5)) || !!mapped?.near('street-lamp', px, pz, 3).some((o) => over(o, 2.4, 1.2));
+    // (nor where one may still turn out to be: a crossing moves, and is as wide as its road)
+    return mapped!.awaits(px, pz, CROSSING_SHIFT + 10) || crossings.some((c) => over(c, ZEBRA.length / 2 + 2.6, c.s.half + 1.5)) || !!mapped?.near('street-lamp', px, pz, 3).some((o) => over(o, 2.4, 1.2));
   };
   roads.forEachNear(x, z, reach, (s: Segment) => {
     if (!furnished(s)) return;

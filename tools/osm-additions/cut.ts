@@ -16,7 +16,7 @@ import { pad, type Rect } from '../lib/geometry.ts';
 import { footOf } from '../lib/polyline.ts';
 import { featuresInRect } from '../map/geopackage.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
-import { ADDITIONS_COLLECTION, fingerprint, type SourceFile } from '../map/sources.ts';
+import { ADDITIONS_COLLECTION, fingerprint, roadEntries, type SourceFile } from '../map/sources.ts';
 import { OBJECT_KINDS, type ObjectKind } from '../map/world/objects-format.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { cutOf } from '../osm-import/cut.ts';
@@ -258,6 +258,10 @@ export async function cutBlockAdditions(o: { swisstopoDir: string; blocks: reado
     const rect = blockRect(b);
     return [{ name: b.id, rect, read: async () => ({ map: new LocalMap(await readExtract(path.resolve(o.swisstopoDir, extract.path), frameBbox(LV95, rect, READ_MARGIN)), LV95), date: extract.itemDate }) }];
   });
-  const roadsNow = (current: readonly ManifestEntry[]): boolean => current.some((e) => e.path === o.roads.entry.path && e.sha256 === o.roads.entry.sha256);
+  const roadsNow = (current: readonly ManifestEntry[]): boolean => {
+    // the release that a build would read now, not only one that is still listed
+    const [newest] = roadEntries(current);
+    return newest?.path === o.roads.entry.path && newest.sha256 === o.roads.entry.sha256;
+  };
   return cutAdditions({ ...o, areas, lv95: true, isCurrent: (block, current) => cutOf({ entries: [...current] }, block)?.sha256 === cutOf(manifest, block)?.sha256 && roadsNow(current) });
 }

@@ -52,6 +52,79 @@ test('a crossing mapped on a junction moves to before it, and two never lie on e
   assert.deepEqual(at(crossing(4), crossing(5)), one, 'of two that move one stays');
 });
 
+test('where a moved crossing goes depends neither on how its road is cut into tiles nor on the order they load in', () => {
+  const box = (x0: number, x1: number) => ({ points: [(x0 + x1) / 2, 10, 0, x0, 10, -6, x0, 10, 6, x1, 10, 6, x1, 10, -6] });
+  const west = [street({ points: [-100, 10, 0, 0, 10, 0] })];
+  const east = [street({ points: [0, 10, 0, 100, 10, 0] })];
+  const whole = [street({ points: [-100, 10, 0, 100, 10, 0] })];
+  /** The roads in tiles added one after the other. */
+  const net = (patch: { points: number[] }, ...tiles: RoadCentreline[][]): RoadNetwork => {
+    const r = new RoadNetwork();
+    tiles.forEach((lines, i) => r.addTile(`${i}`, { lines, junctions: i ? [] : [patch] }));
+    return r;
+  };
+  const middle = (roads: RoadNetwork, o: MapObject): number => {
+    const f = bars(roads, mapped(o));
+    return Math.round((f.reduce((a, b) => a + b.x, 0) / f.length) * 10) / 10;
+  };
+  // the junction ends nearer in the other tile; and as near on both sides
+  for (const [patch, at, want] of [[box(-12, 3), -1, 5], [box(-6, 6), 0, 8]] as const)
+    for (const tiles of [[whole], [west, east], [east, west]]) assert.equal(middle(net(patch, ...tiles), crossing(at)), want, `${at}, ${tiles.length}`);
+  // not round a corner into another street
+  const side = [street({ points: [0, 10, 0, 0, 10, 100] })];
+  assert.equal(bars(net(box(-12, 0.5), west, side), mapped(crossing(-1))).length, 0);
+});
+
+test('the paint of two crossings side by side does not overlap where their drawn roads do', () => {
+  /** Two carriageways 5 m wide, their middles 2 m apart, with a crossing on each. */
+  const two = (y = 10, order = 1) => {
+    const roads = new RoadNetwork([street(), street({ points: [-400, y, 2, 400, y, 2] })]);
+    const objects = [crossing(20), crossing(20.4, 2, { osm: 'n7' })];
+    return bars(roads, mapped(...(order > 0 ? objects : objects.reverse())));
+  };
+  const f = two();
+  const across = [...new Set(f.map((b) => Math.round(b.z * 100) / 100))].sort((a, b) => a - b);
+  for (let i = 1; i < across.length; i++) assert.ok(across[i]! - across[i - 1]! >= ZEBRA.width, across.join());
+  assert.ok(across[0]! < -2 && across.at(-1)! > 4, 'and still from edge to edge of both');
+  assert.deepEqual(two(10, -1).length, f.length);
+  assert.equal(two(16).length, 2 * bars(new RoadNetwork([street()]), mapped(crossing(20))).length, 'a bridge over the other keeps all of its own');
+});
+
+test('which of two moved crossings stays, and with it the parked cars, does not depend on their ids', () => {
+  const patch = { points: [0, 10, 0, -6, 10, -6, -6, 10, 6, 6, 10, 6, 6, 10, -6] };
+  const roads = new RoadNetwork([street()], 32, [patch]);
+  const of = (a: string, b: string, swap = false) => {
+    const two = [crossing(1.1, 0, { osm: a }), crossing(5.4, 0, { osm: b })];
+    const f = furnish(roads, 0, 0, 250, town, () => 10, mapped(...(swap ? two.reverse() : two)));
+    return { cars: f.cars, bars: f.bars };
+  };
+  assert.ok(of('n1', 'n2').bars.length);
+  assert.deepEqual(of('n2', 'n1'), of('n1', 'n2'));
+  assert.deepEqual(of('n1', 'n2', true), of('n1', 'n2'));
+});
+
+test('nothing is guessed that the objects of a tile still on its way would take away again', () => {
+  const [A, B] = [{ minX: -500, maxX: 0, minZ: -500, maxZ: 500 }, { minX: 0, maxX: 500, minZ: -500, maxZ: 500 }];
+  const patch = { points: [-20, 10, 0, -26, 10, -6, -26, 10, 6, -14, 10, 6, -14, 10, -6] };
+  const roads = new RoadNetwork([street()], 32, [patch]);
+  const m = new StreetObjects();
+  m.expect([{ id: 'a', box: A }, { id: 'b', box: B }]);
+  const all = () => furnish(roads, 0, 0, 250, town, () => 10, m);
+  assert.deepEqual([all().lamps, all().bars, all().cars], [[], [], []]);
+  m.addTile('a', A, []);
+  const before = all();
+  assert.ok(before.lamps.length && before.cars.length);
+  m.addTile('b', B, [lamp(4), crossing(3), crossing(60)]);
+  const after = all();
+  for (const kind of ['lamps', 'cars', 'bars'] as const) for (const i of before[kind]) assert.ok(after[kind].some((j) => j.x === i.x && j.z === i.z), `${kind} ${i.x}`);
+  // a tile that turned out to have nothing (its file is missing) is known too
+  m.addTile('b', B, []);
+  assert.deepEqual(all(), furnish(roads, 0, 0, 250, town, () => 10));
+  m.removeTile('b');
+  assert.equal(m.awaits(-30, 0, 40), true);
+  assert.equal(m.awaits(-50, 0, 40), false);
+});
+
 test('no crossing is guessed in a tile with a mapped one, painted or not, nor just beside it', () => {
   const m = mapped(crossing(495, 0, { marked: false }));
   assert.equal(m.guessesCrossing(-400, 300), false);
@@ -145,9 +218,9 @@ test('mapped lamps stop what guessed lamps stop, and no car is parked on them or
 test('a file that cannot be read has no objects, and unknown kinds are kept but not drawn', (t) => {
   t.mock.method(console, 'warn', () => undefined);
   const bytes = (v: unknown): ArrayBuffer => new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v)).buffer as ArrayBuffer;
-  for (const v of ['not json', null, { format: 'yourmap-objects', version: 2, objects: [] }, { format: 'other', version: 1, objects: [] }]) assert.deepEqual(readStreetObjects(bytes(v)), []);
+  for (const v of ['not json', null, { format: 'yourmap-objects', version: 2, objects: [] }, { format: 'other', version: 1, objects: [] }]) assert.equal(readStreetObjects(bytes(v)), undefined);
   const light = { kind: 'traffic-light', x: 5, z: 5 } as MapObject;
-  const read = readStreetObjects(bytes({ format: 'yourmap-objects', version: 1, objects: [light, { kind: 'crossing', x: 'a', z: 1 }, null] }));
+  const read = readStreetObjects(bytes({ format: 'yourmap-objects', version: 1, objects: [light, { kind: 'crossing', x: 'a', z: 1 }, null] }))!;
   assert.deepEqual(read, [light]);
   const roads = new RoadNetwork([street()]);
   assert.deepEqual(furnish(roads, 0, 0, 250, town, () => 10, mapped(...read)), furnish(roads, 0, 0, 250, town, () => 10));

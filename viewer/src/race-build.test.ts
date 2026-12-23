@@ -60,6 +60,20 @@ describe('the build of a run', () => {
     assert.deepEqual(r.build, { ...A, '2608-1200': { roads: 'cccc0001' } });
   });
 
+  it('has no id for street objects that were not there, so a realistic run is not taken for one on this map', () => {
+    const objects = { '2592-1200': { ...IDS, objects: 'aaaa0005' } };
+    const map = [block('2592-1200', objects['2592-1200']), block('2608-1200', { roads: 'cccc0001', objects: 'cccc0005' })];
+    const r = new RunBuildRecorder();
+    r.add(0, 0, STAMP.origin, map, true);
+    r.add(50, 0, STAMP.origin, map, false);
+    r.add(100, 0, STAMP.origin, map, true);
+    r.add(9000, 0, STAMP.origin, map, true);
+    assert.deepEqual(r.build, { ...A, '2608-1200': { roads: 'cccc0001', objects: 'cccc0005' } });
+    assert.equal(compareBuilds(r.build, mapBuild(map), realistic), 'other');
+    assert.equal(compareBuilds(r.build, mapBuild(map), arcade), 'same');
+    assert.deepEqual(map[0]!.groups, objects['2592-1200'], 'the map keeps its id');
+  });
+
   it('takes broken entries of a manifest as not there', () => {
     const good = map[0]!;
     const { area: _, ...noArea } = good;

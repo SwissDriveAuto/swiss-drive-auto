@@ -105,6 +105,58 @@ export function storeyCode(eave: number): number {
 export const packStyle = (material: number, storey: number, seed: number): number => (material & 7) | ((storey & 15) << 3) | ((seed & 255) << 7);
 export const unpackStyle = (code: number): { material: number; storey: number; seed: number } => ({ material: code & 7, storey: (code >> 3) & 15, seed: (code >> 7) & 255 });
 
+/**
+ * The windows of a material by its smallest sizes, m: width, height, and sill above the storey's floor (the shader makes
+ * them wider and higher by the building's seed; facade-material.ts). Halls have one band under the eaves instead of
+ * rows; town houses with `TOWN_TALL` m of eaves have higher windows, and some have shops on the ground floor.
+ */
+export const WINDOW_SIZES = {
+  plaster: { width: 1, height: 1.35, sill: 0.9 },
+  stone: { width: 0.6, height: 0.8, sill: 1 },
+  wood: { width: 0.8, height: 0.95, sill: 1 },
+  modern: { width: 1.6, height: 1.7, sill: 0.5 },
+  block: { width: 1.45, height: 1.4, sill: 0.9 },
+  town: { width: 0.95, height: 1.4, sill: 0.85 },
+  townTall: { width: 0.95, height: 1.75, sill: 0.75 },
+  shop: { height: 2.1, sill: 0.45 },
+  /** `eave`: only above it; `below`: from the eaves down to the band. */
+  hall: { width: 1.4, height: 1.3, eave: 4.5, below: 1.1 },
+} as const;
+export const TOWN_TALL = 5.5;
+/** Ground floor windows sit this much higher above their floor. */
+export const GROUND_SILL = 0.15;
+/** Around a window, m: wall left above it up to the eaves or the gable, and below it down to the ground. */
+export const WINDOW_CLEAR = 0.3;
+/** From a facade's end to its first window, m, at least; and beyond the window's own edge. */
+export const WINDOW_MARGIN = { least: 0.5, beyond: 0.3 } as const;
+
+/**
+ * Whether a facade has room for a window, as the shader lays them out: `length`, `eave` and `ridge` of the facade and the
+ * lowest ground line, m above the building's base. (Which windows the seed then leaves out or lights only the shader knows.)
+ */
+export function roomForWindows(code: number, length: number, eave: number, ridge: number, ground: number): boolean {
+  const { material, storey, seed } = unpackStyle(code);
+  const name = FACADE_MATERIALS[material]!;
+  // sheds, and the barns among the wooden houses
+  if (name === 'shed' || (name === 'wood' && seed % 4 === 0)) return false;
+  const tall = name === 'town' && eave > TOWN_TALL;
+  const size = name === 'industrial' ? WINDOW_SIZES.hall : tall ? WINDOW_SIZES.townTall : WINDOW_SIZES[name];
+  const margin = Math.max(WINDOW_MARGIN.least, size.width / 2 + WINDOW_MARGIN.beyond);
+  if (length - 2 * margin < size.width) return false;
+  const fits = (bottom: number, height: number): boolean => {
+    const top = bottom + height + WINDOW_CLEAR;
+    // in a gable the wall narrows towards the ridge
+    return bottom >= ground + WINDOW_CLEAR && (top <= eave || (ridge > eave && (length * (ridge - top)) / (ridge - eave) >= size.width));
+  };
+  if ('below' in size) return eave > size.eave && fits(eave - size.below - size.height, size.height);
+  if (tall && fits(FLOOR0 + WINDOW_SIZES.shop.sill, WINDOW_SIZES.shop.height)) return true;
+  for (let floor = FLOOR0, k = 0; floor < Math.max(eave, ridge); k++) {
+    if (fits(floor + size.sill + (k ? 0 : GROUND_SILL), size.height)) return true;
+    floor += storeyHeight(storey) + (k ? 0 : STOREY_EXTRA);
+  }
+  return false;
+}
+
 /** What the style of a building is chosen from. */
 export interface StyleCues {
   /** Plan area of its smallest enclosing rectangle, m². */

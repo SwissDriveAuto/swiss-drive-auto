@@ -12,7 +12,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { blockRect, BLOCK_SIZE, type Block } from '../lib/blocks.ts';
 import type { Rect } from '../lib/geometry.ts';
-import { readSwisstopoFiles, type SwisstopoFiles } from '../map/sources.ts';
+import { readSwisstopoFiles, type AdditionsFile, type SwisstopoFiles } from '../map/sources.ts';
 import { buildWorld, LAYERS, type Layer, type WorldBuildOptions } from '../map/world/build.ts';
 import { mergeCells, type SelectedBlock } from './select.ts';
 
@@ -77,6 +77,16 @@ export async function readBlockState(dir: string): Promise<BlockState | undefine
   }
 }
 
+/** A warning when a block and a neighbour were cut from OpenStreetMap extracts of different days: what was moved over their edge in between is in both, or in none. */
+export function dateWarnings(block: Block, additions: readonly AdditionsFile[]): string[] {
+  const { e, n } = block;
+  const day = (a: AdditionsFile): string => a.entry.itemDate.slice(0, 10);
+  const nameOf = (a: AdditionsFile): string => `${a.rect.minE / 1000}-${a.rect.minN / 1000}`;
+  const own = additions.find((a) => a.rect.minE === e && a.rect.minN === n);
+  const others = own ? additions.filter((a) => day(a) !== day(own)).map((a) => `${nameOf(a)} (${day(a)})`).sort() : [];
+  return own && others.length ? [`warning: block ${block.id} was cut from the OpenStreetMap extract of ${day(own)}, beside it ${others.join(', ')}: an object near the edge can be there twice or not at all; cut neighbouring blocks from the same extract`] : [];
+}
+
 /** Builds the selected blocks one after the other; returns the ids that failed. */
 export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
   const failed: string[] = [];
@@ -92,11 +102,12 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
       failed.push(s.block.id);
       continue;
     }
-    if (o.osm && files.additions.every((a) => a.rect.minE !== s.block.e || a.rect.minN !== s.block.n) && !files.open) {
+    if (o.osm && files.additions.every((a) => a.rect.minE !== s.block.e || a.rect.minN !== s.block.n)) {
       o.log(`block ${s.block.id}: no OpenStreetMap additions, skipped (npm run blocks -- osm-cut first, or build without --osm)`);
       failed.push(s.block.id);
       continue;
     }
+    if (o.osm) for (const line of dateWarnings(s.block, files.additions)) o.log(line);
     const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.osm ? { osm: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
     if (o.dryRun) continue;
     if (res.run.failed.length || res.run.left > 0) {

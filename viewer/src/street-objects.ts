@@ -11,6 +11,8 @@
  * happen to be loaded or at how a road is cut into lines, so there are no gaps
  * and no doubles at the edges of tiles and blocks:
  *
+ * - **Not known yet** (`expect`, `awaits`): nothing is guessed where a tile that
+ *   the package names and that is not loaded yet could still say otherwise.
  * - **Crossings** (`guessesCrossing`): none is guessed in a road tile with a
  *   mapped one, painted or not, nor within `CROSSING_CLEAR` m of one.
  * - **Lamps** (`guessesLamp`): none is guessed within `LAMP_CLEAR` m of a mapped
@@ -35,19 +37,18 @@ const BEND = 0.15;
 /** The light of a lamp hangs across the street it lights, up to this cosine. */
 const ACROSS = Math.sin((40 * Math.PI) / 180);
 const CELL = 64;
+/** The cells that the tiles are looked up by, m. */
+const TILE_CELL = 500;
 
-/** The objects of a file; one that cannot be used counts as empty, so the roads of its tile load all the same. */
-export function readStreetObjects(bytes: ArrayBuffer): MapObject[] {
+/** The objects of a file; undefined when it is not a file this version can read. */
+export function readStreetObjects(bytes: ArrayBuffer): MapObject[] | undefined {
   let f: Partial<ObjectsFile> | null = null;
   try {
     f = JSON.parse(new TextDecoder().decode(bytes)) as Partial<ObjectsFile> | null;
   } catch {
-    // broken: said below
+    return undefined;
   }
-  if (!f || !isFormat(f.format, OBJECTS_FORMAT) || f.version !== OBJECTS_VERSION || !Array.isArray(f.objects)) {
-    console.warn('[world] street objects: not a file this version can read');
-    return [];
-  }
+  if (!f || !isFormat(f.format, OBJECTS_FORMAT) || f.version !== OBJECTS_VERSION || !Array.isArray(f.objects)) return undefined;
   return f.objects.filter((o) => typeof o?.kind === 'string' && Number.isFinite(o.x) && Number.isFinite(o.z) && (o.heading === undefined || Number.isFinite(o.heading)));
 }
 
@@ -58,6 +59,30 @@ export class StreetObjects {
   private readonly tiles = new Map<string, { box: Extent; objects: readonly MapObject[]; crossings: boolean }>();
   /** By kind and cell. */
   private readonly grid = new Map<string, MapObject[]>();
+  /** The tiles that the package has, by cell. */
+  private expected = new Map<string, { id: string; box: Extent }[]>();
+
+  /** The tiles that the package has, all of them, loaded or not. */
+  expect(tiles: readonly { id: string; box: Extent }[]): void {
+    this.expected = new Map();
+    for (const { id, box: b } of tiles)
+      for (let cx = Math.floor(b.minX / TILE_CELL); cx <= Math.floor(b.maxX / TILE_CELL); cx++)
+        for (let cz = Math.floor(b.minZ / TILE_CELL); cz <= Math.floor(b.maxZ / TILE_CELL); cz++) {
+          const list = this.expected.get(`${cx},${cz}`);
+          if (list) list.push({ id, box: b });
+          else this.expected.set(`${cx},${cz}`, [{ id, box: b }]);
+        }
+  }
+
+  /** Whether a tile within `r` m of (x, z) is not loaded yet. */
+  awaits(x: number, z: number, r: number): boolean {
+    if (!this.expected.size) return false;
+    for (let cx = Math.floor((x - r) / TILE_CELL); cx <= Math.floor((x + r) / TILE_CELL); cx++)
+      for (let cz = Math.floor((z - r) / TILE_CELL); cz <= Math.floor((z + r) / TILE_CELL); cz++)
+        for (const { id, box: b } of this.expected.get(`${cx},${cz}`) ?? [])
+          if (!this.tiles.has(id) && Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ)) < r) return true;
+    return false;
+  }
 
   addTile(id: string, box: Extent, objects: readonly MapObject[]): void {
     this.removeTile(id);
@@ -98,12 +123,14 @@ export class StreetObjects {
 
   /** Whether a crossing may be guessed at (x, z). */
   guessesCrossing(x: number, z: number): boolean {
+    if (this.awaits(x, z, CROSSING_CLEAR)) return false;
     for (const { box: b, crossings } of this.tiles.values()) if (crossings && x >= b.minX && x < b.maxX && z >= b.minZ && z < b.maxZ) return false;
     return !this.near('crossing', x, z, CROSSING_CLEAR).some((o) => Math.hypot(o.x - x, o.z - z) < CROSSING_CLEAR);
   }
 
   /** Whether a lamp may be guessed beside the street whose middle is at (x, z), which runs along the unit vector (ux, uz) and is `half` m wide on each side. */
   guessesLamp(x: number, z: number, ux: number, uz: number, half: number): boolean {
+    if (this.awaits(x, z, LAMP_STRETCH)) return false;
     return !this.near('street-lamp', x, z, LAMP_STRETCH).some((o) => {
       const [dx, dz] = [o.x - x, o.z - z];
       const d = Math.hypot(dx, dz);

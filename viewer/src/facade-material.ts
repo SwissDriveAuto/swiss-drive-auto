@@ -32,7 +32,7 @@
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, WINDOW_AVERAGE, WINDOW_SHARE, type Rgb } from '../../tools/map/facade-style.ts';
+import { FACADE_PALETTES, FACADE_UNIT, FLOOR0, GROUND_SILL, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
 import { SKY_MIRROR_GLSL } from './sky-mirror.ts';
@@ -238,35 +238,35 @@ const WALL_FRAGMENT_BODY = `
     vec3 wall = base * grain;
 
     // ---- windows: per style width, height, bay, sill, shutters, doors
-    float ww = 0.0; float wh = 0.0; float bay = 3.0; float sill = 0.9;
+    float ww = 0.0; float wh = 0.0; float bay = 3.0; float sill = ${f(WINDOW_SIZES.plaster.sill)};
     bool shutters = false; bool band = false;
     float skip = 0.0; float doorP = 0.55; float dw = 1.1; float dh = 2.15;
     vec3 frame = vec3(0.82);
     float h1 = vtHash(vec2(seed, 1.7));
     float h2 = vtHash(vec2(seed, 2.9));
     if (mat == 0) {
-      ww = 1.0 + 0.3 * h1; wh = 1.35 + 0.2 * h2;
+      ww = ${f(WINDOW_SIZES.plaster.width)} + 0.3 * h1; wh = ${f(WINDOW_SIZES.plaster.height)} + 0.2 * h2;
       shutters = h1 + h2 > 0.7;
       bay = shutters ? 2.0 * ww + 0.7 + 0.5 * rnd : ww + 1.3 + 0.7 * rnd;
     } else if (mat == 1) {
-      ww = 0.6 + 0.2 * h1; wh = 0.8 + 0.25 * h2; bay = 2.8 + 1.2 * rnd; sill = 1.0;
+      ww = ${f(WINDOW_SIZES.stone.width)} + 0.2 * h1; wh = ${f(WINDOW_SIZES.stone.height)} + 0.25 * h2; bay = 2.8 + 1.2 * rnd; sill = ${f(WINDOW_SIZES.stone.sill)};
       shutters = h2 > 0.5; skip = 0.3; dw = 0.9; dh = 1.95;
       frame = vec3(0.30, 0.22, 0.15);
     } else if (mat == 2) {
       if (pick == 0) { doorP = 0.8; dw = 2.4; dh = 2.6; }
-      else { ww = 0.8; wh = 0.95; bay = 2.4 + 0.6 * rnd; sill = 1.0; shutters = h1 > 0.3; skip = 0.15; }
+      else { ww = ${f(WINDOW_SIZES.wood.width)}; wh = ${f(WINDOW_SIZES.wood.height)}; bay = 2.4 + 0.6 * rnd; sill = ${f(WINDOW_SIZES.wood.sill)}; shutters = h1 > 0.3; skip = 0.15; }
       frame = vec3(0.80, 0.78, 0.72);
     } else if (mat == 3) {
-      band = true; ww = 1.4; wh = 1.3; bay = 1.5; doorP = 0.0;
+      band = true; ww = ${f(WINDOW_SIZES.hall.width)}; wh = ${f(WINDOW_SIZES.hall.height)}; bay = 1.5; doorP = 0.0;
       frame = vec3(0.35, 0.36, 0.37);
     } else if (mat == 4) {
-      ww = 1.6 + 0.8 * h1; wh = 1.7 + 0.4 * h2; sill = 0.5; bay = ww + 0.8 + 0.6 * rnd;
+      ww = ${f(WINDOW_SIZES.modern.width)} + 0.8 * h1; wh = ${f(WINDOW_SIZES.modern.height)} + 0.4 * h2; sill = ${f(WINDOW_SIZES.modern.sill)}; bay = ww + 0.8 + 0.6 * rnd;
       frame = vec3(0.16, 0.16, 0.17);
     } else if (mat == 6) {
-      ww = 1.45 + 0.25 * h1; wh = 1.4; bay = ww + 1.35 + 0.5 * rnd; doorP = 0.8; dw = 1.5;
+      ww = ${f(WINDOW_SIZES.block.width)} + 0.25 * h1; wh = ${f(WINDOW_SIZES.block.height)}; sill = ${f(WINDOW_SIZES.block.sill)}; bay = ww + 1.35 + 0.5 * rnd; doorP = 0.8; dw = 1.5;
       frame = vec3(0.80, 0.81, 0.82);
     } else if (mat == 7) {
-      ww = 0.95 + 0.25 * h1; wh = E > 5.5 ? 1.75 + 0.2 * h2 : 1.4; bay = ww + 1.15 + 0.7 * rnd; sill = E > 5.5 ? 0.75 : 0.85;
+      ww = ${f(WINDOW_SIZES.town.width)} + 0.25 * h1; wh = E > ${f(TOWN_TALL)} ? ${f(WINDOW_SIZES.townTall.height)} + 0.2 * h2 : ${f(WINDOW_SIZES.town.height)}; bay = ww + 1.15 + 0.7 * rnd; sill = E > ${f(TOWN_TALL)} ? ${f(WINDOW_SIZES.townTall.sill)} : ${f(WINDOW_SIZES.town.sill)};
       doorP = 0.8; dw = E > 5.5 ? 1.5 : 1.0; dh = E > 5.5 ? 2.5 : 2.1;
       frame = mix(vec3(0.82), vec3(0.28, 0.19, 0.12), step(0.7, h2));
     } else {
@@ -279,25 +279,25 @@ const WALL_FRAGMENT_BODY = `
     float h0 = storey + ${f(STOREY_EXTRA)};
     float k = v < ${f(FLOOR0)} + h0 ? 0.0 : floor((v - ${f(FLOOR0)} - h0) / storey) + 1.0;
     float floorY = k < 0.5 ? ${f(FLOOR0)} : ${f(FLOOR0)} + h0 + (k - 1.0) * storey;
-    float wb = floorY + sill + (k < 0.5 ? 0.15 : 0.0);
+    float wb = floorY + sill + (k < 0.5 ? ${f(GROUND_SILL)} : 0.0);
     if (band) {
       // halls: one band of windows under the eaves
-      wb = E - 1.1 - wh;
+      wb = E - ${f(WINDOW_SIZES.hall.below)} - wh;
       k = 0.0;
     }
     float wt = wb + wh;
     float side = shutters ? ww : ww * 0.5;
-    float margin = max(0.5, side + 0.3);
+    float margin = max(${f(WINDOW_MARGIN.least)}, side + ${f(WINDOW_MARGIN.beyond)});
     float n = ww > 0.0 && L - 2.0 * margin >= ww ? floor((L - 2.0 * margin - ww) / bay) + 1.0 : 0.0;
     float c0 = 0.5 * L - 0.5 * (n - 1.0) * bay;
     float j = floor((u - c0) / bay + 0.5);
     float cu = c0 + j * bay;
     float x = u - cu;
     // town houses of two storeys and more: shops or a rusticated ground floor
-    bool shop = mat == 7 && E > 5.5 && k < 0.5 && h1 > 0.45;
+    bool shop = mat == 7 && E > ${f(TOWN_TALL)} && k < 0.5 && h1 > 0.45;
     if (shop) {
-      ww = bay - 0.55; wh = 2.1;
-      wb = floorY + 0.45; wt = wb + wh;
+      ww = bay - 0.55; wh = ${f(WINDOW_SIZES.shop.height)};
+      wb = floorY + ${f(WINDOW_SIZES.shop.sill)}; wt = wb + wh;
       side = ww * 0.5;
       frame = vec3(0.17, 0.16, 0.15);
     }
@@ -306,7 +306,7 @@ const WALL_FRAGMENT_BODY = `
     float gAt0 = g + slope * (cu - side - u);
     float gAt1 = g + slope * (cu + side - u);
     float topAt = min(vtTop(cu - side, L, E, Ur, R), vtTop(cu + side, L, E, Ur, R));
-    bool win = n > 0.5 && j >= 0.0 && j < n && wt + 0.3 <= topAt && wb >= max(gAt0, gAt1) + 0.3 && (band ? E > 4.5 : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
+    bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= max(gAt0, gAt1) + ${f(WINDOW_CLEAR)} && (band ? E > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
 
     // a door on the ground: one per facade (halls: gates on their own grid)
     float dbay = 9.0;
