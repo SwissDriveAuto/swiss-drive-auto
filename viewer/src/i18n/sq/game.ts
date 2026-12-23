@@ -8,6 +8,7 @@ export const game: Messages<typeof en> = {
   'game.dataWait.retry': 'Provo sërish',
   'game.settingsButton.title': 'Cilësimet: tastet, leva e lojës, shpejtësia e shikimit (tasti presje)',
   'game.settingsButton.label': 'Cilësimet',
+  'game.menu.label': 'Menyja',
   'game.help.loading': 'Po ngarkohet…',
   'game.help.look': 'Mbaj shtypur një buton të miut dhe tërhiq për të parë përreth.',
   'game.help.vr': 'VR: leva e majtë të lëviz, leva e djathtë rrotullon me hapa. Majtas <kbd>X</kbd> çatia, <kbd>Y</kbd> kati tjetër; djathtas <kbd>A</kbd> matje 30 s, <kbd>B</kbd> mbishtresa.',

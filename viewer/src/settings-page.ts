@@ -4,7 +4,9 @@
  * the keyboard (Tab, arrows, Enter, Esc) and the gamepad (d-pad or left
  * stick to move, A to choose, B to go back, LB / RB to switch tabs). The
  * viewer's own input is paused while it is open (main.ts). Every change
- * applies at once and is saved through the host.
+ * applies at once and is saved through the host. A host's menu page (the
+ * `menu.pages` slot, game-menu.ts) opens in the same panel, without the tabs
+ * and the foot of the settings.
  */
 import {
   actionLabel,
@@ -34,6 +36,7 @@ import {
   type GroupId,
   type Slot,
 } from './bindings.ts';
+import { closeButton } from './ui-buttons.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
@@ -55,6 +58,8 @@ export interface SettingsHost {
   layout(): ReadonlyMap<string, string> | undefined;
   onOpen(): void;
   onClose(): void;
+  /** A host's menu page shows (or no longer): what is behind it takes no focus meanwhile. */
+  onPage?(shown: boolean): void;
   /** The "Removed objects" tab's content (removal-tool.ts), when there is a world package. */
   removed?: HTMLElement;
   /** Choices known only at run time (the recorded engine sounds), by option. */
@@ -67,6 +72,8 @@ export interface SettingsHost {
   language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
+  /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
+  menu?: { readonly hasPages: boolean; open(): void };
 }
 
 /** What choosing a language led to: the page reloads, or nothing changed (the race draft or the choice could not be saved). */
@@ -78,6 +85,11 @@ type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
 const CAPTURE_MS = 6000;
+/** What takes the focus: on the settings page, and on a host's menu page, which may hold anything. */
+const FOCUSABLE = 'button, input, select, summary';
+const PAGE_FOCUSABLE = `${FOCUSABLE}, textarea, a[href], iframe, audio[controls], video[controls], [tabindex], [contenteditable]:not([contenteditable="false"])`;
+/** How far an arrow key or the pad scrolls a menu page, px. */
+const SCROLL_STEP = 80;
 /** An axis counts as moved when it is this far from where it rested when the capture began. */
 const AXIS_CAPTURE = 0.6;
 
@@ -164,6 +176,26 @@ const button = (text: string, onClick: () => void, className = '', title = ''): 
   return b;
 };
 
+/** What a key press is really on: inside a shadow root too, where `target` and `document.activeElement` are only its host. */
+const keyTarget = (e: KeyboardEvent): EventTarget | null => e.composedPath()[0] ?? e.target;
+/** Whether a comma is typed into this element of a host's page (or picks in it). */
+const takesText = (e: EventTarget | null): boolean => (e instanceof HTMLInputElement && e.type !== 'range' && e.type !== 'checkbox') || e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement || (e instanceof HTMLElement && e.isContentEditable);
+/** Whether a modal dialog or a popover of the host's is open: the browser closes it on Escape. `e`: a key press, whose path also knows one inside a shadow root. */
+function hostOverlayOpen(e: KeyboardEvent): boolean {
+  return ['dialog:modal', '[popover]:not([popover="manual"]):popover-open'].some((state) => {
+    try {
+      return !!document.querySelector(state) || e.composedPath().some((n) => n instanceof HTMLElement && n.matches(state));
+    } catch {
+      return false; // a browser that does not know it has none
+    }
+  });
+}
+/** Whether up and down do nothing of their own on this element of a host's page, so that they may move the focus: a button, a link, a checkbox; not a field, a choice or a widget of the host's. */
+function leavesArrows(e: EventTarget | null): boolean {
+  if (!(e instanceof HTMLElement) || !['button', 'link', 'checkbox', null].includes(e.getAttribute('role'))) return false;
+  return ['BUTTON', 'A', 'SUMMARY'].includes(e.tagName) || (e instanceof HTMLInputElement && ['button', 'submit', 'reset', 'checkbox'].includes(e.type));
+}
+
 function readPad(): Pad | undefined {
   try {
     return choosePad((navigator.getGamepads?.() ?? []) as readonly (Pad | null)[]);
@@ -189,6 +221,19 @@ export class SettingsPage {
   private readonly panel: HTMLElement;
   private readonly body: HTMLElement;
   private readonly status: HTMLElement;
+  /** What changes between the settings and a menu page. */
+  private readonly title: HTMLElement;
+  private readonly bottom: HTMLElement;
+  private readonly menuHint: HTMLElement;
+  private readonly closeSettings: HTMLButtonElement;
+  private readonly closePage: HTMLButtonElement;
+  /** The host's menu page shown instead of the settings. */
+  private page: PluginPage | undefined;
+  private readonly head: HTMLElement;
+  /** The key press on its way through a menu page: the page it began in, and whether a dialog or popover of the host's was open then. */
+  private pageKey: { e: KeyboardEvent; page: PluginPage; overlay: boolean } | undefined;
+  /** The first and last stop of Tab on a menu page: they pass the focus on, so it goes round in the panel whatever the page holds. */
+  private readonly edges: readonly [HTMLElement, HTMLElement];
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
   private readonly tabBar: HTMLElement;
   /** Aborted by `dispose`: removes the window listener. */
@@ -210,30 +255,41 @@ export class SettingsPage {
     tabBar.setAttribute('role', 'tablist');
     this.refreshTabs();
     this.body = el('div', { className: 'settings-body' });
-    const close = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
-    this.panel = el(
+    this.title = el('h2', {}, t('settings.title'));
+    this.closeSettings = button(t('settings.close'), () => this.close(), 'settings-close', t('settings.close.title'));
+    this.closePage = closeButton(t('settings.page.close.title'), () => this.close());
+    this.menuHint = el('span', { hidden: true }, t('settings.foot.menu'));
+    this.bottom = el(
       'div',
-      { className: 'settings-panel' },
-      el('div', { className: 'settings-head' }, el('h2', {}, t('settings.title')), tabBar, close),
-      this.body,
+      { className: 'settings-bottom' },
+      this.status,
       el(
         'div',
-        { className: 'settings-bottom' },
-        this.status,
+        { className: 'settings-foot small' },
+        el('span', {}, t('settings.foot.help'), ' ', this.menuHint),
         el(
-          'div',
-          { className: 'settings-foot small' },
-          el('span', {}, t('settings.foot.help')),
-          el(
-            'span',
-            { className: 'settings-actions' },
-            button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
-            button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
-            button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
-          ),
+          'span',
+          { className: 'settings-actions' },
+          button(t('settings.foot.export'), () => this.exportFile(), '', t('settings.foot.export.title')),
+          button(t('settings.foot.import'), () => this.importFile(), '', t('settings.foot.import.title')),
+          button(t('settings.foot.resetAll'), () => this.confirmReset('all'), '', t('settings.foot.resetAll.title')),
         ),
       ),
     );
+    this.head = el('div', { className: 'settings-head' }, this.title, tabBar, this.closeSettings);
+    this.edges = [el('span', { tabIndex: 0, hidden: true }), el('span', { tabIndex: 0, hidden: true })];
+    this.panel = el('div', { className: 'settings-panel' }, this.edges[0], this.head, this.body, this.bottom, this.edges[1]);
+    this.edges.forEach((edge, i) =>
+      edge.addEventListener('focus', (e) => {
+        // from a control of the panel: round to the other end; from outside, or the panel itself: in at this end
+        const from = e.relatedTarget as Node | null;
+        const inside = from !== this.panel && this.panel.contains(from);
+        const items = this.focusable();
+        this.focusFirst(inside === (i === 0) ? items.reverse() : items);
+      }),
+    );
+    // a menu page without a control of its own: the panel takes the focus
+    this.panel.tabIndex = -1;
     this.root = el('div', { id: 'settings', hidden: true }, this.panel);
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
@@ -241,12 +297,17 @@ export class SettingsPage {
     // clicks on the dimmed background close the page
     this.root.addEventListener('pointerdown', (e) => e.target === this.root && !this.dialog && !this.capture && this.close());
     window.addEventListener('keydown', (e) => this.onKey(e), { capture: true, signal: this.listening.signal });
+    // a menu page's own handlers come first, then the panel; the game behind hears nothing of a key pressed in the page
+    this.root.addEventListener('keydown', (e) => this.afterPage(e));
+    window.addEventListener('keydown', (e) => this.afterPage(e), { signal: this.listening.signal });
     if (!host.storage) this.setStatus(t('settings.status.noStorage'), true);
   }
 
   /** Stops listening to the keyboard and takes the page off the screen. */
   dispose(): void {
     this.listening.abort();
+    if (this.page) this.body.replaceChildren();
+    this.host.onPage?.(false);
     this.root.remove();
   }
 
@@ -271,7 +332,7 @@ export class SettingsPage {
       }),
     );
     if (!this.tabs.has(this.tab)) this.tab = 'driving';
-    if (this.root?.hidden === false && !this.capture && !this.dialog) this.show(this.tab);
+    if (this.root?.hidden === false && !this.page && !this.capture && !this.dialog) this.show(this.tab);
   }
 
   /** The plugin page a tab stands for. */
@@ -281,7 +342,7 @@ export class SettingsPage {
 
   /** Draws the page again (choices known later, such as the recorded engines). */
   refresh(): void {
-    if (this.isOpen && !this.capture && !this.dialog) this.render();
+    if (this.isOpen && !this.page && !this.capture && !this.dialog) this.render();
   }
 
   get isOpen(): boolean {
@@ -289,12 +350,57 @@ export class SettingsPage {
   }
 
   open(tab: Tab = this.tab): void {
-    if (this.isOpen) return;
-    this.root.hidden = false;
-    this.host.onOpen();
+    if (this.isOpen && !this.page) return;
+    this.reveal(undefined);
+    this.show(tab);
+  }
+
+  /** Opens a host's menu page in the panel (in place of the settings, or of another page). */
+  openPage(page: PluginPage): void {
+    if (this.isOpen && this.page === page) return;
+    this.cancelCapture();
+    this.dialog?.cancel();
+    this.reveal(page);
+    this.padView = undefined;
+    this.body.replaceChildren(page.content);
+    this.panel.scrollTop = 0;
+    this.panel.focus();
+    this.shown(page, 'menu');
+  }
+
+  /** The host's menu pages changed: a page that went away closes. */
+  refreshPage(pages: readonly PluginPage[]): void {
+    if (this.isOpen && this.page && !pages.includes(this.page)) this.close();
+    else if (this.isOpen) this.frame();
+  }
+
+  /** Shows the overlay, framed for `page` or for the settings. */
+  private reveal(page: PluginPage | undefined): void {
+    this.page = page;
+    this.host.onPage?.(!!page);
+    this.frame();
+    if (!this.isOpen) {
+      this.root.hidden = false;
+      this.host.onOpen();
+    }
     // buttons held while opening (Menu after its long press) do nothing until released
     this.navHeld = new Set(this.padDown(readPad()));
-    this.show(tab);
+  }
+
+  /** The title row and the foot: those of the settings, or only the title and the × of a menu page. */
+  private frame(): void {
+    const page = this.page;
+    const title = page ? page.title : t('settings.title');
+    this.title.textContent = title;
+    this.root.setAttribute('aria-label', title);
+    this.panel.classList.toggle('menu-page', !!page);
+    this.tabBar.hidden = this.bottom.hidden = !!page;
+    for (const edge of this.edges) edge.hidden = !page;
+    const [now, before] = page ? [this.closePage, this.closeSettings] : [this.closeSettings, this.closePage];
+    before.replaceWith(now);
+    const menu = !!this.host.menu?.hasPages;
+    this.menuHint.hidden = !menu;
+    this.closeSettings.title = t(menu ? 'settings.close.titleMenu' : 'settings.close.title');
   }
 
   close(): void {
@@ -302,6 +408,10 @@ export class SettingsPage {
     this.cancelCapture();
     this.dialog?.cancel();
     this.root.hidden = true;
+    // the host's content does not stay behind
+    if (this.page) this.body.replaceChildren();
+    this.page = undefined;
+    this.host.onPage?.(false);
     // nothing keeps the focus (the gear button would take Space or Enter meant for the viewer)
     (document.activeElement as HTMLElement | null)?.blur?.();
     this.host.onClose();
@@ -312,10 +422,14 @@ export class SettingsPage {
     else this.open();
   }
 
-  /** Per frame while open: the live pad view, pad navigation and pad capture. */
-  update(now: number): void {
+  /** Per frame while open: the live pad view, pad navigation and pad capture. `covered`: a question or dialog over the page takes the pad. */
+  update(now: number, covered = false): void {
     if (!this.isOpen) return;
     const pad = readPad();
+    if (covered) {
+      this.navHeld = new Set(this.padDown(pad));
+      return;
+    }
     this.updatePadView(pad);
     if (this.capture) {
       if (now > this.capture.until) {
@@ -343,16 +457,21 @@ export class SettingsPage {
     this.panel.scrollTop = 0;
     this.tabs.get(tab)?.focus();
     const page = this.pluginPage(tab);
-    if (page?.onShow) {
-      try {
-        page.onShow();
-      } catch (err) {
-        console.error(`[plugins] onShow of the settings page "${page.id}" failed`, err);
-      }
+    if (page) this.shown(page, 'settings');
+  }
+
+  /** Tells a plugin that its page came into view. */
+  private shown(page: PluginPage, where: 'settings' | 'menu'): void {
+    try {
+      page.onShow?.();
+    } catch (err) {
+      console.error(`[plugins] onShow of the ${where} page "${page.id}" failed`, err);
     }
   }
 
   private render(): void {
+    // a plugin that hears of a changed setting may have opened its page in place of the settings
+    if (this.page) return;
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
     this.padView = undefined;
     const s = this.host.settings();
@@ -834,6 +953,12 @@ export class SettingsPage {
 
   private onKey(e: KeyboardEvent): void {
     if (!this.isOpen) return;
+    if (this.page) {
+      this.pageKey = { e, page: this.page, overlay: hostOverlayOpen(e) };
+      // with the focus nowhere no field of the page wants them, and the race editor would undo on Ctrl+Z
+      if ((e.ctrlKey || e.metaKey) && !this.root.contains(e.target as Node | null)) e.stopPropagation();
+      return;
+    }
     const c = this.capture;
     if (c) {
       e.preventDefault();
@@ -872,7 +997,29 @@ export class SettingsPage {
     if (e.code === 'Tab') this.trapTab(e);
   }
 
-  /** Keeps Tab inside the page (or its open question). */
+  /** A key press of a menu page after the page's own handlers: does what they left to the panel, and goes no further. */
+  private afterPage(e: KeyboardEvent): void {
+    const key = this.pageKey;
+    if (key?.e !== e) return;
+    this.pageKey = undefined;
+    e.stopPropagation();
+    // the press closed its page: what the browser does with it would go to the menu button, which may have the focus now
+    if (!this.isOpen) return e.preventDefault();
+    // handled by the page, for its dialog, a browser shortcut, or the keys of an input method (a name in another script)
+    if (e.defaultPrevented || this.page !== key.page || key.overlay || e.ctrlKey || e.metaKey || e.isComposing) return;
+    const target = keyTarget(e);
+    const step = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
+    if (e.code === 'Escape') this.close();
+    // the comma goes to the settings, as everywhere else
+    else if (e.code === 'Comma' && !takesText(target)) this.open();
+    // Tab goes its own way, up to `edges`; only back from the panel itself it would leave
+    else if (e.code === 'Tab' && e.shiftKey && target === this.panel) this.focusFirst(this.focusable().reverse());
+    else if (step && (target === this.panel || target === document.body || leavesArrows(target))) this.movePage(step);
+    else return;
+    e.preventDefault();
+  }
+
+  /** Keeps Tab inside the settings (or their open question); a menu page has `edges`. */
   private trapTab(e: KeyboardEvent): void {
     const items = this.focusable();
     if (!items.length) return;
@@ -888,16 +1035,50 @@ export class SettingsPage {
 
   private focusable(): HTMLElement[] {
     const scope = this.dialog?.root ?? this.panel;
-    return [...scope.querySelectorAll<HTMLElement>('button, input, select, summary')].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !(this.dialog === undefined && x.closest('.settings-dialog')));
+    const shown = [...scope.querySelectorAll<HTMLElement>(this.page ? PAGE_FOCUSABLE : FOCUSABLE)].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null);
+    if (this.page) return shown.filter((x) => x.getAttribute('tabindex') !== '-1' && !this.edges.includes(x));
+    return shown.filter((x) => !(this.dialog === undefined && x.closest('.settings-dialog')));
   }
 
   private moveFocus(step: number): void {
+    if (this.page) return this.movePage(step);
     const items = this.focusable();
     if (!items.length) return;
     const i = items.indexOf(document.activeElement as HTMLElement);
     const next = items[(i < 0 ? 0 : i + step + items.length) % items.length]!;
     next.focus();
     next.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Up and down on a menu page: to the next control that way when it is in view, else the page scrolls. */
+  private movePage(step: number): void {
+    const panel = this.panel;
+    const active = panel.contains(document.activeElement) ? document.activeElement! : panel;
+    const which = step > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ahead = this.focusable().filter((x) => x !== this.closePage && active.compareDocumentPosition(x) & which);
+    // the × is the last stop upwards
+    if (step < 0) ahead.reverse().push(this.closePage);
+    // what shows of the content: below the title row, which stays
+    const top = this.head.getBoundingClientRect().bottom;
+    const bottom = panel.getBoundingClientRect().bottom;
+    // controls the page was scrolled past are not next
+    const next = ahead.filter((x) => (step > 0 ? x.getBoundingClientRect().bottom > top : x.getBoundingClientRect().top < bottom));
+    const inView = (x: HTMLElement) => (step > 0 ? x.getBoundingClientRect().top < bottom : x.getBoundingClientRect().bottom > top);
+    const before = panel.scrollTop;
+    if (this.focusFirst(next.filter(inView))) return;
+    panel.scrollTop += step * SCROLL_STEP;
+    if (panel.scrollTop === before) this.focusFirst(next);
+  }
+
+  /** Focuses the first of `items` that takes the focus (a button in a disabled group does not); false when none does. */
+  private focusFirst(items: readonly HTMLElement[]): boolean {
+    for (const x of items) {
+      x.focus();
+      if (document.activeElement !== x) continue;
+      x.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    return false;
   }
 
   private padDown(pad: Pad | undefined): string[] {
@@ -940,8 +1121,10 @@ export class SettingsPage {
       else if (x === 'b1') {
         if (this.dialog) this.dialog.cancel();
         else this.close();
-      } else if (x === 'b9' && !this.dialog) this.close();
-      else if ((x === 'b4' || x === 'b5') && !this.dialog) {
+      } else if (x === 'b9' && !this.dialog) {
+        this.close();
+        if (this.host.menu?.hasPages) this.host.menu.open();
+      } else if ((x === 'b4' || x === 'b5') && !this.dialog && !this.page) {
         const order = [...this.tabs.keys()];
         this.show(order[(order.indexOf(this.tab) + (x === 'b5' ? 1 : order.length - 1)) % order.length]!);
       }
