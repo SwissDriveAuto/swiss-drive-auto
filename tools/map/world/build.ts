@@ -41,6 +41,14 @@ import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
 export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 16, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 3, address: 2, dhm25: 1, 'roads-national': 15, 'address-national': 2 } as const;
 
+/** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
+const OPEN_ROADS = '+open1';
+/** The versions of the two jobs that make road heights, for the roads of a file. */
+export function roadsVersions(file: string): Record<'roads' | 'roads-national', string> {
+  const open = path.basename(file).startsWith('osm_') ? OPEN_ROADS : '';
+  return { roads: `${JOB_VERSIONS.roads}${open}`, 'roads-national': `${JOB_VERSIONS['roads-national']}${open}` };
+}
+
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
 const PAVEMENTS_VERSION = 2;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
@@ -321,7 +329,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           },
     );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  const roadsKey = tlm ? `roads:${JOB_VERSIONS.roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}` : '';
+  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}` : '';
   const buildsRoads = layers.has('terrain') || layers.has('roads');
   const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
@@ -365,7 +373,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         // its profiles read the region's 2 m heights where it has them
         after: heightIds,
         kind: 'roads-national',
-        key: `roads-national:${JOB_VERSIONS['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
+        key: `roads-national:${roadsVersions(tlm.file)['roads-national']}:${JSON.stringify(area)}${regionKey}${nationKey}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}:${hashOf(JSON.stringify(nationalCells.map((c) => c.id)))}`,
         deps: ['fill'],
         priority: -2,
         def: () => ({ kind: 'roads-national', cells: nationalCells.map((c) => ({ id: c.id, rect: c.rect })) }),
