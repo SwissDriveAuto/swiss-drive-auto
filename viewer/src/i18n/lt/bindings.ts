@@ -226,7 +226,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, kol atidarytas',
   'bindings.help.whileOn': '{group}, kol įjungtas',
   'bindings.help.drivingLead': 'Vairavimas ({keys}):',
-  'bindings.help.drivingTail': 'tempk pelę, kad apsidairytum aplink automobilį. Pravažiuok pro žalius vartus, tada pro geltonus kontrolinius taškus.',
+  'bindings.help.drivingTail': 'tempk pelę, kad apsidairytum aplink automobilį.',
   'bindings.help.mouseLock': '{keys} užrakina pelę, kad galėtum dairytis nelaikydamas mygtuko ({esc} atrakina).',
   'bindings.help.padColumnDesign': 'Lenktynių kūrėjas',
   'bindings.help.pad': 'Pultas:',

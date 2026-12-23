@@ -226,7 +226,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.help.whileOpen': '{group}, açıkken',
   'bindings.help.whileOn': '{group}, etkinken',
   'bindings.help.drivingLead': 'Sürüş ({keys}):',
-  'bindings.help.drivingTail': 'arabanın çevresine bakmak için fareyi sürükle. Önce yeşil kapıdan, sonra sarı kontrol noktalarından geç.',
+  'bindings.help.drivingTail': 'arabanın çevresine bakmak için fareyi sürükle.',
   'bindings.help.mouseLock': '{keys} fareyi kilitler, böylece bir düğmeyi basılı tutmadan bakabilirsin ({esc} serbest bırakır).',
   'bindings.help.padColumnDesign': 'Yarış tasarımcısı',
   'bindings.help.pad': 'Kumanda:',
