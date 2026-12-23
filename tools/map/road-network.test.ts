@@ -518,6 +518,21 @@ describe('road network', () => {
     }
   });
 
+  it('is level across where it goes into a tunnel, whose floor has no cross-fall', () => {
+    const hillside = (_: number, n: number): number => 500 + 0.08 * (n - N);
+    const [open, tube] = [road([[-100, 0], [0, 0]]), road([[0, 0], [60, 0]], { tunnel: true })];
+    for (const lines of [[open, tube], [tube, open], [open, road([[60, 0], [0, 0]], { tunnel: true })]]) {
+      const n = net(lines, hillside);
+      const bankAt = (tunnel: boolean, e: number): number => {
+        const l = n.lines.find((x) => !!x.tunnel === tunnel)!;
+        return profileAt(l.profile, Math.abs(e - (l.pts[0]![0] - E))).b;
+      };
+      for (let e = 0; e <= 60; e += 2) assert.ok(Math.abs(bankAt(true, e)) < 1e-6, `${bankAt(true, e)} in the tunnel at ${e}`);
+      assert.ok(Math.abs(bankAt(false, 0)) < 1e-6 && Math.abs(bankAt(false, -60)) > 0.04, `${bankAt(false, 0)} and ${bankAt(false, -60)}`);
+      for (let e = -98; e <= 0; e += 2) assert.ok(Math.abs(bankAt(false, e) - bankAt(false, e - 2)) < 0.011, `it turns too fast at ${e}`);
+    }
+  });
+
   it('writes centrelines with the driving profile and the shoulder', () => {
     const slope = (e: number) => 500 + 0.04 * (e - E);
     const n = net([road([[-50, 50], [150, 50]]), road([[20, 120, 530], [60, 120, 530]], { carried: true })], slope);
