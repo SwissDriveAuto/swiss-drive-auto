@@ -43,8 +43,10 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { BARE_ALPHA_GLSL, bareCrown, crownStrokes, paintStrokes, twigColour } from './bare-trees.ts';
+import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
-import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
+import { SNOW_UP_GLSL } from './snow-cover.ts';
+import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, TWIG_SNOW, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
 
 /** Side of one picture of the atlas, px. */
 export const IMPOSTOR_CELL = 128;
@@ -384,7 +386,7 @@ varying float vtFade;
 varying float vtTurnA;
 varying vec3 vtTint;
 vec2 vtTopUv;
-vec4 vtNormalAo;`;
+vec4 vtNormalAo;${SNOW_UP_GLSL}`;
 
 const MAP_BODY = /* glsl */ `
   {
@@ -417,6 +419,24 @@ const MAP_BODY = /* glsl */ `
     #endif
     if (a < 0.02) discard;
     diffuseColor.rgb *= vtC.rgb * ${(1 / COLOUR_SCALE).toFixed(6)} * vtTint * vtNormalAo.w;
+    if (vtSnow > 0.0) {
+      // as on the 3D trees; read from the picture's colours and heights, which its smaller mip levels keep (the normals they do not)
+      float lie;
+      if (vtSpecies > 0.5) {
+        // the needles are brightest at the rim of a layer of branches, where they show
+        lie = 0.85 * smoothstep(0.070, 0.050, vtC.g * ${(1 / COLOUR_SCALE).toFixed(6)});
+      } else {
+        #ifdef VT_BARE_TREES
+          // twigs; not the trunk below the crown
+          lie = 0.95 * ${TWIG_SNOW.toFixed(2)} * mix(smoothstep(0.3, 0.42, vtUv.y), 1.0, vtTop);
+        #else
+          // the crown as a whole faces up at its top
+          float up = mix(clamp((vtUv.y * ${CARD.broadleaf.height.toFixed(1)} - 7.6) / 4.6, -1.0, 1.0), 0.7, vtTop);
+          lie = 0.5 * smoothstep(0.1, 0.7, mix(up, vtSnowUp(normalize(vec3(vtNormalAo.xy, max(vtNormalAo.z, 0.05)))), 0.4));
+        #endif
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_GLSL} * vtNormalAo.w, lie * vtSnow);
+    }
     diffuseColor.a = a;
   }`;
 

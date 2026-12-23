@@ -1,4 +1,5 @@
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, MeshLambertMaterial } from 'three';
+import { evenRims, RIM } from './snow-cover.ts';
 import { between, RAIL_HEIGHT, type Bridge, type EdgePoint } from './bridge.ts';
 
 /** One batch per road tile. Offsets from the exposed edge are positive outwards.
@@ -35,6 +36,8 @@ export function bridgeMesh(bridge: Bridge, detail: boolean) {
     if (detail) for (const [start, end] of [[a, d], [b, c]] as const)
       beam(start, end, -0.87, -0.53, -1.04, -0.76, 0x898985);
   }
+  // the deck is the road's: snow lies on the rails and their curb only
+  const deck = positions.length / 3;
   for (const { a, b } of bridge.rails) {
     // Projecting concrete cornice with a dark reveal below the raised curb.
     beam(a, b, -0.07, 0.34, -0.32, 0.18, 0xb9b8af);
@@ -59,6 +62,9 @@ export function bridgeMesh(bridge: Bridge, detail: boolean) {
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new Float32BufferAttribute(colours, 3));
   geometry.setIndex(indices);
+  const rims = evenRims(positions.length / 3);
+  rims.array.fill(0, 0, deck * 4);
+  geometry.setAttribute(RIM, rims);
   geometry.computeVertexNormals();
   const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   mesh.name = 'bridge';

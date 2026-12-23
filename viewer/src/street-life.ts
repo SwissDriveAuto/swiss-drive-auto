@@ -27,6 +27,7 @@
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, InstancedMesh, MeshLambertMaterial, MeshPhongMaterial, Matrix4, PlaneGeometry, Sphere, Vector3, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { curve, loft } from './car.ts';
+import { snowOn } from './snow-cover.ts';
 import { mirrorSky } from './sky-mirror.ts';
 import type { Quality } from './graphics.ts';
 import type { ObstacleRules } from './obstacles.ts';
@@ -348,6 +349,8 @@ export class StreetLife implements TrunkSource {
     ];
     mirrorSky(this.materials[0]!, 0.05, 0.75);
     mirrorSky(this.materials[1]!, 0.1, 0.75);
+    // (kerbs and crossings are part of the street, which stays clear)
+    for (const m of this.materials.slice(0, 3)) snowOn(m);
     this.materials.forEach((m, i) => {
       m.name = ['car-paint', 'car-trim', 'lamps', 'kerbs', 'crossings'][i]!;
       fade?.(m);
