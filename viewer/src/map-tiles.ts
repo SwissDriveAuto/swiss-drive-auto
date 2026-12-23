@@ -44,7 +44,7 @@ interface LineStyle {
   band?: { colour: string; px: number };
 }
 /** The national border: a red dash-dot line over a pale band, on the map and the minimap; the dashes count in line widths. */
-export const BORDER_STYLE = { colour: '#ff5a6e', metres: 0, minPx: 1.6, dash: [6, 2.5, 1.5, 2.5], band: { colour: 'rgba(255, 90, 110, 0.3)', px: 6 } } as const satisfies Omit<LineStyle, 'dash'> & { dash: readonly number[] };
+export const BORDER_STYLE = { colour: '#ff5a6e', metres: 0, minPx: 2, dash: [6, 2.5, 1.5, 2.5], band: { colour: 'rgba(255, 90, 110, 0.35)', px: 8 } } as const satisfies Omit<LineStyle, 'dash'> & { dash: readonly number[] };
 const LINE_STYLE: Readonly<Record<MapLineClass, LineStyle>> = {
   stream: { colour: '#3b78a8', metres: 2, minPx: 0.7 },
   trail: { colour: '#8f8a78', metres: 1, minPx: 0.6, dash: [2, 2] },
