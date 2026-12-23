@@ -136,6 +136,14 @@ export interface NightUniforms extends HeadlightUniforms {
   vtUnlit: { value: Vector3 };
 }
 
+/** What the lights close by do to one group of materials. */
+export interface LampUniforms {
+  /** Their light, × the material's colour. */
+  light: { value: Vector3 };
+  /** The share of the headlights that reaches the group. */
+  beam: { value: number };
+}
+
 /**
  * Lets the night's own lights fall on a built-in material that takes light
  * (Lambert, Phong, Standard), after what else patches it. `lamps`: a light
@@ -143,16 +151,16 @@ export interface NightUniforms extends HeadlightUniforms {
  * shows its colour itself (the photo materials of lighting.ts): it takes the
  * night's light as a factor.
  */
-export function lightAtNight(material: Material, uniforms: NightUniforms, opts: { lamps?: { value: Vector3 } | undefined; unlit?: boolean } = {}): void {
+export function lightAtNight(material: Material, uniforms: NightUniforms, opts: { lamps?: LampUniforms | undefined; unlit?: boolean } = {}): void {
   const { lamps, unlit = false } = opts;
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms, lamps ? { vtLamps: lamps } : {});
+    Object.assign(shader.uniforms, uniforms, lamps ? { vtLamps: lamps.light, vtLampsBeam: lamps.beam } : {});
     // the place and the direction in the world, from the view's (every built-in lit material has them)
     const at = 'cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz';
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${HEADLIGHTS_GLSL}\nuniform vec3 vtUnlit;${lamps ? '\nuniform vec3 vtLamps;' : ''}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${HEADLIGHTS_GLSL}\nuniform vec3 vtUnlit;${lamps ? '\nuniform vec3 vtLamps;\nuniform float vtLampsBeam;' : ''}`);
     if (unlit) {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -168,7 +176,7 @@ export function lightAtNight(material: Material, uniforms: NightUniforms, opts: 
     } else {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <aomap_fragment>',
-        `if (vtHeadReach > 0.0) reflectedLight.directDiffuse += diffuseColor.rgb * vtHeadlights(${at}, (vec4(normal, 0.0) * viewMatrix).xyz);
+        `if (vtHeadReach > 0.0) reflectedLight.directDiffuse += diffuseColor.rgb * vtHeadlights(${at}, (vec4(normal, 0.0) * viewMatrix).xyz)${lamps ? ' * vtLampsBeam' : ''};
 ${lamps ? '  reflectedLight.indirectDiffuse += diffuseColor.rgb * vtLamps * (0.8 + 0.2 * (vec4(normal, 0.0) * viewMatrix).y);\n' : ''}#include <aomap_fragment>`,
       );
     }

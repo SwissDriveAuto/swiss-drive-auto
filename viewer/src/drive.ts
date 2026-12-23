@@ -138,11 +138,11 @@ export class Driving {
     return true;
   }
 
-  /** The vehicle in use as its headlights need it. */
+  /** The vehicle in use as its headlights need it (left standing, it keeps the speed it had: the light is that of a parked one). */
   headlights(): HeadlightPose {
     const v = this.vehicle;
     const { x, y, z } = v.position;
-    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.groundPitch : v.pitch, speed: v.speed };
+    return { kind: this.kind, x, y, z, yaw: v.yaw, pitch: this.kind === 'bike' ? this.bike.groundPitch : v.pitch, speed: this.active ? v.speed : 0 };
   }
 
   private showModels(): void {

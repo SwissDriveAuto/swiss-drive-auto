@@ -8,16 +8,16 @@ import { Vector3, type Material } from 'three';
 import { LIGHT_LOOKS } from './light-looks.ts';
 
 /**
- * The colours of the mirrored sky (linear), which lighting.ts sets with the
- * light look. Every mirroring material shares these, also those lighting.ts
- * does not patch (the car's and the motorbike's).
+ * The colours of the mirrored sky (linear), a sunny day's at first. Each
+ * `Graphics` has its own set, changes it with the light look, and gives it to
+ * every material it adopts, so two games on a page mirror their own skies.
  */
-export const SKY_MIRROR_UNIFORMS = {
+export const skyMirrorUniforms = () => ({
   vtMirrorLow: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.low) },
   vtMirrorHigh: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.high) },
   vtMirrorCloud: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.cloud) },
   vtMirrorLand: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.land) },
-};
+});
 
 /** `vtSkyMirror(r, p)`: linear colour seen from `p` along the world direction `r`. Put it after `#include <common>`. */
 export const SKY_MIRROR_GLSL = /* glsl */ `
@@ -40,14 +40,15 @@ vec3 vtSkyMirror(vec3 r, vec3 p) {
 
 /**
  * Lets a Phong material mirror the sky like a coat of clear varnish: a little
- * face on, much at grazing angles. Call it before the material is patched by
- * lighting.ts, whose clouds then show too.
+ * face on, much at grazing angles. Call it before `Graphics` adopts the
+ * material, which then mirrors that game's sky (and its clouds, where it has
+ * them); without, it mirrors a sunny day.
  */
 export function mirrorSky(material: Material, faceOn: number, strength: number): void {
   const previous = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    Object.assign(shader.uniforms, SKY_MIRROR_UNIFORMS);
+    Object.assign(shader.uniforms, skyMirrorUniforms());
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${SKY_MIRROR_GLSL}`).replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>

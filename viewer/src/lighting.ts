@@ -70,10 +70,10 @@ import {
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
-import { Headlights, lightAtNight, type HeadlightPose, type NightUniforms } from './headlights.ts';
+import { Headlights, lightAtNight, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
 import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
 import { snowOn } from './snow-cover.ts';
-import { SKY_MIRROR_UNIFORMS } from './sky-mirror.ts';
+import { skyMirrorUniforms } from './sky-mirror.ts';
 import { Snowfall, type Shelters } from './snowfall.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
@@ -247,6 +247,8 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   return m;
 }
 
+const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 } });
+
 const srgb = (hex: number): Vector3 => {
   const c = new Color(hex);
   const v = { r: 0, g: 0, b: 0 };
@@ -400,7 +402,7 @@ export class Graphics {
   /** The falling snow, made when it first snows. */
   private snowfall: Snowfall | undefined;
   private readonly headlights = new Headlights();
-  private readonly lamps: Readonly<Record<NightLamps, { value: Vector3 }>> = { rooms: { value: new Vector3() }, vehicle: { value: new Vector3() }, marks: { value: new Vector3() } };
+  private readonly lamps: Readonly<Record<NightLamps, LampUniforms>> = { rooms: lamp(), vehicle: lamp(), marks: lamp() };
   private readonly uniforms: WorldUniforms = {
     vtShadowTint: { value: new Vector3(...ATMOS.shadowTint) },
     vtPhotoDark: { value: new Vector2(...ATMOS.photoDark) },
@@ -416,7 +418,7 @@ export class Graphics {
     vtWaterLow: { value: new Vector3() },
     vtWaterHigh: { value: new Vector3() },
     vtWaterSun: { value: new Vector3() },
-    ...SKY_MIRROR_UNIFORMS,
+    ...skyMirrorUniforms(),
     ...this.headlights.uniforms,
     vtUnlit: { value: new Vector3(1, 1, 1) },
     vtTunnelLight: { value: new Vector3() },
@@ -590,6 +592,8 @@ export class Graphics {
     for (const sw of [...this.swaps]) {
       if (!gone.has(sw.mesh)) continue;
       this.swaps.delete(sw);
+      // (other tiles may still show the shared photo copy: what is disposed with this mesh is its own material)
+      if (!sw.other) sw.mesh.material = sw.unlit;
       if (this.photoOf.get(sw.unlit) === sw.photo && ![...this.swaps].some((o) => o.photo === sw.photo)) {
         this.photoOf.delete(sw.unlit);
         sw.photo.dispose();
@@ -698,11 +702,12 @@ export class Graphics {
     this.inTunnel += ((state.inTunnel ? 1 : 0) - this.inTunnel) * Math.min(1, dt * 6);
     const night = this.look.night;
     if (night) {
-      this.lamps.rooms.value.fromArray(night.rooms).multiplyScalar(k);
-      this.lamps.vehicle.value.fromArray(night.tunnels).multiplyScalar(this.inTunnel);
+      this.lamps.rooms.light.value.fromArray(night.rooms).multiplyScalar(k);
+      this.lamps.vehicle.light.value.fromArray(night.tunnels).multiplyScalar(this.inTunnel);
     }
-    // (the house has walls and the light no shadows: none of it comes in)
-    this.headlights.update(state.indoor ? undefined : state.headlights, night?.headlights, dt);
+    // (the house has walls and the light no shadows: seen from inside, none of it comes in, but it still lights the land outside)
+    this.lamps.rooms.beam.value = 1 - k;
+    this.headlights.update(state.headlights, night?.headlights, dt);
     if (this.look.flakes) this.snowfall?.update(camera, dt, state.shelters);
   }
 
@@ -787,8 +792,8 @@ export class Graphics {
     u.vtUnlit.value.set(...(night?.unlit ?? [1, 1, 1]));
     u.vtTunnelLight.value.set(...(night?.tunnels ?? [0, 0, 0]));
     this.dim();
-    this.lamps.marks.value.set(...(night?.marks ?? [0, 0, 0]));
-    if (!night) for (const lamp of [this.lamps.rooms, this.lamps.vehicle]) lamp.value.set(0, 0, 0);
+    this.lamps.marks.light.value.set(...(night?.marks ?? [0, 0, 0]));
+    if (!night) for (const { light } of [this.lamps.rooms, this.lamps.vehicle]) light.value.set(0, 0, 0);
 
     if (flakes && !this.snowfall) this.scene.add((this.snowfall = new Snowfall(this.uniforms)).mesh);
     this.snowfall?.show(flakes, q);
