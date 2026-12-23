@@ -14,7 +14,7 @@ const LINE = 0.12;
 const BORDER = 1.5;
 /** How long a stripe of the mower is, m, about. */
 const STRIPE = 5.5;
-const TURF: readonly [Rgb, Rgb] = [[0.052, 0.112, 0.026], [0.066, 0.135, 0.033]];
+const TURF: readonly [Rgb, Rgb] = [[0.057, 0.106, 0.03], [0.071, 0.128, 0.037]];
 const PAINT: Rgb = [0.62, 0.64, 0.6];
 
 /** An upright rectangle between two corners. */

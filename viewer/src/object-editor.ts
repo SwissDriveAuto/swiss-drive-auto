@@ -234,15 +234,17 @@ export class ObjectEditor implements MapOverlay {
     return o.name || t(objectType(o.type)!.name);
   }
 
-  /** Keys in the panel do not reach the map, which would pan or centre. */
+  /** Keys in the panel: text fields keep theirs, all others are the tool's; none of them pans or centres the map. */
   private panelKey(e: KeyboardEvent): void {
-    const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
-    if (e.code === 'Escape') {
-      // out of a field first
-      if (field) (e.target as HTMLElement).blur();
-      else this.key(e);
-    } else if (!field && e.code !== 'Space' && e.code !== 'Enter') return;
-    if (e.code === 'Escape') e.preventDefault();
+    const { target } = e;
+    const typing = target instanceof HTMLInputElement && target.type !== 'checkbox';
+    if (e.code === 'Escape' && (typing || target instanceof HTMLSelectElement)) {
+      // out of the field first
+      target.blur();
+      e.preventDefault();
+    } else if (!typing && this.key(e)) e.preventDefault();
+    // (other keys, such as M, still do what they do on the map)
+    else if (!typing && target instanceof HTMLButtonElement && e.code !== 'Space' && e.code !== 'Enter') return;
     e.stopPropagation();
   }
 
