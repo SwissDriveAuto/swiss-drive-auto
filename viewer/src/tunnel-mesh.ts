@@ -4,6 +4,10 @@
  * and the head wall around the mouth (tools/map/tunnels.ts has the
  * cross-section and the portals).
  *
+ * A low tunnel (a flat roof, tunnel-roofs.ts) is a concrete box: the same with
+ * a flat roof, and around it the outside of its walls and its roof slab, which
+ * the terrain's opening stays inside of, so the ground closes against it.
+ *
  * The tube is the cross-section swept along the line: vertical walls and an
  * arch, closed by a floor just under the road, with a sloping skirt beyond
  * the walls' feet (seen from above through the terrain's opening at a
@@ -15,8 +19,8 @@
  * sources: the lamps are colour only, so the inside looks the same by night;
  * what one sees from outside darkens with the night and shows in the headlights.
  */
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
-import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { BOX_SLAB, BOX_WALL, collarOf, portalSection, roofAt, sectionOutline, tubeSection, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 
@@ -29,14 +33,25 @@ const FLOOR = 0.05;
 /** The skirt beyond each wall: how far out and down, m. */
 const SKIRT_OUT = 1.6;
 const SKIRT_DOWN = 0.6;
+/** The walls of a low tunnel's box go this far down on the outside, m (a little further than the terrain's opening). */
+const SHELL_DOWN = 1.6;
 
 /** `vtTube.w`: what a vertex belongs to. */
-export const TUBE_KIND = { tube: 0, collar: 1, headWall: 2 } as const;
+export const TUBE_KIND = { tube: 0, collar: 1, headWall: 2, shell: 3 } as const;
 
 /** The closed ring of the cross-section as (u, h): the skirt and the floor's right end, up the right wall, over the arch, down the left wall, the left skirt; the floor closes it. u is left positive. */
 export function tubeRing(sec: TubeSection): [number, number][] {
   const hw = sec.halfWidth;
-  return [[-hw - SKIRT_OUT, -SKIRT_DOWN], [-hw, -FLOOR], ...sectionOutline(sec, ARCH), [hw, -FLOOR], [hw + SKIRT_OUT, -SKIRT_DOWN]];
+  // under a box the skirt stays inside its walls
+  const [out, down] = sec.rise === 0 ? [BOX_WALL, SHELL_DOWN] : [SKIRT_OUT, SKIRT_DOWN];
+  return [[-hw - out, -down], [-hw, -FLOOR], ...sectionOutline(sec, ARCH), [hw, -FLOOR], [hw + out, -down]];
+}
+
+/** The outside of a low tunnel's box, from the foot of its left wall over the roof slab to the right one. The steps in the walls are the inside's floor and roof: what stands in another tunnel's tube is not drawn. */
+function shellRing(sec: TubeSection): [number, number][] {
+  const w = sec.halfWidth + BOX_WALL;
+  const side = [-SHELL_DOWN, 0, sec.height - 0.06, sec.height + BOX_SLAB];
+  return [...side.map((h): [number, number] => [-w, h]), ...side.reverse().map((h): [number, number] => [w, h])];
 }
 
 /** Ring edges that are not drawn: the skirts' outer ends do not join across the floor (the last point to the first). */
@@ -129,7 +144,13 @@ function refineStations(ring: readonly (readonly [number, number])[], stations: 
  */
 function sweep(b: Builder, sec: TubeSection, stationsIn: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
   const ring = tubeRing(sec);
-  const edges = ringEdges(ring.length);
+  sweepRing(b, ring, ringEdges(ring.length), stationsIn, kind, hidden);
+  if (sec.rise > 0) return;
+  const shell = shellRing(sec);
+  sweepRing(b, shell, shell.slice(1).map((_, k) => [k + 1, k]), stationsIn, TUBE_KIND.shell, hidden);
+}
+
+function sweepRing(b: Builder, ring: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[], stationsIn: Station[], kind: number, hidden?: (x: number, y: number, z: number) => boolean): void {
   const stations = hidden ? refineStations(ring, stationsIn, hidden) : stationsIn;
   let prev: { ids: number[]; hide: boolean[]; at: (readonly [number, number, number])[] } | undefined;
   for (const st of stations) {
@@ -247,7 +268,7 @@ function closeJoints(b: Builder, tubes: readonly { sec: TubeSection; stations: S
  */
 export function tubeGeometry(lines: readonly RoadCentreline[], covered?: (x: number, y: number, z: number) => boolean): BufferGeometry | undefined {
   const b = new Builder();
-  const tubes = lines.filter((l) => l.tunnel).map((l) => ({ sec: tubeSection(l.width, l.shoulder ?? 0), stations: stationsOf(l) }));
+  const tubes = lines.filter((l) => l.tunnel).map((l) => ({ sec: tubeSection(l.width, l.shoulder ?? 0, l.tunnel!.roof), stations: stationsOf(l) }));
   // two tunnel lines in one bore (a carriageway each): the walls of one inside the other are not drawn, so the two read as one wide tunnel
   for (const t of tubes) sweep(b, t.sec, t.stations, TUBE_KIND.tube, (x, y, z) => !!covered?.(x, y, z) || tubes.some((o) => o !== t && insideTube(o.sec, o.stations, x, y, z)));
   closeJoints(b, tubes);
@@ -259,18 +280,22 @@ export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry
   const b = new Builder();
   for (const p of portals) {
     if (p.closed) continue;
-    const sec = tubeSection(p.width, p.shoulder);
+    const sec = portalSection(p);
+    const collar = collarOf(p);
+    const wing = wingOf(p);
     const [nx, nz] = leftOf(p.dx, p.dz);
     const at = (a: number) => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
-    sweep(b, sec, [at(-TUBE_COLLAR), at(0.3 + (p.reach ?? 0))], TUBE_KIND.collar);
+    sweep(b, sec, [at(-collar), at(0.3 + (p.reach ?? 0))], TUBE_KIND.collar);
     // the head wall: a plane at the collar's outer end, pillars beside the mouth and the wall over the arch
-    const w = at(-TUBE_COLLAR);
-    const top = sec.height + (p.wallTop ?? HEAD_WALL_TOP);
+    const w = at(-collar);
+    const top = sec.height + wallTopOf(p);
     const v = (u: number, h: number) => b.vertex(w.x + nx * u, w.y + h, w.z + nz * u, u, h, 0, TUBE_KIND.headWall);
     const hw = sec.halfWidth;
     const rect = (u0: number, u1: number, h0: number, h1: number) => b.quad(v(u0, h0), v(u1, h0), v(u1, h1), v(u0, h1));
-    rect(-hw - HEAD_WALL_WING, -hw, -1.5, top);
-    rect(hw, hw + HEAD_WALL_WING, -1.5, top);
+    rect(-hw - wing, -hw, -1.5, top);
+    rect(hw, hw + wing, -1.5, top);
+    // a sill under the floor's edge, where the ground in front lies a little lower (the sky would show there)
+    rect(-hw, hw, -1.5, -FLOOR);
     const arch = sectionOutline(sec, ARCH).slice(1, -1);
     for (let k = 0; k + 1 < arch.length; k++) {
       const [u0, h0] = arch[k]!;
@@ -278,9 +303,9 @@ export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry
       b.quad(v(u0, h0), v(u1, h1), v(u1, top), v(u0, top));
     }
     // its coping: a slab on top, 0.6 m deep into the hill
-    const back = at(-TUBE_COLLAR + 0.6);
+    const back = at(-collar + 0.6);
     const c = (u: number, q: typeof w) => b.vertex(q.x + nx * u, q.y + top, q.z + nz * u, u, top, 0, TUBE_KIND.headWall);
-    b.quad(c(-hw - HEAD_WALL_WING, w), c(hw + HEAD_WALL_WING, w), c(hw + HEAD_WALL_WING, back), c(-hw - HEAD_WALL_WING, back));
+    b.quad(c(-hw - wing, w), c(hw + wing, w), c(hw + wing, back), c(-hw - wing, back));
   }
   return b.geometry();
 }
@@ -306,7 +331,10 @@ const FRAGMENT_BODY = /* glsl */ `
     float lampD = abs(mod(s, ${LAMP_SPACING.toFixed(1)}) - ${(LAMP_SPACING / 2).toFixed(1)});
     float pool = 1.0 - smoothstep(0.0, ${(LAMP_SPACING / 2).toFixed(1)}, lampD);
     vec3 col;
-    if (kind > 1.5) {
+    if (kind > 2.5) {
+      // the outside of a low tunnel's box: weathered concrete
+      col = vec3(0.34, 0.33, 0.31);
+    } else if (kind > 1.5) {
       // the head wall: light concrete with courses
       col = vec3(0.62, 0.60, 0.56) * (0.92 + 0.08 * step(0.5, fract(h / 0.9)));
     } else if (!gl_FrontFacing) {
