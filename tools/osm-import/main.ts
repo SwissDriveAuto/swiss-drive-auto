@@ -309,8 +309,10 @@ export async function run(argv: string[], log: (line: string) => void = console.
   /** The Swiss roads near the border: a building on it can stand over one, with the open copy of the road cut off. */
   let swiss: readonly Row[] = [];
   if (strip) {
+    // (whole blocks: the outer limit of a strip inside one has no neighbour)
+    const onBlockEdge = crossesEdge(lv95Area(blocksOfCells(strip.build).flatMap((b) => blockCells(parseBlockId(b.id)))).cells);
     const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead, crossesEdge(lv95Area(strip.build).cells));
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead, onBlockEdge);
       graded = n.roads;
       swiss = swissRoads(file, strip.rects, strip.border);
       log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
