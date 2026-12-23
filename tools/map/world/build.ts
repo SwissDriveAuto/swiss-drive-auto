@@ -323,8 +323,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     nationKey = `:national=${hashOf(...nc.cells)}:${fingerprint(opts.national.heights)}`;
   }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
-  /** What a layer needs of the additions: the objects, and with `--osm` the lanes of the roads that are drawn, cut into the terrain and painted on the ground. */
-  const readsLanes = !!opts.osm && (['objects', 'roads', 'terrain', 'ground', 'rails', 'walls'] as const).some((l) => layers.has(l));
+  /** What a layer needs of the additions: the objects, and with `--osm` the lanes of the roads that are drawn, cut into the terrain and painted on the ground, and the newer roads that all layers with roads have. */
+  const readsLanes = !!opts.osm && (['objects', 'roads', 'terrain', 'ground', 'rails', 'map', 'address', 'walls'] as const).some((l) => layers.has(l));
   const plan = planWorld(area, origin, coverage, shape, inRegion, nationalPlan);
   // with the national base, imagery only for the region's tiles where some lies (the others show the game ground in every look)
   const imageryCells = new Set(files.imagery.map((t) => `${t.rect.minE / 1000},${t.rect.minN / 1000}`));
@@ -340,7 +340,10 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const additions = readsLanes || ((layers.has('objects') || layers.has('ground')) && files.open) ? additionsFor(files, area, plan.cells, !!opts.osm, layers.has('objects')) : [];
   // (the area of an import has none: its widths are from OpenStreetMap already)
   const lanes = readsLanes ? additions.filter((a) => a.tables.road_attr) : [];
-  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}), ...(lanes.length ? { lanes: lanes.map((a) => a.file) } : {}) };
+  // (the lines of the roads that swissTLM3D does not have yet: every job that reads roads gets them)
+  const newer = readsLanes ? additions.filter((a) => a.tables.road_new) : [];
+  const newerKey = newer.length ? `:newer=${newer.map((a) => a.tables.road_new).join(',')}` : '';
+  const ctx: JobContext = { out, cache, origin, area, ...(opts.region ? { region: opts.region } : {}), terrainTiles: files.terrain, imageryTiles: files.imagery, ...(tlm ? { roadsFile: tlm } : {}), ...(addressCsv ? { addressFile: addressCsv } : {}), ...(boundaries ? { boundariesFile: boundaries } : {}), ...(opts.national ? { national: { zip: opts.national.heights.file, extent: plan.extent } } : {}), ...(survey ? { survey: { file: survey.file } } : {}), ...(lanes.length ? { lanes: lanes.map((a) => a.file) } : {}), ...(newer.length ? { newer: newer.map((a) => a.file) } : {}) };
   // what the roads and the ground depend on in the cut; without the survey their keys stay as they were
   const widthsKey = opts.survey ? `:widths=${opts.survey.cut.tables.road_width}` : '';
   const lanesKey = lanes.length ? `:lanes=${LANES_VERSION},${lanes.map((a) => a.tables.road_attr).join(',')}` : '';
@@ -408,7 +411,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
           },
     );
   const cellsDef = plan.cells.map((c) => ({ id: c.id, rect: c.rect }));
-  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}${lanesKey}${ringsKey}` : '';
+  const roadsKey = tlm ? `roads:${roadsVersions(tlm.file).roads}:${JSON.stringify(area)}${regionKey}:${fingerprint(tlm)}:${roadHeightsKey(files.terrain, networkHeightsRect(area))}:${JSON.stringify(cellsDef)}${widthsKey}${lanesKey}${ringsKey}${newerKey}` : '';
   const buildsRoads = layers.has('terrain') || layers.has('roads');
   const roadTileKey = (id: string): string => `roads-tile:${JOB_VERSIONS['roads-tile']}:${id}:${origin.e0},${origin.n0}`;
   // the objects stand on the road network of the package; its other layers would no longer fit a new one
@@ -596,7 +599,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${ringsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
@@ -613,7 +616,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `objects:${c.id}`,
         kind: 'objects',
-        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}`).join(',')}${widthsKey}${ringsKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
+        key: `objects:${JOB_VERSIONS.objects}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${own.map((a) => `${a.tables.object}+${a.tables.area}+${a.tables.parking_street}`).join(',')}${widthsKey}${ringsKey}${newerKey}${opts.survey ? `:cover=${opts.survey.cut.tables.cover}` : ''}`,
         deps: ['roads'],
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
@@ -647,7 +650,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'nav',
       kind: 'nav',
-      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}${nationKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}${widthsKey}${ringsKey}`,
+      key: `nav:${JOB_VERSIONS.nav}:${JSON.stringify(area)}${regionKey}${nationKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}${widthsKey}${ringsKey}${newerKey}`,
       deps: [],
       priority: -1,
       def: () => ({ kind: 'nav', ...(opts.national ? { national: true } : {}) }),
@@ -680,7 +683,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `map:${b.id}`,
         kind: 'map',
-        key: `map:${JOB_VERSIONS.map}:${b.id}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(MAP_LEVELS)}:${fingerprint(tlm)}${borderKey}${widthsKey}${ringsKey}`,
+        key: `map:${JOB_VERSIONS.map}:${b.id}:${JSON.stringify(area)}:${origin.e0},${origin.n0}:${JSON.stringify(MAP_LEVELS)}:${fingerprint(tlm)}${borderKey}${widthsKey}${ringsKey}${newerKey}`,
         deps: [],
         priority: -0.5,
         def: () => ({ kind: 'map', id: b.id, rect: b.rect, grid: { originE: g.originE, originN: g.originN } }),
@@ -694,7 +697,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'address',
       kind: 'address',
-      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}${widthsKey}${ringsKey}`,
+      key: `address:${JOB_VERSIONS.address}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${JSON.stringify(grid)}:${fingerprint(tlm)}:${addressCsv ? fingerprint(addressCsv) : 'none'}${widthsKey}${ringsKey}${newerKey}`,
       deps: [],
       priority: -0.5,
       def: () => ({ kind: 'address', grid }),
@@ -720,7 +723,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     jobs.push({
       id: 'rails',
       kind: 'rails',
-      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}:${shards.length ? network : ''}`,
+      key: `rails:${JOB_VERSIONS.rails}:${JSON.stringify(area)}${regionKey}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(roadHeightsKey(files.terrain, networkHeightsRect(area)))}${widthsKey}${ringsKey}${newerKey}:${shards.length ? network : ''}`,
       deps: [],
       after: ['roads'],
       priority: -0.5,
@@ -738,7 +741,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `walls:${c.id}`,
         kind: 'walls',
-        key: `walls:${JOB_VERSIONS.walls}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(terrainKey(files.terrain, pad(c.rect, 50)))}:${network}:${cut ? [cut.wall_area, cut.wall_line, cut.cover, cut.coverage].join(',') : 'none'}`,
+        key: `walls:${JOB_VERSIONS.walls}:${c.id}:${origin.e0},${origin.n0}:${fingerprint(tlm)}:${hashOf(terrainKey(files.terrain, pad(c.rect, 50)))}:${network}${newerKey}:${cut ? [cut.wall_area, cut.wall_line, cut.cover, cut.coverage].join(',') : 'none'}`,
         deps: [],
         after: ['roads', 'fill'],
         priority: c.priority + 0.68,
@@ -754,12 +757,14 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     const from = j.kind === 'ground' ? survey?.ground : j.kind === 'walls' ? (survey?.ground ?? roadsSurvey) : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
     if (from) j.notes = { ...j.notes, survey: from };
   }
-  // the same for the lanes of OpenStreetMap; the matching is for the report only, so another one builds nothing
-  const lanesDates = [...new Set(lanes.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
+  // the same for the lanes and the newer roads of OpenStreetMap; the matching is for the report only, so another one builds nothing
+  const daysOf = (files: readonly AdditionsFile[]): string[] => [...new Set(files.map((a) => a.entry.itemDate.slice(0, 10)))].sort();
+  const shaping = additions.filter((a) => lanes.includes(a) || newer.includes(a));
+  const [lanesDates, newerDates] = [daysOf(shaping), daysOf(newer)];
   const roadsOsm = tlm && (layers.has('terrain') || layers.has('roads')) ? lanesDates : (state.jobs.roads?.result.lanes as string[] | undefined);
   for (const j of jobs) {
-    const from = j.kind === 'ground' ? lanesDates : j.id === 'roads' || j.id === 'rails' || j.kind === 'walls' || j.deps.includes('roads') ? roadsOsm : undefined;
-    if (from?.length) j.notes = { ...j.notes, lanes: from, ...(j.id === 'roads' ? { matching: lanes.map((a) => readMatching(a.file)) } : {}) };
+    const from = j.kind === 'ground' ? lanesDates : j.id === 'roads' || j.id === 'rails' || j.kind === 'walls' || j.deps.includes('roads') ? roadsOsm : j.id === 'nav' || j.id === 'address' || (j.kind === 'map' && !j.id.startsWith('map:n:')) ? newerDates : undefined;
+    if (from?.length) j.notes = { ...j.notes, lanes: from, ...(j.id === 'roads' ? { matching: shaping.map((a) => readMatching(a.file)) } : {}) };
   }
 
   const preview = previewJobs(jobs, state, out);
@@ -1101,8 +1106,8 @@ function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect:
   return list;
 }
 
-/** The layers whose files a job writes, of those that the lanes of OpenStreetMap can shape. */
-const LANE_LAYERS: Readonly<Record<string, readonly string[]>> = { roads: ['tunnels'], 'roads-tile': ['roads', 'roadLines'], terrain: ['terrain'], buildings: ['buildings'], ground: ['ground'], /* its level crossings have the heights of the roads */ rails: ['rails'], /* they stand beside the drawn roads */ walls: ['walls'] };
+/** The layers whose files a job writes, of those that the lanes or the newer roads of OpenStreetMap can shape. */
+const LANE_LAYERS: Readonly<Record<string, readonly string[]>> = { roads: ['tunnels'], 'roads-tile': ['roads', 'roadLines'], terrain: ['terrain'], buildings: ['buildings'], ground: ['ground'], /* its level crossings have the heights of the roads */ rails: ['rails'], /* they stand beside the drawn roads */ walls: ['walls'], /* with newer roads */ nav: ['map'], map: ['map'], address: ['address'] };
 
 /** The keys of LANE_LAYERS that a job writes, by its id. */
 const laneLayersOf = (id: string): readonly string[] => LANE_LAYERS[id.startsWith('roads:') ? 'roads-tile' : id.split(':')[0]!] ?? [];

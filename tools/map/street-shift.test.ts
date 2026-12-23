@@ -75,6 +75,21 @@ describe('divided streets in the middle of their carriageway', () => {
     assert.ok(pts(short!).every((p) => Math.abs(p[1]) < 0.3));
   });
 
+  it('leave a newer road of OpenStreetMap in its place, and meet it in the middle where they go on in each other', () => {
+    const newer = (points: number[][], over: Partial<RoadAttributes> = {}): RoadLine => ({ ...line('Ausfahrt', points, { richtungsgetrennt: 'Wahr', ...over }), osm: true });
+    const alone = newer([[-200, 0], [200, 0]]);
+    assert.equal(centreStreets([alone])[0], alone);
+    const [old, next] = centreStreets([divided([[-300, 0], [0, 0]], 'Ausfahrt'), newer([[0, 0], [300, 0]])]) as [RoadLine, RoadLine];
+    assert.ok(pts(old).every((p) => Math.abs(p[1] + old.width / 2) < 0.01), 'the old one stays in the middle to its end');
+    assert.ok(near(at(next, 0), at(old, -1)) && near(at(next, -1), [300, 0]));
+    // one that goes past is not pulled aside, and a new ring stays
+    const past = newer([[-200, 0], [0, 0], [200, 0]]);
+    const [end, stays] = centreStreets([divided([[-200, 20], [-100, 5], [0, 0]], 'Einfahrt'), past]) as [RoadLine, RoadLine];
+    assert.ok(near(at(end, -1), [0, 0]) && pts(stays).every((p) => Math.abs(p[1]) < 0.01));
+    const ring = newer([[0, 0], [10, 10], [20, 0], [10, -10], [0, 0]], { kreisel: 'Wahr' });
+    assert.equal(centreStreets([divided([[-200, 0], [0, 0]]), ring])[1], ring);
+  });
+
   it('leave the bends of the roads that meet them, however sharp, and never turn a short one back', () => {
     const street = divided([[-200, 0], [0, 0], [200, 0]]);
     const [, side] = centreStreets([street, line('4m Strasse', [[0, 0], [0, -300], [80, -293], [60, -200]])]) as [RoadLine, RoadLine];

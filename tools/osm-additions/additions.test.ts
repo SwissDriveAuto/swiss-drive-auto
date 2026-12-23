@@ -16,6 +16,7 @@ import { readLaneReport } from '../map/road-report.ts';
 import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
 import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, gpkgLine, writeFixture } from '../map/test-helpers.ts';
 import { buildWorld, type WorldBuildOptions } from '../map/world/build.ts';
+import { sourcesOf } from '../map/world/jobs.ts';
 import { placeObjects, type Placing } from '../map/world/objects.ts';
 import type { ObjectsFile } from '../map/world/objects-format.ts';
 import { STATE_FILE } from '../map/world/schedule.ts';
@@ -377,6 +378,11 @@ test('a traffic light stands at the right edge of its road and faces the traffic
   assert.deepEqual(r.objects.map((o) => [o.osm, o.x, o.z, o.heading]), [['n1', -40, 4, 4.71], ['n1', -40, -4, 1.57], ['n2', -4, -40, 0]]);
   // a wider road, the same light: beside its edge
   assert.deepEqual(place([row('east', [[-150, 0], [150, 0]], { objektart: '10m Strasse' })], [at('traffic-light', 1, -40, 0, { uuid: 'east', direction: 90 })]).objects.map((o) => o.z), [6]);
+});
+
+test('a road that was cut in two where a newer one joins has both of its pieces', () => {
+  const pieces = sourcesOf([[0, 50], [50, 120]].map(([a, b]) => ({ row: { uuid: 'cut' }, lines: [[E + a!, N, 500, E + b!, N, 500]] })));
+  assert.deepEqual(pieces.get('cut')!.map((l) => l.pts.map(([e]) => e - E)), [[0, 50], [50, 120]]);
 });
 
 test('objects stand clear of a road whose width was measured', () => {

@@ -13,6 +13,7 @@ import type { RoadWidth, WidthSource } from '../survey/format.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Rect } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkgLines, type Polyline3 } from './geopackage.ts';
+import { isNewRoad } from './newer-roads.ts';
 import { laneMarkings, lanesThatFit, laneWidth, type Lanes, type LaneWidthSource } from './road-lanes.ts';
 import type { RoadSurface } from './types.ts';
 
@@ -333,6 +334,12 @@ export function hasOldImportLines(gpkg: string): boolean {
 /** Whether a road is one of the OpenStreetMap import, which names its roads by their way. */
 export const isImported = (uuid: unknown): boolean => typeof uuid === 'string' && /^w\d/.test(uuid);
 
+/** What a road's id says about where it comes from: `osm<way>` is one that a build with additions takes from OpenStreetMap instead of swissTLM3D (newer-roads.ts). */
+export function sourceOf(uuid: unknown): Pick<RoadLine, 'open' | 'osm'> {
+  if (isImported(uuid)) return { open: true, osm: true };
+  return typeof uuid === 'string' && isNewRoad(uuid) ? { osm: true } : {};
+}
+
 /** The drawn lines of road rows (with at least `ROAD_COLUMNS` and `geom`), the tunnel mouths and what was left out. */
 export function roadsOf(rows: readonly Record<string, unknown>[], opts: ClassifyOptions = {}): RoadsRead {
   const out: RoadsRead = { lines: [], portals: [], features: rows.length, skipped: { tunnel: 0, other: 0 }, tunnels: 0 };
@@ -346,10 +353,8 @@ export function roadsOf(rows: readonly Record<string, unknown>[], opts: Classify
     }
     if (!(row.geom instanceof Uint8Array)) continue;
     if (c.tunnel) out.tunnels++;
-    const open = isImported(row.uuid);
-    // (`osm<way>` is a road that a build with additions takes from OpenStreetMap instead of swissTLM3D)
-    const osm = open || (typeof row.uuid === 'string' && /^osm\d/.test(row.uuid));
-    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), ...(osm ? { osm } : {}), points });
+    const source = sourceOf(row.uuid);
+    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...source, points });
   }
   return out;
 }

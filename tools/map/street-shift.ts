@@ -11,7 +11,9 @@
  * - **Its middle** is half its width to the right of the line.
  * - **It comes back to its line** where it goes on in a road that is not moved
  *   (a street without separated directions, also over connectors of a metre or
- *   two, a motorway) and at a roundabout, in a smooth curve.
+ *   two, a motorway) and at a roundabout, in a smooth curve. Not for a newer
+ *   road of OpenStreetMap that begins there: its line is the middle, so the
+ *   two meet in the middle.
  * - **Roads that meet it** come along: the node moves to where the moved
  *   carriageway crosses the other road, so a side street gets longer or
  *   shorter and keeps its direction.
@@ -29,6 +31,8 @@ export interface StreetLine extends ShiftLine {
   ring?: boolean;
   /** A road of an OpenStreetMap import, whose lines are in the middle: it stays. */
   open?: boolean;
+  /** A road of OpenStreetMap, also a newer one than that of swissTLM3D: it has its line in the middle, and is not moved by itself. */
+  osm?: boolean;
   width: number;
 }
 
@@ -99,7 +103,7 @@ interface Pull {
 
 /** The lines with the divided streets in the middle of their carriageways, and the roads that meet them led there. The others are returned as they are. */
 export function centreStreets<T extends StreetLine>(lines: readonly T[]): T[] {
-  const moves = (l: StreetLine): boolean => !!l.leftEdge && !l.ring && !l.open && l.axisOffset === 0 && !l.connector && l.points.length >= 6;
+  const moves = (l: StreetLine): boolean => !!l.leftEdge && !l.ring && !l.open && !l.osm && l.axisOffset === 0 && !l.connector && l.points.length >= 6;
   const streets = lines.flatMap((l, i) => (moves(l) ? [i] : []));
   if (!streets.length) return [...lines];
 
@@ -157,6 +161,7 @@ export function centreStreets<T extends StreetLine>(lines: readonly T[]): T[] {
       const l = lines[x.line]!;
       if (x.line === line || l.connector || moves(l)) return false;
       const [back, on] = [heading(l.points, x.i, -1), heading(l.points, x.i, 1)];
+      if (l.osm && !l.open && !l.ring && !(back && on)) return false;
       return (!!on && dot(on, out) > GOES_ON) || (!!back && -dot(back, out) > GOES_ON);
     });
     return onward || splits(keyAt(p, i), [-out[1], out[0]]);

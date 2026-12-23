@@ -260,6 +260,7 @@ You need a map block that was built with `--osm`: [Street objects from OpenStree
 | O8 | Drive a motorway junction with exits of one and of two lanes. | Each exit has its real number of lanes. |
 | O9 | Drive where a road gets one lane more or less. | It gets wider or narrower evenly. The lines follow. |
 | O10 | Drive a main road with two lanes in one direction and one in the other. | The solid line lies between the two directions. |
+| O11 | Drive through a junction or a roundabout that was rebuilt in the last three years, on all of its roads. | The roads are the new ones. Old and new roads meet without a step or a gap, and no piece of the old junction is left. |
 
 ## T: Trains
 
