@@ -304,7 +304,7 @@ The shoulders are a choice that is easy to change (`CLASS_LANES`): with them a r
 
 **Report:** `node tools/map/road-report.ts <package dir>` also prints, for a package with lanes, the matched and unmatched roads per class in both directions, and the lanes and widths as drawn. `--unmatched 20` names the longest roads without a match. These names say where a road is: do not share them for the surroundings of a home.
 
-**Limits:** the route map, the addresses and the ground paint use one width per line, without the tapers. The driving surface is as wide as the line and blends into the ground beside it, so in a taper the edge of the drawn road can lie up to half a lane beside it. Turn arrows, `maxspeed`, `lit` and `sidewalk*` are not read yet.
+**Limits:** the route map, the addresses and the ground paint use one width per line, without the tapers. The driving surface is as wide as the line and blends into the ground beside it, so in a taper the edge of the drawn road can lie up to half a lane beside it. The room beside a road is only measured to the opposite carriageway or ramp: a road that gets wider can touch another street, a path or a wall beside it that lies higher or lower, with a step at that edge. Turn arrows, `maxspeed`, `lit` and `sidewalk*` are not read yet.
 
 ### Street objects (layer `objects`)
 
