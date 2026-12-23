@@ -5,8 +5,13 @@
  * (road-shift.ts), so its inner edge runs straight on and the lane is added
  * on the right.
  *
- * The ends of a bridge, a tunnel, a junction and the next change limit it:
- * rails and walls run beside a road of one width.
+ * The ends of a bridge, a tunnel, a junction and the next change limit it.
+ *
+ * A bridge deck that is wider than the road or the deck it goes on in gets
+ * narrower before its end, whatever its widths come from: a wheel beside the
+ * edge of the next road would fall off it. The road on the ground takes as
+ * much of the change as it has room for where OpenStreetMap has a say. A deck
+ * that is narrower than the road before it keeps its width.
  */
 import { SHIFT_LENGTH, smoothstep } from './road-shift.ts';
 import type { LineEnd, NetLine, RoadNetwork } from './road-network.ts';
@@ -17,11 +22,18 @@ const RATE = 20;
 const SHORTEST = 15;
 /** No smaller difference is a step, m (each side). */
 const NO_STEP = 0.05;
+/** A deck keeps its width this far from a junction or a tunnel, m. */
+const KEEP_OFF = 5;
+/** The narrowest road for cars, m: a deck gets no narrower for a path. */
+const CAR_ROAD = 3;
 /** Spacing of the places where the width is worked out, m. */
 const STEP = 5;
 
 /** How much further each side of a road reaches than its half width: arc length and metres, linear in between. */
 export type Widening = [s: number, by: number][];
+
+/** The length of a change by which each edge moves by `by`, m. */
+const lengthOf = (by: number): number => Math.max(SHORTEST, Math.abs(by) * RATE);
 
 interface Piece {
   line: number;
@@ -30,8 +42,10 @@ interface Piece {
   from: number;
   length: number;
   hw: number;
-  /** Its width cannot change along it. */
+  /** Its width does not change along it: a deck (but at the end where it is the wider one), and what is `closed`. */
   fixed: boolean;
+  /** Nor does any change reach into it: a tunnel, or a road that is not paved. */
+  closed: boolean;
 }
 
 /** The roads through the joins of the network, each once. */
@@ -52,7 +66,8 @@ function chains(net: RoadNetwork): Piece[][] {
     for (let at: LineEnd | undefined = start; at && !seen.has(at.line); at = next({ line: at.line, atStart: !at.atStart })) {
       seen.add(at.line);
       const l = net.lines[at.line]!;
-      chain.push({ line: at.line, forward: at.atStart, from, length: l.length, hw: l.hw, fixed: l.carried || !!l.tunnel || l.surface !== 'paved' });
+      const closed = !!l.tunnel || l.surface !== 'paved';
+      chain.push({ line: at.line, forward: at.atStart, from, length: l.length, hw: l.hw, fixed: l.carried || closed, closed });
       from += l.length;
     }
     out.push(chain);
@@ -66,35 +81,52 @@ const isCarriageway = (l: NetLine): boolean => l.kind === 'Autobahn' || l.kind =
 /** Whether OpenStreetMap says something about the width of a line. */
 const isMapped = (l: NetLine): boolean => !!(l.lanes || l.mapped);
 
-/** Widens and narrows the roads where their lanes or their mapped widths change. Returns how many changes there are, and how many stay a step. */
+/** Whether a deck gets narrower for the road that it goes on in. */
+const narrows = (deck: Piece, road: Piece): boolean => deck.fixed && !deck.closed && !road.closed && deck.hw - road.hw >= NO_STEP && 2 * road.hw >= CAR_ROAD;
+
+/** Widens and narrows the roads where their lanes or their mapped widths change, and the decks that are wider than the road after them. Returns how many changes there are, and how many stay a step. */
 export function taperLanes(net: RoadNetwork): { tapers: number; steps: number } {
   const out = { tapers: 0, steps: 0 };
-  if (!net.lines.some(isMapped)) return out;
   for (const chain of chains(net)) {
-    const changes: { at: number; by: number; want: number; before: Piece; after: Piece }[] = [];
+    const changes: { at: number; by: number; want: number; mapped: boolean; before: Piece; after: Piece }[] = [];
     for (let i = 1; i < chain.length; i++) {
       const [before, after] = [chain[i - 1]!, chain[i]!];
       const [a, b] = [net.lines[before.line]!, net.lines[after.line]!];
       const by = after.hw - before.hw;
-      if (Math.abs(by) < NO_STEP || !(isMapped(a) || isMapped(b))) continue;
-      changes.push({ at: after.from, by, want: isCarriageway(a) && isCarriageway(b) ? SHIFT_LENGTH : Math.max(SHORTEST, Math.abs(by) * RATE), before, after });
+      const mapped = isMapped(a) || isMapped(b);
+      if (Math.abs(by) < NO_STEP || !(mapped || narrows(before, after) || narrows(after, before))) continue;
+      changes.push({ at: after.from, by, want: isCarriageway(a) && isCarriageway(b) ? SHIFT_LENGTH : lengthOf(by), mapped, before, after });
     }
     if (!changes.length) continue;
     const last = chain[chain.length - 1]!;
     // a junction patch ends the road before the node
     const first = net.lines[chain[0]!.line]!.trim[chain[0]!.forward ? 0 : 1];
     const end = last.from + last.length - net.lines[last.line]!.trim[last.forward ? 1 : 0];
+    const endsAtJunction = ({ line, forward }: Piece, start: boolean): boolean => net.nodes[net.lines[line]!.nodes[forward === start ? 0 : 1]]?.kind === 'junction';
     const curves: { at: number; from: number; length: number; by: number }[] = [];
     changes.forEach((c, k) => {
       const i = chain.indexOf(c.after);
-      let back = c.before.fixed ? c.at : Math.max(first, k ? (changes[k - 1]!.at + c.at) / 2 : first);
-      for (let j = i - 1; j >= 0 && !c.before.fixed; j--) if (chain[j]!.fixed) { back = Math.max(back, chain[j]!.from + chain[j]!.length); break; }
-      let ahead = c.after.fixed ? c.at : Math.min(end, k + 1 < changes.length ? (c.at + changes[k + 1]!.at) / 2 : end);
-      for (let j = i; j < chain.length && !c.after.fixed; j++) if (chain[j]!.fixed) { ahead = Math.min(ahead, chain[j]!.from); break; }
+      /** How far the change can reach back and ahead, up to a piece that `stops` it, m. */
+      const roomBack = (stops: (p: Piece) => boolean, off = 0): number => {
+        let back = Math.max(first + (endsAtJunction(chain[0]!, true) ? off : 0), k ? (changes[k - 1]!.at + c.at) / 2 : 0);
+        for (let j = i - 1; j >= 0; j--) if (stops(chain[j]!)) { back = Math.max(back, chain[j]!.from + chain[j]!.length + off); break; }
+        return Math.max(0, c.at - back);
+      };
+      const roomAhead = (stops: (p: Piece) => boolean, off = 0): number => {
+        let ahead = Math.min(end - (endsAtJunction(last, false) ? off : 0), k + 1 < changes.length ? (c.at + changes[k + 1]!.at) / 2 : end);
+        for (let j = i; j < chain.length; j++) if (stops(chain[j]!)) { ahead = Math.min(ahead, chain[j]!.from - off); break; }
+        return Math.max(0, ahead - c.at);
+      };
+      const fixed = (p: Piece): boolean => p.fixed;
+      const [groundBack, groundAhead] = c.mapped ? [roomBack(fixed), roomAhead(fixed)] : [0, 0];
       // half on each side; what does not fit on one goes to the other
-      const [roomBack, roomAhead] = [Math.max(0, c.at - back), Math.max(0, ahead - c.at)];
-      const left = Math.min(roomBack, Math.max(c.want / 2, c.want - roomAhead));
-      const right = Math.min(roomAhead, c.want - left);
+      let left = Math.min(groundBack, Math.max(c.want / 2, c.want - groundAhead));
+      let right = Math.min(groundAhead, c.want - left);
+      // and what does not fit on the ground, or is not known there, to the deck that is wider
+      const closed = (p: Piece): boolean => p.closed;
+      const rest = lengthOf(c.by) - left - right;
+      if (rest > 0 && narrows(c.before, c.after)) left = Math.min(roomBack(closed, KEEP_OFF), rest);
+      else if (rest > 0 && narrows(c.after, c.before)) right = Math.min(roomAhead(closed, KEEP_OFF), rest);
       if (left + right < 1) out.steps++;
       else {
         out.tapers++;

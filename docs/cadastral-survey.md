@@ -37,7 +37,7 @@ The owner answered on 2026-12-22: every recommended answer is accepted, except t
 
 ## What the survey holds
 
-The GeoPackage of every canton has the same tables and the same German class names, also for GE and TI. (Since December 2026 the platform gives some cantons, such as ZH and BE, French names for the same columns and classes: `tools/survey/source.ts` reads both.) The geometry column is `wkb_geometry`, in LV95, without heights. Each table has an R-tree index, so `featuresInRect` in `tools/map/geopackage.ts` reads it as it is.
+The GeoPackage of every canton has the same tables and the same German class names, also for GE and TI. (The platform has each file in German, French and Italian, by the language of the request. The download asks for German; `tools/survey/source.ts` reads French files too.) The geometry column is `wkb_geometry`, in LV95, without heights. Each table has an R-tree index, so `featuresInRect` in `tools/map/geopackage.ts` reads it as it is.
 
 | Table | Contents | Classes (`Art`) used by this design |
 |---|---|---|
