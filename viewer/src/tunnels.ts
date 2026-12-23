@@ -21,7 +21,7 @@ import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
 import { collarDeck, HEAD_WALL_WING, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { RoadNetwork } from './roadnet.ts';
+import type { RoadNetwork, Segment } from './roadnet.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -99,6 +99,16 @@ export function setOpenings(u: TunnelUniforms, boxes: readonly OpeningBox[]): vo
   });
   u.vtTunN.value = boxes.length;
   u.vtTunBounds.value.set(x0, z0, x1, z1);
+}
+
+/** A box around several segments of a tube may be this much wider and higher than the tube, m (it ends in the walls and the rock). */
+const BOX_SLACK = 0.3;
+
+/** How far (x, z) is from the box seen from above, about, m (0 inside). */
+export function boxDistance(b: OpeningBox, x: number, z: number): number {
+  const along = Math.abs((x - b[0]) * b[2] + (z - b[1]) * b[3]) - b[4];
+  const across = Math.abs((z - b[1]) * b[2] - (x - b[0]) * b[3]) - b[5];
+  return Math.max(along, across, 0);
 }
 
 interface Mouths {
@@ -278,32 +288,83 @@ export class Tunnels {
    * nearest first: where no snow falls.
    */
   insides(x: number, z: number, r: number): OpeningBox[] {
-    const found: { box: OpeningBox; d: number }[] = [];
-    const add = (box: OpeningBox) => {
-      const along = Math.abs((x - box[0]) * box[2] + (z - box[1]) * box[3]) - box[4];
-      const across = Math.abs((z - box[1]) * box[2] - (x - box[0]) * box[3]) - box[5];
-      const d = Math.max(along, across, 0);
-      if (d <= r) found.push({ box, d });
-    };
-    this.network.forEachNear(x, z, r, (s) => {
-      if (!s.tunnel) return;
-      const dx = s.bx - s.ax;
-      const dz = s.bz - s.az;
-      const l = Math.hypot(dx, dz);
-      if (l < 1e-6) return;
-      const sec = s.tunnel.section;
-      const ya = this.network.heightOn(s, 0);
-      const yb = this.network.heightOn(s, 1);
-      // (a little longer than the segment: no gap on the outside of a bend)
-      add([(s.ax + s.bx) / 2, (s.az + s.bz) / 2, dx / l, dz / l, l / 2 + 0.5, sec.halfWidth, (ya + yb) / 2, (yb - ya) / l, OPENING_BELOW, sec.height]);
-    });
+    const segments: Segment[] = [];
+    this.network.forEachNear(x, z, r, (s) => void (s.tunnel && s.length > 1e-6 && segments.push(s)));
+    const boxes = this.tubeBoxes(segments);
     this.near(x, z, r + 30, (p) => {
       if (p.closed) return;
       const sec = tubeSection(p.width, p.shoulder);
       const mid = ((p.reach ?? 0) + 0.5 - TUBE_COLLAR) / 2;
-      add([p.x + p.dx * mid, p.z + p.dz * mid, p.dx, p.dz, mid + TUBE_COLLAR, sec.halfWidth, p.y + p.grade * mid, p.grade, OPENING_BELOW, sec.height]);
+      boxes.push([p.x + p.dx * mid, p.z + p.dz * mid, p.dx, p.dz, mid + TUBE_COLLAR, sec.halfWidth, p.y + p.grade * mid, p.grade, OPENING_BELOW, sec.height]);
     });
-    return found.sort((a, b) => a.d - b.d).map((f) => f.box);
+    return boxes
+      .map((box) => ({ box, d: boxDistance(box, x, z) }))
+      .filter((f) => f.d <= r)
+      .sort((a, b) => a.d - b.d)
+      .map((f) => f.box);
+  }
+
+  /** The tubes of `segments` as boxes: neighbours on a line share one as long as it stays within BOX_SLACK of their tube. */
+  private tubeBoxes(segments: Segment[]): OpeningBox[] {
+    segments.sort((a, b) => a.line - b.line || a.s0 - b.s0);
+    const boxes: OpeningBox[] = [];
+    let run: Segment[] = [];
+    let box: OpeningBox | undefined;
+    for (const s of segments) {
+      const last = run[run.length - 1];
+      if (last && last.line === s.line && last.bx === s.ax && last.bz === s.az) {
+        const longer = this.tubeBox([...run, s]);
+        if (longer) {
+          run.push(s);
+          box = longer;
+          continue;
+        }
+      }
+      if (box) boxes.push(box);
+      run = [s];
+      box = this.tubeBox(run);
+    }
+    if (box) boxes.push(box);
+    return boxes;
+  }
+
+  /**
+   * One box around the tube of consecutive segments, along the line between
+   * their ends; undefined when the tube bends or its deck curves too much for
+   * one (never for a single segment). It holds the walls' mitred corners, so
+   * nothing is left open on the outside of a bend; on the inside the box then
+   * reaches into the next segment's tube.
+   */
+  private tubeBox(run: readonly Segment[]): OpeningBox | undefined {
+    const first = run[0]!;
+    const last = run[run.length - 1]!;
+    const sec = first.tunnel!.section;
+    const chord = Math.hypot(last.bx - first.ax, last.bz - first.az);
+    if (chord < 1e-6) return undefined;
+    const dx = (last.bx - first.ax) / chord;
+    const dz = (last.bz - first.az) / chord;
+    const y0 = this.network.heightOn(first, 0);
+    const grade = (this.network.heightOn(last, 1) - y0) / chord;
+    // (a little longer than the line: no gap where lines meet without a mitre)
+    let a0 = -0.5;
+    let a1 = chord + 0.5;
+    let wide = sec.halfWidth;
+    let off = 0;
+    for (const s of run) {
+      if (s.tunnel!.section.halfWidth !== sec.halfWidth || s.tunnel!.section.height !== sec.height) return undefined;
+      for (const [x, z, m, t] of [[s.ax, s.az, s.ma, 0], [s.bx, s.bz, s.mb, 1]] as const) {
+        const a = (x - first.ax) * dx + (z - first.az) * dz;
+        const u = (z - first.az) * dx - (x - first.ax) * dz;
+        const da = Math.abs(m[0] * dx + m[1] * dz) * sec.halfWidth;
+        a0 = Math.min(a0, a - da);
+        a1 = Math.max(a1, a + da);
+        wide = Math.max(wide, Math.abs(u) + Math.abs(m[1] * dx - m[0] * dz) * sec.halfWidth);
+        off = Math.max(off, Math.abs(this.network.heightOn(s, t) - (y0 + grade * a)));
+      }
+    }
+    if (run.length > 1 && (wide > sec.halfWidth + BOX_SLACK || off > BOX_SLACK)) return undefined;
+    const mid = (a0 + a1) / 2;
+    return [first.ax + dx * mid, first.az + dz * mid, dx, dz, (a1 - a0) / 2, wide, y0 + grade * mid, grade, OPENING_BELOW, sec.height + off];
   }
 
   /** Whether no tree may grow at (x, z): in a portal's opening or in front of its head wall. */

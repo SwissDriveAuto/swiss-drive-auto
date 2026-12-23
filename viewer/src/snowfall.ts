@@ -11,11 +11,11 @@
  * No flakes show inside the `shelters` (tunnels, the house), wherever the
  * camera is: from inside one sees the snow fall outside.
  */
-import { Color, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, MathUtils, Mesh, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, type Camera } from 'three';
+import { Color, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, MathUtils, Mesh, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, Vector4, type Camera } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { Quality } from './graphics.ts';
 import type { LightLook } from './light-looks.ts';
-import { MAX_BOXES, openingUniforms, OPENINGS_GLSL, setOpenings } from './tunnels.ts';
+import { boxDistance, MAX_BOXES, openingUniforms, OPENINGS_GLSL, setOpenings } from './tunnels.ts';
 
 /** The covered places within r of (x, z), the nearest first. */
 export type Shelters = (x: number, z: number, r: number) => readonly OpeningBox[];
@@ -44,6 +44,25 @@ const JUMP = 1000;
 
 /** The part of `v` within one period `size`, 0 … 1 (also for negative numbers). */
 export const wrap = (v: number, size: number): number => MathUtils.euclideanModulo(v / size, 1);
+
+/**
+ * The shelters the shader tests, at most MAX_BOXES: where there are more,
+ * those with a part in front of the eye, the nearest to it first (its flakes
+ * are the largest).
+ */
+export function sheltersInView(boxes: readonly OpeningBox[], eye: Vector3, ahead: Vector3): readonly OpeningBox[] {
+  if (boxes.length <= MAX_BOXES) return boxes;
+  const inFront = ([x, z, dx, dz, long, wide, y, grade, below, above]: OpeningBox): boolean => {
+    // the farthest corner along the view
+    const centre = (x - eye.x) * ahead.x + (z - eye.z) * ahead.z + (y - eye.y) * ahead.y;
+    const reach = Math.abs(dx * ahead.x + dz * ahead.z + grade * ahead.y) * long + Math.abs(dx * ahead.z - dz * ahead.x) * wide + Math.max(above * ahead.y, -below * ahead.y);
+    return centre + reach > 0;
+  };
+  return boxes
+    .filter(inFront)
+    .sort((a, b) => boxDistance(a, eye.x, eye.z) - boxDistance(b, eye.x, eye.z))
+    .slice(0, MAX_BOXES);
+}
 
 const VERTEX = /* glsl */ `
 attribute vec4 seed;
@@ -122,7 +141,7 @@ export class Snowfall {
     vtOffset: { value: new Vector3() },
     vtStreak: { value: new Vector3() },
     vtSway: { value: 0 },
-    /** Half the drawing buffer, pixels. */
+    /** Half the viewport, pixels. */
     vtScreen: { value: new Vector2(1, 1) },
     vtColour: { value: new Color() },
     vtOpacity: { value: 1 },
@@ -144,8 +163,11 @@ export class Snowfall {
     this.mesh.frustumCulled = false;
     // after everything else that is transparent (the roads, the race's columns)
     this.mesh.renderOrder = 900;
+    const viewport = new Vector4();
     this.mesh.onBeforeRender = (renderer) => {
-      renderer.getDrawingBufferSize(this.uniforms.vtScreen.value).multiplyScalar(0.5);
+      // (in a headset one eye's part of the buffer)
+      renderer.getCurrentViewport(viewport);
+      this.uniforms.vtScreen.value.set(viewport.z, viewport.w).multiplyScalar(0.5);
     };
   }
 
@@ -185,6 +207,6 @@ export class Snowfall {
     u.vtSway.value = (u.vtSway.value + dt * 0.9) % (2 * Math.PI);
     u.vtStreak.value.subVectors(FALL, this.velocity).multiplyScalar(EXPOSURE).clampLength(0, MAX_STREAK);
     u.vtOpacity.value = this.opacity * MathUtils.lerp(1, 0.5, Math.min(1, this.velocity.length() / FAST));
-    setOpenings(this.openings, shelters(at.x, at.z, SNOW_REACH).slice(0, MAX_BOXES));
+    setOpenings(this.openings, sheltersInView(shelters(at.x, at.z, SNOW_REACH), this.eye, this.ahead));
   }
 }

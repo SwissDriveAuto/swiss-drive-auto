@@ -4,7 +4,9 @@ import { describe, it } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { QUALITIES } from './graphics.ts';
 import { LIGHT_LOOKS } from './light-looks.ts';
-import { FLAKES, Snowfall, SNOW_REACH, wrap } from './snowfall.ts';
+import { FLAKES, sheltersInView, Snowfall, SNOW_REACH, wrap } from './snowfall.ts';
+import { MAX_BOXES } from './tunnels.ts';
+import type { OpeningBox } from '../../tools/map/tunnels.ts';
 
 const flakes = LIGHT_LOOKS.snowing.flakes;
 
@@ -75,6 +77,19 @@ describe('falling snow', () => {
     });
     assert.equal(asked, SNOW_REACH);
     assert.equal(snow.mesh.material.uniforms.vtTunN!.value, 1);
+  });
+
+  it('keeps the shelters in front of the eye when there are more than the shader tests', () => {
+    const box = (z: number): OpeningBox => [0, z, 0, 1, 1, 4, 0, 0, 1.5, 5];
+    const eye = new Vector3(0, 2, 0);
+    const ahead = new Vector3(0, 0, -1);
+    const few = [box(20), box(-20)];
+    assert.equal(sheltersInView(few, eye, ahead), few);
+    const behind = Array.from({ length: 60 }, (_, i) => box(2 + i * 0.4));
+    const front = Array.from({ length: 40 }, (_, i) => box(-i * 0.6));
+    const kept = sheltersInView([...behind, ...front.toReversed()], eye, ahead);
+    assert.equal(kept.length, MAX_BOXES);
+    assert.deepEqual(new Set(kept), new Set(front.slice(0, MAX_BOXES)));
   });
 
   it('wraps negative places too', () => {

@@ -270,4 +270,40 @@ describe('road tunnels in the viewer', () => {
     }
     assert.deepEqual(tunnels.insides(portals.portals[0]!.x + 5000, 0, 26), [], 'none far away');
   });
+
+  /** A network of tunnel lines only, level at 0 m, 8 m wide roads. */
+  const bores = (...lines: [number, number][][]) => {
+    const file = {
+      ...setup().file,
+      lines: lines.map((points) => ({ points: points.flatMap(([x, z]) => [x, 0, z]), width: 8, shoulder: 0, surface: 'paved', carried: true, tunnel: {} })),
+    } as unknown as ReturnType<typeof setup>['file'];
+    const roads = RoadNetwork.fromFile(file);
+    return { roads, tunnels: new Tunnels(roads) };
+  };
+  /** Points inside the tubes (by the network) that no box covers. */
+  const gaps = ({ roads, tunnels }: ReturnType<typeof bores>, x0: number, x1: number, z0: number, z1: number) => {
+    const boxes = tunnels.insides((x0 + x1) / 2, (z0 + z1) / 2, 60);
+    const open: string[] = [];
+    for (let x = x0; x <= x1; x += 0.3) for (let z = z0; z <= z1; z += 0.3) if (roads.tubeAt(x, z, 2) && !boxes.some((b) => insideOpening(b, x, 2, z))) open.push(`${x.toFixed(1)},${z.toFixed(1)}`);
+    return open;
+  };
+
+  it('covers the outside of a sharp bend in a tube', () => {
+    const bend = bores([[-20, 0], [0, 0], [-10, 20]]);
+    assert.ok(bend.roads.tubeAt(3.9, -0.5, 2), 'the point is in the tube');
+    assert.ok(bend.tunnels.insides(0, 0, 26).some((b) => insideOpening(b, 3.9, 2, -0.5)));
+    assert.deepEqual(gaps(bend, -19, 9, -9, 19), []);
+  });
+
+  it('needs few boxes for twin bores of short segments, straight or in a curve, and leaves no gap', () => {
+    const line = (at: (s: number) => [number, number]) => Array.from({ length: 121 }, (_, i) => at(i - 60));
+    const straight = bores(line((s) => [s, 0]), line((s) => [s, 14]));
+    assert.equal(straight.tunnels.insides(0, 7, 26).length, 2);
+    assert.deepEqual(gaps(straight, -20, 20, -8, 22), []);
+    const arc = (r: number) => line((s) => [r * Math.sin(s / r), 300 - r * Math.cos(s / r)]);
+    const curve = bores(arc(300), arc(286));
+    const n = curve.tunnels.insides(0, 7, 26).length;
+    assert.ok(n <= 10, `${n} boxes`);
+    assert.deepEqual(gaps(curve, -20, 20, -8, 22), []);
+  });
 });
