@@ -15,8 +15,12 @@
  *
  * A lower road under the ground is a tunnel (`coverBuried`) and the ground
  * over it carries the upper road, so nothing changes there.
+ *
+ * A motorway also gets a deck where it lies above the terrain model without
+ * crossing anything (road-off-terrain.ts).
  */
 import type { P2 } from './road-network.ts';
+import { offTerrain } from './road-off-terrain.ts';
 import type { RoadLine } from './roads.ts';
 import { ROAD_SHOULDERS } from './types.ts';
 
@@ -30,12 +34,20 @@ export interface RawLine {
   zs: number[];
   /** Whether each end lies on the network's edge, not at an end of the line. */
   cut: [boolean, boolean];
+  /** How far the first and the last segment go on beyond such an edge, m. */
+  beyond?: [number, number];
   /** Carried over another road though its source line is not. */
   deck?: boolean;
   /** Where it runs under such a deck. */
   under?: Span[];
+  /** Where it leaves the terrain (road-off-terrain.ts). */
+  off?: Span[];
 }
 
+/** A road has its own heights this far from a structure, m (road-heights.ts). */
+export const OWN_REACH = 30;
+/** A road between two structures at most this long keeps its own heights all the way, m. */
+export const BETWEEN = 120;
 /** One road runs over another when their own heights differ by more than this, m. */
 export const OVERPASS_GAP = 3;
 /** The terrain model has a hole under a road where it lies this far under the road's own heights at the crossing, m, and beside it. */
@@ -67,14 +79,14 @@ function stationsOf(pts: readonly P2[]): number[] {
   return cum;
 }
 
-interface Station {
+export interface Station {
   p: P2;
   z: number;
   /** Unit direction of the line there. */
   d: P2;
 }
 
-function stationOn(l: RawLine, cum: readonly number[], s: number): Station {
+export function stationOn(l: RawLine, cum: readonly number[], s: number): Station {
   let i = 0;
   while (i < cum.length - 2 && cum[i + 1]! <= s) i++;
   const [a, b] = [l.pts[i]!, l.pts[i + 1]!];
@@ -187,21 +199,24 @@ function piece(l: RawLine, cum: readonly number[], s0: number, s1: number, deck:
   });
   if (s1 < length) add(stationOn(l, cum, s1));
   if (deck) out.deck = true;
-  const under = (l.under ?? []).filter(([a, b]) => b > s0 && a < s1).map(([a, b]): Span => [Math.max(a, s0) - s0, Math.min(b, s1) - s0]);
-  if (under.length) out.under = under;
+  for (const key of ['under', 'off'] as const) {
+    const spans = (l[key] ?? []).filter(([a, b]) => b > s0 && a < s1).map(([a, b]): Span => [Math.max(a, s0) - s0, Math.min(b, s1) - s0]);
+    if (spans.length) out[key] = spans;
+  }
   return out;
 }
 
 /**
  * Cuts the roads that run over others without being marked as bridges into
  * their decks and the road between, and notes on the roads below where they
- * are crossed. `nodeKey` is the network's key of a line end. Lines that cross
- * nothing are returned as they are.
+ * are crossed; also the motorways where they lie off the terrain, by the
+ * heights of `detailedAt` (NaN where only coarse ones are known). `nodeKey` is
+ * the network's key of a line end, `tapers` the lines beside each piece of a
+ * taper. The other lines are returned as they are.
  */
-export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: number) => number, nodeKey: (p: P2) => string): RawLine[] {
+export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: number) => number, nodeKey: (p: P2) => string, detailedAt = heightAt, tapers: ReadonlyMap<RoadLine, readonly RoadLine[]> = new Map()): RawLine[] {
   const cums = lines.map((l) => stationsOf(l.pts));
   const crossings = crossingsOf(lines, cums, heightAt);
-  if (!crossings.length) return [...lines];
   const lengthOf = (i: number): number => cums[i]![cums[i]!.length - 1]!;
   const ends = new Map<string, { line: number; atStart: boolean }[]>();
   lines.forEach((l, i) => {
@@ -269,9 +284,12 @@ export function splitDecks(lines: readonly RawLine[], heightAt: (e: number, n: n
     };
     note(unders, c.lower, [underUntil(-1), underUntil(1)]);
   }
+  const offs = offTerrain(lines, cums, (i) => ({ decks: decks.get(i) ?? [], under: unders.get(i) ?? [] }), detailedAt, nodeKey, tapers);
+  for (const [i, stretches] of offs) for (const { deck } of stretches) if (deck) note(decks, i, deck);
   return lines.flatMap((l, i) => {
     const under = unders.get(i);
-    const line = under ? { ...l, under: joined(under, 0) } : l;
+    const off = offs.get(i)?.map((o) => o.span);
+    const line = { ...l, ...(under ? { under: joined(under, 0) } : {}), ...(off ? { off } : {}) };
     const spans = decks.get(i);
     if (!spans) return [line];
     const length = lengthOf(i);
