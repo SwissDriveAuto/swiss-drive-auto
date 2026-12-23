@@ -80,7 +80,7 @@ export class RoadMask {
     }
   }
 
-  /** How far the road reaches from p (in it) in the direction d, at most `reach`; undefined when it does not end before. `used` gets the sources of the edge. */
+  /** How far the road reaches from p (in it) in the direction d, at most `reach`; undefined when it does not end before. `used` gets the sources of the areas up to there. */
   reach(p: P2, d: P2, reach: number, islands: boolean, used?: Set<number>): number | undefined {
     // (from a little behind p: it may lie on the seam of two areas)
     const [x0, y0] = [p[0] - d[0] * RULE.gap, p[1] - d[1] * RULE.gap];
@@ -110,6 +110,8 @@ export class RoadMask {
       if (h.by > 0 || depth > 0) continue;
       const next = hits[i + 1];
       if (next && next.by > 0 && next.t - h.t <= RULE.gap) continue;
+      // (every area that the ray leaves on its way: one that only joins two others carries the road too)
+      if (used) for (const o of hits.slice(0, i)) if (o.by < 0 && o.t > 0) used.add(o.source);
       used?.add(h.source);
       return Math.max(0, h.t);
     }
