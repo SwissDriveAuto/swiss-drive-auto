@@ -16,7 +16,7 @@ import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
 import { classifyRoad, hasOldImportLines, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
-import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
 import { builtCover, checkOutput, namedScene, run } from './main.ts';
@@ -222,6 +222,26 @@ test('closed streets get town houses, blocks their own facade', () => {
   assert.equal(facadeOf({ building: 'apartments' }, 400, 12.6, 0, 7).facade, 'block');
   assert.equal(facadeOf({ building: 'apartments', 'building:colour': '#AABBCC' }, 400, 12.6, 0, 7).wallColour, '#aabbcc');
   assert.deepEqual(facadeOf({ building: 'garage' }, 20, 2.6, 1, 7), {});
+});
+
+test('beside Swiss buildings the roofs are grey and brown and the map build chooses the walls, what is mapped stays', () => {
+  const ground = () => 130;
+  const make = (tags: Record<string, string>, id = 'osm-w3') => swissModel(id, tags, [square(12, 8)], ground, 1)!;
+  const house = make({ building: 'house' });
+  assert.equal(house.facade, undefined);
+  assert.equal(house.wallColour, undefined);
+  const mapped = make({ building: 'house', 'roof:colour': 'red', 'building:colour': '#aabbcc' });
+  assert.equal(mapped.roofColour, '#a4453a');
+  assert.equal(mapped.wallColour, '#aabbcc');
+  assert.equal(make({ building: 'church' }).facade, 'town');
+  const many = Array.from({ length: 200 }, (_, i) => make({ building: 'house' }, `osm-w${i}`));
+  const flat = many.filter((m) => m.roofs.every((r) => r[0]!.every((p) => p[2] === r[0]![0]![2]))).length;
+  assert.ok(flat > 10 && flat < 55, `${flat} flat roofs of 200`);
+  const reds = many.filter((m) => {
+    const [r, g] = [1, 3].map((i) => Number.parseInt(m.roofColour!.slice(i, i + 2), 16));
+    return r! - g! > 35;
+  });
+  assert.equal(reds.length, 0, 'no tile red');
 });
 
 // ---- roads
