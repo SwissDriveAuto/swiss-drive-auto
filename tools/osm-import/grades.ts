@@ -23,6 +23,7 @@
  *    of a customs yard) keep nearly the same height where they run side by side
  *    or cross without a node, so a car can change from one to the other.
  */
+import { carriagewayShifts } from '../map/road-shift.ts';
 import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
 import type { Row } from './features.ts';
 import { keyOf } from './joins.ts';
@@ -223,12 +224,16 @@ interface Beside {
 }
 
 /** The points of bridges and ramps of one layer that lie side by side; their lines get the points for it. */
-function besides(roads: readonly Road[]): Beside[] {
-  /** Half the drawn width, and how far the middle of the lanes is to the right of the line (a motorway line is its left edge), m. */
-  const lanes = roads.map(({ row }) => {
+function besides(all: readonly Road[]): Beside[] {
+  const drawn = all.map(({ row }) => {
     const c = classifyRoad(row.values as unknown as RoadAttributes);
-    return typeof c === 'string' ? { half: 0, right: 0 } : { half: c.width / 2, right: c.axisOffset };
+    return typeof c === 'string' ? { half: 0, axisOffset: 0 } : { half: c.width / 2, axisOffset: c.axisOffset };
   });
+  // a motorway line is the inner edge of its lanes: how far to the right the build draws them, along the line
+  const shifts = carriagewayShifts(all.map(({ line }, i) => ({ points: line, axisOffset: drawn[i]!.axisOffset })));
+  const own = [...all.keys()].filter((i) => all[i]!.own);
+  const roads = own.map((i) => all[i]!);
+  const lanes = own.map((i) => ({ half: drawn[i]!.half, shift: shifts[i] }));
   const sampled = roads.map(({ line }) => {
     const out: number[] = [];
     for (let i = 0; i + 3 < line.length; i += 3) {
@@ -239,15 +244,16 @@ function besides(roads: readonly Road[]): Beside[] {
     return [...out, ...line.slice(-3)];
   });
   /** The middle of the lanes at each point, with the direction of the road and the height. */
-  const middles = sampled.map((l, r) =>
-    Array.from({ length: l.length / 3 }, (_, i) => {
+  const middles = sampled.map((l, r) => {
+    const at = lengthsOf(l);
+    return at.map((s, i) => {
       const [from, to] = [Math.max(0, i - 1) * 3, Math.min(l.length / 3 - 1, i + 1) * 3];
       const [de, dn] = [l[to]! - l[from]!, l[to + 1]! - l[from + 1]!];
       const d = Math.hypot(de, dn) || 1;
-      const { right } = lanes[r]!;
+      const right = lanes[r]!.shift?.at(s) ?? 0;
       return { e: l[i * 3]! + (dn / d) * right, n: l[i * 3 + 1]! - (de / d) * right, h: l[i * 3 + 2]!, de: de / d, dn: dn / d };
-    }),
-  );
+    });
+  });
   const size = 2 * Math.max(0, ...lanes.map((l) => l.half)) + GAP + BESIDE_STEP;
   const cell = (v: number): number => Math.floor(v / size);
   const grid = new Map<string, [number, number][]>();
@@ -303,7 +309,7 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
   for (const { lower, sLower } of crossed) if (lower && !lower.own) lower.under.push(sLower);
   for (const r of roads.values()) if (r.under.length) follow(r, ground);
 
-  const pairs = besides([...roads.values()].filter((r) => r.own));
+  const pairs = besides([...roads.values()]);
 
   // ---- the distance of the nodes along the roads from the next bridge or ramp, or from where they are under one
   const roadsAt = new Map<string, Road[]>();
