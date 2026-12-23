@@ -28,12 +28,21 @@ describe('the paint of the vehicles', () => {
       const painted = [...before.keys()].filter((m) => m.name === PAINT);
       assert.equal(painted.length, 1, 'one paint material');
       assert.equal(before.get(painted[0]!), MODEL_PAINT[name]);
-      paintVehicle(root, 0xffe000);
-      for (const [m, colour] of colours(root)) assert.equal(colour, m.name === PAINT ? 0xffe000 : before.get(m));
+      paintVehicle(root, 0x20c040);
+      for (const [m, colour] of colours(root)) assert.equal(colour, m.name === PAINT ? 0x20c040 : before.get(m));
       paintVehicle(root, MODEL_PAINT[name]);
       assert.deepEqual(colours(root), before);
     });
   }
+
+  it('keeps white below a glare and black above nothing, so the shape shows', () => {
+    const { root } = new CarModel();
+    const paint = [...colours(root).keys()].find((m) => m.name === PAINT)!;
+    paintVehicle(root, 0xffffff);
+    assert.ok(paint.color.r > 0.5 && paint.color.r < 0.7 && paint.color.r === paint.color.b, 'a neutral white');
+    paintVehicle(root, 0x000000);
+    assert.ok(paint.color.r > 0.005 && paint.color.r < 0.02 && paint.color.r === paint.color.b, 'a neutral black');
+  });
 
   it('is the colour of the model until the player chooses one, the motorbike\'s with its look', () => {
     assert.equal(paintOf('carPaint', DEFAULT_OPTIONS), MODEL_PAINT.car);
