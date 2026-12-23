@@ -216,14 +216,9 @@ test.describe('races', () => {
   });
 
   test('a time of another build of the map is marked, and a changed course starts the times again', async ({ game }) => {
-    // the test map names no build: it gets one here
-    await game.page.route('**/map/manifest.json', async (route) => {
-      const response = await route.fetch();
-      const raceBuild = [{ id: '2601-1201', area: { minE: 2600000, minN: 1200000, maxE: 2602000, maxN: 1202000 }, groups: { roads: 'bbbb' } }];
-      await route.fulfill({ response, json: { ...(await response.json()), raceBuild } });
-    });
     game.addRace({ id: 'street', name: 'Street race' });
-    game.addResults('street', ['player-1', 30, { '2601-1201': { roads: 'aaaa' } }]);
+    // a run on other roads than the test map's build has
+    game.addResults('street', ['player-1', 30, { '2600-1200': { roads: 'aaaa' } }]);
     await game.open({ x: 420, y: 15 });
     await openRaces(game);
     await expect(rows(game).getByRole('img', { name: text('races.time.otherBuildTip') })).toBeVisible();
