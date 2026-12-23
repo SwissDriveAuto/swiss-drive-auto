@@ -5,6 +5,7 @@
  * first. Escape closes a rename or a merge first, then the dialog; while it is open it takes the key presses, so the
  * game does not act on them.
  */
+import { inputHeld } from './input-hold.ts';
 import { nearPlayer, type LocalPlayers, type Player } from './players.ts';
 import { el } from './race-map.ts';
 import { t } from './locale.ts';
@@ -84,7 +85,7 @@ export class PlayersDialog {
   }
 
   private key(e: KeyboardEvent): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inputHeld(this.root)) return;
     // the game never sees a key while the dialog is open; typing, Tab and Enter keep their use in it
     e.stopImmediatePropagation();
     if (e.key !== 'Escape') return;

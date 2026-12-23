@@ -7,6 +7,7 @@
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
  * left stick, A, B); the viewer's own input is paused while it is open.
  */
+import { inputHeld } from './input-hold.ts';
 import { BUTTON, choosePad, padInputsDown, type PadState } from './gamepad.ts';
 import { t } from './locale.ts';
 import type { PluginPage } from './plugins.ts';
@@ -230,7 +231,7 @@ export class GameMenu {
   }
 
   private key(e: KeyboardEvent): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inputHeld(this.root)) return;
     // the browser's own shortcuts, not the game's (Ctrl+Z would undo in the race editor)
     if (e.ctrlKey || e.altKey || e.metaKey) return e.stopPropagation();
     // Tab leaves the menu: from the button on, in the page's order

@@ -203,6 +203,26 @@ describe('PluginHost', () => {
     assert.equal(disposed, true);
   });
 
+  it('releases the input a plugin holds when the plugin fails or the game is disposed', async () => {
+    const { log } = logs();
+    const host = new PluginHost<string>(log);
+    let held = 0;
+    const holdInput = () => {
+      held++;
+      return () => void held--;
+    };
+    await host.setup(
+      [
+        { name: 'broken', setup(ctx) { ctx.holdInput!(); throw new Error('boom'); } },
+        { name: 'card', setup: (ctx) => void ctx.holdInput!() },
+      ],
+      { ...base(), holdInput },
+    );
+    assert.equal(held, 1);
+    host.dispose();
+    assert.equal(held, 0);
+  });
+
   it('a plugin left out or disposed cannot register later (a late callback)', async () => {
     const { out, log } = logs();
     const host = new PluginHost<string>(log);

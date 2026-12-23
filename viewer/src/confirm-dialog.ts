@@ -6,6 +6,7 @@
  * releases pass, so nothing stays held) and main.ts pauses the other pad
  * input and the map.
  */
+import { inputHeld } from './input-hold.ts';
 import { BUTTON, choosePad, type PadState } from './gamepad.ts';
 import { t } from './locale.ts';
 
@@ -82,9 +83,13 @@ export class ConfirmDialog {
   }
 
   /** Per frame: the pad's A, B and d-pad. */
-  update(): void {
+  update(covered = false): void {
     if (!this.isOpen) return;
     const now = this.pressed();
+    if (covered) {
+      this.padDown = now;
+      return;
+    }
     const went = (b: number) => now.has(b) && !this.padDown.has(b);
     this.padDown = now;
     if (went(PAD.yes)) this.answer(document.activeElement !== this.noButton);
@@ -101,7 +106,7 @@ export class ConfirmDialog {
   }
 
   private key(e: KeyboardEvent): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inputHeld(this.root)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
     if (e.repeat) return;
