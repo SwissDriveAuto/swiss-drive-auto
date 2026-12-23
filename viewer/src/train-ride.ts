@@ -1,6 +1,6 @@
 /** Going with a train: the camera follows its front car, and the player gets off beside it. Pure: no three.js. */
 import type { Place } from './rail-paths.ts';
-import { spanAt } from './rail-paths.ts';
+import { placeOn, spanAt } from './rail-paths.ts';
 import type { Train } from './trains.ts';
 
 /** From the camera to the front car, how far it looks down and from which side at rest. */
@@ -51,12 +51,22 @@ export class TrainRide {
     return { x, y: y + this.lift, z, yaw: heading, pitch: -look };
   }
 
-  /** Where the player gets off, or undefined in a tunnel and on a bridge. */
+  /**
+   * Where the player gets off: beside the front car. In a tunnel or on a bridge it is the nearest place outside along the
+   * way of a train that stands, and undefined while it goes.
+   */
   door(): { x: number; y: number; z: number; yaw: number } | undefined {
     const { train, at } = this;
-    train.end(train.dir, at);
-    const s = train.s + train.dir * (train.model.length / 2);
-    if (spanAt(train.route.spans, s) || spanAt(train.route.spans, s - train.dir * DOOR)) return undefined;
+    const { route, dir } = train;
+    const front = train.s + dir * (train.model.length / 2);
+    const open = (s: number): boolean => s >= 0 && s <= route.length && !spanAt(route.spans, s) && !spanAt(route.spans, s - dir * DOOR);
+    let s = front;
+    if (!open(s)) {
+      if (train.moving) return undefined;
+      for (let d = DOOR; d < route.length && !open(s); d += DOOR) s = open(front - dir * d) ? front - dir * d : front + dir * d;
+      if (!open(s)) return undefined;
+    }
+    placeOn(route, s, at);
     const [dx, dz] = [at.dx * train.dir, at.dz * train.dir];
     const x = at.x - dx * DOOR - dz * BESIDE;
     const z = at.z - dz * DOOR + dx * BESIDE;

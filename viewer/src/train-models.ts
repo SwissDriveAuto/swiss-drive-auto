@@ -77,32 +77,60 @@ export function trainModel(kind: TrainKind, { cars = 4, colors = 'standard' }: T
     const end = i === 0 || i === count - 1;
     return { length: end ? design.endLength : design.middleLength, shape: end ? END : i === design.pantographCar ? PANTOGRAPH : MIDDLE, reversed: i > 0 && i >= count / 2 };
   });
-  return { cars: list, shapes: shapesOf(kind, colors), length: list.reduce((s, c) => s + c.length, 0) };
+  return { cars: list, get shapes() { return shapesOf(kind, colors); }, length: list.reduce((s, c) => s + c.length, 0) };
 }
 
-const built = new Map<string, readonly TrainShape[]>();
-function shapesOf(kind: TrainKind, colors: TrainColors): readonly TrainShape[] {
+/** The shapes of a kind and colour set: `todo` builds the next geometry, `shapes` holds them all once none is left. */
+interface Shapes {
+  todo: (() => BufferGeometry)[];
+  done: BufferGeometry[];
+  shapes?: readonly TrainShape[];
+}
+const built = new Map<string, Shapes>();
+
+function shapesFor(kind: TrainKind, colors: TrainColors): Shapes {
   const set = (TRAIN_COLORS[kind] as readonly string[]).includes(colors) ? colors : 'standard';
   const key = `${kind},${set}`;
-  let shapes = built.get(key);
-  if (!shapes) {
+  let s = built.get(key);
+  if (!s) {
     const design = DESIGNS[kind];
     const paint = PAINTS[set === 'standard' ? kind : (set as 'classic')];
-    shapes = [
-      { near: endCar(design, paint), far: farCar(design, paint, true, false) },
-      { near: middleCar(design, paint, false), far: farCar(design, paint, false, false) },
-      { near: middleCar(design, paint, true), far: farCar(design, paint, false, true) },
+    // near and far of the end car, the middle car and the one with the pantograph
+    const todo = [
+      () => endCar(design, paint),
+      () => farCar(design, paint, true, false),
+      () => middleCar(design, paint, false),
+      () => farCar(design, paint, false, false),
+      () => middleCar(design, paint, true),
+      () => farCar(design, paint, false, true),
     ];
-    // three.js writes to the geometries themselves (bounds, listeners), so only what they hold is frozen
-    for (const s of shapes) for (const g of [Object.freeze(s).near, s.far]) Object.freeze(g.attributes);
-    built.set(key, Object.freeze(shapes));
+    built.set(key, (s = { todo, done: [] }));
   }
-  return shapes;
+  return s;
+}
+
+/** Builds one geometry of a kind, if any is left, and says whether all are there: one a frame, as all of them take some tenths of a second. */
+export function buildTrainModel(kind: TrainKind, { colors = 'standard' }: TrainOptions = {}): boolean {
+  const s = shapesFor(kind, colors);
+  const next = s.todo.shift();
+  if (next) {
+    const g = next();
+    // three.js writes to the geometries themselves (bounds, listeners), so only what they hold is frozen
+    Object.freeze(g.attributes);
+    s.done.push(g);
+  }
+  if (!s.todo.length) s.shapes ??= Object.freeze([0, 2, 4].map((i): TrainShape => Object.freeze({ near: s.done[i]!, far: s.done[i + 1]! })));
+  return !!s.shapes;
+}
+
+function shapesOf(kind: TrainKind, colors: TrainColors): readonly TrainShape[] {
+  while (!buildTrainModel(kind, { colors }));
+  return shapesFor(kind, colors).shapes!;
 }
 
 /** Releases the shapes of all trains, when the game ends. A later `trainModel` builds new ones. */
 export function disposeTrainModels(): void {
-  for (const shapes of built.values()) for (const { near, far } of shapes) for (const g of [near, far]) (g as BufferGeometry).dispose();
+  for (const { done } of built.values()) for (const g of done) g.dispose();
   built.clear();
 }
 

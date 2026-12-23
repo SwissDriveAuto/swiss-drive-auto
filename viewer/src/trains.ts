@@ -6,9 +6,9 @@
 import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, type Material, type Vector3 } from 'three';
 import type { CollisionWorld } from './collider.ts';
 import { placeOn, RAIL_TOP, sinkAt, type Place, type RailNet } from './rail-paths.ts';
-import { inTunnel, routeThrough, speedLimit, standAt, type Route } from './rail-routes.ts';
+import { besideWay, extended, inTunnel, routeThrough, speedLimit, standAt, type Route } from './rail-routes.ts';
 import { brakeAt, motionAt, runOver, type MotionRules, type Run } from './train-motion.ts';
-import { disposeTrainModels, trainMaterial, trainModel, type TrainKind, type TrainModel } from './train-models.ts';
+import { buildTrainModel, disposeTrainModels, trainMaterial, trainModel, type TrainKind, type TrainModel } from './train-models.ts';
 
 /** Mean speeding up and braking, m/s², top speed, m/s, and the wait at a stop, s. */
 const RULES: Record<TrainKind, Omit<MotionRules, 'limit'> & { top: number }> = {
@@ -29,6 +29,8 @@ const CAB = 14;
 /** Half the width of a car and its height, m. */
 const HALF_WIDTH = 1.45;
 const HEIGHT = 4.3;
+/** A train this near to the middle of a way stands in it, m. */
+const WAY = 2 * HALF_WIDTH + 0.3;
 /** The instances are placed relative to a corner of a grid this wide (single floats are too coarse far from the origin), m. */
 const CELL = 2048;
 
@@ -61,6 +63,8 @@ export class Train {
   readonly shuttle: boolean;
   /** It has been started once: it stays where it stops. */
   used = false;
+  /** It stops as soon as it can: the run ends there, whatever comes. */
+  braking = false;
   /** From front to back: the front is towards growing `s`. */
   readonly cars: Car[];
   placed = NaN;
@@ -125,6 +129,8 @@ export class Trains implements CollisionWorld {
   private readonly meshes = new Map<string, InstancedMesh>();
   private readonly looked = { x: Infinity, z: Infinity };
   private readonly drawn = { x: Infinity, y: Infinity, z: Infinity, moved: true };
+  /** The kinds whose shapes are all built. */
+  private readonly ready = new Set<TrainKind>();
   private now = 0;
   private lastGuard = 0;
 
@@ -141,25 +147,21 @@ export class Trains implements CollisionWorld {
     for (const t of this.list) this.reroute(t, net);
   }
 
+  /** Its way stays, and goes on where new tracks lie at its ends. */
   private reroute(t: Train, net: RailNet): void {
-    const old = t.route;
-    const part = old.parts.findLast((p) => p.s <= t.s) ?? old.parts[0]!;
-    const back = part.to < part.from;
-    const route = routeThrough(net, part.track, part.from + (back ? part.s - t.s : t.s - part.s));
-    // where the track runs against the old way, the train and its run are turned with it
-    const turn = back ? -1 : 1;
-    const to = (s: number): number => route.start + (s - t.s) * turn;
-    const m = t.run && motionAt(t.run, this.now - t.since);
-    if (back) t.dir = -t.dir as 1 | -1;
-    if (t.run && m) {
-      const legs = t.run.legs.slice(0, m.leg + 1).map((l) => ({ ...l, from: to(l.from), to: to(l.to) }));
-      const last = legs.at(-1)!;
-      const rest = this.runFrom(t, last.to, t.dir, route);
+    const more = extended(net, t.route);
+    if (!more) return;
+    const { route, shift } = more;
+    const last = t.run?.legs[motionAt(t.run, this.now - t.since).leg];
+    if (t.run && last) {
+      const legs = t.run.legs.slice(0, t.run.legs.indexOf(last) + 1).map((l) => ({ ...l, from: l.from + shift, to: l.to + shift }));
       const after = last.t + last.speedUp + last.even + last.brake + RULES[t.kind].wait;
-      t.run = { legs: [...legs, ...rest.legs.map((l) => ({ ...l, t: l.t + after }))] };
+      // (one that brakes stands then)
+      const rest = t.braking ? [] : this.runFrom(t, last.to + shift, t.dir, route).legs;
+      t.run = { legs: [...legs, ...rest.map((l) => ({ ...l, t: l.t + after }))] };
     }
     t.route = route;
-    t.s = route.start;
+    t.s += shift;
     t.placed = NaN;
   }
 
@@ -184,11 +186,20 @@ export class Trains implements CollisionWorld {
     t.since = this.now;
     t.dir = dir;
     t.used = true;
+    t.braking = false;
+    if (!t.shuttle) this.clearWay();
     return true;
   }
 
+  /** Lets a train that stands go on; at the end of its way back again. False where it can do neither. */
+  goOn(t: Train): boolean {
+    return this.start(t, t.dir) || this.start(t, -t.dir as 1 | -1);
+  }
+
   stop(t: Train): void {
-    if (!t.run) return;
+    // (once: a brake that begins again and again is weak first and hard at last)
+    if (!t.run || t.braking) return;
+    t.braking = true;
     t.run = brakeAt(t.run, this.now - t.since, STOP_NOW);
     t.since = this.now;
   }
@@ -248,6 +259,23 @@ export class Trains implements CollisionWorld {
     return false;
   }
 
+  /** Whether a waiting train stands in the way of one that has been started: on the way ahead of it, or on both sides of it while it stands. */
+  private inTheWay(t: Train): boolean {
+    t.place();
+    const places = t.cars.flatMap((c) => [-1, -0.5, 0, 0.5, 1].map((k) => ({ x: c.x + c.dx * c.half * k, y: c.y - RAIL_TOP + c.dy * c.half * k, z: c.z + c.dz * c.half * k })));
+    return this.list.some((o) => o !== t && !o.shuttle && o.used && besideWay(o.route, o.moving && o.dir > 0 ? o.s : -Infinity, o.moving && o.dir < 0 ? o.s : Infinity, places, WAY));
+  }
+
+  /** Takes away the waiting trains that stand in the way of others: a ride would end there for good. */
+  private clearWay(): void {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const t = this.list[i]!;
+      if (t.used || t.shuttle || !this.inTheWay(t)) continue;
+      this.list.splice(i, 1);
+      this.drawn.moved = true;
+    }
+  }
+
   /** Puts the waiting trains at the stations nearest the player, and takes away those left behind. */
   private park(player: { x: number; z: number }): void {
     const net = this.net!;
@@ -259,6 +287,7 @@ export class Trains implements CollisionWorld {
       const t = this.list[i]!;
       if (!t.moving && !t.shuttle && far(t, PARK_WITHIN * (t.used ? 2 : 1.3))) this.list.splice(i, 1);
     }
+    this.clearWay();
     const near = net.stations
       .map((station) => {
         const at = placeOn(net.tracks[station.stops[0]!.track]!, station.stops[0]!.at);
@@ -288,7 +317,7 @@ export class Trains implements CollisionWorld {
             const whole = routeThrough(net, s.track, s.at);
             const t = new Train(kind, whole, whole.start + at - route.start);
             t.place();
-            if (!this.touches(t)) return t;
+            if (!this.touches(t) && !this.inTheWay(t)) return t;
           }
         }
         return undefined;
@@ -336,6 +365,12 @@ export class Trains implements CollisionWorld {
 
   private draw(eye: Vector3): void {
     const d = this.drawn;
+    // the shapes are built one a frame, and a train shows when its own are there
+    const next = this.list.find((t) => !this.ready.has(t.kind))?.kind;
+    if (next && buildTrainModel(next)) {
+      this.ready.add(next);
+      d.moved = true;
+    }
     // nothing moved, and the camera hardly: the instances are right as they are
     if (!d.moved && Math.hypot(eye.x - d.x, eye.y - d.y, eye.z - d.z) < 10) return;
     Object.assign(d, { x: eye.x, y: eye.y, z: eye.z, moved: false });
@@ -344,6 +379,7 @@ export class Trains implements CollisionWorld {
     const counts = new Map<InstancedMesh, number>();
     for (const t of this.list) {
       t.place();
+      if (!this.ready.has(t.kind)) continue;
       for (const [i, c] of t.cars.entries()) {
         const dist = Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z);
         if (c.hidden || dist > GONE) continue;

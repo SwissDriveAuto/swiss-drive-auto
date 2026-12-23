@@ -1886,6 +1886,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       hud.setNote(d);
       return;
     }
+    // someone who got on a train meanwhile stays there
+    if (ride) return;
     driving = d;
     usePhysics(effectiveOptions(settings, urlSettings));
     useVehicleLooks(effectiveOptions(settings, urlSettings));
@@ -1999,7 +2001,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (train.moving) {
         trains.stop(train);
         hud.setNote(t('game.train.stops'));
-      } else hud.setNote(trains.start(train, train.dir) ? t('game.train.goesOn') : t('game.train.lineEnds'));
+      } else hud.setNote(trains.goOn(train) ? t('game.train.goesOn') : t('game.train.lineEnds'));
       return true;
     }
     if (a === 'drive') {

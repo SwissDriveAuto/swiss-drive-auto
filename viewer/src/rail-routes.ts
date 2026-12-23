@@ -81,27 +81,47 @@ function beyond(net: RailNet, track: number, dir: 1 | -1): { track: number; s: n
   return best;
 }
 
+type Part = { track: number; from: number; to: number };
+
+/** The parts a train goes on over from `cur`, up to `reach` m; none of those in `seen` (a ring is gone round once). */
+function onward(net: RailNet, cur: { track: number; s: number; dir: 1 | -1 } | undefined, reach: number, seen = new Set<string>()): Part[] {
+  const out: Part[] = [];
+  let length = 0;
+  while (cur && length < reach && !seen.has(`${cur.track}:${cur.dir}`)) {
+    seen.add(`${cur.track}:${cur.dir}`);
+    const to: number = cur.dir > 0 ? net.tracks[cur.track]!.length : 0;
+    out.push({ track: cur.track, from: cur.s, to });
+    length += Math.abs(to - cur.s);
+    cur = beyond(net, cur.track, cur.dir);
+  }
+  return out;
+}
+
+const turned = (parts: readonly Part[]): Part[] => [...parts].reverse().map((p) => ({ track: p.track, from: p.to, to: p.from }));
+
 /** The way through the place `at` of a track, in the direction of the track; `reach`: no further track is added beyond this, m. */
 export function routeThrough(net: RailNet, track: number, at: number, reach = REACH): Route {
-  type Part = { track: number; from: number; to: number };
-  const half = (dir: 1 | -1): Part[] => {
-    const out: Part[] = [];
-    const seen = new Set<string>();
-    let cur: { track: number; s: number; dir: 1 | -1 } | undefined = { track, s: at, dir };
-    let length = 0;
-    // (a ring is gone round once)
-    while (cur && length < reach && !seen.has(`${cur.track}:${cur.dir}`)) {
-      seen.add(`${cur.track}:${cur.dir}`);
-      const to: number = cur.dir > 0 ? net.tracks[cur.track]!.length : 0;
-      out.push({ track: cur.track, from: cur.s, to });
-      length += Math.abs(to - cur.s);
-      cur = beyond(net, cur.track, cur.dir);
-    }
-    return out;
-  };
-  const [back, forth] = [half(-1), half(1)];
+  const [back, forth] = [-1, 1].map((dir) => onward(net, { track, s: at, dir: dir as 1 | -1 }, reach)) as [Part[], Part[]];
   const middle = { track, from: back[0]!.to, to: forth[0]!.to };
-  const parts = [...back.slice(1).reverse().map((p) => ({ track: p.track, from: p.to, to: p.from })), middle, ...forth.slice(1)];
+  return routeOver(net, [...turned(back.slice(1)), middle, ...forth.slice(1)], { track, at });
+}
+
+/** The same way with the tracks that have come at its ends since, and how far its places have moved on by that, m; undefined when none has. */
+export function extended(net: RailNet, route: Route): { route: Route; shift: number } | undefined {
+  const more = (parts: readonly Part[]): Part[] => {
+    const seen = new Set(parts.map((p) => `${p.track}:${p.to >= p.from ? 1 : -1}`));
+    const last = parts.at(-1)!;
+    return onward(net, beyond(net, last.track, last.to >= last.from ? 1 : -1), REACH - route.length / 2, seen);
+  };
+  const [before, after] = [turned(more(turned(route.parts))), more(route.parts)];
+  if (!before.length && !after.length) return undefined;
+  const way = routeOver(net, [...before, ...route.parts, ...after]);
+  const shift = way.parts[before.length]!.s;
+  way.start = route.start + shift;
+  return { route: way, shift };
+}
+
+function routeOver(net: RailNet, parts: readonly Part[], start?: { track: number; at: number }): Route {
   const points: number[] = [];
   const p: Place = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0 };
   const add = (x: number, y: number, z: number): void => {
@@ -130,7 +150,7 @@ export function routeThrough(net: RailNet, track: number, at: number, reach = RE
     const [lo, hi] = [Math.min(q.from, q.to), Math.max(q.from, q.to)];
     const on = (s: number): number => q.s + (Math.min(hi, Math.max(lo, s)) - q.from) * dir;
     const sorted = (a: number, b: number): [number, number] => (a < b ? [a, b] : [b, a]);
-    if (q.track === track) route.start = on(at);
+    if (q.track === start?.track) route.start = on(start.at);
     for (const [a, b, kind] of t.spans) if (b > lo && a < hi) route.spans.push([...sorted(on(a), on(b)), kind]);
     for (const s of t.switches) if (s >= lo && s <= hi) route.switches.push(on(s));
     for (const st of net.stations)
@@ -191,3 +211,20 @@ export function speedLimit(route: Line, from: number, to: number, top: number): 
 
 /** Whether the way is in a tunnel at `s`. */
 export const inTunnel = (route: Pick<Route, 'spans'>, s: number): boolean => spanAt(route.spans, s) === 'tunnel';
+
+/** Whether one of the places, m, lies on a way between two places of it, or within `width` m beside it. */
+export function besideWay(route: Line, from: number, to: number, places: readonly { x: number; y: number; z: number }[], width: number): boolean {
+  const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+  for (const p of places) Object.assign(box, { x0: Math.min(box.x0, p.x - width), x1: Math.max(box.x1, p.x + width), z0: Math.min(box.z0, p.z - width), z1: Math.max(box.z1, p.z + width) });
+  const { x, y, z, s } = route;
+  for (let i = 1; i < s.length; i++) {
+    if (s[i]! < from || s[i - 1]! > to) continue;
+    const [ax, az, dx, dz] = [x[i - 1]!, z[i - 1]!, x[i]! - x[i - 1]!, z[i]! - z[i - 1]!];
+    if (Math.max(ax, ax + dx) < box.x0 || Math.min(ax, ax + dx) > box.x1 || Math.max(az, az + dz) < box.z0 || Math.min(az, az + dz) > box.z1) continue;
+    for (const p of places) {
+      const u = Math.min(1, Math.max(0, ((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(p.x - ax - dx * u, p.z - az - dz * u) < width && Math.abs(p.y - y[i - 1]! - (y[i]! - y[i - 1]!) * u) < 4) return true;
+    }
+  }
+  return false;
+}
