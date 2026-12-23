@@ -29,8 +29,8 @@ import { buildings, cityGml, extendWalls, openBuildings, swissModel, type Buildi
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
 import { isMapped, passagesOf } from './passages.ts';
-import { edgeHeights, holdEdges, MARGIN } from './edges.ts';
-import { dugGround, limitGrades } from './grades.ts';
+import { crossesEdge, edgeHeights, holdEdges, MARGIN } from './edges.ts';
+import { dugGround, landEnds, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
 import { bareGround, copernicusHeights, frameBbox, imageCell, pickScenes, sampleRaster, searchScenes, sentinelColours, landCover, TREES, type Raster, type Scene } from './rasters.ts';
@@ -228,11 +228,13 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const addressList: Address[] = addresses(map, municipality).filter((a) => !strip?.border.inside([a.e, a.n]));
   if (strip) addressList.push(...strip.addresses);
   const all: Tables = { ...land, ...roads.tables, tlm_bauten_gebaeude_footprint: volumes.outlines.map((p): Row => ({ values: { objektart: 'Gebaeude' }, polygons: [p] })) };
+  /** Whether every road at a place was read: a bridge that ends further out goes on. */
+  const isRead = (e: number, n: number): boolean => area.cells.some((c) => e >= c.minE - MARGIN && e <= c.maxE + MARGIN && n >= c.minN - MARGIN && n <= c.maxN + MARGIN);
   // (a strip does it after its roads are joined to the Swiss ones)
   if (!strip) {
     // blocks imported on their own meet at one height
     const held = holdEdges(all.tlm_strassen_strasse!, lv95 ? edgeHeights(osm, crs, area.cells, ground) : []);
-    all.tlm_strassen_strasse = limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed);
+    all.tlm_strassen_strasse = landEnds(limitGrades(held.rows, all.tlm_oev_eisenbahn!, ground, held.fixed), ground, (_, e, n) => !isRead(e, n), lv95 ? crossesEdge(area.cells) : undefined);
   }
   const tables = strip ? rowsOutside(all, strip.border) : all;
   log(`roads: ${roads.stats.segments} lines, ${roads.stats.bridges} on bridges, ${roads.stats.raised} on ramps, ${roads.stats.tunnels} in tunnels`);
@@ -308,7 +310,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   let swiss: readonly Row[] = [];
   if (strip) {
     const write = (file: string): void => {
-      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground);
+      const n = joinGeoPackage(file, strip.tlm, strip.rects, tables, strip.border, ground, isRead);
       graded = n.roads;
       swiss = swissRoads(file, strip.rects, strip.border);
       log(`joined: ${n.swiss} swissTLM3D features and ${n.open} of the open data (${n.cut} Swiss lines cut at the border, ${n.left} wholly beyond it left out)`);
