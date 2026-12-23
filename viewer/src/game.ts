@@ -2307,8 +2307,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** A block that is being opened is named to a driver within this distance of it, m. */
   const JOINING_NEAR = 1000;
-  const dataWait = new DataWaitPanel(container, options.dataMessage, () => worldPkg?.retryFailed(), signal);
-  window.addEventListener('online', () => worldPkg?.retryFailed(), { signal });
+  const askAgain = () => {
+    options.source?.retry?.();
+    worldPkg?.retryFailed();
+  };
+  const dataWait = new DataWaitPanel(container, options.dataMessage, askAgain, signal);
+  window.addEventListener('online', askAgain, { signal });
   /** The vehicle waited since the obstacles around it were last placed for it. */
   let dataWaited = false;
 

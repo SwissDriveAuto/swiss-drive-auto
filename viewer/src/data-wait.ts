@@ -63,7 +63,8 @@ export class DataWait {
   /** The message to show at `now` (ms); the same object while it does not change. */
   update(now: number, input: DataWaitInput): DataMessage | undefined {
     this.waitingSince = input.waiting ? (this.waitingSince ?? now) : undefined;
-    const lost = input.lost.filter((f) => !this.told.has(f));
+    // told once the vehicle drives on: while it waits, that is what the player reads
+    const lost = input.waiting ? [] : input.lost.filter((f) => !this.told.has(f));
     for (const f of lost) this.told.add(f);
     if (lost.length) this.missingUntil = now + MISSING_MS;
     const wanted = this.wanted(now, input);

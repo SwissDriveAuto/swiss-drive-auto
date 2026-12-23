@@ -228,6 +228,12 @@ export class PublishedWorld implements TileSource {
     return [...this.states.values()].map(({ id, state, revision, why }) => ({ id, state, ...(revision ? { revision } : {}), ...(why ? { why } : {}) }));
   }
 
+  /** The player asks again (`TileSource.retry`): also for the blocks that could not be opened. */
+  retry(): void {
+    for (const s of this.states.values()) if (s.state === 'unavailable') s.retryAt = 0;
+    this.first.retry();
+  }
+
   /** The nearest block within `within` m of (e, n) that is being opened or waits for its turn. */
   joining(e: number, n: number, within: number): string | undefined {
     let best: { id: string; d: number } | undefined;

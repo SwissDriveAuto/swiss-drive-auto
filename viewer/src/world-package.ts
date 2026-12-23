@@ -137,6 +137,8 @@ export interface TileSource {
   watch?(listener: (manifest: WorldManifest) => void): () => void;
   /** The id of the nearest block within `within` m of (e, n) (LV95) that is being opened: the player is told that it is on its way. */
   joining?(e: number, n: number, within: number): string | undefined;
+  /** The player asks for failed files again, or the browser is back online: a source that leaves a busy server alone lets one request through. */
+  retry?(): void;
   /** Whether the world has or can grow to (e, n) (LV95): a teleport there waits for it to load. */
   reaches?(e: number, n: number): boolean;
   /**
@@ -188,6 +190,9 @@ export class PackageSource implements TileSource {
   private readonly gate = new BusyGate();
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
+  }
+  retry(): void {
+    this.gate.retry();
   }
   async fetch(file: string, signal?: AbortSignal, opts?: FetchOptions): Promise<ArrayBuffer | undefined> {
     const init: RequestInit = {};
@@ -322,7 +327,7 @@ export interface DriveData {
   /** Network errors in a row of the files it waits for (the most of one file), and why the last try of one failed. */
   networkErrors: number;
   reason: LoadFailureReason | undefined;
-  /** Terrain and road files here that are missing or broken for good: the vehicle drives without them. */
+  /** Terrain, road and (in a realistic race) land cover files here that are missing or broken for good: the vehicle drives without them. */
   lost: string[];
 }
 
@@ -627,6 +632,8 @@ export class WorldStreamer implements Scenery {
   private counters = { loaded: 0, unloaded: 0, failed: 0 };
   /** Failed loads, by item key (the backoff before the next try, what the player is told). */
   private readonly failures = new Map<string, FileTrouble>();
+  /** Tunnel and rail files whose read failed, waiting to be read again. */
+  private readonly rereads = new Map<string, { run: () => void; timer: ReturnType<typeof setTimeout> }>();
   private lastSelection = { terrainWanted: 0, tau: 0, bytes: 0 };
   private readonly opts: WorldOptions;
   /** The ground look shown; `hasGround` when the package has the land cover for the game look. */
@@ -761,8 +768,10 @@ export class WorldStreamer implements Scenery {
     for (const f of fresh) this.tunnelFiles.set(f, undefined);
     void Promise.all(
       fresh.map((f) =>
-        this.source
-          .fetch(f)
+        this.readOnce(f, () => {
+          this.tunnelFiles.delete(f);
+          this.readTunnels([f]);
+        })
           .then((buf) => this.tunnelFiles.set(f, buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
           .catch((err: unknown) => {
             // read again when the world grows next
@@ -788,7 +797,10 @@ export class WorldStreamer implements Scenery {
     void Promise.all(
       fresh.map(async (f) => {
         try {
-          const buf = await this.source.fetch(f);
+          const buf = await this.readOnce(f, () => {
+            this.railFiles.delete(f);
+            this.readRails([f]);
+          });
           if (buf) this.railFiles.set(f, checkRails(JSON.parse(new TextDecoder().decode(buf))));
         } catch (err) {
           // read again when the world grows next
@@ -1789,17 +1801,46 @@ export class WorldStreamer implements Scenery {
         }
         it.state = 'failed';
         this.counters.failed++;
-        const had = this.failures.get(key);
-        const { reason, retryAfterMs = 0 } = failureOf(err);
-        const now = performance.now();
-        const n = (had?.tries ?? 0) + 1;
-        const lost = reason === 'missing' || reason === 'broken' ? (had?.lost ?? 0) + 1 : 0;
-        this.failures.set(key, { tries: n, network: reason === 'network' ? (had?.network ?? 0) + 1 : 0, lost, reason, at: now });
-        it.retryAt = fetched ? Infinity : now + Math.max(retryAfterMs, lost >= LOST_TRIES ? LOST_RETRY_MS : Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (n - 1)));
+        const { delay, tries: n } = this.countFailure(key, err);
+        it.retryAt = fetched ? Infinity : performance.now() + delay;
         // the first failure of a file is worth a line; its retries while the network is down are not
         if (n === 1) console.warn(`[world] ${w.file}:`, err);
       })
       .finally(done);
+  }
+
+  /** Counts a failed load; returns when to try again, ms from now. */
+  private countFailure(key: string, err: unknown): { delay: number; tries: number } {
+    const had = this.failures.get(key);
+    const { reason, retryAfterMs = 0 } = failureOf(err);
+    const tries = (had?.tries ?? 0) + 1;
+    // a file given up stays so until its bytes arrive, whatever fails next
+    const given = (had?.lost ?? 0) >= LOST_TRIES;
+    const lost = given || reason === 'missing' || reason === 'broken' ? (had?.lost ?? 0) + 1 : 0;
+    this.failures.set(key, { tries, network: reason === 'network' ? (had?.network ?? 0) + 1 : 0, lost, reason, at: performance.now() });
+    return { tries, delay: Math.max(retryAfterMs, lost >= LOST_TRIES ? LOST_RETRY_MS : Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** (tries - 1))) };
+  }
+
+  /** The bytes of a tunnel or rail file; when the read fails, `again` runs after a while. */
+  private async readOnce(file: string, again: () => void): Promise<ArrayBuffer | undefined> {
+    const key = `file:${file}`;
+    try {
+      const buf = await this.source.fetch(file);
+      this.failures.delete(key);
+      return buf;
+    } catch (err) {
+      if (!this.closed) {
+        const { delay, tries } = this.countFailure(key, err);
+        clearTimeout(this.rereads.get(file)?.timer);
+        const run = () => {
+          this.rereads.delete(file);
+          again();
+        };
+        this.rereads.set(file, { run, timer: setTimeout(run, delay) });
+        if (tries === 1) console.warn(`[world] ${file}:`, err);
+      }
+      return undefined;
+    }
   }
 
   /** Materials, the house's hidden buildings, the far-box mask: before upload. */
@@ -2182,6 +2223,8 @@ export class WorldStreamer implements Scenery {
   /** Stops streaming for good: aborts the loads in flight, frees every tile, lets waiting `settled` calls go and leaves the scene. */
   dispose(): void {
     this.closed = true;
+    for (const { timer } of this.rereads.values()) clearTimeout(timer);
+    this.rereads.clear();
     for (const it of this.items.values()) it.abort?.abort();
     for (const key of [...this.items.keys()]) this.unloadItem(key);
     for (const w of this.settleWaiters) w.resolve();
@@ -2292,8 +2335,11 @@ export class WorldStreamer implements Scenery {
       const key = `lines:${lt.id}`;
       if (has(key) && this.isLost(key)) data.lost.push(key);
     }
-    if (this.obstaclesAwaited && this.obstaclesStand) for (const n of this.coverNear(x, z, DRIVE_COVER_REACH)) has(groundKey(n.id));
     if (this.obstaclesAwaited && this.obstaclesStand) {
+      for (const n of this.coverNear(x, z, DRIVE_COVER_REACH)) {
+        const key = groundKey(n.id);
+        if (has(key) && this.isLost(key)) data.lost.push(key);
+      }
       const waiting = this.objectsNear(x, z).map((o) => `objects:${o.id}`).filter((k) => status(k) !== 'done');
       if (!waiting.length) this.objectsWait = undefined;
       else if (performance.now() - (this.objectsWait ??= performance.now()) < OBJECTS_WAIT_MS) for (const k of waiting) has(k);
@@ -2305,8 +2351,9 @@ export class WorldStreamer implements Scenery {
     return this.objectTiles.filter((t) => boxDistanceXz(t.box, x, z) <= DRIVE_LINES_REACH);
   }
 
-  /** Whether the street objects near (x, z) are the package's: false while a file of them is not loaded, and where one is missing or cannot be read. */
+  /** Whether what stands near (x, z) is the package's: false while a file of the street objects is not loaded, and where one, or the land cover that places the parked cars, lamps and trees, is missing or cannot be read. */
   objectsKnownAt(x: number, z: number): boolean {
+    if (this.coverNear(x, z, DRIVE_COVER_REACH).some((n) => this.isLost(groundKey(n.id)))) return false;
     return this.objectsNear(x, z).every((t) => {
       const it = this.items.get(`objects:${t.id}`);
       return it?.state === 'ready' && !it.flawed;
@@ -2316,6 +2363,10 @@ export class WorldStreamer implements Scenery {
   /** Tries the failed loads again at the next update (a player's "Retry"), without waiting for their backoff. */
   retryFailed(): void {
     for (const it of this.items.values()) if (it.state === 'failed' && it.retryAt !== Infinity) it.retryAt = 0;
+    for (const { run, timer } of [...this.rereads.values()]) {
+      clearTimeout(timer);
+      run();
+    }
   }
 
   /** A safe upper bound of everything at (x, z) from the tile boxes, before the tiles are loaded: the highest terrain of the finest terrain tile there and the tallest building of the buildings tile. */

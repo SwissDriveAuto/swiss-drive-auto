@@ -210,8 +210,7 @@ class ObjectFetcher {
         const url = await this.urlFor(object, renew, signal);
         return this.withSlot(lane, signal, async () => {
           // a pause that began while this one waited for its URL or a slot
-          if (this.gate.paused) return BusyGate.AGAIN;
-          sent();
+          if (!sent()) return BusyGate.AGAIN;
           this.stats.requests++;
           const res = await this.fetchImpl(url, { signal, cache: 'no-store', credentials: 'omit' });
           if (REFUSED.has(res.status)) return { refused: res.status } as const;
@@ -247,6 +246,11 @@ class ObjectFetcher {
       }
       return bytes;
     }
+  }
+
+  /** Ends a pause of a busy server for one request. */
+  retry(): void {
+    this.gate.retry();
   }
 
   /** Whether the object is in the cache, once its write (if under way) has ended. */
@@ -302,7 +306,7 @@ class ObjectFetcher {
         const url = urls.get(r.object.key);
         if (r.signal.aborted) r.reject(abortError());
         else if (url) r.resolve(url);
-        else r.reject(new PublishedError(`${r.object.key}: no URL from the resolver`));
+        else r.reject(new PublishedError(`${r.object.key}: no URL from the resolver`, { reason: 'missing' }));
       }
     } catch (err) {
       for (const r of batch) r.reject(r.signal.aborted ? abortError() : err);
@@ -377,6 +381,11 @@ export class PublishedSource implements TileSource {
     this.index = index;
     this.credits = index.credits;
     this.fetcher = fetcher;
+  }
+
+  /** The player asks again (`TileSource.retry`). */
+  retry(): void {
+    this.fetcher.retry();
   }
 
   /** Counters since `open` (the catalog and index reads included). */
