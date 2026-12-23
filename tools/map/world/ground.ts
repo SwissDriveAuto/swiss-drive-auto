@@ -17,7 +17,7 @@ import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
 import { centreStreets } from '../street-shift.ts';
 import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
-import { roadRowsInRect } from '../road-rows.ts';
+import { centredRows, roadRowsInRect } from '../road-rows.ts';
 import { classifyRoad, isImported, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { MappedArea, RoadAttributes as OsmAttributes } from '../../osm-additions/format.ts';
@@ -472,30 +472,16 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     if (src.pavements) {
       const { built, decks = [] } = src.pavements;
       const decided = src.pavements.decided ?? survey?.covered;
-      const roadsIn = (r: Rect) => roadRows([...ROAD_COLUMNS, 'verkehrsbeschraenkung', 'uuid'], r).flatMap((row) => (row.geom instanceof Uint8Array ? [{ a: row as unknown as RoadAttributes & StreetAttributes, lines: parseGpkg(row.geom).lines }] : []));
-      /** The same where they are drawn: a carriageway of a street in its middle, and the roads that meet it. */
-      const drawnIn = (r: Rect): ReturnType<typeof roadsIn> => {
-        const roads = roadsIn(r);
-        const drawnAs = (a: RoadAttributes) => classifyRoad(a, { tunnels: true, ...known });
-        if (!roads.some(({ a }) => (drawnAs(a) as Partial<RoadLine>).leftEdge)) return roads;
-        const around = roadsIn(pad(r, SHIFT_REACH));
-        const lines = around.flatMap(({ a, lines }, of) => {
-          const c = drawnAs(a);
-          return typeof c === 'string' ? [] : lines.map((points) => ({ ...c, ...(isImported(a.uuid) ? { open: true } : {}), points, of }));
-        });
-        const moved = new Map<number, RoadLine['points'][]>();
-        for (const { of, points } of centreStreets(lines)) moved.set(of, [...(moved.get(of) ?? []), points]);
-        return around.map((x, i) => ({ ...x, lines: moved.get(i) ?? x.lines })).filter((x) => x.lines.some((l) => rectsOverlap(pointsBox(l), r)));
-      };
+      const rowsIn = (r: Rect) => roadRows([...ROAD_COLUMNS, 'verkehrsbeschraenkung', 'uuid'], r);
       // (all that decides about a place in the tile, so the tile beside it finds the same)
-      const streets = drawnIn(pad(rect, PAVEMENT_REACH));
+      const streets = centredRows(rowsIn, pad(rect, PAVEMENT_REACH), known).map(({ row, lines }) => ({ a: row as unknown as RoadAttributes & StreetAttributes, lines }));
       // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
       const oneSided = (a: RoadAttributes): boolean => a.richtungsgetrennt === 'Wahr' || a.kreisel === 'Wahr';
       const key = (e: number, n: number): string => `${Math.round(e * 10)},${Math.round(n * 10)}`;
       const oneSidedEnds = new Set(streets.flatMap(({ a, lines }) => (oneSided(a) ? lines.flatMap((l) => [key(l[0]!, l[1]!), key(l[l.length - 3]!, l[l.length - 2]!)]) : [])));
       // the island of a roundabout, all of it: a street may meet the ring between its ends or at a small angle
-      const ringLines = (of: typeof streets) => of.flatMap(({ a, lines }) => (a.kreisel === 'Wahr' ? lines : []));
-      const islands = ringsOf(ringLines(streets), (e, n) => ringLines(roadsIn({ minE: e - 0.1, minN: n - 0.1, maxE: e + 0.1, maxN: n + 0.1 })));
+      const ringLines = (rows: readonly Record<string, unknown>[]) => rows.flatMap((row) => (row.kreisel === 'Wahr' && row.geom instanceof Uint8Array ? parseGpkg(row.geom).lines : []));
+      const islands = ringsOf(streets.flatMap(({ a, lines }) => (a.kreisel === 'Wahr' ? lines : [])), (e, n) => ringLines(rowsIn({ minE: e - 0.1, minN: n - 0.1, maxE: e + 0.1, maxN: n + 0.1 })));
       const skip = islands.length ? (e: number, n: number): boolean => !!decided?.(e, n) || islands.some((ring) => pointInPolygon([e, n], ring)) : decided;
       for (const { a, lines } of streets) {
         const c = isStreet(a) ? classifyRoad(a, known) : 'other';

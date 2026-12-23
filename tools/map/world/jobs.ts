@@ -50,8 +50,8 @@ import { buildRoadNetwork, fitTerrainToRoads, ownHeights, projectOnLine, skirtDe
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN, SHARD_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
-import { readRoads, roadRowsInRect } from '../road-rows.ts';
-import { classWidthOf, clipPolyline, coverBuried, roadsOf, type RoadLine } from '../roads.ts';
+import { centredRows, readRoads, roadRowsInRect } from '../road-rows.ts';
+import { classWidthOf, clipPolyline, coverBuried, ROAD_COLUMNS, roadsOf, type RoadLine } from '../roads.ts';
 import { layTunnelLanes } from '../tunnel-lanes.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
@@ -1027,9 +1027,10 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const sources = new Map<string, SourceLine[]>();
   const widths = widthsOf(ctx);
+  const lanes = lanesOf(ctx);
   if (gpkg && named.size)
-    for (const row of roadRowsInRect(gpkg, ['uuid'], pad(def.rect, OBJECTS_REACH), widths ? { widths } : {}) as { uuid: string; geom: Uint8Array }[])
-      if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map(sourceLine));
+    for (const { row, lines: own } of centredRows((r) => roadRowsInRect(gpkg, [...ROAD_COLUMNS, 'uuid'], r, { optional: true, ...(widths ? { widths } : {}) }), pad(def.rect, OBJECTS_REACH), { ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}) }))
+      if (named.has(row.uuid as string)) sources.set(row.uuid as string, own.map(sourceLine));
   const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
   const { lines } = await loadShards([def.shard]);
   const placing = { origin: ctx.origin, lines, sources, buildings };
