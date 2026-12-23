@@ -283,9 +283,10 @@ export interface JoinStats {
  * Writes one GeoPackage of both sides: the swissTLM3D features (from `tlm`)
  * that meet one of `rects`, and the rows of `open`, which must lie outside
  * the country already (`rowsOutside`), with the roads joined at the border
- * (joins.ts). `ground` is the height of the terrain the map shows.
+ * (joins.ts). `ground` is the height of the terrain the map shows. `roads`
+ * are the open roads as written, with their final heights.
  */
-export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border, ground: (e: number, n: number) => number): JoinStats {
+export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[], open: Tables, border: Border, ground: (e: number, n: number) => number): JoinStats & { roads: readonly Row[] } {
   const db = new DatabaseSync(file);
   const stats: JoinStats = { swiss: 0, open: 0, cut: 0, left: 0, joined: 0, doubles: 0, loose: 0 };
   let outside = open;
@@ -371,5 +372,5 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
   } finally {
     db.close();
   }
-  return stats;
+  return { ...stats, roads: outside[ROADS] ?? [] };
 }

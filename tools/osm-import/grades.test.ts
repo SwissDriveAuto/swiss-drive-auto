@@ -4,7 +4,7 @@ import type { Rect } from '../lib/geometry.ts';
 import { buildRoadNetwork, profileAt, projectOnLine } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
-import { limitGrades, MAX_GRADE } from './grades.ts';
+import { dugGround, limitGrades, MAX_GRADE } from './grades.ts';
 import { keyOf } from './joins.ts';
 
 type Point = [number, number, number];
@@ -205,4 +205,12 @@ test('a bridge that is too low over a railway goes up, a storey more over a rail
   assert.ok(Math.abs(deckOver(0) - 106.5) < 0.05, `${deckOver(0)}`);
   // (at most 8 m from where it was)
   assert.ok(deckOver(1) > 111.9, `${deckOver(1)}`);
+});
+
+test('the ground is dug down to a lowered road, with a slope beside it', () => {
+  const ground: Ground = () => 100;
+  const dug = dugGround([row([0, -50, 96, 0, 50, 96]), row([40, -50, 100, 40, 50, 100]), row([200, -50, 103, 200, 50, 103], BRIDGE)], ground);
+  assert.equal(dug(0, 0), 96);
+  assert.ok(dug(9, 0) > 96 && dug(9, 0) < 100);
+  assert.deepEqual([dug(16, 0), dug(40, 0), dug(200, 0), dug(0, 80)], [100, 100, 100, 100]);
 });

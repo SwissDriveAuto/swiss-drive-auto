@@ -30,7 +30,9 @@
  */
 import { carriagewayShifts } from '../map/road-shift.ts';
 import { fade, OWN_REACH } from '../map/road-heights.ts';
+import { BRIDGE_DECK, CUT_REACH, CUT_SLOPE } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes } from '../map/roads.ts';
+import { ROAD_SHOULDERS } from '../map/types.ts';
 import type { Row } from './features.ts';
 import { keyOf } from './joins.ts';
 import { CLEARANCE, crossing } from './roads.ts';
@@ -61,6 +63,8 @@ const BESIDE_STEP = 5;
 const FADE_STEP = 0.15;
 const FADES = [30, 60, 120];
 const CELL = 100;
+/** The build keeps the ground level with a road up to this far beside it (one and a half of its finest terrain posts), m. */
+const POSTS = 3;
 
 type P = readonly [number, number];
 
@@ -551,4 +555,44 @@ function crossings(roads: readonly Road[], rails: readonly Row[]): Crossing[] {
       }
     }
   return out;
+}
+
+/**
+ * The ground as the map build shows it beside the graded roads, where that is
+ * lower than `ground`: it digs down to a road, with a slope beside it, and
+ * under a bridge that lies in a hillside.
+ */
+export function dugGround(rows: readonly Row[], ground: Ground): Ground {
+  const reach = (half: number): number => half + POSTS;
+  const cells = new Map<string, { line: readonly number[]; i: number; half: number; deck: boolean }[]>();
+  for (const row of rows) {
+    const c = classifyRoad(row.values as unknown as RoadAttributes);
+    const { line } = row;
+    if (typeof c === 'string' || !line || !line.every(Number.isFinite) || row.values.kunstbaute === 'Tunnel') continue;
+    const half = c.width / 2 + ROAD_SHOULDERS[c.surface];
+    const far = reach(half) + c.axisOffset + (c.carried ? 0 : CUT_REACH);
+    for (let i = 0; i + 3 < line.length; i += 3) {
+      const down = c.carried ? BRIDGE_DECK : 0;
+      if (line[i + 2]! - down >= ground(line[i]!, line[i + 1]!) - TOLERANCE && line[i + 5]! - down >= ground(line[i + 3]!, line[i + 4]!) - TOLERANCE) continue;
+      const at = (v: number): number => Math.floor(v / CELL);
+      for (let x = at(Math.min(line[i]!, line[i + 3]!) - far); x <= at(Math.max(line[i]!, line[i + 3]!) + far); x++)
+        for (let y = at(Math.min(line[i + 1]!, line[i + 4]!) - far); y <= at(Math.max(line[i + 1]!, line[i + 4]!) + far); y++) {
+          const k = `${x},${y}`;
+          // (a motorway line is the edge of its lanes: both sides are taken as far as the lanes may lie)
+          (cells.get(k) ?? cells.set(k, []).get(k)!).push({ line, i, half: half + c.axisOffset, deck: c.carried });
+        }
+    }
+  }
+  return (e, n) => {
+    let h = ground(e, n);
+    for (const { line, i, half, deck } of cells.get(`${Math.floor(e / CELL)},${Math.floor(n / CELL)}`) ?? []) {
+      const [a, b] = [line.slice(i, i + 3), line.slice(i + 3, i + 6)] as [number[], number[]];
+      const [de, dn] = [b[0]! - a[0]!, b[1]! - a[1]!];
+      const t = Math.max(0, Math.min(1, ((e - a[0]!) * de + (n - a[1]!) * dn) / (de * de + dn * dn || 1)));
+      const beside = Math.max(0, Math.hypot(e - a[0]! - de * t, n - a[1]! - dn * t) - reach(half));
+      if (beside > (deck ? 0 : CUT_REACH)) continue;
+      h = Math.min(h, a[2]! + (b[2]! - a[2]!) * t - (deck ? BRIDGE_DECK : 0) + beside * CUT_SLOPE);
+    }
+    return h;
+  };
 }
