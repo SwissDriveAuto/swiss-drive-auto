@@ -10,13 +10,13 @@ import { strToU8, zipSync } from 'fflate';
 import { parseBlockId } from '../lib/blocks.ts';
 import type { FetchFn } from '../lib/http.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
-import { gpkgPolygon } from '../map/test-helpers.ts';
+import { gpkgPolygon, writeRoadsGpkg } from '../map/test-helpers.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, writeManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import { run } from '../blocks/main.ts';
 import { cutRect, cutSurvey, lineMeetsRect, surveyCutOf } from './cut.ts';
 import { downloadSurvey, swissDay } from './download.ts';
-import { isCovered, readCoverage } from './format.ts';
+import { isCovered, readCoverage, readRoadWidths } from './format.ts';
 import { surveyEntries } from './source.ts';
 
 /** A fictional canton XX in the block 2592-1200 (its south-west corner is E, N), and another one, YY, east of it. */
@@ -388,4 +388,39 @@ test('cut: a cut from older survey files does not replace one that another run m
   assert.match(lines.at(-1)!, /not recorded/);
   // a new extract alone, without a cut of it: this cut is still the newest
   assert.equal((await during((es) => es.map((e) => (e.survey ? { ...e, sha256: 'yet another' } : e)))).length, 1);
+});
+
+test('cut: the widths of the roads that the block reads, with the canton that gave them, for one release of the roads', async (t) => {
+  /** A road from the middle of the block to its east, beyond the edge of the cut; YY lies in the east. */
+  const at = (e: number): [number, number, number] => [E + e, N + 5000, 400];
+  const strip = (e0: number, e1: number, w: number): XY[] => [[E + e0, N + 5000 - w / 2], [E + e1, N + 5000 - w / 2], [E + e1, N + 5000 + w / 2], [E + e0, N + 5000 + w / 2], [E + e0, N + 5000 - w / 2]];
+  const road = (w: number): Shape => ({ table: 'lcsf', art: 'Strasse_Weg', rings: [strip(8000, 16150, w)] });
+  const east: Shape = { table: 'lcsf', art: 'Strasse_Weg', rings: [strip(16150, 17000, 8)] };
+  const made = async (w: number, release = 'r1') => {
+    const x = await withExtracts(t, { XX: [road(w)], YY: [east] });
+    const gpkg = path.join(x.dir, 'roads.gpkg');
+    writeRoadsGpkg(gpkg, [
+      { uuid: 'west', objektart: '6m Strasse', points: [at(8000), at(9000)] },
+      { uuid: 'edge', objektart: '6m Strasse', points: [at(9000), at(16160)] },
+      { uuid: 'east', objektart: '6m Strasse', points: [at(16160), at(16900)] },
+      { uuid: 'path', objektart: '2m Weg', points: [at(8000), at(8500)] },
+      { uuid: 'far', objektart: '6m Strasse', points: [at(40000), at(41000)] },
+    ]);
+    const rel = 'ch.swisstopo.swisstlm3d/roads.gpkg.zip';
+    await mkdir(path.dirname(path.join(x.dir, rel)), { recursive: true });
+    await writeFile(path.join(x.dir, rel), zipSync({ 'roads.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const m = (await readManifest(x.dir))!;
+    await writeManifest(x.dir, { ...m, entries: [...m.entries.filter((e) => e !== OTHER && e.dataset !== 'roads'), { ...OTHER, asset: 'roads.gpkg.zip', path: rel, sha256: release }] });
+    const [entry] = await cutSurvey({ swisstopoDir: x.dir, blocks: [{ block: BLOCK, cantons: ['XX'], around: ['XX', 'YY'] }], log: () => {} });
+    return { entry: entry!, widths: readRoadWidths(path.join(x.dir, entry!.path)) };
+  };
+  const a = await made(7.4);
+  assert.deepEqual([...a.widths.values()].map((w) => `${w.uuid} ${w.width} ${w.source}`), ['east 8 measured', 'edge 7.4 measured', 'west 7.4 measured']);
+  assert.deepEqual(a.entry.cut!.widths, { roads: 'r1', cantons: ['XX', 'YY'] });
+  assert.deepEqual(a.entry.cut!.cantons.map((c) => c.canton), ['XX', 'YY'], 'also the canton that gave only a width');
+  const [same, other, wider] = [await made(7.4), await made(7.4, 'r2'), await made(8)];
+  assert.equal(same.entry.sha256, a.entry.sha256);
+  assert.notEqual(other.entry.sha256, a.entry.sha256, 'the release is in the file');
+  assert.equal(other.entry.cut!.tables.road_width, a.entry.cut!.tables.road_width);
+  assert.notEqual(wider.entry.cut!.tables.road_width, a.entry.cut!.tables.road_width);
 });
