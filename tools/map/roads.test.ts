@@ -168,7 +168,7 @@ describe('roads', () => {
   });
 });
 
-describe('galleries and underpasses under the terrain (v0.34)', () => {
+describe('galleries and underpasses under the terrain', () => {
   const road = (kunstbaute: string, z: [number, number]): RoadLine => {
     const c = classifyRoad({ objektart: '4m Strasse', belagsart: 'Hart', kunstbaute }, { tunnels: true });
     assert.equal(typeof c, 'object');

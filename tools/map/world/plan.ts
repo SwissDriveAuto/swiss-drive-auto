@@ -49,7 +49,7 @@ export interface PlannedTile {
 }
 
 /**
- * The national base (spec v0.22): the coarse levels over a whole country
+ * The national base: the coarse levels over a whole country
  * around the region of detail. The grid grows by whole roots to cover
  * `extent`; every root over it exists (as fill where there is no data), and
  * tiles that meet the country (`inside`) are refined down to level

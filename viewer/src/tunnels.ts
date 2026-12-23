@@ -1,5 +1,5 @@
 /**
- * The road tunnels of a world package (spec v0.24) in the viewer:
+ * The road tunnels of a world package in the viewer:
  *
  * - **Portals:** the package's `yourmap-tunnels` files (manifest key
  *   `tunnels`), loaded once at start. Near the camera each open portal gets

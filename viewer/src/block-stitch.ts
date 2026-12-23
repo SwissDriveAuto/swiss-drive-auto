@@ -1,5 +1,5 @@
 /**
- * Map blocks (spec v0.34) shown as one world package, so the viewer drives from block to block without knowing about
+ * Map blocks (`tools/blocks/README.md` "Map blocks") shown as one world package, so the viewer drives from block to block without knowing about
  * blocks. Shared by the local server (viewer/stitch.ts, a folder of built blocks) and the browser (published-world.ts,
  * blocks streamed from a published map). No Node APIs: files are block-relative paths and bytes are `Uint8Array`s.
  *

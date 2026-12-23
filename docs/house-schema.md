@@ -1,6 +1,6 @@
 # House schema and tools
 
-A private house is a folder (a "house package", spec §5.3):
+A private house is a folder (a "house package"):
 
 ```
 myhouse/
@@ -45,7 +45,7 @@ Metres. House-local, right-handed, **Y up**, with **X = plan x** and **Z = plan 
 | `rotation_deg` | Rotation about +Y from house-local to world axes, counter-clockwise seen from above. Equals the plan's north direction measured clockwise from plan "up" |
 | `plan`, `floors[]`, `roof` | File names, relative to the folder |
 
-World position (spec §4.1, `x` east, `y` up, `z` south) of a house-local point `p`, with θ = `rotation_deg` and site origin (E0, N0):
+World position (`x` east, `y` up, `z` south; see "Frame" in [`tools/map/README.md`](../tools/map/README.md)) of a house-local point `p`, with θ = `rotation_deg` and site origin (E0, N0):
 
 ```
 dx = p.x − local.x,  dz = p.z − local.z

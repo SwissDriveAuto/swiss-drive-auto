@@ -459,7 +459,7 @@ export const LINE_MIN_LEVEL: Readonly<Record<MapLineClass, number>> = {
 export const AREA_MIN_LEVEL: Readonly<Record<MapAreaClass, number>> = { water: 0, forest: 0, rock: 0, scrub: 1, building: 2 };
 
 /**
- * The country overview of the national base (v0.22): 32 km tiles over the
+ * The country overview of the national base: 32 km tiles over the
  * whole country, for the map zoomed out further than the overview level;
  * where the package has no finer tiles (outside the region of detail) the
  * map draws it at every zoom. Only the classes in NATIONAL_MAP_CLASSES.

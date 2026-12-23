@@ -22,7 +22,7 @@
  * - `map`: the map tiles of one block (8 km: one overview, 16 middle and 64 close tiles).
  * - `address`: the address tiles of the whole area (address.ts).
  * - `rails`: the railway tracks of the whole area as paths, with the stations on them (../rails.ts).
- * - National base (spec v0.22, national.ts): `dhm25` converts the national
+ * - National base (national.ts): `dhm25` converts the national
  *   height model once; `fill` then also writes the correction field that
  *   bends it onto the detailed heights; `roads-national` is the network of
  *   motorways and main roads of the country (national-roads.ts), cut into
@@ -107,7 +107,7 @@ export interface JobContext {
   survey?: { file: string };
   /** The OpenStreetMap additions with the lanes of the roads, in a build that asks for them (`--osm`). */
   lanes?: string[];
-  /** The national base (v0.22): the zipped DHM25 and what the package covers with it. */
+  /** The national base: the zipped DHM25 and what the package covers with it. */
   national?: { zip: string; extent: Rect };
 }
 
@@ -801,7 +801,7 @@ async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext
   return { files: [], bytes: 0, buildings: count, cells: [...byCell.keys()] };
 }
 
-/** A far box: plan corners (LV95), bottom and top heights, wall and roof colours (sRGB), and the average tone of its facades (sRGB; boxes cached before v0.17 have none). */
+/** A far box: plan corners (LV95), bottom and top heights, wall and roof colours (sRGB), and the average tone of its facades (sRGB; boxes cached before the facades have none). */
 export interface FarBox {
   c: number[];
   bottom: number;

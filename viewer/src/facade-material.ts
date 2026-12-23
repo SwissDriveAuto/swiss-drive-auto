@@ -1,5 +1,5 @@
 /**
- * The facade look of the world package's buildings (spec §12, v0.17): Lambert
+ * The facade look of the world package's buildings (`tools/map/README.md` "Layout", Facades): Lambert
  * materials for the merged walls and roofs of a building tile, extended in
  * their shaders, so the facades cost no extra draw calls and no textures
  * beyond one small procedural detail texture.
@@ -763,7 +763,7 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
 /**
  * Hands a wall mesh's facade attributes (`_FACADE`, `_FACADE_SHAPE` in the
  * GLB, loaded as `_facade`, `_facade_shape`) to the shader under its own
- * names; false when the tile has none (built before v0.17).
+ * names; false when the tile has none (built before the facades).
  */
 export function prepareFacadeGeometry(g: BufferGeometry): boolean {
   const a = g.getAttribute('_facade');

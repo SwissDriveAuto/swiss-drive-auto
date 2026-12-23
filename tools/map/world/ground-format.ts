@@ -1,5 +1,5 @@
 /**
- * The ground layer of a world package (spec §12, "game ground"): per terrain
+ * The ground layer of a world package (`tools/map/README.md` "Layout", Ground): per terrain
  * tile a small land-cover image that the viewer's game look shades the
  * terrain from, plus, in the finest tiles, the single trees of swissTLM3D.
  * Browser-safe (no Node imports): the build writes this format, the viewer
@@ -13,7 +13,7 @@
  * the tile as two 16-bit numbers, east and south of the north-west corner in
  * 1/65536 of the tile side.
  *
- * Since v0.20, tiles with pixels of 8 m or less may carry a clearance plane
+ * Tiles with pixels of 8 m or less may carry a clearance plane
  * after the trees (header flag `GROUND_FLAG_CLEARANCE`): per pixel two bytes,
  * the distance from the pixel's centre to the nearest edge of (0) a drawn
  * road, track or bridge 2 m wide or more (shoulders included) or a building's

@@ -7,7 +7,7 @@ import type { Vec2 } from '../../tools/house/types.ts';
 import type { DriveWorld } from './drive.ts';
 import type { Extent, RoadNetwork } from './roadnet.ts';
 
-/** How buildings look: facades (windows, wall materials, roof patterns; world packages built since v0.17), coloured (vertex colours) or plain. */
+/** How buildings look: facades (windows, wall materials, roof patterns; building tiles with facade attributes), coloured (vertex colours) or plain. */
 export type BuildingStyle = 'facades' | 'coloured' | 'plain';
 
 /** The building looks in the order the B key cycles them (and their code in the settings). */

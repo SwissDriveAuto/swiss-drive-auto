@@ -1,6 +1,6 @@
 /**
- * Facade attributes of a building's wall mesh (spec §12, v0.17; the format is
- * in facade-style.ts): the wall triangles are grouped into facades (coplanar
+ * Facade attributes of a building's wall mesh (`tools/map/README.md` "Layout",
+ * Facades; the format is in facade-style.ts): the wall triangles are grouped into facades (coplanar
  * triangles of the same vertical plane that touch along the wall), and every
  * vertex gets its position along its facade and above the building's lowest
  * wall point, the facade's length, the ground line under it, the shape of its

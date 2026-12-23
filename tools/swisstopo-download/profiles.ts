@@ -58,7 +58,7 @@ export const IMAGERY_COLLECTION = 'ch.swisstopo.swissimage-dop10';
 /**
  * The coarse national height model DHM25 (25 m matrix model, ESRI ASCII grid
  * in LV03, Switzerland and Liechtenstein), swisstopo open government data;
- * for the national base of a world package (spec v0.22).
+ * for the national base of a world package.
  */
 export const DHM25_COLLECTION = 'ch.swisstopo.digitales-hoehenmodell_25';
 export const NATIONAL_HEIGHTS: DatasetSpec = {
