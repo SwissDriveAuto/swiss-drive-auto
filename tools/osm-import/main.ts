@@ -28,7 +28,7 @@ import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, cityGml, extendWalls, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
-import { passagesOf } from './passages.ts';
+import { isMapped, passagesOf } from './passages.ts';
 import { edgeHeights, holdEdges, MARGIN } from './edges.ts';
 import { dugGround, landEnds, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
@@ -319,7 +319,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
-  const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => r.pass === 'covered')), look);
+  const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => isMapped(r.pass))), look);
   log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening, ${over.corner} without the corner in the lane${over.left ? `, ${over.left} left with it` : ''}`);
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();

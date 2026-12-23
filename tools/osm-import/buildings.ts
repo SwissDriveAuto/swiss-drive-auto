@@ -10,7 +10,7 @@ import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
 import { builtShare } from '../map/pavements.ts';
 import { inRing, type LocalMap } from './features.ts';
-import { footprint, HEADROOM, isRoof, posts, split, withoutLanes, type Lane, type Passage } from './passages.ts';
+import { footprint, HEADROOM, isRoof, posts, withoutLanes, type Lane, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -389,25 +389,19 @@ function canopy(rings: readonly P2[][], z: number, clear: readonly Lane[], groun
 }
 
 const sides = (r: readonly P2[]): [P2, P2][] => r.map((a, i) => [a, r[(i + 1) % r.length]!]);
-const between = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 /** The walls of a house with openings for the lanes, up to `ceiling`; those on the ground first. `rings`: the outline, then the holes. */
 function withOpenings(rings: readonly P2[][], z: number, ceiling: number, lanes: readonly Lane[], foot: (a: P2, b: P2) => [number, number]): { walls: P3[][]; standing: number } {
-  const free = lanes.map((l) => l.ring as P2[]);
   const low: P3[][] = [];
   const high: P3[][] = [];
   const wall = (a: P2, b: P2, top: number): void => {
     const [f, g] = foot(a, b);
     low.push([[...a, f], [...b, g], [...b, top], [...a, top]]);
   };
-  for (const [k, r] of rings.entries())
-    for (const [a, b] of sides(k ? [...r].reverse() : r)) {
-      const { inside, outside } = split(a, b, free);
-      for (const [s, t] of outside) wall(between(a, b, s), between(a, b, t), z);
-      for (const [s, t] of inside) high.push([[...between(a, b, s), ceiling], [...between(a, b, t), ceiling], [...between(a, b, t), z], [...between(a, b, s), z]]);
-    }
+  const cut = footprint(rings, lanes.map((l) => l.ring));
+  for (const [a, b] of cut.solid) wall(a, b, z);
+  for (const [a, b] of cut.open) high.push([[...a, ceiling], [...b, ceiling], [...b, z], [...a, z]]);
   // the sides of the passage, seen from the road, and its ceiling
-  const cut = footprint(rings, free);
   for (const [a, b] of cut.sides) wall(a, b, ceiling);
   for (const p of cut.parts) high.push(up([...p].reverse(), ceiling));
   return { walls: [...low, ...high], standing: low.length };
@@ -525,16 +519,15 @@ export function openBuildings(models: BuildingModel[], plans: readonly Plan[], g
   plans.forEach((p, i) => {
     const through = passage(p.tags, p.polygon);
     if (!through) return;
-    const corner = through.kind === 'corner';
-    const polygon = corner ? withoutLanes(p.polygon, through.lanes.map((l) => l.ring)) : p.polygon;
-    const m = polygon && look(p.id, p.tags, polygon, ground, p.urban, corner ? undefined : through);
-    if (!m) {
-      if (corner) count.left++;
-      return;
-    }
+    // first the corners off, then the openings in the rest
+    const cut = through.corners && withoutLanes(p.polygon, through.corners.map((l) => l.ring));
+    if (through.corners) count[cut ? 'corner' : 'left']++;
+    if (through.kind === 'corner' && !cut) return;
+    const m = look(p.id, p.tags, cut ?? p.polygon, ground, p.urban, through.kind === 'corner' ? undefined : through);
+    if (!m) return;
     const { estimated: _, ...model } = m;
     models[i] = model;
-    if (through.lanes.length) count[through.kind]++;
+    if (through.kind !== 'corner' && through.lanes.length) count[through.kind]++;
   });
   return count;
 }
