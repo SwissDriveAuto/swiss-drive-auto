@@ -457,6 +457,15 @@ kbd {
   gap: 4px;
   flex: 1;
 }
+.credits-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.credits-list li {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
 .settings-tabs[hidden],
 .settings-bottom[hidden] {
   display: none;

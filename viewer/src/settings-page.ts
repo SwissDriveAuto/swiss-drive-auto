@@ -37,6 +37,7 @@ import {
   type Slot,
 } from './bindings.ts';
 import { closeButton } from './ui-buttons.ts';
+import { creditsList, type WorkCredit } from './works-credits.ts';
 import { choosePad, shapeStick, type PadState } from './gamepad.ts';
 import { formatList, LOCALE_NAMES, LOCALES, matchLocale, type Locale, type Params } from './i18n.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
@@ -70,6 +71,8 @@ export interface SettingsHost {
   hiddenActions?: ReadonlySet<ActionId>;
   /** The language picker: the active language, the stored choice (undefined: the browser's) and choosing one (saves it and reloads the page); undefined: no picker (no storage). */
   language?: { readonly active: Locale; stored(): Locale | undefined; choose(locale: Locale | undefined): Promise<LanguageChange> };
+  /** The works by others the game uses (works-credits.ts): the "Credits" tab; none: no tab. */
+  credits?: readonly WorkCredit[];
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
   /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
@@ -80,13 +83,13 @@ export interface SettingsHost {
 export type LanguageChange = 'reloading' | 'draft-failed' | 'not-saved';
 
 /** A page of the engine's own, or `plugin:<id>`. */
-type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed' | `plugin:${string}`;
+type Tab = 'driving' | 'world' | 'keys' | 'pad' | 'removed' | 'credits' | `plugin:${string}`;
 type Pad = PadState & { id?: string; mapping?: string };
 
 /** How long a capture waits for a key or a pad input, ms. */
 const CAPTURE_MS = 6000;
 /** What takes the focus: on the settings page, and on a host's menu page, which may hold anything. */
-const FOCUSABLE = 'button, input, select, summary';
+const FOCUSABLE = 'button, input, select, summary, a[href]';
 const PAGE_FOCUSABLE = `${FOCUSABLE}, textarea, a[href], iframe, audio[controls], video[controls], [tabindex], [contenteditable]:not([contenteditable="false"])`;
 /** How far an arrow key or the pad scrolls a menu page, px. */
 const SCROLL_STEP = 80;
@@ -322,6 +325,7 @@ export class SettingsPage {
       ['keys', t('settings.tab.keys')],
       ['pad', t('settings.tab.pad')],
       ...(this.host.removed ? ([['removed', t('settings.tab.removed')]] as [Tab, string][]) : []),
+      ...(this.host.credits?.length ? ([['credits', t('settings.tab.credits')]] as [Tab, string][]) : []),
       ...pages.map((p): [Tab, string] => [`plugin:${p.id}`, p.title]),
     ];
     this.tabBar.replaceChildren(
@@ -479,6 +483,7 @@ export class SettingsPage {
     if (this.tab === 'keys') this.body.replaceChildren(...this.keyboardTab(s));
     else if (this.tab === 'pad') this.body.replaceChildren(...this.padTab(s));
     else if (this.tab === 'removed' && this.host.removed) this.body.replaceChildren(el('h3', {}, t('settings.heading.removed')), this.optionsTable(s, REMOVED_OPTIONS), this.host.removed);
+    else if (this.tab === 'credits') this.body.replaceChildren(el('h3', {}, t('settings.tab.credits')), el('p', { className: 'small' }, t('settings.credits.intro')), creditsList(this.host.credits ?? []));
     else if (this.pluginPage(this.tab)) this.body.replaceChildren(el('h3', {}, this.pluginPage(this.tab)!.title), this.pluginPage(this.tab)!.content);
     else if (this.tab === 'world') this.body.replaceChildren(...this.worldTab(s));
     else this.body.replaceChildren(...this.drivingTab(s));

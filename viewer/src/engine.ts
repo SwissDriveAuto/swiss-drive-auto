@@ -9,6 +9,8 @@
 export const ENGINE_API_VERSION = '0.2.10';
 
 export { startGame, DEFAULT_FEATURES } from './game.ts';
+export { worksCredits } from './engine-credits.ts';
+export type { WorkCredit } from './works-credits.ts';
 export type { GameOptions, GameHandle, GameFeatures, HouseOptions, StartPoint, VisitOptions, LoadingScreen } from './game.ts';
 
 export { LOCALES, LOCALE_NAMES, DEFAULT_LOCALE, isLocale, matchLocale, acceptLanguages, format, formatList, translator } from './i18n.ts';

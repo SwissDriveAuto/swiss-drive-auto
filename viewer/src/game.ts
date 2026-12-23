@@ -51,6 +51,8 @@ import { TrainRide } from './train-ride.ts';
 import { BIKE_LOOKS, BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, cloneSettings, RACE_TOP_SPEED_KMH, effectiveOptions, FLY_SPEED_MAX, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, treeSeason, VEHICLE_CHOICES, type Options, type Settings } from './settings.ts';
 import { GameMenu } from './game-menu.ts';
 import { SettingsPage, type LanguageChange } from './settings-page.ts';
+import { worksCredits } from './engine-credits.ts';
+import type { WorkCredit } from './works-credits.ts';
 import { ConfirmDialog } from './confirm-dialog.ts';
 import { helpHidden, noteKeys, padHintText, renderDriveKeys, renderHelp, renderPadLayout } from './controls-help.ts';
 import { readKeyboardLayout } from './control-text.ts';
@@ -178,6 +180,8 @@ export interface LoadingScreen {
 export interface GameOptions {
   /** The element the game builds its screen in (it gets the class `yourmap-game`; the HUD is fixed to the window). */
   container: HTMLElement;
+  /** The host's own works by others (its models, textures, sounds), listed after the engine's on the settings page's "Credits" tab. */
+  credits?: readonly WorkCredit[];
   /** The game's name at the top of the help, shown as text; undefined: "Your Map, Your Rules". */
   gameName?: string;
   /** Where the world package's files come from (its `manifest.json` is read through it); undefined: no map. */
@@ -637,6 +641,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const hiddenActions: ReadonlySet<ActionId> = new Set<ActionId>([...(features.removals && userStore ? [] : (['design-remove-map'] as const)), ...(players ? [] : (['race-driver'] as const))]);
   const settingsPage = new SettingsPage({
     hiddenActions,
+    credits: [...worksCredits(), ...(options.credits ?? [])],
     settings: () => settings,
     url: urlSettings,
     storage: !!settingsStorage,
