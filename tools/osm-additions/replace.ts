@@ -40,7 +40,7 @@ const LOOSE = 30;
 const SHARP = 6;
 /** A rest of an old road that ends nowhere goes when it is no longer than this, m. */
 const STUB = 60;
-/** Roads that meet differ no more than this in height, m. */
+/** A difference in height up to this is no fault of the ground, m. */
 const LEVEL = 3;
 /** Spacing of the points of a new road, m, and the steepest that the ground may be along it. */
 const STEP = 10;
@@ -675,19 +675,13 @@ function heightsOf(edges: readonly Edge[], before: readonly Edge[], ground: (e: 
   for (const e of added) {
     const [za, zb] = [nodes.get(keyOf(e.pts[0]!))!, nodes.get(keyOf(e.pts[e.pts.length - 1]!))!];
     const length = lengthOf(e.pts);
-    let s = 0;
-    const zs = e.pts.map((p, i) => {
-      if (i) s += Math.hypot(p[0] - e.pts[i - 1]![0], p[1] - e.pts[i - 1]![1]);
-      if (e.own) return oldHeight(p) ?? za + ((zb - za) * s) / length;
-      return i === 0 ? za : i === e.pts.length - 1 ? zb : heightOf(p, false);
-    });
-    let from = 0;
-    for (let i = 1; i < zs.length; i++) {
-      const l = Math.hypot(e.pts[i]![0] - e.pts[i - 1]![0], e.pts[i]![1] - e.pts[i - 1]![1]);
-      from += l;
-      if (from < STEP * 2 && i < zs.length - 1) continue;
-      if (Math.abs(zs[i]! - zs[Math.max(0, i - 2)]!) > Math.max(LEVEL, STEEPEST * from)) throw new Refused('the ground is older than the road: too steep', e.pts[i]);
-      from = 0;
+    const along = e.pts.map(() => 0);
+    for (let i = 1; i < e.pts.length; i++) along[i] = along[i - 1]! + Math.hypot(e.pts[i]![0] - e.pts[i - 1]![0], e.pts[i]![1] - e.pts[i - 1]![1]);
+    const zs = e.pts.map((p, i) => (i === 0 ? za : i === e.pts.length - 1 ? zb : e.own ? (oldHeight(p) ?? za + ((zb - za) * along[i]!) / length) : heightOf(p, false)));
+    // the grade over two steps, so that a kerb or a wall beside the road does not count
+    for (let i = 1, j = 0; i < zs.length; i++) {
+      while (along[i]! - along[j + 1]! >= 2 * STEP) j++;
+      if (Math.abs(zs[i]! - zs[j]!) > Math.max(LEVEL, STEEPEST * (along[i]! - along[j]!))) throw new Refused('the ground is older than the road: too steep', e.pts[i]);
     }
     out.set(e, zs);
   }
