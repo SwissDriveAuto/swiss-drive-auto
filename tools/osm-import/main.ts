@@ -8,7 +8,8 @@ import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
-import { blockCells, parseBlockId } from '../lib/blocks.ts';
+import { blockCells, blockRect, parseBlockId } from '../lib/blocks.ts';
+import type { Converter } from '../lib/crs.ts';
 import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
 import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
@@ -20,9 +21,10 @@ import { nationOutline } from '../map/world/national.ts';
 import { readAddresses } from '../map/world/address.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { filesRect } from '../blocks/build.ts';
+import { cutAdditions } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
-import { buildings, builtShare, cityGml, extendWalls, type BuildingModel } from './buildings.ts';
+import { buildings, builtShare, cityGml, extendWalls, swissModel, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row, type Tables } from './features.ts';
 import { edgeHeights, holdEdges, MARGIN } from './edges.ts';
@@ -115,10 +117,10 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const { crs, wide } = area;
   await checkOutput(sources);
   const before = await readManifest(sources);
-  const extracts: { file: string; date?: string }[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(strip?.cells ?? keys).map((b) => {
+  const extracts: BlockExtract[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(strip?.cells ?? keys).map((b) => {
     const entry = cutOf(before, b.id);
     if (!entry) throw new Error(`no extract of block ${b.id} in ${sources}: cut it first (osm-import cut) or name one with --osm`);
-    return { file: path.join(sources, entry.path), date: entry.itemDate };
+    return { file: path.join(sources, entry.path), date: entry.itemDate, block: b.id };
   });
   const cutDates = [...new Set(extracts.flatMap((x) => x.date?.slice(0, 10) ?? []))].sort();
   if (cutDates.length > 1) log(`warning: the cuts are of different days (${cutDates.join(', ')}): roads may not meet where they join; cut all blocks from one extract`);
@@ -198,7 +200,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const land = landTables(map);
   const municipality = municipalities(land);
   const roads = roadTables(map, ground, municipality);
-  const volumes = buildings(map, ground);
+  const volumes = buildings(map, ground, strip ? swissModel : undefined);
   if (strip) {
     // outside the country, and not where swisstopo has the building already (it maps some just beyond the border)
     const keep = volumes.outlines.map((p) => mostlyOutside(strip.border, p) && !strip.hasBuilding(p));
@@ -329,6 +331,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
     },
     // the cuts stay listed, those of the manifest as it is now: one may have been added during the import
   }, (current) => [...current.filter((x) => x.collection === EXTRACT_COLLECTION), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
+  // ---- the crossings and lamps, matched with the roads just written
+  const { roads: [written] } = await readSwisstopoFiles(sources, area.rect);
+  // (a strip read the data round its cells only, and its blocks reach far into the country)
+  const units = lv95 ? blocksOfCells(strip?.build ?? keys).map((b) => ({ name: b.id, rect: blockRect(b) })) : [{ name: 'area', rect: area.rect }];
+  await cutAdditions({ swisstopoDir: sources, areas: units.map((u) => ({ ...u, read: async () => (strip ? readBlock(extracts, u.name, frameBbox(crs, u.rect, 300), crs, log) : { map, date }) })), roads: written!, lv95, log: (l) => log(`objects of ${l}`) });
   await mkdir(out, { recursive: true });
   const areaFile = path.join(out, 'area.json');
   await writeFile(areaFile, `${JSON.stringify(area.file, null, 2)}\n`);
@@ -407,6 +414,21 @@ async function readStrip(keys: readonly string[], width: number, swiss: string, 
   const [from, to] = [await realpath(sources), path.join(await realpath(swiss), 'swisstopo')];
   const entries = [...terrain, ...imagery, ...files.buildings, boundaries].map(({ entry, file }) => ({ ...entry, path: path.relative(from, path.join(to, path.relative(dir, file))).replaceAll('\\', '/') }));
   return { border, cells, build: [...new Set([...cells, ...own.filter((c) => have.has(c))])], terrain: have, terrainTiles: terrain, aroundTiles: around, imagery: cellsOf(imagery), tlm, rects, addresses: list, hasBuilding, entries };
+}
+
+/** An extract to import: of a block, or one for the whole area. */
+export interface BlockExtract {
+  file: string;
+  /** From the manifest; else the file has it. */
+  date?: string;
+  block?: string;
+}
+
+/** The data of a block from its own extract, with the date of that one (an import of several blocks has the oldest of all dates). */
+export async function readBlock(extracts: readonly BlockExtract[], block: string, bbox: [number, number, number, number], crs: Converter, log?: (line: string) => void): Promise<{ map: LocalMap; date: string }> {
+  const { file, date } = extracts.find((x) => x.block === block) ?? extracts[0]!;
+  const osm = await readExtract(file, bbox, log);
+  return { map: new LocalMap(osm, crs), date: date ?? osm.date ?? new Date().toISOString() };
 }
 
 /**

@@ -57,7 +57,7 @@ export const MOTOCROSS: BikeDesign = {
   },
 };
 
-function buildBike({ parts: p, phong, lambert, sprung: S, steer, slide, swingarm, front, rear }: BikeBuild): void {
+function buildBike({ parts: p, phong, lambert, tail, sprung: S, steer, slide, swingarm, front, rear }: BikeBuild): void {
   const paint = phong(PAINT, 80, 0x999999);
   const white = phong(WHITE, 50, 0x666666);
   const alloy = phong(ALLOY, 70, 0xbbbbbb);
@@ -194,6 +194,8 @@ function buildBike({ parts: p, phong, lambert, sprung: S, steer, slide, swingarm
   // rear mudguard sweeping up past the seat
   p.add(S, loft(shell(0.5, 1.04, [[0.5, 0.12], [0.75, 0.11], [1.04, 0.06]], curve([[0.5, 0.905], [0.8, 0.96], [1.04, 1.03]]), 0.018), 14, 12), white);
   p.box(S, 0.16, 0.12, 0.012, paint, at(0, 0.93, 0.92, -0.9));
+  // a small rear light under its tip, for the night only
+  p.box(S, 0.07, 0.03, 0.02, tail(), at(0, 0.99, 1.02, -0.4));
   // front brake calliper and hose, on the slider
   p.box(slide, 0.04, 0.1, 0.08, dark, at(-0.08, -FORK + 0.08, 0.08));
 }

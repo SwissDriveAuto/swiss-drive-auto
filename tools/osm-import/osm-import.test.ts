@@ -17,10 +17,10 @@ import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
 import { classifyRoad, hasOldImportLines, readRoads, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { tubeSection } from '../map/tunnels.ts';
-import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, pitchedRoof, roofStructures, storeys, urbanity } from './buildings.ts';
+import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
 import { joinRings, LocalMap, maskPolygons, maskRings, signedArea, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
-import { builtCover, checkOutput, namedScene, run } from './main.ts';
+import { builtCover, checkOutput, namedScene, readBlock, run } from './main.ts';
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
 import { extractDate, mergeExtracts, Pbf, readExtract, type OsmExtract, type Tags } from './pbf.ts';
 import { bareGround, frameBbox, hasData, imageCell, mosaic, pickScenes, retrying, type Raster, type SceneColour, type SceneItem } from './rasters.ts';
@@ -248,6 +248,32 @@ test('closed streets get town houses, blocks their own facade', () => {
   assert.equal(facadeOf({ building: 'apartments' }, 400, 12.6, 0, 7).facade, 'block');
   assert.equal(facadeOf({ building: 'apartments', 'building:colour': '#AABBCC' }, 400, 12.6, 0, 7).wallColour, '#aabbcc');
   assert.deepEqual(facadeOf({ building: 'garage' }, 20, 2.6, 1, 7), {});
+});
+
+test('beside Swiss buildings the roofs are grey and brown and the map build chooses the walls, what is mapped stays', () => {
+  const ground = () => 130;
+  const make = (tags: Record<string, string>, id = 'osm-w3') => swissModel(id, tags, [square(12, 8)], ground, 1)!;
+  const house = make({ building: 'house' });
+  assert.equal(house.facade, undefined);
+  assert.equal(house.wallColour, undefined);
+  const mapped = make({ building: 'house', 'roof:colour': 'red', 'building:colour': '#aabbcc' });
+  assert.equal(mapped.roofColour, '#a4453a');
+  assert.equal(mapped.wallColour, '#aabbcc');
+  assert.equal(mapped.facade, 'plaster', 'a material that shows the mapped colour');
+  assert.equal(make({ building: 'church' }).facade, 'town');
+  assert.equal(make({ building: 'church' }, 'osm-w1').roofColour, buildingModel('osm-w1', { building: 'church' }, [square(12, 8)], ground, 1)!.roofColour, 'a church keeps its roof');
+  const big = (tags: Record<string, string>) => swissModel('osm-w4', { 'roof:shape': 'gabled', ...tags }, [square(40, 20)], ground, 1)!;
+  assert.equal(big({ building: 'yes' }).facade, 'plaster', 'a large house is no hall');
+  assert.equal(big({ building: 'house', 'roof:shape': 'flat' }).facade, 'plaster', 'also with a flat roof');
+  assert.equal(big({ building: 'warehouse' }).facade, undefined, 'a hall the map build chooses');
+  const many = Array.from({ length: 200 }, (_, i) => make({ building: 'house' }, `osm-w${i}`));
+  const flat = many.filter((m) => m.roofs.every((r) => r[0]!.every((p) => p[2] === r[0]![0]![2]))).length;
+  assert.ok(flat > 10 && flat < 55, `${flat} flat roofs of 200`);
+  const reds = many.filter((m) => {
+    const [r, g] = [1, 3].map((i) => Number.parseInt(m.roofColour!.slice(i, i + 2), 16));
+    return r! - g! > 35;
+  });
+  assert.equal(reds.length, 0, 'no tile red');
 });
 
 // ---- roads
@@ -682,6 +708,19 @@ test('extracts of neighbouring blocks merge into one, whatever their order', () 
   for (const parts of [[moved, b], [b, moved]]) {
     const x = mergeExtracts(parts);
     assert.deepEqual([[...x.ways.keys()], x.positions.get(2), x.nodes.find((n) => n.id === 2)!.tags], [[7, 8], [1.5, 0], { ref: '9' }]);
+  }
+});
+
+test('the objects of a block have the date of its own extract', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'osm-dates-'));
+  try {
+    const file = path.join(dir, 'x.osm.pbf');
+    await writeFile(file, blob('OSMHeader', [...varint(32 * 8), ...varint(1577836800)]));
+    const extracts = [{ file, date: '2026-02-03', block: '2592-1200' }, { file, date: '2026-02-05', block: '2608-1200' }];
+    const dateOf = async (list: { file: string; date?: string; block?: string }[], block: string) => (await readBlock(list, block, [0, 0, 1, 1], LV95)).date;
+    assert.deepEqual([await dateOf(extracts, '2592-1200'), await dateOf(extracts, '2608-1200'), await dateOf([{ file }], '2608-1200')], ['2026-02-03', '2026-02-05', '2020-01-01T00:00:00.000Z']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
