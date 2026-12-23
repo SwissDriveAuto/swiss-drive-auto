@@ -49,6 +49,7 @@ import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN } from '../ro
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
 import { readRoads, roadRowsInRect } from '../road-rows.ts';
 import { classWidthOf, clipPolyline, coverBuried, roadsOf, type RoadLine } from '../roads.ts';
+import { layTunnelLanes } from '../tunnel-lanes.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
@@ -462,6 +463,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     return g ? sample(g, e, n) : Number.NaN;
   };
   coverBuried(read.lines, heightAt);
+  const lanes = layTunnelLanes(read.lines);
   const net = buildRoadNetwork(read.lines, area, { heightAt, portals: read.portals });
   const ownCells = inRects(def.cells.map((c) => c.rect));
   // past the region's road tiles the national network draws the rest of a tunnel, with arches
@@ -498,7 +500,7 @@ async function roadsJob(def: Extract<JobDef, { kind: 'roads' }>, ctx: JobContext
     bytes: tunnelsJson.length,
     features: read.features,
     skipped: read.skipped,
-    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length, ...roofs },
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length, ...roofs, ...lanes },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,
@@ -578,6 +580,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
   };
   const tRead = performance.now();
   coverBuried(read.lines, heightAt);
+  const lanes = layTunnelLanes(read.lines);
   // the local roads a carriageway meets are not drawn here, but it lies where they are, as in the detailed build
   const beside = roadsOf(rowsAtEnds(gpkg, read.lines.filter((l) => l.axisOffset !== 0).map((l) => l.points), SPLIT_REACH), { tunnels: true }).lines.filter((l) => l.axisOffset === 0);
   const net = buildRoadNetwork(read.lines, pad(ctx.national.extent, NETWORK_MARGIN), { heightAt, detailedAt, beside, portals: read.portals, profileTolerance: NATIONAL_PROFILE_TOLERANCE });
@@ -608,7 +611,7 @@ async function nationalRoadsJob(def: Extract<JobDef, { kind: 'roads-national' }>
     main: sel.main,
     kept: kept.length,
     skipped: read.skipped,
-    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length },
+    tunnels: { lines: tunnels.lines, length: tunnels.length, portals: tunnels.portals.length, ...lanes },
     lines: net.lines.length,
     junctions: net.nodes.filter((n) => n.patch).length,
     shards,

@@ -54,7 +54,7 @@ function structures(net: RoadNetwork): { lines: number[]; cut: boolean }[] {
   return out;
 }
 
-const archOf = (l: NetLine) => tubeSection(l.width, l.ext - l.hw);
+const archOf = (l: NetLine) => tubeSection(l.width, l.ext - l.hw, undefined, l.walkway);
 
 interface Cover {
   low: boolean;

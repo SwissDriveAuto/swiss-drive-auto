@@ -58,6 +58,12 @@ export function sharedEdges(cells: readonly Rect[]): Edge[] {
   return [...out.values()];
 }
 
+/** Whether a road crosses an edge that another import may share: that one may not know where the road leads, so both leave it as it is. */
+export function crossesEdge(cells: readonly Rect[]): (row: Row) => boolean {
+  const edges = sharedEdges(cells);
+  return ({ line }) => !!line && edges.some((e) => crossings(line, e).length > 0);
+}
+
 const boxOf = ({ axis, at, from }: Edge, by: number): Rect =>
   axis === 0 ? { minE: at - by, minN: from - by, maxE: at + by, maxN: from + CELL_SIZE + by } : { minE: from - by, minN: at - by, maxE: from + CELL_SIZE + by, maxN: at + by };
 

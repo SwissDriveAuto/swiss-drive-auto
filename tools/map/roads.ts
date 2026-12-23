@@ -108,7 +108,7 @@ export interface RoadLine {
   kind: string;
   surface: RoadSurface;
   width: number;
-  /** The width of its class, where `width` was measured in the cadastral survey; it still says the road's markings, surface and rank. */
+  /** The width of its class, where `width` was measured in the cadastral survey or is that of a tunnel with two lanes (tunnel-lanes.ts); it still says the road's markings, surface and rank. */
   classWidth?: number;
   /** How `width` was found, where it was measured. */
   widthSource?: WidthSource;
@@ -121,6 +121,10 @@ export interface RoadLine {
   /** A gallery or an underpass (swissTLM3D `kunstbaute`): a tunnel line where the ground lies over it (`coverBuried`). */
   covered?: 'gallery' | 'underpass';
   markings: MarkingStyle;
+  /** One carriageway of a road with separated carriageways, or a one-way road. */
+  oneWay?: boolean;
+  /** In a tunnel: the room between the verge and the wall, m, where it is not TUBE_WALKWAY (tunnel-lanes.ts). */
+  walkway?: number;
   /** Part of a motorway or an expressway with surveyed heights: a carriageway, a ramp, an access road, a service area. */
   motorway?: boolean;
   /** A swissTLM3D connector: no road, only ties the lines at its ends together (road-connectors.ts merges it into them). */
@@ -214,6 +218,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
   if (measured) Object.assign(line, { width: measured.width, classWidth: width, widthSource: measured.source });
   if (tunnel) line.tunnel = true;
+  if ((tunnel || (a.kunstbaute && COVERED[a.kunstbaute])) && a.richtungsgetrennt === 'Wahr') line.oneWay = true;
   if (isSurveyedMotorway(a)) line.motorway = true;
   if (isConnector(a)) line.connector = true;
   const covered = a.kunstbaute ? COVERED[a.kunstbaute] : undefined;
