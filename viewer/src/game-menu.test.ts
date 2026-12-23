@@ -46,6 +46,7 @@ function game() {
     pages: () => slots.get('menu.pages'),
     openPage: (p) => settings.openPage(p),
     openSettings: () => settings.open(),
+    panelOpen: () => settings.isOpen,
     toggleSettings: () => settings.toggle(),
     onToggle: pause,
   });
@@ -269,6 +270,123 @@ test('a page whose onShow throws still opens', () => {
     console.error = error;
   }
   assert.equal(g.settings.isOpen, true);
+});
+
+/** A page with these elements in it, open; `behind` counts the keys that reach the game. */
+function openWith(...nodes: FakeNode[]) {
+  const g = game();
+  const a = g.page('a');
+  (a.content as unknown as FakeNode).append(...nodes);
+  g.slots.add('menu.pages', a);
+  g.settings.openPage(a);
+  const [first, last] = g.panel.all().filter((n) => n.tag === 'span' && n.tabIndex === 0 && !n.className && !n.textContent) as [FakeNode, FakeNode];
+  const close = g.panel.all().find((n) => n.className === 'panel-close')!;
+  const box = g.panel.children[0]!;
+  return { ...g, a, first, last, close, box };
+}
+const node = (tag: string, props: Partial<FakeNode> = {}) => Object.assign(new FakeNode(tag), props);
+
+test('Tab goes round in a page, past a button that takes no focus; the menu does not open over the page', () => {
+  const field = node('input', { type: 'text' });
+  const g = openWith(field, node('button', { refuses: true }));
+  // the browser moves on from the last control to the stop at the panel's end
+  field.focus();
+  g.last.focus();
+  assert.equal(dom.focused, g.close);
+  g.first.focus();
+  assert.equal(dom.focused, field);
+  field.blur();
+  g.first.focus();
+  assert.equal(dom.focused, g.close, 'from outside: in at the top');
+  g.gear.focus();
+  dom.press('Enter');
+  assert.equal(g.menu.isOpen, false);
+  assert.equal(g.settings.isOpen, true);
+});
+
+test('up and down scroll a page without controls, with the keys and the gamepad', () => {
+  const g = openWith(node('p'));
+  g.box.scrollMax = 200;
+  g.box.box = () => ({ top: 0, bottom: 400 });
+  dom.press('ArrowDown');
+  assert.equal(g.box.scrollTop, 80);
+  pad = hold();
+  g.settings.update(1);
+  pad = hold(13);
+  g.settings.update(2);
+  assert.equal(g.box.scrollTop, 160);
+  dom.press('ArrowDown');
+  dom.press('ArrowDown');
+  assert.equal(g.box.scrollTop, 200);
+  for (let i = 0; i < 3; i++) dom.press('ArrowUp');
+  assert.equal(g.box.scrollTop, 0);
+  dom.press('ArrowUp');
+  assert.equal(dom.focused, g.close);
+});
+
+test('a control out of view is scrolled to before it takes the focus', () => {
+  const near = node('button');
+  const far = node('button');
+  const g = openWith(near, far);
+  g.box.scrollMax = 500;
+  g.box.box = () => ({ top: 0, bottom: 400 });
+  near.box = () => ({ top: 60 - g.box.scrollTop, bottom: 80 - g.box.scrollTop });
+  far.box = () => ({ top: 500 - g.box.scrollTop, bottom: 520 - g.box.scrollTop });
+  dom.press('ArrowDown');
+  assert.equal(dom.focused, near);
+  dom.press('ArrowDown');
+  assert.equal(dom.focused, near);
+  assert.equal(g.box.scrollTop, 80);
+  dom.press('ArrowDown');
+  dom.press('ArrowDown');
+  assert.equal(dom.focused, far);
+});
+
+test('fields and widgets of a page keep the arrows; buttons, links and checkboxes give them', () => {
+  const kept = [node('input', { type: 'number' }), node('input', { type: 'radio' }), node('input', { type: 'date' }), node('input', { type: 'text' }), node('textarea'), node('select'), node('div'), node('button')];
+  kept.at(-1)!.setAttribute('role', 'option');
+  const given = [node('button'), node('a'), node('input', { type: 'checkbox' })];
+  openWith(...kept, ...given);
+  for (const n of [...kept, ...given]) {
+    n.focus();
+    assert.equal(dom.press('ArrowUp').defaultPrevented, given.includes(n), `${n.tag} ${n.type}`);
+  }
+});
+
+test('a comma typed in a page stays there, also inside a shadow root', () => {
+  const field = node('textarea');
+  const host = node('div');
+  const g = openWith(field, host);
+  field.focus();
+  dom.press('Comma');
+  host.focus();
+  dom.press('Comma', { inner: node('input', { type: 'text' }) });
+  assert.equal(g.title(), 'Page a');
+  dom.press('Comma');
+  assert.equal(g.title(), 'Settings');
+});
+
+test('Ctrl and Cmd keys reach the page, not the game behind it, and stay the browser’s', () => {
+  const field = node('textarea');
+  const g = openWith(field);
+  let heard = 0;
+  field.addEventListener('keydown', () => heard++);
+  field.focus();
+  for (const init of [{ ctrlKey: true }, { metaKey: true }]) {
+    const e = dom.press('KeyZ', init);
+    assert.deepEqual([e.stopped, e.defaultPrevented], [true, false]);
+  }
+  assert.equal(heard, 2);
+  field.blur();
+  assert.equal(dom.press('KeyZ', { ctrlKey: true }).stopped, true, 'also with the focus nowhere');
+  g.settings.close();
+  assert.equal(dom.press('KeyZ', { ctrlKey: true }).stopped, false);
+});
+
+test('settings that are drawn again leave a page that took their place alone', () => {
+  const g = openWith(node('p'));
+  (g.settings as unknown as { render(): void }).render();
+  assert.ok(holds(g, g.a));
 });
 
 test('menuStep: around the ends, from no entry, and other keys', () => {

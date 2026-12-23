@@ -465,6 +465,9 @@ kbd {
 .settings-panel:focus {
   outline: none;
 }
+.settings-panel.menu-page {
+  scroll-padding-top: 64px;
+}
 .settings-panel.menu-page .settings-head {
   justify-content: space-between;
 }

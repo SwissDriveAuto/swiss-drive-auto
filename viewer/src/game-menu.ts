@@ -19,6 +19,8 @@ export interface GameMenuHost {
   openSettings(): void;
   /** The gear, without pages: opens the settings, or closes them. */
   toggleSettings(): void;
+  /** Whether the settings or a page are open: the menu does not open over them. */
+  panelOpen(): boolean;
   /** The menu opened or closed. */
   onToggle(open: boolean): void;
   /** The browser's gamepads (tests pass their own). */
@@ -126,7 +128,7 @@ export class GameMenu {
   }
 
   open(byKeyboard = false): void {
-    if (this.isOpen || !this.hasPages) return;
+    if (this.isOpen || !this.hasPages || this.host.panelOpen()) return;
     this.byKeyboard = byKeyboard;
     this.root.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');

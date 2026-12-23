@@ -9,11 +9,18 @@ export class FakeEvent {
   target: FakeNode | undefined;
   relatedTarget: FakeNode | null = null;
   code = '';
+  ctrlKey = false;
+  metaKey = false;
+  /** Set for a press inside a shadow root: the element it is really on. */
+  inner: FakeNode | undefined;
   defaultPrevented = false;
   stopped = false;
   constructor(type: string, init: Partial<FakeEvent> = {}) {
     this.type = type;
     Object.assign(this, init);
+  }
+  composedPath(): (FakeNode | undefined)[] {
+    return [this.inner ?? this.target];
   }
   preventDefault(): void {
     this.defaultPrevented = true;
@@ -48,15 +55,42 @@ export class FakeNode extends FakeTarget {
   hidden = false;
   disabled = false;
   tabIndex = 0;
-  scrollTop = 0;
+  /** A box for `getBoundingClientRect`, set by a test. */
+  box: () => { top: number; bottom: number } = () => ({ top: 0, bottom: 0 });
+  /** How far the element can scroll. */
+  scrollMax = 0;
+  private scrolled = 0;
+  isContentEditable = false;
+  /** Refuses the focus, as a button in a disabled group. */
+  refuses = false;
   dataset: Record<string, string> = {};
   /** Laid out (the settings page skips controls that are not). */
-  readonly offsetParent = {};
+  get offsetParent(): object | null {
+    return this.hidden || (this.parent && !this.parent.offsetParent) ? null : {};
+  }
   constructor(tag: string) {
     super();
     this.tag = tag;
   }
 
+  get tagName(): string {
+    return this.tag.toUpperCase();
+  }
+  get scrollTop(): number {
+    return this.scrolled;
+  }
+  set scrollTop(v: number) {
+    this.scrolled = Math.max(0, Math.min(this.scrollMax, v));
+  }
+  getBoundingClientRect() {
+    return this.box();
+  }
+  /** Whether `other` comes before (2) or after (4) this element in the page. */
+  compareDocumentPosition(other: FakeNode): number {
+    if (other === this) return 0;
+    const all = page.body.all();
+    return all.indexOf(other) < all.indexOf(this) ? 2 : 4;
+  }
   get classList() {
     const has = () => new Set(this.className.split(' ').filter(Boolean));
     return {
@@ -138,10 +172,12 @@ export class FakeNode extends FakeTarget {
   }
   scrollIntoView(): void {}
   focus(): void {
-    if (!this.isConnected || page.activeElement === this) return;
+    if (!this.isConnected || this.refuses || this.hidden || page.activeElement === this) return;
     const before = page.activeElement;
     page.activeElement = this;
     before.dispatch(new FakeEvent('focusout', { relatedTarget: this }));
+    const e = new FakeEvent('focus', { target: this, relatedTarget: before === page.body ? null : before });
+    this.handle(e, false);
   }
   blur(): void {
     if (page.activeElement === this) page.activeElement = page.body;
@@ -175,9 +211,9 @@ page.activeElement = page.body;
 
 /** Puts the small page in place of the browser's globals; returns its body and what tests do with it. */
 export function fakePage() {
-  // `instanceof` checks of the modules: no element is one of the special kinds
-  class Other {}
-  Object.assign(globalThis, { document: page, window: win, HTMLElement: FakeNode, HTMLInputElement: Other, HTMLSelectElement: Other, HTMLTextAreaElement: Other, SVGSVGElement: FakeNode });
+  // `instanceof` checks of the modules: a kind of element is its tag
+  const kind = (tag: string) => class { static [Symbol.hasInstance](n: unknown) { return n instanceof FakeNode && n.tag === tag; } };
+  Object.assign(globalThis, { document: page, window: win, HTMLElement: FakeNode, HTMLInputElement: kind('input'), HTMLSelectElement: kind('select'), HTMLTextAreaElement: kind('textarea'), Node: { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 }, SVGSVGElement: FakeNode });
   return {
     body: page.body,
     get focused() {

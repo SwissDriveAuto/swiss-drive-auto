@@ -209,6 +209,7 @@ link.addEventListener('click', () => ctx.openMenuPage?.('profile'));
 - The panel has the focus when a page opens. A page that wants it in a field sets it in `onShow`, which runs after that.
 - The vehicle and the walker get no input while the menu or a page is open; the game itself goes on.
 - Keyboard: Enter, Space or the down arrow on the button opens the menu; the arrows, Home and End move, Enter chooses, Escape closes, and the focus goes back to the button. After a click or on the gamepad nothing keeps the focus, so that Space stays the handbrake. The comma key still opens the settings directly, also from the menu and from a page (in a text field it types a comma).
+- Up and down move the focus from buttons, links and checkboxes, and scroll the page where the next control is out of view or there is none. Every other field or widget keeps the arrows. Tab stays in the page. Ctrl and Cmd keys go to the page's content and the browser, not to the game.
 - Gamepad: holding Menu still opens the settings directly. There, or on a page, Menu goes to the menu instead of closing; the d-pad or the left stick moves, A chooses, B closes.
 - `openMenuPage(id)` closes the map and an open "All times" or "Players" dialog first, and takes the place of the settings or of another page. The page opens behind a `beforeStart` screen and the loading screen, so call it once the game shows, for example on `worldReady`.
 - Removing an entry (the function `slot` returned) takes it out of the open menu, and closes its page when it is open; the last one brings the gear back.

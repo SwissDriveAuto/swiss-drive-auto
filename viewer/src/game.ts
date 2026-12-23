@@ -266,6 +266,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const locale = await useLocale(options.locale ?? gameLocale(settingsStorage));
   container.classList.add('yourmap-game');
   container.innerHTML = gameMarkup();
+  /** The game's own screen behind a plugin's menu page: it takes no focus while the page shows (the notes are still read out). */
+  const behindPage = ([...container.children] as HTMLElement[]).filter((e) => e.id !== 'message');
   /** An element of the game's markup, by id. */
   const $ = <T extends HTMLElement = HTMLElement>(id: string): T => container.querySelector<T>(`#${id}`)!;
   const app = $('app');
@@ -658,6 +660,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       container.classList.remove('settings-open');
       menu.returnFocus();
     },
+    onPage(shown) {
+      for (const e of behindPage) e.inert = shown;
+    },
     menu: { get hasPages() { return menu.hasPages; }, open: () => menu.open() },
     ...(features.removals && userStore ? { removed: removedTab } : {}),
     ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
@@ -671,6 +676,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     pages: () => plugins.slots.get('menu.pages'),
     openPage: (page) => settingsPage.openPage(page),
     openSettings: () => settingsPage.open(),
+    panelOpen: () => settingsPage.isOpen,
     toggleSettings: () => settingsPage.toggle(),
     onToggle(open) {
       if (open && document.pointerLockElement) document.exitPointerLock();

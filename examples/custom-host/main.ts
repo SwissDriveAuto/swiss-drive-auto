@@ -1,9 +1,10 @@
 /**
  * A second app on the engine: the template for a host of your own (viewer/ENGINE.md). It imports only the public API
  * (`your-map-your-rules/engine`), keeps races in memory (`MemoryUserStore`: gone on reload), and adds one plugin with a
- * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in the start panel, a box after a finish, a corner line, a log of every
- * finish, and made-up race stats and leaderboards (a host's server would give real ones): a Plays column in the races
- * list, an "All times" dialog with a tab of its own, and a "Popular" tab built with the engine's `raceTable`.
+ * menu page (a profile, beside "Settings" in the menu at the top right), a settings page, a button per race, a line in
+ * the start panel, a box after a finish, a corner line, a log of every finish, and made-up race stats and leaderboards
+ * (a host's server would give real ones): a Plays column in the races list, an "All times" dialog with a tab of its own,
+ * and a "Popular" tab built with the engine's `raceTable`.
  */
 import {
   FIRST_PLAYER,

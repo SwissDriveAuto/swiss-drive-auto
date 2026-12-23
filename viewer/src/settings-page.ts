@@ -58,6 +58,8 @@ export interface SettingsHost {
   layout(): ReadonlyMap<string, string> | undefined;
   onOpen(): void;
   onClose(): void;
+  /** A host's menu page shows (or no longer): what is behind it takes no focus meanwhile. */
+  onPage?(shown: boolean): void;
   /** The "Removed objects" tab's content (removal-tool.ts), when there is a world package. */
   removed?: HTMLElement;
   /** Choices known only at run time (the recorded engine sounds), by option. */
@@ -85,7 +87,9 @@ type Pad = PadState & { id?: string; mapping?: string };
 const CAPTURE_MS = 6000;
 /** What takes the focus: on the settings page, and on a host's menu page, which may hold anything. */
 const FOCUSABLE = 'button, input, select, summary';
-const PAGE_FOCUSABLE = `${FOCUSABLE}, textarea, a[href], [tabindex]:not([tabindex="-1"]), [contenteditable="true"]`;
+const PAGE_FOCUSABLE = `${FOCUSABLE}, textarea, a[href], iframe, audio[controls], video[controls], [tabindex], [contenteditable]:not([contenteditable="false"])`;
+/** How far an arrow key or the pad scrolls a menu page, px. */
+const SCROLL_STEP = 80;
 /** An axis counts as moved when it is this far from where it rested when the capture began. */
 const AXIS_CAPTURE = 0.6;
 
@@ -172,8 +176,15 @@ const button = (text: string, onClick: () => void, className = '', title = ''): 
   return b;
 };
 
-/** Whether an element of a host's page needs the arrow keys and the comma itself (several lines of text, a list of choices). */
-const usesArrows = (e: EventTarget | null): boolean => e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement || (e instanceof HTMLElement && e.isContentEditable);
+/** What a key press is really on: inside a shadow root too, where `target` and `document.activeElement` are only its host. */
+const keyTarget = (e: KeyboardEvent): EventTarget | null => e.composedPath()[0] ?? e.target;
+/** Whether a comma is typed into this element of a host's page (or picks in it). */
+const takesText = (e: EventTarget | null): boolean => e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement || (e instanceof HTMLElement && e.isContentEditable);
+/** Whether up and down do nothing of their own on this element of a host's page, so that they may move the focus: a button, a link, a checkbox; not a field, a choice or a widget of the host's. */
+function leavesArrows(e: EventTarget | null): boolean {
+  if (!(e instanceof HTMLElement) || !['button', 'link', 'checkbox', null].includes(e.getAttribute('role'))) return false;
+  return ['BUTTON', 'A', 'SUMMARY'].includes(e.tagName) || (e instanceof HTMLInputElement && ['button', 'submit', 'reset', 'checkbox'].includes(e.type));
+}
 
 function readPad(): Pad | undefined {
   try {
@@ -208,6 +219,9 @@ export class SettingsPage {
   private readonly closePage: HTMLButtonElement;
   /** The host's menu page shown instead of the settings. */
   private page: PluginPage | undefined;
+  private readonly head: HTMLElement;
+  /** The first and last stop of Tab on a menu page: they pass the focus on, so it goes round in the panel whatever the page holds. */
+  private readonly edges: readonly [HTMLElement, HTMLElement];
   private readonly tabs = new Map<Tab, HTMLButtonElement>();
   private readonly tabBar: HTMLElement;
   /** Aborted by `dispose`: removes the window listener. */
@@ -250,12 +264,16 @@ export class SettingsPage {
         ),
       ),
     );
-    this.panel = el(
-      'div',
-      { className: 'settings-panel' },
-      el('div', { className: 'settings-head' }, this.title, tabBar, this.closeSettings),
-      this.body,
-      this.bottom,
+    this.head = el('div', { className: 'settings-head' }, this.title, tabBar, this.closeSettings);
+    this.edges = [el('span', { tabIndex: 0, hidden: true }), el('span', { tabIndex: 0, hidden: true })];
+    this.panel = el('div', { className: 'settings-panel' }, this.edges[0], this.head, this.body, this.bottom, this.edges[1]);
+    this.edges.forEach((edge, i) =>
+      edge.addEventListener('focus', (e) => {
+        // from inside the panel: round to the other end; from outside: in at this end
+        const inside = this.panel.contains(e.relatedTarget as Node | null);
+        const items = this.focusable();
+        this.focusFirst(inside === (i === 0) ? items.reverse() : items);
+      }),
     );
     // a menu page without a control of its own: the panel takes the focus
     this.panel.tabIndex = -1;
@@ -266,6 +284,8 @@ export class SettingsPage {
     // clicks on the dimmed background close the page
     this.root.addEventListener('pointerdown', (e) => e.target === this.root && !this.dialog && !this.capture && this.close());
     window.addEventListener('keydown', (e) => this.onKey(e), { capture: true, signal: this.listening.signal });
+    // Ctrl and Cmd keys are the page's and the browser's: the game behind does not hear them (Ctrl+Z would undo in its race editor)
+    this.root.addEventListener('keydown', (e) => this.page && (e.ctrlKey || e.metaKey) && e.stopPropagation());
     if (!host.storage) this.setStatus(t('settings.status.noStorage'), true);
   }
 
@@ -273,6 +293,7 @@ export class SettingsPage {
   dispose(): void {
     this.listening.abort();
     if (this.page) this.body.replaceChildren();
+    this.host.onPage?.(false);
     this.root.remove();
   }
 
@@ -342,6 +363,7 @@ export class SettingsPage {
   /** Shows the overlay, framed for `page` or for the settings. */
   private reveal(page: PluginPage | undefined): void {
     this.page = page;
+    this.host.onPage?.(!!page);
     this.frame();
     if (!this.isOpen) {
       this.root.hidden = false;
@@ -359,6 +381,7 @@ export class SettingsPage {
     this.root.setAttribute('aria-label', title);
     this.panel.classList.toggle('menu-page', !!page);
     this.tabBar.hidden = this.bottom.hidden = !!page;
+    for (const edge of this.edges) edge.hidden = !page;
     const [now, before] = page ? [this.closePage, this.closeSettings] : [this.closeSettings, this.closePage];
     before.replaceWith(now);
     const menu = !!this.host.menu?.hasPages;
@@ -374,6 +397,7 @@ export class SettingsPage {
     // the host's content does not stay behind
     if (this.page) this.body.replaceChildren();
     this.page = undefined;
+    this.host.onPage?.(false);
     // nothing keeps the focus (the gear button would take Space or Enter meant for the viewer)
     (document.activeElement as HTMLElement | null)?.blur?.();
     this.host.onClose();
@@ -432,6 +456,8 @@ export class SettingsPage {
   }
 
   private render(): void {
+    // a plugin that hears of a changed setting may have opened its page in place of the settings
+    if (this.page) return;
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
     this.padView = undefined;
     const s = this.host.settings();
@@ -915,6 +941,12 @@ export class SettingsPage {
     if (!this.isOpen) return;
     // the keys of an input method (a name in another script) are its own
     if (this.page && e.isComposing) return;
+    if (this.page && (e.ctrlKey || e.metaKey)) {
+      // in the panel the page's own fields hear them first (the listener on `root`)
+      if (!this.root.contains(e.target as Node | null)) e.stopPropagation();
+      return;
+    }
+    const target = this.page ? keyTarget(e) : e.target;
     const c = this.capture;
     if (c) {
       e.preventDefault();
@@ -938,7 +970,7 @@ export class SettingsPage {
       else this.close();
       return;
     }
-    if (e.code === 'Comma' && !this.dialog && !(e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox') && !(this.page && usesArrows(e.target))) {
+    if (e.code === 'Comma' && !this.dialog && !(target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox') && !(this.page && takesText(target))) {
       e.preventDefault();
       // stopped here, or the viewer (no longer paused) would take the same key press and open the page again
       e.stopPropagation();
@@ -947,8 +979,12 @@ export class SettingsPage {
       else this.close();
       return;
     }
-    if (this.page && usesArrows(document.activeElement)) {
-      if (e.code === 'Tab') this.trapTab(e);
+    if (this.page) {
+      // Tab goes its own way, up to `edges`
+      const step = e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0;
+      if (!step || !(target === this.panel || target === document.body || leavesArrows(target))) return;
+      e.preventDefault();
+      this.movePage(step);
       return;
     }
     if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
@@ -959,7 +995,7 @@ export class SettingsPage {
     if (e.code === 'Tab') this.trapTab(e);
   }
 
-  /** Keeps Tab inside the page (or its open question). */
+  /** Keeps Tab inside the settings (or their open question); a menu page has `edges`. */
   private trapTab(e: KeyboardEvent): void {
     const items = this.focusable();
     if (!items.length) return;
@@ -975,16 +1011,50 @@ export class SettingsPage {
 
   private focusable(): HTMLElement[] {
     const scope = this.dialog?.root ?? this.panel;
-    return [...scope.querySelectorAll<HTMLElement>(this.page ? PAGE_FOCUSABLE : FOCUSABLE)].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !(this.dialog === undefined && x.closest('.settings-dialog')));
+    const shown = [...scope.querySelectorAll<HTMLElement>(this.page ? PAGE_FOCUSABLE : FOCUSABLE)].filter((x) => !(x as HTMLButtonElement).disabled && x.offsetParent !== null);
+    if (this.page) return shown.filter((x) => x.getAttribute('tabindex') !== '-1' && !this.edges.includes(x));
+    return shown.filter((x) => !(this.dialog === undefined && x.closest('.settings-dialog')));
   }
 
   private moveFocus(step: number): void {
+    if (this.page) return this.movePage(step);
     const items = this.focusable();
     if (!items.length) return;
     const i = items.indexOf(document.activeElement as HTMLElement);
     const next = items[(i < 0 ? 0 : i + step + items.length) % items.length]!;
     next.focus();
     next.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Up and down on a menu page: to the next control that way when it is in view, else the page scrolls. */
+  private movePage(step: number): void {
+    const panel = this.panel;
+    const active = panel.contains(document.activeElement) ? document.activeElement! : panel;
+    const which = step > 0 ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ahead = this.focusable().filter((x) => x !== this.closePage && active.compareDocumentPosition(x) & which);
+    // the × is the last stop upwards
+    if (step < 0) ahead.reverse().push(this.closePage);
+    // what shows of the content: below the title row, which stays
+    const top = this.head.getBoundingClientRect().bottom;
+    const bottom = panel.getBoundingClientRect().bottom;
+    // controls the page was scrolled past are not next
+    const next = ahead.filter((x) => (step > 0 ? x.getBoundingClientRect().bottom > top : x.getBoundingClientRect().top < bottom));
+    const inView = (x: HTMLElement) => (step > 0 ? x.getBoundingClientRect().top < bottom : x.getBoundingClientRect().bottom > top);
+    const before = panel.scrollTop;
+    if (this.focusFirst(next.filter(inView))) return;
+    panel.scrollTop += step * SCROLL_STEP;
+    if (panel.scrollTop === before) this.focusFirst(next);
+  }
+
+  /** Focuses the first of `items` that takes the focus (a button in a disabled group does not); false when none does. */
+  private focusFirst(items: readonly HTMLElement[]): boolean {
+    for (const x of items) {
+      x.focus();
+      if (document.activeElement !== x) continue;
+      x.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    return false;
   }
 
   private padDown(pad: Pad | undefined): string[] {
