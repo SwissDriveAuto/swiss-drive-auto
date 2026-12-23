@@ -15,14 +15,14 @@ import { formatBytes } from '../lib/format.ts';
 import { featuresChecksum, LOCAL_SRS, LV95_SRS, writePackage, type FeatureRow, type PackageContents, type SqlValue } from '../lib/geopackage-write.ts';
 import { pointInPolygon } from '../house/geometry.ts';
 import { pad, rectsOverlap, type Rect } from '../lib/geometry.ts';
-import { distance, footOf, type P } from '../lib/polyline.ts';
+import { distance, footOf, placeOn, type P } from '../lib/polyline.ts';
 import { featuresInRect } from '../map/geopackage.ts';
 import { ROADS_MARGIN } from '../map/road-margins.ts';
 import { boxOf, editedRows, NEW_ROAD_COLUMNS, NEW_ROADS_TABLE, OLD_ROADS_TABLE, type RoadEdits } from '../map/newer-roads.ts';
 import { sample } from '../map/raster.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
 import { ADDITIONS_COLLECTION, fingerprint, roadEntries, selectFiles, type RasterTile, type SourceFile } from '../map/sources.ts';
-import { OBJECT_KINDS, type PointKind } from '../map/world/objects-format.ts';
+import { CALMING, isCalming, OBJECT_KINDS, type CalmingKind, type PointKind } from '../map/world/objects-format.ts';
 import { Mosaic } from '../map/world/mosaic.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { cutOf } from '../osm-import/cut.ts';
@@ -44,6 +44,8 @@ export const additionsItem = (area: string): string => `osm-additions_${area}`;
 
 /** A crossing may lie this far from the middle of its road, m (as the build moves it, tools/map/world/objects.ts). */
 const CROSSING_REACH = 8;
+/** A table is straight: a stretch of road that is mapped as one and is longer than this is left out, m. */
+const LONGEST_TABLE = 25;
 /** An object with only a tunnel within this distance is in it, m. */
 const TUNNEL_REACH = 10;
 /** A traffic light is moved at most this far back from its place, m (tools/map/world/objects.ts). */
@@ -67,6 +69,29 @@ export function isMarked(t: Tags): boolean {
   const markings = t['crossing:markings'];
   if (markings) return markings !== 'no';
   return !t.crossing || !t.crossing.split(';').every((v) => UNMARKED.has(v.trim()));
+}
+
+/** What of `traffic_calming` lifts a vehicle. Of several values the first one here counts. */
+const CALMING_TAGS: readonly (readonly [string, CalmingKind])[] = [['table', 'speed-table'], ['choked_table', 'speed-table'], ['hump', 'speed-hump'], ['cushion', 'speed-cushion'], ['bump', 'speed-bump']];
+const calmingKind = (t: Tags): CalmingKind | undefined => {
+  const values = t.traffic_calming?.split(';').map((v) => v.trim());
+  return values && CALMING_TAGS.find(([v]) => values.includes(v))?.[1];
+};
+
+/** A size tag in metres, when it is between these; undefined else. */
+function metres(v: string | undefined, least: number, most: number): number | undefined {
+  const m = /^(\d+(?:[.,]\d+)?)\s*(m|cm)?$/.exec(v?.trim() ?? '');
+  const size = m ? Number(m[1]!.replace(',', '.')) / (m[2] === 'cm' ? 100 : 1) : 0;
+  return size >= least && size <= most ? size : undefined;
+}
+
+/** The sizes of a speed table and the like that are mapped and believable. The width of one that goes across the whole road is that of the road. */
+function calmingSize(kind: CalmingKind, t: Tags): Pick<MappedObject, 'length' | 'width' | 'height'> {
+  const { ramp, ...spec } = CALMING[kind];
+  const length = metres(t.length, 2 * ramp, LONGEST_TABLE);
+  const width = 'width' in spec ? metres(t.width, 1, 3) : undefined;
+  const height = metres(t.height, 0.02, 0.15);
+  return { ...(length ? { length } : {}), ...(width ? { width } : {}), ...(height ? { height } : {}) };
 }
 
 /** What stands beside the road and needs no road of its own, by its tags. */
@@ -93,16 +118,19 @@ export function compassOf(v: string | undefined): number | null {
   return /^\d{1,3}(\.\d+)?$/.test(v.trim()) && Number(v) <= 360 ? Number(v) % 360 : null;
 }
 
+/** The compass direction of a line that runs along (e, n), degrees from 0 to 180. */
+const compassLine = ([e, n]: P): number => (Math.round((Math.atan2(e, n) * 1800) / Math.PI + 3600) % 1800) / 10;
+
 /** The compass direction of a road at one of its nodes, degrees from 0 to 180: from the point before to the point after it. */
 function bearingAt(map: LocalMap, road: OsmRoad, node: number): number | null {
   const i = road.refs.indexOf(node);
   const [a, b] = [map.at(road.refs[Math.max(0, i - 1)]!), map.at(road.refs[Math.min(road.refs.length - 1, i + 1)]!)];
   if (!a || !b || (a[0] === b[0] && a[1] === b[1])) return null;
-  return (Math.round((Math.atan2(b[0] - a[0], b[1] - a[1]) * 1800) / Math.PI + 3600) % 1800) / 10;
+  return compassLine([b[0] - a[0], b[1] - a[1]]);
 }
 
 /** Why an object of the extract is not in the additions. */
-export type Dropped = 'tunnel' | 'no-road' | 'inside' | 'private' | 'double';
+export type Dropped = 'tunnel' | 'no-road' | 'inside' | 'private' | 'double' | 'long';
 
 export interface KindStats {
   /** In the area, without the margin round it. */
@@ -151,9 +179,9 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
   const lines = new SegmentIndex(tlm);
   const ways = new SegmentIndex(roads);
   const wide = pad(rect, ADDITIONS_MARGIN);
-  const crossings = new Set(map.osm.nodes.filter((x) => x.tags.highway === 'crossing').map((x) => x.id));
+  const onRoad = new Set(map.osm.nodes.filter((x) => x.tags.highway === 'crossing' || calmingKind(x.tags)).map((x) => x.id));
   const roadsAt = new Map<number, OsmRoad[]>();
-  for (const r of roads) for (const id of new Set(r.refs)) if (crossings.has(id)) roadsAt.set(id, [...(roadsAt.get(id) ?? []), r]);
+  for (const r of roads) for (const id of new Set(r.refs)) if (onRoad.has(id)) roadsAt.set(id, [...(roadsAt.get(id) ?? []), r]);
   const objects: MappedObject[] = [];
   const stats = Object.fromEntries(OBJECT_KINDS.map((k) => [k, { kept: 0, matched: 0, dropped: {} } satisfies KindStats])) as Additions['stats'];
   const drop = (kind: PointKind, p: P | undefined, why: Dropped): void => {
@@ -199,11 +227,29 @@ export function additionsOf(map: LocalMap, rows: readonly Record<string, unknown
     const kind = besideKind(x.tags);
     if (kind === 'fountain' && inBasin(p)) drop(kind, p, 'double');
     else if (kind) beside(kind, `n${x.id}`, x.tags, p);
-    if (x.tags.highway !== 'crossing') continue;
+    const calming = calmingKind(x.tags);
+    if (!onRoad.has(x.id)) continue;
     const on = (roadsAt.get(x.id) ?? []).filter(forCars);
-    if (!on.length) drop('crossing', p, 'no-road');
-    else if (on.every((r) => r.level === 'tunnel')) drop('crossing', p, 'tunnel');
-    else add('crossing', `n${x.id}`, p, { uuid: lineOf(p, on, lines, matcher)?.uuid ?? null, direction: bearingAt(map, on[0]!, x.id), marked: isMarked(x.tags) });
+    const why = !on.length ? 'no-road' : on.every((r) => r.level === 'tunnel') ? 'tunnel' : undefined;
+    const place = why ? undefined : { uuid: lineOf(p, on, lines, matcher)?.uuid ?? null, direction: bearingAt(map, on[0]!, x.id) };
+    if (x.tags.highway === 'crossing') {
+      if (place) add('crossing', `n${x.id}`, p, { ...place, marked: isMarked(x.tags) });
+      else drop('crossing', p, why!);
+    }
+    if (calming) {
+      if (place) add(calming, `n${x.id}`, p, { ...place, ...calmingSize(calming, x.tags) });
+      else drop(calming, p, why!);
+    }
+  }
+  // a stretch of road can be a table: the middle of it
+  for (const road of roads) {
+    if (calmingKind(road.tags) !== 'speed-table' || !forCars(road)) continue;
+    const length = road.pts.reduce((sum, q, i) => (i ? sum + distance(road.pts[i - 1]!, q) : 0), 0);
+    const { at, dir } = placeOn(road.pts, length / 2);
+    if (!inside(wide, ...at)) continue;
+    if (road.level === 'tunnel') drop('speed-table', at, 'tunnel');
+    else if (length > LONGEST_TABLE) drop('speed-table', at, 'long');
+    else add('speed-table', `w${road.way}`, at, { uuid: lineOf(at, [road], lines, matcher)?.uuid ?? null, direction: compassLine(dir), ...calmingSize('speed-table', road.tags), length: cm(Math.max(length, 2 * CALMING['speed-table'].ramp)) });
   }
   // a long bench or the basin of a fountain can be a way: the middle of it
   for (const w of map.osm.ways.values()) {
@@ -353,7 +399,7 @@ const roadTables = (c: RoadCut, newer: NewerCut): NonNullable<PackageContents['a
   ];
 };
 
-const objectRow = (o: MappedObject, srs: number): FeatureRow => ({ values: [o.kind, o.osm, o.uuid, o.direction, o.marked === null ? null : Number(o.marked), ...(o.kind === 'bus-stop' ? [Number(!!o.shelter), Number(!!o.bench)] : [null, null])], ...geometryBlob({ values: {}, point: [o.e, o.n] }, srs)! });
+const objectRow = (o: MappedObject, srs: number): FeatureRow => ({ values: [o.kind, o.osm, o.uuid, o.direction, o.marked === null ? null : Number(o.marked), ...(o.kind === 'bus-stop' ? [Number(!!o.shelter), Number(!!o.bench)] : [null, null]), o.length ?? null, o.width ?? null, o.height ?? null], ...geometryBlob({ values: {}, point: [o.e, o.n] }, srs)! });
 
 const areaRow = (a: MappedArea, srs: number): FeatureRow => ({ values: [a.kind, a.osm, Number(a.gravel), a.orientation, a.capacity], ...geometryBlob({ values: {}, polygons: a.polygons }, srs)! });
 const streetRow = (s: MappedStreet, srs: number): FeatureRow => ({ values: [s.osm], ...geometryBlob({ values: {}, line: s.pts.flatMap(([e, n]) => [e, n, NaN]) }, srs)! });
@@ -444,14 +490,14 @@ export async function cutAdditions(o: CutAdditionsOptions): Promise<ManifestEntr
 
 const percent = (part: number, all: number): string => `${all ? Math.round((part / all) * 100) : 0}%`;
 
-const NAMES: Readonly<Record<PointKind, string>> = { crossing: 'crossings', 'street-lamp': 'street lamps', 'traffic-light': 'traffic lights', bench: 'benches', fountain: 'fountains', 'bus-stop': 'bus stops' };
-const WHY: Readonly<Record<Dropped, string>> = { 'no-road': 'on no street', tunnel: 'in a tunnel', inside: 'indoors or on another floor', private: 'private', double: 'mapped twice' };
+const NAMES: Readonly<Record<PointKind, string>> = { crossing: 'crossings', 'street-lamp': 'street lamps', 'traffic-light': 'traffic lights', bench: 'benches', fountain: 'fountains', 'bus-stop': 'bus stops', 'speed-table': 'speed tables', 'speed-hump': 'speed humps', 'speed-bump': 'speed bumps', 'speed-cushion': 'speed cushions' };
+const WHY: Readonly<Record<Dropped, string>> = { 'no-road': 'on no street', tunnel: 'in a tunnel', inside: 'indoors or on another floor', private: 'private', double: 'mapped twice', long: `longer than ${LONGEST_TABLE} m` };
 
 /** The counts of a cut in words, for the log. */
 function summary({ stats, areas, streets, roads }: Additions): string {
   const kinds = OBJECT_KINDS.map((k) => {
     const { kept, matched, dropped } = stats[k];
-    const notes = [...(k === 'crossing' || k === 'traffic-light' ? [`${percent(matched, kept)} with their road`] : []), ...(Object.keys(dropped).length ? [`left out: ${(Object.keys(WHY) as Dropped[]).filter((w) => dropped[w]).map((w) => `${dropped[w]} ${WHY[w]}`).join(', ')}`] : [])];
+    const notes = [...(k === 'crossing' || k === 'traffic-light' || isCalming(k) ? [`${percent(matched, kept)} with their road`] : []), ...(Object.keys(dropped).length ? [`left out: ${(Object.keys(WHY) as Dropped[]).filter((w) => dropped[w]).map((w) => `${dropped[w]} ${WHY[w]}`).join(', ')}`] : [])];
     return `${kept} ${NAMES[k]}${notes.length ? ` (${notes.join('; ')})` : ''}`;
   });
   const all = Object.values(roads).reduce((a, r) => ({ stations: a.stations + r.stations, matched: a.matched + r.matched }), { stations: 0, matched: 0 });

@@ -218,6 +218,8 @@ export class RoadNetwork {
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
   /** Counts the files added and removed: who keeps what the network said looks again when it changed. */
   changes = 0;
+  /** What lies on the roads and lifts who is on them (speed-tables.ts): how much at (x, z), where the ground without it is at `y`, m. */
+  lift: ((x: number, z: number, y: number) => number) | undefined;
   private profiled = 0;
   /** Segments of low tunnels with a flat roof. */
   private boxes = 0;
@@ -618,7 +620,8 @@ export class RoadNetwork {
     // in a tunnel the deck is the ground, whatever the terrain far above
     const tube = this.tunnelAt(x, z, nearY, terrain, reach, level, airborne);
     if (tube) return tube.deck;
-    const ground = this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
+    const bare = this.topKnown ? this.top : this.openAt(x, z, nearY, terrain, reach);
+    const ground = bare !== undefined && this.lift ? bare + this.lift(x, z, bare) : bare;
     const slab = this.slabAt(x, z, nearY + LAND_REACH);
     return slab !== undefined && (ground === undefined || ground < slab) ? slab : ground;
   }

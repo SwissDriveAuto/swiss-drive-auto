@@ -240,6 +240,10 @@ Choose places that you know. Compare with the real road or with an official map.
 | J15 | Leave a motorway at an exit and enter it again at an entry, once at 120 km/h and once as fast as you can. Change between the lanes beside the ramp. | The slip lane begins and ends softly. You feel no step and no gap between the motorway, the slip lane, the barred area and the ramp. |
 | J16 | Stand in the slip lane of an exit and of an entry. Look at the lines, the arrows and the barred area. | They look like on a real motorway. You see early which lane leaves. |
 | J17 | Drive towards an exit at 300 km/h and look at the lines and the barred area far ahead. | They do not flicker, and the picture stays smooth. |
+| J18 | Settings, "World": switch on "Roundabouts and road humps". Drive over a speed table by car, at 30 and at 50 km/h. | The car goes up and down softly. It does not jump at the edge. |
+| J19 | Do J18 with the motorbike, and drive over a round hump or a cushion too. | You feel each one. The bike stays on the road and does not shake. |
+| J20 | Stop before a speed table with a zebra crossing and look at it from the side and from above. | You see that it is higher than the road. The crossing lies on top, the white triangles look real, and nothing flickers. |
+| J21 | Drive over a raised junction from each street. | The whole junction is one flat level. You feel only the ramps. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
@@ -360,6 +364,8 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 
 For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test-guide HOUSE_DIR=examples/sample-house MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev -- --port 5180`. Fly over an open field, press M, then "Edit map", "Your house".
 
+For H16, give the person only the guide and a map. It takes about half an hour.
+
 | No. | Do | You must see |
 |---|---|---|
 | H1 | Walk through all rooms and doors. | The rooms have the right size. You do not get stuck. |
@@ -377,6 +383,7 @@ For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test
 | H13 | Fly around the roof. Look at its edges, and at the walls under it. | The walls end at the roof. No gaps, and no wall comes through the roof. |
 | H14 | Place the house by hand with the mouse and with the keys. Save it, load the page again, walk in. | The house goes where you want, in small steps. The ground and the trees follow. After the reload it stands at the same place. |
 | H15 | Do H14 with a gamepad. | You find every step in the panel. Moving and turning feel right. |
+| H16 | Ask a person who is no programmer to follow [Build your own house](build-your-house.md), parts 1 and 2. Do not help. | The person walks through the sample house, also on the map. No step is missing or unclear. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 
