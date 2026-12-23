@@ -17,6 +17,7 @@
 import { COLLAR_IN, collarOf, insideOpening, MAX_OPEN, OPENING_BELOW, portalLocal, portalSection, sectionOutline, tubeSection, type OpeningBox, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { Extent } from './roadnet.ts';
+import { isFitted } from './tunnel-fittings.ts';
 
 /** A point of a tube's line: its deck, the offset to its left (longer than 1 where the ends are mitred) and the distance along the line. */
 export interface Station {
@@ -71,6 +72,8 @@ export interface Tube {
   cover: Cover;
   /** Its bounds with its walls. */
   box: Extent;
+  /** A tunnel for cars with walkways and what belongs on its walls (tunnel-fittings.ts): the half width of its road with the verge, and whether that goes one way. */
+  fitted?: { road: number; oneWay: boolean };
 }
 
 /** A piece of wall seen from above, from (x0, z0) to (x1, z1), its lower and upper edge at both ends, and the side it faces (into the bore). */
@@ -243,7 +246,10 @@ export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
     if (!l.tunnel) return;
     const stations = stationsOf(l);
     if (stations.length < 2) return;
-    tubes.push({ line, sec: tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof, l.tunnel.walkway), stations, past: [0, 0], joint: [false, false], cover: () => undefined, box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } });
+    const sec = tubeSection(l.width, l.shoulder ?? 0, l.tunnel.roof, l.tunnel.walkway);
+    // (only the bore of a carriageway has a walkway of its own)
+    const oneWay = l.tunnel.walkway !== undefined || (!!l.lanes && !(l.lanes[0] && l.lanes[1]));
+    tubes.push({ line, sec, ...(isFitted(l, sec) ? { fitted: { road: l.width / 2 + (l.shoulder ?? 0), oneWay } } : {}), stations, past: [0, 0], joint: [false, false], cover: () => undefined, box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0 } });
   });
   if (!tubes.length) return tubes;
   const near = (a: { x: number; y: number; z: number }, x: number, y: number, z: number) => Math.hypot(a.x - x, a.z - z) <= JOINT_PLAN && Math.abs(a.y - y) <= JOINT_HEIGHT;
@@ -491,7 +497,7 @@ export function spacePush(covers: readonly Cover[], x: number, z: number, lo: nu
 }
 
 /** The point of a tube `s` m from its start or its end (`k`), and its distance along the line. */
-function pointAt(t: Tube, k: 0 | 1, s: number): Station {
+export function pointAt(t: Tube, k: 0 | 1, s: number): Station {
   const all = t.stations;
   const at = k ? all.at(-1)!.s - t.past[1] - s : all[0]!.s + t.past[0] + s;
   let i = 1;
