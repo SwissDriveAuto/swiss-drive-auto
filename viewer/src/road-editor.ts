@@ -47,7 +47,7 @@ export interface RoadEditorHost {
   /** Where all roads of the world come from, when that is one source. */
   source?(): RoadSource | undefined;
   /** Shows a box of the map whole, beside or below the panel (map-screen.ts `fit`). */
-  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { cover?: number; below?: number }): void;
+  fit?(box: { minX: number; minZ: number; maxX: number; maxZ: number }, opts: { minMpp?: number; cover?: number; below?: number }): void;
 }
 
 /** The road clicked last. */
@@ -270,7 +270,7 @@ export class RoadEditor implements MapOverlay {
         at.maxZ = Math.max(at.maxZ, n0 - n);
       }
     const panel = (this.panel.closest('.map-panel') ?? this.panel).getBoundingClientRect();
-    this.host.fit?.(at, panel.width ? { cover: panel.right, below: panel.bottom } : {});
+    this.host.fit?.(at, { minMpp: 1, ...(panel.width ? { cover: panel.right, below: panel.bottom } : {}) });
   }
 
   /** The icon buttons of a change, at the right of its row. */
