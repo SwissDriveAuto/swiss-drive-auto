@@ -81,7 +81,7 @@ import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, isPhone, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
+import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
@@ -348,9 +348,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- settings (before the renderer: its antialiasing, resolution and quality)
 
-  /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`) and without the key help and the frame rate, which would fill its screen; what is saved, or a visit's quality, wins. */
-  const deviceScreen = { coarsePointer: window.matchMedia('(pointer: coarse)').matches, width: window.screen.width, height: window.screen.height };
-  const defaults = defaultOptions(deviceQuality(deviceScreen), isPhone(deviceScreen));
+  /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`), and a device used with a finger without the key help and the frame rate, which would lie over the picture; what is saved, or a visit's quality, wins. */
+  const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+  const defaults = defaultOptions(deviceQuality({ coarsePointer, width: window.screen.width, height: window.screen.height }), coarsePointer);
   /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
   const storedSettings = loadSettings(settingsStorage, defaults);
   let settings: Settings = storedSettings.settings;

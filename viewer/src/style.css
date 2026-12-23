@@ -1837,6 +1837,10 @@ kbd {
   .settings-panel :is(.settings-head, .settings-bottom) {
     position: static;
   }
+  /* the pages wrap before they push the × out of the panel */
+  .settings-panel:not(.menu-page) .settings-tabs {
+    flex-wrap: wrap;
+  }
 }
 /* a phone held upright: those panels take the width, and leave the lower half to look at and to drag */
 @media (max-width: 599px) {
@@ -2013,6 +2017,10 @@ kbd {
     left: var(--edge-l);
     width: auto;
   }
+  /* leaning is for the keys and the gamepad */
+  .yourmap-game:has(#touch-controls:not([hidden])) #wheelie-meter {
+    display: none;
+  }
   /* a race's lines in the dashboard are higher than the minimap */
   .yourmap-game.driving #hud-left {
     top: calc(var(--edge-t) + 156px);
@@ -2085,6 +2093,18 @@ kbd {
     min-width: 0;
     max-width: min(400px, calc(100vw - var(--edge-l) - var(--edge-r) - 330px));
     max-height: calc(100dvh - var(--edge-t) - var(--edge-b) - 120px);
+  }
+  .yourmap-game #race-prompt {
+    padding: 6px 12px 8px;
+  }
+  .yourmap-game #race-prompt .race-prompt-title {
+    font-size: 18px;
+  }
+  /* under the minimap: the notes are under the ⚙ */
+  .yourmap-game #VRButton {
+    top: calc(var(--edge-t) + 116px);
+    right: auto;
+    left: var(--edge-l) !important;
   }
   .yourmap-game:has(#race-prompt:not([hidden]), #race-finished:not([hidden], :empty)) #hud-left {
     bottom: var(--controls);

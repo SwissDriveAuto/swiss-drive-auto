@@ -39,10 +39,9 @@ export interface DeviceScreen {
  * The quality while the player has not chosen one: a small touch screen (a phone) starts on the lowest, all others
  * (also a touch desktop, a tablet or a small desktop window) on `DEFAULT_QUALITY`.
  */
-export const deviceQuality = (screen: DeviceScreen): Quality => (isPhone(screen) ? 'lowest' : DEFAULT_QUALITY);
-
-/** A small screen used with a finger. */
-export const isPhone = ({ coarsePointer, width, height }: DeviceScreen): boolean => coarsePointer && Math.min(width, height) < SMALL_SCREEN;
+export function deviceQuality({ coarsePointer, width, height }: DeviceScreen): Quality {
+  return coarsePointer && Math.min(width, height) < SMALL_SCREEN ? 'lowest' : DEFAULT_QUALITY;
+}
 
 /** How far the lowest level shows the terrain, m: the streamer loads none beyond, and its fog ends just inside. */
 export const LOWEST_VIEW = 12000;

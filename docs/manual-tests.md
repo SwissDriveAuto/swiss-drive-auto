@@ -47,7 +47,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | [O](#o-streets-with-openstreetmap-data) | Streets with OpenStreetMap data | 15 min | A map built with `--osm` |
 | [T](#t-trains) | Trains | 15 min | A map with the layer `rails` |
 | [X](#x-across-the-swiss-border) | Across the Swiss border | 10 min | A map with a border strip |
-| [I](#i-screens-and-languages) | Screens and languages | 15 min | A phone; a second language |
+| [I](#i-screens-and-languages) | Screens and languages | 30 min | A phone, a tablet; a second language |
 | [G](#g-gamepad) | Gamepad | 15 min | A gamepad |
 | [V](#v-vr-headset) | VR headset | 15 min | A headset with a browser, for example a Quest |
 | [P](#p-two-players) | Two players | 10 min | A second person, a race |
@@ -319,6 +319,11 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 | I7 | With a keyboard that is not English: look at the keys in the help. | The names are the letters on your keyboard. |
 | I8 | Give the game to a person who does not know it. Say nothing. | After five minutes the person can drive and use the map. |
 | I9 | On a phone that never ran the game, open it and fly for a minute. Look at Settings, "Graphics". Tap a field and some small buttons. | The picture moves smoothly, the quality is "Lowest". The page does not zoom, and each tap hits. |
+| I10 | On a phone, land, walk, get into the car and drive for five minutes. Look around while you drive. | The thumbs find the stick and the pedals without looking. Steering is fine enough to stay on the road. |
+| I11 | On a phone, start a race from the map's list and finish it. Do it upright and sideways. | You need no key. No box is under your thumbs, the notch or the home bar. |
+| I12 | On a phone, hold the throttle and go to another app, or lock the screen. Come back. | The car rolls to a stop. The controls work at the next touch, and you hear the engine. |
+| I13 | On a phone, move and zoom the map with one and two fingers. Tap a destination. | The map stays under your fingers. A tap hits, and moving never sets a destination. |
+| I14 | On a tablet, walk, drive and use the map. | You reach all controls with your thumbs while you hold it. |
 
 ## G: Gamepad
 

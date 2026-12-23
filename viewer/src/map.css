@@ -794,4 +794,7 @@
   #map-screen .map-races:not(:has(.race-edit, .road-editor:not([hidden]))) {
     max-height: calc(100% - 100px);
   }
+  #map-screen:has(:is(.map-races, .object-editor):not(.collapsed, [hidden])) .map-side {
+    display: none;
+  }
 }

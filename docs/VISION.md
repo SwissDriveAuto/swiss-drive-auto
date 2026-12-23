@@ -13,7 +13,7 @@ Race, fly and explore the place you live, built from open map data. This page sa
 
 ### Play anywhere: VR headsets and phones
 
-The game runs in a browser, so it can run on more than a desktop. A WebXR mode for headsets exists but has not been tested on a device. Phones and tablets need touch controls and a lighter graphics setting.
+The game runs in a browser, so it can run on more than a desktop. A WebXR mode for headsets exists but has not been tested on a device. Phones start on a lighter graphics setting and have touch controls to walk, drive and race; the editors still need a mouse.
 
 ### One map, many engines (wanted: an Unreal Engine client)
 

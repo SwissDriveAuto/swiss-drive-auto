@@ -325,11 +325,11 @@ describe("a device's own default quality", () => {
   });
 });
 
-describe('the defaults of a phone', () => {
+describe('the defaults of a touch screen', () => {
   it('leave out the key help and the frame rate, and keep them when the player chose them', () => {
-    const phone = defaultOptions('lowest', true);
-    assert.deepEqual([phone.helpLevel, phone.showStats], [0, false]);
-    const { settings } = fromStored({ version: 1, options: { helpLevel: 2, showStats: true } }, phone);
+    const touch = defaultOptions('lowest', true);
+    assert.deepEqual([touch.helpLevel, touch.showStats], [0, false]);
+    const { settings } = fromStored({ version: 1, options: { helpLevel: 2, showStats: true } }, touch);
     assert.deepEqual([settings.options.helpLevel, settings.options.showStats], [2, true]);
   });
 });
