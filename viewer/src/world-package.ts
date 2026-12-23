@@ -727,7 +727,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), version: () => this.loadVersion + this.linesVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };

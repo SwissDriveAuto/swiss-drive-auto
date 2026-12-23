@@ -32,7 +32,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import { pad, pointsBox, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, pointsBox, type Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
@@ -60,11 +60,12 @@ import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { fitRoofs } from '../tunnel-roofs.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
-import { ADDITIONS_MARGIN, readObjects } from '../../osm-additions/format.ts';
+import { ADDITIONS_MARGIN, readAreas, readObjects, readParkingStreets } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { placeObjects, type SourceLine } from './objects.ts';
+import { placeParking, type ParkingCounts } from './parking.ts';
 import { OBJECTS_FILES, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectsFile } from './objects-format.ts';
 import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
@@ -126,8 +127,8 @@ export type JobDef =
   | { kind: 'rails'; /** The height grids in the cache are of this build. */ grids: boolean; /** The shards of the roads that the package has. */ shards: string[] }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
-  | { kind: 'objects'; id: string; rect: Rect; shard: string; additions: { file: string; date: string }[] }
-  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[] };
+  | { kind: 'objects'; id: string; rect: Rect; shard: string; /** The shards of the tile and those around it. */ around: string[]; additions: { file: string; date: string }[] }
+  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
 export interface LayerGrid {
@@ -1006,7 +1007,11 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const mapped = new Map(def.additions.flatMap((a) => readObjects(a.file, around)).map((o) => [`${o.kind} ${o.osm} ${o.direction} ${o.e} ${o.n}`, o]));
   const objects = [...mapped.values()];
   const dates = [...new Set(def.additions.map((a) => a.date))].sort();
-  const gpkg = objects.length && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const reach = pad(def.rect, OBJECTS_REACH);
+  const unique = <T extends { osm: string }>(read: (file: string) => T[]): T[] => [...new Map(def.additions.flatMap((a) => read(a.file)).map((o) => [o.osm, o])).values()];
+  const areas = unique((f) => readAreas(f, around)).filter((a) => a.kind === 'parking');
+  const streets = unique((f) => readParkingStreets(f, around));
+  const gpkg = (objects.length || areas.length) && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const sources = new Map<string, SourceLine[]>();
   const widths = widthsOf(ctx);
@@ -1014,15 +1019,31 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     for (const row of roadRowsInRect(gpkg, ['uuid'], pad(def.rect, OBJECTS_REACH), widths ? { widths } : {}) as { uuid: string; geom: Uint8Array }[])
       if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map(sourceLine));
   const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
-  const r = placeObjects({ rect: def.rect, origin: ctx.origin, objects, lines: (await loadShards([def.shard])).lines, sources, buildings });
+  const { lines } = await loadShards([def.shard]);
+  const placing = { origin: ctx.origin, lines, sources, buildings };
+  const r = placeObjects({ rect: def.rect, objects, ...placing });
+  let parking: ParkingCounts | undefined;
+  if (areas.length || streets.length) {
+    const optional = (table: string) => (gpkg ? featuresInRect(gpkg, table, [], reach, 'geom', { optional: true }) : []);
+    const stops = placeObjects({ rect: reach, objects: objects.filter((o) => o.kind === 'bus-stop'), ...placing }).objects.map((o) => [o.x + ctx.origin.e0, ctx.origin.n0 - o.z] as const);
+    const islands = (gpkg ? coverOf(ctx, gpkg) : undefined)?.areas(reach).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])) ?? [];
+    // a long strip belongs to the street at its middle, which can be in the next tile
+    const beyond = areas.some((a) => {
+      const b = boundingRect(a.polygons);
+      return b.minE < def.rect.minE || b.minN < def.rect.minN || b.maxE > def.rect.maxE || b.maxN > def.rect.maxN;
+    });
+    const cars = placeParking({ rect: def.rect, origin: ctx.origin, areas, streets, lines: beyond ? (await loadShards(def.around)).lines : lines, solid: [...buildings, ...islands], trees: optional('tlm_bb_einzelbaum').flatMap((t) => (t.geom instanceof Uint8Array ? parseGpkg(t.geom).points.map(([e, n]) => [e, n] as const) : [])), stops });
+    r.objects.push(...cars.objects);
+    parking = cars.counts;
+  }
   if (!r.objects.length) {
     // one from an earlier build
     await rm(path.join(ctx.out, file), { force: true });
-    return { files: [], bytes: 0, objects: 0, counts: r.counts, dates };
+    return { files: [], bytes: 0, objects: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
   }
   const json = JSON.stringify({ format: OBJECTS_FORMAT, version: OBJECTS_VERSION, objects: r.objects } satisfies ObjectsFile);
   await put(path.join(ctx.out, file), json);
-  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, dates };
+  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, ...(parking ? { parking } : {}), dates };
 }
 
 // ------------------------------------------------------------------ far buildings
@@ -1248,7 +1269,8 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     const ns = [b.c[1]!, b.c[3]!, b.c[5]!, b.c[7]!];
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
+  const areas = [...new Map((def.additions ?? []).flatMap((f) => readAreas(f, pad(def.rect, 20))).map((a) => [`${a.kind} ${a.osm}`, a])).values()];
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);
@@ -1360,7 +1382,7 @@ async function railsJob(def: Extract<JobDef, { kind: 'rails' }>, ctx: JobContext
   if (!rails) return { files: [], bytes: 0 };
   const json = JSON.stringify(rails.file);
   await put(path.join(ctx.out, RAILS_FILE), json);
-  return { files: [RAILS_FILE], bytes: json.length, ...rails.counts, ...(rails.skipped ? { skipped: rails.skipped } : {}) };
+  return { files: [RAILS_FILE], bytes: json.length, osm: rails.osm, ...rails.counts, ...(rails.skipped ? { skipped: rails.skipped } : {}) };
 }
 
 /** The map tiles of one block (a square of whole tiles of every map level). */

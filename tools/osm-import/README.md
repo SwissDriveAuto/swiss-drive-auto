@@ -142,7 +142,7 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 
 ## Design: OpenStreetMap additions to the Swiss maps
 
-Design for [issue #32](https://github.com/firepol-ai/your-map-your-rules/issues/32), December 2026. **Built so far:** `osm-cut`, the matching of the roads and the layer `objects` with crossings, street lamps, traffic lights, benches, fountains and bus stops (#43), and the viewer that draws them (#57, #157). The formats are in [tools/map/README.md](../map/README.md#openstreetmap-additions), the commands in [tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap). The rest is a plan. It says which OpenStreetMap (OSM) data goes into the Swiss blocks, how it is matched with swisstopo, and under which terms. It follows the order of sources of the [cadastral survey design](../../docs/cadastral-survey.md): swissTLM3D, then the survey, then OSM, then a rule. The numbers come from the OSM extract of 2026-12-20 and swissTLM3D 2026 (see "What was measured").
+Design for [issue #32](https://github.com/firepol-ai/your-map-your-rules/issues/32), December 2026. **Built so far:** `osm-cut`, the matching of the roads and the layer `objects` with crossings, street lamps, traffic lights, benches, fountains and bus stops (#43), street-side parking and squares (#112), and the viewer that draws them (#57, #157). The formats are in [tools/map/README.md](../map/README.md#openstreetmap-additions), the commands in [tools/blocks/README.md](../blocks/README.md#street-objects-from-openstreetmap). The rest is a plan. It says which OpenStreetMap (OSM) data goes into the Swiss blocks, how it is matched with swisstopo, and under which terms. It follows the order of sources of the [cadastral survey design](../../docs/cadastral-survey.md): swissTLM3D, then the survey, then OSM, then a rule. The numbers come from the OSM extract of 2026-12-20 and swissTLM3D 2026 (see "What was measured").
 
 ### Decided by the owner
 
@@ -321,7 +321,7 @@ This is our reading of the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/
 | What must a publisher do? | Name the licence and the ODbL layers in the block index. Offer the data behind the layers free of charge in a form a machine can read (ODbL 4.6). Painted ground tiles are not enough: they lose the outlines. So `publish` also uploads the additions file of the block and names it in the index, and the block index links the open build tools. Add no terms and no technical lock that takes this right away (ODbL 4.7). A login is allowed. |
 | What about a closed game? | Its own code and its other data stay closed. The ODbL layers do not. |
 
-For #58: the terms, the credit and the licence of OpenStreetMap are in `tools/lib/source-terms.ts` since #168, and `layerLicences` in `tools/blocks/publish.ts` names the ODbL layers in the block index; both work for blocks across the border. `publish` still has to read the `osm` key, not only `sources`, and only for the layers it uploads. The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `source-terms.ts`.
+Built (#168, #58): the terms, the credit and the licence of OpenStreetMap are in `tools/lib/source-terms.ts`; `publish` names the ODbL layers in the block index and uploads the source files behind them, as the world build records them in `osmFiles` ([tools/blocks/README.md](../blocks/README.md), "Data sources and credits"). The manifest may not hold a link (`checkNoLocalStrings`), so the link comes from `source-terms.ts`.
 
 ### First step
 
@@ -340,7 +340,7 @@ The issues say the same since 2026-12-22.
 |---|---|
 | #43 | It builds `osm-cut` and the matching of the roads, because a crossing needs its road. Start with crossings and lamps. No matching of objects with swisstopo: one source per kind. |
 | #42 | Needs the `osm-cut` and the matching of #43, and adds the attributes. Pavements also need the coverage grid of #144 and the switch per place of #111, else the rule paints a pavement where OSM says "no". Lanes and widths do not wait for these two. |
-| #112 | Needs the `osm-cut` of #43, and #144 for the squares. Parking counts everywhere, squares only where the survey has no data. |
+| #112 | **Built:** `areas.ts`, `world/parking.ts`. Needs the `osm-cut` of #43, and #144 for the squares. Parking counts everywhere, squares only where the survey has no data. |
 | #145 | The id covers more than the roads: see "Driving, arcade and realistic races". |
 | #147 | Needs the `osm-cut` of #43. Leave `barrier=wall` out. Plan the rule for motorways from the start: OSM has a guardrail beside about 5% of their length. Decide per edge (left, right, between the directions) and per stretch: the rule fills only a stretch of an edge without a mapped barrier, and joins it to the mapped one. |
 | #57 | No change. |

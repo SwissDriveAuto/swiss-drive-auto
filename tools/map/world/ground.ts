@@ -8,7 +8,7 @@
  * each surface among its 16 samples, so thin roads and streams fade instead
  * of breaking up in the coarse tiles. Order (later wins): ground around
  * buildings, pavements of town streets (../pavements.ts), paved yards of the survey, special areas, wetland, forest, scree and rock, snow and ice,
- * water areas, paved runways, aprons and platforms, road areas, pavements and traffic islands of the survey (survey-cover.ts; not over water),
+ * water areas, squares, pedestrian areas and parking of OpenStreetMap where the survey has no data (not over water), paved runways, aprons and platforms, road areas, pavements and traffic islands of the survey (survey-cover.ts; not over water),
  * streams, tracks and paths, paved roads.
  */
 import { pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../../lib/geometry.ts';
@@ -19,6 +19,7 @@ import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf,
 import { roadRowsInRect } from '../road-rows.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
+import type { MappedArea } from '../../osm-additions/format.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
 import { islandClass, ROAD_AREA_REACH, roadPlaces, yardClass, type NearRoad, type SurveyCover } from './survey-cover.ts';
 import { CLEARANCE_MAX, CLEARANCE_MAX_PIXEL, encodeClearance, GROUND_CHANNELS, GROUND_CLASS_IDS, GROUND_CLASSES, type GroundClass, type GroundTile } from './ground-format.ts';
@@ -251,12 +252,16 @@ export interface GroundSources {
   };
   /** The areas of the cadastral survey; where it has data, it decides what lies beside the streets, and around the buildings. */
   survey?: SurveyCover;
+  /** The areas of OpenStreetMap: they count where the survey does not decide, before the rule for pavements. */
+  areas?: readonly MappedArea[];
   /** Read the single trees too (the finest tiles). */
   trees: boolean;
 }
 
 export interface GroundStats {
   polygons: number;
+  /** Areas of OpenStreetMap. */
+  osm?: number;
   lines: number;
   buildings: number;
   trees: number;
@@ -500,6 +505,15 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
           raster.fillPolygon(flatRings(p), cls);
           stats.polygons++;
         }
+    }
+    if (src.areas) {
+      const greens = src.areas.filter((a) => a.kind === 'green').flatMap((a) => a.polygons);
+      const kept = (e: number, n: number): boolean => !!survey?.covered(e, n) || raster.classAt(e, n) === 'water' || greens.some((p) => pointInPolygon([e, n], p[0]!) && !p.slice(1).some((h) => pointInPolygon([e, n], h)));
+      for (const { kind, gravel, polygons } of src.areas) {
+        if (kind === 'green') continue;
+        for (const p of polygons) raster.fillPolygon(flatRings(p), gravel ? 'gravel' : 'asphalt', undefined, kept);
+        stats.osm = (stats.osm ?? 0) + 1;
+      }
     }
     paintAreas(PAVED_STRUCTURES);
     // the roads as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle

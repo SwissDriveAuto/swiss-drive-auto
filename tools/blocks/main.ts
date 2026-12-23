@@ -67,7 +67,7 @@ Commands:
   download --survey  Instead: the cadastral survey (geodienste.ch) of the cantons named with --canton,
                      or of the cantons of the blocks: one file per canton, at most once a day.
   survey-cut         Cut the downloaded survey into one small file per block (only with --yes).
-  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains and bus stops of OpenStreetMap out of the extract of each block
+  osm-cut            Cut the crossings, lamps, traffic lights, benches, fountains, bus stops, street-side parking and squares of OpenStreetMap out of the extract of each block
                      ("npm run osm:import -- cut") into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
@@ -76,6 +76,8 @@ Commands:
                      blocks of <map dir>, or --blocks. <map dir> may also be one world package.
   publish            Upload built blocks (--blocks) to object storage, content-addressed, with an
                      index per revision and catalog.json (dry run without --yes; README "Publishing").
+                     A block with OpenStreetMap data also uploads the files it was made from: give the
+                     --data-dir of its build.
 
 Options:
   --imagery <q>      download: low (2 m, default; roof colours), high (10 cm, large) or none.
@@ -83,7 +85,7 @@ Options:
   --survey           build: with the road widths, pavements, traffic islands and yards of the cadastral
                      survey, in blocks with a cut (survey-cut); give it at every build of such a
                      block, or it loses them.
-  --osm              build: also the objects of OpenStreetMap (osm-cut first); without it they are left out.
+  --osm              build: also the objects, parking and squares of OpenStreetMap (osm-cut first); without it they are left out.
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
   --jobs <n>         build: jobs at once (default: CPU cores - 2).
@@ -136,7 +138,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
   if (command === 'overview') return overview(swisstopoDir, values.out, log);
-  if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), log);
+  if (command === 'publish') return publish(values, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), swisstopoDir, log);
   if (command === 'race-build') return raceBuild(values.blocks, path.resolve(values['map-dir'] ?? path.join(dataDir, 'ch')), values.yes, log);
   if (!['list', 'download', 'survey-cut', 'osm-cut', 'build'].includes(command)) {
     log(`unknown command ${command}\n\n${USAGE}`);
@@ -319,7 +321,7 @@ async function selection(values: Record<string, string | boolean | undefined>, d
   return sel;
 }
 
-async function publish(values: { blocks?: string; to?: string; layers?: string; 'no-activate'?: boolean; public?: boolean; 'dry-run'?: boolean; yes?: boolean }, mapDir: string, log: (l: string) => void): Promise<number> {
+async function publish(values: { blocks?: string; to?: string; layers?: string; 'no-activate'?: boolean; public?: boolean; 'dry-run'?: boolean; yes?: boolean }, mapDir: string, swisstopoDir: string, log: (l: string) => void): Promise<number> {
   const blocks = (values.blocks ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   if (!blocks.length || !values.to) {
     log('publish needs --blocks <ids> and --to s3 or --to dir:<path>');
@@ -337,7 +339,7 @@ async function publish(values: { blocks?: string; to?: string; layers?: string; 
   const layers = values.layers ? (values.layers.split(',').map((s) => s.trim()) as Layer[]) : undefined;
   const dryRun = !!values['dry-run'] || !values.yes;
   const t0 = performance.now();
-  const res = await publishBlocks({ mapDir, blocks, store, ...(layers ? { layers } : {}), dryRun, activate: !values['no-activate'], publicCache: !!values.public, log });
+  const res = await publishBlocks({ mapDir, blocks, store, swisstopoDir, ...(layers ? { layers } : {}), dryRun, activate: !values['no-activate'], publicCache: !!values.public, log });
   printPublish(res, log);
   log(`${dryRun ? 'Dry run, nothing uploaded: run again with --yes.' : `done in ${((performance.now() - t0) / 1000).toFixed(1)} s`}`);
   return 0;
@@ -386,7 +388,8 @@ function printPublish(res: PublishResult, log: (l: string) => void): void {
     log(`  credit: ${b.credits.attribution}`);
     log('  sources and terms:');
     for (const d of b.credits.datasets) log(`    ${d.dataset} ${d.dates.join('/')}: ${termsOf(d)!.flatMap((s) => s.terms).join(' ')}`);
-    for (const l of b.credits.licences ?? []) log(`  under ${l.licence} as a whole (${l.url}): ${l.layers.join(', ')}. Offer the data behind them too (tools/blocks/README.md, "Data sources and credits")`);
+    for (const l of b.credits.licences ?? []) log(`  under ${l.licence} as a whole (${l.url}): ${l.layers.join(', ')}. Offer these layers and the data behind them for download, free of charge (tools/blocks/README.md, "Data sources and credits")`);
+    for (const d of b.data) log(`    data: ${d.name} ${mb(d.size)}${d.new ? ' new' : ''}`);
   }
   log(res.catalogWritten ? '\ncatalog.json updated' : res.dryRun ? '' : '\ncatalog.json unchanged');
 }

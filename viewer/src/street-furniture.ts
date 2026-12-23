@@ -63,6 +63,22 @@ export interface FurnitureSource {
 /** A thing whose place is no more than this beside a bridge's deck, m, stands on the bridge's edge, if the deck is this much higher than the ground, m. */
 const BY_DECK = { beside: 1.2, over: 1 } as const;
 
+/** The street that gives a place its height is at most this far away, m. */
+const STREET_BESIDE = 20;
+
+/** The height of the ground; while the terrain there is not loaded, of the nearest street on the ground, so what stops a vehicle stands as soon as its road is there. */
+export function groundHeight(src: { roads: Pick<RoadNetwork, 'forEachNear' | 'heightOn'>; terrain: (x: number, z: number) => number | undefined }, x: number, z: number): number | undefined {
+  const y = src.terrain(x, z);
+  if (y !== undefined) return y;
+  let best: { distance: number; y: number } | undefined;
+  src.roads.forEachNear(x, z, STREET_BESIDE, (s) => {
+    if (s.carried || s.tunnel || s.surface !== 'paved') return;
+    const { t, distance } = RoadNetwork.project(s, x, z);
+    if (distance <= STREET_BESIDE && (!best || distance < best.distance)) best = { distance, y: src.roads.heightOn(s, t) };
+  });
+  return best?.y;
+}
+
 /**
  * Where a mapped object stands: where it is mapped, on the ground; when it is of
  * a road (`road`: it looks `to` that road or `along` it), on the edge of the
@@ -73,7 +89,7 @@ const BY_DECK = { beside: 1.2, over: 1 } as const;
  */
 export function standing(src: FurnitureSource, o: MapObject, other: readonly [number, number], road?: 'to' | 'along'): (Standing & { bridge?: true }) | undefined {
   const [dx, dz] = o.heading === undefined ? other : facing(o.heading);
-  const y = src.terrain(o.x, o.z);
+  const y = groundHeight(src, o.x, o.z);
   // no ground: not loaded, or a place kept clear; a junction is wider than the roads that meet in it
   if (y === undefined || !src.ground(o.x, o.z) || src.roads.junctionAt(o.x, o.z) !== undefined) return undefined;
   let on: (Standing & { bridge: true }) | undefined;
