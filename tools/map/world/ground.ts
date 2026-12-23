@@ -83,7 +83,7 @@ const MEDIAN_REACH = 8;
 /** at places this far apart along the road, m. */
 const MEDIAN_STEP = 1;
 /** Pixels of the image across which a strip keeps straight edges; a narrower one that runs at an angle breaks up into beads. */
-const MEDIAN_PIXELS = 2;
+const MEDIAN_PIXELS = 3;
 /** The coarsest image in which strips are widened, m per pixel. */
 const MEDIAN_FINE = 2.5;
 
