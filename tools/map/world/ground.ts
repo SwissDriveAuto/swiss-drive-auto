@@ -78,6 +78,15 @@ export const STREAM_WIDTH = 1.6;
 /** Samples per image pixel side. */
 const SUPERSAMPLE = 4;
 
+/** The strip between two carriageways is looked for this far beside the edge of the left lane, m, */
+const MEDIAN_REACH = 8;
+/** at places this far apart along the road, m. */
+const MEDIAN_STEP = 1;
+/** Pixels of the image across which a strip keeps straight edges; a narrower one that runs at an angle breaks up into beads. */
+const MEDIAN_PIXELS = 2;
+/** The coarsest image in which strips are widened, m per pixel. */
+const MEDIAN_FINE = 2.5;
+
 const CLASS_INDEX = new Map(GROUND_CLASS_IDS.map((c, i) => [c, i]));
 /** Classes under a closed canopy: a footpath through them stays mostly hidden. */
 const FORESTED = new Set((['forest', 'shrubForest', 'copse'] as const).map((c) => CLASS_INDEX.get(c)!));
@@ -198,6 +207,53 @@ export class ClassRaster {
       }
     return { a, b };
   }
+}
+
+/**
+ * Widens the narrow unpaved strip left of each divided carriageway (the bank or the green between the two) to
+ * `least` m around its middle, over the edges of the paving. Where there is no such strip, nothing changes.
+ */
+export function widenMedians(raster: ClassRaster, roads: Iterable<{ points: readonly number[]; width: number }>, least: number): void {
+  const { rect } = raster;
+  const inside = (e: number, n: number): boolean => e >= rect.minE && e < rect.maxE && n > rect.minN && n <= rect.maxN;
+  const strips: { ring: number[]; cls: GroundClass }[] = [];
+  for (const { points, width } of roads) {
+    let before: { a: [number, number]; b: [number, number]; cls: GroundClass } | undefined;
+    for (let i = 0; i + 5 < points.length; i += 3) {
+      const [ae, an, be, bn] = [points[i]!, points[i + 1]!, points[i + 3]!, points[i + 4]!];
+      const l = Math.hypot(be - ae, bn - an);
+      if (l < 1e-6) continue;
+      const [le, ln] = [-(bn - an) / l, (be - ae) / l];
+      const steps = Math.max(1, Math.round(l / MEDIAN_STEP));
+      for (let k = 0; k < steps; k++) {
+        const [e, n] = [ae + ((be - ae) * k) / steps, an + ((bn - an) * k) / steps];
+        // from the paving at the edge of the lane over the strip to the next paving
+        let from: number | undefined;
+        let to: number | undefined;
+        for (let u = width / 2 - raster.step; u <= width / 2 + MEDIAN_REACH; u += raster.step) {
+          const [pe, pn] = [e + le * u, n + ln * u];
+          if (!inside(pe, pn)) break;
+          const cls = raster.classAt(pe, pn);
+          const paved = cls === 'asphalt' || cls === 'gravel';
+          if (from === undefined && !paved) from = u;
+          else if (from !== undefined && paved) {
+            to = u;
+            break;
+          }
+        }
+        if (from === undefined || to === undefined || to - from >= least) {
+          before = undefined;
+          continue;
+        }
+        const mid = (from + to - raster.step) / 2;
+        const at = (u: number): [number, number] => [e + le * u, n + ln * u];
+        const now = { a: at(mid - least / 2), b: at(mid + least / 2), cls: raster.classAt(...at(mid)) };
+        if (before && now.cls !== 'water') strips.push({ ring: [...before.a, ...now.a, ...now.b, ...before.b], cls: now.cls });
+        before = now;
+      }
+    }
+  }
+  for (const { ring, cls } of strips) raster.fillPolygon([ring], cls);
 }
 
 /** A building's plan rectangle (LV95 corners), as in the far-box cache. */
@@ -561,7 +617,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       }
     {
       const roads: { width: number; cls: GroundClass; points: number[] }[] = [];
-      for (const { points, width, surface } of drawn ?? roadsNear(qc)) {
+      const divided: { points: number[]; width: number }[] = [];
+      for (const { points, width, surface, leftEdge, carried } of drawn ?? roadsNear(qc)) {
+        if (leftEdge && !carried) divided.push({ points, width });
         roads.push({ width, cls: surface === 'paved' ? 'asphalt' : 'gravel', points });
         clearLines.push({ points, hw: width / 2, ext: width / 2 + ROAD_SHOULDERS[surface], narrow: width < NARROW_PATH });
       }
@@ -570,6 +628,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
         raster.strokeLine(r.points, 3, r.width, r.cls, r.cls === 'gravel' && r.width < PATH_WIDTH ? 'forestPath' : undefined);
         stats.lines++;
       }
+      // (only what is seen from close by: in a coarser image the strip would cover the lanes)
+      const pixel = (rect.maxE - rect.minE) / size;
+      if (pixel <= MEDIAN_FINE) widenMedians(raster, divided, MEDIAN_PIXELS * pixel);
     }
     if (src.trees)
       for (const row of rows('tlm_bb_einzelbaum', [], rect)) {

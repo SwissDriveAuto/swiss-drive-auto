@@ -43,7 +43,7 @@ import { parkingLine, type ParkingCounts } from './parking.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 22, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 7, far: 2, nav: 3, map: 4, border: 1, ground: 7, objects: 9, address: 2, rails: 4, dhm25: 1, 'roads-national': 20, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 22, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 7, far: 2, nav: 3, map: 4, border: 1, ground: 8, objects: 9, address: 2, rails: 4, dhm25: 1, 'roads-national': 20, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
