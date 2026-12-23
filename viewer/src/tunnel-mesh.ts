@@ -12,10 +12,12 @@
  * along s, kind): concrete walls with a darker dirty base, a lamp every
  * LAMP_SPACING m along the crown and pools of their light on the walls, rock
  * on the outside; the head walls and collars in light concrete. No light
- * sources: the lamps are colour only.
+ * sources: the lamps are colour only, so the inside looks the same by night;
+ * what one sees from outside darkens with the night and shows in the headlights.
  */
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { HEAD_WALL_TOP, HEAD_WALL_WING, roofAt, sectionOutline, TUBE_COLLAR, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { HEADLIGHTS_GLSL, headlightUniforms, type NightUniforms } from './headlights.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 
 /** Lamps along the crown every this many metres. */
@@ -285,10 +287,14 @@ export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry
 
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTube;
-varying vec4 vtT;`;
+varying vec4 vtT;
+varying vec3 vtAt;`;
 
 const FRAGMENT_HEAD = /* glsl */ `
-varying vec4 vtT;`;
+varying vec4 vtT;
+varying vec3 vtAt;
+uniform vec3 vtUnlit;
+${HEADLIGHTS_GLSL}`;
 
 const FRAGMENT_BODY = /* glsl */ `
   {
@@ -319,15 +325,23 @@ const FRAGMENT_BODY = /* glsl */ `
       float lamp = (1.0 - smoothstep(0.3, 0.45, abs(u))) * (1.0 - smoothstep(0.9, 1.1, lampD)) * step(2.0, h);
       col = mix(col, vec3(1.0, 0.88, 0.62) * 1.6, lamp);
     }
-    diffuseColor.rgb = col;
+    bool inside = kind < 1.5 && gl_FrontFacing;
+    diffuseColor.rgb = inside ? col : col * vtUnlit;
+    if (vtHeadReach > 0.0) {
+      vec3 n = normalize(cross(dFdx(vtAt), dFdy(vtAt)));
+      n *= dot(n, cameraPosition - vtAt) < 0.0 ? -1.0 : 1.0;
+      // (inside, the lamps outshine most of it)
+      diffuseColor.rgb += col * vtHeadlights(vtAt, n) * (inside ? 0.3 : 1.0);
+    }
   }`;
 
 /** The one material of the tubes, collars and head walls (unlit, both sides, in the fog). */
-export function tunnelMaterial(): MeshBasicMaterial {
+export function tunnelMaterial(night: NightUniforms = { ...headlightUniforms(), vtUnlit: { value: new Vector3(1, 1, 1) } }): MeshBasicMaterial {
   const m = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide });
   m.name = 'tunnel';
   m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', '#include <begin_vertex>\n  vtT = vtTube;');
+    Object.assign(shader.uniforms, night);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', '#include <begin_vertex>\n  vtT = vtTube;\n  vtAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT_BODY}`);
   };
   m.customProgramCacheKey = () => 'vt-tunnel';

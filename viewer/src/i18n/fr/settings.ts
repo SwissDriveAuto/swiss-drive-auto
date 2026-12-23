@@ -127,6 +127,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'la neige couvre le paysage dans l’aspect jeu ; les images aériennes restent sans neige et la conduite ne change pas',
   'settings.option.snowing.label': 'Chute de neige',
   'settings.option.snowing.note': 'un ciel gris et de la neige qui tombe à la place du soleil ; la conduite ne change pas',
+  'settings.option.night.label': 'Nuit',
+  'settings.option.night.note': 'la lune et les étoiles à la place du soleil, phares allumés ; la conduite ne change pas',
   'settings.option.treeSeason.label': 'Saison des arbres',
   'settings.option.treeSeason.note': 'les feuilles des feuillus dans l’aspect jeu : automatique montre des arbres nus quand « {xmas} » est activé, sinon des arbres d’été ; les conifères restent verts et la conduite ne change pas',
   'settings.option.treeSeason.choice.auto': 'Automatique',

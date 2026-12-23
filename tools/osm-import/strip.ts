@@ -16,6 +16,7 @@ import { withMargin } from '../blocks/select.ts';
 import { CELL_SIZE, GRID_EXTENT } from '../lib/blocks.ts';
 import type { MultiPolygon, Polygon, Rect } from '../lib/geometry.ts';
 import { parseGpkg } from '../map/geopackage.ts';
+import { IMPORT_LINES_VERSION } from '../map/roads.ts';
 import { polygonCells } from '../map/world/national.ts';
 import type { Row, Tables } from './features.ts';
 import type { RasterTile } from '../map/sources.ts';
@@ -360,6 +361,7 @@ export function joinGeoPackage(file: string, tlm: string, rects: readonly Rect[]
       db.exec(`INSERT INTO main."${name}" (${cols}) SELECT ${cols} FROM tlm."${name}" WHERE uuid IN (SELECT "${name.replace('strassen_', '')}_uuid" FROM main."${link}")`);
     }
     stats.open = insertRows(db, outside);
+    db.exec(`PRAGMA main.user_version = ${IMPORT_LINES_VERSION}`);
     db.exec('COMMIT');
     db.exec('DETACH tlm');
   } finally {

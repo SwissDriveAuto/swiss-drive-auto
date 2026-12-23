@@ -132,6 +132,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'žaidimo išvaizdoje kraštovaizdį dengia sniegas; aeronuotraukos lieka be sniego, o vairavimas nesikeičia',
   'settings.option.snowing.label': 'Sninga',
   'settings.option.snowing.note': 'pilkas dangus ir krintantis sniegas vietoj saulės; vairavimas nesikeičia',
+  'settings.option.night.label': 'Naktis',
+  'settings.option.night.note': 'mėnulis ir žvaigždės vietoj saulės, su įjungtais žibintais; vairavimas nesikeičia',
   'settings.option.treeSeason.label': 'Medžių metų laikas',
   'settings.option.treeSeason.note': 'lapuočių lapai žaidimo išvaizdoje: automatiškai rodomi pliki medžiai, kai įjungta „{xmas}“, kitaip – vasariniai; spygliuočiai lieka žali, o vairavimas nesikeičia',
   'settings.option.treeSeason.choice.auto': 'Automatiškai',
