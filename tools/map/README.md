@@ -301,7 +301,7 @@ Every part of the build reads the changed table (`newer-roads.ts`, `road-rows.ts
 
 **Report:** `node tools/osm-additions/report.ts <block>` lists the places with both dates and the reason; `--places` adds the coordinates, which say where a road is. The same command measures how far apart the two networks are, per class, and how many kilometres get the lanes that OpenStreetMap counts.
 
-**Limits:** the terrain and the aerial imagery can be older than the road: it then runs over the ground and the picture of before. The cut needs the terrain tiles of the block (`npm run blocks -- download`); a place without them stays as it is. Two blocks beside each other change a place at their edge in the same way when both were cut from extracts of the same day and both are built with `--osm`; a neighbour built without it still has the old roads up to the edge.
+**Limits:** the terrain and the aerial imagery can be older than the road: it then runs over the ground and the picture of before. The cut needs the terrain tiles of the block (`npm run blocks -- download`); a place without them stays as it is. Two blocks beside each other change a place at their edge in the same way when both were cut from extracts of the same day and both are built with `--osm`; a neighbour built without it still has the old roads up to the edge. Only roads for cars change: a footpath keeps its old route, and can cross a new ramp at its level.
 
 ### Lanes
 
