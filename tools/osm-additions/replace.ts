@@ -555,7 +555,7 @@ class Net {
         const k = keyOf(p);
         if (this.at(p).length > 1) continue;
         const lost = this.touched.has(k);
-        const to = this.newRoadNear(p, lost ? LOOSE : JOIN);
+        const to = this.meets(e, p) ? this.newRoadNear(p, lost ? LOOSE : JOIN) : undefined;
         if (!to) {
           if (lost && e.main) throw new Refused('a main road would end where its road goes', p);
           continue;
@@ -569,6 +569,11 @@ class Net {
         this.add(e);
       }
     }
+  }
+
+  /** Whether an old road is at the height of the new ones on the ground at its end, and no carriageway of a motorway. */
+  private meets(e: Edge, p: P3): boolean {
+    return !e.tlm!.line.offset && !(Math.abs(p[2] - this.ground(p[0], p[1])) > SAME_LEVEL + (e.own ? 0 : LEVEL));
   }
 
   private newRoadNear(p: P3, reach: number): { edge: Edge; s: number } | undefined {

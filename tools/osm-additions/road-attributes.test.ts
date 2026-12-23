@@ -67,6 +67,16 @@ test('two roads that could both be the one give nothing; a street that is two ro
   assert.equal(access?.lanes, 3, 'the access road of a motorway, also with a ramp beside a part of it');
 });
 
+test('a strip between two carriageways that have lines of their own takes none of their lanes', () => {
+  const way = (lanes: string): Tags => ({ highway: 'primary', oneway: 'yes', lanes });
+  const map = osm({ 1: [way('2'), [[0, -5], [300, -5]]], 2: [way('2'), [[300, 5], [0, 5]]] });
+  const strip = row('strip', [[0, 0], [300, 0]]);
+  assert.equal(attributes(map, [strip]).strip?.lanes, 4, 'the only line there is both of them');
+  const divided = { richtungsgetrennt: 'Wahr', objektart: '6m Strasse' };
+  const got = attributes(map, [strip, row('east', [[0, -2], [300, -2]], divided), row('west', [[300, 2], [0, 2]], divided)]);
+  assert.deepEqual([got.strip?.lanes, got.east?.lanes, got.west?.lanes], [undefined, 2, 2]);
+});
+
 test('a line takes a value when most of it found its road; gaps and short odd pieces take that of the road on both sides', () => {
   const lanes = (n: number, a: number, b: number) => [motorway(n), [[a, -3.9], [b, -3.9]]] as const;
   const pieces = [[0, 300], [300, 360], [360, 700], [700, 1000], [1000, 1300], [1300, 1900], [1900, 2300]];
