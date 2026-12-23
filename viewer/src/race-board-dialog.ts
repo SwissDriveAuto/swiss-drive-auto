@@ -19,8 +19,8 @@ import { closeButton, iconMark, titleRow } from './ui-buttons.ts';
 export interface BoardDialogInput {
   name: string;
   source: LeaderboardSource;
-  /** The build of the map now: times driven on another one are marked. */
-  build?: RunBuild;
+  /** The build of the map now: times driven on another one are marked. Read for each page (blocks can join meanwhile). */
+  build?: RunBuild | undefined;
   tabs?: readonly PluginPage[];
 }
 

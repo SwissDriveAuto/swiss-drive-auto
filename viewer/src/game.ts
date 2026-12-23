@@ -582,7 +582,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     const tabs = entries.flatMap((entry) => plugins.call('a races.leaderboard entry', () => entry.tabs?.(structuredClone(race))) ?? []);
     const local = players ? { list: players.list, me: players.current.id } : { list: [{ id: FIRST_PLAYER, name: t('races.board.you'), colour: PLAYER_COLOURS[0]! }], me: FIRST_PLAYER };
-    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), ...(races?.mapBuild ? { build: races.mapBuild } : {}), tabs });
+    boardDialog.open({ name: race.name, source: source ?? localLeaderboard(races?.allResultsOf(race.id), local.list, local.me), get build() { return races?.mapBuild; }, tabs });
   }
   /** The players of this computer (players.ts), with a user store and the feature on. */
   const players = userStore && features.localPlayers ? new LocalPlayers(userStore, t('races.players.firstName')) : undefined;

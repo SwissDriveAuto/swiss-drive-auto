@@ -32,7 +32,7 @@ import { addResult, checkRace, checkResult, formatRaceTime, frameShift, gateWidt
 import { RaceScene, type GateState, type SceneGate } from './race-scene.ts';
 import { BOOST_TIME, BoostTracker, LaunchTracker, rampSurface } from './ramp.ts';
 import { boostLabel } from './race-map.ts';
-import { compareBuilds, mapBuild, runBuild, type RaceBuild, type RunBuild } from './race-build.ts';
+import { compareBuilds, mapBuild, readRaceBuilds, RunBuildRecorder, type RaceBuild, type RunBuild } from './race-build.ts';
 import type { ObstacleMode } from './obstacles.ts';
 import { RACE_TOP_SPEED_KMH } from './settings.ts';
 import { RACE_CLASSES } from './race-rows.ts';
@@ -179,6 +179,8 @@ interface ActiveRun {
   /** Where the vehicle was put for the start. */
   pose: { x: number; z: number; yaw: number };
   recorder: GhostRecorder;
+  /** The build of the map where the vehicle has been since the clock started. */
+  build: RunBuildRecorder;
   /** The vehicle the run is driven with (its best time and ghost count). */
   vehicle: VehicleKind;
   /** The player whose run it is (the driver when it was put on the line). */
@@ -201,8 +203,8 @@ export class Races {
   readonly scene: RaceScene;
   private readonly host: RacesHost;
   private docs = new Map<string, RaceDoc>();
-  /** `mapBuild` and the race builds it was made of. */
-  private builds: { of: readonly RaceBuild[]; map: RunBuild } | undefined;
+  /** The map's race builds as they were given (`of`), the usable ones of them, and `mapBuild`. */
+  private builds: { of: unknown; list: readonly RaceBuild[]; map: RunBuild } | undefined;
   /** The ids in `docs` that are shared races (read-only, not in the store; their results and ghosts are). */
   private readonly sharedIds = new Set<string>();
   private results = new Map<string, ResultDoc>();
@@ -386,9 +388,13 @@ export class Races {
 
   /** The build of the map now, which the times of runs are compared with (race-build.ts); undefined on a map without race builds. */
   get mapBuild(): RunBuild | undefined {
+    return this.raceBuilds()?.map;
+  }
+
+  private raceBuilds(): Races['builds'] {
     const now = this.host.raceBuilds?.();
-    if (now !== this.builds?.of) this.builds = now && { of: now, map: mapBuild(now) };
-    return this.builds?.map;
+    if (now !== this.builds?.of) this.builds = now && { of: now, list: readRaceBuilds(now), map: mapBuild(now) };
+    return this.builds;
   }
 
   /** The results of a race of every local player (the local "All times"). */
@@ -1085,7 +1091,7 @@ export class Races {
     this.host.placeObstacles?.(pose.x, pose.z);
     d.placeClear(pose.x, pose.z, pose.yaw);
     const p = d.vehicle.position;
-    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
+    this.active = { race, run, counts, opts, fromGate: from?.next, pose, recorder: new GhostRecorder(), build: new RunBuildRecorder(), vehicle, driver, trees, realistic, ghost: undefined, ghostVehicle: vehicle, clock: 0, last: { x: p.x, z: p.z, t: 0 } };
     this.boosts.reset();
     this.launches.reset();
     this.sceneDirty = true;
@@ -1204,6 +1210,7 @@ export class Races {
     a.clock += dt;
     const events = a.run.update(a.last.x, a.last.z, t0, p.x, p.z, a.clock, v.yaw, v.speed);
     a.last = { x: p.x, z: p.z, t: a.clock };
+    if (a.run.state === 'running' || events.length) a.build.add(p.x, p.z, this.host.stamp.origin, this.raceBuilds()?.list ?? []);
     for (const e of events) this.onEvent(a, e);
   }
 
@@ -1242,8 +1249,7 @@ export class Races {
   private async record(a: ActiveRun, time: number): Promise<void> {
     this.host.rumble(0.6, 1, 450);
     const finished = t('races.finish.time', { time: formatRaceTime(time) });
-    // the blocks it drove through: where the vehicle was, and the gates (the recording of a very long run ends before it)
-    const build = runBuild([...a.recorder.samples, ...a.run.gates], this.host.stamp.origin, this.host.raceBuilds?.() ?? []);
+    const build = a.build.build;
     const notice = (record: boolean) => this.host.onRun?.({ type: 'finish', race: structuredClone(a.race), vehicle: a.vehicle, trees: a.trees, realistic: a.realistic, start: runStart(a.opts), counts: a.counts, time, splits: [...a.run.splits], record, ...(build ? { build } : {}) });
     if (!a.counts) {
       a.summary = t('races.finish.test', { time: formatRaceTime(time) });

@@ -19,7 +19,7 @@
  * road or terrain under them. `yaw` as the car's: forward is (−sin, −cos).
  */
 import type { Checkpoint as Pose } from './race.ts';
-import { compareBuilds, isRunBuild, type RunBuild } from './race-build.ts';
+import { compareBuilds, isRunBuild, isWholeBuild, type RunBuild } from './race-build.ts';
 import { checkRamp, type Ramp } from './ramp.ts';
 import type { VehicleKind } from './vehicle.ts';
 import { formatId, isFormat } from '../../tools/lib/format-id.ts';
@@ -570,16 +570,34 @@ export interface ResultDoc {
 
 export const RECENT_RUNS = 20;
 
-const isRun = (r: unknown): r is RunTime => isObj(r) && isNum(r.time, 0, 86400) && isIso(r.at) && (r.build === undefined || isRunBuild(r.build));
+const isRun = (r: unknown): r is RunTime => isObj(r) && isNum(r.time, 0, 86400) && isIso(r.at);
 
 function checkVehicleResults(v: Record<string, unknown>, path: string, p: Problems): void {
   const b = v.best;
   if (b !== undefined) {
     if (!isObj(b) || !isNum(b.time, 0, 86400) || !isIso(b.at) || !Array.isArray(b.splits) || b.splits.length > LIMITS.checkpoints * LIMITS.laps.max + LIMITS.laps.max || !b.splits.every((s) => isNum(s, 0, 86400))) p.add(`${path}best`, 'not { time, splits, at }');
-    else if (!isRun(b)) p.add(`${path}best.build`, 'not ids per block and group');
   }
-  if (v.buildBest !== undefined && !isRun(v.buildBest)) p.add(`${path}buildBest`, 'not { time, at, build }');
   if (!Array.isArray(v.recent) || v.recent.length > RECENT_RUNS || !v.recent.every(isRun)) p.add(`${path}recent`, `not a list of at most ${RECENT_RUNS} { time, at, build? }`);
+}
+
+/** The class results of a checked file without what is broken in their builds: that is unknown, and no reason to refuse the times. */
+function readableBuilds(r: VehicleResults): VehicleResults {
+  const run = <T extends RunTime>(x: T): T => {
+    if (x.build === undefined || isRunBuild(x.build)) return x;
+    const { build: _, ...rest } = x;
+    return rest as T;
+  };
+  const { best, buildBest, recent, ...rest } = r;
+  return { ...rest, ...(best ? { best: run(best) } : {}), ...(isRun(buildBest) && isRunBuild(buildBest.build) ? { buildBest } : {}), recent: recent.map(run) };
+}
+
+/** `readableBuilds` for every class of a player. */
+function readablePlayer(r: PlayerResults): PlayerResults {
+  return {
+    ...readableBuilds(r),
+    ...(r.bike ? { bike: readableBuilds(r.bike) } : {}),
+    ...(r.classes ? { classes: Object.fromEntries(Object.entries(r.classes).map(([k, c]) => [k, readableBuilds(c)])) } : {}),
+  };
 }
 
 function checkPlayerResults(v: Record<string, unknown>, path: string, p: Problems): void {
@@ -612,7 +630,7 @@ export function checkResult(json: unknown): ResultDoc {
     checkPlayerResults(json, '', p);
     p.throwIfAny('result');
     const { format: _f, version: _v, id, created, updated, package: stamp } = json;
-    return { format: RESULT_FORMAT, version: RESULT_VERSION, id, created, updated, package: stamp, players: { [FIRST_PLAYER]: playerPart(json) } } as ResultDoc;
+    return { format: RESULT_FORMAT, version: RESULT_VERSION, id, created, updated, package: stamp, players: { [FIRST_PLAYER]: readablePlayer(playerPart(json)) } } as ResultDoc;
   }
   const players = json.players;
   if (!isObj(players) || Object.keys(players).length > RESULT_PLAYERS_MAX) p.add('players', `not an object of at most ${RESULT_PLAYERS_MAX} players`);
@@ -623,7 +641,7 @@ export function checkResult(json: unknown): ResultDoc {
       else p.add(`players.${k}`, 'not { best, recent }');
     }
   p.throwIfAny('result');
-  return { ...json, format: RESULT_FORMAT } as unknown as ResultDoc;
+  return { ...json, format: RESULT_FORMAT, players: Object.fromEntries(Object.entries(players as Record<string, PlayerResults>).map(([k, r]) => [k, readablePlayer(r)])) } as unknown as ResultDoc;
 }
 
 /** A player's results in a result file, undefined when the player has none. */
@@ -648,12 +666,16 @@ export function fastestBest(doc: Readonly<ResultDoc> | undefined, c: RaceClass):
 /** The class of a key (`classKey`). */
 const classOfKey = (key: string): RaceClass => ({ vehicle: key.split('-')[0] as VehicleKind, trees: !key.includes('-notrees'), ...(key.endsWith('-obs') ? { realistic: true } : {}) });
 
-/** `buildBest` made again from `runs` (the ones it can be): the fastest on the build of the last run that has one; none without such a run or `best` is of it. */
+/**
+ * `buildBest` made again from `runs`, all that are known, also those that leave `recent`: the fastest on the build of
+ * the last run whose build is known in full; none without such a run or when `best` is of that build.
+ */
 function setBuildBest(r: VehicleResults, runs: readonly (RunTime | undefined)[], c: RaceClass): void {
   delete r.buildBest;
-  const build = r.recent.find((x) => x.build)?.build;
-  if (!build || compareBuilds(r.best?.build, build, c) === 'same') return;
-  for (const run of runs) if (run && compareBuilds(run.build, build, c) === 'same' && (!r.buildBest || run.time < r.buildBest.time)) r.buildBest = { time: run.time, at: run.at, build: run.build! };
+  let last: RunTime | undefined;
+  for (const run of runs) if (run?.build && isWholeBuild(run.build) && (!last || Date.parse(run.at) > Date.parse(last.at))) last = run;
+  if (!last || compareBuilds(r.best?.build, last.build, c) === 'same') return;
+  for (const run of runs) if (run && compareBuilds(run.build, last.build, c) === 'same' && (!r.buildBest || run.time < r.buildBest.time)) r.buildBest = { time: run.time, at: run.at, build: run.build! };
 }
 
 /** The results after a finished run of `player` in class `c`: a new best for them in that class when faster (or their first), whatever build of the map the old one is of (`build`: this run's). Returns the new document and whether it is their record. */
@@ -669,11 +691,11 @@ export function addResult(prev: ResultDoc | undefined, raceId: string, stamp: Pa
   const key = classKey(c);
   const r: VehicleResults = key === 'car' ? mine : key === 'bike' ? (mine.bike ??= { recent: [] }) : ((mine.classes ??= {})[key] ??= { recent: [] });
   const run: RunTime = { time, at, ...(build ? { build } : {}) };
+  const candidates = [run, r.best, r.buildBest, ...r.recent];
   r.recent = [run, ...r.recent].slice(0, RECENT_RUNS);
   const record = !r.best || time < r.best.time;
   if (record) r.best = { ...run, splits: [...splits] };
-  // a run on a map without ids says nothing about builds
-  if (build) setBuildBest(r, [r.buildBest, run], c);
+  setBuildBest(r, candidates, c);
   return { doc, record };
 }
 
@@ -683,7 +705,7 @@ function mergeVehicle(a: VehicleResults | undefined, b: VehicleResults | undefin
   const best = !a.best ? b.best : !b.best || a.best.time <= b.best.time ? a.best : b.best;
   const recent = [...a.recent, ...b.recent].sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, RECENT_RUNS);
   const merged: VehicleResults = { ...(best ? { best } : {}), recent };
-  setBuildBest(merged, [a.best, b.best, a.buildBest, b.buildBest], c);
+  setBuildBest(merged, [a, b].flatMap((r) => [r.best, r.buildBest, ...r.recent]), c);
   return merged;
 }
 
