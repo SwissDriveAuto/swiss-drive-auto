@@ -6,6 +6,7 @@ Switzerland cut into blocks of 16 km on a fixed LV95 grid, built and loaded one 
 npm run blocks -- list --canton UR,SZ                 # the blocks and cells of a selection, and what is built
 npm run blocks -- download --canton UR,SZ             # dry run: what would be downloaded
 npm run blocks -- download --canton UR,SZ --yes       # download, one block at a time
+npm run blocks -- build --blocks 2592-1200            # dry run: the jobs of each layer
 npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-1200
 npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
 npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
@@ -32,6 +33,26 @@ Base and extras:
 **Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings, the land cover and the street objects it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
 
 Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `../osm-additions/` (street objects from OpenStreetMap), `main.ts` (commands).
+
+## Rebuild some layers
+
+`build --layers <list>` builds only the named layers of blocks that are built already, for example after a fix of the roads. It can be used with `--survey` and `--osm`. Give the options that the block was built with, or the layers lose what came from them.
+
+The build overwrites files in the block folder. To keep the map that you use, copy the blocks into a new map folder first and build there with `--map-dir`:
+
+```sh
+mkdir data/ch-new-roads
+cp -aL data/ch/2592-1200 data/ch/2608-1200 data/ch-new-roads/   # with the hidden .cache folders; check the free disk space first (du -shL)
+npm run blocks -- build --blocks 2592-1200,2608-1200 --layers roads,terrain,map,ground,address --map-dir data/ch-new-roads         # dry run
+npm run blocks -- build --blocks 2592-1200,2608-1200 --layers roads,terrain,map,ground,address --map-dir data/ch-new-roads --yes
+MAP_DIR=data/ch-new-roads MAP_START=2592-1200 npm run viewer:dev   # look at it
+```
+
+- **Layers:** `terrain`, `imagery`, `buildings`, `roads`, `far`, `map`, `ground`, `address`, `objects` (only with `--osm`), `rails`. An unknown name stops the command. `imagery` also turns the aerial imagery on, as `--aerial` does.
+- **What stays:** the other layers, the cells of the block (the selection only picks the blocks) and the `sources` in its manifest, so saved races do not show "made on other data" for them. When the downloaded data is of another year or dataset than the earlier build, the build says so and still keeps the `sources`; build all layers to name the new data. Open data that was not named before is always added, because its licence needs it. The race build (`raceBuild`) does change with the roads.
+- **What belongs together:** the terrain is fitted to the roads, and the ground, the map and the addresses follow them, so rebuild these five together. Add `buildings` where a tunnel changed. The command warns about layers that no longer fit. A build of `terrain` also builds the road tiles again where the road network changed.
+- **Not built yet:** such a block is skipped and named at the end. Build it once without `--layers`.
+- Rebuild neighbouring blocks together, so the roads fit at the edge.
 
 ## Cadastral survey
 

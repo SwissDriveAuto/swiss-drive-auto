@@ -23,6 +23,13 @@ test('a block builds as one root tile of the world grid, origin at its centre', 
   assert.deepEqual([g.originE, g.originN, g.rootSize, g.cols, g.rows], [2592000, 1216000, 16000, 1, 1]);
 });
 
+test('a build of some layers keeps the sources, and takes the survey and OpenStreetMap as a whole build does', () => {
+  const survey = { file: 'cut.gpkg', cut: {} } as unknown as NonNullable<Parameters<typeof blockBuildOptions>[0]['survey']>;
+  const o = blockBuildOptions({ block: B, cells: ['2592,1200'], files: NO_FILES, mapDir: '/maps', aerial: false, layers: ['roads', 'terrain'], survey, osm: true });
+  assert.deepEqual([o.layers, o.keepSources, o.survey, o.osm], [['roads', 'terrain'], true, survey, true]);
+  assert.equal(blockBuildOptions({ block: B, cells: [], files: NO_FILES, mapDir: '/maps', aerial: false }).keepSources, undefined);
+});
+
 test('the aerial imagery tiles are an extra', () => {
   assert.ok(!blockLayers(false).includes('imagery'));
   assert.ok(blockLayers(false).includes('buildings'));
