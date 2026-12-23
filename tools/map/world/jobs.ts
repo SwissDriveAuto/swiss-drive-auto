@@ -47,7 +47,8 @@ import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetL
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { NETWORK_BEYOND, NETWORK_MARGIN, OPEN_MARGIN, ROADS_MARGIN } from '../road-margins.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
-import { classWidthOf, clipPolyline, coverBuried, readRoads, ROADS_TABLE, roadsOf, type RoadLine } from '../roads.ts';
+import { readRoads, roadRowsInRect } from '../road-rows.ts';
+import { classWidthOf, clipPolyline, coverBuried, roadsOf, type RoadLine } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
@@ -994,8 +995,9 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
   const gpkg = objects.length && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
   const named = new Set(objects.flatMap((o) => o.uuid ?? []));
   const sources = new Map<string, SourceLine[]>();
+  const widths = widthsOf(ctx);
   if (gpkg && named.size)
-    for (const row of featuresInRect(gpkg, ROADS_TABLE, ['uuid'], pad(def.rect, OBJECTS_REACH)) as { uuid: string; geom: Uint8Array }[])
+    for (const row of roadRowsInRect(gpkg, ['uuid'], pad(def.rect, OBJECTS_REACH), widths ? { widths } : {}) as { uuid: string; geom: Uint8Array }[])
       if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map(sourceLine));
   const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
   const r = placeObjects({ rect: def.rect, origin: ctx.origin, objects, lines: (await loadShards([def.shard])).lines, sources, buildings });
@@ -1249,13 +1251,14 @@ async function navJob(def: Extract<JobDef, { kind: 'nav' }>, ctx: JobContext): P
   if (!ctx.roadsFile) return { files: [], bytes: 0, nodes: 0, edges: 0 };
   const gpkg = await extractFirstEntry(ctx.roadsFile.file);
   const near = regionTest(ctx.region);
-  const lines = readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN)).filter((l) => near(pad(pointsBox(l.points), NAV_MARGIN)));
-  const read = readPlaces(gpkg, ctx.area);
+  const widths = widthsOf(ctx);
+  const lines = readGraphLines(gpkg, pad(ctx.area, NAV_MARGIN), widths).filter((l) => near(pad(pointsBox(l.points), NAV_MARGIN)));
+  const read = readPlaces(gpkg, ctx.area, widths);
   let placeArea = ctx.area;
   if (def.national && ctx.national) {
     // the national roads (those not read already) and the country's settlements and localities
     const seen = new Set(lines.map((l) => l.id));
-    for (const l of graphLinesOf(selectNationalRoads(gpkg).rows)) if (!l.id || !seen.has(l.id)) lines.push(l);
+    for (const l of graphLinesOf(selectNationalRoads(gpkg, widths).rows)) if (!l.id || !seen.has(l.id)) lines.push(l);
     read.places.push(...readSettlements(gpkg, ctx.national.extent));
     placeArea = ctx.national.extent;
   }
@@ -1304,7 +1307,7 @@ async function mapJob(def: Extract<JobDef, { kind: 'map' }>, ctx: JobContext): P
   const rect = { minE: Math.max(def.rect.minE, a.minE), minN: Math.max(def.rect.minN, a.minN), maxE: Math.min(def.rect.maxE, a.maxE), maxN: Math.min(def.rect.maxN, a.maxN) };
   if (rect.minE >= rect.maxE || rect.minN >= rect.maxN) return { files: [], bytes: 0, tiles: [] };
   // the border also from just outside the block: the tiles draw a margin beyond their edge
-  const features = [...readMapFeatures(gpkg, rect), ...borderFeatures(await readBorder(ctx), pad(rect, 50))];
+  const features = [...readMapFeatures(gpkg, rect, widthsOf(ctx)), ...borderFeatures(await readBorder(ctx), pad(rect, 50))];
   const tiles = def.national ? buildMapTiles(features.filter((f) => f.minLevel === 0 && NATIONAL_MAP_CLASSES.has(f.cls)), def.rect, def.grid, ctx.origin, [NATIONAL_MAP_LEVEL]) : buildMapTiles(features, def.rect, def.grid, ctx.origin);
   const files: string[] = [];
   let bytes = 0;
@@ -1335,7 +1338,7 @@ async function addressJob(def: Extract<JobDef, { kind: 'address' }>, ctx: JobCon
   const rect = pad(ctx.area, ADDRESS_MARGIN);
   const input = {
     addresses: ctx.addressFile ? await readAddresses(ctx.addressFile.file, rect) : [],
-    roads: readAddressRoads(gpkg, rect),
+    roads: readAddressRoads(gpkg, rect, widthsOf(ctx)),
     exits: readExits(gpkg, rect),
     localities: readLocalities(gpkg, rect),
   };

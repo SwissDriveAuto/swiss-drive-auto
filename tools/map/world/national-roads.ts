@@ -19,7 +19,9 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { parseGpkgLines } from '../geopackage.ts';
+import { movedRows } from '../road-rows.ts';
 import { ROADS_TABLE, TUNNEL_COLUMNS } from '../roads.ts';
+import type { RoadWidth } from '../../survey/format.ts';
 import { GRAPH_COLUMNS } from './navmap.ts';
 
 /** Traffic importance of the main network. */
@@ -57,8 +59,8 @@ function lengthOf(geom: Uint8Array): number {
   return l;
 }
 
-/** Selects the national roads from the extracted swissTLM3D GeoPackage (a few seconds for the whole country). */
-export function selectNationalRoads(gpkg: string): NationalRoads {
+/** Selects the national roads from the extracted swissTLM3D GeoPackage (a few seconds for the whole country), with the rings of the roundabouts in their place (../road-rows.ts). */
+export function selectNationalRoads(gpkg: string, widths?: ReadonlyMap<string, RoadWidth>): NationalRoads {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   try {
     // the columns this release has (an older or a test GeoPackage may lack some)
@@ -77,7 +79,8 @@ export function selectNationalRoads(gpkg: string): NationalRoads {
       const touches = endKeys(r.geom).some(([a, b]) => degree.get(a) === 1 || degree.get(b) === 1);
       if (touches && lengthOf(r.geom) < CONNECTOR_MAX) connectors.push(r);
     }
-    return { rows: [...main, ...connectors], main: main.length };
+    const moved = movedRows(gpkg, main, widths);
+    return { rows: [...moved, ...movedRows(gpkg, connectors, widths)], main: moved.length };
   } finally {
     db.close();
   }
@@ -94,7 +97,7 @@ export function rowsAtEnds(gpkg: string, lines: readonly (readonly number[])[], 
     const at = db.prepare(`SELECT r.id AS row, ${cols}, t.geom FROM ${ROADS_TABLE} t JOIN rtree_${ROADS_TABLE}_geom r ON t.rowid = r.id WHERE r.minx <= ? AND r.maxx >= ? AND r.miny <= ? AND r.maxy >= ?`);
     const out = new Map<unknown, Record<string, unknown>>();
     for (const p of lines) for (const i of [0, p.length - 3]) for (const r of at.all(p[i]! + reach, p[i]! - reach, p[i + 1]! + reach, p[i + 1]! - reach) as Record<string, unknown>[]) out.set(r.row, r);
-    return [...out.values()];
+    return movedRows(gpkg, [...out.values()]);
   } finally {
     db.close();
   }

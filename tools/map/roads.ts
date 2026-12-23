@@ -271,12 +271,6 @@ export const ROAD_COLUMNS = ['objektart', 'belagsart', 'kunstbaute', 'richtungsg
 /** The columns `roadsOf` reads where tunnels are kept: also the name (of the tunnel), and the id, which tells an imported road. */
 export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name', 'uuid'] as const;
 
-/** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
-export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
-  const columns = [...(opts.tunnels ? TUNNEL_COLUMNS : ROAD_COLUMNS), ...(opts.widths ? ['uuid'] : [])];
-  return roadsOf(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional: !!opts.tunnels }), opts);
-}
-
 /**
  * How the OpenStreetMap import places its motorway lines, as the GeoPackage's
  * `user_version`: 1 = beside the carriageway by what the build moves it back
