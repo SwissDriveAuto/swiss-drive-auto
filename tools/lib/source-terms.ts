@@ -1,6 +1,6 @@
 import { BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../map/sources.ts';
 import { ADDRESSES_COLLECTION, DHM25_COLLECTION } from '../swisstopo-download/profiles.ts';
-import type { SurveyRecord } from '../map/world/types.ts';
+import type { OsmRecord, SurveyRecord } from '../map/world/types.ts';
 
 /**
  * The terms of use of the map's source data: the credit each source asks for,
@@ -144,6 +144,18 @@ export function withSurveyCredits(attribution: string, record: SurveyRecord | un
   return [attribution, ...credits.filter((c) => !attribution.includes(c))].join('; ');
 }
 
+/** OpenStreetMap data added to a package of other sources (tools/osm-additions). */
+export const OSM_COLLECTION = 'org.openstreetmap';
+
+/** The OpenStreetMap data added to a package as a dataset, with the days of its extracts: as `sources`, but not in them, for the same reason as the survey. */
+export function osmDatasets(record: OsmRecord | undefined): { dataset: string; collection: string; dates: string[] }[] {
+  const days = [...new Set(Object.values(record ?? {}).flat())].sort();
+  return days.length ? [{ dataset: 'OpenStreetMap', collection: OSM_COLLECTION, dates: days }] : [];
+}
+
+/** An attribution with the credit of OpenStreetMap when the package has data added from there. */
+export const withOsmCredit = (attribution: string, record: OsmRecord | undefined): string => (osmDatasets(record).length && !attribution.includes(OSM_CREDIT) ? `${attribution}; ${OSM_CREDIT}` : attribution);
+
 /** The sources a dataset of a package is made of; undefined when its terms are not known. */
 export function termsOf(d: { dataset: string; collection: string }): readonly SourceTerms[] | undefined {
   if (SWISSTOPO_COLLECTIONS.includes(d.collection)) return [SWISSTOPO];
@@ -151,16 +163,18 @@ export function termsOf(d: { dataset: string; collection: string }): readonly So
     const canton = d.collection.slice(SURVEY_COLLECTION.length + 1);
     return Object.hasOwn(SURVEY_TERMS, canton) ? [SURVEY_TERMS[canton]!] : undefined;
   }
+  if (d.collection === OSM_COLLECTION) return [OPENSTREETMAP];
   return d.collection === OPEN_DATA_COLLECTION && Object.hasOwn(OPEN_DATASETS, d.dataset) ? OPEN_DATASETS[d.dataset] : undefined;
 }
 
 /**
  * Whether a package holds open data but does not name the roads and names of OpenStreetMap among its sources. Builds
  * before 2026-12-23 left them out when the package had neither roads nor ground, also when its map was made from them.
+ * (With `osm` the credit is that of data added to other layers.)
  */
-export function lacksOpenRoads(m: { attribution?: string; sources?: readonly { dataset: string; collection: string }[] }): boolean {
+export function lacksOpenRoads(m: { attribution?: string; osm?: OsmRecord; sources?: readonly { dataset: string; collection: string }[] }): boolean {
   const sources = m.sources ?? [];
-  const open = sources.some((s) => s.collection === OPEN_DATA_COLLECTION) || !!m.attribution?.includes('OpenStreetMap');
+  const open = sources.some((s) => s.collection === OPEN_DATA_COLLECTION) || (!m.osm && !!m.attribution?.includes('OpenStreetMap'));
   return open && !sources.some((s) => s.collection === OPEN_DATA_COLLECTION && s.dataset === OPEN_ROADS);
 }
 

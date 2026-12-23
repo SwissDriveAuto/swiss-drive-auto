@@ -50,6 +50,8 @@ export interface RoadCentreline {
   surface: RoadSurface;
   /** Drawn width, m. */
   width: number;
+  /** The width of its class, m, where the drawn one was measured in the cadastral survey: it says what kind of street it is (its rank, its parked cars and crossings). */
+  classWidth?: number;
   /** On a bridge, dam or footbridge: `points` carry the deck heights; otherwise the heights follow the terrain only roughly. */
   carried: boolean;
   /**

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildRoadNetwork, profileAt } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
-import { buildingModel, openBuildings, type BuildingModel } from './buildings.ts';
+import { buildingModel, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
 import type { Row } from './features.ts';
 import { footprint, HEADROOM, passagesOf, posts } from './passages.ts';
 import type { Tags } from './pbf.ts';
@@ -212,4 +212,17 @@ test('a passage is high enough over a crest between its ends', () => {
   assert.ok(top > H + 0.6, `${top}`);
   const lowest = Math.min(...ceilings(model).flat().map((p) => p[2]!));
   assert.ok(lowest >= top + HEADROOM - 0.01, `${lowest - top}`);
+});
+
+test('a building over a road in a strip keeps the look of the Swiss ones, and a roof on posts its own', () => {
+  const look = (tags: Tags, pass: Row['pass']): BuildingModel => {
+    const models = [swissModel('b', tags, [block(0, 0, 14, 12)], ground)!];
+    openBuildings(models, [{ id: 'b', tags, polygon: [block(0, 0, 14, 12)], urban: 0 }], ground, passagesOf([road([[-40, 0], [40, 0]], pass)], ground), swissModel);
+    return models[0]!;
+  };
+  const plain = swissModel('b', { building: 'house' }, [block(0, 0, 14, 12)], ground)!;
+  const opened = look({ building: 'house' }, 'covered');
+  assert.ok(opened.walls.length > plain.walls.length);
+  assert.deepEqual([opened.facade, opened.roofColour], [plain.facade, plain.roofColour]);
+  assert.equal(look({ building: 'roof' }, 'public').facade, 'shed');
 });
