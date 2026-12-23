@@ -126,6 +126,14 @@ for (const viewport of [{ width: 400, height: 844 }, { width: 360, height: 640 }
       await page.locator('.road-editor .panel-close').first().click();
       await editMap(text('edit.object.open'));
       await fits(game, '#map-screen', 'the objects');
+      await page.locator('.object-editor').getByRole('button', { name: text('edit.object.type.bench') }).click();
+      await page.locator('.object-editor select').selectOption({ label: text('edit.object.placement.row') });
+      await fits(game, '#map-screen', 'the objects, with a choice');
+      await game.clickMap(520, 20);
+      await game.clickMap(600, 20);
+      await game.press('Enter');
+      await expect(page.locator('.object-colours')).toBeVisible();
+      await fits(game, '#map-screen', 'a row of objects');
       await page.locator('.object-editor .panel-close').click();
 
       await page.locator('.map-races-button').click();
