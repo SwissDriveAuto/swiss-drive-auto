@@ -138,7 +138,7 @@ describe('levels over an underpass', () => {
     const { roads, top } = setup(3.2);
     assert.equal(roads.groundAt(0, 0, top - 0.9, top), top);
     assert.equal(roads.groundAt(0, 0, DECK + 0.9, top), DECK);
-    for (const y of [DECK - 0.4, DECK + 1, DECK + 2.5, top + 0.5]) assert.equal(roads.groundAt(0, 0, y, top, 1.5, 'tunnel'), DECK, `in the tunnel at ${y}`);
+    for (const y of [DECK - 0.4, DECK + 1, DECK + 2.5, top + 0.5]) assert.equal(roads.groundAt(0, 0, y, top, 1.5, 'tunnel', true), DECK, `in the tunnel at ${y}`);
     for (const y of [top + 1, top - 0.5, top - 2.5]) assert.equal(roads.groundAt(0, 0, y, top, 1.5, 'open'), top, `on the road at ${y}`);
     // in the air the first level below
     assert.equal(roads.groundAt(0, 0, top + 0.1, top, 1.5, undefined, true), top);
@@ -177,6 +177,28 @@ describe('levels over an underpass', () => {
     });
   }
 
+  it('drives from the road over a tunnel into another tunnel and back', () => {
+    const top = DECK + 3.8;
+    const terrain = (x: number) => top + Math.max(0, Math.min(6, x * 3));
+    const roads = new RoadNetwork([
+      line(5, [-60, top, 0, 0, top, 0]),
+      line(5, [0, top, 0, 60, top, 0], { tunnel: {} }),
+      line(5, [0, DECK, 40, 0, DECK, -40], { tunnel: {} }),
+    ]);
+    for (const kind of ['car', 'bike'] as const)
+      for (const dir of [1, -1]) {
+        const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: { pushOut: () => undefined } });
+        d.switchTo(kind);
+        d.active = true;
+        d.vehicle.place(-30 * dir, 0, (-Math.PI / 2) * dir, top);
+        for (let i = 0; i < 60 * 20 && d.vehicle.position.x * dir < 30; i++) {
+          d.update(1 / 60, gas);
+          assert.ok(Math.abs(d.vehicle.position.y - top) < 0.05, `${kind} at x ${d.vehicle.position.x.toFixed(1)} (y ${d.vehicle.position.y.toFixed(2)})`);
+        }
+        assert.ok(d.vehicle.position.x * dir >= 30);
+      }
+  });
+
   it('keeps the middle of three levels', () => {
     const [mid, high] = [DECK + 3.2, DECK + 5.2];
     const roads = new RoadNetwork([
@@ -187,7 +209,7 @@ describe('levels over an underpass', () => {
     for (const y of [mid - 0.4, mid, mid + 0.5, mid + 0.9]) {
       assert.equal(roads.groundAt(0, 0, y, mid), mid, `without a memory at ${y}`);
       assert.equal(roads.groundAt(0, 0, y, mid, 1.5, 'open'), mid, `on the open level at ${y}`);
-      assert.equal(roads.groundAt(0, 0, y, mid, 1.5, 'tunnel'), DECK, `in the tunnel at ${y}`);
+      assert.equal(roads.groundAt(0, 0, y, mid, 1.5, 'tunnel', true), DECK, `in the tunnel at ${y}`);
     }
     assert.equal(roads.groundAt(0, 0, high, mid, 1.5, 'open'), high);
     assert.equal(roads.groundAt(0, 0, DECK, mid), DECK);

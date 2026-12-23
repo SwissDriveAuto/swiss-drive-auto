@@ -179,7 +179,7 @@ export class Driving {
     const on = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? hit : undefined;
     const near = on ? this.world.roads.heightOn(on.segment, on.t) : level === 'tunnel' && nearY !== undefined ? nearY : (t ?? 0);
     const to = on?.segment.tunnel ? 'tunnel' : level;
-    const y = this.groundAt(x, z, near, to) ?? near;
+    const y = this.groundAt(x, z, near, to, to === 'tunnel') ?? near;
     this.vehicle.place(x, z, yaw, y + 0.3, to);
     this.camReady = false;
   }
@@ -356,7 +356,7 @@ export class Driving {
       const { x, y, z } = this.cam;
       // over a tunnel that the vehicle has left (or not reached) the camera is still on the level the vehicle had there
       const behind = this.world.roads.tubeAt(x, z, y, 1.5, true);
-      const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel);
+      const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel, this.camLevel === 'tunnel');
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way

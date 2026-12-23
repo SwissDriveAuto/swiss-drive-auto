@@ -73,6 +73,8 @@ const ON_TUBE_DECK = 0.5;
 const LAND_REACH = 0.5;
 /** Open ground covers a tunnel where it is at least this far above the deck, m, or a road: less is the hillside at a mouth, which the tunnel cuts open. */
 const MIN_COVER = 2;
+/** Roads that overlap at least this far apart cross over each other, m; less is a seam between them. */
+const CROSS_GAP = 1;
 /** The walls stop what is within this far outside them (beyond, it is in the rock: the terrain's business), m. */
 const WALL_BAND = 1.5;
 
@@ -534,12 +536,20 @@ export class RoadNetwork {
    * is on the ground over the tube: the roof of a low underpass reaches above
    * the road that crosses it, so the tube's outline alone would drop a car on
    * that road into it. Who knows their `level` stays on it; else the nearer
-   * one counts, and in the air (`airborne`) the first one below y.
+   * one counts, and in the air (`airborne`, or a point high over its own ground) the first one below y.
    */
   tunnelAt(x: number, z: number, y: number, terrain: number | undefined, below = TUBE_BELOW, level?: Level, airborne = false): TubeHit | undefined {
     this.topKnown = false;
     const tube = this.tubeAt(x, z, y, below, level === 'tunnel');
-    if (!tube || level === 'tunnel' || (level === undefined && y < tube.deck + ON_TUBE_DECK)) return tube;
+    // at the wheels: also a mouth that a road over another tunnel leads into
+    if (!tube || y < tube.deck + ON_TUBE_DECK) return tube;
+    if (level === 'tunnel') {
+      if (airborne || y < tube.deck + MIN_COVER) return tube;
+      // on the ground far over the deck: out of its own tunnel, onto a road over another one, if there is one at the wheels
+      if (y > tube.roof) return undefined;
+      level = undefined;
+      airborne = true;
+    }
     let top = this.openAt(x, z, y, terrain);
     // a bridge over the road that is over the tunnel: that road stays in the choice
     const under = this.underDeck;
@@ -562,9 +572,8 @@ export class RoadNetwork {
    * or crossing.
    */
   levelAt(x: number, z: number, y: number, terrain: number | undefined, last?: Level, airborne = false): Level | undefined {
-    const tube = this.tubeAt(x, z, y, 1.5);
-    if (!tube) return undefined;
-    return last === 'tunnel' || this.tunnelAt(x, z, y, terrain, 1.5, last, airborne) ? 'tunnel' : 'open';
+    if (!this.tubeAt(x, z, y, 1.5, last === 'tunnel')) return undefined;
+    return this.tunnelAt(x, z, y, terrain, 1.5, last, airborne) ? 'tunnel' : 'open';
   }
 
   /**
@@ -628,7 +637,7 @@ export class RoadNetwork {
       const top = w === 1 ? (s.surface === 'paved' ? 1000 : 0) + s.half : 0;
       // where one road crosses over another, the one at the wheels goes first (next to the mouth of a low underpass)
       const level = w === 1 && Math.abs(y - nearY) <= reach;
-      if (best && level !== best.near && Math.abs(y - best.y) >= MIN_COVER ? level : !best || top > best.top || (top === best.top && (w > best.w || (w === best.w && d < best.d)))) best = { w, d, y, top, near: level };
+      if (best && level !== best.near && Math.abs(y - best.y) >= CROSS_GAP ? level : !best || top > best.top || (top === best.top && (w > best.w || (w === best.w && d < best.d)))) best = { w, d, y, top, near: level };
     });
     // without terrain (too steep to stand on) only the road itself carries the car
     const ground = terrain === undefined ? (best?.w === 1 ? best.y : undefined) : best ? terrain + best.w * (best.y - terrain) : terrain;

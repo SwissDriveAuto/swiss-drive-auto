@@ -567,7 +567,7 @@ export class Bike implements DriveVehicle {
     r.y += r.vy * dt;
     r.z += r.vz * dt;
     // on the bike's level: in a low underpass the thrown rider is as high as the road over it
-    const under = this.env.groundAt(r.x, r.z, Math.min(r.y + 1, p.y + 0.5), this.level);
+    const under = this.env.groundAt(r.x, r.z, Math.min(r.y + 1, p.y + 0.5), this.level, this.level === 'tunnel');
     if (under !== undefined && r.y <= under) {
       r.y = under;
       r.vy = 0;
