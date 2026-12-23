@@ -82,10 +82,12 @@ export interface Scenery {
   terrainHeightAt(x: number, z: number): number | undefined;
   /** Cheap terrain height below (x, z) for the shadow reach (no exact query). */
   groundBelow(x: number, z: number): number | undefined;
-  /** Removes the terrain inside the convex ring `outline` (world [x, z]) from view and from collision. */
+  /** Removes the terrain inside the convex ring `outline` (world [x, z]) from view and from collision, instead of the last cut. */
   cutTerrain(outline: readonly Vec2[]): void;
-  /** Leaves out the buildings with these EGIDs (the house replaces them); call before the first update. */
-  hideEgids?(egids: readonly number[]): void;
+  /** After `cutTerrain`, once the house stands still: plants the trees around it and where it was again. */
+  settleCut(): void;
+  /** Leaves out the buildings with these EGIDs (the house replaces them), from afar those inside `outline`; call before the first update. */
+  hideEgids?(egids: readonly number[], outline?: readonly Vec2[]): void;
   /** Per frame: loads and unloads tiles for the camera; `focus` is where the player is (walker or car). */
   update?(camera: Camera, focus: Vector3, now: number): void;
   /** Lines for the stats overlay. */

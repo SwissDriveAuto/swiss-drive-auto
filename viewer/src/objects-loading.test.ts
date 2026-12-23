@@ -49,7 +49,6 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
     world: new CompositeWorld([]),
     source: { fetch: async (file) => (file.startsWith('o/') ? objects() : file.startsWith('l/') ? lines() : more.fetch?.(file)) },
     quality: () => 'low',
-    cutMaterial: () => {},
   });
   const at = new Vector3(500, 10, 500);
   const camera = new PerspectiveCamera();
@@ -226,4 +225,13 @@ test('tunnel and rail files that failed are read again by a timer, not after dis
   other.w.dispose();
   t.mock.timers.tick(600000);
   assert.equal(count(), 9);
+});
+
+test('coverage tells the squares of the world as it was when asked, also after it grew', (t) => {
+  const { w } = world(t, async () => undefined);
+  const before = w.coverage();
+  const area = { minX: 0, maxX: 2000, minZ: 0, maxZ: 1000 };
+  w.extend({ ...w.manifest, area, grid: { ...w.manifest.grid, cols: 2 }, terrain: { ...w.manifest.terrain, tiles: [...w.manifest.terrain.tiles, [0, 1, 0, 0, 1, 0]] } } as WorldManifest);
+  const now = w.coverage();
+  assert.deepEqual([before(500, 500), before(1500, 500), now(1500, 500), now(2500, 500)], [true, false, true, false]);
 });

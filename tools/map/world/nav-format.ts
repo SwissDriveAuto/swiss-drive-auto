@@ -28,6 +28,29 @@ export const MAP_TILE_FORMAT = formatId('map-tile');
 export const NAV_CLASSES = ['motorway', 'expressway', 'ramp', 'road10', 'road8', 'road6', 'road4', 'link', 'road3', 'access', 'square', 'path2', 'path1', 'trail'] as const;
 export type NavClass = (typeof NAV_CLASSES)[number];
 
+/** The class of a road by its `objektart` (but for the access roads of a motorway, which are road6: nav-class.ts). */
+export const CLASS_OF: Readonly<Record<string, NavClass>> = {
+  Autobahn: 'motorway',
+  Autostrasse: 'expressway',
+  Einfahrt: 'ramp',
+  Ausfahrt: 'ramp',
+  '10m Strasse': 'road10',
+  '8m Strasse': 'road8',
+  '6m Strasse': 'road6',
+  '4m Strasse': 'road4',
+  Verbindung: 'link',
+  '3m Strasse': 'road3',
+  Zufahrt: 'access',
+  Dienstzufahrt: 'access',
+  Platz: 'square',
+  Raststaette: 'square',
+  '2m Weg': 'path2',
+  '2m Wegfragment': 'path1',
+  '1m Weg': 'path1',
+  '1m Wegfragment': 'path1',
+  'Markierte Spur': 'trail',
+};
+
 /** Edge flags. `car`: cars may drive there; `oneway`: cars only in the edge's direction (from → to); `foot`: walkers may use it; `roundabout`: part of a roundabout. */
 export const NAV_FLAG = { car: 1, oneway: 2, tunnel: 4, bridge: 8, foot: 16, roundabout: 32 } as const;
 

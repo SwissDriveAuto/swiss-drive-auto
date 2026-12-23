@@ -8,6 +8,7 @@
  * `menu.pages` slot, game-menu.ts) opens in the same panel, without the tabs
  * and the foot of the settings.
  */
+import { inputHeld } from './input-hold.ts';
 import {
   actionLabel,
   actionNeg,
@@ -540,7 +541,7 @@ export class SettingsPage {
           this.keyRow(table, a, t('settings.binding.axis', { action: actionLabel(a), direction: actionNeg(a) }), { id, field: 'neg', index: 0 }, b);
         } else this.keyRow(table, a, actionLabel(a), { id, field: 'keys', index: 0 }, b);
       }
-      out.push(this.fold(`keys:${group}`, groupLabel(group), table));
+      if (table.rows.length) out.push(this.fold(`keys:${group}`, groupLabel(group), table));
     }
     out.push(
       el('p', { className: 'small' }, t('settings.keys.note')),
@@ -598,7 +599,7 @@ export class SettingsPage {
         if (a.group !== group || (!canBind(a, 'pad') && !(a.fixed && a.pad)) || this.host.hiddenActions?.has(a.id as ActionId)) continue;
         this.padRow(table, a, b);
       }
-      out.push(this.fold(`pad:${group}`, groupLabel(group), table));
+      if (table.rows.length) out.push(this.fold(`pad:${group}`, groupLabel(group), table));
     }
     out.push(
       el('p', { className: 'small' }, t('settings.pad.note')),
@@ -969,7 +970,7 @@ export class SettingsPage {
   // ---------------------------------------------------------------- keyboard and pad navigation
 
   private onKey(e: KeyboardEvent): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inputHeld(this.root)) return;
     if (this.page) {
       this.pageKey = { e, page: this.page, overlay: hostOverlayOpen(e) };
       // with the focus nowhere no field of the page wants them, and the race editor would undo on Ctrl+Z

@@ -1,6 +1,6 @@
 /** Desktop keyboard and mouse, and Quest controller sticks and buttons. */
 
-import { defaultBindings, keyActions, keyHeld, keyValue, type Action, type ActionId, type Bindings, type Mode } from './bindings.ts';
+import { actionSpec, defaultBindings, keyActions, keyHeld, keyValue, placeTakesKey, type Action, type ActionId, type Bindings, type Layer, type Mode } from './bindings.ts';
 
 export type { Action } from './bindings.ts';
 
@@ -18,8 +18,8 @@ export class DesktopInput {
   bindings: Bindings = defaultBindings();
   /** What the viewer is doing (which actions a shared key triggers). */
   mode: Mode = 'walk';
-  /** The race designer is on: its keys win (see `keyActions`). */
-  design = false;
+  /** The tool that is on: its keys win (see `keyActions`). */
+  layer: Layer | undefined;
   private paused = false;
   private drag: { x: number; y: number } | null = null;
   private readonly onAction: (a: Action) => void;
@@ -43,6 +43,7 @@ export class DesktopInput {
       canvas.setPointerCapture?.(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
+      if (this.paused) return;
       if (document.pointerLockElement === canvas) {
         look(e.movementX, e.movementY);
       } else if (this.drag) {
@@ -60,10 +61,12 @@ export class DesktopInput {
       if (this.paused) return;
       // typing in a field of a panel (the race designer's numbers)
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      // a key still down since a pause (or since the window lost the focus) waits for a new press
+      if (e.repeat && !this.keys.has(e.code)) return;
       this.keys.add(e.code);
       // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-      const actions = keyActions(this.bindings, e.code, this.mode, this.design);
+      const actions = keyActions(this.bindings, e.code, this.mode, this.layer);
       if (actions.length) e.preventDefault();
       for (const action of actions) {
         if (action !== 'mouse-lock') this.onAction(action);
@@ -92,7 +95,10 @@ export class DesktopInput {
 
   /** An axis action from the keys held: −2…2 (two keys each way), see `keyValue`. */
   value(id: ActionId): number {
-    return keyValue(this.bindings, id, this.keys);
+    const { keys, bindings } = this;
+    // the tool that places the house takes its keys from the player's own movement
+    const down = this.layer === 'place' && actionSpec(id).group !== 'place' ? new Set([...keys].filter((k) => !placeTakesKey(bindings, k))) : keys;
+    return keyValue(bindings, id, down);
   }
 
   /** Whether a key of a held action is down. */
@@ -100,7 +106,7 @@ export class DesktopInput {
     return keyHeld(this.bindings, id, this.keys);
   }
 
-  /** While paused (the settings page is open) keys and the mouse do nothing, and nothing stays held. */
+  /** While paused (the settings page is open, a host holds the input) keys and the mouse do nothing, and nothing stays held. */
   setPaused(paused: boolean): void {
     this.paused = paused;
     this.keys.clear();
@@ -114,13 +120,16 @@ export class XrInput {
   turn = 0;
   private readonly pressed = new Map<string, boolean>();
   private readonly onAction: (a: Action) => void;
+  private silent = false;
   deadZone = 0.15;
 
   constructor(onAction: (a: Action) => void) {
     this.onAction = onAction;
   }
 
-  update(session: XRSession): void {
+  /** `silent` (a host holds the input): the controllers are tracked, and nothing moves or acts. */
+  update(session: XRSession, silent = false): void {
+    this.silent = silent;
     this.move = { x: 0, y: 0 };
     this.turn = 0;
     for (const source of session.inputSources) {
@@ -139,11 +148,15 @@ export class XrInput {
         this.edge('right-5', gp.buttons[5]?.pressed, 'hud');
       }
     }
+    if (silent) {
+      this.move = { x: 0, y: 0 };
+      this.turn = 0;
+    }
   }
 
   private edge(id: string, down: boolean | undefined, action: Action): void {
     const was = this.pressed.get(id) ?? false;
-    if (down && !was) this.onAction(action);
+    if (down && !was && !this.silent) this.onAction(action);
     this.pressed.set(id, !!down);
   }
 }

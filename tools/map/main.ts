@@ -8,16 +8,9 @@ import { parseArgs } from 'node:util';
 import { formatBytes, table } from '../lib/format.ts';
 import { defaultSitePath, readSite, resolveDataDir } from '../lib/site.ts';
 import { readSwisstopoFiles } from './sources.ts';
-import { buildWorld, defaultJobs, LAYERS, type Layer } from './world/build.ts';
+import { buildWorld, defaultJobs, LAYERS, parseLayers } from './world/build.ts';
 import { cantonOutline, regionCells } from './world/region.ts';
 import { extractFirstEntry } from './zip.ts';
-
-function parseLayers(list: string): Layer[] {
-  const out = list.split(',').map((s) => s.trim());
-  const bad = out.filter((l) => !(LAYERS as readonly string[]).includes(l));
-  if (bad.length) throw new Error(`unknown layer(s) ${bad.join(', ')}; use any of ${LAYERS.join(', ')}`);
-  return out as Layer[];
-}
 
 const REPO_DATA = path.resolve(import.meta.dirname, '..', '..', 'data');
 

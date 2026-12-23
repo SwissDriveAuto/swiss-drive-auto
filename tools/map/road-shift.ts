@@ -109,7 +109,7 @@ interface Chain {
 }
 
 /** Whether a carriageway goes on past its end, over short connectors, in a road without an offset and in no other carriageway. `heading`: the left normal of the way out of its end. */
-function splitFinder(lines: readonly ShiftLine[]): (from: string, heading: P2) => boolean {
+export function splitFinder(lines: readonly ShiftLine[]): (from: string, heading: P2) => boolean {
   const connectors = new Map<string, { to: string; length: number }[]>();
   const add = (from: string, to: string, length: number) => void (connectors.get(from) ?? connectors.set(from, []).get(from)!).push({ to, length });
   for (const { connector, points } of lines) {

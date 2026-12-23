@@ -13,7 +13,7 @@ export function houseGeometries(plan: Plan): BufferGeometry[] {
   const house = buildHouse(plan);
   const roots = [...house.levels.map((l) => l.root), ...(house.roof ? [house.roof] : [])];
   return roots.flatMap(flatten).flatMap((n) => {
-    if (!n.mesh || n.mesh.isEmpty) return [];
+    if (!n.mesh || n.mesh.isEmpty || n.extras?.solid === false) return [];
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(n.mesh.positions), 3));
     g.setIndex(new BufferAttribute(new Uint32Array(n.mesh.indices), 1));

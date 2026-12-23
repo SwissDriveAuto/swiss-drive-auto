@@ -33,6 +33,7 @@ import { termsOf } from '../lib/source-terms.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { withPackage, writeRaceBuild } from '../map/world/race-build.ts';
 import type { WorldManifest } from '../map/world/types.ts';
+import { LAYERS as BUILD_LAYERS, parseLayers, type Layer as BuildLayer } from '../map/world/build.ts';
 import { BLOCK_FILE, buildBlocks, readBlockState } from './build.ts';
 import { borderModule, buildCountryPlaces, buildOverview } from './overview.ts';
 import { DEFAULT_LAYERS, LAYERS, publishBlocks, type Layer, type PublishResult } from './publish.ts';
@@ -71,6 +72,9 @@ Commands:
                      and the lanes and widths of the roads, of OpenStreetMap out of the extract of each block
                      ("npm run osm:import -- cut") into one small file per block (only with --yes).
   build              Build them into <map dir>/<block id> (only with --yes; resumes when run again).
+                     Without --yes, list the jobs of each layer.
+  build --layers <a,b>   Build only these layers of blocks that are built already, with the cells that each has;
+                     the other layers stay. Rebuild in a copy of the block folders (--map-dir).
   overview           Write viewer/public/ch-overview.json (canton outlines, lakes, main roads).
   race-build         Write which build of the roads and what else changes a race into the manifests of
                      blocks built before it existed, from their files; nothing is built. All built
@@ -91,7 +95,8 @@ Options:
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
   --jobs <n>         build: jobs at once (default: CPU cores - 2).
   --to <where>       publish: s3 (S3_* and S3_PUBLISH_* from the environment or .env) or dir:<path>.
-  --layers <a,b>     publish: the layers (default ${DEFAULT_LAYERS.join(',')}; all: ${LAYERS.join(',')}).
+  --layers <a,b>     build: only these of ${BUILD_LAYERS.join(',')}.
+                     publish: the layers (default ${DEFAULT_LAYERS.join(',')}; all: ${LAYERS.join(',')}).
   --no-activate      publish: upload and index, keep the catalog's active revisions.
   --public           publish: Cache-Control public (a public bucket or web server; default private).
   --dry-run          publish: show what would be uploaded (also the default without --yes).
@@ -150,6 +155,28 @@ export async function run(argv: string[], log: (line: string) => void = console.
     log(`--osm belongs to build, not to ${command}`);
     return 2;
   }
+  let layers: BuildLayer[] | undefined;
+  if (values.layers !== undefined) {
+    if (command !== 'build') {
+      log(`--layers belongs to build and publish, not to ${command}`);
+      return 2;
+    }
+    try {
+      layers = parseLayers(values.layers);
+    } catch (err) {
+      log((err as Error).message);
+      return 2;
+    }
+    // without it, a build of the layer takes the objects out
+    if (layers.includes('objects') && !values.osm) {
+      log('the layer objects needs --osm');
+      return 2;
+    }
+    if (values.aerial && !layers.includes('imagery')) {
+      log('--aerial builds the layer imagery: add it to --layers');
+      return 2;
+    }
+  }
   if (values.survey && command !== 'download' && command !== 'build') {
     log(`--survey belongs to download and build, not to ${command}`);
     return 2;
@@ -177,8 +204,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       log(`${s.block.id}  ${whole ? 'whole block' : `${s.cells.length} cells`}  ${state ? `built: ${state.cells.length} cells${state.aerial ? ', aerial' : ''}` : 'not built'}`);
     }
     log(`${blocks.length} blocks -> ${mapDir}`);
-    if (command === 'build') log('Nothing built: run again with --yes.');
-    return 0;
+    if (command === 'list') return 0;
   }
 
   if (command === 'survey-cut') return surveyCut(blocks.map((s) => s.block), swisstopoDir, values.yes, log);
@@ -202,7 +228,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
   }
 
-  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(values.aerial ? { aerial: true } : {}), ...(values.survey ? { survey: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
+  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(layers ? { layers } : {}), ...(values.yes ? {} : { dryRun: true }), ...(values.aerial ? { aerial: true } : {}), ...(values.survey ? { survey: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
+  if (!values.yes) {
+    log(`Nothing built: ${failed.length ? `${failed.join(', ')} cannot be built yet (see above); the others: ` : ''}run again with --yes.`);
+    return failed.length ? 1 : 0;
+  }
   log(failed.length ? `not finished: ${failed.join(', ')} (run the same command again)` : `built ${blocks.length} blocks -> ${mapDir}`);
   return failed.length ? 1 : 0;
 }
