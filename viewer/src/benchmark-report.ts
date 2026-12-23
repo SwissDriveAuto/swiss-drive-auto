@@ -362,11 +362,13 @@ export interface PartChange {
   significant: boolean;
 }
 
-/** The parts both reports have, compared by their mean frame time. */
+/** The parts both reports have, compared by their mean frame time; a label that repeats (the sweep's baselines) pairs in order. */
 export function compareReports(a: BenchmarkReport, b: BenchmarkReport): PartChange[] {
   const out: PartChange[] = [];
+  const nth = (parts: readonly PartReport[], label: string, n: number): number => parts.findIndex((p) => partLabel(p) === label && n-- === 0);
   a.parts.forEach((pa, ia) => {
-    const ib = b.parts.findIndex((pb) => partLabel(pb) === partLabel(pa));
+    const label = partLabel(pa);
+    const ib = nth(b.parts, label, a.parts.slice(0, ia).filter((p) => partLabel(p) === label).length);
     if (ib < 0) return;
     const fa = pa.frames.avgFrameMs;
     const fb = b.parts[ib]!.frames.avgFrameMs;

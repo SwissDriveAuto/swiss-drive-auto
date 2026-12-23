@@ -200,6 +200,25 @@ describe('benchmark report', () => {
     assert.ok(Math.abs(fast!.share - 0.2) < 0.01);
   });
 
+  it('pairs parts with the same label in order (the sweep\'s two baselines)', () => {
+    const a = report([
+      { name: 'sweep', ms: 20 },
+      { name: 'sweep', off: 'trees', ms: 15 },
+      { name: 'sweep', ms: 22 },
+    ]);
+    const b = report([
+      { name: 'sweep', ms: 20 },
+      { name: 'sweep', off: 'trees', ms: 15 },
+      { name: 'sweep', ms: 22 },
+    ]);
+    const changes = compareReports(a, b);
+    assert.equal(changes.length, 3);
+    assert.deepEqual(
+      changes.map((c) => c.diff),
+      [0, 0, 0],
+    );
+  });
+
   it('checks a saved report', () => {
     const r = report([{ name: 'fly', pass: 'cold', ms: 30 }]);
     assert.equal(checkBenchmark(JSON.parse(JSON.stringify(r))).id, r.id);
