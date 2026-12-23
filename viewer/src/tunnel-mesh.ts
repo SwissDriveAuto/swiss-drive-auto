@@ -294,6 +294,8 @@ export function portalGeometry(portals: readonly TunnelPortal[]): BufferGeometry
     const rect = (u0: number, u1: number, h0: number, h1: number) => b.quad(v(u0, h0), v(u1, h0), v(u1, h1), v(u0, h1));
     rect(-hw - wing, -hw, -1.5, top);
     rect(hw, hw + wing, -1.5, top);
+    // a sill under the floor's edge, where the ground in front lies a little lower (the sky would show there)
+    rect(-hw, hw, -1.5, -FLOOR);
     const arch = sectionOutline(sec, ARCH).slice(1, -1);
     for (let k = 0; k + 1 < arch.length; k++) {
       const [u0, h0] = arch[k]!;
