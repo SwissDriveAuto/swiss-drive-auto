@@ -15,7 +15,7 @@ const EAST = Math.PI / 2;
 const SQUARE = { minX: -500, maxX: 500, minZ: -500, maxZ: 500 };
 const crossing = (x: number, z = 0, more: Partial<MapObject> = {}): MapObject => ({ kind: 'crossing', osm: `n${Math.round(x + 1000)}`, x, z, heading: EAST, ...more });
 /** A lamp 4 m north of the street, its light to the south. */
-const lamp = (x: number, z = -4, heading: number | undefined = Math.PI): MapObject => ({ kind: 'street-lamp', osm: `n${Math.round(x + 5000)}`, x, z, ...(heading === undefined ? {} : { heading }) });
+const lamp = (x: number, z = -4, heading: number | null = Math.PI): MapObject => ({ kind: 'street-lamp', osm: `n${Math.round(x + 5000)}`, x, z, ...(heading === null ? {} : { heading }) });
 const mapped = (...objects: MapObject[]): StreetObjects => {
   const s = new StreetObjects();
   s.addTile('0_0', SQUARE, objects);
@@ -85,7 +85,7 @@ test('a lamp of another street keeps guessed ones away only where it stands', ()
     return lamps(roads).map((l) => Math.abs(l.x - o.x)).filter((d, i) => !now.has(lamps(roads)[i]!.x));
   };
   // of a crossing street, of a street behind it, and without a street
-  for (const o of [lamp(10, -8, EAST), lamp(10, -9, 0), lamp(10, -4, undefined)]) {
+  for (const o of [lamp(10, -8, EAST), lamp(10, -9, 0), lamp(10, -4, null)]) {
     const gone = far(o);
     assert.ok(gone.length > 0 && gone.every((d) => d < LAMP_CLEAR), `${o.heading}: ${gone.join()}`);
   }

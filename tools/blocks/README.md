@@ -28,7 +28,7 @@ Base and extras:
 - `build --aerial` also builds the aerial imagery tiles for the Y key. A block built with them keeps them in later builds.
 - A later build of a block adds cells and never removes them (`block.json` in the block folder).
 
-**Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings and the land cover it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
+**Race build.** A build writes into each block's manifest which build of the roads, the terrain, the buildings, the land cover and the street objects it is (`raceBuild`, `tools/map/README.md`), and race results name it. `race-build` gives it to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.
 
 Files: `tools/lib/blocks.ts` (grid), `select.ts` (selection to blocks and cells), `build.ts` (one block as a world package), `overview.ts` (overview map), `publish.ts` and `publish-format.ts` (publishing), `../survey/` (cadastral survey), `../osm-additions/` (street objects from OpenStreetMap), `main.ts` (commands).
 
@@ -51,7 +51,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 
 ## Street objects from OpenStreetMap
 
-swissTLM3D has no pedestrian crossings and no street lamps. OpenStreetMap has many of them. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer does not draw the layer yet (#57).
+swissTLM3D has no pedestrian crossings and no street lamps. OpenStreetMap has many of them. With `--osm` a build adds them as the layer `objects`; without it, a build gives the same files as before. The viewer draws them instead of its guessed ones ([viewer/README.md](../../viewer/README.md#ground-game-look)).
 
 ```sh
 npm run osm:import -- cut --osm <country>.osm.pbf --blocks 2592-1200 --yes   # once: the extract of the block (needs osmium)
