@@ -28,7 +28,7 @@ import { CUT_VERSION, emptyCoverage, type RoadWidth } from '../survey/format.ts'
 import { areasOf } from './areas.ts';
 import { busStops } from './bus-stops.ts';
 import { additionsOf, compassOf, cutAdditions, cutBlockAdditions, isMarked } from './cut.ts';
-import { readAreas, readObjects, readParkingStreets, readRoadAttributes, type MappedObject } from './format.ts';
+import { readAreas, readObjects, readParkingStreets, readPitches, readRoadAttributes, type MappedObject } from './format.ts';
 import { osmRoads, RoadMatcher, tlmLines } from './match.ts';
 import { trafficLights } from './signals.ts';
 
@@ -629,7 +629,7 @@ test('the parking and the squares of a block: in the cut, the places of the cars
   const square = areaOf(101, [-250, 20, -200, 60], { place: 'square' });
   const entry = await cut([bay, square]);
   const file = path.join(fx.swisstopoDir, entry.path);
-  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street']);
+  assert.deepEqual(Object.keys(entry.additions!.tables), ['object', 'area', 'parking_street', 'pitch']);
   assert.deepEqual([readAreas(file, area).map((a) => [a.kind, a.osm, a.polygons[0]![0]!.length]), readParkingStreets(file, area)], [[['parking', 'w100', 5], ['square', 'w101', 5]], [{ osm: 'w20', pts: [[E - 300, N - 5], [E - 100, N - 5]] }]]);
 
   const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z') };
@@ -766,4 +766,30 @@ test('a cut made with an older swissTLM3D does not take the place of the newer o
   await edit((all) => [...all, { ...old.entry, item: 'newer', itemDate: '2027', sha256: 'newer', path: 'newer.gpkg.zip' }]);
   assert.equal((await cut()).length, 0);
   assert.match(lines.at(-1)!, /not recorded/);
+});
+
+test('the football pitches of a block: in the cut and on the map, and no change for a race', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  // a lamp beside the road, and a pitch over the edge between two tiles
+  const nodes = { 1: [-300, -5] as const, 2: [-100, -5] as const, 3: [-200, 3, LAMP] as const };
+  const field = areaOf(100, [440, 300, 540, 364], { leisure: 'pitch', sport: 'soccer', surface: 'artificial_turf' });
+  const build = async (name: string, pitches: ReturnType<typeof areaOf>[]) => {
+    const map = osm({ ...nodes, ...(Object.assign({}, ...pitches.map((p) => p.nodes)) as object) }, [street(20, [1, 2]), ...pitches.map((p) => p.way)]);
+    const entry = (await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} }))[0]!;
+    const out = path.join(fx.dataDir, name);
+    const log: string[] = [];
+    const { manifest } = await buildWorld({ files: await read(), origin: { e0: E, n0: N }, area, out, shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z'), osm: true, log: (line) => log.push(line) });
+    const objects = (await Promise.all(manifest.objects!.tiles.map(async ([x, y]) => (JSON.parse(await readFile(path.join(out, `objects/${x}_${y}.json`), 'utf8')) as ObjectsFile).objects))).flat();
+    return { file: path.join(fx.swisstopoDir, entry.path), manifest, objects, log };
+  };
+  const [without, with_] = [await build('without', []), await build('with', [field])];
+  assert.deepEqual(readPitches(with_.file, area).map((p) => [p.osm, p.sports, p.surface, p.shape, p.ring.length]), [['w100', ['soccer'], 'artificial_turf', 'area', 5]]);
+  assert.deepEqual(with_.objects.filter((o) => o.kind === 'pitch'), [{ kind: 'pitch', osm: 'w100', x: 490, z: -332, heading: 1.57, length: 95, width: 59, sports: ['soccer'], surface: 'artificial', guessed: ['length', 'width'] }]);
+  assert.deepEqual(with_.objects.filter((o) => o.kind !== 'pitch'), without.objects);
+  assert.ok(with_.log.some((l) => l.includes('1 football pitches')));
+  assert.deepEqual(with_.manifest.raceBuild, without.manifest.raceBuild);
+  assert.ok(without.manifest.raceBuild![0]!.groups.objects);
 });

@@ -113,14 +113,18 @@ function clear(box: Box, border: number, src: PitchSources): Box | NoPitch {
   /** How far each side has come in: ahead, behind, left, right. */
   const come: [number, number, number, number] = [0, 0, 0, 0];
   const wide: Box = { ...box, half: [l + border, w + border] };
-  for (const { at, r, why } of spotsAt(wide, src)) {
+  // by how much each side would have to come in for one place alone
+  const needs = spotsAt(wide, src).map(({ at, r, why }) => {
     const [s, t] = inFrame(wide, at);
-    // by how much each side would have to come in for this place alone
     const need = [l + border - s + r, l + border + s + r, w + border - t + r, w + border + t + r] as const;
-    if (need.some((v, i) => v <= come[i]!)) continue;
-    const side = need.reduce((best, v, i) => (v < need[best]! ? i : best), 0);
-    if (need[side]! > most) return why;
-    come[side] = need[side]!;
+    const [first, second] = [...need].sort((a, b) => a - b);
+    return { side: need.indexOf(first!), need, least: Math.round(first! * 1000) / 1000, second: second!, why };
+  });
+  // the deepest first, and of equal ones that far from a corner, where the other side would do too
+  for (const { side, need, least, why } of needs.sort((a, b) => b.least - a.least || b.second - a.second)) {
+    if (need.some((v, i) => v <= come[i]! + 1e-3)) continue;
+    if (least > most) return why;
+    come[side] = least;
   }
   const [ahead, behind, toLeft, toRight] = come;
   const out: Box = { dir: box.dir, at: plus(box.at, box.dir, (behind - ahead) / 2, left(box.dir), (toRight - toLeft) / 2), half: [l - (ahead + behind) / 2, w - (toLeft + toRight) / 2] };
