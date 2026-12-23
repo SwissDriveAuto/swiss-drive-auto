@@ -31,6 +31,7 @@ import { MOTOCROSS } from './bike-motocross.ts';
 import { NAKED } from './bike-naked.ts';
 import { Limb, Parts, solveLimb, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE, type Bike } from './bike.ts';
+import { takePlace } from './car.ts';
 import { TailLight } from './headlights.ts';
 import type { BikeLook } from './settings.ts';
 import type { VehiclePose } from './vehicle.ts';
@@ -42,8 +43,10 @@ export interface BikeBuild {
   lambert(color: number): MeshLambertMaterial;
   /** A material that ignores the light (lamps). */
   glow(color: number): MeshBasicMaterial;
-  /** The rear light, of this colour by day (none: it shows at night only). */
-  tail(color?: number): MeshBasicMaterial;
+  /** The rear light, of this colour by day (none: it shows at night only), and of that one while it brakes. */
+  tail(color?: number, braking?: number): MeshBasicMaterial;
+  /** Adds a finished shape to a group. */
+  mesh(group: Group, geometry: BufferGeometry, material: Material): void;
   geo<T extends BufferGeometry>(g: T): T;
   /** The body: sinks on the suspension. */
   sprung: Group;
@@ -74,8 +77,12 @@ export interface RiderLimbs {
   knee: Material;
 }
 
-/** One look of the motorbike: its measures (m, rad; right side) and its meshes. The wheelbase and the wheels' radius are those of `BIKE`. */
+/** One look of the motorbike: its measures (m, rad; right side) and its meshes. */
 export interface BikeDesign {
+  /** The colour of its paint. */
+  paint: number;
+  /** Its axles in the bike's frame and the radius of its wheels, when they are not those of `BIKE`. */
+  axles?: { front: Vector3; rear: Vector3; radius: { front: number; rear: number } };
   /** Fork rake from the vertical and the length from the front axle to the head tube's centre. */
   rake: number;
   fork: number;
@@ -101,6 +108,8 @@ export interface BikeDesign {
 export const BIKE_DESIGNS: Readonly<Record<BikeLook, BikeDesign>> = { motocross: MOTOCROSS, naked: NAKED };
 
 const R = BIKE.wheelbase / 2;
+/** The axles of `BIKE`. */
+const AXLES = { front: v3(0, BIKE.wheelRadius, -R), rear: v3(0, BIKE.wheelRadius, R), radius: { front: BIKE.wheelRadius, rear: BIKE.wheelRadius } };
 /** Most the suspension sinks, m. */
 const TRAVEL = 0.12;
 export const UPPER_ARM = 0.3;
@@ -111,10 +120,12 @@ const SHIN = 0.46;
 const LYING = v3(0, 1.0, 0.14);
 
 export class BikeModel {
-  readonly look: BikeLook;
+  /** One of the built-in looks, or that of a model file. */
+  readonly look: BikeLook | BikeDesign;
   /** The container (stays at the origin): the posed bike, the shadow, and the rider when thrown. */
   readonly root = new Group();
   private readonly design: BikeDesign;
+  private readonly axles: NonNullable<BikeDesign['axles']>;
   private readonly frame = new Group();
   /** The sprung part (sinks on the suspension). */
   private readonly sprung = new Group();
@@ -142,16 +153,17 @@ export class BikeModel {
   private readonly tmp2 = new Vector3();
   private readonly inv = new Matrix4();
 
-  constructor(look: BikeLook = 'motocross') {
+  constructor(look: BikeLook | BikeDesign = 'motocross') {
     this.look = look;
-    const d = (this.design = BIKE_DESIGNS[look]);
+    const d = (this.design = typeof look === 'string' ? BIKE_DESIGNS[look] : look);
+    const { front, rear } = (this.axles = d.axles ?? AXLES);
     this.root.name = 'bike';
     this.frame.rotation.order = 'YXZ';
     this.root.add(this.frame);
     this.frame.add(this.sprung);
     // the moving parts: fork and front wheel on the raked steering axis, the rear wheel on the swingarm
     const axis = new Group();
-    axis.position.copy(steeringHead(d.rake, d.fork).head);
+    axis.position.copy(steeringHead(d.rake, d.fork, front).head);
     axis.rotation.x = d.rake;
     this.sprung.add(axis);
     axis.add(this.steer);
@@ -160,7 +172,7 @@ export class BikeModel {
     this.slide.add(this.front);
     this.swingarm.position.copy(d.pivot);
     this.sprung.add(this.swingarm);
-    this.rear.position.set(0, BIKE.wheelRadius - d.pivot.y, R - d.pivot.z);
+    this.rear.position.set(0, rear.y - d.pivot.y, rear.z - d.pivot.z);
     this.swingarm.add(this.rear);
     this.rider.name = 'rider';
     this.sprung.add(this.rider);
@@ -174,7 +186,8 @@ export class BikeModel {
       phong: (color, shininess = 60, specular = 0x777777) => mat(new MeshPhongMaterial({ color, shininess, specular })),
       lambert: (color) => mat(new MeshLambertMaterial({ color })),
       glow: (color) => mat(new MeshBasicMaterial({ color })),
-      tail: (color) => mat((this.tail = new TailLight(color)).material),
+      tail: (color, braking) => mat((this.tail = new TailLight(color, braking)).material),
+      mesh: (group, geometry, material) => void group.add(new Mesh(this.geo(geometry), mat(material))),
       geo: (g) => this.geo(g),
       sprung: this.sprung,
       steer: this.steer,
@@ -228,12 +241,13 @@ export class BikeModel {
     this.setPose(pose);
     this.tail.set({ braking: b.braking });
     this.steer.rotation.y = -b.steer;
-    this.front.rotation.x = this.rear.rotation.x = -b.wheelSpin;
+    this.front.rotation.x = (-b.wheelSpin * BIKE.wheelRadius) / this.axles.radius.front;
+    this.rear.rotation.x = (-b.wheelSpin * BIKE.wheelRadius) / this.axles.radius.rear;
     // the suspension: the body sinks, the fork slides up, the swingarm swings up
     const sink = b.compress * TRAVEL;
     this.sprung.position.y = -sink;
     this.slide.position.y = sink / Math.cos(this.design.rake);
-    this.swingarm.rotation.x = -Math.asin(Math.min(0.9, sink / (R - this.design.pivot.z)));
+    this.swingarm.rotation.x = -Math.asin(Math.min(0.9, sink / (this.axles.rear.z - this.design.pivot.z)));
     // the shadow under the wheels, wider as the bike leans
     const p = b.position;
     this.shadow.position.set(p.x, p.y + 0.04, p.z);
@@ -330,15 +344,10 @@ export class BikeModel {
   }
 
   /** A model with another look in this one's place (parent, name, visibility); this one is disposed. */
-  replaceBy(look: BikeLook): BikeModel {
+  replaceBy(look: BikeLook | BikeDesign): BikeModel {
     const next = new BikeModel(look);
-    next.root.name = this.root.name;
-    next.root.visible = this.root.visible;
     next.firstPerson = this.firstPerson;
-    this.root.parent?.add(next.root);
-    this.root.removeFromParent();
-    this.dispose();
-    return next;
+    return takePlace(this, next);
   }
 
   dispose(): void {

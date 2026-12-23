@@ -1,0 +1,14 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "lucertola",
+  "kind": "vehicle",
+  "vehicle": "bike",
+  "name": "Lucertola",
+  "size": { "width": 0.88, "length": 2.12, "height": 1.31 },
+  "author": "Your Map, Your Rules",
+  "licence": "CC0-1.0",
+  "sources": [],
+  "real": false,
+  "collision": "none"
+}

@@ -1,7 +1,7 @@
 /** The rules for the fields of `object.json`. Browser-safe. */
 import { isSlug } from '../lib/slug.ts';
 import { isNum, isObj, textOf, type Findings, type Rule } from './report.ts';
-import { isKind, KINDS, LICENCES, LICENCE_TXT, LV95, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, type ObjectFile } from './standard.ts';
+import { isKind, isVehicleType, KINDS, LICENCES, LICENCE_TXT, LV95, MAX_SHAPES, MAX_SIDE, MAX_TEXT, OBJECT_FIELDS, OBJECT_FORMAT, OBJECT_JSON, OBJECT_VERSION, OWN_WORK, SOURCE_USES, VEHICLES, type ObjectFile } from './standard.ts';
 
 const list = (ids: readonly string[]): string => ids.join(', ');
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(v);
@@ -42,8 +42,12 @@ export function checkObjectJson(json: unknown, hasLicenceText: boolean, out: Fin
   checkLicence(o, hasLicenceText, bad);
 
   if (typeof o.real !== 'boolean') bad('real', 'real', 'not true or false', 'Write true when it looks like one that really stands somewhere, false when you invented it.');
-  if (o.place !== undefined) checkPlace(o, bad);
-  checkCollision(o, bad);
+  if (o.place !== undefined && o.kind !== 'vehicle') checkPlace(o, bad);
+  if (o.kind === 'vehicle') checkVehicleFields(o, bad);
+  else {
+    checkCollision(o, bad);
+    if (o.vehicle !== undefined) bad('vehicle', 'vehicle', 'only the kind "vehicle" has it', 'Remove it, or write "kind": "vehicle".');
+  }
   for (const field of Object.keys(o)) if (!OBJECT_FIELDS.includes(field)) out.note('json', `${OBJECT_JSON}: ${field}`, 'this check does not know the field and ignores it', 'Look for a typing mistake.');
   return out.problems.length === before ? (o as unknown as ObjectFile) : undefined;
 }
@@ -84,6 +88,12 @@ function checkLicence(o: Record<string, unknown>, hasLicenceText: boolean, bad: 
   else if (!mine.credit && taken.some((id) => LICENCES[id]!.credit)) bad('licence', 'licence', `a source asks for a credit, and ${licence} gives it up`, 'Use CC-BY-4.0, or the licence of the source.');
   else if (!OWN_WORK.includes(licence) && !taken.includes(licence)) bad('licence', 'licence', `${licence} is only for a model made from a source with this licence`, `Add that source, or use ${OWN_WORK.join(' or ')} for your own work.`);
   if (!hasLicenceText && [licence, ...taken].some((id) => LICENCES[id]!.text)) bad('licence', 'licence', 'this licence asks for its text and its copyright line', `Copy them into ${LICENCE_TXT} beside object.json.`);
+}
+
+function checkVehicleFields(o: Record<string, unknown>, bad: Bad): void {
+  if (!isVehicleType(o.vehicle)) bad('vehicle', 'vehicle', 'it does not say which vehicle', `Write "vehicle" with one of: ${list(Object.keys(VEHICLES))} ("bike" is a motorbike).`);
+  if (o.collision !== 'none') bad('collision', 'collision', 'a vehicle has the shape of the game', 'Write "collision": "none". Every car and every motorbike collides in the same way.');
+  if (o.place !== undefined) bad('place', 'place', 'a vehicle has no place', 'Remove "place".');
 }
 
 function checkPlace(o: Record<string, unknown>, bad: Bad): void {

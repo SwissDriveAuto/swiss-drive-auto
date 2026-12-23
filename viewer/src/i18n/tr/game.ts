@@ -60,6 +60,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Araç: motosiklet',
   'game.vehicle.chosenKeys.car': 'Araç: araba (binmek için {keys})',
   'game.vehicle.chosenKeys.bike': 'Araç: motosiklet (binmek için {keys})',
+  'game.vehicle.failed': '“{name}” aracı gösterilemiyor, bu yüzden yerleşik bir araç görüyorsun',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Ağaçlar bir dünya paketinin yarış tasarımcılarında kaldırılabilir; yüklü dünya paketi yok.',

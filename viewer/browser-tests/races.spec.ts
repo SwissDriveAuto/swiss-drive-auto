@@ -19,6 +19,14 @@ async function openRaces(game: Game, x = 530, y = 0, mpp = 1): Promise<void> {
   await expect(list(game)).toBeVisible();
 }
 
+const areaBox = (game: Game) => list(game).getByRole('checkbox', { name: text('races.filter.area') });
+
+/** The races list with "This area" off: every race, and the map shows those of the page. */
+async function openAllRaces(game: Game, x?: number, y?: number, mpp?: number): Promise<void> {
+  await openRaces(game, x, y, mpp);
+  await areaBox(game).uncheck();
+}
+
 async function edit(game: Game): Promise<void> {
   await list(game).locator('.race-table').getByRole('button', { name: text('races.button.editTip') }).first().click();
   await game.until('the editor is open', (vt) => vt.races.editor);
@@ -134,13 +142,105 @@ test.describe('races', () => {
     await expect(rows(game).first()).toBeVisible();
   });
 
+  test('"This area": the list follows the map, a picked race does not change it, and off shows every race', async ({ game }) => {
+    // at 1 m per pixel the map shows 1280 x 720 m
+    game.addRace({ id: 'west', name: 'West race', start: gate(-600), checkpoints: [], finish: gate(-560) });
+    game.addRace({ id: 'east', name: 'East race', start: gate(600), checkpoints: [], finish: gate(800) });
+    game.addRace({ id: 'east-2', name: 'East two', start: gate(650), checkpoints: [], finish: gate(690) });
+    game.addRace({ id: 'empty', name: 'Without start', start: undefined, checkpoints: [], finish: undefined });
+    await game.open({ x: 420, y: 320 });
+    const view = () => game.vt((vt) => [vt.nav.map.state.cx, vt.nav.map.state.cz, vt.nav.map.state.mpp]) as Promise<number[]>;
+    const show = (x: number, y = 0, mpp = 1) => game.openMap(x, y, mpp);
+    /** Longer than the list waits before it follows the map. */
+    const wait = () => game.page.waitForTimeout(800);
+    await openRaces(game, 700);
+    await expect(areaBox(game), 'on by default').toBeChecked();
+    await expect(rows(game), 'a race without a start stays').toHaveText([/East race/, /East two/, /Without start/]);
+    expect(await view(), 'the map leads').toEqual([700, 0, 1]);
+    await expect(game.page.locator('.map-races-button'), 'the button counts all races').toHaveText(text('races.panel.titleCount', { count: 4 }));
+    // the player drags the map to the west, and zooms out with the wheel
+    await drag(game, [900, -200], [1300, -200]);
+    await drag(game, [500, -200], [1000, -200]);
+    await drag(game, [0, -200], [500, -200]);
+    await expect(rows(game)).toHaveText([/West race/, /Without start/]);
+    const middle = await game.mapPoint(-700, -200);
+    await game.page.mouse.move(middle.x, middle.y);
+    for (let i = 0; i < 4; i++) await game.page.mouse.wheel(0, 200);
+    await expect(rows(game)).toHaveCount(4);
+    // typing goes on while the list changes
+    const search = list(game).locator('.race-search');
+    await show(700);
+    await expect(rows(game)).toHaveCount(3);
+    await search.fill('east');
+    await expect(rows(game)).toHaveText([/East race/, /East two/]);
+    await show(-600);
+    await expect(rows(game)).toHaveCount(0);
+    await expect(list(game)).toContainText(text('races.list.noAreaMatch'));
+    await expect(search).toBeFocused();
+    await search.pressSequentially('xyz');
+    await expect(list(game), 'no such race anywhere').toContainText(text('races.list.noMatch', { query: 'eastxyz' }));
+    await search.fill('');
+    await expect(rows(game)).toHaveText([/West race/, /Without start/]);
+    // a picked race moves the map, not the list, also when its box closes
+    await show(700);
+    await expect(rows(game)).toHaveCount(3);
+    await rows(game).filter({ hasText: 'East two' }).locator('.race-title').click();
+    await expect.poll(async () => (await view())[0], { message: 'the map shows the course' }).not.toBe(700);
+    const fitted = await view();
+    await wait();
+    await expect(rows(game)).toHaveText([/East race/, /East two/, /Without start/]);
+    await game.press('Escape');
+    await expect(list(game).locator('.race-picked')).toBeHidden();
+    await wait();
+    await expect(rows(game)).toHaveCount(3);
+    expect(await view()).toEqual(fitted);
+    // the player moves it again
+    await show(-600);
+    await expect(rows(game)).toHaveText([/West race/, /Without start/]);
+    // off: every race, and the map shows them; on: those on screen
+    await areaBox(game).focus();
+    await game.press('Space');
+    await expect(rows(game)).toHaveCount(4);
+    await expect(areaBox(game)).toBeFocused();
+    expect(await view(), 'the map shows the page').not.toEqual([-600, 0, 1]);
+    await show(-600);
+    await wait();
+    await expect(rows(game), 'the list no longer follows').toHaveCount(4);
+    await game.press('Space');
+    await expect(rows(game)).toHaveCount(2);
+    // the map opens again, at the player
+    await game.vt((vt) => vt.nav.toggleMap());
+    await game.vt((vt) => vt.nav.toggleMap());
+    await expect(rows(game)).toHaveCount(3);
+  });
+
+  test('"This area": a place without races says what to do, and a plugin\'s tab has no such box', async ({ game }) => {
+    const far = game.addRace({ id: 'far', name: 'Far race' });
+    await game.open({ x: 420, y: 320 });
+    await openRaces(game, -700, -700, 0.5);
+    await expect(rows(game)).toHaveCount(0);
+    await expect(list(game)).toContainText(text('races.list.noneInArea'));
+    await game.vt((vt, doc) => {
+      vt.raceMap.host.tabs = () => [{ id: 'others', title: 'Others', content: document.createElement('div'), races: () => [{ doc, start() {}, goToStart() {} }] }];
+      vt.raceMap.render();
+    }, far);
+    const cx = () => game.vt((vt) => Math.round(vt.nav.map.state.cx));
+    await list(game).getByRole('tab', { name: 'Others' }).click();
+    await expect(rows(game)).toHaveText([/Far race/]);
+    await expect(areaBox(game)).toHaveCount(0);
+    expect(await cx(), 'the map shows the page of the tab').toBeGreaterThan(0);
+    await list(game).getByRole('tab', { name: text('races.tab.mine') }).click();
+    await expect(areaBox(game)).toBeChecked();
+    await expect(rows(game), 'the map is at the race now').toHaveText([/Far race/]);
+  });
+
   for (const others of [0, 20])
     test(`a picked race shows its whole course on the map, only to look at (${others} other races in the list)`, async ({ game }) => {
       game.addRace({ id: 'long', name: 'Long race', start: gate(150), checkpoints: [gate(400)], finish: gate(660) });
       game.addRace({ id: 'round', name: 'Round race', kind: 'circuit', laps: 2, start: gate(420), checkpoints: [gate(500)], finish: undefined });
       for (let i = 0; i < others; i++) game.addRace({ id: `z-${i}`, name: `Z ${i}` });
       await game.open({ x: 420, y: 15 });
-      await openRaces(game, -700, -700, 0.5);
+      await openAllRaces(game, -700, -700, 0.5);
       /** Yellow of the course's checkpoints and line within a few pixels of a place. */
       const yellow = async (x: number, y: number) => {
         const p = await game.mapPoint(x, y);
@@ -184,7 +284,7 @@ test.describe('races', () => {
       await route.continue();
     });
     await game.open({ x: 420, y: 320 });
-    await openRaces(game, -700, -700, 0.5);
+    await openAllRaces(game, -700, -700, 0.5);
     const view = () => game.vt((vt) => [vt.nav.map.state.cx, vt.nav.map.state.mpp].map(Math.round)) as Promise<number[]>;
     await rows(game).locator('.race-title').click();
     await expect(list(game).locator('.race-picked')).toContainText('Long race');

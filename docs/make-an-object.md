@@ -43,6 +43,7 @@ To send it, pack the folder as a zip. The zip and its content have at most 30 MB
 | `bench`, `street-lamp`, `traffic-light`, `street-furniture` (bins, bollards, racks, signs) | 1,500 | 3 | 2 | 256 px | 500 kB |
 | `bus-stop`, `fountain`, `playground`, `garden`, `animal`, `structure` (cranes, pylons, towers), `other` | 5,000 | 5 | 4 | 512 px | 2 MB |
 | `landmark` (one famous building or monument) | 30,000 | 8 | 4 | 1024 px | 5 MB |
+| `vehicle` (a car or a motorbike, [with rules of its own](make-a-vehicle.md)) | 20,000 | 12 | 2 | 512 px | 2 MB |
 
 These are the largest values. Use less when you can: a good bench needs 100 to 700 triangles. `other` is for everything without a kind of its own.
 
@@ -111,4 +112,4 @@ Each source is `{ "use": …, "title": …, "author": …, "url": …, "licence"
 
 - The rules are in [`tools/object/standard.ts`](../tools/object/standard.ts), the check in [`tools/object/check.ts`](../tools/object/check.ts). `checkZip(bytes)` and `checkFiles(files)` run in a browser and on a server: package export `./tools/object-check` ([viewer/ENGINE.md](../viewer/ENGINE.md), "Objects made by others").
 - The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object.
-- The game does not load these objects yet. The object catalogue does it later ([#24](https://github.com/firepol-ai/your-map-your-rules/issues/24)), and landmarks come with [#85](https://github.com/firepol-ai/your-map-your-rules/issues/85). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.
+- The game does not load these objects yet, except [vehicles](make-a-vehicle.md). The object catalogue does it later ([#24](https://github.com/firepol-ai/your-map-your-rules/issues/24)), and landmarks come with [#85](https://github.com/firepol-ai/your-map-your-rules/issues/85). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.

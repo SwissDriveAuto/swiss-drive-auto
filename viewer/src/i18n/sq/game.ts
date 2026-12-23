@@ -60,6 +60,7 @@ export const game: Messages<typeof en> = {
   'game.vehicle.chosen.bike': 'Mjeti: motor',
   'game.vehicle.chosenKeys.car': 'Mjeti: makinë ({keys} për të hipur)',
   'game.vehicle.chosenKeys.bike': 'Mjeti: motor ({keys} për të hipur)',
+  'game.vehicle.failed': 'Mjeti “{name}” nuk mund të shfaqet, prandaj sheh një të lojës',
 
   // the settings page's tab of removed objects without a world package
   'game.removed.none': 'Pemët mund të hiqen te projektuesit e garave të një pakete bote; asnjë nuk është ngarkuar.',

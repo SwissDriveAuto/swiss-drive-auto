@@ -6,10 +6,12 @@ Works and data from others that this project uses. Thank you to everyone who sha
 
 ## Models and textures
 
-None from others yet. The vehicles, trees, facades and street objects are built by our own code.
+None from others yet. The other vehicles, the trees, the facades and the street objects are built by our own code.
 
 | Title | Author | Files | Licence | Changes |
 |---|---|---|---|---|
+| [Marmotta](https://github.com/firepol-ai/your-map-your-rules/blob/main/tools/object/vehicles/marmotta.mjs) (invented car) | Your Map, Your Rules | `viewer/public/models/vehicles/marmotta/model.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, made for this game by our own script |
+| [Lucertola](https://github.com/firepol-ai/your-map-your-rules/blob/main/tools/object/vehicles/lucertola.mjs) (invented motorbike) | Your Map, Your Rules | `viewer/public/models/vehicles/lucertola/model.glb` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | none, made for this game by our own script |
 
 ## Sounds
 

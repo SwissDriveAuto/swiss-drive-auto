@@ -10,8 +10,8 @@
  */
 import { Vector3 } from 'three';
 import { barView, Bike, BIKE_CHASE } from './bike.ts';
-import { BikeModel } from './bike-model.ts';
-import { CarModel } from './car.ts';
+import { BikeModel, type BikeDesign } from './bike-model.ts';
+import { CarModel, type CarDesign } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
 import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
@@ -65,7 +65,8 @@ export class Driving {
   readonly world: DriveWorld;
   readonly car: Vehicle;
   readonly bike: Bike;
-  readonly model = new CarModel();
+  /** Replaced by `setCarLook`. */
+  model = new CarModel();
   /** Replaced by `setBikeLook`. */
   bikeModel = new BikeModel();
   /** The vehicle in use (`switchTo` changes it). */
@@ -140,9 +141,17 @@ export class Driving {
    * How the motorbike and its rider look (the physics stay). True when the look changed: `bikeModel` is then a new
    * model in the old one's place in the scene, for the caller to light.
    */
-  setBikeLook(look: BikeLook): boolean {
+  setBikeLook(look: BikeLook | BikeDesign): boolean {
     if (look === this.bikeModel.look) return false;
     this.bikeModel = this.bikeModel.replaceBy(look);
+    this.showModels();
+    return true;
+  }
+
+  /** The same for the car: a look from a model file, or undefined for the built-in one. */
+  setCarLook(look: CarDesign | undefined): boolean {
+    if (look === this.model.look) return false;
+    this.model = this.model.replaceBy(look);
     this.showModels();
     return true;
   }

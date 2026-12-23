@@ -86,6 +86,8 @@ export interface MapOverlay {
   mapTools?(): readonly MapTool[];
   /** Closes the panel of the overlay's tool, which gives its place to another overlay's (`stackOverlays`). */
   close?(): void;
+  /** The map opens, centred on the player: its first drawing follows. */
+  opened?(): void;
   /** Set by the map: ask for a redraw. */
   redraw?: () => void;
   draw(c: CanvasRenderingContext2D, sx: (x: number) => number, sy: (z: number) => number, k: number, mpp: number): void;
@@ -130,6 +132,9 @@ export function stackOverlays(...list: MapOverlay[]): MapOverlay {
           },
         })),
       ),
+    opened: () => {
+      for (const o of list) o.opened?.();
+    },
     set redraw(fn: (() => void) | undefined) {
       for (const o of list) o.redraw = fn;
     },
@@ -300,6 +305,7 @@ export class MapScreen {
     this.openedAt = performance.now();
     this.root.hidden = false;
     this.centreOnPlayer();
+    this.host.overlay?.opened?.();
     this.padHeld = new Set(this.padButtons());
     this.keysHelp.textContent = this.keysText();
     this.search.value = '';
