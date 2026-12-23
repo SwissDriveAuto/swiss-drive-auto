@@ -114,7 +114,10 @@ export interface BenchmarkHeader {
   /** The quality shown, and every option in effect (settings.ts `Options`). */
   quality: string;
   settings: Record<string, unknown>;
-  /** The map: a short id of its build (the same map gives the same id), its blocks and its data. */
+  /**
+   * The map: a short id of the build of its blocks in the world (the same map gives the same id; in a folder of blocks,
+   * the blocks loaded when the report was written), the number of those blocks and the map's data.
+   */
   map: { revision: string; blocks: number; data: string };
   /** The engine's version (`ENGINE_API_VERSION`). */
   game: string;

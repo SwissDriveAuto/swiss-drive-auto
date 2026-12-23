@@ -7,6 +7,7 @@
  * plays: `publicReport` leaves them out, and only a public report goes into an issue or a pull request.
  */
 import { SWEEP_ITEMS, type BenchmarkReport, type FrameStats, type MoveMode, type PartName, type PartReport, type SecondRow, type SweepItem, type SweepRow } from './benchmark-format.ts';
+import { GHOST_RATE } from './ghost.ts';
 import { summarize } from './stats.ts';
 
 export * from './benchmark-format.ts';
@@ -39,31 +40,35 @@ export interface WorldCounts {
   gpuMB: number;
 }
 
+/** The step of the shake's vertical acceleration, s. */
+const ACCEL_STEP = 1 / GHOST_RATE;
+
 /** Vertical accelerations from heights over time; a jump of more than 150 m/s (a teleport) starts again. */
 class Accel {
   readonly values: number[] = [];
   private y: number[] = [];
-  private dt: number[] = [];
+  private since = 0;
 
+  /** Takes a height every `ACCEL_STEP` s (the ghost's rate): frame-to-frame differences are mostly noise. */
   push(y: number, dt: number): void {
-    if (!(dt > 0.001 && dt < 0.1)) return this.reset();
+    if (!(dt > 0 && dt < 0.25)) return this.reset();
+    this.since += dt;
+    if (this.y.length && this.since < ACCEL_STEP) return;
+    this.since = this.y.length ? Math.min(this.since - ACCEL_STEP, ACCEL_STEP) : 0;
     this.y.push(y);
-    this.dt.push(dt);
-    if (this.y.length > 3) {
-      this.y.shift();
-      this.dt.shift();
-    }
+    if (this.y.length > 3) this.y.shift();
     if (this.y.length < 3) return;
     const [y0, y1, y2] = this.y as [number, number, number];
-    const v0 = (y1 - y0) / this.dt[1]!;
-    const v1 = (y2 - y1) / this.dt[2]!;
+    const v0 = (y1 - y0) / ACCEL_STEP;
+    const v1 = (y2 - y1) / ACCEL_STEP;
+    // a teleport or a reset, not a movement
     if (Math.abs(v0) > 150 || Math.abs(v1) > 150) return this.reset();
-    this.values.push(Math.abs(v1 - v0) / ((this.dt[1]! + this.dt[2]!) / 2));
+    this.values.push(Math.abs(v1 - v0) / ACCEL_STEP);
   }
 
   reset(): void {
     this.y = [];
-    this.dt = [];
+    this.since = 0;
   }
 }
 

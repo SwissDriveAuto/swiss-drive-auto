@@ -481,7 +481,7 @@ The **report** (`src/benchmark-report.ts`, format `yourmap-benchmark` in `src/be
 - a header: the graphics card as the browser names it (and whether it is a software renderer), the browser, the window size, the pixel ratio, every option in effect, a short id of the map's build (the same map gives the same id), the number of blocks and the engine's version; no user name and no path;
 - per part and pass: frame rate, frame time (average, 1 % low, 99th percentile, worst), frames longer than 33 ms and 50 ms, JavaScript time, GPU time (where the browser has `EXT_disjoint_timer_query_webgl2`), draw calls, triangles, how often the car would have waited for map data, and the route's length, start and end;
 - one row per second: the same frame values, the map tiles loaded and on their way, the map's estimated GPU memory, the speed, the mode and the camera's position;
-- for the fast part, the sweep and recordings: the **shake**, the vertical acceleration of the camera and of the car (95th percentile and peak, m/s²) and the frames in which the car is off the ground. In the automated fast part the camera follows the road line's own heights, so the numbers of a real drive come from a recording.
+- for the fast part, the sweep and recordings: the **shake**, the vertical acceleration of the camera and of the car (95th percentile and peak, m/s², from the height every 0.1 s) and the frames in which the car is off the ground. In the automated fast part the camera follows the road line's own heights, so the numbers of a real drive come from a recording.
 
 The browser limits the frame rate to the screen (often 60 Hz); then look at the JavaScript and GPU times. The headless start below turns the limit off.
 
