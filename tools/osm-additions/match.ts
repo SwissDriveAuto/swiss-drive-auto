@@ -17,7 +17,7 @@ export const STATION_STEP = 10;
 export const MATCH_REACH = 5;
 
 /** What a road is, so that a slip road never takes the motorway beside it, and a street never the footpath. */
-type Group = 'motorway' | 'trunk' | 'ramp' | 'link' | 'road' | 'track' | 'path';
+export type Group = 'motorway' | 'trunk' | 'ramp' | 'link' | 'road' | 'track' | 'path';
 /** Where it runs. A gallery or an underpass (`covered`) is a tunnel in one source and an open road in the other. */
 type Level = 'open' | 'bridge' | 'tunnel' | 'covered';
 
@@ -34,6 +34,8 @@ export interface TlmLine {
   level: Level;
   /** One carriageway of a divided road: its traffic runs in the direction of the line. */
   divided: boolean;
+  /** It only ties two lines together (roads.ts, `isConnector`). */
+  connector: boolean;
   /** The OpenStreetMap way that tools/osm-import made the line of: nothing to look for. */
   way?: number;
 }
@@ -94,6 +96,7 @@ export function tlmLines(rows: readonly Record<string, unknown>[]): TlmLine[] {
         accepts: acceptedBy(c.kind),
         level: c.tunnel ? 'tunnel' : c.covered ? 'covered' : c.carried ? 'bridge' : 'open',
         divided: (row as unknown as RoadAttributes).richtungsgetrennt === 'Wahr',
+        connector: !!c.connector,
         ...(way ? { way: Number(way) } : {}),
       }];
     });
@@ -173,6 +176,19 @@ export class RoadMatcher {
     this.byWay = new Map(roads.map((r) => [r.way, r]));
   }
 
+  /** The roads within `reach` of a place that run along `dir` at the same level as the line, and in the direction of travel of a carriageway: every segment, of any class. */
+  *along(line: TlmLine, p: P, dir: P, reach: number): Generator<{ road: OsmRoad; at: P; d: number; reversed: boolean }> {
+    for (const { item: road, i, at, d } of this.index.near(p, reach)) {
+      if (!sameLevel(line.level, road.level)) continue;
+      const [a, b] = [road.pts[i]!, road.pts[i + 1]!];
+      const along = (dir[0] * (b[0] - a[0]) + dir[1] * (b[1] - a[1])) / distance(a, b);
+      if (!(Math.abs(along) >= COS_ANGLE)) continue;
+      const reversed = along < 0;
+      if (line.divided && road.oneWay && (road.oneWay === -1) !== reversed) continue;
+      yield { road, at, d, reversed };
+    }
+  }
+
   /** The OpenStreetMap road of a line `s` metres along it: the nearest that is parallel, at the same level, of a fitting class and direction of travel. */
   at(line: TlmLine, s: number): RoadMatch | undefined {
     const { at: p, dir } = placeOn(line.pts, s, line.offset);
@@ -182,14 +198,8 @@ export class RoadMatcher {
       return road && { road, distance: 0, reversed: road.oneWay === -1 };
     }
     let best: RoadMatch | undefined;
-    for (const { item: road, i, d } of this.index.near(p, MATCH_REACH)) {
-      if (best && (d > best.distance || (d === best.distance && road.way >= best.road.way))) continue;
-      if (!line.accepts.has(road.group) || !sameLevel(line.level, road.level)) continue;
-      const [a, b] = [road.pts[i]!, road.pts[i + 1]!];
-      const along = (dir[0] * (b[0] - a[0]) + dir[1] * (b[1] - a[1])) / distance(a, b);
-      if (!(Math.abs(along) >= COS_ANGLE)) continue;
-      const reversed = along < 0;
-      if (line.divided && road.oneWay && (road.oneWay === -1) !== reversed) continue;
+    for (const { road, d, reversed } of this.along(line, p, dir, MATCH_REACH)) {
+      if (!line.accepts.has(road.group) || (best && (d > best.distance || (d === best.distance && road.way >= best.road.way)))) continue;
       best = { road, distance: d, reversed };
     }
     return best;

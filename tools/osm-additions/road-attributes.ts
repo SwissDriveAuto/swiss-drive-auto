@@ -1,0 +1,250 @@
+/**
+ * What OpenStreetMap knows about the roads of swissTLM3D: lanes, width and
+ * direction, one value per line (tools/osm-import/README.md, "Matching").
+ *
+ * Each station of a line looks for its road (`stationOf`), and the line takes
+ * the value that most of them have, when enough of them found their road. A
+ * wrong road is worse than none, so a station with two roads that could be
+ * its own says nothing. Pieces of a road that found nothing, or a short piece
+ * with another value, take that of the road on both sides of them.
+ */
+import { distance, placeOn, type P } from '../lib/polyline.ts';
+import { carriagewayShifts } from '../map/road-shift.ts';
+import type { Tags } from '../osm-import/pbf.ts';
+import type { RoadAttributes } from './format.ts';
+import { forCars, MATCH_REACH, osmRoads, RoadMatcher, STATION_STEP, tlmLines, type Group, type OsmRoad, type TlmLine } from './match.ts';
+import type { LocalMap } from '../osm-import/features.ts';
+
+/** Roads this near to a place are looked at when it is not clear which one it is, m. */
+const LOOK_REACH = 12;
+/** Two roads whose distances differ by less than this could both be the one, m. */
+const CLEAR = 1.5;
+/** A line takes a value when this share of its stations found their road. */
+const SHARE = 0.6;
+/** A carriageway's lanes begin this far to the right of its line, and each is this wide, m (measured: the middle of the OpenStreetMap road lies 3.9 m beside the line with two lanes, 5.2 m with three, 7.1 m with four). */
+const FIRST_LANE = 0.1;
+const LANE = 3.75;
+/** A piece without a value, up to this long, takes that of the road before and after it, m. */
+const GAP = 500;
+/** So does a piece with another value, up to this long: too short to change the width and back. */
+const ODD = 100;
+/** How far beyond the lines that are wanted the others are read, m. */
+export const ATTRIBUTES_REACH = GAP + 100;
+/** Lines that turn less than this at their node are one road (cosine of 30°). */
+const STRAIGHT = 0.866;
+
+const MOTORWAYS = new Set(['Autobahn', 'Autostrasse']);
+const RAMPS: ReadonlySet<Group> = new Set(['ramp', 'link']);
+
+/** Why a place has no attributes: no road there, two that could be it, or two directions that are one line in only one of the sources. */
+export type Unclear = 'none' | 'unclear' | 'split';
+
+/** A whole number of lanes, 1 to 8. */
+export function laneCount(v: string | undefined): number | undefined {
+  const n = v && /^\d$/.test(v.trim()) ? Number(v) : 0;
+  return n >= 1 && n <= 8 ? n : undefined;
+}
+
+/** A width in metres, `7`, `6.5` or `6.5 m`. */
+export function metres(v: string | undefined): number | undefined {
+  const m = v && /^(\d{1,2}(?:[.,]\d+)?) ?m?$/.exec(v.trim());
+  const w = m ? Number(m[1]!.replace(',', '.')) : 0;
+  return w >= 1 && w <= 40 ? Math.round(w * 10) / 10 : undefined;
+}
+
+/** The values of a road's tags as a line sees them that runs with it, or against it (`reversed`). */
+export function valuesOf(t: Tags, oneWay: -1 | 0 | 1, reversed: boolean): Omit<RoadAttributes, 'uuid' | 'share' | 'way'> {
+  const lanes = laneCount(t.lanes) ?? null;
+  const way = (reversed ? -oneWay : oneWay) as -1 | 0 | 1;
+  let [forward, backward] = [laneCount(t['lanes:forward']), laneCount(t['lanes:backward'])];
+  if (lanes && !oneWay) {
+    if (forward && !backward) backward = lanes - forward;
+    if (backward && !forward) forward = lanes - backward;
+    // only the two that add up say which side a third lane is on
+    if (!forward || !backward || forward + backward !== lanes || forward < 1 || backward < 1) forward = backward = undefined;
+  } else forward = backward = undefined;
+  return {
+    lanes,
+    forward: (reversed ? backward : forward) ?? null,
+    width: metres(t['width:carriageway']) ?? metres(t.width) ?? null,
+    oneWay: way === 0 ? 0 : way,
+    painted: t.lane_markings !== 'no',
+  };
+}
+
+interface Candidate {
+  road: OsmRoad;
+  /** How far it lies from where this road would be drawn, m. */
+  off: number;
+  reversed: boolean;
+}
+
+/** The road of OpenStreetMap at a place of a line. `offset`: how far to its right the carriageway is drawn there, m. */
+export function stationOf(matcher: RoadMatcher, line: TlmLine, s: number, offset: number): { road: OsmRoad; reversed: boolean; clear: boolean } | Unclear {
+  const { at: place, dir } = placeOn(line.pts, s, offset);
+  const { at: own } = placeOn(line.pts, s);
+  const near = new Map<OsmRoad, Candidate>();
+  for (const { road, at, d, reversed } of matcher.along(line, place, dir, LOOK_REACH)) {
+    if (!forCars(road)) continue;
+    // the middle of the lanes, not that of the carriageway with its shoulder
+    const lanes = line.offset && road.oneWay ? laneCount(road.tags.lanes) : undefined;
+    const right = (at[0] - own[0]) * dir[1] - (at[1] - own[1]) * dir[0];
+    const off = lanes ? Math.abs(right - (offset / line.offset) * (FIRST_LANE + (LANE * lanes) / 2)) : d;
+    const known = near.get(road);
+    if (!known || off < known.off) near.set(road, { road, off, reversed });
+  }
+  const all = [...near.values()].sort((a, b) => a.off - b.off || a.road.way - b.road.way);
+  const isRamp = (c: Candidate): boolean => RAMPS.has(c.road.group);
+  const ofKind = all.filter((c) => line.accepts.has(c.road.group));
+  // a class that the other source can call differently (a ramp from motorway to motorway) counts only where no road of the line's own kind is near
+  const other: ReadonlySet<Group> = new Set(MOTORWAYS.has(line.kind) ? ['ramp'] : line.accepts.has('ramp') ? ['trunk'] : []);
+  const list = ofKind.length ? ofKind : all.filter((c) => other.has(c.road.group));
+  const [best, ...rest] = list;
+  if (!best || best.off > MATCH_REACH) return 'none';
+  // beside a ramp a street is another road
+  if (line.accepts.has('ramp') && !isRamp(best) && ofKind.some(isRamp)) return 'unclear';
+  const values = (c: Candidate): string => JSON.stringify(valuesOf(c.road.tags, c.road.oneWay, c.reversed));
+  const against = (c: Candidate): boolean => !!c.road.oneWay && !!best.road.oneWay && (c.road.oneWay === -1) !== c.reversed !== ((best.road.oneWay === -1) !== best.reversed);
+  // the two directions of a street: two roads in one source, one line in the other
+  if (line.divided ? !best.road.oneWay : rest.some(against)) return 'split';
+  return { road: best.road, reversed: best.reversed, clear: !rest.some((c) => c.off - best.off < CLEAR && values(c) !== values(best)) };
+}
+
+/** What the matching found for a line. */
+export interface LineMatch {
+  line: TlmLine;
+  stations: number;
+  /** Those that found a road, also where its values do not fit. */
+  found: number;
+  /** The value of the line, and where it is from. */
+  value?: RoadAttributes;
+  beside?: true;
+}
+
+function mostCommon<T>(list: readonly T[], keyOf: (v: T) => string): { value: T; count: number } | undefined {
+  const counts = new Map<string, { value: T; count: number }>();
+  for (const v of list) {
+    const k = keyOf(v);
+    const c = counts.get(k);
+    if (c) c.count++;
+    else counts.set(k, { value: v, count: 1 });
+  }
+  // (the same choice in any order of the list)
+  return [...counts].sort(([a, x], [b, y]) => y.count - x.count || (a < b ? -1 : 1))[0]?.[1];
+}
+
+function matchLine(matcher: RoadMatcher, line: TlmLine, offsetAt: (s: number) => number): LineMatch & { roads: OsmRoad[] } {
+  const stations = Math.max(1, Math.round(line.length / STATION_STEP));
+  const all = Array.from({ length: stations }, (_, i) => stationOf(matcher, line, ((i + 0.5) * line.length) / stations, offsetAt(((i + 0.5) * line.length) / stations)));
+  const found = all.filter((x) => x !== 'none');
+  const clear = found.flatMap((x) => (typeof x === 'string' || !x.clear ? [] : [x]));
+  const out = { line, stations, found: found.length, roads: found.flatMap((x) => (typeof x === 'string' ? [] : [x.road])) };
+  if (clear.length < SHARE * stations) return out;
+  const values = clear.map(({ road, reversed }) => ({ way: road.way, ...valuesOf(road.tags, road.oneWay, reversed) }));
+  // the lanes with their directions belong together
+  const lanes = mostCommon(values, (v) => `${v.lanes},${v.forward},${v.oneWay},${v.painted}`)!;
+  const width = mostCommon(values, (v) => `${v.width}`)!;
+  const value: RoadAttributes = { uuid: line.uuid, ...lanes.value, width: width.count >= SHARE * stations ? width.value.width : null, share: Math.round((lanes.count / stations) * 100) / 100 };
+  return value.lanes || value.width || value.oneWay ? { ...out, value } : out;
+}
+
+/** The lines in the order of each road: through every node the two that go on in each other most straightly, of one class and kind. */
+function roadsOfLines(lines: readonly TlmLine[]): number[][] {
+  const key = (p: P): string => `${Math.round(p[0] * 50)},${Math.round(p[1] * 50)}`;
+  const ends = new Map<string, { line: number; end: 0 | 1; out: P }[]>();
+  lines.forEach((l, line) => {
+    for (const end of [0, 1] as const) {
+      const [s, t] = end ? [l.length, Math.max(0, l.length - 5)] : [0, Math.min(5, l.length)];
+      const [a, b] = [placeOn(l.pts, s).at, placeOn(l.pts, t).at];
+      const d = distance(a, b) || 1;
+      const k = key(a);
+      ends.set(k, [...(ends.get(k) ?? []), { line, end, out: [(b[0] - a[0]) / d, (b[1] - a[1]) / d] }]);
+    }
+  });
+  const next = new Map<string, { line: number; end: 0 | 1 }>();
+  for (const list of ends.values()) {
+    const pairs = list
+      .flatMap((a, i) => list.slice(i + 1).map((b) => ({ a, b, turn: -(a.out[0] * b.out[0] + a.out[1] * b.out[1]) })))
+      .filter(({ a, b, turn }) => a.line !== b.line && turn > STRAIGHT && lines[a.line]!.kind === lines[b.line]!.kind && lines[a.line]!.divided === lines[b.line]!.divided && (!lines[a.line]!.divided || a.end !== b.end))
+      .sort((x, y) => y.turn - x.turn);
+    const used = new Set<object>();
+    for (const { a, b } of pairs) {
+      if (used.has(a) || used.has(b)) continue;
+      used.add(a).add(b);
+      next.set(`${a.line} ${a.end}`, b);
+      next.set(`${b.line} ${b.end}`, a);
+    }
+  }
+  const seen = new Set<number>();
+  const out: number[][] = [];
+  const walk = (first: number, from: 0 | 1): void => {
+    const road: number[] = [];
+    for (let at: { line: number; end: 0 | 1 } | undefined = { line: first, end: from }; at && !seen.has(at.line); at = next.get(`${at.line} ${at.end ? 0 : 1}`)) {
+      seen.add(at.line);
+      road.push(at.line);
+    }
+    out.push(road);
+  };
+  lines.forEach((_, i) => {
+    if (seen.has(i)) return;
+    if (!next.has(`${i} 0`)) walk(i, 0);
+    else if (!next.has(`${i} 1`)) walk(i, 1);
+  });
+  // rings
+  lines.forEach((_, i) => { if (!seen.has(i)) walk(i, 0); });
+  return out;
+}
+
+/** Fills the gaps of each road, and takes out what changes for a few metres only. */
+function smooth(matches: readonly LineMatch[]): void {
+  const lanesOf = (m: LineMatch): string => (m.value?.lanes ? `${m.value.lanes}${m.value.oneWay ? '>' : ''}` : '');
+  for (const road of roadsOfLines(matches.map((m) => m.line))) {
+    const runs: { value: string; length: number; of: LineMatch[] }[] = [];
+    for (const i of road) {
+      const m = matches[i]!;
+      const last = runs[runs.length - 1];
+      if (last?.value === lanesOf(m)) (last.length += m.line.length), last.of.push(m);
+      else runs.push({ value: lanesOf(m), length: m.line.length, of: [m] });
+    }
+    runs.forEach((r, k) => {
+      const [a, b] = [runs[k - 1], runs[k + 1]];
+      if (!a?.value || a.value !== b?.value || r.length > (r.value ? ODD : GAP)) return;
+      const from = a.of[a.of.length - 1]!;
+      // the same way along the road: only the divided ones are sure to be drawn in one direction
+      const same = from.line.divided || !from.value!.oneWay;
+      for (const m of r.of) {
+        m.value = { ...from.value!, uuid: m.line.uuid, forward: null, width: m.value?.width ?? null, share: 0, ...(same ? {} : { oneWay: m.value?.oneWay ?? 0 }) };
+        m.beside = true;
+      }
+    });
+  }
+}
+
+export interface Matched {
+  lines: LineMatch[];
+  /** The roads for cars of OpenStreetMap, and how much of each a line found, m. */
+  roads: { road: OsmRoad; length: number; found: number }[];
+}
+
+/** The attributes of the roads for cars among rows of swissTLM3D. Roundabouts have none: their ring is one road with one width. */
+export function matchRoads(map: LocalMap, rows: readonly Record<string, unknown>[], roads: readonly OsmRoad[] = osmRoads(map)): Matched {
+  const matcher = new RoadMatcher(roads);
+  const rings = new Set(rows.flatMap((r) => (r.kreisel === 'Wahr' ? [r.uuid] : [])));
+  const all = tlmLines(rows);
+  const shifts = carriagewayShifts(all.map((l) => ({ points: l.pts.flatMap(([e, n]) => [e, n, 0]), axisOffset: l.offset, connector: l.connector })));
+  const found = new Map<OsmRoad, number>();
+  const lines = all.flatMap((line, i) => {
+    if (line.way !== undefined || line.connector || rings.has(line.uuid) || line.accepts.has('path')) return [];
+    const { roads: used, ...m } = matchLine(matcher, line, shifts[i]?.at ?? (() => line.offset));
+    for (const r of used) found.set(r, (found.get(r) ?? 0) + line.length / m.stations);
+    return [m];
+  });
+  smooth(lines);
+  return {
+    lines,
+    roads: roads.filter(forCars).map((road) => {
+      const length = road.pts.reduce((s, p, i) => (i ? s + distance(p, road.pts[i - 1]!) : 0), 0);
+      return { road, length, found: Math.min(length, found.get(road) ?? 0) };
+    }),
+  };
+}

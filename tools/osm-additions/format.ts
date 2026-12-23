@@ -38,6 +38,25 @@ export interface MappedObject {
   bench?: boolean;
 }
 
+/** What OpenStreetMap says about a line of swissTLM3D: a row of the table `road_attr`. */
+export interface RoadAttributes {
+  uuid: string;
+  /** All lanes, of both directions. */
+  lanes: number | null;
+  /** Of these, the ones in the direction of the line, where the two directions are counted. */
+  forward: number | null;
+  /** As tagged, m. */
+  width: number | null;
+  /** The way of the traffic: 1 with the line, −1 against it, 0 both. */
+  oneWay: -1 | 0 | 1;
+  /** Whether the lanes are painted. */
+  painted: boolean;
+  /** Share of the stations of the line that have these lanes; 0 where the value is that of the road before and after it. */
+  share: number;
+  /** The way of OpenStreetMap that gave the lanes. */
+  way: number;
+}
+
 /** The objects of an additions file in a rectangle. */
 export function readObjects(file: string, rect: Rect): MappedObject[] {
   return (featuresInRect(file, 'object', ['kind', 'osm', 'uuid', 'direction', 'marked', 'shelter', 'bench'], rect) as { kind: ObjectKind; osm: string; uuid: string | null; direction: number | null; marked: number | null; shelter: number | null; bench: number | null; geom: Uint8Array }[]).map(({ geom, marked, shelter, bench, ...r }) => {
