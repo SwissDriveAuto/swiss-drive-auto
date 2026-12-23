@@ -6,6 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
+- On foot in a house package with rooms in its plan, the location line starts with the room's name (with the setting "location line" on, also without a map). Hosts that show a house have nothing to change.
 - The texts of the race designers no longer say that buildings can be removed: only trees can. Buildings removed earlier are still listed and can be restored. Hosts have nothing to change.
 - Numbers on the settings page are written in the player's language, whole ones without ".0", with their unit ("300 km/h", "50 m"); the labels no longer name the unit. Stored values do not change. Hosts have nothing to change.
 - On a screen up to 700 px wide the settings page shows each control under its label, at full width, also for what hosts put into its slots. Desktop stays as it is. Hosts have nothing to change.

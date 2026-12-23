@@ -26,7 +26,7 @@ import type { Light } from 'three';
 import { prepareInterior } from './interior.ts';
 import { creditElements, mapCredits, type MapCredits } from './credits.ts';
 import { Collider } from './collider.ts';
-import { anchorWorld, houseBox, IDENTITY, placeHouse, toWorld, type HousePlacement } from './placement.ts';
+import { anchorWorld, houseBox, IDENTITY, placeHouse, toLocal, toWorld, type HousePlacement } from './placement.ts';
 import { houseFootprint, insetConvex, insideConvex, plinthGeometry, type Footprint } from './footprint.ts';
 import { discardInside } from './terrain-cut.ts';
 import { BUILDING_LOOKS, type BuildingStyle, GROUND_LOOKS, nextBuildingStyle, nextGroundLook, startBuildingStyle, startGroundLook } from './scenery.ts';
@@ -38,6 +38,7 @@ import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
 import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
+import { RoomTracker } from './rooms.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
 import { keyText, padText, type ActionId, type Bindings } from './bindings.ts';
@@ -1004,6 +1005,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (worldPkg) locationHud.setPackage(worldPkg.manifest.origin, addressLayer(worldPkg), worldPkg.source, projectionOf(worldPkg.manifest));
     const tunnels = worldPkg?.tunnels;
     locationHud.tunnelAt = tunnels ? (x, y, z) => tunnels.nameAt(x, y, z) : undefined;
+    const rooms = house && plan?.rooms?.length ? new RoomTracker(plan) : undefined;
+    locationHud.roomAt = rooms
+      ? (x, y, z) => {
+          const local = toLocal(placement, x, y, z);
+          return rooms.nameAt(local.x, local.y, local.z);
+        }
+      : undefined;
     walker = new Walker(world, { killY: (scenery?.lowest ?? 0) - 50 });
     const addresses = addressLayer(worldPkg);
     if (worldPkg && addresses) addressTiles = new AddressTiles(addresses, worldPkg.source);
@@ -2362,12 +2370,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Whether (x, z) lies over the house's lowest level outline. */
   function overHouse(x: number, z: number): boolean {
     if (!house || !footprint) return false;
-    // into house-local coordinates (the inverse of toWorld)
-    const dx = x - placement.x;
-    const dz = z - placement.z;
-    const c = Math.cos(placement.yaw);
-    const s = Math.sin(placement.yaw);
-    return insideConvex([dx * c - dz * s, dx * s + dz * c], footprint.outline);
+    const local = toLocal(placement, x, 0, z);
+    return insideConvex([local.x, local.z], footprint.outline);
   }
 
   /** The headlights of the vehicle in use, also where it was left, and whether it stands in a tunnel. */
