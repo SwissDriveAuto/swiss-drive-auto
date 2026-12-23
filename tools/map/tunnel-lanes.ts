@@ -203,7 +203,8 @@ export function taperToTunnels(net: RoadNetwork): { tapers: number; steps: numbe
     for (const [k, e] of node.ends.entries()) {
       const road = net.lines[e.line]!;
       const tunnel = net.lines[node.ends[1 - k]!.line]!;
-      const by = tunnel.hw - road.hw;
+      // (what a change of its lanes has not given it already, lane-tapers.ts)
+      const by = tunnel.hw - road.hw - wideningAt(road, e.atStart ? 0 : road.length);
       if (tunnel.tunnel && !road.tunnel && road.surface === 'paved' && classWidthOf(road) >= CAR_ROAD && by >= NO_STEP) out[widen(net, e, { by, over: TAPER }) ? 'tapers' : 'steps']++;
     }
   }
