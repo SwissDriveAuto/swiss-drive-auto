@@ -93,6 +93,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Matuojama {seconds} s… stovėk ramiai arba eik įprastai.',
   'game.measure.desktop': 'Kompiuteris {summary}; piešimo iškvietimų: {calls}, trikampių: {triangles}',
   'game.measure.vr': 'VR {summary}; piešimo iškvietimų: {calls}, trikampių: {triangles} (abi akys)',
+  'game.bench.step': 'Našumo testas: {step} žingsnis iš {count}. Jį sustabdo nustatymų puslapis.',
+  'game.bench.saved': 'Kadrų ataskaita išsaugota naudotojo aplanke: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Kadrų ataskaita atsisiųsta: {id}.json',
+  'game.bench.failed': 'Našumo testas sustojo: {reason}',
+  'game.bench.racing': 'Našumo testas neveikia lenktynių metu.',
+  'game.bench.notReady': 'Žaidimas dar įkeliamas.',
+  'game.record.on': 'Įrašomas kadrų dažnis ir tavo maršrutas. Įrašyk dar kartą, kad sustabdytum ir išsaugotum.',
+  'game.record.onKeys': 'Įrašomas kadrų dažnis ir tavo maršrutas. {keys} sustabdo ir išsaugo.',
 
   // the map
   'game.map.desktopOnly': 'Žemėlapis pasiekiamas tik kompiuteryje',

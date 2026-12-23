@@ -93,6 +93,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Замер {seconds} s… стой на месте или иди как обычно.',
   'game.measure.desktop': 'ПК {summary}; вызовов отрисовки: {calls}, треугольников: {triangles}',
   'game.measure.vr': 'VR {summary}; вызовов отрисовки: {calls}, треугольников: {triangles} (оба глаза)',
+  'game.bench.step': 'Бенчмарк: шаг {step} из {count}. Остановить его можно на странице настроек.',
+  'game.bench.saved': 'Отчёт о кадрах сохранён в папке пользователя: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Отчёт о кадрах скачан: {id}.json',
+  'game.bench.failed': 'Бенчмарк остановлен: {reason}',
+  'game.bench.racing': 'Бенчмарк не запускается во время гонки.',
+  'game.bench.notReady': 'Игра ещё загружается.',
+  'game.record.on': 'Идёт запись частоты кадров и твоего маршрута. Запусти запись снова, чтобы остановить и сохранить.',
+  'game.record.onKeys': 'Идёт запись частоты кадров и твоего маршрута. {keys} останавливает и сохраняет.',
 
   // the map
   'game.map.desktopOnly': 'Карта доступна только на компьютере',

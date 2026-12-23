@@ -164,6 +164,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'calidad gráfica',
   'bindings.action.measure.label': 'Medir los fotogramas por segundo durante 30 s',
   'bindings.action.measure.short': 'medir',
+  'bindings.action.record.label': 'Grabar mientras juegas (fotogramas por segundo y ruta)',
+  'bindings.action.record.short': 'grabar',
   'bindings.action.stats.label': 'Mostrar / ocultar el recuadro de fotogramas por segundo',
   'bindings.action.stats.short': 'recuadro de fotogramas',
   'bindings.action.coords.label': 'Mostrar / ocultar las coordenadas',

@@ -79,6 +79,8 @@ export interface SettingsHost {
   credits?: readonly WorkCredit[];
   /** Extra pages after the engine's own (plugins' `settings.sections`); `refreshTabs` after they change. */
   pages?(): readonly PluginPage[];
+  /** The benchmark (benchmark-run.ts): its section on the "Graphics" tab, with the routes recorded while playing; none: no section. */
+  benchmark?: { running(): boolean; routes(): readonly string[]; run(opts: { kind: 'run' | 'sweep' } | { kind: 'route'; route: string }): void; stop(): void };
   /** The menu that holds the host's pages and the settings (game-menu.ts), if any: the pad's Menu button goes to it. */
   menu?: { readonly hasPages: boolean; open(): void };
 }
@@ -741,7 +743,7 @@ export class SettingsPage {
   }
 
   private graphicsTab(s: Settings): Node[] {
-    return [el('h3', {}, t('settings.heading.graphics')), this.optionsTable(s, GRAPHICS_OPTIONS), el('p', { className: 'small' }, t('settings.world.slowComputer'))];
+    return [el('h3', {}, t('settings.heading.graphics')), this.optionsTable(s, GRAPHICS_OPTIONS), el('p', { className: 'small' }, t('settings.world.slowComputer')), ...this.benchmarkSection()];
   }
 
   private worldTab(s: Settings): Node[] {
@@ -762,6 +764,29 @@ export class SettingsPage {
         }),
       ),
     ];
+  }
+
+  /** The benchmark's buttons (stop while it runs) and the recorded routes, each with its run button. */
+  private benchmarkSection(): Node[] {
+    const b = this.host.benchmark;
+    if (!b) return [];
+    const running = b.running();
+    const out: Node[] = [
+      el('h3', {}, t('settings.heading.benchmark')),
+      el('p', { className: 'small' }, t('settings.bench.note')),
+      el('div', { className: 'settings-actions' }, ...(running ? [button(t('settings.bench.stop'), () => b.stop())] : [button(t('settings.bench.run'), () => b.run({ kind: 'run' })), button(t('settings.bench.sweep'), () => b.run({ kind: 'sweep' }))])),
+    ];
+    const routes = b.routes();
+    if (routes.length && !running) {
+      const table = el('table', { className: 'settings-table' });
+      for (const id of routes) {
+        const tr = table.insertRow();
+        tr.insertCell().textContent = id;
+        tr.insertCell().append(iconButton('start', t('settings.bench.runRoute', { name: id }), () => b.run({ kind: 'route', route: id })));
+      }
+      out.push(table);
+    }
+    return out;
   }
 
   private optionsTable(s: Settings, keys: (keyof Options)[]): HTMLTableElement {

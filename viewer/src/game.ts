@@ -69,7 +69,7 @@ import { checkPlan, packageFiles, type PackageFiles } from './manifest.ts';
 import type { Manifest } from '../../tools/house/types.ts';
 import { prepareSurfaces, setColourMode, type ColourMode } from './materials.ts';
 import { computeSpawn, stairPath, type Spawn } from './spawn.ts';
-import { FrameWindow, Measurement, formatSummary, type FrameSummary } from './stats.ts';
+import { FrameWindow, Measurement, type FrameSummary } from './stats.ts';
 import { PathFollower, Walker } from './walker.ts';
 import { DataWaitPanel, type DataMessage } from './data-wait.ts';
 import { Driving } from './drive.ts';
@@ -80,7 +80,7 @@ import { paintOf, paintVehicle } from './vehicle-paint.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { DEFAULT_QUALITY, nextQuality, parseQuality, QUALITIES, type Quality } from './graphics.ts';
+import { DEFAULT_QUALITY, DETAIL_OFF, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
@@ -115,6 +115,9 @@ import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey 
 import type { Locale } from './i18n.ts';
 import { PluginHost, type GamePlugin, type PluginRaces, type SlotSpecs, type PhysicsOptions, type RaceFinishedEvent, type RaceStartedEvent, type RaceRef } from './plugins.ts';
 import { iconButton, titleRow } from './ui-buttons.ts';
+import { Benchmark, type BenchmarkOptions } from './benchmark-run.ts';
+import type { BenchmarkReport, MoveMode as PlayMode, SweepItem } from './benchmark-report.ts';
+import { ENGINE_API_VERSION } from './version.ts';
 
 const EYE_HEIGHT = 1.6;
 /** Keyboard turn rate, radians per second. */
@@ -269,6 +272,12 @@ export interface GameHandle {
   holdInput(): () => void;
   /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
   readonly debug: Record<string, unknown>;
+  /**
+   * Runs the benchmark (viewer/ENGINE.md, "Benchmark") once the game is ready: the three parts of the map, the sweep
+   * or an own route. Resolves with the report, which is also saved in the user store's `benchmarks` (or offered as a
+   * download) unless `save: false`; rejects when it cannot run (a race, no map) or is stopped.
+   */
+  benchmark(options?: BenchmarkOptions): Promise<BenchmarkReport>;
 }
 
 /**
@@ -346,7 +355,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const renderer = new WebGLRenderer({ antialias: startOptions.antialias, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
   /** The render resolution: the screen's pixel ratio (at most 2) × the resolution setting. */
   let resolution = startOptions.resolution;
-  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * resolution;
+  /** The benchmark's sweep halves the resolution for one step. */
+  let sweepScale = 1;
+  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * resolution * sweepScale;
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.xr.enabled = features.xr;
@@ -724,6 +735,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       if (document.pointerLockElement) document.exitPointerLock();
       updatePause();
       container.classList.add('settings-open');
+      void refreshRoutes();
     },
     onClose() {
       updatePause();
@@ -736,6 +748,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     menu: { get hasPages() { return menu.hasPages; }, open: () => menu.open() },
     ...(features.removals && userStore ? { removed: removedTab } : {}),
     ...(features.imagery ? {} : { hidden: new Set(['groundLook'] as const) }),
+    benchmark: { running: () => bench.running, routes: () => routeIds, run: (o) => void startBenchmark(o).catch(() => undefined), stop: () => bench.stop() },
     choices: (key) => (key === 'carSound' ? engineChoices('car', engineSound.packs) : key === 'bikeSound' ? engineChoices('bike', engineSound.packs) : undefined),
   });
   engineSound.onPacks = () => settingsPage.refresh();
@@ -796,13 +809,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** The vehicle chosen in the settings. */
   const chosenVehicle = (o: Options) => VEHICLE_CHOICES[o.vehicle] ?? 'car';
 
+  /** What the benchmark's sweep has switched off now. */
+  const sweptOff = new Set<SweepItem>();
+
   /** Top speeds and tree collisions as `physicsOf` says, and the obstacles that stand (again when a race begins, changes its class or ends). */
   function usePhysics(o: Options): void {
     const p = physicsOf(o, !!races?.raceRules);
     if (worldPkg) {
       worldPkg.treeCollisions = p.treeCollisions;
       const mode = races?.obstacleMode ?? 'free';
-      worldPkg.setObstacles(obstacleRules(mode, o), mode === 'realistic');
+      const rules = obstacleRules(mode, o);
+      // the benchmark's sweep takes some kinds away for one step, never in a race
+      const gone = { share: 0, solid: false };
+      const swept = mode === 'free' ? sweptOff : new Set<SweepItem>();
+      worldPkg.setObstacles({ ...rules, ...(swept.has('lampsAndCars') ? { parkedCars: gone, streetLamps: gone } : {}), ...(swept.has('streetObjects') ? { streetFurniture: gone } : {}) }, mode === 'realistic');
       // a race is the same for everyone: no trains
       worldPkg.trains.enabled = o.trains && mode === 'free';
       if (!worldPkg.trains.enabled) ride = undefined;
@@ -1968,6 +1988,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     });
   }
 
+  const formatSummary = (s: FrameSummary): string =>
+    t('game.stats.summary', { seconds: s.seconds.toFixed(1), count: s.frames, fps: s.avgFps.toFixed(1), ms: s.avgFrameMs.toFixed(1), low: s.low1Fps.toFixed(1), p99: s.p99FrameMs.toFixed(1), max: s.maxFrameMs.toFixed(1) });
+
   function measure(ms = MEASURE_MS): Promise<FrameSummary> {
     return new Promise((resolve, reject) => {
       if (disposed) return reject(new Error('the game was disposed'));
@@ -1989,6 +2012,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   function onAction(a: Action, source?: 'pad'): void {
     if (a === 'settings') return settingsPage.toggle();
     if (!walker) return;
+    if (a === 'record') return toggleRecording();
+    // the benchmark moves the camera: the settings page stops it
+    if (bench.running) return;
     if (a === 'map') {
       if (renderer.xr.isPresenting) return hud.setNote(t('game.map.desktopOnly'));
       return nav ? nav.toggleMap() : hud.setNote(t('game.map.none'));
@@ -2393,6 +2419,179 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     camera.position.y = EYE_HEIGHT;
     camera.rotation.set(pose.pitch, 0, 0);
   }
+
+  // ---------------------------------------------------------------- benchmark
+
+  /** Whether the walker flew before a benchmark run. */
+  let flewBefore = false;
+  const bench = new Benchmark({
+    async routeData() {
+      if (!worldPkg) return undefined;
+      await nav?.load().catch((err: unknown) => console.warn('[viewer] benchmark: the road graph could not be loaded', err));
+      return { manifest: worldPkg.manifest, graph: nav?.roads };
+    },
+    blocked: () => (!walker ? t('game.bench.notReady') : races?.racing ? t('game.bench.racing') : undefined),
+    begin() {
+      if (driving?.active) leaveCar();
+      ride = undefined;
+      autopilot?.resolve(false);
+      autopilot = undefined;
+      if (nav?.mapOpen) nav.toggleMap();
+      settingsPage.close();
+      flewBefore = !!walker?.fly;
+      if (walker) walker.fly = true;
+      settingsPage.refresh();
+    },
+    end() {
+      if (walker) walker.fly = flewBefore;
+      settingsPage.refresh();
+    },
+    settle: (ms) => worldPkg?.settled(ms) ?? Promise.resolve(),
+    counts() {
+      const i = worldPkg?.info();
+      return i && { tiles: i.terrain.reduce((a, b) => a + b, 0) + i.imagery + i.buildings + i.far + i.roads + i.lines + i.ground, loading: i.loading, gpuMB: i.gpuMB };
+    },
+    header() {
+      const gl = renderer.getContext();
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      const m = worldPkg?.manifest;
+      const stamp = packageStamp(m as Parameters<typeof packageStamp>[0]);
+      return {
+        gpu,
+        software: /swiftshader|llvmpipe|softpipe|software/i.test(gpu),
+        gpuTimer: bench.gpuTimer.available,
+        browser: navigator.userAgent,
+        window: { width: window.innerWidth, height: window.innerHeight },
+        pixelRatio: renderer.getPixelRatio(),
+        devicePixelRatio: window.devicePixelRatio,
+        quality: graphics.quality,
+        settings: { ...effectiveOptions(settings, urlSettings), buildingStyle, groundShown: worldPkg?.look ?? null },
+        map: { revision: m ? mapRevision(JSON.stringify([m.raceBuild ?? null, m.totals, stamp.data])) : 'none', blocks: m?.raceBuild?.length ?? (m ? 1 : 0), data: stamp.data },
+        game: ENGINE_API_VERSION,
+      };
+    },
+    sweep: sweepItem,
+    stamp: () => packageStamp(worldPkg?.manifest as Parameters<typeof packageStamp>[0]),
+    finished(report, where) {
+      hud.setNote(t(where === 'saved' ? 'game.bench.saved' : 'game.bench.downloaded', { id: report.id }));
+      plugins.events.emit('benchmarkFinished', { report });
+      void refreshRoutes();
+    },
+    progress: (step, count) => hud.setNote(t('game.bench.step', { step, count })),
+    store: userStore,
+    gl: renderer.getContext() as WebGL2RenderingContext,
+  });
+
+  /** A short id of a map's build, the same for the same map (FNV-1a of `text`, 8 hex digits). */
+  function mapRevision(text: string): string {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  /** Switches a kind of object off for a step of the sweep, or back as the settings say; false where it cannot be. */
+  function sweepItem(item: SweepItem, off: boolean): boolean {
+    if (off) sweptOff.add(item);
+    else sweptOff.delete(item);
+    const done = switchSweepItem(item, off);
+    // an item that cannot be switched here is not off (usePhysics reads sweptOff later)
+    if (!done) sweptOff.delete(item);
+    return done;
+  }
+
+  function switchSweepItem(item: SweepItem, off: boolean): boolean {
+    const o = effectiveOptions(settings, urlSettings);
+    switch (item) {
+      case 'trees':
+        if (!worldPkg?.treesStand && off) return false;
+        if (worldPkg) worldPkg.showTrees = !off && o.trees;
+        return true;
+      case 'grass':
+        if (!worldPkg || worldPkg.look !== 'game' || (off && o.grassDetail === DETAIL_OFF)) return false;
+        worldPkg.grassDetail = off ? DETAIL_OFF : o.grassDetail;
+        return true;
+      case 'lampsAndCars':
+      case 'streetObjects':
+        if (!worldPkg?.obstaclesStand) return false;
+        usePhysics(o);
+        return true;
+      case 'farBuildings':
+        if (!worldPkg || (off && !o.farBuildings)) return false;
+        worldPkg.farBuildings = !off && o.farBuildings;
+        return true;
+      case 'facades':
+        if (!scenery?.hasFacades || buildingStyle !== 'facades') return false;
+        scenery.setBuildingStyle(off ? 'coloured' : buildingStyle);
+        return true;
+      case 'shadows':
+        if (off && (!o.shadows || !QUALITY_SETTINGS[graphics.quality].shadows)) return false;
+        graphics.setShadows(!off && o.shadows);
+        return true;
+      case 'haze':
+        if (off && (!o.sky || !QUALITY_SETTINGS[graphics.quality].atmosphere)) return false;
+        graphics.setSky(!off && o.sky);
+        return true;
+      case 'halfResolution':
+        sweepScale = off ? 0.5 : 1;
+        renderer.setPixelRatio(pixelRatio());
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        return true;
+      case 'antialias':
+        // a context attribute: only a new start of the game changes it (tools/benchmark measures it so)
+        return false;
+    }
+  }
+
+  /** The ids of the routes recorded while playing (for the settings page). */
+  let routeIds: string[] = [];
+  async function refreshRoutes(): Promise<void> {
+    if (!userStore) return;
+    try {
+      routeIds = (await userStore.list('routes')).map((e) => e.id).reverse();
+    } catch {
+      routeIds = [];
+    }
+    if (!disposed) settingsPage.refresh();
+  }
+
+  /** Starts a run from the page or the URL: its end, or why it stopped, is told in a note. */
+  function startBenchmark(opts: BenchmarkOptions = {}): Promise<BenchmarkReport> {
+    const run = ready.then(() => bench.run(opts));
+    run.catch((err: unknown) => {
+      console.warn('[viewer] benchmark', err);
+      if (!disposed) hud.setNote(t('game.bench.failed', { reason: err instanceof Error ? err.message : String(err) }));
+    });
+    return run;
+  }
+
+  /** The record action: starts a recording while playing, or stops it and saves the report and the route. */
+  function toggleRecording(): void {
+    if (bench.running) return;
+    const starting = !bench.recording;
+    void bench.toggleRecording().catch((err: unknown) => hud.setNote(t('game.bench.failed', { reason: err instanceof Error ? err.message : String(err) })));
+    if (starting) hud.setNote(boundKeys('record') ? t('game.record.onKeys', { keys: boundKeys('record') }) : t('game.record.on'));
+  }
+
+  /** Puts the camera where an automated benchmark run has it. */
+  function placeBenchCamera(p: { x: number; y: number; z: number; yaw: number; pitch: number; roll?: number }): void {
+    const w = walker!;
+    w.position.set(p.x, p.y - EYE_HEIGHT, p.z);
+    w.velocityY = 0;
+    rig.position.copy(w.position);
+    rig.rotation.y = desktop.yaw = p.yaw;
+    desktop.pitch = p.pitch;
+    camera.position.y = EYE_HEIGHT;
+    camera.rotation.set(p.pitch, 0, -(p.roll ?? 0));
+    const near = bench.mode === 'drive' ? 0.2 : 0.5;
+    if (camera.near !== near) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  /** How the player moves now (for the recorder). */
+  const playMode = (): PlayMode => bench.mode ?? (races?.racing ? 'race' : driving?.active ? 'drive' : ride ? 'train' : walker?.fly ? 'fly' : 'walk');
 
   // ---------------------------------------------------------------- per frame
 
@@ -2808,7 +3007,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const held = !!teleporter?.update(performance.now()) && !!teleportHold;
     // every frame, so the panel goes when the player leaves the vehicle or enters XR
     const dataHold = waitForData(performance.now(), !!walker && !paused && !held && !renderer.xr.isPresenting && !!driving?.active);
-    if (walker && !paused && held) {
+    const benchPose = walker && !renderer.xr.isPresenting ? bench.pose(performance.now()) : undefined;
+    if (walker && !paused && benchPose) placeBenchCamera(benchPose);
+    else if (walker && !paused && held) {
       // held over a teleport's point while the world there loads: nothing moves, the camera looks on
       const h = teleportHold!;
       rig.position.set(h.x, h.y, h.z);
@@ -2834,7 +3035,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     if (!paused && !held && !dialogOpen) housePlacer?.update(performance.now());
     if (scenery?.update) {
-      if (worldPkg && walker && !driving?.active) keepInside(worldPkg, time);
+      if (worldPkg && walker && !driving?.active && !benchPose) keepInside(worldPkg, time);
       if (loaded) reportPosition(time);
       rig.updateMatrixWorld(true);
       scenery.update(camera, driving?.active ? driving.vehicle.position : (walker?.position ?? rig.position), performance.now());
@@ -2849,10 +3050,24 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     soundInput = undefined;
     aimEl.hidden = !designer?.on || paused;
     graphics.update(camera, { heightAboveGround: heightAboveGround(), indoor: insideHouse(), gameGround: !scenery || worldPkg?.look === 'game', shelters, ...vehicleLight() }, dt);
+    const timed = bench.measuring && !renderer.xr.isPresenting;
+    if (timed) bench.gpuTimer.begin();
     if (!paused || renderer.xr.isPresenting) renderer.render(scene, camera);
+    if (timed) bench.gpuTimer.end();
     markProgress();
-    cpuMs = cpuMs * 0.9 + (performance.now() - t0) * 0.1;
+    const jsMs = performance.now() - t0;
+    cpuMs = cpuMs * 0.9 + jsMs * 0.1;
     lastRender = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    if (bench.measuring && walker && frameMs > 0) {
+      camera.getWorldPosition(camPos);
+      const car = driving?.active ? driving.vehicle : undefined;
+      const waiting = bench.running ? bench.waits && !!worldPkg && !worldPkg.drivableAt(camPos.x, camPos.z).ok : dataHold;
+      bench.frame(
+        { frameMs, jsMs, ...lastRender, mode: playMode(), x: camPos.x, y: camPos.y, z: camPos.z, ...(car ? { car: { y: car.position.y, grounded: car.grounded } } : {}), waiting },
+        { x: camPos.x, y: camPos.y, z: camPos.z, yaw: rig.rotation.y, pitch: camera.rotation.x, roll: -camera.rotation.z },
+        performance.now(),
+      );
+    }
 
     if (walker) {
       const o = effectiveOptions(settings, urlSettings);
@@ -3015,6 +3230,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const handle: GameHandle = {
     ready,
     dispose,
+    benchmark: startBenchmark,
     holdInput,
     debug: {
       ready,
@@ -3176,6 +3392,12 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       walk,
       walkStairs,
       measure,
+      /** Runs the benchmark (`{ kind: 'sweep' }`, `{ kind: 'route', route: id }`): resolves with its report. */
+      benchmark: startBenchmark,
+      /** Stops a benchmark run. */
+      stopBenchmark: () => bench.stop(),
+      /** Starts a recording while playing, or stops it and saves the report and the route (the record action). */
+      record: toggleRecording,
       action: onAction,
       setView(yaw: number, pitch = 0) {
         desktop.yaw = yaw;

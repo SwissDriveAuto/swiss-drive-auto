@@ -164,6 +164,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'grafik kalitesi',
   'bindings.action.measure.label': 'Kare hızını 30 s boyunca ölç',
   'bindings.action.measure.short': 'ölç',
+  'bindings.action.record.label': 'Oynarken kaydet (kare hızı ve rota)',
+  'bindings.action.record.short': 'kaydet',
   'bindings.action.stats.label': 'Kare hızı kutusunu göster / gizle',
   'bindings.action.stats.short': 'kare hızı kutusu',
   'bindings.action.coords.label': 'Koordinatları göster / gizle',
