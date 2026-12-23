@@ -13,14 +13,15 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { withLock } from '../../lib/lock.ts';
 import { packageFile } from '../../lib/package-path.ts';
+import type { ObjectsFile } from './objects-format.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, type RaceBuild, type RaceGroup, type WorldLayer, type WorldManifest } from './types.ts';
 
 interface RaceGroupSpec {
   /** The manifest key of its layer. A publish without it has not this group's id. */
   layer: keyof WorldManifest;
   files(m: WorldManifest): string[];
-  /** The parts of a file that count (default: the whole file, unzipped). */
-  parts?(file: Uint8Array): Uint8Array[];
+  /** The parts of a file that count (default: the whole file, unzipped); undefined when nothing in it does: as if the file were not there. */
+  parts?(file: Uint8Array): Uint8Array[] | undefined;
 }
 
 const fill = (pattern: string, v: Record<string, number>): string => pattern.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k]));
@@ -42,7 +43,20 @@ export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
   buildings: { layer: 'buildings', files: (m) => tileFiles(m.buildings), parts: glbShape },
   // where the guessed parked cars and street lamps stand
   ground: { layer: 'ground', files: (m) => (m.ground ? m.terrain.tiles.filter((t) => t[5] & TILE_FLAG_GROUND).map(([level, x, y]) => fill(m.ground!.files, { level, x, y })) : []) },
+  // where the mapped lamps stand, and where they and the painted crossings keep the guessed lamps and the parked cars away
+  objects: { layer: 'objects', files: (m) => tileFiles(m.objects), parts: standingObjects },
 };
+
+/**
+ * What of the street objects decides where something solid stands (viewer/src/street-life.ts): the lamps, and the
+ * crossings that are painted. Places and headings only, in one order: the same map with new OpenStreetMap ids is the
+ * same race. A kind that becomes solid joins here.
+ */
+function standingObjects(file: Uint8Array): Uint8Array[] | undefined {
+  const { objects } = JSON.parse(new TextDecoder().decode(file)) as ObjectsFile;
+  const standing = objects.filter((o) => o.kind === 'street-lamp' || (o.kind === 'crossing' && o.marked !== false)).map((o) => `${o.kind} ${o.x} ${o.z} ${o.heading ?? ''}\n`);
+  return standing.length ? [new TextEncoder().encode(standing.sort().join(''))] : undefined;
+}
 
 /** Keys of a road line or a portal that only name it: nothing drives by them. */
 const NAMES = new Set(['name', 'kind']);
@@ -78,15 +92,19 @@ function glbShape(glb: Uint8Array): Uint8Array[] {
 
 const unzipped = (b: Uint8Array): Uint8Array => (b[0] === 0x1f && b[1] === 0x8b ? gunzipSync(b) : b);
 
-/** The id of some files of the package: 8 hex digits of the hash of their names and contents, in any order of the list. */
-async function filesId(dir: string, files: readonly string[], parts: NonNullable<RaceGroupSpec['parts']>): Promise<string> {
+/** The id of some files of the package: 8 hex digits of the hash of their names and contents, in any order of the list; undefined when nothing in them counts. */
+async function filesId(dir: string, files: readonly string[], parts: NonNullable<RaceGroupSpec['parts']>): Promise<string | undefined> {
   const all = createHash('sha256');
+  let some = false;
   for (const f of [...files].sort()) {
+    const counting = parts(unzipped(await readFile(await packageFile(dir, f))));
+    if (!counting) continue;
+    some = true;
     const h = createHash('sha256');
-    for (const p of parts(unzipped(await readFile(await packageFile(dir, f))))) h.update(p);
+    for (const p of counting) h.update(p);
     all.update(`${f}\0${h.digest('hex')}\n`);
   }
-  return all.digest('hex').slice(0, 8);
+  return some ? all.digest('hex').slice(0, 8) : undefined;
 }
 
 /** The race build of the package in `dir`, whose manifest is `m`; a group without files has no id. */
@@ -94,8 +112,8 @@ export async function raceBuildOf(dir: string, m: WorldManifest): Promise<RaceBu
   const area = { minE: m.origin.e0 + m.area.minX, minN: m.origin.n0 - m.area.maxZ, maxE: m.origin.e0 + m.area.maxX, maxN: m.origin.n0 - m.area.minZ };
   const groups: RaceBuild['groups'] = {};
   for (const [group, spec] of Object.entries(RACE_GROUP_LAYERS)) {
-    const files = spec.files(m);
-    if (files.length) groups[group] = await filesId(dir, files, spec.parts ?? ((b) => [b]));
+    const id = await filesId(dir, spec.files(m), spec.parts ?? ((b) => [b]));
+    if (id) groups[group] = id;
   }
   // a block's id for a block (tools/lib/blocks.ts)
   return { id: `${Math.round(area.minE / 1000)}-${Math.round(area.minN / 1000)}`, area, groups };

@@ -1293,6 +1293,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       stamp,
       raceBuilds: () => worldPkg?.manifest.raceBuild,
+      objectsKnown: (x, z) => worldPkg?.objectsKnownAt(x, z) ?? true,
       scene,
       world,
       adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),
