@@ -176,6 +176,16 @@ describe('results of several builds', () => {
     assert.deepEqual([c!.best, c!.buildBest], [60, 63]);
   });
 
+  it('name the best time on the map as it is now, also of a run that was in more blocks', () => {
+    const more = { ...B, '2608-1200': { roads: 'cccc0001' } };
+    let doc = add(add(undefined, 60, 0, A).doc, 65, 1, more).doc;
+    doc = add(doc, 70, 2, B, arcade, 'player-2').doc;
+    const m = mine(mergePlayerResults(doc, 'player-2', FIRST_PLAYER));
+    const best = (build: RunBuild) => raceRow({ race: ROW, results: m, build }).classes[0]!.buildBest;
+    assert.equal(best(more), 65);
+    assert.equal(best(B), 70, 'the other block is not loaded');
+  });
+
   it('keep the build of each run when two players become one', () => {
     let doc = add(undefined, 60, 0, A).doc;
     doc = add(doc, 65, 5, B, arcade, 'player-2').doc;

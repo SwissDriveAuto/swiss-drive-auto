@@ -7,8 +7,8 @@ import { gzipSync } from 'node:zlib';
 import { run } from '../../blocks/main.ts';
 import { writeGlb } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
-import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, writeRaceBuild } from './race-build.ts';
-import { TILE_FLAG_GROUND, type WorldManifest } from './types.ts';
+import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, withPackage, writeRaceBuild } from './race-build.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
 
 const lines = (width: number, name = 'Invented tunnel') => ({ format: 'yourmap-road-lines', version: 1, lines: [{ kind: '6m Strasse', width, points: [0, 1, 2, 3, 4, 5], tunnel: { name } }], junctions: [] });
 const portals = (open: number, name = 'Invented tunnel') => ({ format: 'yourmap-tunnels', version: 1, portals: [{ x: 1, y: 2, z: 3, open, name }], lines: 1, length: 10 });
@@ -20,7 +20,7 @@ const manifest = {
   origin: { e0: 2600000, n0: 1208000 },
   area: { minX: -8000, maxX: 8000, minZ: -8000, maxZ: 8000 },
   levels: [{ roadsFitted: false }, { roadsFitted: true }],
-  terrain: { files: 'terrain/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 1, 2, 1 | TILE_FLAG_GROUND], [1, 0, 0, 1, 2, TILE_FLAG_GROUND]] },
+  terrain: { files: 'terrain/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 1, 2, 1 | TILE_FLAG_REFINABLE | TILE_FLAG_GROUND], [1, 0, 0, 1, 2, TILE_FLAG_GROUND]] },
   ground: { files: 'ground/{level}/{x}_{y}.bin', size: 4, tiles: 2 },
   buildings: { level: 1, files: 'buildings/{x}_{y}.glb', tiles: [[0, 0, 1, 2, 1, 1]] },
   roads: { level: 1, files: 'roads/{x}_{y}.glb', tiles: [[0, 0, 1, 2, 1, 1]] },
@@ -121,6 +121,24 @@ describe('race build', () => {
     await assert.rejects(replaceManifest(file, was, manifest), /the manifest changed/);
     assert.equal(await readFile(file, 'utf8'), newer);
     await writeFile(file, JSON.stringify(manifest));
+  });
+
+  it('counts a coarse tile that is not refined, as its finer ones are not all built', async () => {
+    const m = structuredClone(manifest);
+    m.terrain.tiles[0]![5] &= ~TILE_FLAG_REFINABLE;
+    const terrain = async (of: WorldManifest) => (await raceBuildOf(dir, of)).groups.terrain;
+    const [was, wasRefined] = [await terrain(m), await terrain(manifest)];
+    await put('terrain/0/0_0.bin', 'other heights');
+    assert.notEqual(await terrain(m), was);
+    assert.equal(await terrain(manifest), wasRefined);
+  });
+
+  it('is not written while the package is being built', async () => {
+    const lines: string[] = [];
+    const was = await readFile(path.join(dir, 'manifest.json'), 'utf8');
+    await withPackage(dir, async () => assert.equal(await run(['race-build', '--map-dir', map, '--yes'], (l) => lines.push(l)), 1));
+    assert.match(lines.join('\n'), /2592-1200 {2}failed: .*in use/);
+    assert.equal(await readFile(path.join(dir, 'manifest.json'), 'utf8'), was);
   });
 
   it('is made only of files inside the package', async () => {

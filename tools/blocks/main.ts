@@ -28,7 +28,7 @@ import { surveyEntries } from '../survey/source.ts';
 import { readManifest } from '../swisstopo-download/manifest.ts';
 import { termsOf } from '../lib/source-terms.ts';
 import { extractFirstEntry } from '../map/zip.ts';
-import { writeRaceBuild } from '../map/world/race-build.ts';
+import { withPackage, writeRaceBuild } from '../map/world/race-build.ts';
 import type { WorldManifest } from '../map/world/types.ts';
 import { BLOCK_FILE, buildBlocks, readBlockState } from './build.ts';
 import { buildCountryPlaces, buildOverview } from './overview.ts';
@@ -320,7 +320,7 @@ async function raceBuild(ids: string | undefined, mapDir: string, yes: boolean, 
         log(`${name}  ${m.raceBuild ? 'has a race build' : 'no race build'}`);
         continue;
       }
-      const { manifest, changed } = await writeRaceBuild(dir);
+      const { manifest, changed } = await withPackage(dir, () => writeRaceBuild(dir));
       log(`${name}  ${Object.entries(manifest.raceBuild![0]!.groups).map(([g, id]) => `${g} ${id}`).join(', ')}${changed ? '' : ' (as before)'}`);
     } catch (err) {
       failed++;

@@ -1210,7 +1210,8 @@ export class Races {
     a.clock += dt;
     const events = a.run.update(a.last.x, a.last.z, t0, p.x, p.z, a.clock, v.yaw, v.speed);
     a.last = { x: p.x, z: p.z, t: a.clock };
-    if (a.run.state === 'running' || events.length) a.build.add(p.x, p.z, this.host.stamp.origin, this.raceBuilds()?.list ?? []);
+    // not after the finish: the step that ends the run can end in the next block
+    if (a.run.state === 'running') a.build.add(p.x, p.z, this.host.stamp.origin, this.raceBuilds()?.list ?? []);
     for (const e of events) this.onEvent(a, e);
   }
 

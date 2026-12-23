@@ -21,7 +21,7 @@ import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.t
 import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
-import { dropRaceBuild, writeRaceBuild } from './race-build.ts';
+import { dropRaceBuild, withPackage, writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
 import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
@@ -190,6 +190,12 @@ function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: 
 }
 
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
+  if (opts.dryRun) return buildPackage(opts);
+  await mkdir(opts.out, { recursive: true });
+  return withPackage(path.resolve(opts.out), () => buildPackage(opts));
+}
+
+async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> {
   const log = opts.log ?? (() => {});
   const shape: WorldShape = { ...DEFAULT_SHAPE, ...opts.shape };
   const { files, origin, area } = opts;

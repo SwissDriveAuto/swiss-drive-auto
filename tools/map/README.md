@@ -154,7 +154,7 @@ data/world/
   |---|---|---|
   | `roads` | the road lines (widths, heights, surfaces, bridges, tunnels) | every race |
   | `tunnels` | the tunnel portals | every race |
-  | `terrain` | the terrain tiles fitted to the roads, or the finest there are | every race |
+  | `terrain` | the terrain tiles fitted to the roads, and those with no complete set of finer tiles below them | every race |
   | `buildings` | the walls and roofs, without colours and facades | every race |
   | `ground` | the land cover, which places the trees and the guessed parked cars and lamps | races with trees, realistic races |
 

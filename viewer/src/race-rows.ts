@@ -58,7 +58,7 @@ export interface ClassTimes {
   best?: number;
   /** The best time was driven on another build of the map (`RaceRowInput.build`): it keeps its place, with a mark. */
   otherBuild?: boolean;
-  /** Then the best time on this build, s, when there is one. */
+  /** Then the best time on this build among the runs kept, s, when there is one. */
   buildBest?: number;
   /** The typical time: the median of the last runs kept (`runs` of them, at most `RECENT_RUNS`), s. */
   typical?: number;
@@ -112,7 +112,8 @@ export function raceRow({ race, results, estimate, build }: RaceRowInput): RaceR
     if (!r?.best && !recent.length) return [];
     const typical = median(recent);
     const other = !!r?.best && compareBuilds(r.best.build, build, c) === 'other';
-    const now = other && r?.buildBest && compareBuilds(r.buildBest.build, build, c) === 'same' ? r.buildBest.time : undefined;
+    // of all runs that are known: two runs on this map can have been in different blocks
+    const now = other ? [r.buildBest, ...r.recent].filter((x) => compareBuilds(x?.build, build, c) === 'same').map((x) => x!.time).sort((a, b) => a - b)[0] : undefined;
     return [{ class: { ...c }, marker: classMarker(c), ...(r?.best ? { best: r.best.time } : {}), ...(other ? { otherBuild: true } : {}), ...(now !== undefined ? { buildBest: now } : {}), ...(typical !== undefined ? { typical } : {}), runs: recent.length }];
   });
   const most = classes.reduce<ClassTimes | undefined>((m, c) => (c.typical !== undefined && (!m || c.runs > m.runs) ? c : m), undefined);

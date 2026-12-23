@@ -11,8 +11,9 @@ import { createHash } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { withLock } from '../../lib/lock.ts';
 import { packageFile } from '../../lib/package-path.ts';
-import { TILE_FLAG_GROUND, TILE_FLAG_ROADS_FITTED, type RaceBuild, type RaceGroup, type WorldLayer, type WorldManifest } from './types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, TILE_FLAG_ROADS_FITTED, type RaceBuild, type RaceGroup, type WorldLayer, type WorldManifest } from './types.ts';
 
 interface RaceGroupSpec {
   /** The manifest key of its layer. A publish without it has not this group's id. */
@@ -22,7 +23,6 @@ interface RaceGroupSpec {
   parts?(file: Uint8Array): Uint8Array[];
 }
 
-const CHILDREN = 15;
 const fill = (pattern: string, v: Record<string, number>): string => pattern.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k]));
 const tileFiles = (l: WorldLayer | undefined): string[] => (l?.tiles ?? []).map(([x, y]) => fill(l!.files, { x, y }));
 
@@ -34,10 +34,10 @@ const tileFiles = (l: WorldLayer | undefined): string[] => (l?.tiles ?? []).map(
 export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
   roads: { layer: 'roadLines', files: (m) => tileFiles(m.roadLines), parts: jsonParts('lines', 'junctions') },
   tunnels: { layer: 'tunnels', files: (m) => m.tunnels?.files ?? [], parts: jsonParts('portals') },
-  // the tiles a vehicle drives on: fitted to the roads, or the finest there are
+  // the tiles a vehicle drives on: fitted to the roads, or never replaced by finer ones (the viewer refines a tile only when all below it are built)
   terrain: {
     layer: 'terrain',
-    files: (m) => m.terrain.tiles.filter(([level, , , , , flags]) => m.levels[level]?.roadsFitted || flags & TILE_FLAG_ROADS_FITTED || !(flags & CHILDREN)).map(([level, x, y]) => fill(m.terrain.files, { level, x, y })),
+    files: (m) => m.terrain.tiles.filter(([level, , , , , flags]) => m.levels[level]?.roadsFitted || flags & TILE_FLAG_ROADS_FITTED || !(flags & TILE_FLAG_REFINABLE)).map(([level, x, y]) => fill(m.terrain.files, { level, x, y })),
   },
   buildings: { layer: 'buildings', files: (m) => tileFiles(m.buildings), parts: glbShape },
   // where the guessed parked cars and street lamps stand
@@ -100,6 +100,9 @@ export async function raceBuildOf(dir: string, m: WorldManifest): Promise<RaceBu
   // a block's id for a block (tools/lib/blocks.ts)
   return { id: `${Math.round(area.minE / 1000)}-${Math.round(area.minN / 1000)}`, area, groups };
 }
+
+/** Runs `fn` while nobody else builds the package in `dir` or reads its files for the race build; throws at once when somebody does. */
+export const withPackage = <T>(dir: string, fn: () => Promise<T>): Promise<T> => withLock(path.join(dir, 'build.lock'), `the package ${path.basename(dir)}`, fn, { waitMs: 0 });
 
 /** Replaces the manifest that was read as `was`; throws when it is another one by now (a build has written it meanwhile). */
 export async function replaceManifest(file: string, was: string, manifest: WorldManifest): Promise<void> {
