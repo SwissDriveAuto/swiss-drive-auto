@@ -8,7 +8,7 @@ import path from 'node:path';
 import { translator } from '../src/i18n.ts';
 import { messages } from '../src/i18n/en/index.ts';
 import { SETTINGS_KEY } from '../src/storage-keys.ts';
-import { newRace, type RaceDoc } from '../src/race-model.ts';
+import { newRace, type PackageStamp, type Pose, type RaceDoc } from '../src/race-model.ts';
 import type { Options } from '../src/settings.ts';
 import { housePort, SOFTWARE, userFolder, workerPort } from './places.ts';
 
@@ -18,6 +18,12 @@ export const text = translator('en', messages, messages);
 
 /** `window.vt` (viewer/README.md): not a stable API, so not typed. */
 export type Vt = any;
+
+/** What a race made on the test map records about it. */
+export const STAMP: PackageStamp = { format: 'yourmap-world', version: 2, origin: { e0: 2601000, n0: 1201000 }, data: 'swissALTI3D 2020, SWISSIMAGE 2021, swissBUILDINGS3D 3.0 Beta 2022, swissTLM3D 2024' };
+
+/** A gate at a place of the test map, to be driven through eastwards. */
+export const gate = (x: number, y = 20, yaw = -Math.PI / 2): Pose => ({ x, z: -y, yaw });
 
 /** Metres east and north of the map's centre, as in make-map.ts. */
 export interface Place {
@@ -34,8 +40,7 @@ export class Game {
   private readonly worker: number;
   /** What went wrong in the page, as one line each. */
   readonly errors: string[] = [];
-  /** The game asks for the road styles at each start: 404 means that the player has none yet (`HttpUserStore.get`). */
-  private readonly allowed: RegExp[] = [/404.*\/api\/user\/roads\//];
+  private readonly allowed: RegExp[] = [];
 
   constructor(page: Page, worker: number) {
     this.page = page;
@@ -190,19 +195,23 @@ export class Game {
       .map((f) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as T);
   }
 
-  /** Puts a race into the user folder, as if it was made on an earlier day; it runs east along the street. */
+  /** Puts a document into the user folder, as if the game had saved it on an earlier day. */
+  put(collection: string, doc: { id: string }): void {
+    const dir = path.join(userFolder(this.worker), collection);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `${doc.id}.json`), JSON.stringify(doc));
+  }
+
+  /** Puts a race into the user folder; without gates of its own it runs east along the street. */
   addRace(race: Partial<RaceDoc> & { id: string }): RaceDoc {
-    const gate = (x: number) => ({ x, z: -20, yaw: -1.571 });
-    const doc = {
-      ...newRace(race.name ?? race.id, { format: 'yourmap-world', version: 2, origin: { e0: 2601000, n0: 1201000 }, data: 'swissALTI3D 2020, SWISSIMAGE 2021, swissBUILDINGS3D 3.0 Beta 2022, swissTLM3D 2024' }, new Date('2020-01-02T00:00:00Z')),
+    const doc: RaceDoc = {
+      ...newRace(race.name ?? race.id, STAMP, new Date('2020-01-02T00:00:00Z')),
       start: gate(420),
       checkpoints: [gate(500), gate(560)],
       finish: gate(640),
       ...race,
     };
-    const dir = path.join(userFolder(this.worker), 'races');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, `${race.id}.json`), JSON.stringify(doc));
+    this.put('races', doc);
     return doc;
   }
 

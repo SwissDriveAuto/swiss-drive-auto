@@ -254,7 +254,10 @@ export class DesignLayer {
   static async open(options: RoadStorage | RoadStore, frame: RoadFrame): Promise<DesignLayer> {
     const inStore = 'store' in options;
     const id = roadsId(frame.projection);
-    const shelf: Shelf = inStore ? { read: () => options.store.get<RoadsDoc>('roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options, id);
+    // listed first: asking for a document that is not there is a failed request in the browser's console
+    const shelf: Shelf = inStore
+      ? { read: async () => ((await options.store.list('roads')).some((e) => e.id === id) ? options.store.get<RoadsDoc>('roads', id) : undefined), write: (doc) => options.store.put('roads', id, doc) }
+      : storageShelf(options, id);
     const layer = new DesignLayer(shelf, frame);
     try {
       await layer.read();
