@@ -105,7 +105,7 @@ import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
-import { RailTracks } from './rail-tracks.ts';
+import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { checkTunnels, Tunnels } from './tunnels.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RailsFile } from '../../tools/map/world/rails-format.ts';
@@ -771,6 +771,8 @@ export class WorldStreamer implements Scenery {
       }
       this.rails = new RailNet([...this.railFiles.values()].filter((f): f is RailsFile => !!f));
       this.tracks.setNet(this.rails);
+      // the grass keeps off the ballast
+      this.loadVersion++;
     });
   }
 
@@ -1333,7 +1335,7 @@ export class WorldStreamer implements Scenery {
 
   /** What the blades of grass ask of the ground: the share of grass, the room to roads, buildings and paths, the height. */
   private grassGround(x: number, z: number): GrassGround | undefined {
-    if (this.treeSource.blocked?.(x, z)) return { grass: 0, forest: 0, clear: 0, y: 0 };
+    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return { grass: 0, forest: 0, clear: 0, y: 0 };
     const inside = (t: TileNode) => x >= t.box.minX && x < t.box.maxX && z >= t.box.minZ && z < t.box.maxZ;
     let n = this.tree.roots.find(inside);
     while (n?.children.length) n = n.children.find(inside);

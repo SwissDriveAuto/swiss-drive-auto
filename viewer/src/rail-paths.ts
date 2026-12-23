@@ -123,9 +123,14 @@ export function sinkAt(spans: RailPath['spans'], d: number): number {
   return (RAIL_TOP - STREET_TOP) * (1 - near / STREET_RAMP);
 }
 
+/** The squares in which `RailNet.onBallast` looks tracks up, m. */
+const CELL = 32;
+
 export class RailNet {
   readonly tracks: Track[] = [];
   readonly stations: Station[] = [];
+  /** The pieces of track that lie on ballast on the ground, by the squares they meet: `[x0, z0, x1, z1, …]`. */
+  private ballast: Map<string, number[]> | undefined;
 
   constructor(files: readonly RailsFile[]) {
     for (const f of files) {
@@ -136,5 +141,34 @@ export class RailNet {
       }
       for (const st of f.stations) this.stations.push({ name: st.name, stops: st.stops.map(({ path, ...o }) => ({ track: first + path, ...o })) });
     }
+  }
+
+  /** Whether (x, z) lies within `reach` m (up to 5) of the middle of a track on the ground: not on a bridge, in a tunnel or in a street. */
+  onBallast(x: number, z: number, reach: number): boolean {
+    if (!this.ballast) {
+      const all = (this.ballast = new Map());
+      for (const t of this.tracks)
+        for (let i = 1; i < t.s.length; i++) {
+          if (spanAt(t.spans, (t.s[i - 1]! + t.s[i]!) / 2)) continue;
+          const p = [t.x[i - 1]!, t.z[i - 1]!, t.x[i]!, t.z[i]!] as const;
+          const from = (a: number, b: number): number => Math.floor((Math.min(a, b) - 5) / CELL);
+          const to = (a: number, b: number): number => Math.floor((Math.max(a, b) + 5) / CELL);
+          for (let cx = from(p[0], p[2]); cx <= to(p[0], p[2]); cx++)
+            for (let cz = from(p[1], p[3]); cz <= to(p[1], p[3]); cz++) {
+              const key = `${cx},${cz}`;
+              const list = all.get(key);
+              if (list) list.push(...p);
+              else all.set(key, [...p]);
+            }
+        }
+    }
+    const l = this.ballast.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
+    if (!l) return false;
+    for (let i = 0; i < l.length; i += 4) {
+      const [ax, az, dx, dz] = [l[i]!, l[i + 1]!, l[i + 2]! - l[i]!, l[i + 3]! - l[i + 1]!];
+      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * u, z - az - dz * u) < reach) return true;
+    }
+    return false;
   }
 }
