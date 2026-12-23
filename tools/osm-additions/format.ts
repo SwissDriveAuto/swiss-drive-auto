@@ -12,7 +12,7 @@ import type { PointKind } from '../map/world/objects-format.ts';
 
 export const ADDITIONS_FORMAT = formatId('osm-additions');
 /** Raise it when the tables or what goes into them change: the build then asks to cut the blocks again. */
-export const ADDITIONS_VERSION = 6;
+export const ADDITIONS_VERSION = 7;
 /** How far the additions reach over the edge of their area, m: an object just outside can be moved into it. */
 export const ADDITIONS_MARGIN = 50;
 
@@ -20,7 +20,7 @@ export const ADDITIONS_MARGIN = 50;
 export const MATCH_ANGLE = 20;
 
 /** The columns of the table `object`, besides `id` and `geom` (a point, the place as mapped). */
-export const OBJECT_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'uuid TEXT', 'direction REAL', 'marked INTEGER', 'shelter INTEGER', 'bench INTEGER'] as const;
+export const OBJECT_COLUMNS = ['kind TEXT NOT NULL', 'osm TEXT NOT NULL', 'uuid TEXT', 'direction REAL', 'marked INTEGER', 'shelter INTEGER', 'bench INTEGER', 'length REAL', 'width REAL', 'height REAL'] as const;
 
 /** An object as mapped, with the road it belongs to. */
 export interface MappedObject {
@@ -31,13 +31,17 @@ export interface MappedObject {
   n: number;
   /** The swissTLM3D line of the road it is on; null for one beside the road, or when the road has no match. */
   uuid: string | null;
-  /** Compass direction, degrees clockwise from north. A crossing: of its OpenStreetMap road, 0 to 180. A traffic light: the way its traffic drives. A bus stop on a one-way road, without a platform: the same. A lamp, a bench: where it points, if OpenStreetMap says so. */
+  /** Compass direction, degrees clockwise from north. A crossing, a speed table and the like: of its OpenStreetMap road, 0 to 180. A traffic light: the way its traffic drives. A bus stop on a one-way road, without a platform: the same. A lamp, a bench: where it points, if OpenStreetMap says so. */
   direction: number | null;
   /** A crossing: whether it is painted. */
   marked: boolean | null;
   /** A bus stop: whether it has a shelter, a bench. */
   shelter?: boolean;
   bench?: boolean;
+  /** A speed table and the like: its size as mapped, m; absent where OpenStreetMap does not say it. */
+  length?: number;
+  width?: number;
+  height?: number;
 }
 
 /** What OpenStreetMap says about a line of swissTLM3D: a row of the table `road_attr`. */
@@ -142,9 +146,9 @@ export const readMatching = (file: string): { classes: MatchStats[]; unmatched: 
 
 /** The objects of an additions file in a rectangle. */
 export function readObjects(file: string, rect: Rect): MappedObject[] {
-  return (featuresInRect(file, 'object', ['kind', 'osm', 'uuid', 'direction', 'marked', 'shelter', 'bench'], rect) as { kind: PointKind; osm: string; uuid: string | null; direction: number | null; marked: number | null; shelter: number | null; bench: number | null; geom: Uint8Array }[]).map(({ geom, marked, shelter, bench, ...r }) => {
+  return (featuresInRect(file, 'object', ['kind', 'osm', 'uuid', 'direction', 'marked', 'shelter', 'bench', 'length', 'width', 'height'], rect) as { kind: PointKind; osm: string; uuid: string | null; direction: number | null; marked: number | null; shelter: number | null; bench: number | null; length: number | null; width: number | null; height: number | null; geom: Uint8Array }[]).map(({ geom, marked, shelter, bench, length, width, height, ...r }) => {
     const [e, n] = parseGpkg(geom).points[0]!;
-    return { ...r, e: e!, n: n!, marked: marked === null ? null : marked === 1, ...(shelter ? { shelter: true } : {}), ...(bench ? { bench: true } : {}) };
+    return { ...r, e: e!, n: n!, marked: marked === null ? null : marked === 1, ...(shelter ? { shelter: true } : {}), ...(bench ? { bench: true } : {}), ...(length ? { length } : {}), ...(width ? { width } : {}), ...(height ? { height } : {}) };
   });
 }
 
