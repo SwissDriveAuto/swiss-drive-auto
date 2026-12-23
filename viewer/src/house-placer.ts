@@ -31,7 +31,7 @@ export interface HousePlacerHost {
   camera(): { yaw: number; pitch: number; pixel: number };
   /** The distance to the house under a point of the window (CSS pixels), if it is there. */
   hit(x: number, y: number): number | undefined;
-  /** A point (LV95) in front of the player, clear of the house's size. */
+  /** A point (LV95) in front of the player, clear of the house's size; turns the view to it. */
   ahead(): { e: number; n: number };
   /** The keys and the pad held now. */
   held(): PlaceIntent;
@@ -289,7 +289,7 @@ export class HousePlacer {
     const words = { move: `${k('place-forward')} ${k('place-side')}`, turn: k('place-turn'), raise: k('place-raise'), fine: k('place-fine') };
     this.panel.replaceChildren(
       titleRow(`${t('edit.house.open')}${dirty ? ' *' : ''}`, closeButton(t('edit.house.close'), () => this.close())),
-      el('div', { textContent: samePlace(p, own) ? t('edit.house.atOwn') : t('edit.house.moved', { metres: away.toFixed(1) }) }),
+      el('div', { textContent: samePlace(p, own) ? t('edit.house.atOwn') : t('edit.house.moved', { metres: away.toFixed(away < 100 ? 1 : 0) }) }),
       el('div', { textContent: p.anchor.height_ln02 === null ? t('edit.house.onGround') : t('edit.house.fixed') }),
       numberField(t('edit.house.direction'), (360 - p.rotation_deg) % 360, { min: 0, max: 359.5, step: FINE_STEPS.turn, unit: '°' }, (v) => this.change({ ...p, rotation_deg: turned({ ...p, rotation_deg: 0 }, v).rotation_deg })),
       numberField(t('edit.house.height'), p.anchor.height_offset, { min: -OFFSET_LIMIT, max: OFFSET_LIMIT, step: 0.05, unit: 'm' }, (v) => this.change(raised(p, v - p.anchor.height_offset))),

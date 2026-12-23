@@ -489,6 +489,16 @@ export function padText(b: Bindings, id: ActionId, both = false): string {
     .join(' ');
 }
 
+/** The pad inputs of an action side by side: "RB LB", "D-pad ↑ ↓" (a name's words said once). */
+export function padChips(b: Bindings, id: ActionId): string {
+  const names = b[id].pad.flatMap((s) => {
+    const r = parsePad(actionSpec(id).kind, s);
+    return r ? [padName(r)] : [];
+  });
+  const lead = /^.* /.exec(names[0] ?? '')?.[0];
+  return lead && names.length > 1 && names.every((n) => n.startsWith(lead)) ? lead + names.map((n) => n.slice(lead.length)).join(' ') : names.join(' ');
+}
+
 // ---------------------------------------------------------------- editing
 
 /** One place a binding can go: an action, a list and a position in it. */

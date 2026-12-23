@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { Manifest } from '../../tools/house/types.ts';
 import { FileStore } from '../user-storage.ts';
-import { defaultBindings, keyActions } from './bindings.ts';
+import { defaultBindings, keyActions, padChips } from './bindings.ts';
 import { PadMapper } from './gamepad.ts';
 import { broughtTo, checkHousePlace, distanceBetween, grounded, HoldSteps, houseId, moved, PlaceHistory, placeDoc, placeOf, raised, samePlace, turned, withPlace } from './house-place.ts';
 import { placeHouse } from './placement.ts';
@@ -111,6 +111,10 @@ describe('the keys and buttons of placing', () => {
     assert.deepEqual(keyActions(b, 'PageUp', 'fly', 'place'), [], 'raises the house, not the player');
     assert.deepEqual(keyActions(b, 'PageUp', 'fly'), ['level-up']);
     assert.deepEqual(keyActions(b, 'KeyF', 'fly', 'place'), ['fly'], 'the rest stays');
+  });
+
+  it('are named side by side', () => {
+    assert.deepEqual((['place-forward', 'place-turn', 'place-ground'] as const).map((id) => padChips(b, id)), ['D-pad ↑ ↓', 'RB LB', 'Right stick click']);
   });
 
   it('work on the gamepad: the d-pad moves, the bumpers turn, and the player does not climb', () => {

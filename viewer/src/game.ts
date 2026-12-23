@@ -44,7 +44,7 @@ import { Hud } from './hud.ts';
 import { LocationHud } from './location-hud.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
-import { keyText, padText, type ActionId, type Bindings } from './bindings.ts';
+import { keyChips, keyText, padChips, padText, type ActionId, type Bindings } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
 import { checkPlaces } from './places.ts';
@@ -1322,8 +1322,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
           return house && ray.intersectObject(house, true)[0]?.distance;
         },
         ahead() {
+          // from high up further ahead, so that the ground there is in view, and looking at it
           const p = walker!.position;
-          const far = houseReach() + 8;
+          const high = Math.max(0, p.y - (worldPkg!.terrainHeightAt(p.x, p.z) ?? p.y));
+          const far = Math.max(houseReach() + 8, high);
+          desktop.pitch = -Math.atan2(high, far);
           return lv95Of(worldPkg!.origin, p.x - Math.sin(desktop.yaw) * far, p.z - Math.cos(desktop.yaw) * far);
         },
         held() {
@@ -1336,8 +1339,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
             fine: desktop.held('place-fine') || !!pad?.fine,
           };
         },
-        keys: boundKeys,
-        pad: (id) => padText(settings.bindings, id),
+        // the first keys of an action are enough here (the settings list them all)
+        keys: (id) => keyChips(settings.bindings, id, keyLayout)[0]?.join(' ') ?? '',
+        pad: (id) => padChips(settings.bindings, id),
         padActive: () => gamepad.active,
         covered: () => !!nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen,
         confirm: askConfirm,
