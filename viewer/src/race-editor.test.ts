@@ -109,6 +109,27 @@ describe('race editor', () => {
     assert.ok(!e.dirty);
   });
 
+  it('corrects a place as part of the step that placed it, and nothing that is elsewhere by now', () => {
+    const e = editor();
+    e.setStart({ x: 0, z: 0, yaw: 0 });
+    e.addCheckpoint({ x: 1.004, z: -100, yaw: 0 });
+    e.addRamp({ x: 0, z: -50, yaw: 0 });
+    e.markSaved();
+    e.settle({ x: 1.004, z: -100 }, { x: 4.5, z: -100.001 });
+    assert.deepEqual(e.race.checkpoints, [{ x: 4.5, z: -100, yaw: 0 }]);
+    assert.ok(e.dirty);
+    e.undo();
+    assert.deepEqual([e.race.ramps.length, e.race.checkpoints[0]!.x], [0, 4.5], 'before the ramp the checkpoint is there too');
+    e.undo();
+    assert.equal(e.race.checkpoints.length, 0, 'no step of its own');
+    e.redo();
+    assert.equal(e.race.checkpoints[0]!.x, 4.5);
+    e.markSaved();
+    e.settle({ x: 1, z: -100 }, { x: 9, z: -100 });
+    assert.equal(e.race.checkpoints[0]!.x, 4.5);
+    assert.ok(!e.dirty);
+  });
+
   it('sets the start and finish, moves, nudges and turns the selection', () => {
     const e = editor();
     e.setStart({ x: 1.234567, z: 2, yaw: 0.5 });

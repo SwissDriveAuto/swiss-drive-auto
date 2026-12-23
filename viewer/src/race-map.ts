@@ -26,7 +26,9 @@ import { BOOST_DEFAULTS, RAMP_LIMITS, type Boost, type BoostMode } from './ramp.
 import { estimateText, formatEstimate } from './race-time.ts';
 import { boardBests, boardRow, classMarker, inLapBand, inTimeBand, LAP_BANDS, raceRow, TIME_BANDS, TYPICAL_RUNS, type LapBand, type RaceRow, type TimeBand } from './race-rows.ts';
 import { hostTypicalLine, ownTypicalLine, PageStats, playsTip, type RaceStats, type RaceStatsLoader } from './race-board.ts';
-import { findRoute, formatDistance, type NavGraph, type Route } from './route.ts';
+import { roadUnder, usualWay, wayInFiles } from './road-middle.ts';
+import type { RoadLinesFile } from '../../tools/map/types.ts';
+import { findRoute, formatDistance, type NavGraph, type Route, type Snap } from './route.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { closeButton, iconButton, iconMark, titleRow } from './ui-buttons.ts';
 
@@ -37,6 +39,8 @@ export interface RaceMapHost {
   races: Races;
   /** The road graph (loaded with the map). */
   roads(): NavGraph | undefined;
+  /** The files of road lines at a point (world-package.ts `roadLinesAt`): where the road is drawn that an item is placed on. */
+  linesAt?(x: number, z: number): Promise<readonly RoadLinesFile[]>;
   player(): { x: number; z: number; yaw: number };
   setDestination(x: number, z: number, label: string): void;
   /** Closes the map, teleports to the race's start in the current vehicle (getting in when on foot) and starts it (races.ts `prepare`, then `start`). */
@@ -1205,8 +1209,8 @@ export class RaceMap implements MapOverlay {
     const key = `${a.x},${a.z},${a.yaw}|${b.x},${b.z}`;
     if (this.routes.has(key)) return this.routes.get(key) ?? undefined;
     if (this.routes.size > 600) this.routes.clear();
-    const from = g.nearest(a.x, a.z, 'car', 300, a.yaw);
-    const to = g.nearest(b.x, b.z, 'car', 300);
+    const from = roadUnder(g, a.x, a.z, a.yaw);
+    const to = roadUnder(g, b.x, b.z);
     const r = from && to ? findRoute(g, from, to, 'car', b) : undefined;
     this.routes.set(key, r ?? null);
     return r;
@@ -1214,16 +1218,35 @@ export class RaceMap implements MapOverlay {
 
   // ---------------------------------------------------------------- placing
 
-  /** The road point nearest (x, z) within `reach` m, facing along the road the way closest to `yaw`; else the point itself. */
-  snap(x: number, z: number, yaw: number, reach: number): Pose & { snapped: boolean } {
+  /**
+   * The middle of the road nearest (x, z) within `reach` m, facing along it the way closest to `yaw`; else the point
+   * itself. The middle is the usual one of such a road (road-middle.ts), until `settle` has read how it is drawn (`on`:
+   * the point of the graph).
+   */
+  snap(x: number, z: number, yaw: number, reach: number): Pose & { on?: Snap } {
     const g = this.host.roads();
     const s = g?.nearest(x, z, 'car', reach);
-    if (!g || !s) return { x, z, yaw, snapped: false };
+    if (!g || !s) return { x, z, yaw };
     const a = g.pointAt(s.edge, Math.max(0, s.along - 2));
     const b = g.pointAt(s.edge, s.along + 2);
     let ry = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
     if (Math.cos(ry - yaw) < 0) ry += Math.PI;
-    return { x: s.x, z: s.z, yaw: Math.atan2(Math.sin(ry), Math.cos(ry)), snapped: true };
+    const way = usualWay(g, s);
+    return { x: s.x + way[0], z: s.z + way[1], yaw: Math.atan2(Math.sin(ry), Math.cos(ry)), on: s };
+  }
+
+  /** Moves the item just placed at `p` to the middle of the drawn road, once the lines there are read. */
+  private settle({ x, z, on }: Pose & { on?: Snap }): void {
+    const g = this.host.roads();
+    const e = this.editor;
+    if (!g || !e || !on || !this.host.linesAt) return;
+    void this.host.linesAt(on.x, on.z).then(
+      (files) => {
+        const way = wayInFiles(g, on, files);
+        if (way && this.editor === e) e.settle({ x, z }, { x: on.x + way[0], z: on.z + way[1] });
+      },
+      (err: unknown) => console.warn('[races] the road lines there could not be read:', err),
+    );
   }
 
   /** The way the race goes at a new item: from the item before it (the last checkpoint or the start), else the player's heading. */
@@ -1243,11 +1266,12 @@ export class RaceMap implements MapOverlay {
     if (this.tool === 'select') return e.select(undefined);
     if (this.tool === 'remove') return this.host.removeAt?.(x, z, mpp);
     const yaw = this.wayAt(x, z, this.tool);
-    const p = free ? { x, z, yaw } : this.snap(x, z, yaw, Math.min(60, Math.max(6, 25 * mpp)));
+    const p: Pose & { on?: Snap } = free ? { x, z, yaw } : this.snap(x, z, yaw, Math.min(60, Math.max(6, 25 * mpp)));
     if (this.tool === 'start') e.setStart(p);
     else if (this.tool === 'finish') e.setFinish(p);
     else if (this.tool === 'ramp') e.addRamp(p);
     else e.addCheckpointHere(p);
+    this.settle(p);
   }
 
   // ---------------------------------------------------------------- hit testing
@@ -1356,8 +1380,9 @@ export class RaceMap implements MapOverlay {
     if (d.kind === 'rotate') return e.rotate(d.yaw, d.sel);
     const p = e.pose(d.sel)!;
     // a moved gate snaps to the road again (not with Shift), keeping its way
-    const snapped = ev.shiftKey ? { x: d.x, z: d.z, yaw: p.yaw } : this.snap(d.x, d.z, p.yaw, Math.min(60, Math.max(6, 25 * this.lastMpp)));
+    const snapped: Pose & { on?: Snap } = ev.shiftKey ? { x: d.x, z: d.z, yaw: p.yaw } : this.snap(d.x, d.z, p.yaw, Math.min(60, Math.max(6, 25 * this.lastMpp)));
     e.move(snapped.x, snapped.z, snapped.yaw, d.sel);
+    this.settle(snapped);
   }
 
   click(x: number, z: number, ev: PointerEvent, mpp: number): boolean {

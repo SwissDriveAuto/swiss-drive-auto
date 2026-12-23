@@ -3,10 +3,11 @@
  * graph gives the class, the name and the flags at once, the road line of the tile there the width, the lanes, the
  * surface and the source. What the map does not say is left out, never guessed.
  */
-import { CLASS_OF, NAV_CLASSES, NAV_FLAG, type NavClass } from '../../tools/map/world/nav-format.ts';
+import { NAV_CLASSES, NAV_FLAG, type NavClass } from '../../tools/map/world/nav-format.ts';
 import type { RoadCentreline, RoadLinesFile } from '../../tools/map/types.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import { activeLocale, t } from './locale.ts';
+import { besideSpot, isOfClass, piecesOf, spotAt } from './road-middle.ts';
 import type { NavGraph, Snap } from './route.ts';
 
 /** Where a road comes from; the names of the sources are the same in every language. */
@@ -25,12 +26,6 @@ export interface RoadFact {
   value: string;
 }
 
-/** The graph lines are simplified by up to 1 m, both are rounded, m. */
-const SIDE = 1.5;
-/** The ground under a road line and the height of its graph line differ by less than this; more is a road over or under it, m. */
-const HEIGHT = 6;
-/** The graph line of a separated carriageway runs this far inside its left edge (tools/map/road-shift.ts), m. */
-const INNER_EDGE = 0.5;
 /** Two lines this near to the graph line are as good as each other, m. */
 const TIE = 0.3;
 
@@ -67,42 +62,15 @@ const saysSame = (a: FoundLine, b: FoundLine): boolean => (['kind', 'surface', '
 
 /** The road line drawn for a point of the graph; undefined when none fits, or two that say other things. */
 export function lineAt(g: NavGraph, snap: Pick<Snap, 'edge' | 'along'>, files: readonly RoadLinesFile[]): FoundLine | undefined {
-  const { edge } = snap;
-  const length = g.planLength[edge]!;
-  // not at the end of the edge, where the next road is as near
-  const inset = Math.min(2, length / 2);
-  const along = Math.max(inset, Math.min(length - inset, snap.along));
-  const [x, z, y] = g.pointAt(edge, along);
-  const [a, b] = [g.pointAt(edge, Math.max(0, along - 1)), g.pointAt(edge, Math.min(length, along + 1))];
-  const run = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (!run) return undefined;
-  const [ux, uz] = [(b[0] - a[0]) / run, (b[1] - a[1]) / run];
-  const cls = NAV_CLASSES[g.cls[edge]!]!;
-  const oneway = !!(g.flags[edge]! & NAV_FLAG.oneway);
-  // how far inside its left edge the line of a separated carriageway runs: a divided street and a ramp have it on the edge
-  const inside = !oneway || g.flags[edge]! & NAV_FLAG.roundabout ? undefined : cls === 'motorway' || cls === 'expressway' ? INNER_EDGE : 0;
+  const spot = spotAt(g, snap);
+  if (!spot) return undefined;
   const found: (FoundLine & { off: number })[] = [];
   for (const file of files)
     for (const line of file.lines) {
-      // (the access road of a motorway is a road6 of the graph)
-      if (CLASS_OF[line.kind] !== cls && !(cls === 'road6' && line.kind === 'Zufahrt')) continue;
-      const p = line.points;
+      if (!isOfClass(line.kind, spot.cls)) continue;
       let off = Infinity;
-      for (let i = 3; i < p.length; i += 3) {
-        const [ax, az, dx, dz] = [p[i - 3]!, p[i - 1]!, p[i]! - p[i - 3]!, p[i + 2]! - p[i - 1]!];
-        const len = Math.hypot(dx, dz);
-        if (!len) continue;
-        const cos = (dx * ux + dz * uz) / len;
-        if ((oneway ? cos : Math.abs(cos)) < 0.8) continue;
-        const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (len * len)));
-        const [ox, oz] = [ax + f * dx - x, az + f * dz - z];
-        if (Math.abs(p[i - 2]! + f * (p[i + 1]! - p[i - 2]!) - y) > HEIGHT) continue;
-        // it is drawn to the right of its graph line, less far where it comes back to it, or not at all in an older package
-        const right = oz * ux - ox * uz;
-        const reach = inside === undefined ? 0 : Math.max(0, Math.min(right, line.width / 2 - inside));
-        off = Math.min(off, Math.hypot(ox + uz * reach, oz - ux * reach));
-      }
-      if (off > SIDE) continue;
+      for (const p of piecesOf(line)) off = Math.min(off, besideSpot(spot, p)?.off ?? Infinity);
+      if (off === Infinity) continue;
       const source = line.source ?? file.source;
       found.push({ line, ...(source ? { source } : {}), off });
     }

@@ -19,7 +19,9 @@ import type { LabelKind } from './place-label.ts';
 import type { Arrival } from './teleport.ts';
 import { checkPlaces, PlaceIndex, type CountryPlaces } from './places.ts';
 import { t as translate } from './locale.ts';
-import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, pointAlong, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
+import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
+import { DrawnRoute } from './road-middle.ts';
+import type { RoadNetwork } from './roadnet.ts';
 
 export interface NavigationHost {
   /** The road graph was read; `covers`: whether it has the roads of a point (what `coverage` said when the reading began). */
@@ -40,6 +42,8 @@ export interface NavigationHost {
   /** The player's height and height above the ground (copied with the position). */
   playerHeight?(): { y: number; aboveGround?: number } | undefined;
   scene: Object3D;
+  /** The roads loaded around the player: the ribbon lies in their middle. */
+  roads?: RoadNetwork | undefined;
   /** The player now: position, view direction (yaw 0 looks north), whether driving or flying. */
   player(): { x: number; z: number; yaw: number; driving: boolean; flying: boolean };
   house(): { x: number; z: number } | undefined;
@@ -109,6 +113,9 @@ export class Navigation {
   private readonly rest: HTMLElement;
   private readonly ribbon: Mesh;
   private ribbonAt = -Infinity;
+  /** The route in the middle of the drawn roads, and its `version` when the ribbon was made. */
+  private drawn: DrawnRoute | undefined;
+  private ribbonVersion = 0;
   /** The last route's search time, ms (tests). */
   lastRouteMs = 0;
   /** Counts the loads of the graph and places (a newer one wins). */
@@ -328,6 +335,7 @@ export class Navigation {
   private setRoute(route: Route | undefined): void {
     this.route = route;
     this.tracker = route && new RouteTracker(route);
+    this.drawn = route && this.graph && new DrawnRoute(this.graph, route, this.host.roads);
     this.offSince = 0;
     this.ribbonAt = -Infinity;
     this.ribbon.visible = false;
@@ -435,25 +443,21 @@ export class Navigation {
     this.rest.textContent = `${this.dest!.label} · ${formatDistance(left)} · ${eta}${t.offset > 30 ? ` · ${translate('map.nav.offRouteBy', { distance: formatDistance(t.offset) })}` : ''}`;
   }
 
-  /** The ribbon from the player's place on the route over the next few hundred metres (rebuilt every 10 m). */
+  /** The ribbon from the player's place on the route over the next few hundred metres (rebuilt every 10 m, and when roads are loaded). */
   private updateRibbon(t: RouteTracker): void {
     const r = t.route;
-    if (this.mapOpen) return;
-    if (Math.abs(t.s - this.ribbonAt) < 10 && this.ribbon.visible) return;
+    const drawn = this.drawn;
+    if (this.mapOpen || !drawn) return;
+    if (Math.abs(t.s - this.ribbonAt) < 10 && this.ribbonVersion === drawn.version && this.ribbon.visible) return;
     this.ribbonAt = t.s;
+    this.ribbonVersion = drawn.version;
     const s0 = Math.max(0, t.s - 15);
     const s1 = Math.min(r.length, t.s + RIBBON_AHEAD);
     if (s1 - s0 < 2) {
       this.ribbon.visible = false;
       return;
     }
-    // points every 4 m (and at the route's own corners)
-    const ss: number[] = [];
-    for (let s = s0; s < s1; s += 4) ss.push(s);
-    for (let i = 0; i < r.cum.length; i++) if (r.cum[i]! > s0 && r.cum[i]! < s1) ss.push(r.cum[i]!);
-    ss.push(s1);
-    ss.sort((a, b) => a - b);
-    const pts = ss.map((s) => pointAlong(r, s));
+    const pts = drawn.line(s0, s1);
     const half = RIBBON_WIDTH[r.mode] / 2;
     const pos = new Float32Array(pts.length * 6);
     for (let i = 0; i < pts.length; i++) {
