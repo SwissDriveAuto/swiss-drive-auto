@@ -21,7 +21,7 @@ import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileS
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
 import { extractFirstEntry } from '../zip.ts';
-import { writeRaceBuild } from './race-build.ts';
+import { dropRaceBuild, writeRaceBuild } from './race-build.ts';
 import type { OpenDataInfo } from '../../swisstopo-download/manifest.ts';
 import { hashOf, previewJobs, readState, runJobs, writeState, type BuildState, type Job, type RunSummary } from './schedule.ts';
 import type { MapManifest } from './nav-format.ts';
@@ -564,6 +564,7 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   const exec = opts.inProcess ? inProcessExecutor(ctx) : workerExecutor(ctx, concurrency);
   let run: RunSummary;
   try {
+    await dropRaceBuild(out);
     run = await runJobs(jobs, state, out, exec.run, {
       concurrency: opts.inProcess ? 1 : concurrency,
       ...(opts.maxMinutes !== undefined ? { deadlineMs: opts.maxMinutes * 60000 } : {}),
@@ -579,6 +580,10 @@ export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildRes
   }
   for (const f of run.failed.slice(0, 20)) log(`failed: ${f.id}: ${f.error.split('\n')[0]}`);
   const written = await writeWorldManifest(plan, state, out, files, opts.now ?? new Date(), { nationalCells, imageryHere });
+  if (run.failed.length || run.left) {
+    log('the manifest has no race build: the build is not complete');
+    return { manifest: written, run, plan };
+  }
   const manifest = await writeRaceBuild(out).then(
     (r) => r.manifest,
     (err: unknown) => {

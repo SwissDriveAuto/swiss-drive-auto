@@ -153,13 +153,14 @@ data/world/
 
   | Group | Made of | Counts in |
   |---|---|---|
-  | `roads` | the road lines (widths, heights, bridges, tunnels) and the tunnel portals | every race |
+  | `roads` | the road lines (widths, heights, surfaces, bridges, tunnels) | every race |
+  | `tunnels` | the tunnel portals | every race |
   | `terrain` | the terrain tiles fitted to the roads, or the finest there are | every race |
   | `buildings` | the walls and roofs, without colours and facades | every race |
-  | `ground` | the land cover, which places the guessed parked cars and lamps | realistic races |
+  | `ground` | the land cover, which places the trees and the guessed parked cars and lamps | races with trees, realistic races |
 
-  - The ids are hashes of the contents of the files, made at the end of a build from the files on disk (about 5 to 10 s for a block). A build that writes equal files keeps them, whatever the job versions. The road meshes, the map, the addresses, the imagery and the coarse terrain are not in them.
-  - While a build runs, and after one that was stopped, the manifest has no `raceBuild`; the same command again finishes the build and writes it.
+  - The ids are hashes of the contents of the files, made at the end of a build from the files on disk (about 5 to 10 s for a block). A build that writes equal files keeps them, whatever the job versions. The names of roads and tunnels, the way a JSON file is written, the road meshes, the map, the addresses, the imagery and the coarse terrain are not in them.
+  - While a build runs, and after one that was stopped or had failed jobs, the manifest has no `raceBuild`; the same command again finishes the build and writes it.
   - A block built before has no key and marks no time. `npm run blocks -- race-build --yes` writes it from the files on disk, without a build (`tools/blocks/README.md`). Do this before the roads are built again, so that times driven until then can be told apart.
   - A new layer that can stop or slow a vehicle joins in `RACE_GROUP_LAYERS`: in the group that counts in the same races, or as a group of its own when it counts in others (then also in `RACE_GROUPS`, `viewer/src/race-build.ts`). A group that a map did not have before counts as a change where it counts.
 - **Parallel with bounded memory:** jobs run in worker threads (one job per thread at a time, each thread keeps at most 32 source files open); the default number of threads leaves two cores free and allows about 1.5 GB of memory per thread. Progress, the jobs left per kind and an estimate of the time left are printed every 15 s.

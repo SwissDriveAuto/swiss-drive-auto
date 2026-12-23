@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -7,8 +7,11 @@ import { gzipSync } from 'node:zlib';
 import { run } from '../../blocks/main.ts';
 import { writeGlb } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
-import { publishedRaceBuild, raceBuildOf, writeRaceBuild } from './race-build.ts';
+import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, writeRaceBuild } from './race-build.ts';
 import { TILE_FLAG_GROUND, type WorldManifest } from './types.ts';
+
+const lines = (width: number, name = 'Invented tunnel') => ({ format: 'yourmap-road-lines', version: 1, lines: [{ kind: '6m Strasse', width, points: [0, 1, 2, 3, 4, 5], tunnel: { name } }], junctions: [] });
+const portals = (open: number, name = 'Invented tunnel') => ({ format: 'yourmap-tunnels', version: 1, portals: [{ x: 1, y: 2, z: 3, open, name }], lines: 1, length: 10 });
 
 /** A tiny fictional block: a coarse and a fine terrain tile, one road, one house. */
 const manifest = {
@@ -43,7 +46,9 @@ describe('race build', () => {
   before(async () => {
     map = await mkdtemp(path.join(os.tmpdir(), 'race-build-'));
     dir = path.join(map, '2592-1200');
-    for (const f of ['terrain/0/0_0.bin', 'terrain/1/0_0.bin', 'ground/0/0_0.bin', 'ground/1/0_0.bin', 'roads/0_0.glb', 'roads/lines/0_0.json', 'roads/tunnels.json']) await put(f, f);
+    for (const f of ['terrain/0/0_0.bin', 'terrain/1/0_0.bin', 'ground/0/0_0.bin', 'ground/1/0_0.bin', 'roads/0_0.glb']) await put(f, f);
+    await put('roads/lines/0_0.json', JSON.stringify(lines(6)));
+    await put('roads/tunnels.json', JSON.stringify(portals(4)));
     await put('buildings/0_0.glb', house(2, 'one'));
     await put('manifest.json', JSON.stringify(manifest));
     await put('block.json', '{}');
@@ -54,7 +59,7 @@ describe('race build', () => {
     const b = await raceBuildOf(dir, manifest);
     assert.equal(b.id, '2592-1200');
     assert.deepEqual(b.area, { minE: 2592000, minN: 1200000, maxE: 2608000, maxN: 1216000 });
-    assert.deepEqual(Object.keys(b.groups), ['roads', 'terrain', 'buildings', 'ground']);
+    assert.deepEqual(Object.keys(b.groups), ['roads', 'tunnels', 'terrain', 'buildings', 'ground']);
     for (const id of Object.values(b.groups)) assert.match(id, /^[0-9a-f]{8}$/);
   });
 
@@ -64,13 +69,17 @@ describe('race build', () => {
     await put('terrain/0/0_0.bin', 'another terrain far away');
     await put('terrain/1/0_0.bin', gzipSync('terrain/1/0_0.bin'));
     await put('buildings/0_0.glb', house(2, 'two'));
+    // another name, and the same data written in another way
+    const { lines: roads, ...head } = lines(6, 'Renamed tunnel');
+    await put('roads/lines/0_0.json', JSON.stringify({ lines: roads.map((l) => Object.fromEntries(Object.entries({ ...l, kind: 'another name' }).reverse())), ...head }, null, 2));
+    await put('roads/tunnels.json', JSON.stringify(portals(4, 'Renamed tunnel')));
     assert.deepEqual(await ids(), was);
   });
 
   it('changes the id of the group that changed, and no other', async () => {
     const changes: [string, string, string | Uint8Array][] = [
-      ['roads', 'roads/lines/0_0.json', 'wider'],
-      ['roads', 'roads/tunnels.json', 'another mouth'],
+      ['roads', 'roads/lines/0_0.json', JSON.stringify(lines(7))],
+      ['tunnels', 'roads/tunnels.json', JSON.stringify(portals(5))],
       ['terrain', 'terrain/1/0_0.bin', 'higher'],
       ['buildings', 'buildings/0_0.glb', house(3, 'two')],
       ['ground', 'ground/1/0_0.bin', 'paved'],
@@ -96,10 +105,40 @@ describe('race build', () => {
     assert.equal(await run(['race-build', '--map-dir', path.join(map, 'none'), '--yes'], () => {}), 1);
   });
 
+  it('goes from the manifest before a build changes the files', async () => {
+    const file = path.join(dir, 'manifest.json');
+    await writeRaceBuild(dir);
+    await dropRaceBuild(dir);
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), manifest);
+    await dropRaceBuild(path.join(map, 'none'));
+  });
+
+  it('is not written over a manifest that changed meanwhile', async () => {
+    const file = path.join(dir, 'manifest.json');
+    const newer = JSON.stringify({ ...manifest, imagery: 'written by a build' });
+    const was = await readFile(file, 'utf8');
+    await writeFile(file, newer);
+    await assert.rejects(replaceManifest(file, was, manifest), /the manifest changed/);
+    assert.equal(await readFile(file, 'utf8'), newer);
+    await writeFile(file, JSON.stringify(manifest));
+  });
+
+  it('is made only of files inside the package', async () => {
+    const other = path.join(map, 'other.bin');
+    await writeFile(other, 'of another package');
+    await rm(path.join(dir, 'terrain/1/0_0.bin'));
+    await symlink(other, path.join(dir, 'terrain/1/0_0.bin'));
+    await assert.rejects(ids(), /leads outside/);
+    await rm(path.join(dir, 'terrain/1/0_0.bin'));
+    await assert.rejects(ids(), /missing/);
+    await put('terrain/1/0_0.bin', 'back');
+    await assert.rejects(raceBuildOf(dir, { ...manifest, tunnels: { files: ['../other.bin'] } } as unknown as WorldManifest), /refused path/);
+  });
+
   it('loses the groups whose layers are not published', async () => {
     const m = { ...manifest, raceBuild: [{ ...(await raceBuildOf(dir, manifest)) }] };
     m.raceBuild[0]!.groups.later = 'aaaa0001';
-    assert.deepEqual(Object.keys(publishedRaceBuild(m, (l) => l !== 'ground' && l !== 'tunnels')![0]!.groups), ['terrain', 'buildings', 'later']);
+    assert.deepEqual(Object.keys(publishedRaceBuild(m, (l) => l !== 'ground' && l !== 'tunnels')![0]!.groups), ['roads', 'terrain', 'buildings', 'later'], 'the road lines keep theirs without the tunnels');
     assert.equal(publishedRaceBuild(manifest, () => true), undefined);
   });
 });

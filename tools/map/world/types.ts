@@ -188,7 +188,7 @@ export interface WorldTunnels {
  * The groups of layers that can change how a race drives, each with an id of its own (race-build.ts). A group is what
  * counts in the same races, whatever the race classes are called: viewer/src/race-build.ts says in which.
  */
-export type RaceGroup = 'roads' | 'terrain' | 'buildings' | 'ground';
+export type RaceGroup = 'roads' | 'tunnels' | 'terrain' | 'buildings' | 'ground';
 
 /** The race build of a package or block: ids that change when what is in the files of a group changes. */
 export interface RaceBuild {

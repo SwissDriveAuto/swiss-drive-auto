@@ -13,6 +13,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
+import { packageFile } from '../lib/package-path.ts';
 import { mergeAttributions } from '../lib/credits.ts';
 import { currentCredits, lacksOpenRoads, surveyDatasets, termsOf, withSurveyCredits, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
@@ -95,14 +96,6 @@ export interface BlockPlan {
 const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 const json = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-const SAFE_PATH = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*(\/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$/;
-
-/** Refuses a package path that could leave the block folder or is not a plain relative path. */
-export function checkPackagePath(p: string): string {
-  if (!SAFE_PATH.test(p) || p.split('/').some((s) => s === '.' || s === '..')) throw new Error(`refused path ${JSON.stringify(p)}: not a plain path inside the block`);
-  return p;
-}
 
 /** A local path (also inside a sentence), a Windows path, a URL, an e-mail address or a parent folder. */
 const LOCAL_STRING = /(^|[\s([{'"=:,;])[/~]|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
@@ -302,15 +295,12 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
   const seen = new Set<string>();
   for (const [layer, list] of published) {
     for (const p of list) {
-      checkPackagePath(p);
       if (seen.has(p)) continue;
       seen.add(p);
+      const real = await packageFile(dir, p).catch((err: Error) => {
+        throw new Error(`${block}: ${err.message}`);
+      });
       const type = contentTypeFor(p);
-      const abs = path.join(dir, ...p.split('/'));
-      const st = await lstat(abs).catch(() => undefined);
-      if (!st) throw new Error(`${block}: ${p} is referenced by the manifest but missing`);
-      const real = await realpath(abs);
-      if (!real.startsWith(dir + path.sep)) throw new Error(`${block}: ${p} leads outside the block folder`);
       const target = path.relative(dir, real).split(path.sep).join('/');
       const why = forbidden(p) ?? forbidden(target);
       if (why) throw new Error(`${block}: ${p}${target !== p ? ` (a link to ${target})` : ''} is referenced by the published layer ${layer} but is excluded (${why})`);

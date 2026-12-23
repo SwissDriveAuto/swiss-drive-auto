@@ -83,6 +83,20 @@ describe('world build jobs', () => {
     assert.deepEqual(second.order, ['a', 'c', 'b']);
   });
 
+  it('ends after the last save, never beside one that still runs', async () => {
+    let open = 0;
+    let saves = 0;
+    const save = async () => {
+      assert.equal(open++, 0, 'one save at a time');
+      await new Promise((r) => setTimeout(r, 15));
+      open--;
+      saves++;
+    };
+    await runJobs(jobs({ a: 's', b: 's', c: 's' }), await readState(dir), dir, async () => ({ result: { files: [], bytes: 0 }, ms: 1 }), { concurrency: 1, save, saveMs: 0 });
+    assert.equal(open, 0);
+    assert.ok(saves > 1);
+  });
+
   it('reports a failed job and skips its dependants', async () => {
     const state = await readState(dir);
     const list = jobs({ a: 'x', b: 'x', c: 'x' });

@@ -159,6 +159,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
   for (const j of jobs) kind(j.kind).left++;
   let lastLog = t0;
   let lastSave = t0;
+  let saving: Promise<void> = Promise.resolve();
   const finishedOrAbsent = (d: string) => !byId.has(d) || done.has(d) || failed.has(d);
   const ready = (j: Job) => j.deps.every(finishedOrAbsent) && (j.after ?? []).every(finishedOrAbsent);
   const progress = (): string => {
@@ -194,7 +195,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
       }
       if (opts.save && t - lastSave >= (opts.saveMs ?? 20000)) {
         lastSave = t;
-        void opts.save();
+        saving = saving.then(opts.save);
       }
       const late = opts.deadlineMs !== undefined && t - t0 > opts.deadlineMs;
       // skip what is unchanged (cheap, no slot needed), then start the most urgent ready jobs
@@ -270,6 +271,8 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
   summary.left = pending.size;
   summary.ms = now() - t0;
   opts.log?.(progress());
+  // a save that is still running must not write after the last one
+  await saving;
   await opts.save?.();
   return summary;
 }
