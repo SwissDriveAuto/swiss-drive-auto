@@ -211,6 +211,12 @@ export function frameShift(made: PackageStamp, now: PackageStamp): { dx: number;
   return Math.abs(dx) > 0.005 || Math.abs(dz) > 0.005 ? { dx, dz } : undefined;
 }
 
+/** Moves a pose made in the frame of `made` into the frame of `now` (to the centimetre); undefined when nothing moves. */
+export function frameMove(made: PackageStamp, now: PackageStamp): (<T extends Pose>(p: T) => T) | undefined {
+  const d = frameShift(made, now);
+  return d && ((p) => ({ ...p, x: Math.round((p.x + d.dx) * 100) / 100, z: Math.round((p.z + d.dz) * 100) / 100 }));
+}
+
 /**
  * The race in the frame of `now`: made on a package with another origin
  * (the single Ticino package, a map of blocks started from another block),
@@ -219,9 +225,8 @@ export function frameShift(made: PackageStamp, now: PackageStamp): { dx: number;
  * data is still told to check its gates. The same race when nothing moves.
  */
 export function inFrame(race: RaceDoc, now: PackageStamp): RaceDoc {
-  const d = frameShift(race.package, now);
-  if (!d) return race;
-  const move = <T extends Pose>(p: T): T => ({ ...p, x: Math.round((p.x + d.dx) * 100) / 100, z: Math.round((p.z + d.dz) * 100) / 100 });
+  const move = frameMove(race.package, now);
+  if (!move) return race;
   return {
     ...race,
     package: { ...race.package, origin: { ...now.origin! } },
@@ -292,10 +297,13 @@ export interface RunGate extends Pose {
 export type RaceProblem = 'no-start' | 'circuit-checkpoint' | 'no-gates';
 
 /** Whether a race can be driven (a start and at least one gate to pass): '' when it can, else why. */
-export function raceProblem(race: RaceDoc): RaceProblem | '' {
-  if (!race.start) return 'no-start';
-  if (race.kind === 'circuit' && race.checkpoints.length < 1) return 'circuit-checkpoint';
-  if (race.kind === 'sprint' && race.checkpoints.length < 1 && !race.finish) return 'no-gates';
+export const raceProblem = (race: RaceDoc): RaceProblem | '' => courseProblem(race.kind, !!race.start, race.checkpoints.length, !!race.finish);
+
+/** `raceProblem` from what a race has (a summary knows no more, race-summary.ts). */
+export function courseProblem(kind: RaceKind, start: boolean, checkpoints: number, finish: boolean): RaceProblem | '' {
+  if (!start) return 'no-start';
+  if (kind === 'circuit' && checkpoints < 1) return 'circuit-checkpoint';
+  if (kind === 'sprint' && checkpoints < 1 && !finish) return 'no-gates';
   return '';
 }
 

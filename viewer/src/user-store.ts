@@ -14,7 +14,8 @@ import { checkHousePlace } from './house-place.ts';
 import { assertReplaces } from './map-doc.ts';
 import { checkObjects } from './object-doc.ts';
 import { checkPlayers } from './players.ts';
-import { checkRace, checkResult, isSlug } from './race-model.ts';
+import { checkRace, checkResult, isSlug, type RaceDoc } from './race-model.ts';
+import { boxText, checkDigest, inQuery, raceDigest, type RaceDigest, type RaceQuery } from './race-summary.ts';
 import { checkRemovals } from './removals.ts';
 import { checkRoads } from './road-changes.ts';
 
@@ -61,6 +62,12 @@ export interface UserStore {
   put(collection: Collection, id: string, doc: unknown): Promise<void>;
   /** Removes the document from the collection (the file backend moves it to its trash). */
   remove(collection: Collection, id: string): Promise<void>;
+  /**
+   * Optional: the digests of the stored races (race-summary.ts `raceDigest`), all of them or those that start inside a
+   * box, so that the game reads whole races only when it needs them. Undefined when the backend cannot answer; then, and
+   * without the method, the game reads every race.
+   */
+  raceSummaries?(query?: RaceQuery): Promise<RaceDigest[] | undefined>;
 }
 
 /** `get`, asking only for a document that the list names (a store without `list` is just asked): asking for one that is not there is a failed request in the browser's console. */
@@ -115,6 +122,11 @@ export class MemoryUserStore implements UserStore {
   async remove(collection: Collection, id: string): Promise<void> {
     this.data.delete(`${collection}/${id}`);
   }
+
+  async raceSummaries(query: RaceQuery = {}): Promise<RaceDigest[]> {
+    const races = await Promise.all((await this.list('races')).map((e) => this.get<RaceDoc>('races', e.id)));
+    return races.map((r) => raceDigest(r!)).filter((d) => inQuery(d, query));
+  }
 }
 
 /** The viewer server's storage API under `base` (default `./api/user/`). */
@@ -167,5 +179,13 @@ export class HttpUserStore implements UserStore {
   async remove(collection: Collection, id: string): Promise<void> {
     const res = await fetch(this.url(collection, id), { method: 'DELETE' });
     if (!res.ok && res.status !== 404) return HttpUserStore.fail(res, `delete ${collection}/${id}`);
+  }
+
+  /** Undefined from a server that does not know the question: it answers with the list alone. */
+  async raceSummaries({ box }: RaceQuery = {}): Promise<RaceDigest[] | undefined> {
+    const res = await fetch(`${this.url('races')}?summaries=1${box ? `&box=${boxText(box)}` : ''}`, { cache: 'no-store' });
+    if (!res.ok) return HttpUserStore.fail(res, 'list the summaries of races');
+    const { summaries } = (await res.json()) as { summaries?: unknown };
+    return Array.isArray(summaries) ? summaries.map(checkDigest) : undefined;
   }
 }

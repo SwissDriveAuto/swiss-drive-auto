@@ -8,6 +8,7 @@ export { courseKey, courseLength, courseOf, drawnLength, sameLayout, withPresent
 export type { Course, CourseGate, CoursePose, CourseRamp, LayoutChange, LayoutVerdict, LegLength } from './race-course.ts';
 export { compareBuilds, isRunBuild, mapBuild, RACE_GROUPS, type RaceBuild, type RaceGroup, type RunBuild } from './race-build.ts';
 export { checkRace, checkResult, playerResults, FIRST_PLAYER, RESULT_VERSION, playable, isSlug, runGates, LIMITS, RACE_FORMAT, RACE_RULES_VERSION, type RaceDoc, type PackageStamp, type ResultDoc, type PlayerResults } from './race-model.ts';
+export { boxText, checkDigest, digestLv95, inQuery, parseBox, raceDigest, type RaceBox, type RaceDigest, type RaceQuery } from './race-summary.ts';
 export { checkPlayers, PLAYERS_FORMAT, PLAYERS_ID, type PlayersDoc, type Player } from './players.ts';
 export { checkObjects, OBJECTS_FORMAT, type ObjectsDoc, type ObjectItem, type PlacedObject } from './object-doc.ts';
 export { checkRoads, ROADS_FORMAT, type RoadsDoc, type RoadChange, type StyleChange, type StylePart } from './road-changes.ts';
