@@ -15,7 +15,7 @@ This guide leads you through every feature of the game that needs a person: your
    USER_DIR=data/user-test-guide MAP_DIR=data/<your map> npm run viewer:dev -- --port 5180
    ```
 
-   For a folder of map blocks, add the block to start in: `MAP_DIR=data/ch MAP_START=<block>`. To test with your own races, copy your user folder first: [AGENTS.md](../AGENTS.md#test-in-the-viewer).
+   For a folder of map blocks, add the block to start in: `MAP_DIR=data/ch MAP_START=<block>`. To test with your own races, copy your user folder first: [AGENTS.md](../AGENTS.md#test-in-the-viewer). If another game runs from the same folder, stop it first.
 3. Open `https://localhost:5180/`. The browser warns about the certificate. Accept it: this is your own computer.
 
 You need only a few keys: **H** shows all keys, **M** opens the map, the **comma** key opens the settings, **V** gets into the car and out, **F** flies and lands. To go to a place, press M, click the place and press T.
@@ -60,12 +60,13 @@ A test starts with the default settings if it says nothing else. After a test, s
 |---|---|---|
 | W1 | Load the page again. Watch the start. | The start screen looks clean and the bar moves. The first picture has no holes. |
 | W2 | Fly over the town with W. Hold a mouse button and look around. Hold Shift. | The view moves softly. It does not jump or shake. |
-| W3 | Fly up with Space until you see far. Look at the horizon. | Far hills fade into a light haze. The map has no hard edge. |
+| W3 | Fly up with Space until you see far. Look at the horizon. | Far hills fade into a light haze. No hill ends with a hard edge. |
 | W4 | Press = some times. Fly fast and low over houses and forest. | Houses and trees are there before you arrive. They do not pop up in front of you. |
 | W5 | Land in a street with F. Stand beside a door, a car and a tree. | Their size is right for a person. |
 | W6 | Walk, run with Shift, jump with Space, crouch with C. | Each movement feels natural, also on a slope. |
 | W7 | Press L. Look around with the mouse for one minute. | It is comfortable. The speed of the view is right. |
 | W8 | Fly in a circle. Look at the compass and at the minimap. | Both are easy to read and turn the right way. |
+| W9 | Fly to the end of the built map. | A striped curtain shows that the map ends here. It does not disturb the view from far. |
 
 ## D: Drive the car
 
