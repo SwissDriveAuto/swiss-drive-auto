@@ -41,7 +41,7 @@ import { parkingLine, type ParkingCounts } from './parking.ts';
 import { CUT_VERSION, type CutFile } from '../../survey/format.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
-export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 7, address: 2, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
+export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 19, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 6, objects: 8, address: 2, dhm25: 1, 'roads-national': 17, 'address-national': 2 } as const;
 
 /** Added to the version of the roads jobs where the roads come from the OpenStreetMap import (road-heights.ts, `OPEN_REACH`). */
 const OPEN_ROADS = '+open1';
@@ -294,7 +294,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
     nationalCells.sort((a, b) => a.t.y - b.t.y || a.t.x - b.t.x);
   }
   const layers = new Set<Layer>(opts.layers ?? LAYERS);
-  const additions = (layers.has('objects') || layers.has('ground')) && (opts.osm || files.open) ? additionsFor(files, area, plan.cells, !!opts.osm) : [];
+  const additions = (layers.has('objects') || layers.has('ground')) && (opts.osm || files.open) ? additionsFor(files, area, plan.cells, !!opts.osm, layers.has('objects')) : [];
   if (layers.has('objects') && !additions.length) layers.delete('objects');
   /** Whether this build says what the layer `objects` holds: without `--osm`, nothing. */
   const ownsObjects = (opts.layers ?? LAYERS).includes('objects');
@@ -549,7 +549,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         priority: c.priority + 0.65,
         // a new extract with the same objects builds nothing, but it is the source from now on
         notes: { dates: [...new Set(used.map((a) => a.date))].sort() },
-        def: () => ({ kind: 'objects', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id), additions: used }),
+        def: () => ({ kind: 'objects', id: c.id, rect: c.rect, shard: shardFile(ctx, c.id), around: shardsOver(pad(c.rect, 1)), additions: used }),
       });
     }
   if (layers.has('far'))
@@ -923,8 +923,10 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
 const datesOf = (results: readonly (Record<string, unknown> | undefined)[]): string[] => [...new Set(results.flatMap((r) => (r?.dates as string[] | undefined) ?? []))].sort();
 
 /** The OpenStreetMap additions that overlap an area, checked: made from the same swissTLM3D file as the build reads. */
-function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect: Rect }[], needed: boolean): AdditionsFile[] {
+function additionsFor(files: SwisstopoFiles, area: Rect, cells: readonly { rect: Rect }[], needed: boolean, objects: boolean): AdditionsFile[] {
   const list = files.additions.filter((a) => rectsOverlap(a.rect, area));
+  // the ground alone of an import: an older cut has no areas for it, and its objects are not asked for (nor are the roads that they were matched with)
+  if (!needed && !objects) return list.filter((a) => readMeta(a.file).version === String(ADDITIONS_VERSION));
   const tlm = files.roads[0];
   if (needed && (!tlm || !cells.every((c) => list.some((a) => rectsOverlap(a.rect, c.rect))))) throw new Error(`${tlm ? 'no OpenStreetMap additions for all of the area' : 'the OpenStreetMap additions need swissTLM3D'}: cut them first (npm run osm:import -- cut, then npm run blocks -- osm-cut; tools/blocks/README.md), or build without --osm`);
   for (const a of list) {

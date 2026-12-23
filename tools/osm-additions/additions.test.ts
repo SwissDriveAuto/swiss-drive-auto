@@ -1,7 +1,9 @@
 /** Street objects of a fictional village: matched with their roads, cut into a file, placed on the drawn roads. */
 import assert from 'node:assert/strict';
+import { copyFileSync } from 'node:fs';
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { blockRect, parseBlockId } from '../lib/blocks.ts';
 import { EXTRACT_COLLECTION } from '../osm-import/cut.ts';
@@ -537,6 +539,19 @@ test('cut, build, build again without it', async (t) => {
   // a world of open data has the layer without --osm
   const open = (await buildWorld({ ...base, out: path.join(fx.dataDir, 'open'), files: { ...files, open: { attribution: OSM_CREDIT, datasets: {} } } })).manifest;
   assert.deepEqual([open.objects!.tiles.length, open.osm, open.attribution], [1, { objects: ['2026-02-03'] }, OSM_CREDIT]);
+  // its ground alone is built also with a cut of an earlier version, which has nothing for it; its objects are not
+  const old = files.additions.map((a) => {
+    const file = path.join(fx.dataDir, 'old.gpkg');
+    copyFileSync(a.file, file);
+    const db = new DatabaseSync(file);
+    db.exec("UPDATE meta SET value = '2' WHERE key = 'version'; DROP TABLE area; DROP TABLE parking_street");
+    db.close();
+    return { ...a, file };
+  });
+  const import2 = { ...base, out: path.join(fx.dataDir, 'open-old'), files: { ...files, additions: old, open: { attribution: OSM_CREDIT, datasets: {} } } };
+  assert.equal((await buildWorld({ ...import2, layers: ['ground'] })).manifest.osm, undefined);
+  await assert.rejects(buildWorld(import2), /another version of the tool/);
+  await assert.rejects(buildWorld({ ...import2, layers: ['ground'], osm: true }), /another version of the tool/);
 });
 
 test('the parking and the squares of a block: in the cut, the places of the cars, the ground and the credit', async (t) => {
@@ -574,6 +589,25 @@ test('the parking and the squares of a block: in the cut, the places of the cars
   await cut([square]);
   const only = (await buildWorld({ ...base, files: await read(), osm: true, out: path.join(fx.dataDir, 'square') })).manifest;
   assert.deepEqual([only.objects, only.osm, only.attribution], [undefined, { ground: ['2026-02-03'] }, `© swisstopo; ${OSM_CREDIT}`]);
+});
+
+test('a strip of parking over the edge of a tile has all its places, also when its street goes on in another piece there', async (t) => {
+  // the pieces of the street meet at -55, where a side road goes off to the other side
+  const at = (x: number, y: number): [number, number, number] => [E + x, N + y, 500];
+  const fx = await writeFixture({ roads: [{ objektart: '6m Strasse', points: [at(-400, -600), at(-55, -600)] }, { objektart: '6m Strasse', points: [at(-55, -600), at(400, -600)] }, { objektart: '3m Strasse', points: [at(-55, -600), at(-55, -500)] }] });
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const area = { minE: E - 1250, minN: N - 1250, maxE: E + 1250, maxN: N + 1250 };
+  const read = () => readSwisstopoFiles(fx.swisstopoDir, { minE: area.minE - 1000, minN: area.minN - 1000, maxE: area.maxE + 1000, maxN: area.maxN + 1000 });
+  const strip = areaOf(100, [-165, -605.7, 15, -603.6], { amenity: 'parking', parking: 'street_side' });
+  const map = osm({ 1: [-400, -600], 2: [400, -600], ...strip.nodes }, [street(20, [1, 2]), strip.way]);
+  await cutAdditions({ swisstopoDir: fx.swisstopoDir, areas: [{ name: 'area', rect: area, read: async () => ({ map, date: '2026-02-03T00:00:00Z' }) }], roads: (await read()).roads[0]!, lv95: true, log: () => {} });
+  const base: WorldBuildOptions = { files: await read(), origin: { e0: E, n0: N }, area, out: path.join(fx.dataDir, 'world'), shape: { leafSize: 250, levels: 4, posts: 10, texture: 32, rootTexture: 32, emptyTexture: 8, roadsFitSpacing: 30, layerSize: 500, farSize: 1000, ground: 50 }, jobs: 2, inProcess: true, now: new Date('2020-01-02T00:00:00Z'), osm: true, layers: ['roads', 'objects'] };
+  const m = (await buildWorld(base)).manifest;
+  const tiles = await Promise.all(m.objects!.tiles.map(async ([x, y]) => (JSON.parse(await readFile(path.join(base.out, `objects/${x}_${y}.json`), 'utf8')) as ObjectsFile).objects.filter((o) => o.kind === 'parking-space').map((o) => o.x)));
+  assert.equal(tiles.filter((l) => l.length).length, 2, 'the strip lies in two tiles');
+  const xs = tiles.flat().sort((a, b) => a - b);
+  assert.equal(xs.length, 32);
+  for (let i = 1; i < xs.length; i++) assert.ok(Math.abs(xs[i]! - xs[i - 1]! - 180 / 32) < 0.02);
 });
 
 test('a cut made with an older swissTLM3D does not take the place of the newer one', async (t) => {

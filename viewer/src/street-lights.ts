@@ -83,6 +83,8 @@ export class StreetLights {
   private quality: Quality | undefined;
   private spills: readonly TileSpill[] = [];
   private share = 1;
+  /** Of the scene in the map, which `keeps` goes by. */
+  private origin: StreetSource['origin'];
 
   /** `light`: the game's uniforms, which its materials read. */
   constructor(light: LampLightUniforms) {
@@ -140,6 +142,7 @@ export class StreetLights {
 
   /** Per frame at night. */
   update(eye: Vector3, quality: Quality, src: StreetSource, now: number): void {
+    this.origin = src.origin;
     const reach = LIGHT_REACH[quality];
     if (quality !== this.quality || !this.near || !this.far) {
       this.near?.map.dispose();
@@ -220,7 +223,7 @@ export class StreetLights {
 
   private heads(eye: Vector3, reach: number): LampHead[] {
     const out: LampHead[] = [];
-    for (const c of this.cells.values()) if (away(c, eye) <= reach) for (const l of c.lamps) if (keeps(l, this.share)) out.push(l);
+    for (const c of this.cells.values()) if (away(c, eye) <= reach) for (const l of c.lamps) if (keeps(l, this.share, this.origin)) out.push(l);
     return out;
   }
 

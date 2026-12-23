@@ -4,8 +4,9 @@
  * race meets the same obstacles whatever the graphics.
  *
  * - **Where** (`furnish`, pure): the streets are walked in slots from their
- *   own start, and everything is seeded by its position, so the same car
- *   stands in the same place every time. A thing stands only where the land
+ *   own start, and everything is seeded by its position in the map (not in
+ *   the scene, whose origin is that of the block a player starts in), so the
+ *   same car stands in the same place every time and for every player. A thing stands only where the land
  *   cover beside the street is paved (a pavement: so in towns, not along
  *   country roads) and where the clearance plane (ground-format.ts) leaves
  *   room: no building, no other road. Nothing on bridges, in tunnels, at
@@ -46,7 +47,7 @@ import type { ObstacleRules } from './obstacles.ts';
 import { hash } from './procedural.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
 import { facing, type StreetObjects } from './street-objects.ts';
-import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
+import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, groundHeight, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
 import type { TrunkSource } from './trees.ts';
 
 /** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in realistic races too. */
@@ -116,8 +117,21 @@ export interface Strip {
   yellow?: boolean;
 }
 
-/** Seeded by a place, to the decimetre. */
-const at = (x: number, z: number, salt: number): number => hash(Math.round(x * 10) & 0xfffff, Math.round(z * 10) & 0xfffff, salt);
+/** Where the scene's (0, 0) lies in the map (the manifest's `origin`), m. */
+export interface MapOrigin {
+  e0: number;
+  n0: number;
+}
+const NO_ORIGIN: MapOrigin = { e0: 0, n0: 0 };
+
+/** Whole centimetres; what lies on a centimetre or half way to the next is far from the edge, so it is the same number whatever the origin. */
+const cm = (v: number): number => Math.floor(v * 100 + 0.75);
+/** A number of 0 … 1 for a square of `size` cm of the map, whichever origin the scene has. */
+const seed = (o: MapOrigin, x: number, z: number, size: number, salt: number): number => hash(Math.floor(cm(x + o.e0) / size) & 0xfffff, Math.floor(cm(z - o.n0) / size) & 0xfffff, salt);
+/** By the place, to the decimetre. */
+const placeSeed = (o: MapOrigin, x: number, z: number, salt: number): number => seed(o, x, z, 10, salt);
+/** By the stretch of street, 45 m: how full it is. */
+const stretchSeed = (o: MapOrigin, x: number, z: number): number => seed(o, x, z, 4500, 961);
 
 /** Where the head of a lamp is, m from the foot of its post: out over the street and up. */
 export const LAMP_HEAD = { out: 2.15, up: 7.55 } as const;
@@ -163,15 +177,14 @@ export function lampsNear(src: { roads: LampRoads } & Pick<StreetSource, 'ground
       const g = src.ground(px, pz);
       if (!g || g.paved < PAVED || g.clear < 0.5) return;
       if (src.mapped && (!src.mapped.guessesLamp(s.ax + ux * d, s.az + uz * d, ux, uz, s.half) || src.mapped.occupied(px, pz))) return;
-      const y = src.terrain(px, pz);
-      if (y !== undefined) out.push({ x: px, y, z: pz, dx: -side * uz, dz: side * ux });
+      out.push({ x: px, y: src.terrain(px, pz) ?? src.roads.heightOn(s, d / s.length), z: pz, dx: -side * uz, dz: side * ux });
     });
   });
   return out;
 }
 
 /** Whether a thing stays when only a `share` of its kind is drawn: by its place, so the same ones stay every time. */
-export const keeps = (item: { x: number; z: number }, share: number): boolean => share >= 1 || at(item.x, item.z, 983) < share;
+export const keeps = (item: { x: number; z: number }, share: number, origin: MapOrigin = NO_ORIGIN): boolean => share >= 1 || placeSeed(origin, item.x, item.z, 983) < share;
 
 /** A piece of a road's middle line: where it is `d` m along the line, and the unit vector along it. */
 interface Along {
@@ -356,7 +369,8 @@ function zebra(roads: CrossingRoads, c: OnRoad, below: readonly OnRoad[]): Strip
 }
 
 /** What stands and lies along the streets within `reach` of (x, z). `yellowAt`: where crossings are yellow, asked once for each one. */
-export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false): Furniture {
+export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false, origin: MapOrigin = NO_ORIGIN): Furniture {
+  const at = (px: number, pz: number, salt: number): number => placeSeed(origin, px, pz, salt);
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
   const src = { roads, ground, terrain, mapped };
   const out: Furniture = { cars: [], lamps: lampsNear(src, x, z, reach, near), kerbs: [], bars: [], ...furnitureNear(src, x, z, reach, near) };
@@ -428,14 +442,24 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     // (nor where one may still turn out to be: a crossing moves, and is as wide as its road)
     return mapped!.awaits(px, pz, CROSSING_SHIFT + 10) || crossings.some((c) => over(c, ZEBRA.length / 2 + 2.6, c.s.half + 1.5)) || KEEPS_CARS.some(([kind, along, across]) => mapped!.near(kind, px, pz, along + across).some((o) => over(o, along, across)));
   };
-  /** The height of what a wheel stands on. */
+  /** The height of what a wheel stands on; undefined while the terrain there is not loaded. */
   const floor = (px: number, pz: number): number | undefined => {
     const y = terrain(px, pz);
     return y === undefined ? undefined : Math.max(y, roads.groundAt(px, pz, y, y) ?? -Infinity);
   };
+  /** The heights at the nose and the tail of a car. It stands there also while a tile under it is not loaded, for a moment on the slope or the height of the rest. */
+  const wheels = (nose: [number, number], middle: [number, number], tail: [number, number]): [number, number] | undefined => {
+    const [a, b] = [floor(...nose), floor(...tail)];
+    if (a !== undefined && b !== undefined) return [a, b];
+    const m = floor(...middle);
+    if (a !== undefined) return [a, m === undefined ? a : 2 * m - a];
+    if (b !== undefined) return [m === undefined ? b : 2 * m - b, b];
+    const y = m ?? groundHeight(src, ...middle);
+    return y === undefined ? undefined : [y, y];
+  };
   for (const o of mapped?.near('parking-space', x, z, reach) ?? []) {
     if (!near(o.x, o.z)) continue;
-    const full = FULL.least + FULL.more * hash(Math.floor(o.x / 45) & 0xffff, Math.floor(o.z / 45) & 0xffff, 961);
+    const full = FULL.least + FULL.more * stretchSeed(origin, o.x, o.z);
     if (at(o.x, o.z, 963) > full || mapped!.awaits(o.x, o.z, CROSSING_SHIFT + 10)) continue;
     const [hx, hz] = facing(o.heading ?? 0);
     /** The place `along` and `aside` of the middle, in half cars. */
@@ -444,8 +468,9 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     if (corners.some(([cx, cz]) => roads.junctionAt(cx, cz) !== undefined)) continue;
     if (POST_ROOM.some(([kind, room]) => mapped!.near(kind, o.x, o.z, CAR_HALF[0] + room).some((q) => Math.abs((q.x - o.x) * hx + (q.z - o.z) * hz) < CAR_HALF[0] + room && Math.abs((q.x - o.x) * hz - (q.z - o.z) * hx) < CAR_HALF[1] + room))) continue;
     if (crossings.some((c) => onZebra(c, corners))) continue;
-    const [a, b] = [floor(...of(1, 0)), floor(...of(-1, 0))];
-    if (a === undefined || b === undefined) continue;
+    const heights = wheels(of(1, 0), [o.x, o.z], of(-1, 0));
+    if (!heights) continue;
+    const [a, b] = heights;
     const nose = at(o.x, o.z, 967) < BACKED ? -1 : 1;
     const l = Math.hypot(1, (a - b) / (2 * CAR_HALF[0])) * nose;
     out.cars.push({ x: o.x, y: (a + b) / 2, z: o.z, dx: hx / l, dy: (a - b) / (2 * CAR_HALF[0]) / l, dz: hz / l, paint: at(o.x, o.z, 971) });
@@ -462,7 +487,7 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
       eachSlot(roads, s, CAR_SLOT, near, (d) => {
         const [mx, mz] = place(d, 0);
         // how full this stretch is, the same for its neighbours
-        const full = 0.1 + 0.65 * hash(Math.floor(mx / 45) & 0xffff, Math.floor(mz / 45) & 0xffff, 961);
+        const full = 0.1 + 0.65 * stretchSeed(origin, mx, mz);
         const narrow = kindOf(s) < 3;
         for (const side of [1, -1]) {
           // a narrow street is parked on one side: the same compass side along all of it
@@ -473,11 +498,11 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
           const beyond = s.half + 2;
           if ([-2.2, 2.2].some((e) => !free(...place(d + e, side * beyond), 0.9))) continue;
           if (mapped && (!mapped.guessesCar(px, pz, mx, mz, ux, uz) || taken(px, pz, ux, uz))) continue;
-          const y = terrain(px, pz);
-          if (y === undefined) continue;
+          const street = roads.heightOn(s, d / s.length);
+          const y = terrain(px, pz) ?? street;
           const nose = at(px, pz, 967) < 0.85 ? -side : side;
           const l = Math.hypot(1, uy) * nose;
-          out.cars.push({ x: px, y: Math.max(y, roads.heightOn(s, d / s.length) - 0.1), z: pz, dx: ux / l, dy: uy / l, dz: uz / l, paint: at(px, pz, 971) });
+          out.cars.push({ x: px, y: Math.max(y, street - 0.1), z: pz, dx: ux / l, dy: uy / l, dz: uz / l, paint: at(px, pz, 971) });
         }
       });
   });
@@ -602,6 +627,8 @@ export interface StreetSource {
   mapped?: StreetObjects | undefined;
   /** Where pedestrian crossings are yellow (in-switzerland.ts); absent: nowhere. */
   yellowAt?: (x: number, z: number) => boolean;
+  /** The place of the scene in the map, which seeds what is guessed; absent: the scene is the map. */
+  origin?: MapOrigin;
   /** Changes when roads, land cover or terrain are loaded. */
   version: () => number;
 }
@@ -642,6 +669,7 @@ export class StreetLife implements TrunkSource {
   private rules: StreetRules = { parkedCars: { share: 1, solid: true }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } };
   private readonly last = new Vector3(Infinity, 0, 0);
   private lastVersion = -1;
+  private origin = NO_ORIGIN;
   private lastReach = 0;
   private lastTime = -Infinity;
 
@@ -707,7 +735,8 @@ export class StreetLife implements TrunkSource {
     this.lastVersion = version;
     this.lastReach = reach;
     this.lastTime = now;
-    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt);
+    this.origin = src.origin ?? NO_ORIGIN;
+    this.all = furnish(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin);
     // kerbs and crossings are detail of medium and high: they do not collide
     if (quality === 'low' || quality === 'lowest') this.all = { ...this.all, kerbs: [], bars: [] };
     this.applyRules();
@@ -723,7 +752,7 @@ export class StreetLife implements TrunkSource {
 
   private applyRules(): void {
     const { parkedCars, streetLamps, streetFurniture } = this.rules;
-    const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => keeps(i, share)));
+    const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => keeps(i, share, this.origin)));
     this.items = { ...this.all, cars: kept(this.all.cars, parkedCars.share), lamps: kept(this.all.lamps, streetLamps.share) };
     // (a shelter goes with its stop: all of these or none)
     if (!streetFurniture.share) Object.assign(this.items, noFurniture());

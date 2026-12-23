@@ -5,7 +5,7 @@ import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { StreetObjects } from './street-objects.ts';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
-import { CAR_OFFSET, furnish, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
+import { CAR_OFFSET, furnish, keeps, ZEBRA, LAMP_OFFSET, lampGeometry, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
 /** A town: everything beside the street is paved and free. */
@@ -196,6 +196,48 @@ test('cars stand in most of the mapped places, in their direction, and the same 
   const slope = furnish(new RoadNetwork([street()]), 0, 0, 150, town, (_x, z) => 10 + (z - 5) * 0.1, mapped(...list, piece(0))).cars.filter((c) => c.z === 5);
   assert.deepEqual(slope.map((c) => c.x), here.map((c) => c.x));
   assert.ok(slope.every((c) => Math.abs(c.dy / c.dz - 0.1) < 0.02));
+});
+
+test('the scene can start in any block: the same cars and lamps stand in the same places of the map', () => {
+  const [dx, dz] = [-16000, 32000];
+  const shift = (o: MapObject): MapObject => ({ ...o, x: o.x + dx, z: o.z + dz });
+  // (centimetres that a tenth of a metre rounds up and down)
+  const list = bays(-100, 100).map((o, i) => ({ ...o, x: Math.round((o.x + 0.05 + (i % 3) * 0.01) * 100) / 100 }));
+  const lines = [street(), street({ points: [-150, 10, 60, 160.35, 10, 95.15] })];
+  const ground = (): StreetGround => ({ paved: 1, clear: 3 });
+  const src = { roads: new RoadNetwork(lines), ground, terrain: () => 10, mapped: mapped(...list), origin: { e0: 2608000, n0: 1208000 }, version: () => 1 };
+  const moved = new StreetObjects();
+  moved.addTile('a', { minX: BOX.minX + dx, maxX: BOX.maxX + dx, minZ: BOX.minZ + dz, maxZ: BOX.maxZ + dz }, list.map(shift));
+  const there = { ...src, roads: new RoadNetwork(lines.map((l) => ({ ...l, points: l.points.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 2 ? v + dz : v)) }))), mapped: moved, origin: { e0: 2608000 - dx, n0: 1208000 + dz } };
+  const seen = (s: typeof src, x: number, z: number, share: number): [string[], string[]] => {
+    const f = furnish(s.roads, x, z, 140, s.ground, s.terrain, s.mapped, undefined, s.origin);
+    const key = (o: { x: number; z: number }): string => `${(o.x - x).toFixed(3)} ${(o.z - z).toFixed(3)}`;
+    return [f.cars.filter((c) => keeps(c, share, s.origin)).map((c) => `${key(c)} ${c.dx.toFixed(3)} ${c.dz.toFixed(3)} ${c.paint}`).sort(), f.lamps.map(key).sort()];
+  };
+  for (const share of [1, 0.3]) {
+    const here = seen(src, 0, 0, share);
+    assert.ok(here[0].length > 10 && here[1].length > 5);
+    assert.deepEqual(seen(there, dx, dz, share), here);
+  }
+});
+
+test('a car, a lamp and a mapped object stand also while a tile of the terrain under them is not loaded', () => {
+  const list = bays(-100, 100);
+  const post: MapObject = { kind: 'street-lamp', osm: 'n1', x: 150, z: 8, heading: 0 };
+  const all = (terrain: (x: number, z: number) => number | undefined, m = mapped(...list, post)) => furnish(new RoadNetwork([street()]), 0, 0, 170, town, terrain, m);
+  const places = (f: ReturnType<typeof all>): string[] => [...f.cars, ...f.lamps].map((o) => `${o.x} ${o.z} ${Math.sign(o.dz)}`).sort();
+  const slope = (_x: number, z: number): number => 10 + (z - 5) * 0.1;
+  const loaded = all(slope);
+  assert.ok(loaded.cars.length > 20 && loaded.lamps.some((l) => l.x === 150));
+  // the edge of a tile lies under the cars, on either side of their middle, or beside all of them
+  for (const edge of [4, 6, 1]) {
+    for (const f of [all((x, z) => (z > edge ? undefined : slope(x, z))), all((x, z) => (z < edge ? undefined : slope(x, z)))]) {
+      assert.deepEqual(places(f), places(loaded), `${edge}`);
+      for (const c of f.cars) assert.ok(Math.abs(c.y - 10) < 0.5 && Math.abs(Math.hypot(c.dx, c.dy, c.dz) - 1) < 1e-9);
+    }
+  }
+  assert.deepEqual(places(all(() => undefined)), places(loaded));
+  assert.deepEqual(places(all(() => undefined, undefined)), places(all(slope, undefined)), 'the guessed ones too');
 });
 
 test('no car is guessed beside a street whose parking is mapped, nor near a mapped place; other streets keep theirs', () => {

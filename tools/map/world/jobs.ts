@@ -31,7 +31,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import { pad, pointsBox, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, pointsBox, type Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
@@ -123,7 +123,7 @@ export type JobDef =
   | { kind: 'border' }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
-  | { kind: 'objects'; id: string; rect: Rect; shard: string; additions: { file: string; date: string }[] }
+  | { kind: 'objects'; id: string; rect: Rect; shard: string; /** The shards of the tile and those around it. */ around: string[]; additions: { file: string; date: string }[] }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
@@ -1013,7 +1013,12 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     const optional = (table: string) => (gpkg ? featuresInRect(gpkg, table, [], reach, 'geom', { optional: true }) : []);
     const stops = placeObjects({ rect: reach, objects: objects.filter((o) => o.kind === 'bus-stop'), ...placing }).objects.map((o) => [o.x + ctx.origin.e0, ctx.origin.n0 - o.z] as const);
     const islands = (gpkg ? coverOf(ctx, gpkg) : undefined)?.areas(reach).flatMap((a) => (a.kind === 'island' ? [a.polygon] : [])) ?? [];
-    const cars = placeParking({ rect: def.rect, origin: ctx.origin, areas, streets, lines, solid: [...buildings, ...islands], trees: optional('tlm_bb_einzelbaum').flatMap((t) => (t.geom instanceof Uint8Array ? parseGpkg(t.geom).points : [])), stops });
+    // a long strip belongs to the street at its middle, which can be in the next tile
+    const beyond = areas.some((a) => {
+      const b = boundingRect(a.polygons);
+      return b.minE < def.rect.minE || b.minN < def.rect.minN || b.maxE > def.rect.maxE || b.maxN > def.rect.maxN;
+    });
+    const cars = placeParking({ rect: def.rect, origin: ctx.origin, areas, streets, lines: beyond ? (await loadShards(def.around)).lines : lines, solid: [...buildings, ...islands], trees: optional('tlm_bb_einzelbaum').flatMap((t) => (t.geom instanceof Uint8Array ? parseGpkg(t.geom).points : [])), stops });
     r.objects.push(...cars.objects);
     parking = cars.counts;
   }

@@ -113,6 +113,31 @@ test('no car on a side road or a drive, in a wall, a tree or an island, nor at a
   assert.equal(cars(place([area], {}, [row('deck', [[-150, 0], [150, 0]], { kunstbaute: 'Bruecke' })])).length, 0);
 });
 
+test('nothing of a car is on a drive, however narrow, nor in a gap of its area', () => {
+  // between two of its corners and its middle
+  for (const x of [1.2, 2.75, 3.9]) {
+    const r = cars(place([parking('w1', block(0, -HALF - 2.1, 5.5, -HALF))], {}, [EAST, row('drive', [[x, 0], [x, -60]], { objektart: '2m Weg' })]));
+    assert.equal(r.length, 0, `${x}`);
+  }
+  const strip = block(0, -HALF - 2.1, 55, -HALF);
+  const all = cars(place([parking('w1', strip)]));
+  // a bed over all of the depth, and one tree pit smaller than a car
+  const bed = cars(place([parking('w1', [strip[0]!, block(10, -HALF - 2, 45, -HALF - 0.1)[0]!])]));
+  assert.ok(bed.length > 0 && bed.every((o) => o.x < 10 - CAR.length / 2 + 0.3 || o.x > 45 + CAR.length / 2 - 0.3));
+  const pit = place([parking('w1', [strip[0]!, block(7.6, -HALF - 1.4, 8.6, -HALF - 0.6)[0]!])]);
+  assert.deepEqual([cars(pit).length, pit.counts.left.gap], [all.length - 1, 1]);
+  // a wall thinner than the distance of the points of a car
+  assert.equal(cars(place([parking('w1', strip)], { solid: [block(3.6, -HALF - 3, 3.7, -HALF)] })).length, all.length - 1);
+});
+
+test('a dense tile is quick: a place asks only what is near it', () => {
+  const rows = Array.from({ length: 40 }, (_, i) => row(`r${i}`, [[-190, -190 + i * 9.5], [190, -190 + i * 9.5]], { objektart: '4m Strasse' }));
+  const areas = rows.flatMap((_, i) => Array.from({ length: 12 }, (_, k) => parking(`w${i * 12 + k}`, block(-185 + k * 30, -190 + i * 9.5 + 2.5, -158 + k * 30, -190 + i * 9.5 + 4.6))));
+  const t0 = performance.now();
+  assert.ok(cars(place(areas, {}, rows)).length > 1500);
+  assert.ok(performance.now() - t0 < 3000, `${performance.now() - t0} ms`);
+});
+
 test('two tiles find together what one finds, in any order of the areas; areas that overlap have one car in a place', () => {
   const areas = [parking('w3', block(-30, -HALF, 30, -HALF + 2)), parking('w2', block(-31, HALF - 2, 29, HALF)), parking('w1', block(5, -HALF - 1, 25, -HALF + 1)), parking('w4', block(-20, -HALF - 5, -3, -HALF))];
   const keys = (r: ReturnType<typeof place>): string[] => r.objects.map((o) => JSON.stringify(o)).sort();
