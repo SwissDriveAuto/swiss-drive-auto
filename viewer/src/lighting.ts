@@ -70,7 +70,7 @@ import {
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
-import { Headlights, lightAtNight, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
+import { Headlights, lightAtNight, nightUniforms, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
 import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
 import { snowOn } from './snow-cover.ts';
 import { skyMirrorUniforms } from './sky-mirror.ts';
@@ -247,7 +247,7 @@ function photoMaterial(source: MeshBasicMaterial, uniforms: WorldUniforms): Mesh
   return m;
 }
 
-const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 } });
+const lamp = (): LampUniforms => ({ light: { value: new Vector3() }, beam: { value: 1 }, street: { value: 1 } });
 
 const srgb = (hex: number): Vector3 => {
   const c = new Color(hex);
@@ -419,8 +419,8 @@ export class Graphics {
     vtWaterHigh: { value: new Vector3() },
     vtWaterSun: { value: new Vector3() },
     ...skyMirrorUniforms(),
+    ...nightUniforms(),
     ...this.headlights.uniforms,
-    vtUnlit: { value: new Vector3(1, 1, 1) },
     vtTunnelLight: { value: new Vector3() },
   };
   /** What the night's own unlit things read (the tunnels, the flakes). */
@@ -486,6 +486,11 @@ export class Graphics {
   /** Whether snow lies in the picture now. */
   get snowLies(): boolean {
     return this.uniforms.vtSnow.value > 0;
+  }
+
+  /** Whether it is night. */
+  get dark(): boolean {
+    return !!this.look.night;
   }
 
   /** Shows another light look (the weather, by day or by night), at once. */
@@ -706,8 +711,9 @@ export class Graphics {
       this.lamps.vehicle.light.value.fromArray(night.tunnels).multiplyScalar(this.inTunnel);
     }
     // (the house has walls and the light no shadows: seen from inside, none of it comes in, but it still lights the land outside)
-    this.lamps.rooms.beam.value = 1 - k;
-    this.headlights.update(state.headlights, night?.headlights, dt);
+    this.lamps.rooms.beam.value = this.lamps.rooms.street.value = 1 - k;
+    this.lamps.vehicle.street.value = 1 - this.inTunnel;
+    this.headlights.update(state.headlights, night?.headlights, dt, night?.tail);
     if (this.look.flakes) this.snowfall?.update(camera, dt, state.shelters);
   }
 
@@ -790,6 +796,8 @@ export class Graphics {
     u.vtWaterHigh.value.set(...water.high);
     u.vtWaterSun.value.set(...water.sun);
     u.vtUnlit.value.set(...(night?.unlit ?? [1, 1, 1]));
+    u.vtStreetLight.value.set(...(night?.street ?? [0, 0, 0]));
+    u.vtWindowLight.value.set(...(night?.windows ?? [0, 0, 0]));
     u.vtTunnelLight.value.set(...(night?.tunnels ?? [0, 0, 0]));
     this.dim();
     this.lamps.marks.light.value.set(...(night?.marks ?? [0, 0, 0]));
