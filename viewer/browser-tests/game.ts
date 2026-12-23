@@ -34,8 +34,8 @@ export class Game {
   private readonly worker: number;
   /** What went wrong in the page, as one line each. */
   readonly errors: string[] = [];
-  /** The game asks for the road styles at each start: 404 means that the player has none yet (`HttpUserStore.get`). */
-  private readonly allowed: RegExp[] = [/404.*\/api\/user\/roads\//];
+  /** The game asks for the road styles, and with a house for its saved place, at each start: 404 means that the player has none yet (`HttpUserStore.get`). */
+  private readonly allowed: RegExp[] = [/404.*\/api\/user\/(roads|houses)\//];
 
   constructor(page: Page, worker: number) {
     this.page = page;

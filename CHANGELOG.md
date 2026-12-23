@@ -6,6 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 Maps outside Switzerland, a livelier picture, race leaderboards and several players on one computer. Breaking for hosts that read result files (see below): the next version is 0.3.0.
 
+- The player can place the house by hand: "Your house" in the map's "Edit map" menu moves, turns and raises it with the mouse, the keys and the gamepad (new group of bindings "Placing the house", [viewer/README.md](viewer/README.md), "Map and house"). The place is saved in the new user-store collection `houses`. Only a host that passes both `house` and `userStore` has it: its store must then accept that collection (`validateDoc` checks it) and keep it private, because it holds the position of a real house. Other hosts have nothing to change.
 - The walls of a house are mitred at their corners instead of overlapping. Hosts have nothing to change.
 - The roof of a house can have parts of the new type `sloped` (hipped, gabled at any angle, flat; `plan.json`), and parts that overlap meet in valleys instead of running through each other. Hosts have nothing to change; plans with the older part types stay valid.
 - Stairs of a house have railings, also around the stairwell in the floor above (`"railing": false` on the stair leaves them out). Built packages stay as they are until they are built again. Hosts have nothing to change.
