@@ -358,6 +358,21 @@ describe('world build', () => {
     assert.ok(stats.measured > 590 && stats.measured < 610);
     assert.equal((await buildWorld({ ...o, survey: { file, cut } })).run.built, 0);
 
+    // the same widths from a newer extract: nothing to build, but the source is the new one
+    const newer = { ...cut, cantons: cut.cantons.map((x) => ({ ...x, date: '2027-01-08' })) };
+    const recut = await buildWorld({ ...o, survey: { file, cut: newer } });
+    assert.equal(recut.run.built, 0);
+    assert.deepEqual(recut.manifest.survey, { roads: [{ canton: 'XX', date: '2027-01-08' }], ground: [{ canton: 'XX', date: '2027-01-08' }] });
+
+    // other layers alone, without the survey: the road tiles, and then the terrain, still have its widths
+    const terrain = await buildWorld({ ...o, layers: ['terrain'] });
+    assert.ok((await linesOf()).some((l) => l.width === 6.4));
+    assert.deepEqual(terrain.manifest.survey, recut.manifest.survey);
+    assert.match(terrain.manifest.attribution, /XX/);
+    await buildWorld({ ...o, survey: { file, cut: newer } });
+    const roadsOnly = await buildWorld({ ...o, layers: ['roads', 'ground'] });
+    assert.deepEqual(roadsOnly.manifest.survey, { roads: [{ canton: 'XX', date: '2027-01-08' }] }, 'the terrain');
+
     const again = await buildWorld(o);
     assert.deepEqual(await contents(), before);
     assert.deepEqual(again.manifest.raceBuild, plain.manifest.raceBuild);

@@ -44,6 +44,8 @@ export interface Job {
   /** Jobs that must finish first without changing this job's hash (order only). */
   after?: string[];
   priority: number;
+  /** What its result says about inputs that do not change the output (so they are not in the key): a result that is used again gets it too. */
+  notes?: Record<string, unknown>;
   /** The job's definition, made when its dependencies are done (from their results). */
   def: (results: (id: string) => JobResult | undefined) => JobDef;
 }
@@ -218,6 +220,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
             pending.delete(j.id);
             hashes.set(j.id, hash);
             done.add(j.id);
+            if (j.notes) Object.assign(state.jobs[j.id]!.result, j.notes);
             summary.skipped++;
             kind(j.kind).left--;
             progressed = true;
@@ -242,7 +245,7 @@ export async function runJobs(jobs: readonly Job[], state: BuildState, outDir: s
               running.delete(j.id);
               hashes.set(j.id, hash);
               done.add(j.id);
-              state.jobs[j.id] = { hash, result: r, at: new Date().toISOString(), ms: Math.round(ms) };
+              state.jobs[j.id] = { hash, result: j.notes ? { ...r, ...j.notes } : r, at: new Date().toISOString(), ms: Math.round(ms) };
               summary.built++;
               const k = kind(j.kind);
               k.meanMs = (k.meanMs * k.built + ms) / (k.built + 1);

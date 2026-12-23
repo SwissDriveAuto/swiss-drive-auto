@@ -16,7 +16,7 @@ import { pad, polygonIntersectsRect, type MultiPolygon, type Polygon, type Rect 
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ROADS_MARGIN } from '../map/road-margins.ts';
 import { ROADS_TABLE } from '../map/roads.ts';
-import { fingerprint, readSwisstopoFiles } from '../map/sources.ts';
+import { fingerprint, readSwisstopoFiles, roadEntries } from '../map/sources.ts';
 import { extractFirstEntry } from '../map/zip.ts';
 import { geometryBlob } from '../osm-import/package.ts';
 import { readManifest, replaceEntries, type ManifestEntry, type SurveyCut } from '../swisstopo-download/manifest.ts';
@@ -29,10 +29,6 @@ export const cutItem = (block: string): string => `av-cut_${block}`;
 
 /** The area of a block's cut, LV95. */
 export const cutRect = (b: Block): Rect => pad(blockRect(b), CUT_MARGIN);
-
-/** The roads read by a block's build reach further than its cut, and their widths depend on the roads they go on in: the area whose cantons are needed to measure them. */
-const WIDTHS_BEYOND = 2000;
-export const widthsRect = (b: Block): Rect => pad(blockRect(b), ROADS_MARGIN + WIDTHS_BEYOND);
 
 /** Sets the cells whose centre lies in the polygon (even-odd, so its holes stay free). */
 export function coverPolygon(c: Coverage, polygon: Polygon): void {
@@ -156,14 +152,49 @@ export function readCut(rect: Rect, extracts: readonly { canton: string; gpkg: s
 
 /** The survey is read for the widths in squares of this size, m. */
 const MASK_TILE = 4000;
+/** The file of a canton may reach a little over its border, m. */
+const BORDER = 100;
 
-/** Measures the roads that the build of a block reads (widths.ts). */
-export function measureWidths(rect: Rect, gpkg: string, extracts: readonly { canton: string; gpkg: string }[]): Omit<CutWidths, 'roads'> {
+export interface SurveyFiles {
+  /** The cantons that lie in a rectangle. */
+  cantonsIn: (rect: Rect) => readonly string[];
+  /** The survey file of a canton, or undefined when it is not on disk. */
+  open: (canton: string) => Promise<string | undefined>;
+}
+
+/**
+ * Measures the roads that the build of a block reads (widths.ts). A long line
+ * leads far out of the block, so each square of the survey is read from the
+ * files of the cantons in it, wherever it lies: a line then has the same width
+ * in every block. `asked`: the cantons of all these squares.
+ */
+export async function measureWidths(rect: Rect, gpkg: string, { cantonsIn, open }: SurveyFiles): Promise<Omit<CutWidths, 'roads'> & { asked: string[] }> {
+  const files = new Map<string, string | undefined>();
+  let wanted = new Set(cantonsIn(rect));
+  // (the roads are read at once, the files of the cantons not: measure again when a road leads into one more)
+  for (;;) {
+    for (const canton of wanted) files.set(canton, await open(canton));
+    wanted = new Set();
+    const result = measureOnce(rect, gpkg, (tile) =>
+      cantonsIn(pad(tile, BORDER)).flatMap((canton) => {
+        if (!files.has(canton)) wanted.add(canton);
+        const file = files.get(canton);
+        return file ? [{ canton, gpkg: file }] : [];
+      }),
+    );
+    if (!wanted.size) return { ...result, asked: [...files.keys()].sort() };
+  }
+}
+
+function measureOnce(rect: Rect, gpkg: string, extractsIn: (tile: Rect) => readonly { canton: string; gpkg: string }[]): Omit<CutWidths, 'roads'> {
+  const cantons: string[] = [];
   const mask = new RoadMask();
   const tiles = new Set<string>();
   const areas = new Set<string>();
   const read = (tile: Rect): void => {
-    for (const [i, x] of extracts.entries())
+    for (const x of extractsIn(tile)) {
+      if (!cantons.includes(x.canton)) cantons.push(x.canton);
+      const i = cantons.indexOf(x.canton);
       for (const r of featuresInRect(x.gpkg, 'lcsf', ['rowid', ...SURVEY_TABLES.lcsf], tile, SURVEY_GEOMETRY)) {
         const kind = Object.hasOwn(ROAD_CLASSES, r.Art as string) ? ROAD_CLASSES[r.Art as keyof typeof ROAD_CLASSES] : undefined;
         const id = `${i}:${r.rowid}`;
@@ -172,6 +203,7 @@ export function measureWidths(rect: Rect, gpkg: string, extracts: readonly { can
         areas.add(id);
         for (const p of parseGpkg(r.geom as Uint8Array).polygons) mask.add(p, kind, i);
       }
+    }
   };
   const measure = new RoadMeasure(rect, {
     rows: (r) => featuresInRect(gpkg, ROADS_TABLE, WIDTH_COLUMNS, r, 'geom', { optional: true }),
@@ -187,7 +219,7 @@ export function measureWidths(rect: Rect, gpkg: string, extracts: readonly { can
     },
   });
   const rows = measure.widths(rect);
-  return { rows, cantons: rows.length ? [...measure.used].map((i) => extracts[i]!.canton).sort() : [] };
+  return { rows, cantons: [...measure.used].map((i) => cantons[i]!).sort() };
 }
 
 /** SHA-256 of a table's contents: independent of the SQLite version that wrote the file. */
@@ -255,13 +287,9 @@ export const replacedExtracts = (entries: readonly ManifestEntry[], cut: SurveyC
 
 export interface CutOptions {
   swisstopoDir: string;
-  /** The blocks and, for each, the cantons it touches (with the margin of the cut). */
-  blocks: readonly {
-    block: Block;
-    cantons: readonly string[];
-    /** The cantons around it, for the road widths near its edge (`widthsRect`); default: `cantons`. */
-    around?: readonly string[];
-  }[];
+  blocks: readonly Block[];
+  /** The cantons that lie in a rectangle. */
+  cantonsIn: (rect: Rect) => readonly string[];
   log: (line: string) => void;
 }
 
@@ -281,28 +309,42 @@ export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
   const tmp = await mkdtemp(path.join(target, 'cut-'));
   const done: ManifestEntry[] = [];
   let recorded: ManifestEntry[] = [];
-  /** Another run recorded a cut of the block while this one ran, and the canton files read here are not the ones of now. */
+  /** The cantons whose files a cut asked for, by its `item`. */
+  const askedFor = new Map<string, readonly string[]>();
+  /** Another run recorded a cut of the block while this one ran, and it is the better one: it measured the roads of the release that a build reads now, or, where both or none did, the canton files read here are not the ones of now. */
   const isOvertaken = (e: ManifestEntry, current: readonly ManifestEntry[]): boolean => {
-    const { block, cantons, around } = o.blocks.find((b) => cutItem(b.block.id) === e.item)!;
-    const [then, now] = [surveyCutOf(manifest?.entries ?? [], block.id), surveyCutOf(current, block.id)];
+    const at = (entries: readonly ManifestEntry[]) => entries.find((x) => x.collection === CUT_COLLECTION && x.item === e.item);
+    const [then, now] = [at(manifest?.entries ?? []), at(current)];
     if (!now || isDeepStrictEqual(then, now)) return false;
+    const [newest] = roadEntries(current);
+    const isCurrent = (x: ManifestEntry): boolean => !newest || x.cut?.widths?.roads === fingerprint({ entry: newest, file: newest.path });
+    if (isCurrent(e) !== isCurrent(now)) return isCurrent(now);
     const extracts = new Map(surveyEntries(current).map((x) => [x.survey.canton, x.sha256]));
-    return [...cantons, ...(around ?? [])].some((c) => onDisk.get(c)?.sha256 !== extracts.get(c));
+    return askedFor.get(e.item)!.some((c) => onDisk.get(c)?.sha256 !== extracts.get(c));
   };
   const tlm = (await readSwisstopoFiles(swisstopoDir, { minE: 0, minN: 0, maxE: 0, maxN: 0 })).roads[0];
   if (!tlm) log('no swissTLM3D on disk: the cuts get no road widths');
   try {
     const roads = tlm && { gpkg: await extractFirstEntry(tlm.file, log), fingerprint: fingerprint(tlm) };
-    for (const { block, cantons, around } of o.blocks) {
+    const open = async (canton: string): Promise<string | undefined> => {
+      const e = onDisk.get(canton);
+      return e && openExtract(swisstopoDir, e.path, log);
+    };
+    for (const block of o.blocks) {
       const t0 = performance.now();
-      const near = [...new Set([...cantons, ...(around ?? [])])].sort();
-      const missing = near.filter((c) => !onDisk.has(c));
-      if (missing.length) log(`block ${block.id}: no survey of ${missing.join(', ')} on disk; that part stays without`);
-      const used = near.flatMap((c) => onDisk.get(c) ?? []);
+      const cantons = [...o.cantonsIn(cutRect(block))].sort();
       const extracts: { canton: string; gpkg: string }[] = [];
-      for (const e of used) extracts.push({ canton: e.survey.canton, gpkg: await openExtract(swisstopoDir, e.path, log) });
-      const cut = readCut(cutRect(block), extracts.filter((x) => cantons.includes(x.canton)));
-      const widths: CutWidths = roads && cut.cantons.length ? { ...measureWidths(pad(blockRect(block), ROADS_MARGIN), roads.gpkg, extracts), roads: roads.fingerprint } : { rows: [], roads: '', cantons: [] };
+      for (const canton of cantons) {
+        const gpkg = await open(canton);
+        if (gpkg) extracts.push({ canton, gpkg });
+      }
+      const cut = readCut(cutRect(block), extracts);
+      const measured = roads && cut.cantons.length ? await measureWidths(pad(blockRect(block), ROADS_MARGIN), roads.gpkg, { cantonsIn: o.cantonsIn, open }) : undefined;
+      const widths: CutWidths = { rows: measured?.rows ?? [], roads: measured ? roads!.fingerprint : '', cantons: measured?.cantons ?? [] };
+      const asked = [...new Set([...cantons, ...(measured?.asked ?? [])])].sort();
+      askedFor.set(cutItem(block.id), asked);
+      const missing = asked.filter((c) => !onDisk.has(c));
+      if (missing.length) log(`block ${block.id}: no survey of ${missing.join(', ')} on disk; that part stays without`);
       const before = surveyCutOf(manifest?.entries ?? [], block.id);
       if (!cut.cantons.length) {
         log(`block ${block.id}: no survey data, no cut${before ? ' (the cut made before stays)' : ''}`);
@@ -314,7 +356,7 @@ export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const asset = `${block.id}-${sha256.slice(0, 12)}.gpkg`;
       if (!existsSync(path.join(target, asset))) await rename(file, path.join(target, asset));
-      const from = used.filter((e) => cut.cantons.includes(e.survey.canton) || widths.cantons.includes(e.survey.canton));
+      const from = asked.filter((c) => cut.cantons.includes(c) || widths.cantons.includes(c)).map((c) => onDisk.get(c)!);
       done.push({ ...cutEntry(block, from), asset, size: bytes.length, sha256, path: `${CUT_COLLECTION}/${asset}`, cut: { version: CUT_VERSION, cantons: from.map((e) => ({ canton: e.survey.canton, date: e.itemDate.slice(0, 10), sha256: e.sha256 ?? '', terms: e.survey.terms })), tables: checksums(cut, widths), ...(widths.roads ? { widths: { roads: widths.roads, cantons: widths.cantons } } : {}) } });
       const { cover, wall_area, wall_line } = cut.features;
       log(`block ${block.id}: ${cut.cantons.join(', ')}, ${cover.length} areas, ${wall_area.length + wall_line.length} walls, ${widths.rows.length} road widths, ${formatBytes(bytes.length)}, ${((performance.now() - t0) / 1000).toFixed(1)} s${before?.sha256 === sha256 ? ', unchanged' : ''}`);
@@ -331,7 +373,7 @@ export async function cutSurvey(o: CutOptions): Promise<ManifestEntry[]> {
         },
         STAC_ROOT,
       );
-      for (const e of done) if (!recorded.includes(e)) log(`${e.asset}: not recorded, another run cut this block from newer survey files meanwhile`);
+      for (const e of done) if (!recorded.includes(e)) log(`${e.asset}: not recorded, another run cut this block from newer survey files, or for a newer swissTLM3D release, meanwhile`);
     }
   }
   return recorded;
