@@ -168,6 +168,20 @@ test('only the files of the stations that count are named: those of the lines as
   assert.deepEqual(sourcesOf(link, [box(-220, -4, 0, 4), box(20, -3.7, 240, 3.7)], middle), [0, 1]);
 });
 
+test('a file that only joins the areas of another one is named too', () => {
+  const line: Line = { id: 'a', at: [[0, 0], [200, 0]] };
+  // the first file has both edges of the road, the second the strip between them
+  const [low, high] = [[[0, -4], [200, 1.5]], [[0, 3], [200, 4]]].map(([a, b]) => box(a![0]!, a![1]!, b![0]!, b![1]!)[0]!);
+  const mask = new RoadMask();
+  mask.add([low!], 'road', 0);
+  mask.add([high!], 'road', 0);
+  mask.add(box(0, 1.4, 200, 3.1), 'road', 1);
+  const m = measureOf([line], mask, AROUND);
+  m.widths(AROUND);
+  assert.deepEqual([...m.used].sort(), [0, 1]);
+  assert.deepEqual(sourcesOf([line], [box(0, -4, 200, 4), box(0, 6, 200, 8)]), [0], 'not one beside the road');
+});
+
 test('two blocks that share a line give it the same width, whatever the order of the data', () => {
   const lines: Line[] = Array.from({ length: 40 }, (_, i) => ({ id: `l${String(i).padStart(2, '0')}`, kind: i % 7 === 3 ? '4m Strasse' : '6m Strasse', ...(i % 9 === 5 ? { structure: 'Bruecke' } : {}), at: [[i * 60, 0], [(i + 1) * 60, 0]] as XY[] }));
   const areas = lines.map((_, i) => box(i * 60, -3 - (i % 5) * 0.4, (i + 1) * 60, 3 + (i % 5) * 0.4));

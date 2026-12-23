@@ -76,31 +76,131 @@ export function builtShareFrom(read: (rect: Rect) => Iterable<Polygon>): BuiltSh
   return (e, n) => shareOf(at, e, n);
 }
 
+/** The widest street, m: a "10m Strasse" (drawn 11 m) at the upper limit of the measured widths (tools/survey/widths.ts). */
+const WIDEST = 14;
+/** What decides about the pavement at a place lies at most this far from it, m: the end of a street, from its last bend on along the line, and from there to a corner of the area. */
+export const PAVEMENT_REACH = (1 + Math.SQRT2) * (WIDEST / 2 + PAVEMENT);
+
+/** A stretch of a line, from and to in metres along it. */
+export type Stretch = readonly [number, number];
+
+/** Where a segment crosses the edges of the squares of the share, as shares of its length, with 0 and 1: between two of them the share is one value. */
+function squareEdges(a: readonly [number, number], b: readonly [number, number]): number[] {
+  const at = [0, 1];
+  for (const k of [0, 1] as const) {
+    const d = b[k] - a[k];
+    if (d === 0) continue;
+    for (let c = Math.floor(Math.min(a[k], b[k]) / CELL) + 1; c * CELL < Math.max(a[k], b[k]); c++) at.push((c * CELL - a[k]) / d);
+  }
+  return at.sort((x, y) => x - y);
+}
+
+export interface PavementOptions {
+  /** None to the left of the line. */
+  rightOnly?: boolean;
+  /** Whether the areas stop at a street's end, as the island of a roundabout lies behind it. */
+  stops?: (e: number, n: number) => boolean;
+  /** Stretches without a pavement, as the street is not on the ground there. */
+  without?: readonly Stretch[];
+}
+
 /**
- * The pavements along a street (flat E, N, H), drawn `width` wide: per
- * segment in built-over land one area that reaches under the street, so it
- * starts at the street's edge. `rightOnly`: none to the left of the line.
- * The areas are half their width longer than the line at its ends; not at an
- * end where `stops` says so, as the island of a roundabout lies behind it.
+ * The pavements along a street (flat E, N, H), drawn `width` wide: along
+ * every stretch in built-over land areas that reach under the street, so the
+ * pavement starts at the street's edge. The land decides in the fixed squares
+ * of the share, so a long line gets pavements only where it runs through a
+ * town, and every tile and block finds the same places. The areas are half
+ * their width longer than each segment (a bend has no gap), but do not reach
+ * into a stretch without a pavement.
  */
-export function pavementAreas(line: readonly number[], width: number, built: BuiltShare, { rightOnly = false, stops = () => false }: { rightOnly?: boolean; stops?: (e: number, n: number) => boolean } = {}): Polygon[] {
+export function pavementAreas(line: readonly number[], width: number, built: BuiltShare, { rightOnly = false, stops = () => false, without = [] }: PavementOptions = {}): Polygon[] {
   const out: Polygon[] = [];
-  const full = width + 2 * PAVEMENT;
-  const length = (i: number): number => Math.hypot(line[i + 3]! - line[i]!, line[i + 4]! - line[i + 1]!);
+  const half = width / 2 + PAVEMENT;
+  const segments: { a: [number, number]; b: [number, number]; from: number; l: number }[] = [];
+  const off: Stretch[] = [...without];
   let total = 0;
-  for (let i = 0; i + 5 < line.length; i += 3) total += length(i);
-  const from = stops(line[0]!, line[1]!) ? full / 2 : -Infinity;
-  const to = stops(line[line.length - 3]!, line[line.length - 2]!) ? total - full / 2 : Infinity;
-  let at = 0;
   for (let i = 0; i + 5 < line.length; i += 3) {
-    const l = length(i);
-    const [lo, hi] = [Math.max(0, from - at), Math.min(l, to - at)];
-    at += l;
-    const [ae, an, be, bn] = [line[i]!, line[i + 1]!, line[i + 3]!, line[i + 4]!];
-    // the whole segment decides, so its answer does not depend on the ends
-    if (lo >= hi || built((ae + be) / 2, (an + bn) / 2) < TOWN) continue;
-    const point = (d: number): [number, number] => (d === 0 ? [ae, an] : d === l ? [be, bn] : [ae + ((be - ae) * d) / l, an + ((bn - an) * d) / l]);
-    out.push(...strips([point(lo), point(hi)], full, rightOnly));
+    const [a, b]: [number, number][] = [[line[i]!, line[i + 1]!], [line[i + 3]!, line[i + 4]!]];
+    const l = Math.hypot(b![0] - a![0], b![1] - a![1]);
+    if (l === 0) continue;
+    segments.push({ a: a!, b: b!, from: total, l });
+    const edges = squareEdges(a!, b!);
+    for (let k = 0; k + 1 < edges.length; k++) {
+      const [t0, t1] = [edges[k]!, edges[k + 1]!];
+      const t = (t0 + t1) / 2;
+      if (t1 > t0 && built(a![0] + (b![0] - a![0]) * t, a![1] + (b![1] - a![1]) * t) < TOWN) off.push([total + t0 * l, total + t1 * l]);
+    }
+    total += l;
+  }
+  if (!segments.length) return out;
+  if (stops(line[0]!, line[1]!)) off.push([-Infinity, 0]);
+  if (stops(line[line.length - 3]!, line[line.length - 2]!)) off.push([total, Infinity]);
+  // what is left between those, shorter by what the areas are longer
+  const on: Stretch[] = [];
+  let at = -Infinity;
+  for (const [from, to] of [...off.sort((x, y) => x[0] - y[0]), [Infinity, Infinity] as const]) {
+    if (from > at) on.push([at + half, from - half]);
+    at = Math.max(at, to);
+  }
+  for (const { a, b, from, l } of segments)
+    for (const [s0, s1] of on) {
+      const [lo, hi] = [Math.max(0, s0 - from), Math.min(l, s1 - from)];
+      if (lo >= hi) continue;
+      const point = (d: number): [number, number] => (d === 0 ? a : d === l ? b : [a[0] + ((b[0] - a[0]) * d) / l, a[1] + ((b[1] - a[1]) * d) / l]);
+      out.push(...strips([point(lo), point(hi)], 2 * half, rightOnly));
+    }
+  return out;
+}
+
+type P2 = readonly [number, number];
+
+/** The stretches of a line that `pieces` cover: lines that were cut out of it, such as the decks of the road network. Another line that only crosses it is none. */
+export function stretchesOf(line: readonly number[], pieces: readonly (readonly P2[])[]): Stretch[] {
+  /** How far along the line a point on it lies. */
+  const along = ([e, n]: P2): number | undefined => {
+    let from = 0;
+    for (let i = 0; i + 5 < line.length; i += 3) {
+      const [ae, an] = [line[i]!, line[i + 1]!];
+      const [de, dn] = [line[i + 3]! - ae, line[i + 4]! - an];
+      const l = Math.hypot(de, dn);
+      if (l === 0) continue;
+      const t = Math.max(0, Math.min(1, ((e - ae) * de + (n - an) * dn) / (l * l)));
+      if (Math.hypot(e - ae - de * t, n - an - dn * t) < ON_LINE) return from + t * l;
+      from += l;
+    }
+    return undefined;
+  };
+  return pieces.flatMap((p) => {
+    // (its middle too: a line beside it may have both ends in common)
+    const [a, b] = [p[0]!, p[p.length - 1]!];
+    const [m0, m1] = [p[(p.length >> 1) - 1]!, p[p.length >> 1]!];
+    const [from, middle, to] = [along(a), along([(m0[0] + m1[0]) / 2, (m0[1] + m1[1]) / 2]), along(b)];
+    return from === undefined || middle === undefined || to === undefined || from === to ? [] : [[Math.min(from, to), Math.max(from, to)] as const];
+  });
+}
+/** A point this near to a line lies on it, m. */
+const ON_LINE = 0.05;
+
+/** The rings that some lines (flat E, N, H) make, end to end: of a roundabout, for example. `next` gives more of the lines at a point where one ends. */
+export function ringsOf(lines: Iterable<readonly number[]>, next: (e: number, n: number) => Iterable<readonly number[]>): [number, number][][] {
+  const key = ([e, n]: P2): string => `${Math.round(e * 10)},${Math.round(n * 10)}`;
+  const flat = (l: readonly number[]): [number, number][] => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!]);
+  const idOf = (p: readonly P2[]): string => [p.map(key).join(' '), [...p].reverse().map(key).join(' ')].sort()[0]!;
+  const used = new Set<string>();
+  const out: [number, number][][] = [];
+  for (const l of lines) {
+    const ring = flat(l);
+    if (used.has(idOf(ring))) continue;
+    used.add(idOf(ring));
+    const start = key(ring[0]!);
+    while (key(ring[ring.length - 1]!) !== start) {
+      const end = ring[ring.length - 1]!;
+      const more = [...next(...end)].map(flat).filter((p) => !used.has(idOf(p))).find((p) => key(p[0]!) === key(end) || key(p[p.length - 1]!) === key(end));
+      if (!more) break;
+      used.add(idOf(more));
+      ring.push(...(key(more[0]!) === key(end) ? more : more.reverse()).slice(1));
+    }
+    if (ring.length > 3 && key(ring[ring.length - 1]!) === start) out.push(ring);
   }
   return out;
 }

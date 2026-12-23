@@ -22,6 +22,18 @@ export interface ManifestEntry {
   survey?: SurveyExtract;
   /** A block's cut of the cadastral survey (tools/survey): what it was made from. */
   cut?: SurveyCut;
+  /** The OpenStreetMap additions of an area (tools/osm-additions). */
+  additions?: OsmAdditions;
+}
+
+/** What the file of OpenStreetMap additions leaves out. */
+export interface OsmAdditions {
+  /** Version of the tool. */
+  version: number;
+  /** The area it is made for: min E, min N, max E, max N. */
+  rect: [number, number, number, number];
+  /** SHA-256 of the contents of each table: what the build jobs that read the table depend on. */
+  tables: Record<string, string>;
 }
 
 /** A canton's file of the cadastral survey, as the platform gave it. */

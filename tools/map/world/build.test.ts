@@ -327,7 +327,7 @@ describe('world build', () => {
     const dir = path.join(fx.dataDir, 'world-widths');
     const o: WorldBuildOptions = { ...opts, out: dir, layers: ['terrain', 'roads', 'ground'] };
     const file = path.join(fx.dataDir, 'cut.gpkg');
-    const rows: RoadWidth[] = [{ uuid: 'line-1', width: 6.4, share: 0.9, source: 'measured' }];
+    const rows: RoadWidth[] = [{ uuid: '{ROAD 1}', width: 6.4, share: 0.9, source: 'measured' }];
     writeCut(file, { features: { cover: [], wall_area: [], wall_line: [] }, coverage: emptyCoverage(area), cantons: ['XX'] }, { rows, roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] });
     assert.deepEqual([...readRoadWidths(file).values()], rows);
     const cut = { version: CUT_VERSION, cantons: ['XX', 'YY'].map((canton) => ({ canton, date: '2026-12-02', sha256: 's', terms: 't' })), tables: { road_width: 'sum', cover: 'areas', coverage: 'grid' }, widths: { roads: fingerprint(opts.files.roads[0]!), cantons: ['XX'] } };
@@ -412,6 +412,30 @@ describe('world build', () => {
     assert.deepEqual(await paved('world-town', {}), [false, true]);
     assert.deepEqual(await paved('world-town-open', { open }), [false, false], 'its areas are in the data');
     assert.deepEqual(await paved('world-town-strip', { open: { ...open, mixed: true } }), [false, true], 'the Swiss side of a strip across the border');
+  });
+
+  it('paints no pavement under a street that the roads put on a deck, though the data does not mark a bridge', async () => {
+    const gpkg = path.join(fx.dataDir, 'deck.gpkg');
+    const g = (de: number, dn: number, up: number): [number, number, number] => [c.e + de, c.n + dn, fixtureHeight(c.e + de, c.n + dn) + up];
+    writeRoadsGpkg(gpkg, [
+      { objektart: '6m Strasse', points: [g(-200, 60, 0), g(-60, 60, 10), g(60, 60, 10), g(200, 60, 0)] },
+      { objektart: '4m Strasse', kunstbaute: 'Unterfuehrung', points: [g(10, -60, 0), g(10, 180, 0)] },
+    ]);
+    writeFootprints(gpkg, Array.from({ length: 64 }, (_, i) => ({ box: [c.e - 200 + (i % 8) * 50, c.n - 140 + Math.floor(i / 8) * 50, c.e - 175 + (i % 8) * 50, c.n - 115 + Math.floor(i / 8) * 50] as const })));
+    const zip = path.join(fx.dataDir, 'deck.gpkg.zip');
+    await writeFile(zip, zipSync({ 'deck.gpkg': new Uint8Array(await readFile(gpkg)) }));
+    const dir = path.join(fx.dataDir, 'world-deck');
+    const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files: { ...opts.files, roads: [{ entry: { ...opts.files.roads[0]!.entry, asset: 'deck.gpkg.zip' }, file: zip }] }, layers: ['terrain', 'ground'] });
+    assert.deepEqual(run.failed, []);
+    // the pixel (5 m) south of the edge of the street: on the way up, and beside the road under the deck
+    const paved = await Promise.all([-100, 4, 16].map(async (e) => {
+      const [pe, pn] = [c.e + e, c.n + 60 - 4.6];
+      const t = tileAt(m.grid, 3, pe, pn)!;
+      const r = tileRect(m.grid, t);
+      const tile = decodeGround(gunzipSync(await readFile(path.join(dir, tileFile(m.ground!.files, t)))));
+      return groundShare(tile, 'asphalt', Math.floor(((pe - r.minE) / 250) * 50), Math.floor(((r.maxN - pn) / 250) * 50));
+    }));
+    assert.ok(paved[0]! > paved[1]! + 0.2 && paved[0]! > paved[2]! + 0.2, paved.join());
   });
 
   it('builds only a sub-area and only some levels when asked', async () => {
