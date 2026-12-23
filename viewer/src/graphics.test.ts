@@ -1,8 +1,28 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DETAIL_CHOICES, DETAIL_OFF, detailLevel, nextQuality, parseQuality, QUALITY_SETTINGS, shadowDistance, sunDirection } from './graphics.ts';
+import { DETAIL_CHOICES, DETAIL_OFF, detailLevel, deviceQuality, nextQuality, parseQuality, QUALITY_SETTINGS, shadowDistance, sunDirection } from './graphics.ts';
 
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
+
+describe('the quality of a first start', () => {
+  const touch = (width: number, height: number) => deviceQuality({ coarsePointer: true, width, height });
+
+  it('is the lowest on a phone, however it is held', () => {
+    assert.equal(touch(360, 640), 'lowest');
+    assert.equal(touch(844, 390), 'lowest');
+    assert.equal(touch(599, 960), 'lowest');
+  });
+
+  it('is the default on a tablet and on a touch desktop', () => {
+    assert.equal(touch(600, 960), 'high');
+    assert.equal(touch(1180, 820), 'high');
+    assert.equal(touch(1920, 1080), 'high');
+  });
+
+  it('is the default with a mouse, whatever the size', () => {
+    assert.equal(deviceQuality({ coarsePointer: false, width: 390, height: 844 }), 'high');
+  });
+});
 
 describe('quality option', () => {
   it('parses the URL value', () => {

@@ -750,3 +750,31 @@
     max-height: calc(100vh - 190px);
   }
 }
+
+/* fingers and small screens (style.css has the sizes of fields and targets) */
+@media (pointer: coarse), (max-width: 599px) {
+  #map-screen :is(.map-races, .object-editor) {
+    max-height: calc(100dvh - 150px);
+  }
+}
+/* a phone: the search and the 44 px buttons under it are higher than on a desktop, so the panels start lower */
+@media (max-width: 560px) {
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) .map-side,
+  #map-screen:has(.map-menu:not([hidden]), .map-races-button) :is(.map-races, .object-editor) {
+    top: 132px;
+  }
+  #map-screen :is(.map-races, .object-editor) {
+    max-height: calc(100dvh - 190px);
+  }
+  /* the editors leave room for the taps on the map below them, as the road tool does */
+  #map-screen .map-races:has(.race-edit),
+  #map-screen .object-editor {
+    max-height: 45dvh;
+  }
+}
+/* the keys and the gamepad of the map: not for a finger on a narrow screen, where it would cover half of the map */
+@media (pointer: coarse) and (max-width: 599px) {
+  #map-screen .map-keys {
+    display: none;
+  }
+}
