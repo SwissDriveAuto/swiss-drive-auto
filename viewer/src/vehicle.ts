@@ -58,6 +58,8 @@ export interface VehicleEnv {
   groundAt(x: number, z: number, nearY: number, level?: Level, airborne?: boolean): number | undefined;
   /** The level at (x, z), y of a vehicle that was on `last` (in a tunnel or on the road over it); none away from tunnels. */
   levelAt?(x: number, z: number, y: number, last: Level | undefined, airborne: boolean): Level | undefined;
+  /** A flat roof over a vehicle at (x, z), y on `level` (in a low tunnel): it stops a jump. */
+  roofAt?(x: number, z: number, y: number, level: Level | undefined): number | undefined;
   surfaceAt(x: number, z: number): Surface;
   /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
@@ -438,6 +440,7 @@ export class Vehicle implements DriveVehicle {
       this.vy -= CAR.gravity * dt;
       p.y += this.vy * dt;
     }
+    underRoof(this, this.env, g.height);
     if (p.y <= g.height) {
       p.y = g.height;
       this.vy = 0;
@@ -459,6 +462,18 @@ export class Vehicle implements DriveVehicle {
     this.pitch += (g.pitch - this.pitch) * k;
     this.roll += (g.roll - this.roll) * k;
   }
+}
+
+/** Height of a vehicle with its driver, under a roof, m. */
+const BODY_HEIGHT = 1.5;
+
+/** Stops a jump at the flat roof of a low tunnel (never under the `ground`). */
+export function underRoof(v: Pick<DriveVehicle, 'position' | 'vy' | 'level'>, env: VehicleEnv, ground: number): void {
+  const p = v.position;
+  const roof = env.roofAt?.(p.x, p.z, p.y, v.level);
+  if (roof === undefined || p.y + BODY_HEIGHT <= roof) return;
+  p.y = Math.max(ground, roof - BODY_HEIGHT);
+  v.vy = Math.min(v.vy, 0);
 }
 
 /** Resolve the vehicle's overlapping body circles each fixed substep, before sampling wheels.

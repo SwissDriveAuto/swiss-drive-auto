@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { run } from '../../blocks/main.ts';
 import { writeGlb } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
+import { OBJECT_KINDS } from './objects-format.ts';
 import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, withPackage, writeRaceBuild } from './race-build.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
 
@@ -54,6 +55,41 @@ describe('race build', () => {
     await put('block.json', '{}');
   });
   after(() => rm(map, { recursive: true, force: true }));
+
+  it('has an id for the street objects that decide where something solid stands, and only then', async () => {
+    const m = { ...manifest, objects: { level: 1, files: 'objects/{x}_{y}.json', tiles: [[0, 0, 0, 0, 2, 0], [1, 0, 0, 0, 1, 0]] } } as unknown as WorldManifest;
+    const bench = { kind: 'bench', osm: 'n9', x: 5, z: 6 };
+    const bare = { kind: 'crossing', osm: 'n8', x: 7, z: 8, heading: 1, marked: false };
+    const lamp = { kind: 'street-lamp', osm: 'n1', x: 1, z: 2, heading: 0.5 };
+    const zebra = { kind: 'crossing', osm: 'n2', x: 3, z: 4, heading: 1 };
+    const of = async (...objects: unknown[]) => {
+      await put('objects/0_0.json', JSON.stringify({ format: 'yourmap-objects', version: 1, objects }));
+      return (await raceBuildOf(dir, m)).groups;
+    };
+    await put('objects/1_0.json', JSON.stringify({ format: 'yourmap-objects', version: 1, objects: [bench] }));
+    assert.deepEqual(await of(bench, bare), await ids(), 'nothing solid: the race build of the map without the layer');
+    const { objects: id, ...others } = await of(lamp, zebra, bench);
+    assert.match(id!, /^[0-9a-f]{8}$/);
+    assert.deepEqual(others, await ids(), 'the ids of the other groups stay');
+    assert.equal((await of({ ...zebra, osm: 'n7' }, { ...lamp, osm: 'n6' })).objects, id, 'the same places with other numbers');
+    for (const o of [[{ ...lamp, x: 1.5 }, zebra], [{ ...lamp, heading: 2 }, zebra], [lamp, { ...zebra, marked: false }], [lamp]]) assert.notEqual((await of(...o)).objects, id);
+  });
+
+  it('does not count the kinds of street objects that nothing draws yet', async () => {
+    const m = { ...manifest, objects: { level: 1, files: 'objects/{x}_{y}.json', tiles: [[0, 0, 0, 0, 2, 0], [1, 0, 0, 0, 1, 0]] } } as unknown as WorldManifest;
+    const file = (...objects: unknown[]) => JSON.stringify({ format: 'yourmap-objects', version: 1, objects });
+    const lamp = { kind: 'street-lamp', osm: 'n1', x: 1, z: 2, heading: 0.5 };
+    const others = OBJECT_KINDS.filter((kind) => kind !== 'street-lamp' && kind !== 'crossing').map((kind, i) => ({ kind, osm: `n${i + 10}`, x: i, z: 9, heading: 1, ...(kind === 'bus-stop' ? { shelter: true, bench: true } : {}) }));
+    assert.equal(others.length, 4);
+    await put('objects/0_0.json', file(lamp));
+    await put('objects/1_0.json', file());
+    const { groups } = await raceBuildOf(dir, m);
+    assert.ok(groups.objects);
+    // beside a lamp, and in a tile of their own
+    await put('objects/0_0.json', file(lamp, ...others));
+    await put('objects/1_0.json', file(...others));
+    assert.deepEqual((await raceBuildOf(dir, m)).groups, groups);
+  });
 
   it('names the block, what it covers and an id per group', async () => {
     const b = await raceBuildOf(dir, manifest);

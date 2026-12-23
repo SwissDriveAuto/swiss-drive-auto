@@ -337,7 +337,9 @@ test('cut, build, build again without it', async (t) => {
   assert.equal(m.attribution, `© swisstopo; ${OSM_CREDIT}`);
   assert.deepEqual(m.sources, plain.sources);
   assert.ok(plain.raceBuild?.[0]?.groups.roads);
-  assert.deepEqual(m.raceBuild, plain.raceBuild, 'the objects do not change how a race drives');
+  const { objects: objectsId, ...others } = m.raceBuild![0]!.groups;
+  assert.match(objectsId!, /^[0-9a-f]{8}$/);
+  assert.deepEqual(others, plain.raceBuild[0].groups, 'the ids of the other layers stay');
   assert.equal(m.objects!.tiles.reduce((s, x) => s + x[4]!, 0), 4);
   const [x, y] = m.objects!.tiles[0]!;
   const file = path.join(base.out, `objects/${x}_${y}.json`);
