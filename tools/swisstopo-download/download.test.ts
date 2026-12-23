@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { downloadFile } from './download.ts';
@@ -9,6 +8,7 @@ import { NATIONAL_HEIGHTS } from './profiles.ts';
 import { inflateRange, verifyZip } from './zip-check.ts';
 import type { PlannedFile } from './plan.ts';
 import { sha256FromMultihash } from './stac.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 const fast = { retries: 2, sleep: async () => {} };
 
@@ -18,7 +18,7 @@ function planned(name = 'tile_a.tif'): PlannedFile {
   return { dataset: 'd', collection: 'coll', item: 'item', itemDate: '2024-01-01T00:00:00Z', asset: name, href, size: b.length, sha256: sha256FromMultihash(multihash(b)), relPath: `coll/${name}` };
 }
 
-const tmp = () => mkdtemp(path.join(tmpdir(), 'vt-dl-'));
+const tmp = () => testFolder('vt-dl-');
 
 test('downloads, verifies and skips a complete file on the next run', async () => {
   const dir = await tmp();

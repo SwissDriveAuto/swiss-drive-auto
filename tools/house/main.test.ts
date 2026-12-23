@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { run } from './main.ts';
 import { SAMPLE_HOME_XML } from './test-helpers.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 function cli(argv: string[]): { code: number; out: string } {
   const lines: string[] = [];
@@ -16,7 +16,7 @@ function cli(argv: string[]): { code: number; out: string } {
 
 describe('house CLI', () => {
   it('runs import-sh3d → validate → build', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'vt-house-'));
+    const dir = testFolder('vt-house-');
     const xml = fileURLToPath(SAMPLE_HOME_XML);
     const imp = cli(['import-sh3d', xml, '--out', dir, '--anchor', '2600000,1200000']);
     assert.equal(imp.code, 0, imp.out);
@@ -42,7 +42,7 @@ describe('house CLI', () => {
   });
 
   it('writes checksums on request and keeps them current in later builds', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'vt-house-'));
+    const dir = testFolder('vt-house-');
     const read = () => JSON.parse(readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     cli(['import-sh3d', fileURLToPath(SAMPLE_HOME_XML), '--out', dir, '--anchor', '2600000,1200000']);
     assert.match(cli(['checksums', dir]).out, /build the package first/);
