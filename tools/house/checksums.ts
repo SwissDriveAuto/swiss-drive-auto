@@ -5,14 +5,17 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { FURNITURE_FILE } from './furniture.ts';
 import type { Manifest } from './types.ts';
 
-/** Optional furnishings next to the manifest. */
-const INTERIOR = 'interior.glb';
+/** Furnishings that a person made; when they are there, the furniture of the drawing is not used. */
+export const INTERIOR = 'interior.glb';
+
+const furnishings = (dir: string): string[] => [INTERIOR, FURNITURE_FILE].filter((f) => existsSync(path.join(dir, f))).slice(0, 1);
 
 /** The files a viewer reads: the plan, the floors, the roof, and the furnishings when there are any. */
 export function packageChecksums(dir: string, manifest: Manifest): NonNullable<Manifest['files']> {
-  const names = [manifest.plan, ...manifest.floors.map((f) => f.glb), ...(manifest.roof ? [manifest.roof.glb] : []), ...(existsSync(path.join(dir, INTERIOR)) ? [INTERIOR] : [])];
+  const names = [manifest.plan, ...manifest.floors.map((f) => f.glb), ...(manifest.roof ? [manifest.roof.glb] : []), ...furnishings(dir)];
   const files: NonNullable<Manifest['files']> = {};
   for (const name of names) {
     const rel = path.posix.normalize(name);

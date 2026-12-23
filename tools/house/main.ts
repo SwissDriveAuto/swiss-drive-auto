@@ -3,13 +3,15 @@
  * house — command-line tools for the private house package (plan.json,
  * manifest.json, build/). See docs/house-schema.md.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildHouse } from './build.ts';
-import { packageChecksums } from './checksums.ts';
+import { bytesText } from '../object/report.ts';
+import { INTERIOR, packageChecksums } from './checksums.ts';
+import { buildFurniture, FURNITURE_FILE, FURNITURE_GENERATOR, someOf } from './furniture.ts';
 import { readGlbInfo, writeGlb } from './gltf.ts';
-import { importSh3d, readInputs } from './import-sh3d.ts';
+import { importSh3d, readInputs, type ImportResult } from './import-sh3d.ts';
 import { readHouseSite } from './site.ts';
 import type { Manifest, Plan } from './types.ts';
 import { formatReport, validatePlan } from './validate.ts';
@@ -18,7 +20,8 @@ const USAGE = `Usage: house <command> [options]
 
 Commands:
   import-sh3d <file...> --out <dir> (--site <site.json> | --anchor <E,N>) [options]
-      Sweet Home 3D file(s) (.sh3d or Home.xml) -> <dir>/plan.json + <dir>/manifest.json.
+      Sweet Home 3D file(s) (.sh3d or Home.xml) -> <dir>/plan.json + <dir>/manifest.json,
+      and its furniture -> <dir>/furniture.glb.
       One multi-level file, or several single-floor files from the lowest floor up.
       --site <path>           Read the LV95 anchor and EGID from a site file (house.lv95_e/n, house.egid).
       --anchor <E,N>          LV95 anchor instead of --site.
@@ -30,6 +33,8 @@ Commands:
       --north-deg <deg>       North direction, clockwise from plan up. Default: the files' compass.
       --name <text>           Name stored in the manifest.
       --force                 Overwrite an existing plan.json.
+      --furniture-only        Only write furniture.glb; the package keeps its plan.json and manifest.json
+                              (needs no --site or --anchor).
 
   validate <dir|plan.json>
       Schema and geometry checks. Exit code 1 on errors.
@@ -81,6 +86,7 @@ function cmdImport(args: string[], log: (l: string) => void): number {
       'north-deg': { type: 'string' },
       name: { type: 'string' },
       force: { type: 'boolean', default: false },
+      'furniture-only': { type: 'boolean', default: false },
     },
   });
   if (positionals.length === 0) throw new Error('import-sh3d needs at least one input file');
@@ -95,12 +101,16 @@ function cmdImport(args: string[], log: (l: string) => void): number {
     const [e, n] = values.anchor.split(',').map((v) => Number(v.trim()));
     if (!Number.isFinite(e) || !Number.isFinite(n)) throw new Error('--anchor needs "E,N" in LV95 metres');
     anchor = { lv95_e: e!, lv95_n: n! };
+  } else if (values['furniture-only']) {
+    anchor = { lv95_e: 0, lv95_n: 0 }; // not written
   } else {
     throw new Error('import-sh3d needs --site <site.json> or --anchor <E,N>');
   }
   const out = values.out;
   const planFile = path.join(out, 'plan.json');
-  if (existsSync(planFile) && !values.force) throw new Error(`${planFile} exists; plan.json is the canonical source. Pass --force to overwrite it.`);
+  if (values['furniture-only']) {
+    if (!existsSync(planFile)) throw new Error(`${planFile} is missing; import the house first, without --furniture-only`);
+  } else if (existsSync(planFile) && !values.force) throw new Error(`${planFile} exists; plan.json is the canonical source. Pass --force to overwrite it, or --furniture-only to import only the furniture.`);
 
   const result = importSh3d(readInputs(positionals), {
     floorHeight: parseNumber(values['floor-height'], '--floor-height')!,
@@ -111,13 +121,55 @@ function cmdImport(args: string[], log: (l: string) => void): number {
     egid,
     name: values.name,
   });
+  if (values['furniture-only']) {
+    const plan = readJson(planFile) as Plan;
+    // on the floors of the package, which a person may have moved
+    const furniture = result.furniture.map((f) => ({ ...f, level: plan.levels.find((l) => l.id === f.level.id) ?? f.level }));
+    writeFurniture(out, { ...result, plan, furniture }, log);
+    const { manifest } = planPaths(out);
+    const old = existsSync(manifest) ? (readJson(manifest) as Manifest) : undefined;
+    if (old?.files) writeJson(manifest, { ...old, files: packageChecksums(out, old) });
+    return 0;
+  }
   mkdirSync(out, { recursive: true });
   writeJson(planFile, result.plan);
   writeJson(path.join(out, 'manifest.json'), result.manifest);
   for (const w of result.warnings) log(`warning ${w}`);
   const p = result.plan;
   log(`Imported ${p.levels.length} level(s), ${p.walls.length} walls, ${p.openings.length} openings, ${p.rooms?.length ?? 0} rooms -> ${out}`);
+  writeFurniture(out, result, log);
   return 0;
+}
+
+/** Whether this tool made the file, so it may replace or remove it. */
+function isOurs(file: string): boolean {
+  try {
+    return readGlbInfo(readFileSync(file)).json.asset.generator === FURNITURE_GENERATOR;
+  } catch {
+    return false;
+  }
+}
+
+/** Writes the furniture of the drawing, or removes that of an earlier import when there is none any more. */
+function writeFurniture(dir: string, { furniture, leftOut, plan }: ImportResult, log: (l: string) => void): void {
+  const file = path.join(dir, FURNITURE_FILE);
+  const made = buildFurniture(furniture, plan);
+  for (const n of made.notes) log(`warning ${n}`);
+  const reasons = new Map<string, string[]>();
+  for (const { name, reason } of [...leftOut, ...made.leftOut]) reasons.set(reason, [...(reasons.get(reason) ?? []), name]);
+  if (existsSync(file) && !isOurs(file)) {
+    log(`warning ${FURNITURE_FILE} was not made by this tool, so it stays as it is. Rename it to ${INTERIOR} to use it as your own furniture, and import again`);
+    return;
+  }
+  if (made.glb) {
+    writeFileSync(file, made.glb);
+    log(`Furniture: ${made.pieces} piece(s) of ${made.models} model(s), ${made.triangles} triangles, ${bytesText(made.glb.byteLength)} -> ${FURNITURE_FILE}`);
+    if (existsSync(path.join(dir, INTERIOR))) log(`note    ${INTERIOR} is there too. The map shows only that one, and it was not changed. Remove or rename it to see ${FURNITURE_FILE}`);
+  } else if (existsSync(file)) {
+    rmSync(file);
+    log(`Furniture: none; removed the ${FURNITURE_FILE} of an earlier import`);
+  }
+  for (const [reason, names] of reasons) log(`Left out ${names.length} piece(s): ${someOf(names)}: ${reason}`);
 }
 
 function cmdValidate(args: string[], log: (l: string) => void): number {

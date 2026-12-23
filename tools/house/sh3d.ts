@@ -77,7 +77,6 @@ export interface Sh3dMaterial {
   name: string;
   color?: string;
   texture?: Sh3dTexture;
-  shininess?: number;
 }
 
 /** A piece that stands in the house with a 3D model. */
@@ -97,8 +96,6 @@ export interface Sh3dFurniture extends Sh3dPiece {
   backFaces: boolean;
   /** The lines along the edges of the model are hidden. */
   hideEdges: boolean;
-  /** 0 to 1. */
-  shininess?: number;
   texture?: Sh3dTexture;
   materials: Sh3dMaterial[];
   /** Parts of the model were moved in the drawing (an open door, a bent arm). */
@@ -194,11 +191,10 @@ function furnitureOf(piece: Sh3dPiece, d: XmlNode, tag: string, version: number,
     backFaces: (flags & 1) !== 0,
     hideEdges: (flags & 2) !== 0,
     ...(looks ? {} : { color: undefined }),
-    shininess: looks ? num(d.shininess) : undefined,
     texture: looks ? textureOf(d) : undefined,
     materials: (looks ? list(d.material) : []).map(attributesOf).flatMap((m): Sh3dMaterial[] => {
       const name = str(m.key) ?? str(m.name);
-      return name ? [{ name, color: str(m.color), texture: textureOf(m), shininess: num(m.shininess) }] : [];
+      return name ? [{ name, color: str(m.color), texture: textureOf(m) }] : [];
     }),
     moved: list(d.transformation).length > 0,
     hidden,
