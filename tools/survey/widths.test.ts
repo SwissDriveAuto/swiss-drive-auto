@@ -22,19 +22,33 @@ const rowOf = (l: Line) => ({ uuid: l.id, objektart: l.kind ?? '6m Strasse', bel
 
 const box = (e0: number, n0: number, e1: number, n1: number): Polygon => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
 
+const AROUND: Rect = { minE: E - 2000, minN: N - 2000, maxE: E + 2000, maxN: N + 2000 };
+
 /** The widths of the lines, by id, as "width source"; `rect`: what the asking block reads. */
-function widths(lines: readonly Line[], areas: readonly (Polygon | [Polygon, MaskKind])[], rect: Rect = { minE: E - 2000, minN: N - 2000, maxE: E + 2000, maxN: N + 2000 }): Record<string, string> {
+function widths(lines: readonly Line[], areas: readonly (Polygon | [Polygon, MaskKind])[], rect: Rect = AROUND): Record<string, string> {
   const mask = new RoadMask();
   for (const a of areas) {
     const [polygon, kind] = (a.length === 2 && typeof a[1] === 'string' ? a : [a, 'road']) as [Polygon, MaskKind];
     mask.add(polygon, kind);
   }
+  return Object.fromEntries(measureOf(lines, mask, rect).widths(rect).map((w) => [w.uuid, `${w.width} ${w.source}`]));
+}
+
+/** The canton files (by number) that gave the widths; one area per file. */
+function sourcesOf(lines: readonly Line[], areas: readonly Polygon[], rect: Rect = AROUND): number[] {
+  const mask = new RoadMask();
+  for (const [i, a] of areas.entries()) mask.add(a, 'road', i);
+  const m = measureOf(lines, mask, rect);
+  m.widths(rect);
+  return [...m.used].sort();
+}
+
+function measureOf(lines: readonly Line[], mask: RoadMask, rect: Rect): RoadMeasure {
   const boxed = lines.map((l) => ({ l, es: l.at.map((p) => E + p[0]), ns: l.at.map((p) => N + p[1]) }));
-  const m = new RoadMeasure(rect, {
+  return new RoadMeasure(rect, {
     rows: (r) => boxed.filter(({ es, ns }) => Math.min(...es) <= r.maxE && Math.max(...es) >= r.minE && Math.min(...ns) <= r.maxN && Math.max(...ns) >= r.minN).map(({ l }) => rowOf(l)),
     mask: () => mask,
   });
-  return Object.fromEntries(m.widths(rect).map((w) => [w.uuid, `${w.width} ${w.source}`]));
 }
 
 test('a line gets the width of the road area around it, and its class limits hold', () => {
@@ -110,6 +124,48 @@ test('a bridge has the width of the road at its ends: of the narrower one, and o
   assert.equal(widths(lines, []).x, undefined);
   const narrow = [{ ...lines[2]!, kind: '4m Strasse' }, { ...lines[3]!, kind: '4m Strasse' }];
   assert.equal(widths([...lines.slice(0, 2), ...narrow], [areas[0]!, box(60, -2.9, 280, 2.9)]).x, '5.8 structure', 'one of two classes has the width of the narrower end');
+});
+
+test('without a measurement no rule changes a width: not between two roads, not on a bridge', () => {
+  const link: Line[] = [{ id: 'a', at: [[-200, 0], [0, 0]] }, { id: 's', kind: '3m Strasse', at: [[0, 0], [20, 0]] }, { id: 'b', at: [[20, 0], [220, 0]] }];
+  assert.deepEqual(widths(link, [box(0, 500, 200, 508)]), {}, 'survey elsewhere only');
+  // measured on one side: the narrower road beside is the one that decides, and it was not measured
+  assert.deepEqual(widths(link, [box(-220, -4.5, 0, 4.5)]), { a: '9 measured' });
+  assert.equal(widths(link, [box(-220, -3, 0, 3)]).s, '6 between', 'and here it was');
+  const bridge: Line[] = [{ id: 'a', kind: '10m Strasse', at: [[-200, 0], [0, 0]] }, { id: 'x', structure: 'Bruecke', at: [[0, 0], [30, 0]] }, { id: 'b', kind: '4m Strasse', at: [[30, 0], [230, 0]] }];
+  assert.deepEqual(widths(bridge, [box(-220, -5, 0, 5)]), { a: '10 measured' });
+});
+
+test('a short piece before a divided road keeps its width, also when the divided piece is as short', () => {
+  const lines: Line[] = [{ id: 'a', kind: '8m Strasse', at: [[-200, 0], [0, 0]] }, { id: 's', at: [[0, 0], [20, 0]] }, { id: 'd', divided: true, at: [[20, 0], [25, 0]] }, { id: 'b', kind: '8m Strasse', at: [[25, 0], [225, 0]] }];
+  assert.deepEqual(widths(lines, [box(-220, -4.8, 0, 4.8), box(25, -4.6, 245, 4.6)]), { a: '9.6 measured', b: '9.2 measured' });
+});
+
+test('a bridge that ends at a tunnel has the width of its own end, and so has the tunnel', () => {
+  const lines: Line[] = [
+    { id: 'a', at: [[-200, 0], [0, 0]] },
+    { id: 'x', structure: 'Bruecke', at: [[0, 0], [30, 0]] },
+    { id: 'y', kind: '4m Strasse', structure: 'Tunnel', at: [[30, 0], [60, 0]] },
+    { id: 'b', kind: '4m Strasse', at: [[60, 0], [260, 0]] },
+  ];
+  assert.deepEqual(widths(lines, [box(-220, -4, 0, 4), box(60, -2.5, 280, 2.5)]), { a: '8 measured', b: '5 measured', x: '8 structure', y: '5 structure' });
+  // a gallery before a tunnel is one tube with it
+  assert.deepEqual(widths(lines.map((l) => (l.id === 'x' ? { ...l, structure: 'Galerie' } : l)), [box(-220, -4, 0, 4), box(60, -2.5, 280, 2.5)]), { a: '8 measured', b: '5 measured', x: '5.6 structure', y: '5.6 structure' });
+  // a bridge between two tunnels has no road at its ends: the narrower tunnel counts
+  const valley: Line[] = [lines[0]!, { id: 't', structure: 'Tunnel', at: [[0, 0], [30, 0]] }, { id: 'x', structure: 'Bruecke', at: [[30, 0], [60, 0]] }, { id: 'u', structure: 'Tunnel', at: [[60, 0], [90, 0]] }, { id: 'b', at: [[90, 0], [290, 0]] }];
+  assert.deepEqual(widths(valley, [box(-220, -4, 0, 4), box(90, -3.7, 310, 3.7)]), { a: '8 measured', b: '7.4 measured', t: '8 structure', u: '7.4 structure', x: '7.4 structure' });
+});
+
+test('only the files of the stations that count are named: those of the lines asked for, also through a bridge or a short piece', () => {
+  const west: Rect = { ...AROUND, maxE: E + 190 };
+  const on: Line[] = [{ id: 'a', at: [[0, 0], [200, 0]] }, { id: 'b', at: [[200, 0], [600, 0]] }];
+  assert.deepEqual(sourcesOf(on, [box(-20, -4, 350, 4), box(350, -4, 620, 4)], west), [0], 'a file that starts 150 m after the line');
+  assert.deepEqual(sourcesOf(on, [box(-20, -4, 260, 4), box(260, -4, 620, 4)], west), [0, 1], 'and one that starts 60 m after it');
+  const bridge: Line[] = [{ id: 'a', at: [[-200, 0], [0, 0]] }, { id: 'x', structure: 'Bruecke', at: [[0, 0], [30, 0]] }, { id: 'b', at: [[30, 0], [230, 0]] }];
+  const middle: Rect = { ...AROUND, minE: E + 5, maxE: E + 25 };
+  assert.deepEqual(sourcesOf(bridge, [box(-220, -4, 0, 4), box(30, -3.7, 250, 3.7), box(-220, 50, 0, 58)], middle), [0, 1]);
+  const link: Line[] = [bridge[0]!, { id: 's', kind: '4m Strasse', at: [[0, 0], [20, 0]] }, { id: 'b', at: [[20, 0], [220, 0]] }];
+  assert.deepEqual(sourcesOf(link, [box(-220, -4, 0, 4), box(20, -3.7, 240, 3.7)], middle), [0, 1]);
 });
 
 test('two blocks that share a line give it the same width, whatever the order of the data', () => {
