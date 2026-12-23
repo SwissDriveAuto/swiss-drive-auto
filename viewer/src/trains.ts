@@ -5,9 +5,8 @@
  */
 import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, type Material, type Vector3 } from 'three';
 import type { CollisionWorld } from './collider.ts';
-import { placeOn, type Place, type RailNet } from './rail-paths.ts';
+import { placeOn, RAIL_TOP, sinkAt, type Place, type RailNet } from './rail-paths.ts';
 import { inTunnel, routeThrough, speedLimit, standAt, type Route } from './rail-routes.ts';
-import { RAIL_TOP } from './rail-tracks.ts';
 import { brakeAt, motionAt, runOver, type MotionRules, type Run } from './train-motion.ts';
 import { trainMaterial, trainModel, type TrainKind, type TrainModel } from './train-models.ts';
 
@@ -90,10 +89,12 @@ export class Train {
     this.placed = this.s;
     let at = this.s + this.model.length / 2;
     placeOn(this.route, at, a);
+    a.y -= sinkAt(this.route.spans, at);
     let dark = inTunnel(this.route, at);
     for (const c of this.cars) {
       at -= c.half * 2;
       placeOn(this.route, at, b);
+      b.y -= sinkAt(this.route.spans, at);
       const darkBack = inTunnel(this.route, at);
       const l = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) || 1;
       c.x = (a.x + b.x) / 2;
@@ -278,6 +279,8 @@ export class Trains implements CollisionWorld {
             const track = net.tracks[s.track]!;
             const at = standAt(track, { name: station.name, at: s.at, ...(s.platform ? { platform: s.platform } : {}) }, length);
             if (at === undefined || inTunnel(track, at - length / 2) || inTunnel(track, at + length / 2)) continue;
+            // it would close the road at a level crossing
+            if (track.spans.some(([from, to, on]) => on === 'street' && to > at - length / 2 - 5 && from < at + length / 2 + 5)) continue;
             const route = routeThrough(net, s.track, at);
             const t = new Train(kind, route, route.start);
             t.place();
