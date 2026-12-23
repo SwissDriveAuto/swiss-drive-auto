@@ -289,7 +289,7 @@ export class Tunnels {
     for (const b of this.active) {
       if (!insideOpening(b, x, h, z)) continue;
       const deck = b[6] + b[7] * ((x - b[0]) * b[2] + (z - b[1]) * b[3]);
-      if (!this.network.coversTunnel(x, z, h + 0.5, h, deck, true)) return true;
+      if (!this.network.coversTunnel(x, z, h + 1, h, deck, true)) return true;
     }
     return false;
   }

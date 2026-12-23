@@ -144,4 +144,35 @@ describe('levels over an underpass', () => {
     const { roads } = setup(3.2);
     for (const bank of [0.3, 0.8, 1.5]) assert.equal(roads.groundAt(0, HALF - 1, DECK + 0.7, DECK + bank), DECK, `a bank of ${bank} m`);
   });
+
+  it('does not fall to a junction inside the tunnel', () => {
+    const top = DECK + 3.5;
+    const file = {
+      format: 'yourmap-road-lines' as const, version: 1 as const,
+      lines: [
+        line(6, [-40, top, 0, 40, top, 0]),
+        line(3, [0, DECK, 20, 0, DECK, 0], { tunnel: {} }),
+        line(3, [0, DECK, 0, 0, DECK, -20], { tunnel: {} }),
+        line(3, [0, DECK, 0, 20, DECK, -10], { tunnel: {} }),
+      ],
+      junctions: [{ points: [0, DECK, 0, 2, DECK, 2, 2, DECK, -2, -2, DECK, -2, -2, DECK, 2] }],
+    };
+    const roads = RoadNetwork.fromFile(file);
+    for (let x = -4; x <= 4; x += 0.25) {
+      assert.ok(Math.abs(roads.groundAt(x, 0, top, top)! - top) < 1e-6, `on the road at x ${x}`);
+      assert.ok(Math.abs(roads.groundAt(x, 2.8, top, top)! - top) < 1e-6, `beside its middle at x ${x}`);
+    }
+    // on the hill, without a road on top
+    const hill = RoadNetwork.fromFile({ ...file, lines: file.lines.slice(1) });
+    assert.equal(hill.groundAt(0.5, 0, top, top), top);
+    assert.equal(hill.groundAt(0.5, 0, DECK, top), DECK);
+  });
+
+  it('keeps the car on the road into the mouth where a wider road passes over it', () => {
+    const top = DECK + 3.5;
+    const roads = new RoadNetwork([line(8, [-40, top, 0, 40, top, 0]), line(3, [0, DECK, 40, 0, DECK, 1])]);
+    // the bank between them is so high that the road above is not far over the ground
+    for (let z = 6; z > 1; z -= 0.25) assert.equal(roads.groundAt(0, z, DECK, top - 1), DECK, `at z ${z}`);
+    assert.equal(roads.groundAt(0, 2, top, top - 1), top, 'and the car above on its own');
+  });
 });
