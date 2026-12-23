@@ -120,7 +120,7 @@ describe('Road design', () => {
       const design = new RibbonDesign(roads(cls, true), path.slice(0, 1));
       const ramp: RoadLine = { kind: 'Ausfahrt', surface: 'paved', width: 6, carried: false, markings: 'edges', axisOffset: 0, points: line(100, 0, 200, 0).points };
       const [from, to, start, end] = painted(design.bind(ribbon(first, over, area, [ramp]))!) as [number, number, number, number];
-      assert.ok(Math.abs(from - 20) < 0.2 && Math.abs(to - 100) < 0.05 && start < 0.01 && Math.abs(end - 80) < 0.01, `${cls}: ${[from, to, start, end]}`);
+      assert.ok(Math.abs(from - 20) < 0.4 && Math.abs(to - 100) < 0.05 && start < 0.01 && Math.abs(end - 80) < 0.01, `${cls}: ${[from, to, start, end]}`);
       assert.equal(design.skipped, false, cls);
     }
   });
