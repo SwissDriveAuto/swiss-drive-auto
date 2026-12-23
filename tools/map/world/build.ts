@@ -29,6 +29,7 @@ import { TILE_FLAG_EMPTY, TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IM
 import type { JobMessage, JobReply } from './worker.ts';
 import { regionTest } from './region.ts';
 import { isFormat } from '../../lib/format-id.ts';
+import { OPEN_DATA_COLLECTION } from '../../lib/source-terms.ts';
 
 /** Bump when a job's output changes for the same inputs, so those jobs are rebuilt. */
 export const JOB_VERSIONS = { fill: 1, heights: 1, roads: 12, sheet: 1, terrain: 6, imagery: 1, buildings: 3, 'roads-tile': 6, far: 2, nav: 3, map: 4, border: 1, ground: 5, address: 2, dhm25: 1, 'roads-national': 13, 'address-national': 2 } as const;
@@ -186,7 +187,7 @@ function sourcesOf(open: OpenDataInfo | undefined, dataset: string, collection: 
   if (!open?.mixed) return [sourceOf(dataset, collection, tiles)];
   const swiss = tiles.filter((t) => t.entry.open !== 'all');
   const other = tiles.filter((t) => t.entry.open);
-  return [...(swiss.length ? [sourceOf(dataset, collection, swiss)] : []), ...(other.length ? [sourceOf(open.datasets[collection] ?? dataset, 'open-data', other)] : [])];
+  return [...(swiss.length ? [sourceOf(dataset, collection, swiss)] : []), ...(other.length ? [sourceOf(open.datasets[collection] ?? dataset, OPEN_DATA_COLLECTION, other)] : [])];
 }
 
 export async function buildWorld(opts: WorldBuildOptions): Promise<WorldBuildResult> {
@@ -736,6 +737,11 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const roads = layer(plan.layerLevel, 'roads/{x}_{y}.glb', roadCellsAll, 'roads', 'lines', (r) => (r.triangles as number) > 0);
   const roadLines = layer(plan.layerLevel, 'roads/lines/{x}_{y}.json', roadCellsAll, 'roads', 'lines', (r) => (r.lines as number) > 0);
   const sum = (l: WorldLayer | undefined, k: 4 | 5) => (l?.tiles ?? []).reduce((s, t) => s + t[k], 0);
+  const map = mapManifest(plan, state);
+  const tunnels = tunnelsManifest(plan, state);
+  const address = addressManifest(plan, state);
+  // everything made from the roads file: also the map with its places, the address line and terrain fitted to roads
+  const fromRoads = !!(roads || roadLines || groundTiles || map || tunnels || address) || [...plan.terrain.values()].some((t) => ((built(`terrain:${t.id}`)?.fitted as number | undefined) ?? 0) > 0);
   const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
   const manifest: WorldManifest = {
     format: WORLD_FORMAT,
@@ -762,7 +768,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
       ...sourcesOf(files.open, 'swissALTI3D', 'ch.swisstopo.swissalti3d', inArea(files.terrain)),
       ...sourcesOf(files.open, 'SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
       ...(buildings ? sourcesOf(files.open, 'swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`))) : []),
-      ...(files.roads[0] && (roads || groundTiles) ? sourcesOf(files.open, 'swissTLM3D', ROADS_COLLECTION, [files.roads[0]]) : []),
+      ...(files.roads[0] && fromRoads ? sourcesOf(files.open, 'swissTLM3D', ROADS_COLLECTION, [files.roads[0]]) : []),
       ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? sourcesOf(files.open, 'Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]]) : []),
       ...(files.boundaries[0] && state.jobs.border?.result.files.length ? [sourceOf('swissBOUNDARIES3D', BOUNDARIES_COLLECTION, [files.boundaries[0]])] : []),
       ...(plan.national && state.jobs.dhm25 && files.heightsNational[0] ? [sourceOf('DHM25', DHM25_COLLECTION, [files.heightsNational[0]])] : []),
@@ -770,12 +776,9 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     attribution: files.open?.attribution ?? ATTRIBUTION,
   };
   // other open data in swisstopo's formats: the sources by their own names
-  if (files.open && !files.open.mixed) manifest.sources = manifest.sources.map((s) => ({ ...s, dataset: files.open!.datasets[s.collection] ?? s.dataset, collection: 'open-data' }));
-  const map = mapManifest(plan, state);
+  if (files.open && !files.open.mixed) manifest.sources = manifest.sources.map((s) => ({ ...s, dataset: files.open!.datasets[s.collection] ?? s.dataset, collection: OPEN_DATA_COLLECTION }));
   if (map) manifest.map = map;
-  const tunnels = tunnelsManifest(plan, state);
   if (tunnels) manifest.tunnels = tunnels;
-  const address = addressManifest(plan, state);
   if (address) manifest.address = address;
   return writeMergedManifest(out, manifest);
 }
