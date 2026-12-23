@@ -32,6 +32,8 @@ const BED = { top: 1.65, foot: 2.6, depth: 0.45 } as const;
 const DECK = { half: 2.3, depth: 1.1 } as const;
 /** Metres along the track of one repeat of the texture (8 sleepers), and across. */
 const REPEAT = 4.8;
+/** No grass this near to the middle of a track, m: beyond it the ballast is under the ground. */
+export const BALLAST_HALF = 2.4;
 const RAIL = { half: 0.036, foot: 0.07 } as const;
 const GAUGE = 1.435;
 const NARROW_GAUGE = 1;

@@ -31,6 +31,11 @@ describe('rail paths in the viewer', () => {
     assert.throws(() => checkRails({ format: 'yourmap-tunnels', version: 1, paths: [], stations: [] }));
   });
 
+  it('says where the ballast lies, for the grass', () => {
+    const net = new RailNet([file([path([[0, 0], [100, 0], [200, 0], [300, 0]], { spans: [[100, 200, 'bridge']] })])]);
+    assert.deepEqual([[50, 2], [50, 3], [150, 0], [299, -2], [303, 0], [4000, 0]].map(([x, z]) => net.onBallast(x!, z!, 2.4)), [true, false, false, true, false, false]);
+  });
+
   it('comes down to a street, and is level with it over its whole width', () => {
     const at = [80, 90, 95, 100, 108, 114].map((d) => sinkAt([[100, 108, 'street'], [200, 300, 'tunnel']], d));
     assert.deepEqual([at[0], at[1]], [0, 0]);
