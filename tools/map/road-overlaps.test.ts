@@ -197,6 +197,20 @@ describe('roads that overlap where they join', () => {
     for (let e = 110; e < 300; e += 5) assert.ok(at(n, 'Ausfahrt', e)!.h > 499.3, `${at(n, 'Ausfahrt', e)!.h} at ${e}`);
   });
 
+  it('does not move a carriageway: not the one that a ramp goes on as, nor one that leaves another', () => {
+    // the ramp ends 40 m past its taper, 2 m above its own ground, and an expressway goes on from it
+    const low = (e: number, n: number): number => (n < N - 10.6 ? 500 - 2 * Math.min(1, Math.max(0, (e - E - 10) / 30)) : 500);
+    const points = [0, 20, 40, 60, 100, 200, 300].map((e): P => [e, e <= 40 ? -12 : -12 - (e - 40) * 0.12, 500]);
+    const [ramp, road] = [points.slice(0, 5), points.slice(4)];
+    const start = [...carriageway, connector([0, 0, 500], [0, -12, 500])];
+    const [n, alone] = [net([...start, feature('Ausfahrt', ramp), feature('Autostrasse', road)], low), net([feature('Ausfahrt', ramp), feature('Autostrasse', road)], low)];
+    for (let e = 102; e < 290; e += 4) assert.ok(Math.abs(at(n, 'Autostrasse', e)!.h - at(alone, 'Autostrasse', e)!.h) < 0.02, `at ${e}: ${at(n, 'Autostrasse', e)!.h}`);
+    // an expressway instead of the ramp comes to its own heights within 60 m of its taper
+    const fork = net([...start, feature('Autostrasse', points)], low);
+    const own = net([feature('Autostrasse', points)], low);
+    for (let e = 115; e < 290; e += 4) assert.ok(Math.abs(at(fork, 'Autostrasse', e)!.h - at(own, 'Autostrasse', e)!.h) < 0.02, `fork at ${e}: ${at(fork, 'Autostrasse', e)!.h}`);
+  });
+
   it('takes the cross-fall of the carriageway where only that differs', () => {
     // the ground falls away across the ramp, level with the carriageway at the ramp's middle
     const middle = (e: number): number => N - 12 - Math.max(0, e - E - 100) * 0.12;

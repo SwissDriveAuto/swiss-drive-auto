@@ -956,6 +956,8 @@ function pinProfiles(net: RoadNetwork, dense: Dense[], through: Map<NetNode, [Li
   });
 }
 
+/** The carriageways of motorways and expressways: they keep their heights beside another road; where two of them join, the one comes to the other over RAMP_REACH only. */
+const CARRIAGEWAYS = new Set(['Autobahn', 'Autostrasse']);
 /** Motorways, expressways and their ramps, also those of an import; access roads are in it by `RoadLine.motorway`. */
 const MOTORWAY_KINDS = new Set(['Autobahn', 'Autostrasse', 'Einfahrt', 'Ausfahrt', 'Raststaette']);
 
@@ -973,14 +975,16 @@ const RAMP_REACH = 60;
  */
 function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: readonly Taper<RoadLine>[], madeFrom: ReadonlyMap<RoadLine, number[]>, through: ReadonlyMap<NetNode, [LineEnd, LineEnd][]>, next: ReadonlyMap<string, LineEnd>): void {
   const ofMotorway = new Set([...madeFrom].flatMap(([src, made]) => (src.motorway || MOTORWAY_KINDS.has(src.kind) ? made : [])));
-  const fixed = new Set(tapers.flatMap((t) => t.pieces.flatMap((p) => madeFrom.get(p) ?? [])));
+  const laid = new Set(tapers.flatMap((t) => t.pieces.flatMap((p) => madeFrom.get(p) ?? [])));
+  /** The lines that no way back goes on into: the tapers, and the carriageways. */
+  const fixed = new Set([...laid, ...net.lines.flatMap((l, i) => (CARRIAGEWAYS.has(l.kind) ? [i] : []))]);
   /** Keeps a road on the surface of `hosts`, and of what they go on as, where it starts on it (road-overlaps.ts). */
   const follow = (end: LineEnd, hosts: readonly number[], from = 0, on = true, others?: (chain: readonly number[]) => Others): void => {
     const all = new Set(hosts.flatMap((line) => [true, false].flatMap((atStart) => chainFrom(net, { line, atStart }, FOLLOW_MAX + net.lines[line]!.length, new Set(), (e) => next.get(endId(e))).map((c) => c.line))));
     all.delete(end.line);
     // what they go on as may be a ramp or a taper itself
     if (on) for (const h of all) if (tailOf.has(h)) settle(tailOf.get(h)!);
-    if (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h))) followOverlap(net, dense, base, { end, hosts: [...all], from, on, others }, fixed);
+    if (!CARRIAGEWAYS.has(net.lines[end.line]!.kind) && (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h)))) followOverlap(net, dense, base, { end, hosts: [...all], from, on, others }, fixed);
   };
   const lay = (t: Taper<RoadLine>): void => {
     const hosts = t.hosts.flatMap((h) => madeFrom.get(h) ?? []);
@@ -1036,8 +1040,9 @@ function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: read
       const met = ends.filter((e) => pieces.includes(e.line));
       const run: Chain = pieces.map((line) => ({ line, forward: true }));
       // a motorway's piece too short to come back on goes on into the next ones
-      if (met.length === 1 && ofMotorway.has(pieces[0]!)) lengthen(run, met[0]!);
-      const soft = ofMotorway.has(pieces[0]!) ? met.map((e) => clearOf(net, base, e.atStart ? run : run.map(({ line, forward }) => ({ line, forward: !forward })).reverse(), level(own, run.map((c) => c.line)), 0, RETURN_MAX)) : undefined;
+      const isRamp = ofMotorway.has(pieces[0]!) && !CARRIAGEWAYS.has(net.lines[pieces[0]!]!.kind);
+      if (met.length === 1 && isRamp) lengthen(run, met[0]!);
+      const soft = isRamp ? met.map((e) => clearOf(net, base, e.atStart ? run : run.map(({ line, forward }) => ({ line, forward: !forward })).reverse(), level(own, run.map((c) => c.line)), 0, RETURN_MAX)) : undefined;
       if (met.length) bringRun(run.map((c) => ({ ...c, road: net.lines[c.line]!, dense: dense[c.line]! })), met, soft);
     }
     // where the ramp and its road still overlap past the taper, they stay one surface
@@ -1052,7 +1057,7 @@ function layTapers(net: RoadNetwork, dense: Dense[], base: Heights, tapers: read
   /** The other roads that a run may lie level with: not those it leaves, nor what it goes on as. The ramps that leave them too count once they have parted (`follow` takes care of them before). */
   const level = (own: readonly Taper<RoadLine>[], run: readonly number[]): Others => {
     const hosts = own.flatMap((t) => t.hosts);
-    const not = new Set([...run, ...fixed]);
+    const not = new Set([...run, ...laid]);
     for (const h of hosts.flatMap((h) => madeFrom.get(h) ?? [])) for (const atStart of [true, false]) for (const c of chainFrom(net, { line: h, atStart }, RETURN_MAX + net.lines[h]!.length, new Set(), (e) => next.get(endId(e)))) not.add(c.line);
     const beside = new Set(hosts.flatMap((h) => byHost.get(h) ?? []).flatMap((o) => madeFrom.get(o.t.tail) ?? []));
     for (const i of run) for (const n of net.lines[i]!.nodes) if (net.nodes[n]?.kind === 'join') for (const e of net.nodes[n]!.ends) not.add(e.line);
