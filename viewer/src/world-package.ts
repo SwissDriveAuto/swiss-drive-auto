@@ -599,7 +599,8 @@ export class WorldStreamer implements Scenery {
     this.roads.name = 'roads';
     this.root.add(this.roads);
     this.roadMats = createRoadMaterials(opts.renderer.capabilities.getMaxAnisotropy());
-    snowOn(this.roofMat, { rims: true });
+    // (bound to the shared amount here: with the facades shown, no tile brings this material to `Graphics`)
+    opts.graphics.snowOn(this.roofMat, { rims: true });
     this.facadeMats = createFacadeMaterials(opts.renderer.capabilities.getMaxAnisotropy(), (m) => opts.graphics.fadeAtEdge(m));
     const m = this.manifest;
     this.origin = m.origin;
