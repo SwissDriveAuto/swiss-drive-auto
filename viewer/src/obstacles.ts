@@ -49,6 +49,8 @@ const SPECS = {
   streetFurniture: {},
   /** What stands in the middle of a roundabout: the trees and the mound (roundabouts.ts). */
   roundabouts: { free: (o) => (o.roadHumps ? STANDS : GONE) },
+  /** Speed tables, humps, bumps and cushions on the road (speed-tables.ts): `solid` ones lift the vehicle. */
+  speedTables: { free: (o) => (o.roadHumps ? STANDS : GONE) },
   /** They keep the vehicle on the bridge in every race. */
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
   /** The walls beside the roads keep the vehicle on the road too (walls.ts). The default for races: with `arcade: GONE` an arcade race has none. */

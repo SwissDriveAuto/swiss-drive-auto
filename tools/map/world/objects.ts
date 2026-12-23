@@ -9,7 +9,7 @@ import { distance, footOf, placeOn, type P } from '../../lib/polyline.ts';
 import { MATCH_ANGLE, type MappedObject } from '../../osm-additions/format.ts';
 import { pointInPolygon } from '../../house/geometry.ts';
 import { directionAt, pointAt, projectOnLine, type NetLine } from '../road-network.ts';
-import { OBJECT_KINDS, type MapObject, type ObjectKind } from './objects-format.ts';
+import { CALMING, isCalming, OBJECT_KINDS, type CalmingKind, type MapObject, type ObjectKind } from './objects-format.ts';
 
 /** A crossing is moved at most this far to the middle of its road, m. */
 export const CROSSING_REACH = 8;
@@ -33,6 +33,16 @@ const LIGHT_REACH = 25;
 const LIGHT_ON = 8;
 /** The lane of a light can lie this far beyond the drawn edge of its road, m. */
 const LANE_REACH = 6;
+/** A speed table this near to where roads meet is the whole junction, m: its ramps are on each road that leads there. */
+const IN_JUNCTION = 3;
+/** A raised junction reaches at most this far along a road, m: roads that part at a sharp angle have a long junction. */
+const JUNCTION_REACH = 14;
+/** The flat of a table begins this far before the junction, m. */
+const BEFORE_JUNCTION = 0.5;
+/** The middle of a crossing is this far before a junction, m (half its bars, viewer/src/street-life.ts `ZEBRA`). */
+const CLEAR_CROSSING = 1.6;
+/** Two cushions lie side by side on a road of this width, m: one for each direction. */
+const TWO_CUSHIONS = 5;
 /**
  * How each kind stands beside the road. `clear`: the room it needs beside the drawn width, m. `pushes`: how often it is
  * moved off a road, as beyond one there can be another. `looks`: what it turns to when OpenStreetMap has no direction.
@@ -80,8 +90,10 @@ interface Placed {
   o: MappedObject;
   at: P;
   heading?: number;
-  /** The drawn road a crossing is on. */
+  /** The drawn road a crossing or a speed table is on. */
   line?: NetLine;
+  /** The size of a speed table and the like. */
+  size?: Required<Pick<MapObject, 'length' | 'width' | 'height'>> & Pick<MapObject, 'guessed'>;
 }
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
@@ -153,8 +165,56 @@ function roadOf(o: MappedObject, open: readonly NetLine[], sources: Placing['sou
 function crossing(o: MappedObject, open: readonly NetLine[], sources: Placing['sources']): Placed | LeftOut {
   const on = roadOf(o, open, sources);
   if (typeof on === 'string') return on;
-  // (rounded first: a road that runs north has 0, not π)
-  return { o, at: pointAt(on.line, on.s), heading: cm(bearing(directionAt(on.line, on.s)) % HALF_TURN) % cm(HALF_TURN), line: on.line };
+  return { o, at: pointAt(on.line, on.s), heading: alongRoad(directionAt(on.line, on.s)), line: on.line };
+}
+
+/** Along a road, 0 to π (rounded first: a road that runs north has 0, not π). */
+const alongRoad = (dir: P): number => cm(bearing(dir) % HALF_TURN) % cm(HALF_TURN);
+
+/**
+ * A speed table and the like on the middle of its drawn road, from edge to edge. In a junction a table is the whole
+ * junction: a piece along each road there, whose ramp lies outside of it (they overlap, and the viewer takes the higher
+ * one). Near a junction it lies before it, as the crossing on it does. A cushion leaves room beside it: two on a wide road.
+ */
+function calming(o: MappedObject & { kind: CalmingKind }, open: readonly NetLine[], sources: Placing['sources']): Placed[] | LeftOut {
+  const on = roadOf(o, open, sources);
+  if (typeof on === 'string') return on;
+  const { line } = on;
+  const spec = CALMING[o.kind];
+  const guessed = (['length', 'width', 'height'] as const).filter((k) => o[k] === undefined && (k !== 'width' || 'width' in spec));
+  const size = (length: number, width: number): Placed['size'] => ({ length: cm(length), width: cm(width), height: o.height ?? spec.height, ...(guessed.length ? { guessed } : {}) });
+  const length = o.length ?? spec.length;
+  if ('width' in spec) {
+    const width = o.width ?? spec.width;
+    const at = pointAt(line, on.s);
+    const dir = directionAt(line, on.s);
+    const aside = 2 * line.hw >= TWO_CUSHIONS ? [line.hw / 2, -line.hw / 2] : [0];
+    return aside.map((u) => ({ o, at: [at[0] + dir[1] * u, at[1] - dir[0] * u], heading: alongRoad(dir), line, size: size(length, width) }));
+  }
+  const last = on.s > line.length / 2;
+  const node = line.nodes[last ? 1 : 0];
+  const arms = node < 0 ? [] : open.filter(isStreet).flatMap((l) => l.nodes.flatMap((n, end) => (n === node ? [{ l, end }] : [])));
+  const trim = line.trim[last ? 1 : 0];
+  let { s } = on;
+  if (arms.length > 2) {
+    const away = last ? line.length - s : s;
+    if (o.kind === 'speed-table' && o.length === undefined && away <= IN_JUNCTION) {
+      return arms.map(({ l, end }): Placed => {
+        const ramp = CALMING['speed-table'].ramp;
+        const flat = Math.min(JUNCTION_REACH, l.length - ramp, Math.max(l.trim[end]!, ...arms.map((a) => (a.l === l ? 0 : a.l.hw))) + BEFORE_JUNCTION);
+        const [from, to] = [-ramp, Math.max(flat, 0) + ramp];
+        const [a, b] = [pointAt(l, end ? l.length : 0), pointAt(l, end ? l.length - to : to)];
+        const dir: P = [(b[0] - a[0]) / to, (b[1] - a[1]) / to];
+        const middle = (from + to) / 2;
+        return { o, at: [a[0] + dir[0] * middle, a[1] + dir[1] * middle], heading: alongRoad(dir), line: l, size: size(to - from, 2 * l.hw) };
+      });
+    }
+    // (the middle, where the crossing is, is clear of the junction)
+    const least = trim + CLEAR_CROSSING;
+    if (away < least && line.length > least) s = last ? line.length - least : least;
+  }
+  const dir = directionAt(line, s);
+  return [{ o, at: pointAt(line, s), heading: alongRoad(dir), line, size: size(length, 2 * line.hw) }];
 }
 
 const inBuilding = (at: P, buildings: readonly Polygon[]): boolean => buildings.some(([outer, ...holes]) => pointInPolygon([...at], outer!) && !holes.some((h) => pointInPolygon([...at], h)));
@@ -314,28 +374,28 @@ export function placeObjects({ rect, origin, objects, lines, sources, buildings 
   const order = [...objects].sort((a, b) => OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) || Number(b.marked) - Number(a.marked) || byId(a, b));
   const placed: Placed[] = [];
   for (const o of order) {
-    const r = o.kind === 'crossing' ? crossing(o, open, sources) : o.kind === 'traffic-light' ? light(o, open, sources, buildings) : beside(o, open, buildings);
+    const r = isCalming(o.kind) ? calming({ ...o, kind: o.kind }, open, sources) : o.kind === 'crossing' ? crossing(o, open, sources) : o.kind === 'traffic-light' ? light(o, open, sources, buildings) : beside(o, open, buildings);
     if (typeof r === 'string') leave(o, r);
-    else placed.push({ ...r, at: [cm(r.at[0]), cm(r.at[1])] });
+    else placed.push(...[r].flat().map((p): Placed => ({ ...p, at: [cm(p.at[0]), cm(p.at[1])] })));
   }
   const out: MapObject[] = [];
-  // the crossings that stay, also those beyond the edge: the next tile decides the same
-  const crossings: Placed[] = [];
+  // the crossings and speed tables that stay, also those beyond the edge: the next tile decides the same
+  const onRoad: Placed[] = [];
   for (const p of placed) {
-    if (p.o.kind === 'crossing') {
-      // (two roads that meet have one each, close together)
-      if (crossings.some((q) => distance(p.at, q.at) < ONE_CROSSING && angleBetween(p.heading!, q.heading!) <= PARALLEL && sameRoad(p.line!, q.line!))) {
+    if (p.line) {
+      // (two roads that meet have one each, close together; the pieces of one junction belong together)
+      if (onRoad.some((q) => q.o.kind === p.o.kind && q.o.osm !== p.o.osm && distance(p.at, q.at) < ONE_CROSSING && angleBetween(p.heading!, q.heading!) <= PARALLEL && sameRoad(p.line!, q.line!))) {
         leave(p.o, 'double');
         continue;
       }
-      crossings.push(p);
+      onRoad.push(p);
     }
     if (!inside(p.at)) continue;
     const c = of(p.o);
     c.placed++;
     if (distance(p.at, [p.o.e, p.o.n]) > 0.1) c.moved++;
     if (p.o.marked === false) c.unmarked = (c.unmarked ?? 0) + 1;
-    out.push({ kind: p.o.kind, osm: p.o.osm, x: cm(p.at[0] - origin.e0), z: cm(origin.n0 - p.at[1]), ...(p.heading === undefined ? {} : { heading: cm(p.heading) }), ...(p.o.marked === false ? { marked: false as const } : {}), ...(p.o.shelter ? { shelter: true as const } : {}), ...(p.o.bench ? { bench: true as const } : {}) });
+    out.push({ kind: p.o.kind, osm: p.o.osm, x: cm(p.at[0] - origin.e0), z: cm(origin.n0 - p.at[1]), ...(p.heading === undefined ? {} : { heading: cm(p.heading) }), ...(p.o.marked === false ? { marked: false as const } : {}), ...(p.o.shelter ? { shelter: true as const } : {}), ...(p.o.bench ? { bench: true as const } : {}), ...p.size });
   }
   return { objects: out, counts };
 }

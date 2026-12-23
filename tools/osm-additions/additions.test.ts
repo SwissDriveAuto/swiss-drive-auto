@@ -93,12 +93,30 @@ test('a crossing near a junction belongs to the road whose node it is; what is o
   const cut = additionsOf(map, [row('main', [[-100, 0], [100, 0]]), row('side', [[0, 0], [0, 100]])], RECT);
   assert.deepEqual(cut.objects.map((o) => [o.kind, o.osm, o.uuid, o.direction, o.marked]), [['crossing', 'n4', 'side', 0, true], ['crossing', 'n6', 'main', 90, false], ['street-lamp', 'n15', null, 135, null]]);
   const none = { kept: 0, matched: 0, dropped: {} };
-  assert.deepEqual(cut.stats, { 'traffic-light': none, bench: none, fountain: none, 'bus-stop': none, crossing: { kept: 2, matched: 2, dropped: { 'no-road': 2, tunnel: 1 } }, 'street-lamp': { kept: 1, matched: 0, dropped: { tunnel: 1 } } });
+  assert.deepEqual(cut.stats, { 'speed-table': none, 'speed-hump': none, 'speed-bump': none, 'speed-cushion': none, 'traffic-light': none, bench: none, fountain: none, 'bus-stop': none, crossing: { kept: 2, matched: 2, dropped: { 'no-road': 2, tunnel: 1 } }, 'street-lamp': { kept: 1, matched: 0, dropped: { tunnel: 1 } } });
 });
 
 test('paint and compass directions from the tags', () => {
   assert.deepEqual([{}, { crossing: 'traffic_signals' }, { crossing: 'unmarked' }, { crossing: 'unmarked', 'crossing:markings': 'zebra' }, { crossing: 'uncontrolled', 'crossing:markings': 'no' }].map((t) => isMarked(t as Tags)), [true, true, false, true, false]);
   assert.deepEqual(['N', 'ssw', '90', '360', '370', 'forward', undefined].map(compassOf), [0, 202.5, 90, 0, null, null, null]);
+});
+
+test('speed tables, humps, bumps and cushions: points and short stretches of a street, with the sizes that are mapped', () => {
+  const table = { traffic_calming: 'table' };
+  const map = osm(
+    { 1: [-100, 0], 2: [-60, 0, { ...CROSSING, ...table, length: '6 m', height: '10 cm' }], 3: [-40, 0, { traffic_calming: 'hump' }], 4: [-20, 0, { traffic_calming: 'bump;chicane' }], 5: [0, 0, { traffic_calming: 'cushion', width: '1.9', height: '3' }], 6: [20, 0, { traffic_calming: 'chicane' }], 7: [30, 0], 8: [42, 0], 9: [100, 0], 10: [0, 50, table], 11: [-50, -50], 12: [0, -50, table], 13: [50, -50] },
+    [street(20, [1, 2, 3, 4, 5, 6, 7]), street(21, [7, 8], table), street(22, [8, 9], table), street(23, [11, 12, 13], { tunnel: 'yes' })],
+  );
+  const cut = additionsOf(map, [row('main', [[-100, 0], [100, 0]])], RECT);
+  assert.deepEqual(cut.objects.map(({ kind, osm: id, e, uuid, direction, length, width, height }) => [kind, id, e - E, uuid, direction, length, width, height]), [
+    ['crossing', 'n2', -60, 'main', 90, undefined, undefined, undefined],
+    ['speed-table', 'n2', -60, 'main', 90, 6, undefined, 0.1],
+    ['speed-table', 'w21', 36, 'main', 90, 12, undefined, undefined],
+    ['speed-hump', 'n3', -40, 'main', 90, undefined, undefined, undefined],
+    ['speed-bump', 'n4', -20, 'main', 90, undefined, undefined, undefined],
+    ['speed-cushion', 'n5', 0, 'main', 90, undefined, 1.9, undefined],
+  ]);
+  assert.deepEqual(cut.stats['speed-table'], { kept: 2, matched: 2, dropped: { long: 1, 'no-road': 1, tunnel: 1 } });
 });
 
 // ------------------------------------------------------------------ parking and squares
@@ -361,6 +379,35 @@ test('two roads that meet keep a crossing each, and one that is left out takes n
     const both = [{ ...RECT, maxE: E + edge }, { ...RECT, minE: E + edge }].flatMap((rect) => place([EAST], row3, { rect }).objects.map((o) => o.osm));
     assert.deepEqual(both, ['n1', 'n3'], `edge at ${edge}`);
   }
+});
+
+test('a speed table lies across its whole drawn road, with the usual size where none is mapped', () => {
+  const on = { uuid: 'east', direction: 90 };
+  const r = place([EAST], [at('speed-table', 1, -60, 2, on), at('speed-hump', 2, -20, 0, { ...on, length: 5, height: 0.1 }), at('speed-cushion', 3, 20, 0, on)]);
+  assert.deepEqual(r.objects, [
+    { kind: 'speed-table', osm: 'n1', x: -60, z: 0, heading: 1.57, length: 8, width: 7, height: 0.08, guessed: ['length', 'height'] },
+    { kind: 'speed-hump', osm: 'n2', x: -20, z: 0, heading: 1.57, length: 5, width: 7, height: 0.1 },
+    // one for each direction, with room beside it
+    { kind: 'speed-cushion', osm: 'n3', x: 20, z: 1.75, heading: 1.57, length: 4.5, width: 1.8, height: 0.07, guessed: ['length', 'width', 'height'] },
+    { kind: 'speed-cushion', osm: 'n3', x: 20, z: -1.75, heading: 1.57, length: 4.5, width: 1.8, height: 0.07, guessed: ['length', 'width', 'height'] },
+  ]);
+  assert.deepEqual(place([row('small', [[-150, 0], [150, 0]], { objektart: '3m Strasse' })], [at('speed-cushion', 3, 20, 0, { uuid: 'small', direction: 90 })]).objects.map((o) => o.z), [0], 'one in the middle of a narrow road');
+  // two carriageways drawn as one road
+  assert.deepEqual(place([EAST], [at('speed-table', 1, 0, 3, on), at('speed-table', 2, 1, -3, on)]).counts['speed-table'], { placed: 1, moved: 1, left: { double: 1 } });
+});
+
+test('a speed table in a junction is the whole junction, one near it lies before it with its crossing', () => {
+  const rows = [row('west', [[-150, 0], [0, 0]]), row('east', [[0, 0], [150, 0]]), row('north', [[0, 0], [0, 150]])];
+  const raised = place(rows, [at('speed-table', 1, 1, 0, { uuid: 'east', direction: 90 })]).objects;
+  assert.deepEqual(raised.map((o) => [o.osm, o.heading]), [['n1', 1.57], ['n1', 1.57], ['n1', 0]]);
+  for (const o of raised) {
+    // from a ramp behind the middle of the junction to one outside of it
+    const from = Math.hypot(o.x, o.z) - o.length! / 2;
+    assert.ok(Math.abs(from + 1.5) < 0.02 && from + o.length! > 3 + 1.5, JSON.stringify(o));
+  }
+  const near = place(rows, [at('speed-table', 1, 4, 0, { uuid: 'east', direction: 90 })]).objects;
+  assert.equal(near.length, 1);
+  assert.ok(near[0]!.x > 4 && near[0]!.x < 12, `${near[0]!.x}`);
 });
 
 test('a lamp stands beside the drawn road and looks at it, or where OpenStreetMap says; not in a building', () => {

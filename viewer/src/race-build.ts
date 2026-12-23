@@ -19,7 +19,7 @@ export const UNKNOWN_BLOCK = '?';
 
 /**
  * In which races a group counts. The `ground` layer says where the trees stand, and the parked cars and lamps of
- * realistic races: it counts where one can hit them. The street `objects` are the mapped lamps, traffic lights, benches, fountains and bus stops, and move the parked cars.
+ * realistic races: it counts where one can hit them. The street `objects` are the mapped lamps, traffic lights, benches, fountains, bus stops and speed tables, and move the parked cars.
  */
 export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>> = {
   roads: () => true,
