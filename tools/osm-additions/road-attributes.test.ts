@@ -1,6 +1,7 @@
 /** Lanes, widths and directions of OpenStreetMap roads on the lines of swissTLM3D, on made-up streets. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseGpkgLines } from '../map/geopackage.ts';
 import { gpkgLine } from '../map/test-helpers.ts';
 import { LocalMap } from '../osm-import/features.ts';
 import type { OsmExtract, Tags } from '../osm-import/pbf.ts';
@@ -68,6 +69,53 @@ test('a line takes a value when most of it found its road; gaps and short odd pi
   assert.deepEqual([got.p0!.share > 0.9, got.p1!.share, got.p3!.share], [true, 0, 0]);
   const half = attributes(osm({ 1: lanes(2, 0, 100) }), [rows[0]!]);
   assert.equal(half.p0, undefined, 'a third of the line');
+});
+
+test('pieces that take turns stay as they are mapped, in whatever order and direction the block sees them', () => {
+  const lanes = (n: number, a: number, b: number) => [{ highway: 'primary', lanes: String(n) }, [[a, 0], [b, 0]]] as const;
+  const map = osm({ 1: lanes(2, 0, 400), 2: lanes(3, 400, 480), 3: lanes(2, 480, 560), 4: lanes(3, 560, 960) });
+  const rows = [[0, 400], [400, 480], [480, 560], [560, 960]].map(([a, b], i) => row(`p${i}`, [[a!, 0], [b!, 0]], { objektart: '10m Strasse' }));
+  for (const order of [rows, [...rows].reverse()]) {
+    const got = attributes(map, order);
+    assert.deepEqual([0, 1, 2, 3].map((i) => got[`p${i}`]?.lanes), [2, 3, 2, 3]);
+  }
+});
+
+test('a filled gap has the directions of the road beside it, also where its line is drawn the other way', () => {
+  const pieces: [number, number][] = [[0, 300], [300, 400], [700, 400], [700, 1000]];
+  const around = (tags: Tags) => {
+    const road = (a: number, b: number) => [{ highway: 'primary', ...tags }, [[a, 0], [b, 0]]] as const;
+    // nothing is mapped from 300 to 700
+    const rows = pieces.map(([a, b], i) => row(`p${i}`, [[a, 0], [b, 0]], { objektart: '10m Strasse' }));
+    return [rows, [...rows].reverse()].map((order) => {
+      const got = attributes(osm({ 1: road(0, 300), 2: road(700, 1000) }), order);
+      return pieces.map((_, i) => [got[`p${i}`]?.oneWay, got[`p${i}`]?.forward]);
+    });
+  };
+  for (const got of around({ lanes: '3', oneway: 'yes' })) assert.deepEqual(got, [[1, null], [1, null], [-1, null], [1, null]]);
+  for (const got of around({ lanes: '3', 'lanes:forward': '2', 'lanes:backward': '1' })) assert.deepEqual(got, [[0, 2], [0, 2], [0, 1], [0, 2]]);
+});
+
+test('two neighbour blocks give a road at their border the same lanes and the same room', () => {
+  // a road of short pieces with other lanes in turn, gaps and a wall road beside it, over the edge at 0
+  const steps = [2, 2, 3, 2, 3, 0, 3, 2, 0, 2, 3, 3, 2, 2, 3, 0, 3];
+  const at = (i: number) => (i - steps.length / 2) * 90;
+  const map = osm(Object.fromEntries(steps.flatMap((n, i) => (n ? [[i + 1, [{ highway: 'primary', lanes: String(n), ...(n === 3 ? { 'lanes:forward': '2' } : {}) }, [[at(i), 0], [at(i + 1), 0]]] as const]] : []))));
+  const all = [
+    ...steps.map((_, i) => row(`p${String(i).padStart(2, '0')}`, i % 3 ? [[at(i), 0], [at(i + 1), 0]] : [[at(i + 1), 0], [at(i), 0]], { objektart: '8m Strasse' })),
+    ...[-500, -40, 200].map((x) => ({ ...row(`wall${x}`, [], { objektart: '4m Strasse' }), geom: gpkgLine([[E + x, N + 7.3, 502], [E + x + 130, N + 7.3, 502]]) })),
+  ];
+  const reach = 700;
+  const block = (from: number, to: number, turn: boolean) => {
+    const rows = all.filter((r) => { const x = parseGpkgLines(r.geom as Uint8Array)[0]!; return Math.max(x[0]!, x[x.length - 3]!) >= E + from && Math.min(x[0]!, x[x.length - 3]!) <= E + to; });
+    return attributes(map, turn ? [...rows].reverse() : rows);
+  };
+  const [west, east] = [block(-5000, reach, false), block(-reach, 5000, true)];
+  // the lines that the builds of both blocks read near their border
+  const both = steps.flatMap((_, i) => (at(i) >= -100 && at(i) <= 100 ? [`p${String(i).padStart(2, '0')}`] : []));
+  assert.ok(both.length >= 2);
+  for (const id of both) assert.deepEqual(west[id], east[id], id);
+  assert.ok(Object.values(west).some((v) => v?.room));
 });
 
 test('two ramps side by side in opposite directions get no wider than there is room, one alone or beside its own direction does', () => {

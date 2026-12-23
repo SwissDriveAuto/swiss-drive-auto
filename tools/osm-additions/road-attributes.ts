@@ -149,8 +149,14 @@ function matchLine(matcher: RoadMatcher, line: TlmLine, offsetAt: (s: number) =>
   return value.lanes || value.width || value.oneWay ? { ...out, value } : out;
 }
 
+/** A line of a road, and whether it runs the way that the road is walked. */
+interface Along {
+  line: number;
+  forward: boolean;
+}
+
 /** The lines in the order of each road: through every node the two that go on in each other most straightly, of one class and kind. */
-function roadsOfLines(lines: readonly TlmLine[]): number[][] {
+function roadsOfLines(lines: readonly TlmLine[]): Along[][] {
   const key = (p: P): string => `${Math.round(p[0] * 50)},${Math.round(p[1] * 50)}`;
   const ends = new Map<string, { line: number; end: 0 | 1; out: P }[]>();
   lines.forEach((l, line) => {
@@ -177,12 +183,12 @@ function roadsOfLines(lines: readonly TlmLine[]): number[][] {
     }
   }
   const seen = new Set<number>();
-  const out: number[][] = [];
+  const out: Along[][] = [];
   const walk = (first: number, from: 0 | 1): void => {
-    const road: number[] = [];
+    const road: Along[] = [];
     for (let at: { line: number; end: 0 | 1 } | undefined = { line: first, end: from }; at && !seen.has(at.line); at = next.get(`${at.line} ${at.end ? 0 : 1}`)) {
       seen.add(at.line);
-      road.push(at.line);
+      road.push({ line: at.line, forward: at.end === 0 });
     }
     out.push(road);
   };
@@ -196,28 +202,50 @@ function roadsOfLines(lines: readonly TlmLine[]): number[][] {
   return out;
 }
 
-/** Fills the gaps of each road, and takes out what changes for a few metres only. */
-function smooth(matches: readonly LineMatch[]): void {
-  const lanesOf = (m: LineMatch): string => (m.value?.lanes ? `${m.value.lanes}${m.value.oneWay ? '>' : ''}` : '');
+/** The values as they are seen from the other end of the line. */
+const turned = (v: RoadAttributes): RoadAttributes => ({ ...v, oneWay: v.oneWay ? ((-v.oneWay) as -1 | 1) : 0, forward: v.forward && v.lanes ? v.lanes - v.forward : null });
+
+/**
+ * Fills the gaps of each road, and takes out what changes for a few metres only.
+ *
+ * Two blocks see different parts of a road, from either end: so each piece is
+ * decided from the values that were found, never from one filled before, and
+ * only from what is next to it.
+ */
+function smooth(found: readonly LineMatch[]): void {
+  // (the same order in every block, for what starts anywhere: a road that is a ring, or a fork with two equal ways on)
+  const keyOf = ({ line }: LineMatch): string => `${line.uuid} ${line.pts[0]!.join(' ')}`;
+  const matches = [...found].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
+  const lanesOf = (v: RoadAttributes | undefined): string => (v?.lanes ? `${v.lanes}${v.oneWay ? '>' : ''}` : '');
+  const filled: [LineMatch, RoadAttributes][] = [];
   for (const road of roadsOfLines(matches.map((m) => m.line))) {
-    const runs: { value: string; length: number; of: LineMatch[] }[] = [];
-    for (const i of road) {
-      const m = matches[i]!;
+    interface Piece { m: LineMatch; forward: boolean; /** Its value along the road. */ value: RoadAttributes | undefined }
+    const runs: { value: string; length: number; of: Piece[] }[] = [];
+    for (const { line, forward } of road) {
+      const m = matches[line]!;
+      const value = m.value && (forward ? m.value : turned(m.value));
       const last = runs[runs.length - 1];
-      if (last?.value === lanesOf(m)) (last.length += m.line.length), last.of.push(m);
-      else runs.push({ value: lanesOf(m), length: m.line.length, of: [m] });
+      if (last?.value === lanesOf(value)) (last.length += m.line.length), last.of.push({ m, forward, value });
+      else runs.push({ value: lanesOf(value), length: m.line.length, of: [{ m, forward, value }] });
     }
     runs.forEach((r, k) => {
       const [a, b] = [runs[k - 1], runs[k + 1]];
       if (!a?.value || a.value !== b?.value || r.length > (r.value ? ODD : GAP)) return;
-      const from = a.of[a.of.length - 1]!;
-      // the same way along the road: only the divided ones are sure to be drawn in one direction
-      const same = from.line.divided || !from.value!.oneWay;
-      for (const m of r.of) {
-        m.value = { ...from.value!, uuid: m.line.uuid, forward: null, width: m.value?.width ?? null, share: 0, ...(same ? {} : { oneWay: m.value?.oneWay ?? 0 }) };
-        m.beside = true;
+      // where short pieces take turns, none of them is the odd one
+      if (r.value && Math.min(a.length, b.length) <= r.length) return;
+      const [before, after] = [a.of[a.of.length - 1]!.value!, b.of[0]!.value!];
+      if (before.oneWay !== after.oneWay) return;
+      const from = before.way < after.way || (before.way === after.way && before.uuid < after.uuid) ? before : after;
+      const forward = before.forward === after.forward ? before.forward : null;
+      for (const { m, forward: along } of r.of) {
+        const value = { ...from, forward };
+        filled.push([m, { ...(along ? value : turned(value)), uuid: m.line.uuid, width: m.value?.width ?? null, room: null, share: 0 }]);
       }
     });
+  }
+  for (const [m, value] of filled) {
+    m.value = value;
+    m.beside = true;
   }
 }
 
