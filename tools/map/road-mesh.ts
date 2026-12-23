@@ -353,8 +353,8 @@ export function roadMesh(net: RoadNetwork, rect: Rect, origin: Origin, opts: Roa
           const st = stationAt(line, s);
           const { h, b: bank } = profileAt(line.profile, s);
           // as wide as the verge reaches, so none is drawn
-          const by = wideningAt(line, s) * o.side;
-          const at = (v: number, u = v + by): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + 1, openCode, colour);
+          const by = wideningAt(line, s);
+          const at = (v: number, u = v + by * o.side): number => vertex([st.c[0] + st.off[0] * u, st.c[1] + st.off[1] * u], h + bank * u, u, s, line.ext + by + 1, openCode, colour);
           const pair: [number, number] = [at(o.u1), at(o.u0)];
           if (before) {
             tri(before[0], before[1], pair[1]);
