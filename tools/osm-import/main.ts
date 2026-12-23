@@ -22,9 +22,10 @@ import { extractFirstEntry } from '../map/zip.ts';
 import { filesRect } from '../blocks/build.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
-import { buildings, builtShare, cityGml, extendWalls, type BuildingModel } from './buildings.ts';
+import { buildings, builtShare, cityGml, extendWalls, openBuildings, type BuildingModel } from './buildings.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, signedArea, type Row, type Tables } from './features.ts';
+import { passagesOf } from './passages.ts';
 import { dugGround, limitGrades } from './grades.ts';
 import { addressCsv, heightTiff, rgbTiff, SourcePackage, zipOne } from './package.ts';
 import { mergeExtracts, readExtract, type OsmExtract } from './pbf.ts';
@@ -203,6 +204,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     const keep = volumes.outlines.map((p) => mostlyOutside(strip.border, p) && !strip.hasBuilding(p));
     volumes.models = volumes.models.filter((_, i) => keep[i]);
     volumes.outlines = volumes.outlines.filter((_, i) => keep[i]);
+    volumes.plans = volumes.plans.filter((_, i) => keep[i]);
   }
   const paved = pavements(roads.tables.tlm_strassen_strasse!, builtShare(volumes.outlines));
   // (spread into a new list: as arguments, a town's many rows would overflow the stack)
@@ -302,6 +304,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
     await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date, write, 'part');
   } else await pkg.addTables(ROADS_COLLECTION, 'roads', tables, date);
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
+  const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf(graded, ground));
+  log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening`);
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {
