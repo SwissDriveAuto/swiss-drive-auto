@@ -196,7 +196,7 @@ Reasons:
 
 Not taken now: buildings (swissBUILDINGS3D stays), parcels, addresses and building numbers (never), stairs, shelters and car ports, pools, fountains, single trees, masts and rail areas. Some of them are good ideas for later tasks.
 
-> Pavements, islands, road areas and yards are built in #126: see [tools/map/README.md](../tools/map/README.md#pavements-islands-and-yards). One change from the table: a road area farther than 15 m from a paved line is also asphalt when it lies in a town. Without this, the middle of a square was grass.
+> Pavements, islands, road areas and yards are built in #126: see [tools/map/README.md](../tools/map/README.md#pavements-islands-and-yards). One change from the table: a road area farther than 15 m from a paved line is also asphalt when it lies in a town. Without this, the middle of a square was grass. And where an unpaved road on the ground is nearer than every paved one, the area is not asphalt: else a gravel road in a town had strips of asphalt beside it.
 
 ## Where there is no free data
 

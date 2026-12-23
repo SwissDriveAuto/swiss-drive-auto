@@ -82,8 +82,8 @@ export async function readBlockState(dir: string): Promise<BlockState | undefine
   }
 }
 
-/** Whether the block's package has road widths of the cadastral survey. */
-const hasSurvey = async (dir: string): Promise<boolean> => !!(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.survey?.roads;
+/** Whether the block's package has something of the cadastral survey: also its ground alone, after a build of some layers. */
+const hasSurvey = async (dir: string): Promise<boolean> => !!(JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.survey;
 
 /** A warning when a block and a neighbour were cut from OpenStreetMap extracts of different days: what was moved over their edge in between is in both, or in none. */
 export function dateWarnings(block: Block, additions: readonly AdditionsFile[]): string[] {

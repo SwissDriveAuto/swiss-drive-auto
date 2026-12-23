@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { parseBlockId } from '../lib/blocks.ts';
@@ -43,6 +43,21 @@ test('--osm leaves out a block without its cut and goes on, also in a folder of 
   const failed = await buildBlocks(blocks, { swisstopoDir: fx.swisstopoDir, mapDir: path.join(fx.dataDir, 'ch'), osm: true, log: (l) => void lines.push(l) });
   assert.deepEqual(failed, ['2592-1200', '2592-1184']);
   assert.equal(lines.filter((l) => /no OpenStreetMap additions, skipped/.test(l)).length, 2);
+});
+
+test('a build without --survey says what a block loses that has the survey, also in its ground alone', async (t) => {
+  const fx = await writeFixture();
+  t.after(() => rm(fx.dataDir, { recursive: true, force: true }));
+  const mapDir = path.join(fx.dataDir, 'ch');
+  const said = async (survey?: object): Promise<boolean> => {
+    await mkdir(path.join(mapDir, B.id), { recursive: true });
+    await writeFile(path.join(mapDir, B.id, 'manifest.json'), JSON.stringify({ survey }));
+    const lines: string[] = [];
+    await buildBlocks([{ block: B, cells: ['2600,1200'] }], { swisstopoDir: fx.swisstopoDir, mapDir, dryRun: true, log: (l) => void lines.push(l) }).catch(() => undefined);
+    return lines.some((l) => /it was built with --survey/.test(l));
+  };
+  const of = [{ canton: 'TI', date: '2026-01-02' }];
+  assert.deepEqual([await said(), await said({ roads: of }), await said({ ground: of })], [false, true, true]);
 });
 
 test('neighbours cut from extracts of different days are named', () => {

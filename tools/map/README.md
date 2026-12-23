@@ -213,17 +213,18 @@ With the survey, the ground layer shows what really lies beside the streets (`to
 
 | `kind` | Ground |
 |---|---|
-| `road` | Asphalt within 15 m of the line of a paved road, and everywhere in a town (squares). Not elsewhere: farm and forest tracks stay as their line draws them. Bridges and tunnels do not count as paved road here |
+| `road` | The road on the ground with the nearest edge decides, when its line is within 15 m: asphalt beside a paved road, nothing beside an unpaved one, which stays as its line draws it. Without a road near, asphalt in a town (squares) and nothing elsewhere. Bridges, decks and tunnels do not count as roads on the ground |
 | `pavement` | Asphalt |
 | `island` | Gravel up to 100 m², grass above. Never asphalt |
 | `paved` | A yard: asphalt in a town, gravel elsewhere. The middle of its box decides for the whole yard |
 | `vineyard` | Not painted yet (#128) |
 
+- **Bridges:** a road area or a pavement up to 4 m beside the edge of a bridge or a deck is the bridge's and is not painted on the ground below, unless the edge of a paved road on the ground is as near (a street under the bridge, the end of the bridge).
 - A town is where 7% or more of the land is built over, as in the rule for pavements.
 - **Order:** yards after the buildings and before the special areas and the land cover of swissTLM3D, so car parks and forests win over them. Road areas, pavements and islands after the land cover, but not over water. The drawn roads come last, so an island under a drawn road does not show.
 - **Clearance:** the painted road areas and all islands count as road. So the viewer puts no parked car, lamp or tree into a bus bay or on an island, and no kerb where the real road is wider than the drawn one.
-- **Edges:** the areas are whole in the cut and the cut reaches 100 m over the block, so two blocks paint the same at their edge when their cuts come from the same files.
-- **Key:** the checksums of `cover`, `coverage` and `road_width`, and `COVER_VERSION` in `world/build.ts`, are in the keys of the ground tiles, only in a build with a cut. All other builds keep their files. The manifest names all cantons of the cut for the ground.
+- **Edges:** the areas are whole in the cut and the cut reaches 100 m over the block, so two blocks paint the same at their edge when their cuts come from the same files. An area is not clipped at the edge of the data: the coverage grid goes by the middle of a cell, so an area can reach up to half a cell (5 m) into a cell without data, where it lies over what the build paints without the survey.
+- **Key:** the checksums of `cover`, `coverage` and `road_width`, and `COVER_VERSION` in `world/build.ts`, are in the keys of the ground tiles, only in a build with a cut. All other builds keep their files. The manifest names all cantons of the cut for the ground, also one whose areas are not in the package: the safe side for the credits.
 
 ### Road widths
 
