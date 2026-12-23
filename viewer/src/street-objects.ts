@@ -4,8 +4,9 @@
  * (pure, no DOM). It says what is mapped where, and with it where nothing may
  * be guessed; how a kind is drawn, stops a vehicle or shines is street-life.ts.
  *
- * All kinds are kept, also those that nothing draws yet: a new kind (traffic
- * lights) is drawn by who asks `near` for it.
+ * All kinds are kept, also those that nothing draws yet: a new kind is drawn
+ * by who asks `near` for it (traffic lights, benches and the like:
+ * street-furniture.ts).
  *
  * **Mapped or guessed.** Both rules look at the place only, not at tiles that
  * happen to be loaded or at how a road is cut into lines, so there are no gaps
@@ -19,7 +20,8 @@
  *   one, whatever that one lights, nor within `LAMP_STRETCH` m along the street
  *   of one that lights this street. So a gap in a row of mapped lamps stays a
  *   gap, a street that crosses it or runs beside it keeps its own guessed ones,
- *   and where the mapped row ends the guessed one goes on after a while.
+ *   and where the mapped row ends the guessed one goes on after a while. Nor is
+ *   one guessed where something else stands (`occupied`).
  */
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { OBJECTS_FORMAT, OBJECTS_VERSION, type MapObject, type ObjectKind, type ObjectsFile } from '../../tools/map/world/objects-format.ts';
@@ -54,6 +56,10 @@ export function readStreetObjects(bytes: ArrayBuffer): MapObject[] | undefined {
 
 /** The unit vector (x, z) of an object's heading. */
 export const facing = (heading: number): [number, number] => [Math.sin(heading), -Math.cos(heading)];
+
+/** How much room the things that a guessed lamp would stand in need around their place, m; `shelter`: a bus stop with one. */
+const ROOM: readonly (readonly [ObjectKind, number])[] = [['traffic-light', 1], ['bench', 1.8], ['fountain', 1.8], ['bus-stop', 1.5]];
+const SHELTER_ROOM = 4;
 
 export class StreetObjects {
   private readonly tiles = new Map<string, { box: Extent; objects: readonly MapObject[]; crossings: boolean }>();
@@ -143,5 +149,10 @@ export class StreetObjects {
       const bend = half + BEND * Math.abs(dx * ux + dz * uz);
       return Math.abs(aside) <= bend || (Math.abs(aside) <= bend + LAMP_ASIDE && aside * (hx * uz - hz * ux) < 0);
     });
+  }
+
+  /** Whether a mapped traffic light, bench, fountain or bus stop stands at (x, z), or so close that nothing guessed may. */
+  occupied(x: number, z: number): boolean {
+    return ROOM.some(([kind, room]) => this.near(kind, x, z, SHELTER_ROOM).some((o) => Math.hypot(o.x - x, o.z - z) < (o.shelter ? SHELTER_ROOM : room)));
   }
 }
