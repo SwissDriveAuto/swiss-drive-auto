@@ -424,7 +424,7 @@ const MAP_BODY = /* glsl */ `
       float lie;
       if (vtSpecies > 0.5) {
         // the needles are brightest at the rim of a layer of branches, where they show
-        lie = 0.85 * smoothstep(0.078 + 0.014 * vtTop, 0.054 + 0.014 * vtTop, vtC.g * ${(1 / COLOUR_SCALE).toFixed(6)});
+        lie = 0.85 * (1.0 - smoothstep(0.054 + 0.014 * vtTop, 0.078 + 0.014 * vtTop, vtC.g * ${(1 / COLOUR_SCALE).toFixed(6)}));
       } else {
         #ifdef VT_BARE_TREES
           // twigs; not the trunk below the crown
