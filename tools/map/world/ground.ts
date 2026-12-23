@@ -617,9 +617,13 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
       };
       paint('road', () => 'asphalt', (e, n) => !places.asphalt(e, n) || water(e, n));
       paint('pavement', () => 'asphalt', (e, n) => places.above(e, n) || water(e, n));
-      // beside a motorway all of it is the asphalt of the road, also what counts as a yard
+      // beside a motorway all of it is the asphalt of the road, also what counts as a yard or comes from swissTLM3D
       const slabs = (e: number, n: number): boolean => ['asphalt', 'gravel'].includes(raster.classAt(e, n)) && places.tarmac(e, n);
       for (const kind of ['road', 'pavement', 'paved'] as const) paint(kind, () => 'tarmac', (e, n) => !slabs(e, n));
+      if (near.some((l) => l.motorway)) {
+        const { minE, minN, maxE, maxN } = raster.rect;
+        raster.fillPolygon([[minE, minN, maxE, minN, maxE, maxN, minE, maxN]], 'tarmac', undefined, (e, n) => raster.classAt(e, n) !== 'asphalt' || !places.tarmac(e, n));
+      }
       paint('island', islandClass, water);
       if (withClearance) for (const { kind, polygon } of cover) if (kind === 'road' || kind === 'island') clearAreas.push(kind === 'road' ? { polygon, counts: places.asphalt } : { polygon });
     }
