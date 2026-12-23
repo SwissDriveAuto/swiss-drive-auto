@@ -16,7 +16,7 @@ import { changedLine, closedRings, joinChanges, moveRing, ringBox, type LineChan
 import { classifyRoad, ROAD_COLUMNS, ROADS_TABLE, roadsOf, TUNNEL_COLUMNS, type ClassifyOptions, type RoadAttributes, type RoadsRead } from './roads.ts';
 
 /** Raise it when the lines of roundabouts come out differently: it is part of the keys of the jobs that read roads (world/build.ts). */
-export const RINGS_VERSION = 1;
+export const RINGS_VERSION = 2;
 
 type Row = Record<string, unknown>;
 type Widths = ReadonlyMap<string, RoadWidth>;

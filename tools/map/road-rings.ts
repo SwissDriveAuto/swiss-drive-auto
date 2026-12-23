@@ -13,7 +13,7 @@
  *   the road network, the map, the route graph and the addresses.
  * - **A line that lies within the ring road** (the two short arms of a
  *   splitter island, for example) is gone, and the lines behind it end on the
- *   ring. The piece of the ring between two such arms is gone too.
+ *   ring.
  * - **Lines on the island** (a path across it) are longer, up to the ring.
  *
  * road-rows.ts applies this to the rows of the road table for all readers.
@@ -67,6 +67,7 @@ const pointsOf = (p: Polyline3): P3[] => {
   }
   return out;
 };
+const lengthOf = (p: readonly P3[]): number => p.reduce((s, q, i) => (i ? s + far(q, p[i - 1]!) : 0), 0);
 const between = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const far = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
 
@@ -171,7 +172,7 @@ function outwards(points: readonly P3[], by: number): P3[] {
 /** One width for the whole ring: that of its longest part. */
 export function ringWidth(ring: readonly Piece[]): number {
   const lengths = new Map<number, number>();
-  for (const { line } of ring) lengths.set(line.width, (lengths.get(line.width) ?? 0) + pointsOf(line.points).reduce((s, p, k, c) => (k ? s + far(p, c[k - 1]!) : 0), 0));
+  for (const { line } of ring) lengths.set(line.width, (lengths.get(line.width) ?? 0) + lengthOf(pointsOf(line.points)));
   return [...lengths].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]![0];
 }
 
@@ -215,8 +216,8 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   const kept = moved.filter((p) => footOf(closed, [p[0], p[1]]).d > width / 2 - 0.1);
   if (kept.length < 3) return out;
   const loop = new Loop(kept);
-  const outline = loop.points.map(([e, n]): P2 => [e, n]);
-  const at0 = (i: number): number => footOf([...outline, outline[0]!], [moved[i]![0], moved[i]![1]]).s;
+  const road = [...loop.points, loop.points[0]!].map(([e, n]): P2 => [e, n]);
+  const at0 = (i: number): number => footOf(road, [moved[i]![0], moved[i]![1]]).s;
   const s0 = at0(0) % loop.length;
   const nodes = firsts.map((i) => ({ key: nodeKey(vertices[i]![0], vertices[i]![1]), s: s0 + ((at0(i) - s0 + loop.length) % loop.length) }));
   if (nodes.some((x, i) => i > 0 && x.s < nodes[i - 1]!.s)) return out;
@@ -236,6 +237,8 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
   const group = new Map<string, number>();
   for (const [i, { key }] of nodes.entries()) if (!group.has(key)) group.set(key, i);
   const arms = new Map<string, Arm[]>();
+  /** Those of them on the outer half of the ring road. */
+  const outerNodes = new Set<string>();
   const gone = new Set<string>();
   for (const key of group.keys()) {
     // (the keys that are added below come here too)
@@ -258,11 +261,19 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
         if (x) exit = { cut: cut + x.t * l, s: x.s };
         cut += l;
       }
+      const other = endKeys(line.points)[end ? 0 : 1];
+      // (behind a node on the outer half of the ring road, a line is outside the moved ring from its start)
+      if (!exit && outerNodes.has(key) && !group.has(other)) exit = { cut: Math.min(NODE_GAP, cut / 2), s: footOf(road, [pts[0]![0], pts[0]![1]]).s };
       if (exit) {
         found.push({ line, end, exit });
+        // a node on the outer half is within the ring road too: what meets there meets the ring
+        const last = pts[pts.length - 1]!;
+        if (foreign.has(other) || (group.has(other) && !outerNodes.has(other)) || lengthOf(pts) - exit.cut > width || footOf(road, [last[0], last[1]]).d > width / 2) continue;
+        gone.add(line.id);
+        outerNodes.add(other);
+        if (!group.has(other)) group.set(other, group.get(key)!);
         continue;
       }
-      const other = endKeys(line.points)[end ? 0 : 1];
       if (foreign.has(other)) {
         // a short road to the ring beside this one
         found.push({ line, end, exit: { cut: 0, s: nodes[group.get(key)!]!.s } });
@@ -312,7 +323,7 @@ export function moveRing(ring: readonly Piece[], others: readonly RingLine[], is
       if (exit && cut > 0) {
         // where the road does not reach the ring at its node, it turns there over a longer way
         const aside = far(place, loop.at(exit.s));
-        const left = pointsOf(line.points).reduce((s, p, k, c) => (k ? s + far(p, c[k - 1]!) : 0), 0) - cut;
+        const left = lengthOf(pointsOf(line.points)) - cut;
         if (aside > NODE_GRID) cut += Math.min(2 * aside + 1, left / 2);
       }
       const change = out.get(line.id) ?? {};

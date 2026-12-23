@@ -109,6 +109,15 @@ describe('roundabouts', () => {
     assert.ok([...lines].some(([id, pts]) => id.startsWith('{ring') && near(pts[0]!, start)), 'at a node of the ring');
   });
 
+  it('take in a junction on the outer half of their road too', () => {
+    // 15 m from the centre: 1.5 m outside the middle of the ring road, whose edge is at 17 m
+    const lines = linesOf(write([...ring([0, 120, 240]), road('{short}', [[10, 0], [15, 0]]), road('{a}', [[15, 0], [100, 30]]), road('{b}', [[100, -30], [15, 0]])]));
+    assert.ok(!lines.has('{short}'));
+    const node = lines.get('{ring0}')![0]!;
+    assert.ok(near(lines.get('{a}')![0]!, node) && near(lines.get('{b}')!.at(-1)!, node));
+    assert.ok(sharpest(lines.get('{a}')!) < 45 && sharpest(lines.get('{b}')!) < 45);
+  });
+
   it('keep a road between two of them, and lengthen a path on the island', () => {
     const two = linesOf(write([...ring([0, 180], 'a'), ...ring([0, 180], 'b', [25, 0]), road('{between}', [[10, 0], [15, 0]]), road('{path}', [[-10, 0], [10, 0]], { objektart: '2m Weg' })]));
     const [from, to] = [two.get('{between}')![0]!, two.get('{between}')!.at(-1)!];
