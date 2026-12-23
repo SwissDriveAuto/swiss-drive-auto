@@ -3,6 +3,7 @@
  * swissTLM3D GeoPackage): the first entry is read as a stream straight from
  * its local header, so archives of several GB (zip64) need no zip library.
  */
+import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -42,19 +43,56 @@ export async function firstZipEntryStream(file: string): Promise<Readable> {
   return inflateRange(file, dataOffset);
 }
 
+/** How much of a file tells whether it is the one in an archive: a GeoPackage has its change counter and dates there, and 10 GB are not read for it. */
+const HEAD = 1 << 20;
+
+/** The first bytes (at most `HEAD`) of the first file in a zip archive. */
+async function headOfEntry(zipFile: string): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of await firstZipEntryStream(zipFile)) {
+    chunks.push(chunk as Buffer);
+    size += (chunk as Buffer).length;
+    if (size >= HEAD) break;
+  }
+  return Buffer.concat(chunks).subarray(0, HEAD);
+}
+
+/** The first bytes (at most `HEAD`) of a file. */
+async function headOfFile(file: string): Promise<Buffer> {
+  const fh = await open(file, 'r');
+  try {
+    const head = Buffer.alloc(Math.min(HEAD, (await fh.stat()).size));
+    await fh.read(head, 0, head.length, 0);
+    return head;
+  } finally {
+    await fh.close();
+  }
+}
+
 /**
  * Extracts the first file of `zipFile` next to it (or into `dir`), once:
  * returns its path, extracting only when it is not there yet (through a
  * `.part` file, so an interrupted extraction is never taken for a complete one).
  * Workers may extract the same archive at once: each has its own `.part` file
  * and the first one to finish wins.
+ *
+ * Releases of a dataset can have the same file name inside. A file there that
+ * begins differently from the one in the archive is of another release: it
+ * stays, and this one gets a name with a hash of its beginning.
  */
 export async function extractFirstEntry(zipFile: string, log: (line: string) => void = () => {}, dir = path.dirname(zipFile)): Promise<string> {
   const { name } = await firstZipEntry(zipFile);
   await mkdir(dir, { recursive: true });
-  const target = path.join(dir, path.basename(name));
-  if (existsSync(target)) return target;
-  log(`extracting ${path.basename(name)} from ${path.basename(zipFile)} (once)…`);
+  let target = path.join(dir, path.basename(name));
+  if (existsSync(target)) {
+    const head = await headOfEntry(zipFile);
+    if (head.equals(await headOfFile(target))) return target;
+    const { name: stem, ext } = path.parse(target);
+    target = path.join(dir, `${stem}-${createHash('sha256').update(head).digest('hex').slice(0, 8)}${ext}`);
+    if (existsSync(target)) return target;
+  }
+  log(`extracting ${path.basename(target)} from ${path.basename(zipFile)} (once)…`);
   await writeOnce(await firstZipEntryStream(zipFile), target);
   return target;
 }

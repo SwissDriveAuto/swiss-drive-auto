@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -145,6 +145,24 @@ describe('roads', () => {
       await new Promise((r) => setTimeout(r, 20));
       assert.equal(await extractFirstEntry(zip), file);
       assert.equal((await stat(file)).mtimeMs, first, 'not extracted again');
+    });
+
+    it('does not take the file of another release for that of a zip with the same name inside', async () => {
+      const sub = path.join(dir, 'releases');
+      await mkdir(sub);
+      const [old, now] = [path.join(sub, 'borders_2026-01.gpkg.zip'), path.join(sub, 'borders_2027-01.gpkg.zip')];
+      await writeFile(old, zipSync({ 'BORDERS.gpkg': new TextEncoder().encode('release 2026') }));
+      await writeFile(now, zipSync({ 'BORDERS.gpkg': new TextEncoder().encode('release 2027') }));
+      const first = await extractFirstEntry(old);
+      const second = await extractFirstEntry(now);
+      assert.equal(await readFile(second, 'utf8'), 'release 2027');
+      assert.match(path.basename(second), /^BORDERS-[0-9a-f]{8}\.gpkg$/);
+      // each keeps its own, and nothing is extracted again
+      const made = (await stat(second)).mtimeMs;
+      await new Promise((r) => setTimeout(r, 20));
+      assert.deepEqual([await extractFirstEntry(old), await extractFirstEntry(now)], [first, second]);
+      assert.equal(await readFile(first, 'utf8'), 'release 2026');
+      assert.equal((await stat(second)).mtimeMs, made);
     });
   });
 });
