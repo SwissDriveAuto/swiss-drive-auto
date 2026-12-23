@@ -388,6 +388,12 @@ export interface PluginContext<Handle = unknown> {
    * doubles of `PluginContext` stay valid.
    */
   openMenuPage?(id: string): boolean;
+  /**
+   * Holds the game's input while the plugin's own screen is over the game, as `GameHandle.holdInput` does: works from
+   * `setup` on, also before `startGame` has resolved. Returns the release; a hold is also released when the game is
+   * disposed or the plugin is left out. Optional for the same reason as `openMenuPage`.
+   */
+  holdInput?(): () => void;
   /** The language of the game's texts (fixed for the game's life: a change on the settings page reloads the page). */
   readonly locale: Locale;
   /** Aborted when the game is disposed (for the plugin's own listeners and requests). */
@@ -433,8 +439,19 @@ export class PluginHost<Handle = unknown> {
         return () => undefined;
       };
       undo.push(() => (live = false));
+      const hold = base.holdInput;
       const ctx: PluginContext<Handle> = {
         ...base,
+        ...(hold
+          ? {
+              holdInput: () => {
+                if (!live) return refused('an input hold');
+                const off = hold();
+                undo.push(off);
+                return off;
+              },
+            }
+          : {}),
         on: (name, fn) => {
           if (!live) return refused(`a "${name}" listener`);
           const off = this.events.on(name, fn);

@@ -111,6 +111,7 @@ export const game = {
   'game.fly.speed': 'Flying speed {kmh} km/h (with the run key up to {max} km/h)',
   'game.hint.flying': 'Flying: {fly} to land and walk, {first}…{last} to enter the house',
   'game.hint.flyingNoHouse': 'Flying: {fly} to land and walk',
+  'game.house.failed': 'The house could not be loaded. The game runs without it.',
   'game.hint.onFoot': 'On foot: walking ({fly} to fly, {drive} to drive again)',
   'game.crouch.on': 'Crouching',
   'game.crouch.off': 'Standing',

@@ -114,6 +114,7 @@ export const game: Messages<typeof en> = {
   'game.fly.speed': 'Brzina letenja {kmh} km/h (sa tasterom za trčanje do {max} km/h)',
   'game.hint.flying': 'Letiš: {fly} da sletiš i hodaš, {first}…{last} da uđeš u kuću',
   'game.hint.flyingNoHouse': 'Letiš: {fly} da sletiš i hodaš',
+  'game.house.failed': 'Kuća nije mogla da se učita. Igra se nastavlja bez nje.',
   'game.hint.onFoot': 'Peške: hodaš ({fly} da letiš, {drive} da opet voziš)',
   'game.crouch.on': 'Čučiš',
   'game.crouch.off': 'Stojiš',

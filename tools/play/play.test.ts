@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { builtMaps, matching, run } from './main.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 async function data(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'play-'));
+  const dir = testFolder('play-');
   const put = async (folder: string, text: string): Promise<void> => {
     await mkdir(path.join(dir, folder), { recursive: true });
     await writeFile(path.join(dir, folder, 'manifest.json'), text);

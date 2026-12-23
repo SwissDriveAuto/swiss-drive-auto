@@ -43,6 +43,7 @@ export class DesktopInput {
       canvas.setPointerCapture?.(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
+      if (this.paused) return;
       if (document.pointerLockElement === canvas) {
         look(e.movementX, e.movementY);
       } else if (this.drag) {
@@ -60,6 +61,8 @@ export class DesktopInput {
       if (this.paused) return;
       // typing in a field of a panel (the race designer's numbers)
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+      // a key still down since a pause (or since the window lost the focus) waits for a new press
+      if (e.repeat && !this.keys.has(e.code)) return;
       this.keys.add(e.code);
       // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -100,7 +103,7 @@ export class DesktopInput {
     return keyHeld(this.bindings, id, this.keys);
   }
 
-  /** While paused (the settings page is open) keys and the mouse do nothing, and nothing stays held. */
+  /** While paused (the settings page is open, a host holds the input) keys and the mouse do nothing, and nothing stays held. */
   setPaused(paused: boolean): void {
     this.paused = paused;
     this.keys.clear();
@@ -114,13 +117,16 @@ export class XrInput {
   turn = 0;
   private readonly pressed = new Map<string, boolean>();
   private readonly onAction: (a: Action) => void;
+  private silent = false;
   deadZone = 0.15;
 
   constructor(onAction: (a: Action) => void) {
     this.onAction = onAction;
   }
 
-  update(session: XRSession): void {
+  /** `silent` (a host holds the input): the controllers are tracked, and nothing moves or acts. */
+  update(session: XRSession, silent = false): void {
+    this.silent = silent;
     this.move = { x: 0, y: 0 };
     this.turn = 0;
     for (const source of session.inputSources) {
@@ -139,11 +145,15 @@ export class XrInput {
         this.edge('right-5', gp.buttons[5]?.pressed, 'hud');
       }
     }
+    if (silent) {
+      this.move = { x: 0, y: 0 };
+      this.turn = 0;
+    }
   }
 
   private edge(id: string, down: boolean | undefined, action: Action): void {
     const was = this.pressed.get(id) ?? false;
-    if (down && !was) this.onAction(action);
+    if (down && !was && !this.silent) this.onAction(action);
     this.pressed.set(id, !!down);
   }
 }

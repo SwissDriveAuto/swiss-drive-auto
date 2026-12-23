@@ -218,6 +218,42 @@ describe('roads that overlap where they join', () => {
     const { worst, places } = steps(n, 'Ausfahrt', 'Autobahn');
     assert.ok(places > 60 && worst < 0.05, `a step of ${worst.toFixed(3)} m`);
   });
+
+  it('keeps a ramp that has no room to come to the other surface and back on its own profile', () => {
+    // 80 m long, 3 m beside the carriageway from one junction to the next, on ground that is 0.8 m lower
+    const low = (e: number, n: number): number => 500 - (n < N - 1.5 && n > N - 20 ? 0.8 * Math.min(1, Math.max(0, (e - E) / 15)) : 0);
+    const street = (e: number, n0: number, n1: number): RoadFeature => feature('6m Strasse', [[e, n0, 500], [e, n1, 500]]);
+    const n = net([street(0, -200, 0), street(0, 0, 200), street(80, -200, -3), street(80, -3, -100), feature('Autobahn', [[0, 0, 500], [300, 0, 500]]), feature('Ausfahrt', [[0, 0, 500], [4, -3, 500], [80, -3, 500]])], low);
+    for (let e = 5; e < 77; e++) assert.ok(Math.abs(at(n, 'Ausfahrt', e + 1)!.h - at(n, 'Ausfahrt', e)!.h) < 0.1, `${at(n, 'Ausfahrt', e)!.h} and ${at(n, 'Ausfahrt', e + 1)!.h} at ${e}`);
+  });
+
+  it('brings two ramps that meet to the carriageways at their other ends, in any order of the data', () => {
+    // 60 m from the one carriageway to the other, which is 40 m beside it and 2 m higher
+    const high = (_: number, n: number): number => 500 + 0.2 * Math.min(10, Math.max(0, N - 15 - n));
+    const divided = { richtungsgetrennt: 'Wahr' };
+    const roads = [feature('Autobahn', [[-400, 0, 500], [0, 0, 500]], divided), feature('Autobahn', [[0, 0, 500], [400, 0, 500]], divided), feature('Autobahn', [[-400, -40, 502], [60, -40, 502]], divided), feature('Autobahn', [[60, -40, 502], [400, -40, 502]], divided)];
+    const ramps = [feature('Ausfahrt', [[0, -12, 500], [15, -14, 500], [30, -20, 501]]), feature('Einfahrt', [[30, -20, 501], [45, -37, 502], [60, -39, 502]])];
+    const ties = [connector([0, 0, 500], [0, -12, 500]), connector([60, -39, 502], [60, -40, 502])];
+    const all = [ramps, [...ramps].reverse()].flatMap((r) => [ties, [...ties].reverse()].map((t) => net([...roads, ...r, ...t], high)));
+    for (const [kind, e] of [['Ausfahrt', 18], ['Ausfahrt', 24], ['Ausfahrt', 29], ['Einfahrt', 31], ['Einfahrt', 36]] as const) {
+      const heights = all.map((n) => at(n, kind, e)!.h);
+      assert.ok(Math.max(...heights) - Math.min(...heights) < 0.005, `${heights} at ${e}`);
+    }
+  });
+
+  it('lets the same one of two equal ramps lead that go on through their junctions, in any order of the data', () => {
+    const hillside = (e: number, n: number): number => 500 + 0.15 * (n - N) * Math.min(1, Math.abs(e - E) / 40);
+    const street = [feature('6m Strasse', [[0, -200, 500], [0, -2, 500]]), feature('6m Strasse', [[0, -2, 500], [0, 2, 500]]), feature('6m Strasse', [[0, 2, 500], [0, 200, 500]])];
+    const [a, b] = [-2, 2].map((y) => [feature('Ausfahrt', [[-300, y * 15, 500], [-140, y, 500], [0, y, 500]]), feature('Ausfahrt', [[0, y, 500], [140, y, 500], [300, y * 15, 500]])]) as [RoadFeature[], RoadFeature[]];
+    const heights = [[...a, ...b], [...b, ...a], [...a, ...b].reverse(), [a[1]!, b[0]!, a[0]!, b[1]!], [a[0]!, b[1]!, a[1]!, b[0]!]].map((order) => {
+      const n = net([...order, ...street], hillside);
+      return [-100, 100].flatMap((e) => ofKind(n, 'Ausfahrt').flatMap((l) => {
+        const pr = [-2, 2].map((y) => projectOnLine(l, [E + e, N + y]));
+        return pr.flatMap((q, i) => (q.d < 0.01 ? [`${e} ${i} ${profileAt(l.profile, q.s).h.toFixed(2)}`] : []));
+      })).sort().join();
+    });
+    assert.equal(new Set(heights).size, 1, heights.join('\n'));
+  });
 });
 
 describe('softReach', () => {

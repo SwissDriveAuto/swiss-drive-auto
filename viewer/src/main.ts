@@ -113,6 +113,8 @@ export async function boot(): Promise<GameHandle> {
   /** A published map can be saved in the browser (settings, "Saved maps"). */
   const saved = published && new SavedMaps(published);
   const storage = localStore();
+  // both the races and the road styles
+  const userStore = localServer ? new HttpUserStore() : new MemoryUserStore();
   const handle = await startGame({
     container: document.getElementById('game')!,
     ...(source ? { source } : {}),
@@ -121,9 +123,10 @@ export async function boot(): Promise<GameHandle> {
     countryPlaces: './ch-places.json',
     ...(published || packages?.house === false ? {} : { house: { url: HOUSE_URL, interior: !!packages?.interior && params.get('interior') !== '0' } }),
     // both stores stay on this computer, so the players' names may be kept in them (features.localPlayers)
-    userStore: localServer ? new HttpUserStore() : new MemoryUserStore(),
+    userStore,
     settingsStorage: storage,
-    ...(storage && !published ? { roadStyles: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}),
+    // earlier versions kept the road styles in the browser: those are copied into the user folder once
+    ...(published ? {} : { roadStyles: { store: userStore, ...(storage ? { copyFrom: { mapId: new URL(MAP_URL, document.baseURI).pathname, storage } } : {}) } }),
     // `?imagery=0` / `?addresses=0`: play without the aerial imagery looks or the address layer, as a published map without them does
     features: { imagery: params.get('imagery') !== '0', removals: localServer, xr: true, addresses: params.get('addresses') !== '0', localPlayers: true },
     start: startPoint(params),

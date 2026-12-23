@@ -55,6 +55,7 @@ export type { BenchmarkReport, BenchmarkHeader, PartReport as BenchmarkPart, Sec
 
 export { PackageSource } from './world-package.ts';
 export type { TileSource, FetchOptions, SourceCredits } from './world-package.ts';
+export type { HouseSource } from './house-package.ts';
 export { LoadError } from './load-failure.ts';
 export type { LoadFailure, LoadFailureReason } from './load-failure.ts';
 export type { DataMessage, DataMessageKind } from './data-wait.ts';
@@ -76,6 +77,7 @@ export type { ContentCache, IndexRecords, IndexRecord } from './content-cache.ts
 
 export { HttpUserStore, MemoryUserStore, COLLECTIONS } from './user-store.ts';
 export type { UserStore, Collection, StoredEntry } from './user-store.ts';
+export type { RoadStorage, RoadStore } from './road-design.ts';
 
 export { DEFAULT_OPTIONS, RACE_TOP_SPEED_KMH, urlOptions } from './settings.ts';
 export type { Options, Settings } from './settings.ts';

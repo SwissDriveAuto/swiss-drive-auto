@@ -40,8 +40,8 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `outline` | The URL of an overview map file (`yourmap-overview`, e.g. the package export `your-map-your-rules/engine/ch-overview.json`): the full-screen map shows its canton outlines, lakes, motorways and main roads outside the loaded area (the source's `loadedAreas()`, else the world's extent) and may be panned over all of it. Undefined: the map shows the loaded area only. |
 | `countryPlaces` | The URL of a places file with an LV95 `origin` (e.g. the package export `your-map-your-rules/engine/ch-places.json`, Switzerland's towns, localities, stations, piers and cable cars): the map's search and labels cover the whole country. A place the world can reach (the source's `reaches`, or inside its extent) teleports there when chosen; elsewhere it is shown on the map's outline as "no map yet". Undefined: the search covers what the world has. |
 | `source` | A `TileSource`: where the world package's files come from (its `manifest.json` is read through it). `PackageSource(baseUrl)` reads a package folder over HTTP; `PublishedSource` streams a published block (below). A source with `credits` (`{ attribution, terms? }`) has them shown with the credits of the package, one per line, with a link to each terms page (named by its site). The line of datasets (`Geodata: …`, from the manifest's `sources`) leaves out the aerial imagery when the map has no imagery layer or `features.imagery` is off, and the building addresses when it has no address layer or `features.addresses` is off (a version 1 package keeps the imagery, which is inside its terrain tiles). Every other dataset is named, also an unknown one. The credits the terms ask for (the manifest's `attribution`, the source's `credits`) are always all shown, also the provider of a layer left out, and `sources` itself and the race stamps do not change. They are read again each time the world grows (`watch`), so a source whose world grows returns the credits of everything loaded now. With a map the credits are on the map screen (M), at its bottom right; without one they stay over the 3D view. Undefined: no map. |
-| `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Undefined: no house. |
-| `roadStyles` | Optional `{ mapId, storage }` for map-specific visual road edits. Use a stable map ID and per-user storage with synchronous `getItem(key)` returning a string or null. Supply `setItem(key, text)` to enable editing. With only a getter the viewer displays saved styles read-only. Omit the option to disable the layer. Independent of `userStore` and settings. |
+| `house` | `{ url, interior }`: a house package's base URL (ending in `/`) and whether to load its furniture. Or `{ resolve, interior, manifestSha256? }`: a function of yours gives the URL of each file, for example a signed one ([below](#a-house-from-your-own-storage)). Undefined: no house. |
+| `roadStyles` | The player's road styles (surfaces and markings), optional: `{ store, copyFrom? }` saves them in a `UserStore` (collection `roads`), `{ mapId, storage }` as a text in a storage with synchronous `getItem(key)` returning a string or null; supply `setItem(key, text)` to enable editing, with only a getter the saved styles are shown read-only. Omit the option to disable the layer. Independent of `userStore` and settings. See "Road styles" below. |
 | `userStore` | A `UserStore` for races, results, ghosts, drafts and removals: `HttpUserStore(base)` (the local server's API shape), `MemoryUserStore` (for the visit only), or your own. Undefined: no races and no removals. |
 | `settingsStorage` | A `Storage` for the settings and the best times (`localStorage`). Undefined: for the visit only. |
 | `features` | `{ imagery, removals, xr, addresses, localPlayers }`, all on by default except `localPlayers` (`DEFAULT_FEATURES`): the aerial imagery ground looks, removing trees for good, WebXR, the package's address layer (location line, building addresses as map destinations), several players on one computer (the driver in the race start panel, the "Players" dialog, results per player; the names are kept in the user store's `players` collection, so turn it on only for a store that stays on the player's computer). A package without the imagery or the address layer plays either way (a published map usually has neither); switching a feature off ignores the layer and hides its UI even when the package has it. |
@@ -52,7 +52,25 @@ Only what `src/engine.ts` and `src/user-data.ts` export is the API; other module
 | `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 | `dataMessage` | `(message: DataMessage) => string \| undefined`: your own text for a message about map data on its way (below, "Messages while the map loads"). `''` shows nothing, undefined the engine's text. |
 
-The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again) and `debug` (the console and test object; not part of the API).
+The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again), `holdInput()` (below, "A screen of your own over the game") and `debug` (the console and test object; not part of the API).
+
+## A screen of your own over the game
+
+While your screen is open (a "How to play" card, a sign-in, a dialog), hold the game's input, or the player moves behind it:
+
+```ts
+const release = handle.holdInput(); // in a plugin: ctx.holdInput?.()
+dialog.addEventListener('close', release, { once: true });
+dialog.showModal();
+```
+
+- While held, the keyboard, the mouse on the 3D view, the gamepad and the VR controllers do nothing: no driving, walking or flying, no race start, no shortcut; the engine's own panels and dialogs ignore keys and the gamepad too. The picture goes on: a moving car rolls on, a race's clock runs, the head of a VR player still moves the view.
+- Several holds work at once: the input is back after the last release. Calling one release again does nothing. A plugin's holds are also released when the game is disposed.
+- After the last release, a key or button that is still down (also a trigger or a stick pushed past half way) acts only once it is pressed again.
+- It works at any time, also before `handle.ready`, for example from a `LoadingScreen` of your own whose `done()` keeps a card open: the plugin context has it from `setup` on.
+- The mouse on your screen is yours: the engine releases the pointer lock and takes the focus from its own controls, but its buttons stay clickable where your screen does not cover them. A modal `<dialog>` (`showModal()`) covers everything and keeps Tab inside it. Call `holdInput` before you focus something of your own inside the game's container.
+
+[`examples/custom-host/main.ts`](../examples/custom-host/main.ts) shows a card like this.
 
 ## Messages while the map loads
 
@@ -72,6 +90,33 @@ A vehicle holds still while the terrain or the roads under it are not loaded. Af
 - **Errors of your own source or resolver.** Throw a `LoadError(message, { status })` or `{ reason, retryAfterMs? }`, so the engine knows the reason; a `fetch` that rejects (a `TypeError`) counts as `network`, any other error as `other`. A file is asked for again after 2 s, doubling to 30 s, and not before `retryAfterMs` (at most 60 s). A resolver whose signing API answers 429 throws `new LoadError('…', { status: 429, retryAfterMs })`: that pauses the downloads as an answer of the storage does.
 - **Busy servers.** After a 429 or 503, `PublishedSource`, `PublishedWorld` and `PackageSource` send nothing for the time in `Retry-After` (seconds or a date, at most 60 s; without it 1 s, doubling to 30 s), then one request, and the others once the server has answered that one; when it has no answer after 10 s, another one goes. A file is tried 4 times. Reads of the game fail at once when the pause is longer than 5 s, and preloads and saved maps too after 5 busy answers in a row; the engine asks again after the pause. Retry and the browser's `online` event let one request through at once (`TileSource.retry`, optional for a source of your own that keeps such a pause).
 - **CORS.** On another origin, error answers need `Access-Control-Allow-Origin` too: without it the browser reports a 429 or 403 as a network error, and the player reads "Connection lost?". For `Retry-After` to be read, the storage sends `Access-Control-Expose-Headers: Retry-After`.
+
+## A house from your own storage
+
+`house: { resolve, interior }` (type `HouseSource`) loads a house package ([docs/house-schema.md](../docs/house-schema.md)) from URLs that your function gives, one for each file, for example signed ones behind a private link:
+
+```ts
+await startGame({
+  container,
+  source,
+  house: {
+    interior: false,
+    resolve: async (files, signal, opts) => {
+      const res = await fetch('/api/house-links', { method: 'POST', body: JSON.stringify({ keys: files.map((f) => f.key), renew: opts?.renew }), signal });
+      if (!res.ok) throw new LoadError('no links', { status: res.status });
+      return new Map(Object.entries(await res.json()));
+    },
+  },
+});
+```
+
+- **Resolver.** The same type as for a published map (`Resolver`, below), and `baseUrlResolver(base)` works too. `key` is the path of the file in the package: `manifest.json` first, then `plan.json`, `build/floor_0.glb`, …, and `interior.glb` with `interior: true`. `sha256` and `size` are those of the manifest (empty and 0 for `manifest.json` and in a package without checksums). When a URL is refused (401, 403, 410) or gives other bytes than listed, the function is asked once more with `renew: true`. Give links only for keys that belong to the package: the manifest names them, and you may not have written it.
+- **Checks.** Run `npm run house -- checksums <dir>` before you upload the package: then the size and the SHA-256 of every file are checked against the manifest. In a package without them (an older one) the content is not checked, and the console says so. The manifest itself is checked when you give its hash as `manifestSha256`. In both cases the game refuses file names that leave the package, a manifest over 1 MB, a plan over 4 MB, a model over 64 MB, more than 256 MB or 32 floors in all, a plan over 200 m wide, and models that refer to files outside themselves.
+- **Failures.** The house is read and checked before the map changes for it. When that fails, or takes over 2 minutes, the game starts without the house: a message tells the player, `worldReady` has `house: false`, and the console names the file and the reason (`build/roof.glb: HTTP 404`). Without a map there is nothing to play, and `ready` rejects with that reason. The engine never writes a URL into an error, a log or the storage, and leaves out the text of errors your function throws, so log those yourself. The browser's own network log does show addresses. Furniture that fails is left out.
+- **No copy.** The files are not kept in the browser: each visit downloads them again.
+- **CSP and CORS.** The page's content security policy must allow the origin of the URLs in `connect-src` (and `blob:` in `img-src` and `connect-src` for models with textures). The storage must allow `GET` from the page's origin by CORS, also on error answers.
+
+`house: { url }` works as before, without these checks: use it for files of your own server.
 
 ## Published maps
 
@@ -308,10 +353,14 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) loads the house of its dev server (the sample house without `MAP_DIR`, or the one of `HOUSE_DIR`) through a `resolve` function, starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, a card over the loaded game that holds its input (a modal `<dialog>`), and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 
-For a writable map, pass `roadStyles: { mapId: 'sample', storage: localStorage }` to `startGame`. For read-only use, pass `storage: { getItem: key => localStorage.getItem(key) }`. The local app enables editing on local packages. A published map requires an opting-in host.
+In a user store: `roadStyles: { store }`, for example the store you pass as `userStore`. The document is `roads/lv95` for every Swiss map and `roads/local-<latitude>-<longitude>` for a map with a projection of its own. In a storage of the page: `roadStyles: { mapId: 'sample', storage: localStorage }`, or read-only `storage: { getItem: key => localStorage.getItem(key) }`. The key is `yourmap.roads.["<mapId>","<document id>"]`, for example `yourmap.roads.["sample","lv95"]`; use a stable map id, and separate ids for different maps in one projection. The local app saves in its user folder. A published map requires an opting-in host.
 
-The key starts with `yourmap.roads.` and includes the map ID and world origin. Treat the value as private map data. The version 1 JSON document holds graph edge signatures, distances, style choices and pattern direction. A nonempty layer loads the navigation graph at startup. Unreadable layers disable editing, stale spans are skipped, and a failed write leaves the saved state and history intact. Assign separate IDs to different maps sharing a frame. No package changes or migration are required.
+Both hold the same JSON document, version 2 (`RoadsDoc`, `checkRoads` in the package's `./user-data`; the format is described in [README.md](README.md#road-styles)). Treat it as private map data. Its stretches of roads are lines in the map's coordinates, so styles show from every start block and after a rebuild that kept the road; those whose road is gone are skipped and counted. A map with changes loads the navigation graph at startup. A document that cannot be read disables editing and is not overwritten, and a failed write leaves the saved state and history intact.
+
+**Two tabs or devices.** Each save has a new `revision` and names the one it was made from in `replaces`. The engine reads the document again before each save and does not overwrite another revision. A server that wants to be safe between that read and the write calls `assertReplaces(stored, next)` (`./user-data`) in the same transaction as its write, and answers with an error when it throws; the player is then asked to reload.
+
+**Styles of version 1** (key `yourmap.roads.["<mapId>",<origin east>,<origin north>]`, edge numbers) are read and copied into the document once: from the same storage, or from `copyFrom: { mapId, storage }` when you move to a store; that also brings the version 2 document of the storage. The layers of other start blocks come along when the storage can list its keys (`length` and `key(i)`, as `localStorage`), else each when the game starts in its block. The old entries are never changed or deleted, so an earlier engine still finds its own. A read-only host shows them without copying. A player who goes back to an earlier engine and edits there gets that whole layer copied again under the new styles, with the styles that were reset since.
