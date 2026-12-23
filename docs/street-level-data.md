@@ -10,6 +10,8 @@ Report for [issue #17](https://github.com/firepol-ai/your-map-your-rules/issues/
 
 **No.** `tools/map/world/ground.ts` paints asphalt only for the roads, car parks, a few traffic areas, runways and platforms. It paints no pavements.
 
+> Since #111 it does, by the rule of the OpenStreetMap import: see [tools/map/README.md](../tools/map/README.md#pavements). The numbers below are from before.
+
 A parked car needs a spot 2 m beyond the street's edge that is paved (40% or more) and clear (0.9 m or more from a building or another road). Share of the points beside the streets that pass:
 
 | Area | Streets, km | Paved and clear | Cars | Lamps | Cars if all was paved | Lamps if all was paved |
@@ -77,7 +79,7 @@ Whole extract: 20,303 `footway=sidewalk`, 18,321 `highway=crossing`, 17,522 `hig
 
 **Do not take street lamps.** The data is too thin; keep the generated ones.
 
-**A quick first step needs no OSM data:** use the importer's `pavements` rule in the Swiss build too. The importer itself skips `footway=sidewalk` and does not read crossings, traffic lights or lamps, so points 1 to 3 would improve the OSM worlds as well.
+**A quick first step needs no OSM data:** use the importer's `pavements` rule in the Swiss build too (done in #111). The importer itself skips `footway=sidewalk` and does not read crossings, traffic lights or lamps, so points 1 to 3 would improve the OSM worlds as well.
 
 **To decide first:** OSM data is under the ODbL. A Swiss package that contains it needs the OpenStreetMap attribution, and the share-alike terms must be checked before such packages are published.
 
