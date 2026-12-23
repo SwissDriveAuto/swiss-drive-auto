@@ -80,6 +80,8 @@ Commands:
 Options:
   --imagery <q>      download: low (2 m, default; roof colours), high (10 cm, large) or none.
   --aerial           build: also the aerial imagery tiles (the Y key); a block keeps it once built with it.
+  --survey           build: with the road widths measured in the cadastral survey, in blocks with a cut
+                     (survey-cut); give it at every build of such a block, or its roads lose them.
   --osm              build: also the objects of OpenStreetMap (osm-cut first); without it they are left out.
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
@@ -120,10 +122,15 @@ export async function run(argv: string[], log: (line: string) => void = console.
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
-  const command = positionals[0];
+  const [command, ...more] = positionals;
   if (values.help || !command) {
     log(USAGE);
     return values.help ? 0 : 2;
+  }
+  // "--survey off" would turn the survey on: an option without a value leaves the value over
+  if (more.length) {
+    log(`unexpected "${more.join(' ')}": an option such as --survey or --yes takes no value; for a build without the survey, run it without --survey`);
+    return 2;
   }
   const dataDir = resolveDataDir(values['data-dir'] ?? process.env.DATA_DIR ?? path.join(REPO, 'data'), {});
   const swisstopoDir = path.join(dataDir, 'swisstopo');
@@ -139,11 +146,11 @@ export async function run(argv: string[], log: (line: string) => void = console.
     log(`--osm belongs to build, not to ${command}`);
     return 2;
   }
-  if (values.survey && command !== 'download') {
-    log(`--survey belongs to download, not to ${command}`);
+  if (values.survey && command !== 'download' && command !== 'build') {
+    log(`--survey belongs to download and build, not to ${command}`);
     return 2;
   }
-  if (values.survey) {
+  if (values.survey && command === 'download') {
     // the cantons by their codes only: their outlines are not needed
     const { canton, ...rest } = values;
     const where = await selection(rest, dataDir, swisstopoDir, log);
@@ -191,7 +198,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
   }
 
-  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(values.aerial ? { aerial: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
+  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(values.aerial ? { aerial: true } : {}), ...(values.survey ? { survey: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
   log(failed.length ? `not finished: ${failed.join(', ')} (run the same command again)` : `built ${blocks.length} blocks -> ${mapDir}`);
   return failed.length ? 1 : 0;
 }
@@ -240,14 +247,13 @@ async function surveyCut(blocks: readonly Block[], swisstopoDir: string, yes: bo
   }
   const outlines = await cantonOutlines(swisstopoDir, undefined, log);
   if (!outlines) return 2;
-  const plan = blocks.map((block) => ({ block, cantons: cantonsIn(outlines, cutRect(block)) }));
   if (!yes) {
     const dates = new Map(have.map((e) => [e.survey.canton, e.itemDate.slice(0, 10)]));
-    for (const p of plan) log(`${p.block.id}  ${p.cantons.map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
+    for (const b of blocks) log(`${b.id}  ${cantonsIn(outlines, cutRect(b)).map((c) => `${c}: ${dates.get(c) ?? 'not on disk'}`).join(', ') || 'no canton'}`);
     log('Nothing cut: run again with --yes.');
     return 0;
   }
-  const done = await cutSurvey({ swisstopoDir, blocks: plan, log });
+  const done = await cutSurvey({ swisstopoDir, blocks, cantonsIn: (rect) => cantonsIn(outlines, rect), log });
   log(`cut ${done.length} of ${blocks.length} blocks -> ${path.join(swisstopoDir, CUT_COLLECTION)}`);
   return 0;
 }
