@@ -5,7 +5,7 @@
  * procedural textures:
  *
  * - **rubble:** flat stones of all sizes with dark joints, some moss,
- * - **ashlar:** cut stones in rows,
+ * - **ashlar:** cut stones in rows, with slabs on the top,
  * - **concrete:** panels with joints, the holes of the formwork ties, and
  *   streaks that the rain has left.
  *
@@ -64,12 +64,15 @@ const ashlar = (u: number, v: number): { edge: number; id: number } => {
 
 const VERTEX_HEAD = /* glsl */ `#include <common>
 attribute vec2 ${ATTRIBUTE};
-varying vec4 vtWall;`;
+varying vec4 vtWall;
+varying float vtWallTop;`;
 const VERTEX_BODY = /* glsl */ `#include <begin_vertex>
-  vtWall = vec4(uv, ${ATTRIBUTE} * 255.0);`;
+  vtWall = vec4(uv, ${ATTRIBUTE} * 255.0);
+  vtWallTop = step(0.7, normal.y);`;
 
 const FRAGMENT_HEAD = /* glsl */ `#include <common>
 varying vec4 vtWall;
+varying float vtWallTop;
 uniform sampler2D vtRubble;
 uniform sampler2D vtAshlar;
 /** How far the face stands out, m, for the light on it. */
@@ -108,6 +111,11 @@ const COLOUR = /* glsl */ `#include <color_fragment>
       c = mix(grey, warm, clamp(own * 0.7 + (stone.b - 0.5) * 0.7, 0.0, 1.0));
       c *= stone.r * 1.25;
       vtWallOut = stone.g * 0.02;
+      if (look == ${WALL_LOOKS.ashlar} && vtWallTop > 0.5) {
+        // the top: smooth slabs (the two sides of a wall are not measured from the same end, so no joints)
+        c = mix(grey, warm, own) * (0.8 + 0.25 * stone.a);
+        vtWallOut = 0.0;
+      }
       // moss in the damp patches, first in the joints
       float moss = smoothstep(0.52, 0.72, patches + 0.12 * (0.6 - stone.g)) * (look == ${WALL_LOOKS.ashlar} ? 0.3 : 0.6);
       c = mix(c, vec3(0.10, 0.125, 0.055) * (0.6 + 0.8 * stone.r), moss);
