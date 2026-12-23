@@ -89,7 +89,7 @@ import { bareGround, Grass, type GrassGround, type GrassSource } from './grass.t
 import type { ObstacleRules } from './obstacles.ts';
 import { LIGHT_REACH, SPILL_REACH, StreetLights, type TileSpill } from './street-lights.ts';
 import { townLightsOn, windowSpill } from './town-lights.ts';
-import { StreetLife, type StreetGround, type StreetSource } from './street-life.ts';
+import { crossingsNear, StreetLife, type Crossing, type StreetGround, type StreetSource } from './street-life.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
 import { LOOKAHEAD_MAX, LOOKAHEAD_S, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
@@ -102,6 +102,7 @@ import { matchObjects, matchTolerance } from './removals.ts';
 import { RIM, snowOn, snowRims } from './snow-cover.ts';
 import { bridgeMesh } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
+import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
@@ -612,6 +613,19 @@ export class WorldStreamer implements Scenery {
       });
     }
   }
+  /** Paints the player's crossings, and leaves out those that the player hid. */
+  setCrossings(crossings: readonly PlacedCrossing[]): void {
+    this.streetSource.crossings = crossings;
+    this.crossingsVersion++;
+  }
+
+  /** The crossings on the loaded roads around a point; asked again while nothing changed, the same list. */
+  crossingsAt(x: number, z: number, reach: number): readonly Crossing[] {
+    const key = [x, z, reach, this.streetSource.version()].join();
+    if (this.crossingsFound?.key !== key) this.crossingsFound = { key, list: crossingsNear(this.streetSource, x, z, reach) };
+    return this.crossingsFound.list;
+  }
+  private crossingsFound?: { key: string; list: readonly Crossing[] };
   /** Where the package's files come from. */
   readonly source: TileSource;
   private readonly fittedLevel: number;
@@ -668,8 +682,14 @@ export class WorldStreamer implements Scenery {
   private loadVersion = 0;
   /** Counts the road and street object files loaded. */
   private linesVersion = 0;
+  /** Counts the player's changes of crossings. */
+  private crossingsVersion = 0;
   /** A vehicle waits for the land cover that places the obstacles near it (`setObstacles`). */
   private obstaclesAwaited = false;
+  /** Counts the changes of which terrain tiles are drawn (`drawnGround`). */
+  drawnVersion = 0;
+  /** Where no blades of grass stand besides what the land cover says (placed objects); `version` grows with each change. Only the picture. */
+  grassMask: { bare(x: number, z: number): boolean; readonly version: number } | undefined;
   /** Whether the trees' trunks stop the walker and the car (game look only; flying never collides). */
   treeCollisions = true;
   /** Whether the trees (3D trees and cards) are drawn at all; off saves their planting, drawing and land-cover loads. */
@@ -737,10 +757,10 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.street.root);
     this.lights = new StreetLights(opts.graphics.night);
     this.root.add(this.lights.mesh);
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
     this.grass = new Grass((mat) => opts.graphics.fadeAtEdge(mat));
     this.root.add(this.grass.mesh);
-    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion, detail: () => this.groundLook?.detailB };
+    this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.loadVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     this.trains = new Trains((mat) => opts.graphics.fadeAtEdge(mat));
@@ -924,6 +944,21 @@ export class WorldStreamer implements Scenery {
     }
   }
 
+
+  /** The heights of the terrain tiles that are drawn now and meet the box (coarser ones far away), with their ids. */
+  drawnGround(box: { minX: number; maxX: number; minZ: number; maxZ: number }): { id: string; heights: HeightField }[] {
+    const out: { id: string; heights: HeightField }[] = [];
+    const visit = (list: readonly TileNode[]): void => {
+      for (const n of list) {
+        if (n.box.maxX <= box.minX || n.box.minX >= box.maxX || n.box.maxZ <= box.minZ || n.box.minZ >= box.maxZ) continue;
+        const heights = this.display.has(n.id) ? this.items.get(`terrain:${n.id}`)?.heights : undefined;
+        if (heights) out.push({ id: n.id, heights });
+        else visit(n.children);
+      }
+    };
+    visit(this.tree.roots);
+    return out;
+  }
 
   terrainHeightAt = (x: number, z: number): number | undefined => this.readyTileAt(x, z)?.heights?.at(x, z);
 
@@ -1441,7 +1476,7 @@ export class WorldStreamer implements Scenery {
     const y = this.terrainHeightAt(x, z);
     if (!n || !g || y === undefined) return undefined;
     // (with its height: the grass asks it under the camera too)
-    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return bareGround(y);
+    if (this.treeSource.blocked?.(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF) || this.grassMask?.bare(x, z)) return bareGround(y);
     const u = (x - n.box.minX) / (n.box.maxX - n.box.minX);
     const v = (z - n.box.minZ) / (n.box.maxZ - n.box.minZ);
     const o = (Math.min(g.size - 1, Math.floor(v * g.size)) * g.size + Math.min(g.size - 1, Math.floor(u * g.size))) * 4;
@@ -1579,7 +1614,9 @@ export class WorldStreamer implements Scenery {
     const view = { x: this.camPos.x, y: this.camPos.y, z: this.camPos.z, focal, inView };
     const sel = selectTerrain(this.tree, view, { tau: b.tau, hysteresis: HYSTERESIS, outOfView: 4, minRefine: { level: this.fittedLevel, distance: b.roadRadius }, budgetBytes: b.terrainBytes, horizon: b.horizon }, ready, this.refined);
     this.refined = sel.refined;
+    const before = this.display;
     this.display = new Set(sel.display.map((t) => t.id));
+    if (before.size !== this.display.size || [...this.display].some((id) => !before.has(id))) this.drawnVersion++;
     this.lastSelection = { terrainWanted: sel.want.length, tau: sel.tau, bytes: sel.bytes ?? 0 };
 
     // what to have loaded, with priorities (smaller first)

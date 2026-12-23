@@ -110,7 +110,7 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 
 ### Test in the viewer
 
-- Test with the person's own saved races, but never on their files. The viewer saves races, drafts, best times, removals and road styles in the user folder: the `USER_DIR` that the person normally uses, or `data/user` when they set none. A `data/` link in a worktree leads to the real one.
+- Test with the person's own saved races, but never on their files. The viewer saves races, drafts, best times, removals, road styles and placed objects in the user folder: the `USER_DIR` that the person normally uses, or `data/user` when they set none. A `data/` link in a worktree leads to the real one.
 - Before you start the viewer for a test, or give someone a command to test with, copy the whole user folder to a new name, mark the time of the copy, and start the viewer on the copy and on another port:
 
   ```sh
@@ -122,8 +122,8 @@ The owner wants to reuse what exists and to change it freely. Do not invent the 
 - Use a name that does not exist yet: earlier copies stay (§4). Check that the copy has as many races as the original.
 - Settings are saved in the browser, for each address, not in the user folder. The other port keeps the test away from the person's own ones, but it also starts without them. Road styles are in the user folder (`roads/`). Styles that an earlier version kept in the browser are copied into the user folder only when the viewer runs at the address where they were made, so a test on another port does not show those that were not copied yet.
 - Tell the person that what they save in the test stays in the copy until they ask to have it copied back.
-- Before you clean up after the test, list the files that changed since the copy, on both sides: `find -L <folder> -type f -cnewer data/user-test-<task>/copied-at`, once for the copy and once for the original. When the copy has new or changed things (races, drafts, removals, road styles, best times), list them by name and ask which ones to copy back to the original user folder, and whether the copy can go.
-- Copy back only what the person chose. Some files hold many things: all removed trees are in `removals/trees.json`, all road styles of the Swiss maps in `roads/lv95.json`, and all players' times for a race are in one file in `results/`. When the person chose only some of them, or the original changed too, add the chosen entries to the original file instead of replacing it. When both sides changed the same thing, ask which one to keep. Delete the copy only after a yes (§4).
+- Before you clean up after the test, list the files that changed since the copy, on both sides: `find -L <folder> -type f -cnewer data/user-test-<task>/copied-at`, once for the copy and once for the original. When the copy has new or changed things (races, drafts, removals, road styles, placed objects, best times), list them by name and ask which ones to copy back to the original user folder, and whether the copy can go.
+- Copy back only what the person chose. Some files hold many things: all removed trees are in `removals/trees.json`, all road styles of the Swiss maps in `roads/lv95.json`, all placed objects in `objects/lv95.json`, and all players' times for a race are in one file in `results/`. When the person chose only some of them, or the original changed too, add the chosen entries to the original file instead of replacing it. When both sides changed the same thing, ask which one to keep. Delete the copy only after a yes (§4).
 
 ### Manual tests
 

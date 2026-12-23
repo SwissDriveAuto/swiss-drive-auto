@@ -5,11 +5,12 @@
  */
 import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { t } from './locale.ts';
-import { changesOfV1, checkRoads, isStyleChange, newChangeId, newRevision, partOfStyle, roadsId, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
-import { findStretch, stretchLength, stretchOf, type Found, type Origin } from './road-place.ts';
+import { assertReplaces, mapDocId, newRevision, Revisions, type SaveProblem } from './map-doc.ts';
+import { changesOfV1, checkRoads, isCrossingChange, isStyleChange, newChangeId, partOfStyle, ROADS_FORMAT, ROADS_VERSION, type RoadChange, type RoadsDoc, type Style, type StyleChange, type StylePart } from './road-changes.ts';
+import { findStretch, stretchLength, stretchOf, type Found, type Origin, type Stretch } from './road-place.ts';
 import { designPath, type NavGraph, type RoutePiece, type Snap } from './route.ts';
 import { sha256Plain } from './sha256.ts';
-import { assertReplaces, type UserStore } from './user-store.ts';
+import { getListed, type UserStore } from './user-store.ts';
 
 /** The surfaces, markings and layouts by index (the saved changes keep the index: add new ones at the end); names for the player: `edit.road.surface.<id>` and so on. */
 export const surfaces = ['freshAsphalt', 'wornAsphalt', 'dirt', 'gravel', 'cobbles', 'setts', 'fanSetts', 'slabs'] as const;
@@ -72,9 +73,9 @@ const SLIVER = 0.05;
 /** … and those up to this long that have no road any more (the road got a little shorter): nobody could select them, m. */
 const REMAINDER = 5;
 
-const places = new WeakMap<NavGraph, WeakMap<StylePart, Found[]>>();
+const places = new WeakMap<NavGraph, WeakMap<Stretch, Found[]>>();
 /** Where a saved stretch lies on the graph; asked again for the same two (each click on the map), the same answer. */
-function placeOf(g: NavGraph, o: Origin, part: StylePart): Found[] {
+export function placeOf(g: NavGraph, o: Origin, part: Stretch): Found[] {
   let known = places.get(g);
   if (!known) places.set(g, (known = new WeakMap()));
   let found = known.get(part);
@@ -139,22 +140,27 @@ export const restyle = (changes: readonly RoadChange[], id: string, { layout, su
 /** The changes on the roads of today. */
 export interface Laid {
   spans: Span[];
-  /** Stretches whose road is gone: the map covers the place, and no road is there. */
-  gone: ReadonlySet<StylePart>;
+  /** Stretches (of styles and of crossings) whose road is gone: the map covers the place, and no road is there. */
+  gone: ReadonlySet<Stretch>;
 }
 
 /** Lays the changes on a road graph, the later ones on top. `covers`: whether the graph has the roads of this point (a stretch outside is not gone). */
 export function layChanges(g: NavGraph, o: Origin, changes: readonly RoadChange[], covers: (x: number, z: number) => boolean): Laid {
   const spans = new Map<number, Span[]>();
-  const gone = new Set<StylePart>();
+  const gone = new Set<Stretch>();
+  /** Where a stretch lies, noted when its road is gone. */
+  const find = (part: Stretch): Found[] => {
+    const found = placeOf(g, o, part);
+    if (!found.length && [part.line[0]!, part.line.at(-1)!].every(([e, n]) => covers(e - o.e0, o.n0 - n))) gone.add(part);
+    return found;
+  };
   for (const c of changes) {
+    if (isCrossingChange(c)) find(c.at);
     if (!drawable(c)) continue;
     const { layout, surface, paint } = c;
     const own = new Map<number, Span[]>();
     for (const part of c.parts) {
-      const found = placeOf(g, o, part);
-      if (!found.length && [part.line[0]!, part.line.at(-1)!].every(([e, n]) => covers(e - o.e0, o.n0 - n))) gone.add(part);
-      for (const f of found) {
+      for (const f of find(part)) {
         const sign = f.forward ? 1 : -1;
         own.set(f.edge, [...(own.get(f.edge) ?? []), { layout, surface, paint, edge: f.edge, lo: f.lo, hi: f.hi, offset: part.phase + f.from - sign * (f.forward ? f.lo : f.hi), sign }]);
       }
@@ -245,8 +251,7 @@ export class DesignLayer {
   private readonly shelf: Shelf;
   readonly frame: RoadFrame;
   private doc: RoadsDoc;
-  /** The revision last read or written here (none: there is no document yet). */
-  private revision: string | undefined;
+  private readonly saves: Revisions<RoadsDoc>;
   undo: RoadChange[][] = [];
   redo: RoadChange[][] = [];
   error = '';
@@ -257,18 +262,16 @@ export class DesignLayer {
 
   private constructor(shelf: Shelf, frame: RoadFrame) {
     this.shelf = shelf;
+    this.saves = new Revisions({ read: shelf.read, write: (doc) => shelf.write!(doc) }, '[road styles]');
     this.frame = frame;
-    this.doc = { format: ROADS_FORMAT, version: ROADS_VERSION, id: roadsId(frame.projection), revision: newRevision(), copied: [], changes: [] };
+    this.doc = { format: ROADS_FORMAT, version: ROADS_VERSION, id: mapDocId(frame.projection), revision: newRevision(), copied: [], changes: [] };
   }
 
   /** Reads the changes, and copies those of version 1 into the document. Never rejects: a problem is in `error`. */
   static async open(options: RoadStorage | RoadStore, frame: RoadFrame): Promise<DesignLayer> {
     const inStore = 'store' in options;
-    const id = roadsId(frame.projection);
-    // listed first: asking for a document that is not there is a failed request in the browser's console
-    const shelf: Shelf = inStore
-      ? { read: async () => ((await options.store.list('roads')).some((e) => e.id === id) ? options.store.get<RoadsDoc>('roads', id) : undefined), write: (doc) => options.store.put('roads', id, doc) }
-      : storageShelf(options, id);
+    const id = mapDocId(frame.projection);
+    const shelf: Shelf = inStore ? { read: () => getListed<RoadsDoc>(options.store, 'roads', id), write: (doc) => options.store.put('roads', id, doc) } : storageShelf(options, id);
     const layer = new DesignLayer(shelf, frame);
     try {
       await layer.read();
@@ -282,10 +285,9 @@ export class DesignLayer {
   }
 
   private async read(): Promise<void> {
-    const doc = await this.shelf.read();
+    const doc = await this.saves.read();
     if (doc && doc.id !== this.doc.id) throw new Error(`the road styles of ${doc.id}, not of ${this.doc.id}`);
     if (doc) this.doc = checkRoads(doc);
-    this.revision = doc?.revision;
   }
 
   /**
@@ -338,23 +340,10 @@ export class DesignLayer {
   }
 
   /** Writes the document made from the revision read last. */
-  private async write(next: RoadsDoc): Promise<'saved' | 'conflict' | 'failed'> {
-    const { replaces: _, ...rest } = next;
-    const doc: RoadsDoc = { ...rest, revision: newRevision(), ...(this.revision ? { replaces: this.revision } : {}) };
-    try {
-      // a host's store may not compare the revisions itself
-      assertReplaces(await this.shelf.read(), doc);
-      await this.shelf.write!(doc);
-    } catch (err) {
-      const there = await this.shelf.read().catch(() => undefined);
-      // written, only the answer was lost
-      if (there?.revision !== doc.revision) {
-        console.warn('[road styles] not saved:', err);
-        return there && there.revision !== this.revision ? 'conflict' : 'failed';
-      }
-    }
+  private async write(next: RoadsDoc): Promise<'saved' | SaveProblem> {
+    const doc = await this.saves.write(next);
+    if (typeof doc === 'string') return doc;
     this.doc = doc;
-    this.revision = doc.revision;
     return 'saved';
   }
 
@@ -382,7 +371,7 @@ export class DesignLayer {
   }
 
   /** The changes without the stretches whose road is gone. */
-  without(gone: ReadonlySet<StylePart>): RoadChange[] {
-    return this.changes.flatMap((c) => (isStyleChange(c) && c.parts.some((s) => gone.has(s)) ? withParts(c, c.parts.filter((s) => !gone.has(s))) : [c]));
+  without(gone: ReadonlySet<Stretch>): RoadChange[] {
+    return this.changes.filter((c) => !isCrossingChange(c) || !gone.has(c.at)).flatMap((c) => (isStyleChange(c) && c.parts.some((s) => gone.has(s)) ? withParts(c, c.parts.filter((s) => !gone.has(s))) : [c]));
   }
 }
