@@ -302,27 +302,47 @@ const BAR_PIECES = 3;
 /** The asphalt is drawn up to this far above the surface the wheels roll on, m. */
 const ASPHALT = 0.035;
 
-/** The bars of a crossing across the whole width of the drawn road. */
-function zebra(roads: CrossingRoads, c: OnRoad): Strip[] {
+/** The height of the road in the middle of a crossing. */
+const levelOf = (roads: CrossingRoads, c: Along): number => roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
+
+/**
+ * Those painted before each crossing that its bars may meet: the drawn roads
+ * of two carriageways, or of two streets at a corner, overlap. The wider one
+ * is painted first, else the one farther west (then north).
+ */
+function under(roads: CrossingRoads, all: readonly OnRoad[], c: OnRoad): OnRoad[] {
+  const y = levelOf(roads, c);
+  return all.filter((o) => {
+    if (o === c || Math.hypot(o.x - c.x, o.z - c.z) > o.s.half + c.s.half + ZEBRA.length || Math.abs(levelOf(roads, o) - y) > 1.5) return false;
+    return Math.abs(o.s.half - c.s.half) > 0.01 ? o.s.half > c.s.half : (o.x - c.x || o.z - c.z) < 0;
+  });
+}
+
+/** The bars of a crossing across the whole width of the drawn road, without those that would lie on a crossing of `below`. */
+function zebra(roads: CrossingRoads, c: OnRoad, below: readonly OnRoad[]): Strip[] {
   // a path too narrow for a crossing
   if (c.s.half < 1.25) return [];
   // from edge to edge, one bar on the middle line, which would show between two
   const wide = 2 * c.s.half - ZEBRA.width - 0.2;
   const count = 2 * Math.round(wide / ZEBRA.pitch / 2) + 1;
   const pitch = wide / (count - 1);
-  const near = roads.heightOn(c.s, (c.d - c.s.s0) / c.s.length);
+  const near = levelOf(roads, c);
+  const painted = (x: number, z: number): boolean =>
+    below.some((o) => Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < ZEBRA.length / 2 + 0.2 && Math.abs((x - o.x) * o.uz - (z - o.z) * o.ux) < o.s.half + ZEBRA.width / 2);
   const height = ([x, z]: [number, number]): number => (roads.groundAt(x, z, near, near) ?? near) + ASPHALT;
   const half = ZEBRA.length / BAR_PIECES / 2;
   const out: Strip[] = [];
-  for (let k = 0; k < count; k++)
+  for (let k = 0; k < count; k++) {
+    const u = (k - (count - 1) / 2) * pitch;
+    if ([-1, 0, 1].some((e) => painted(...onCrossing(c, (e * ZEBRA.length) / 2, u)))) continue;
     for (let i = 0; i < BAR_PIECES; i++) {
-      const u = (k - (count - 1) / 2) * pitch;
       const e = (2 * i + 1 - BAR_PIECES) * half;
       const [x, z] = onCrossing(c, e, u);
       const [ya, yb] = [height(onCrossing(c, e - half, u)), height(onCrossing(c, e + half, u))];
       const tilt = (height(onCrossing(c, e, u + ZEBRA.width / 2)) - height(onCrossing(c, e, u - ZEBRA.width / 2))) / ZEBRA.width;
       out.push({ x, y: (ya + yb) / 2, z, dx: c.ux * half, dy: (yb - ya) / 2, dz: c.uz * half, tilt });
     }
+  }
   return out;
 }
 
@@ -384,7 +404,7 @@ export function furnish(roads: LampRoads & CrossingRoads, x: number, z: number, 
     }
   };
   const crossings = (mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? []).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
-  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) out.bars.push(...zebra(roads, c));
+  for (const c of crossings) if (Math.hypot(c.x - x, c.z - z) <= reach * KERB_SHARE) out.bars.push(...zebra(roads, c, under(roads, crossings, c)));
   /** A car in the middle of (px, pz), along the unit vector (ux, uz), would stand on a mapped lamp's post or a painted crossing. */
   const taken = (px: number, pz: number, ux: number, uz: number): boolean => {
     const over = (o: { x: number; z: number }, along: number, across: number): boolean => Math.abs((o.x - px) * ux + (o.z - pz) * uz) < along && Math.abs((o.x - px) * uz - (o.z - pz) * ux) < across;

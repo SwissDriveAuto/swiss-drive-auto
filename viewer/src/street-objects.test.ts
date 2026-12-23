@@ -75,6 +75,21 @@ test('where a moved crossing goes depends neither on how its road is cut into ti
   assert.equal(bars(net(box(-12, 0.5), west, side), mapped(crossing(-1))).length, 0);
 });
 
+test('the paint of two crossings side by side does not overlap where their drawn roads do', () => {
+  /** Two carriageways 5 m wide, their middles 2 m apart, with a crossing on each. */
+  const two = (y = 10, order = 1) => {
+    const roads = new RoadNetwork([street(), street({ points: [-400, y, 2, 400, y, 2] })]);
+    const objects = [crossing(20), crossing(20.4, 2, { osm: 'n7' })];
+    return bars(roads, mapped(...(order > 0 ? objects : objects.reverse())));
+  };
+  const f = two();
+  const across = [...new Set(f.map((b) => Math.round(b.z * 100) / 100))].sort((a, b) => a - b);
+  for (let i = 1; i < across.length; i++) assert.ok(across[i]! - across[i - 1]! >= ZEBRA.width, across.join());
+  assert.ok(across[0]! < -2 && across.at(-1)! > 4, 'and still from edge to edge of both');
+  assert.deepEqual(two(10, -1).length, f.length);
+  assert.equal(two(16).length, 2 * bars(new RoadNetwork([street()]), mapped(crossing(20))).length, 'a bridge over the other keeps all of its own');
+});
+
 test('which of two moved crossings stays, and with it the parked cars, does not depend on their ids', () => {
   const patch = { points: [0, 10, 0, -6, 10, -6, -6, 10, 6, 6, 10, 6, 6, 10, -6] };
   const roads = new RoadNetwork([street()], 32, [patch]);
