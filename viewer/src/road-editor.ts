@@ -23,14 +23,15 @@ const LIST_STEP = 20;
 
 function button(label: string, action: () => void, disabled = false) {
   const b = Object.assign(document.createElement('button'), { textContent: label, disabled });
-  b.onclick = action;
+  b.type = 'button';
+  b.addEventListener('click', action);
   return b;
 }
 function choice(label: string, names: readonly string[], value: number, change: (v: number) => void) {
   const row = document.createElement('label');
   const select = document.createElement('select');
-  names.forEach((name, i) => select.add(new Option(name, String(i), false, value === i)));
-  select.onchange = () => change(select.selectedIndex);
+  select.append(...names.map((name, i) => Object.assign(document.createElement('option'), { textContent: name, value: String(i), selected: value === i })));
+  select.addEventListener('change', () => change(Number(select.value)));
   row.append(label, select);
   return row;
 }
@@ -431,7 +432,7 @@ export class RoadEditor implements MapOverlay {
     if (layer.undo.length) actions.append(button(t('edit.road.undo'), () => void this.commit(layer.undo.at(-1)!, 'undo'), this.saving));
     if (layer.redo.length) actions.append(button(t('edit.road.redo'), () => void this.commit(layer.redo.at(-1)!, 'redo'), this.saving));
     if (this.clicked && this.graph) panel.append((this.box = this.clickedBox(this.clicked)));
-    if (actions.childElementCount) panel.append(actions);
+    if (actions.children.length) panel.append(actions);
     if (!styling && !this.clicked) panel.append(...this.changeList());
     const notes = [
       layer.notice,
