@@ -9,6 +9,7 @@ import type { ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldManifest } from '../map/world/types.ts';
 import { legacyFormatId } from '../lib/format-id.ts';
 import { PLACES_FORMAT } from '../map/world/nav-format.ts';
+import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
 import { MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
 
@@ -343,6 +344,50 @@ test('an unreadable catalog stops the publish instead of being replaced', { skip
   }
 });
 
+// ------------------------------------------------------------------ sources that are not swisstopo's
+
+const OPEN = ['Copernicus DEM GLO-30', 'Sentinel-2', 'OpenStreetMap buildings', 'OpenStreetMap and ESA WorldCover', 'OpenStreetMap addresses'].map((dataset) => ({ dataset, collection: 'open-data', dates: ['2026'], tiles: 1 }));
+const MIXED_CREDITS = ['© swisstopo', OSM_CREDIT, COPERNICUS_DEM_CREDIT, WORLDCOVER_CREDIT, sentinelCredit(['2025', '2026'])].join('; ');
+
+test('a block across the border: the terms and credits of all its sources, its OpenStreetMap layers under the ODbL', async () => {
+  const { mapDir, store } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS)));
+  const { credits } = (await publishBlocks({ mapDir, blocks: [BLOCK], store, layers: ['terrain', 'imagery', 'roads', 'map'], dryRun: true })).blocks[0]!;
+  assert.equal(credits.attribution, MIXED_CREDITS);
+  // the names stay: the stamps of races compare them (stampDiffers)
+  assert.deepEqual(credits.datasets.map((d) => d.dataset), ['swissALTI3D', 'swissTLM3D', ...OPEN.map((o) => o.dataset)]);
+  for (const page of ['swisstopo.admin.ch', 'License-COPDEM-30', 'Sentinel_Data_Legal_Notice', 'openstreetmap.org/copyright', 'esa-worldcover.org', 'creativecommons.org/licenses/by/4.0']) assert.equal(credits.terms.filter((t) => t.includes(page)).length, 1, page);
+  assert.deepEqual(credits.licences?.map((l) => [l.licence, l.layers]), [['ODbL-1.0', ['terrain', 'roads', 'map']]]);
+});
+
+test('swisstopo data only: no licence entry; heights and images of open data alone put no layer under the ODbL', async () => {
+  const { mapDir } = setup();
+  assert.deepEqual(Object.keys((await planBlock(mapDir, BLOCK)).index.credits), ['attribution', 'datasets', 'terms']);
+  editManifest(mapDir, (m) => (m.sources.push(OPEN[0], OPEN[1]), (m.attribution = MIXED_CREDITS)));
+  assert.equal((await planBlock(mapDir, BLOCK)).index.credits.licences, undefined);
+});
+
+test('the shorter credits of an earlier import are published in full; a missing credit or unknown source is refused', async () => {
+  const { mapDir } = setup();
+  const old = '© swisstopo; © OpenStreetMap contributors (ODbL); Copernicus DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved; ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0); Contains modified Copernicus Sentinel data 2025, 2026';
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = old)));
+  const plan = await planBlock(mapDir, BLOCK);
+  assert.equal(plan.index.credits.attribution, MIXED_CREDITS);
+  assert.equal(JSON.parse(new TextDecoder().decode(plan.manifestBytes)).attribution, MIXED_CREDITS);
+  assert.match(plan.manifestDiff.changed.join(), /attribution/);
+  // WorldCover's own Sentinel line does not count for the imagery
+  editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS.replace(`; ${sentinelCredit(['2025', '2026'])}`, '')));
+  await assert.rejects(planBlock(mapDir, BLOCK), /2592-1200: the manifest's attribution lacks the credit of Sentinel-2 /);
+  editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS, m.sources.push({ dataset: 'Other heights', collection: 'open-data', dates: [], tiles: 1 })));
+  await assert.rejects(planBlock(mapDir, BLOCK), /2592-1200: no terms of use known for the source\(s\) Other heights \(open-data\)/);
+});
+
+test('a slash between two spaces is no local path', () => {
+  const raw = manifestOf(2592000);
+  assert.ok(sanitizeManifest({ ...raw, generator: 'one / two' }, ['terrain']));
+  for (const bad of ['built in /home/x', '/', '~ x', 'a /']) assert.throws(() => sanitizeManifest({ ...raw, generator: bad }, ['terrain']), /local path/, bad);
+});
+
 // ------------------------------------------------------------------ place overview
 
 /** A block's place index in its own frame (fictional names): a town, a street and a station. */
@@ -385,6 +430,14 @@ test('place overview: the active blocks\' settlements and stations in the grid f
   const o2 = await read(cat2);
   assert.deepEqual(Object.keys(o2.blocks), [BLOCK, NEIGHBOUR]);
   assert.deepEqual(o2.places.map((p) => p[0]), ['Beispielstadt', 'Beispielstadt Bahnhof', 'Musterdorf', 'Musterdorf Bahnhof']);
+  assert.deepEqual([o2.attribution, o2.licences], [undefined, undefined]);
+
+  // a block with OpenStreetMap places: the overview says its credit and licence
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS)));
+  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  const o3 = await read((await catalogOf(store))!);
+  assert.equal(o3.attribution, MIXED_CREDITS);
+  assert.deepEqual(o3.licences, [{ licence: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' }]);
 });
 
 test('place overview: a block whose place index cannot be read is left out; placeOverview false writes none', async () => {

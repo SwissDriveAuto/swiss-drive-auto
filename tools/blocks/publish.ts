@@ -13,9 +13,10 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
+import { currentCredits, termsOf, type SourceTerms } from '../lib/source-terms.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
-import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile } from './publish-format.ts';
+import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
 import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type PlaceOverviewPart } from './place-overview.ts';
 
@@ -59,8 +60,8 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   address: 'layer',
 };
 
-/** Terms pages of the source datasets, by data owner (collection prefix). */
-const TERMS: Record<string, string> = { 'ch.swisstopo.': 'https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices' };
+/** Where the open tools that build the layers are. */
+const TOOLS_URL = 'https://github.com/firepol-ai/your-map-your-rules';
 
 export interface PlannedFile extends IndexedFile {
   /** Package-relative path. */
@@ -99,8 +100,8 @@ export function checkPackagePath(p: string): string {
   return p;
 }
 
-/** A local path (also inside a sentence), a Windows path, a URL, an e-mail address or a parent folder. */
-const LOCAL_STRING = /(^|[\s([{'"=:,;])[/~]|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
+/** A local path (also inside a sentence; a slash between two spaces is none), a Windows path, a URL, an e-mail address or a parent folder. */
+const LOCAL_STRING = /(^|[\s([{'"=:,;])(\/(?! )|~)|(^|[\s([{'"=:,;])[A-Za-z]:[\\/]|\\|:\/\/|@|\.\./;
 
 /** Fails when a string or key anywhere in the manifest looks like a local path, a URL or an address. */
 function checkNoLocalStrings(v: unknown, where: string): void {
@@ -138,6 +139,11 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
   if (out.format !== WORLD_FORMAT) {
     changed.push(`format: ${JSON.stringify(out.format)} → ${JSON.stringify(WORLD_FORMAT)}`);
     out.format = WORLD_FORMAT;
+  }
+  if (typeof out.attribution === 'string') {
+    const credits = currentCredits(out.attribution);
+    if (credits !== out.attribution) changed.push('attribution: the credits of an earlier import in their full form');
+    out.attribution = credits;
   }
   const m = out as unknown as WorldManifest;
   if (!isObject(m.terrain) || !Array.isArray(m.terrain.tiles)) throw new Error('the terrain layer must be published');
@@ -193,11 +199,29 @@ async function walk(dir: string, rel = ''): Promise<string[]> {
 
 const LOCAL_FILES: Record<string, string> = { 'build-state.json': 'build state (local)', 'block.json': 'block state (local)', 'manifest.json': 'replaced by the sanitized manifest' };
 
-function creditsOf(m: WorldManifest): Credits {
+/**
+ * The share-alike licences of the published layers. A layer that holds any data of such a source is under its licence as
+ * a whole. In a block with OpenStreetMap roads or buildings that is every layer but the aerial imagery: the terrain is
+ * fitted to the roads and cleared of the buildings, the tunnels follow the roads, and the ground, the map and the
+ * address line are made from both.
+ */
+export function layerLicences(sources: readonly SourceTerms[], published: readonly Layer[]): LayerLicence[] {
+  const layers = published.filter((l) => l !== 'imagery');
+  const licences = new Map(sources.flatMap((s) => (s.shareAlike ? [[s.shareAlike.licence, s.shareAlike] as const] : [])));
+  return layers.length ? [...licences.values()].map((l) => ({ ...l, layers: [...layers], tools: TOOLS_URL })) : [];
+}
+
+/** The credits of a block's index: every source must have known terms and its credit in the manifest's attribution. */
+function creditsOf(m: WorldManifest, published: readonly Layer[]): Credits {
   const datasets = (m.sources ?? []).map((s) => ({ dataset: s.dataset, collection: s.collection, dates: [...s.dates] }));
-  const terms = [...new Set(datasets.map((d) => Object.entries(TERMS).find(([prefix]) => d.collection.startsWith(prefix))?.[1]))];
-  if (terms.includes(undefined)) throw new Error(`no terms of use known for the source(s) ${datasets.filter((d) => !Object.keys(TERMS).some((p) => d.collection.startsWith(p))).map((d) => d.dataset).join(', ')}: add them to TERMS in tools/blocks/publish.ts`);
-  return { attribution: m.attribution || '© swisstopo', datasets, terms: terms as string[] };
+  const unknown = datasets.filter((d) => !termsOf(d));
+  if (unknown.length) throw new Error(`no terms of use known for the source(s) ${unknown.map((d) => `${d.dataset} (${d.collection})`).join(', ')}: read them and add them to tools/lib/source-terms.ts`);
+  const sources = [...new Set(datasets.flatMap((d) => termsOf(d)!))];
+  const attribution = m.attribution || '© swisstopo';
+  const uncredited = sources.filter((s) => !s.credited.test(attribution));
+  if (uncredited.length) throw new Error(`the manifest's attribution lacks the credit of ${uncredited.map((s) => `${s.name} ("${s.credit}")`).join(', ')}: import the open data again (npm run osm:import) and build the block again`);
+  const licences = layerLicences(sources, published);
+  return { attribution, datasets, terms: [...new Set(sources.flatMap((s) => s.terms))], ...(licences.length ? { licences } : {}) };
 }
 
 /** Plans one block: reads and hashes the files its manifest references; nothing is uploaded. */
@@ -274,7 +298,13 @@ export async function planBlock(mapDir: string, block: string, layers: readonly 
     origin: { e0: manifest.origin.e0, n0: manifest.origin.n0 },
     coverage,
     worldFormatVersion: manifest.version,
-    credits: creditsOf(manifest),
+    credits: ((): Credits => {
+      try {
+        return creditsOf(manifest, LAYERS.filter((l) => published.get(l)?.length));
+      } catch (err) {
+        throw new Error(`${block}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    })(),
     manifest: { sha256: sha256(manifestBytes), size: manifestBytes.length, type: 'application/json' },
     files: Object.fromEntries(files.map((f) => [f.path, { sha256: f.sha256, size: f.size, type: f.type }])),
   };
@@ -323,6 +353,8 @@ export interface BlockResult {
   perLayer: Record<string, { files: number; bytes: number; new: number }>;
   excluded: ExcludedFile[];
   manifestDiff: BlockPlan['manifestDiff'];
+  /** The credits, terms and layer licences of the block's index. */
+  credits: Credits;
   indexUploaded: boolean;
 }
 
@@ -426,6 +458,7 @@ export async function publishBlocks(opts: PublishOptions): Promise<PublishResult
       perLayer,
       excluded: plan.excluded,
       manifestDiff: plan.manifestDiff,
+      credits: plan.index.credits,
       indexUploaded: indexNew,
     };
     results.push(result);
@@ -524,15 +557,19 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
   const parts: PlaceOverviewPart[] = [];
   // the revisions the overview counts as made from: those read, and those without places; never one whose read failed
   const madeFrom: Record<string, string> = {};
+  // the credits of the blocks whose map layer, and so its places, is share-alike: the overview is then too
+  const shareAlike: Credits[] = [];
   for (const [block, revision] of Object.entries(active).sort(([a], [b]) => (a < b ? -1 : 1))) {
     // a block whose index or places cannot be read is left out of the overview, never a reason to stop publishing; it is
     // not counted as made from, so the next run reads it again
     let places: PlacesFile | undefined;
     let origin: { e0: number; n0: number };
     let placesPath: string | undefined;
+    let credits: Credits;
     try {
       const index = checkBlockIndex(await readJson(indexKey(block, revision)));
       origin = index.origin;
+      credits = index.credits;
       const manifest = (await readJson(fileKey(index.manifest.sha256, 'manifest.json'))) as Partial<WorldManifest>;
       placesPath = manifest.map?.places;
       const entry = placesPath ? index.files[placesPath] : undefined;
@@ -554,10 +591,12 @@ export async function publishPlaceOverview(store: Pick<ObjectWriter, 'head' | 'p
     }
     madeFrom[block] = revision;
     parts.push({ block, revision, places, origin });
+    if (credits?.licences?.some((l) => l.layers.includes('map'))) shareAlike.push(credits);
   }
   // no block read (the store failing, not a map without places): the overview named now stays
   if (!parts.length) return Object.keys(madeFrom).length < Object.keys(active).length ? opts.current : undefined;
-  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom };
+  const licences = new Map(shareAlike.flatMap((c) => c.licences!.filter((l) => l.layers.includes('map')).map((l) => [l.licence, { licence: l.licence, url: l.url }] as const)));
+  const overview: PlaceOverview = { ...buildPlaceOverview(parts), blocks: madeFrom, ...(licences.size ? { attribution: [...new Set(shareAlike.map((c) => c.attribution))].join('; '), licences: [...licences.values()] } : {}) };
   const bytes = json(overview);
   const file: IndexedFile = { sha256: sha256(bytes), size: bytes.length, type: 'application/json' };
   const key = fileKey(file.sha256, PLACE_OVERVIEW_PATH);

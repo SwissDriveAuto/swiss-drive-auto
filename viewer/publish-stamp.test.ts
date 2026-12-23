@@ -4,6 +4,7 @@ import { sanitizeManifest } from '../tools/blocks/publish.ts';
 import { legacyFormatId } from '../tools/lib/format-id.ts';
 import { WORLD_FORMAT, type WorldManifest } from '../tools/map/world/types.ts';
 import { StitchedWorld } from './stitch.ts';
+import { stampDiffers } from './src/race-model.ts';
 import { packageStamp } from './src/races.ts';
 
 test('a race made on a published block gets the stamp of one made on the same block served locally', () => {
@@ -33,4 +34,12 @@ test('a race made on a published block gets the stamp of one made on the same bl
   const published = sanitizeManifest(raw, ['terrain']).manifest;
   assert.deepEqual(packageStamp(published), packageStamp(local));
   assert.equal(packageStamp(published).format, WORLD_FORMAT);
+
+  // a block across the border: the credits are published in their full form, the datasets keep their names
+  const mixed = { ...raw, sources: [...raw.sources, { dataset: 'Copernicus DEM GLO-30', collection: 'open-data', dates: ['2021'], tiles: 1 }], attribution: '© swisstopo; ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0)' };
+  const sent = sanitizeManifest(mixed, ['terrain']).manifest;
+  assert.notEqual(sent.attribution, mixed.attribution);
+  const made = packageStamp(new StitchedWorld([{ id: '2592-1200', dir: '/nonexistent', manifest: mixed }]).manifest);
+  assert.equal(stampDiffers(made, packageStamp(sent)), '');
+  assert.deepEqual(packageStamp(sent), made);
 });

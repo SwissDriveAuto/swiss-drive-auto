@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util';
 import { strToU8 } from 'fflate';
 import { blockCells, parseBlockId } from '../lib/blocks.ts';
 import { boundingRect, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import { ADDRESSES_COLLECTION, BUILDINGS_COLLECTION, IMAGERY_COLLECTION, readSwisstopoFiles, ROADS_COLLECTION, TERRAIN_COLLECTION, type SwisstopoFiles } from '../map/sources.ts';
 import { readManifest, type ManifestEntry } from '../swisstopo-download/manifest.ts';
@@ -73,11 +74,7 @@ const COVER = 100;
 const FOOTPRINT_STEP = 5;
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 
-const CREDITS = [
-  '© OpenStreetMap contributors (ODbL)',
-  'Copernicus DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved',
-  'ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0)',
-];
+const CREDITS = [OSM_CREDIT, COPERNICUS_DEM_CREDIT, WORLDCOVER_CREDIT];
 
 export async function run(argv: string[], log: (line: string) => void = console.log): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -312,7 +309,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     open: {
       ...(crs.frame ? { frame: crs.frame } : {}),
       ...(strip ? { mixed: true } : {}),
-      attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, `Contains modified Copernicus Sentinel data ${years.join(', ')}`].join('; '),
+      attribution: [...(strip ? [ATTRIBUTION] : []), ...CREDITS, sentinelCredit(years)].join('; '),
       datasets: { [TERRAIN_COLLECTION]: 'Copernicus DEM GLO-30', [IMAGERY_COLLECTION]: 'Sentinel-2', [BUILDINGS_COLLECTION]: 'OpenStreetMap buildings', [ROADS_COLLECTION]: 'OpenStreetMap and ESA WorldCover', [ADDRESSES_COLLECTION]: 'OpenStreetMap addresses' },
     },
   }, [...(cuts ?? []), ...(strip?.entries.filter((e) => !replaced.has(e.asset)) ?? [])]);
