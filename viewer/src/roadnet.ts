@@ -626,9 +626,9 @@ export class RoadNetwork {
       const w = d <= surf.ext ? 1 : 1 - (d - surf.ext) / ROAD_BLEND;
       // where roads overlap the car is on the one drawn on top (paved over unpaved, then the wider), else the nearest
       const top = w === 1 ? (s.surface === 'paved' ? 1000 : 0) + s.half : 0;
-      // a road at the wheels goes before one that crosses more than `reach` above or below them (next to the mouth of a low underpass)
+      // where one road crosses over another, the one at the wheels goes first (next to the mouth of a low underpass)
       const level = w === 1 && Math.abs(y - nearY) <= reach;
-      if (best && level !== best.near ? level : !best || top > best.top || (top === best.top && (w > best.w || (w === best.w && d < best.d)))) best = { w, d, y, top, near: level };
+      if (best && level !== best.near && Math.abs(y - best.y) >= MIN_COVER ? level : !best || top > best.top || (top === best.top && (w > best.w || (w === best.w && d < best.d)))) best = { w, d, y, top, near: level };
     });
     // without terrain (too steep to stand on) only the road itself carries the car
     const ground = terrain === undefined ? (best?.w === 1 ? best.y : undefined) : best ? terrain + best.w * (best.y - terrain) : terrain;

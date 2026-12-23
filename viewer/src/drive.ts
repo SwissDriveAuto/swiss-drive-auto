@@ -79,8 +79,9 @@ export class Driving {
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
-  /** The level of the chase camera over or in a tunnel: its vehicle's. */
+  /** The level of the chase camera over or in a tunnel: its vehicle's, and where the vehicle last had it (the camera comes there after it). */
   private camLevel: Level | undefined;
+  private readonly camLevelAt = new Vector3();
   /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
   private airLook = 0;
 
@@ -344,7 +345,10 @@ export class Driving {
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
     const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
-    if (v.level) this.camLevel = v.level;
+    if (v.level) {
+      this.camLevel = v.level;
+      this.camLevelAt.copy(p);
+    } else if (this.camLevel && this.camLevelAt.distanceToSquared(p) > (2 * distance) ** 2) this.camLevel = undefined;
     if (tube) {
       const roof = this.world.roads.tunnelCeilingAt(this.cam.x, this.cam.z, Math.min(this.cam.y, tube.roof - 0.5));
       this.cam.y = Math.max(tube.deck + 0.8, Math.min(this.cam.y, (roof ?? tube.roof) - 0.6));
@@ -352,7 +356,6 @@ export class Driving {
       const { x, y, z } = this.cam;
       // over a tunnel that the vehicle has left (or not reached) the camera is still on the level the vehicle had there
       const behind = this.world.roads.tubeAt(x, z, y, 1.5, true);
-      if (!behind && !v.level) this.camLevel = undefined;
       const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel);
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
