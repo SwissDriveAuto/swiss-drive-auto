@@ -20,7 +20,8 @@
  *   filled with one patch polygon (arm ends, the corner points between arms,
  *   an arc where arms leave a gap of more than 210°), so nothing overlaps.
  * - **Decks:** a road over another one that the data does not mark as a
- *   bridge gets a deck there (road-decks.ts).
+ *   bridge gets a deck there (road-decks.ts), and a motorway where it lies
+ *   above the terrain (road-off-terrain.ts).
  * - **Profile:** the terrain under the centreline every ~2 m (from a 2 m
  *   height grid, so the chunks' detail does not matter), near bridges,
  *   tunnels and under decks the line's own heights (road-heights.ts), smoothed with a
@@ -342,6 +343,8 @@ function toRaw(src: RoadLine, piece: { points: Polyline3; cutStart: boolean; cut
 export interface NetworkOptions {
   /** Terrain height at (E, N), e.g. from a 2 m grid; NaN where unknown. */
   heightAt: (e: number, n: number) => number;
+  /** The same where the heights are detailed enough to tell where a motorway leaves the ground (road-off-terrain.ts), else NaN; without it all are. */
+  detailedAt?: (e: number, n: number) => number;
   /** Roads that are not part of the network but that its carriageways meet: they say where a carriageway lies (road-shift.ts). */
   beside?: readonly RoadLine[];
   /** Tunnel ends (E, N): a dead end there is square. */
@@ -359,12 +362,14 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
       const r = toRaw(src, piece);
       if (r) raw.push(r);
     }
-  const split = splitDecks(splitLines(raw), opts.heightAt, keyOf);
+  const split = splitDecks(splitLines(raw), opts.heightAt, keyOf, opts.detailedAt);
   const net: RoadNetwork = { lines: [], nodes: [] };
   /** The lines of the network made from each source line. */
   const madeFrom = new Map<RoadLine, number[]>();
   /** Where lines of the network run under a road that the data does not mark as a bridge. */
   const under = new Map<number, Span[]>();
+  /** Where they leave the terrain. */
+  const off = new Map<number, Span[]>();
   for (const r of split) {
     const own = r.zs.every(Number.isFinite);
     const carried = (r.src.carried || !!r.deck) && own;
@@ -375,6 +380,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
     (line as NetLine & { cut?: [boolean, boolean] }).cut = r.cut;
     const made = net.lines.push(line) - 1;
     if (r.under) under.set(made, r.under);
+    if (r.off) off.set(made, r.off);
     madeFrom.set(r.src, [...(madeFrom.get(r.src) ?? []), made]);
   }
 
@@ -429,7 +435,7 @@ export function buildRoadNetwork(lines: readonly RoadLine[], area: Rect, opts: N
   const through = new Map<NetNode, [LineEnd, LineEnd][]>();
   for (const node of net.nodes) if (node.kind === 'join' || node.kind === 'junction') through.set(node, throughPairs(net, node));
   const next = continuations(through);
-  const ownWeight = ownHeightWeights(net, under, opts.heightAt);
+  const ownWeight = ownHeightWeights(net, under, off, opts.heightAt);
   const ground = (i: number, s: number, w: number): [number, number] => groundAt(net.lines[i]!, s, w, ownWeight(i, s), opts.heightAt);
   const dense = net.lines.map((l, i) => {
     const pad = profilePad(l);

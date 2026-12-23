@@ -1,9 +1,10 @@
 /**
  * Where a road on the ground keeps the heights of its own line instead of
- * the terrain's: next to a bridge or a tunnel, and where another road crosses
- * over it. The terrain is not the road's surface there: it is the hillside
- * over a tunnel mouth, the slope of an abutment, or the hole that a bridge
- * leaves in the terrain model.
+ * the terrain's: next to a bridge or a tunnel, where another road crosses
+ * over it, and where a motorway leaves the terrain (road-off-terrain.ts). The
+ * terrain is not the road's surface there: it is the hillside over a tunnel
+ * mouth, the slope of an abutment, or the hole that a bridge leaves in the
+ * terrain model.
  *
  * Within OWN_REACH of such a structure, measured along the roads and across
  * their nodes, a road has its own heights; then it fades to the terrain, over
@@ -12,18 +13,16 @@
  * two structures that is shorter than both fades keeps its own heights all
  * the way.
  */
-import { DECK_REACH, type Span } from './road-decks.ts';
+import { BETWEEN, DECK_REACH, OWN_REACH, type Span } from './road-decks.ts';
 import { ownHeights, pointAt, segmentAt, type NetLine, type RoadNetwork } from './road-network.ts';
 
-/** A road has its own heights this far from a structure, m. */
-export const OWN_REACH = 30;
 /** Shortest and longest fade from them to the terrain, m. */
 const FADE_MIN = 30;
 const FADE_MAX = 120;
 /** Most grade the fade may add, where it is not longer than FADE_MAX. */
 const FADE_GRADE = 0.08;
-/** A road between two structures at most this long keeps its own heights all the way, m. */
-const BETWEEN = 2 * (OWN_REACH + FADE_MIN);
+/** Beside a motorway's stretch off the terrain the fade bends the road over no tighter vertical curve than about this, m (0.7 to 1.1 m/s² at 100 to 120 km/h), where it is not longer than FADE_MAX. */
+const FADE_RADIUS = 1000;
 /** Spacing of the heights compared with the terrain, m. */
 const GAP_STEP = 5;
 /** How far a structure can change a road's height, m: a network must reach this far beyond where its heights are used. */
@@ -50,8 +49,8 @@ interface Seen {
   fade: number;
 }
 
-/** How much of its own heights each line has at arc length s: 1 all, 0 none (the terrain's). `under`: where lines run under other roads. */
-export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Span[]>, heightAt: (e: number, n: number) => number): (line: number, s: number) => number {
+/** How much of its own heights each line has at arc length s: 1 all, 0 none (the terrain's). `under`: where lines run under other roads. `off`: where they leave the terrain. */
+export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Span[]>, off: ReadonlyMap<number, Span[]>, heightAt: (e: number, n: number) => number): (line: number, s: number) => number {
   const follows = net.lines.map((l) => !ownHeights(l) && l.zs.every(Number.isFinite));
   const seenAt = net.nodes.map((): Seen[] => []);
   const fadeOf: number[] = [];
@@ -80,8 +79,8 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
     return out;
   };
 
-  /** Adds a structure: finds how far the own heights are from the terrain where its fade starts, and tells the nodes in reach. */
-  const add = (place: Place): number => {
+  /** Adds a structure (`gentle`: a stretch off the terrain): finds how far the own heights are from the terrain where its fade starts, and tells the nodes in reach. */
+  const add = (place: Place, gentle = false): number => {
     const source = fadeOf.length;
     const near = spread(place, OWN_REACH + FADE_MAX);
     const lines = new Set<number>('line' in place ? [place.line] : []);
@@ -104,7 +103,8 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
         }
     }
     // smoothstep's steepest slope is 1.5 × rise / length
-    const length = Math.max(FADE_MIN, Math.min(FADE_MAX, (1.5 * gap) / FADE_GRADE));
+    // smoothstep's tightest curve has a radius of length² / (6 × rise)
+    const length = Math.max(FADE_MIN, Math.min(FADE_MAX, Math.max((1.5 * gap) / FADE_GRADE, gentle ? Math.sqrt(6 * gap * FADE_RADIUS) : 0)));
     fadeOf.push(length);
     for (const [node, d] of near) if (d < OWN_REACH + length) seenAt[node]!.push({ source, distance: d, fade: length });
     return source;
@@ -112,11 +112,12 @@ export function ownHeightWeights(net: RoadNetwork, under: ReadonlyMap<number, Sp
 
   net.nodes.forEach((n, node) => {
     const structure = n.kind === 'portal' || n.ends.some((e) => ownHeights(net.lines[e.line]!));
-    if (structure && n.ends.some((e) => follows[e.line])) add({ node });
+    if (structure && n.ends.some((e) => follows[e.line])) add({ node }, n.ends.some((e) => net.lines[e.line]!.carried && off.has(e.line)));
   });
-  /** Per line, its stretches under other roads with their structure's number, in order. */
+  /** Per line, its stretches under other roads and off the terrain with their structure's number, in order. */
   const crossed = new Map<number, { span: Span; source: number }[]>();
-  for (const [line, spans] of under) if (follows[line]) crossed.set(line, spans.map((span) => ({ span, source: add({ line, span }) })));
+  for (const [spansOf, gentle] of [[under, false], [off, true]] as const)
+    for (const [line, spans] of spansOf) if (follows[line]) crossed.set(line, [...(crossed.get(line) ?? []), ...spans.map((span) => ({ span, source: add({ line, span }, gentle) }))].sort((a, b) => a.span[0] - b.span[0]));
 
   // the roads between two structures that are too short for both fades
   const whole = new Map<number, Span[]>();
