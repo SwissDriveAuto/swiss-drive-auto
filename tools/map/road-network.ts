@@ -897,6 +897,8 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
   const follow = (end: LineEnd, hosts: readonly number[], from = 0, on = true): void => {
     const all = new Set(hosts.flatMap((line) => [true, false].flatMap((atStart) => chainFrom(net, { line, atStart }, FOLLOW_MAX + net.lines[line]!.length, new Set(), (e) => next.get(endId(e))).map((c) => c.line))));
     all.delete(end.line);
+    // what they go on as may be a ramp or a taper itself
+    if (on) for (const h of all) if (tailOf.has(h)) settle(tailOf.get(h)!);
     if (ofMotorway.has(end.line) || hosts.some((h) => ofMotorway.has(h))) followOverlap(net, dense, { end, hosts: [...all], from, on }, fixed);
   };
   const lay = (t: Taper<RoadLine>): void => {
@@ -937,6 +939,8 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
   for (const x of starts) for (const h of x.t.hosts) byHost.set(h, [...(byHost.get(h) ?? []), x]);
   /** The ramps that leave the same road as this one and keep their surface where they lie beside it. */
   const larger = (t: Taper<RoadLine>, end: LineEnd): typeof starts => [...new Set(t.hosts.flatMap((h) => byHost.get(h) ?? []))].filter((o) => o.t.tail !== t.tail && smallerArm(net, end, o.end, () => 0)[0] === end);
+  /** The ramp that a line belongs to, or whose taper it is. */
+  const tailOf = new Map(tapers.flatMap((t) => [...t.pieces, t.tail].flatMap((l) => (madeFrom.get(l) ?? []).map((i): [number, RoadLine] => [i, t.tail]))));
   // a road that is itself a ramp is settled before the ramps that leave it
   const done = new Set<RoadLine>();
   const settle = (tail: RoadLine): void => {
@@ -949,6 +953,8 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
     const ends = own.map(meeting).filter((e) => e !== undefined);
     for (const run of deckRuns(net, madeFrom.get(tail) ?? [])) {
       const met = ends.filter((e) => run.includes(e.line));
+      // a motorway's piece too short to come back on goes on into the next ones
+      if (met.length === 1 && ofMotorway.has(run[0]!)) lengthen(run, met[0]!);
       if (met.length) bringRun(run.map((i) => net.lines[i]!), run.map((i) => dense[i]!), met);
     }
     // where the ramp and its road still overlap past the taper, they stay one surface
@@ -957,6 +963,16 @@ function layTapers(net: RoadNetwork, dense: Dense[], tapers: readonly Taper<Road
       if (!end) continue;
       follow(end, t.hosts.flatMap((h) => madeFrom.get(h) ?? []));
       for (const o of larger(t, end)) follow(end, [...o.t.pieces.flatMap((p) => madeFrom.get(p) ?? []), o.end.line]);
+    }
+  };
+  /** Adds to a run the lines that go on from its end away from `met`, in its direction, until it is RAMP_REACH long. */
+  const lengthen = (run: number[], met: LineEnd): void => {
+    const far = met.atStart ? run[run.length - 1]! : run[0]!;
+    if (net.lines[far]!.trim[met.atStart ? 1 : 0] > 0 || run.reduce((sum, i) => sum + net.lines[i]!.length, 0) >= RAMP_REACH) return;
+    for (const c of chainFrom(net, { line: far, atStart: met.atStart }, RAMP_REACH, fixed).slice(1)) {
+      if (c.forward !== met.atStart || run.includes(c.line) || net.lines[c.line]!.surface !== 'paved') break;
+      if (met.atStart) run.push(c.line);
+      else run.unshift(c.line);
     }
   };
   const byTail = new Map<RoadLine, Taper<RoadLine>[]>();

@@ -36,9 +36,11 @@ const LEVEL = 0.5;
 /** Roads that run at more than this to each other only cross. */
 const ALONGSIDE = Math.cos(Math.PI / 4);
 const STEP = 2;
+/** Where the other road's surface changes its grade by more than this over 4 m (the end of a deck beside the ramp), the ramp leaves it. */
+const BEND = 0.03;
 /** The way back starts this far before the edges part, m: it leaves the surface so slowly that no step shows by then. */
 const EARLY = 6;
-/** From a junction the road comes to the other's surface over this far, m. */
+/** From a junction the road comes to the other's surface over at least this far, m. */
 const EASE = 10;
 
 const dot = (a: P2, b: P2): number => a[0] * b[0] + a[1] * b[1];
@@ -158,13 +160,17 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
   for (; hold < Math.min(length, FOLLOW_MAX); hold += STEP) {
     const on = hostAt(hold);
     if (on.over <= 0) break;
+    if (hold >= first + 4 && hold + 4 <= length && Math.abs(hostAt(hold + 4).h - 2 * on.h + hostAt(hold - 4).h) / 4 > BEND) break;
     step = Math.max(step, Math.abs(on.h - own('h', hold)));
   }
   if (step > TWO_LEVELS || step < SEEN) return false;
-  const apart = Math.abs(hostAt(first).h - own('h', first));
+  const at = hostAt(first);
+  const apart = Math.abs(at.h - own('h', first));
+  // smoothstep's tightest curve has a radius of length² / (6 × rise); it turns the cross-fall by 1.5 × change / length
+  const ease = Math.max(EASE, Math.sqrt(6 * RETURN_RADIUS * apart), (1.5 * Math.abs(at.b - own('b', first))) / RETURN_BANK_RATE);
   // it is not on that surface after all: two ramps that leave one road at places too far apart
   if (start.on && apart > 2 * SEEN) return false;
-  if (!start.on && (hold <= first + EASE || apart > LEVEL)) return false;
+  if (!start.on && (hold <= first + ease || apart > LEVEL)) return false;
   // the far end stays: a junction's plane, a taper on another road, or what lies past the network
   const last = chain[chain.length - 1]!;
   const end = length - net.lines[last.line]!.trim[last.forward ? 1 : 0];
@@ -175,15 +181,18 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
     const [s0, s1] = [Math.max(0, s - 2), Math.min(length, s + 2)];
     return (own('h', s1) - own('h', s0)) / (s1 - s0);
   };
-  /** Whether the way back from `s` is long enough with `r` metres (smoothstep's tightest curve has a radius of length² / (6 × rise)). */
-  const gentle = (s: number, r: number): boolean => Math.abs(own('h', s + r) - hostAt(s).h - ownGrade(s + r) * r) <= Math.min(RETURN_GRADE * r, r ** 2 / (6 * RETURN_RADIUS));
+  /** Whether the way back from `s` is long enough with `r` metres. */
+  const gentle = (s: number, r: number): boolean => {
+    const on = hostAt(s);
+    return Math.abs(own('h', s + r) - on.h - ownGrade(s + r) * r) <= Math.min(RETURN_GRADE * r, r ** 2 / (6 * RETURN_RADIUS)) && 1.5 * Math.abs(on.b - own('b', s)) <= RETURN_BANK_RATE * r;
+  };
   // a road that ends before the way back is over starts it earlier
   while (hold > first && end - hold < RETURN_MAX && !gentle(hold, end - hold)) hold -= STEP;
   if (hold <= first) return false;
   const back = hostAt(hold);
   const grade = back.h - hostAt(hold - 1).h;
   const most = Math.min(RETURN_MAX, end - hold);
-  let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!), (1.5 * Math.abs(back.b - own('b', hold))) / RETURN_BANK_RATE));
+  let reach = Math.min(most, Math.max(RETURN_MIN, 3 * smoothingSigma(lines[0]!)));
   while (reach < most && !gentle(hold, reach)) reach = Math.min(most, reach + STEP);
   const [h1, g1] = [own('h', hold + reach), ownGrade(hold + reach)];
   /** What to add to the road's own height and cross-fall at s. */
@@ -191,7 +200,7 @@ export function followOverlap(net: RoadNetwork, dense: readonly Dense[], start: 
     if (s >= hold + reach || s < first) return [0, 0];
     if (s <= hold) {
       const on = hostAt(s);
-      const w = start.on ? 1 : 1 - fade((s - first) / EASE);
+      const w = start.on ? 1 : 1 - fade((s - first) / ease);
       return [(on.h - own('h', s)) * w, (on.b - own('b', s)) * w];
     }
     const x = (s - hold) / reach;
