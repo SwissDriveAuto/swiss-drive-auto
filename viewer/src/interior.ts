@@ -32,13 +32,26 @@ export function prepareInterior(root: Object3D) {
     for (const child of node.children) visit(child, moving);
   }
   visit(root, false);
-  root.updateWorldMatrix(true, true);
-  const bounds = new Box3().setFromObject(root);
-  const collider = solids.length ? Collider.fromObjects(solids) : undefined;
+  let bounds: Box3;
+  let collider: Collider | undefined;
+  /** Where it stands now, in the world. */
+  const placed = () => {
+    root.updateWorldMatrix(true, true);
+    bounds = new Box3().setFromObject(root);
+    collider = solids.length ? Collider.fromObjects(solids) : undefined;
+  };
+  placed();
   const feet = new Vector3(), bottom = new Vector3(), top = new Vector3();
   const rotation = new Quaternion();
   return {
-    bounds, collider,
+    get bounds() {
+      return bounds;
+    },
+    get collider() {
+      return collider;
+    },
+    /** The house was moved: the bounds and the collision follow. */
+    placed,
     spawnClear(p: Vector3): boolean {
       if (!collider) return true;
       const { radius, height } = DEFAULT_WALKER;

@@ -11,7 +11,7 @@
  * plays rumble effects where the browser supports them. The default layout is
  * in viewer/README.md; the settings page re-maps it.
  */
-import { ACTIONS, defaultBindings, LONG_PRESS_MS, padModesOf, parsePad, type Action, type ActionId, type Bindings, type Mode, type StickCurve } from './bindings.ts';
+import { ACTIONS, defaultBindings, LONG_PRESS_MS, padModesOf, parsePad, placeTakesPad, type Action, type ActionId, type Bindings, type Layer, type Mode, type StickCurve } from './bindings.ts';
 import { t } from './locale.ts';
 
 /** The parts of a `Gamepad` the mapper reads (a real `Gamepad` fits). */
@@ -67,6 +67,16 @@ export interface PadIntent {
   handbrake: boolean;
   /** Driving the motorbike: the look axis's up / down leans, pulled towards the player (down) +1 leans back (wheelie), pushed up −1 forward; never inverted (`invertY` is for looking). */
   lean: number;
+  /** Placing the house (only while that tool is on): each axis −1…1, turning to the right and raising positive. */
+  place?: PlaceIntent;
+}
+
+export interface PlaceIntent {
+  forward: number;
+  side: number;
+  turn: number;
+  raise: number;
+  fine: boolean;
 }
 
 export const NO_PAD_INTENT: PadIntent = Object.freeze({ move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, fast: false, climb: 0, throttle: 0, steer: 0, handbrake: false, lean: 0 }) as PadIntent;
@@ -152,9 +162,9 @@ export class PadMapper {
    * One frame: `pad` is the current state (undefined when none is connected),
    * `now` the time in ms (for long presses). `silent` (the settings page is
    * open) keeps track of the buttons but acts on nothing and gives no intent.
-   * `design`: the race designer is on, its buttons win over the mode's.
+   * `layer`: the tool that is on, its buttons win over the mode's.
    */
-  update(pad: PadState | undefined, mode: PadMode, now = 0, silent = false, design = false): PadFrame {
+  update(pad: PadState | undefined, mode: PadMode, now = 0, silent = false, layer?: Layer): PadFrame {
     const o = this.options;
     if (!pad || !pad.connected) {
       // nothing stays held: a pad pulled out mid-input leaves no stuck throttle or button
@@ -177,11 +187,12 @@ export class PadMapper {
 
     const b = this.bindings;
     const actions: Action[] = [];
-    /** What `input` does here: the designer's buttons win over the mode's. */
+    /** What `input` does here: the tool's buttons win over the mode's. */
     const targets = (input: string, longPress: boolean) => {
       const bound = BUTTON_ACTIONS.filter((a) => !!('longPress' in a && a.longPress) === longPress && b[a.id].pad.includes(input));
-      const designing = design ? bound.filter((a) => padModesOf(a).includes('design')) : [];
-      return designing.length ? designing : bound.filter((a) => padModesOf(a).includes(mode));
+      const own = layer ? bound.filter((a) => padModesOf(a).includes(layer)) : [];
+      if (layer === 'place' && placeTakesPad(b, parsePad('button', input)!)) return own;
+      return own.length ? own : bound.filter((a) => padModesOf(a).includes(mode));
     };
     const sprint = () => (this.sprint = mode === 'fly' ? !this.sprint : true);
     const fire = (input: string, longPress: boolean) => {
@@ -214,7 +225,7 @@ export class PadMapper {
     }
     if (silent) return { intent: NO_PAD_INTENT, actions: [], activated, lost: false };
 
-    const value = (id: ActionId) => this.axis(pad, id, mode);
+    const value = (id: ActionId) => this.axis(pad, id, mode, layer);
     // walking sprint lasts while the stick is pushed
     if (mode !== 'fly' && !this.axis(pad, 'forward') && !this.axis(pad, 'strafe')) this.sprint = false;
     const rawLook = value('look');
@@ -228,6 +239,9 @@ export class PadMapper {
       steer: value('steer'),
       handbrake: this.isHeld(pad, 'handbrake', mode),
       lean: mode === 'drive' ? -rawLook : 0,
+      ...(layer === 'place'
+        ? { place: { forward: this.axis(pad, 'place-forward'), side: this.axis(pad, 'place-side'), turn: this.axis(pad, 'place-turn'), raise: this.axis(pad, 'place-raise'), fine: this.isHeld(pad, 'place-fine', 'place') } }
+        : {}),
     };
     return { intent, actions, activated, lost: false };
   }
@@ -244,13 +258,13 @@ export class PadMapper {
   }
 
   /** An axis action's value −1…1 from its pad sources; 0 outside `mode` (any mode when undefined). */
-  private axis(pad: PadState, id: ActionId, mode?: PadMode): number {
+  private axis(pad: PadState, id: ActionId, mode?: PadMode, layer?: Layer): number {
     const spec = ACTIONS.find((a) => a.id === id)!;
     if (mode && !padModesOf(spec).includes(mode)) return 0;
     let v = 0;
     for (const s of this.bindings[id].pad) {
       const r = parsePad('axis', s);
-      if (!r) continue;
+      if (!r || (layer === 'place' && placeTakesPad(this.bindings, r))) continue;
       let x: number;
       if (r.type === 'button') x = this.buttonValue(pad, r.index);
       else {
@@ -346,7 +360,7 @@ export class GamepadInput {
   }
 
   /** Reads the pads; returns what changed (activated / lost) for a note on the overlay. `silent`: track the pad but act on nothing (the settings page is open). */
-  poll(mode: PadMode, silent = false, design = false): Pick<PadFrame, 'activated' | 'lost'> {
+  poll(mode: PadMode, silent = false, layer?: Layer): Pick<PadFrame, 'activated' | 'lost'> {
     let pads: readonly (Gamepad | null)[] = [];
     try {
       pads = navigator.getGamepads?.() ?? [];
@@ -354,7 +368,7 @@ export class GamepadInput {
       pads = []; // blocked by a permissions policy: no pad
     }
     this.pad = choosePad(pads as readonly ((PadState & { mapping?: string; id?: string }) | null)[]);
-    const frame = this.mapper.update(this.pad, mode, performance.now(), silent, design);
+    const frame = this.mapper.update(this.pad, mode, performance.now(), silent, layer);
     this.intent = frame.intent;
     this.name = this.mapper.active ? (this.pad?.id ?? t('bindings.pad.gamepad')) : '';
     for (const a of frame.actions) this.onAction(a);

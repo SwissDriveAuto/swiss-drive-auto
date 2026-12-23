@@ -1,5 +1,5 @@
 /**
- * User-made data (races, drafts, best times, ghosts, removed objects, local players) behind one interface,
+ * User-made data (races, drafts, best times, ghosts, removed objects, local players, the place of the house) behind one interface,
  * `UserStore`, so a database can replace the files later. Today's backend
  * is `HttpUserStore`: the viewer's own server keeps JSON files in a private
  * folder (viewer/user-storage.ts, `USER_DIR`, default `data/user`).
@@ -9,6 +9,7 @@
  * collection has a validator (shared with the server) and a size limit.
  */
 import { checkGhost } from './ghost.ts';
+import { checkHousePlace } from './house-place.ts';
 import { checkPlayers } from './players.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';
 import { checkRemovals } from './removals.ts';
@@ -26,6 +27,8 @@ export const COLLECTIONS = {
   removals: { check: checkRemovals, maxBytes: 4 * 1024 * 1024 },
   /** The local players and the current driver, one document (id: local; players.ts). Stays on this computer. */
   players: { check: checkPlayers, maxBytes: 64 * 1024 },
+  /** Where the player put a house by hand (id: the house package's, house-place.ts `houseId`). Private: a real position. */
+  houses: { check: checkHousePlace, maxBytes: 4 * 1024 },
 } as const;
 
 export type Collection = keyof typeof COLLECTIONS;

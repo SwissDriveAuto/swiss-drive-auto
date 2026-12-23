@@ -41,7 +41,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'A ler os pacotes…',
   'game.loading.tiles': 'A carregar os mosaicos do ambiente…',
   'game.loading.tilesCount': 'A carregar os mosaicos do ambiente… {done}/{total}',
-  'game.loading.ground': 'A moldar o terreno sob a casa…',
   'game.loading.house': 'A construir a casa…',
   'game.loading.view': 'A preparar a vista…',
   'game.status.loaded': 'Carregado: {info}.',

@@ -1,6 +1,6 @@
 /** Desktop keyboard and mouse, and Quest controller sticks and buttons. */
 
-import { defaultBindings, keyActions, keyHeld, keyValue, type Action, type ActionId, type Bindings, type Mode } from './bindings.ts';
+import { actionSpec, defaultBindings, keyActions, keyHeld, keyValue, placeTakesKey, type Action, type ActionId, type Bindings, type Layer, type Mode } from './bindings.ts';
 
 export type { Action } from './bindings.ts';
 
@@ -18,8 +18,8 @@ export class DesktopInput {
   bindings: Bindings = defaultBindings();
   /** What the viewer is doing (which actions a shared key triggers). */
   mode: Mode = 'walk';
-  /** The race designer is on: its keys win (see `keyActions`). */
-  design = false;
+  /** The tool that is on: its keys win (see `keyActions`). */
+  layer: Layer | undefined;
   private paused = false;
   private drag: { x: number; y: number } | null = null;
   private readonly onAction: (a: Action) => void;
@@ -63,7 +63,7 @@ export class DesktopInput {
       this.keys.add(e.code);
       // Ctrl, Alt and system-key combinations stay the browser's (Ctrl+R reloads, it does not hide the roof)
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-      const actions = keyActions(this.bindings, e.code, this.mode, this.design);
+      const actions = keyActions(this.bindings, e.code, this.mode, this.layer);
       if (actions.length) e.preventDefault();
       for (const action of actions) {
         if (action !== 'mouse-lock') this.onAction(action);
@@ -92,7 +92,10 @@ export class DesktopInput {
 
   /** An axis action from the keys held: −2…2 (two keys each way), see `keyValue`. */
   value(id: ActionId): number {
-    return keyValue(this.bindings, id, this.keys);
+    const { keys, bindings } = this;
+    // the tool that places the house takes its keys from the player's own movement
+    const down = this.layer === 'place' && actionSpec(id).group !== 'place' ? new Set([...keys].filter((k) => !placeTakesKey(bindings, k))) : keys;
+    return keyValue(bindings, id, down);
   }
 
   /** Whether a key of a held action is down. */

@@ -42,7 +42,6 @@ export const game: Messages<typeof en> = {
   'game.loading.packages': 'Čitanje paketa…',
   'game.loading.tiles': 'Učitavanje pločica okruženja…',
   'game.loading.tilesCount': 'Učitavanje pločica okruženja… {done}/{total}',
-  'game.loading.ground': 'Oblikovanje terena ispod kuće…',
   'game.loading.house': 'Gradnja kuće…',
   'game.loading.view': 'Priprema prikaza…',
   'game.status.loaded': 'Učitano: {info}.',
