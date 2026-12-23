@@ -174,25 +174,30 @@ function spread(segs: readonly Segment[], sources: ReadonlyMap<number, number>):
   return out;
 }
 
-/** The deck height at each end of the bridges, without any rise: the ground where a bridge lands, even in between. */
-function deckHeights(segs: readonly Segment[], ground: (p: P) => number): Map<number, number> {
-  const bridges = segs.filter((s) => s.bridge);
-  const landed = new Set(segs.filter((s) => !s.bridge).flatMap((s) => [s.first, s.last]));
-  const nodes = new Map<number, { z: number; near: { to: number; w: number }[] }>();
+/**
+ * The heights of the nodes of bridges or of tunnels: `start` where one ends
+ * (`landed`, or nothing goes on), and even by the length in between, but no
+ * higher than `most`.
+ */
+function evenHeights(lines: readonly Segment[], landed: ReadonlySet<number>, start: (n: number, p: P) => number, most: (p: P) => number = () => Infinity): Map<number, number> {
+  const nodes = new Map<number, { z: number; most: number; near: { to: number; w: number }[] }>();
   const at = (n: number, p: P) => {
     let d = nodes.get(n);
-    if (!d) nodes.set(n, (d = { z: ground(p), near: [] }));
+    if (!d) nodes.set(n, (d = { z: start(n, p), most: most(p), near: [] }));
     return d;
   };
-  for (const s of bridges) {
+  for (const s of lines) {
     at(s.first, s.pts[0]!).near.push({ to: s.last, w: 1 / s.length });
     at(s.last, s.pts[s.pts.length - 1]!).near.push({ to: s.first, w: 1 / s.length });
   }
   const free = [...nodes].filter(([n, d]) => !landed.has(n) && d.near.length > 1).map(([, d]) => d);
   for (let pass = 0; pass < 400; pass++)
-    for (const d of free) d.z = d.near.reduce((s, x) => s + x.w * nodes.get(x.to)!.z, 0) / d.near.reduce((s, x) => s + x.w, 0);
+    for (const d of free) d.z = Math.min(d.most, d.near.reduce((s, x) => s + x.w * nodes.get(x.to)!.z, 0) / d.near.reduce((s, x) => s + x.w, 0));
   return new Map([...nodes].map(([n, d]) => [n, d.z]));
 }
+
+/** The nodes where a bridge or a tunnel meets a road that is none. */
+const landedOf = (segs: readonly Segment[], kind: 'bridge' | 'tunnel'): Set<number> => new Set(segs.filter((s) => !s[kind]).flatMap((s) => [s.first, s.last]));
 
 /** How much the ends of each bridge must rise so it clears what it crosses. */
 function bridgeRise(map: LocalMap, segs: readonly Segment[], decks: ReadonlyMap<number, number>, ground: (p: P) => number): Map<number, number> {
@@ -296,9 +301,16 @@ function carriagewayEnds(segs: readonly Segment[], shifts: readonly (Carriageway
 export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => number, municipality: (p: P) => string | undefined): { tables: Tables; stats: RoadStats } {
   const segs = segments(map);
   const ground = (p: P): number => groundAt(p[0], p[1]);
-  const decks = deckHeights(segs, ground);
+  const bridges = segs.filter((s) => s.bridge);
+  // the deck at each end of the bridges, without any rise: the ground where one lands
+  const decks = evenHeights(bridges, landedOf(segs, 'bridge'), (_, p) => ground(p));
   const up = spread(segs, bridgeRise(map, segs, decks, ground));
-  const down = spread(segs, new Map(segs.filter((s) => s.tunnel).flatMap((s) => [[s.first, TUNNEL_DEPTH] as const, [s.last, TUNNEL_DEPTH] as const])));
+  // a tunnel lies deep under the ground at its mouths, and goes evenly from one to the other, however many lines it has; deeper
+  // where the ground comes down between them
+  const tunnels = segs.filter((s) => s.tunnel);
+  const mouths = landedOf(segs, 'tunnel');
+  const tubes = evenHeights(tunnels, mouths, (n, p) => ground(p) + (up.get(n) ?? 0) - TUNNEL_DEPTH, (p) => ground(p) - TUNNEL_DEPTH);
+  const down = spread(segs, new Map(tunnels.flatMap((s) => [s.first, s.last]).filter((n) => mouths.has(n)).map((n) => [n, TUNNEL_DEPTH] as const)));
   // near a structure the build takes the lines' own heights, not the terrain's: they follow the ground there, not just at the way's
   // nodes, which may lie far apart (the value that spreads is the length left; a footpath's falls faster, so it is enough for both)
   const structures = segs.filter((s) => s.bridge || s.tunnel || (up.get(s.first) ?? 0) > CARRY_FROM || (up.get(s.last) ?? 0) > CARRY_FROM);
@@ -307,18 +319,19 @@ export function roadTables(map: LocalMap, groundAt: (e: number, n: number) => nu
   const shifted = carriagewayEnds(segs, shifts);
 
   const tables: Tables = { tlm_strassen_strasse: [], tlm_strassen_strassenname: [], tlm_strassen_strassenname_strasse: [], tlm_strassen_strassenroute: [], tlm_strassen_strassenroute_strasse: [] };
-  const stats: RoadStats = { segments: segs.length, bridges: segs.filter((s) => s.bridge).length, raised: 0, tunnels: segs.filter((s) => s.tunnel).length };
+  const stats: RoadStats = { segments: segs.length, bridges: bridges.length, raised: 0, tunnels: tunnels.length };
   const streets = new Map<string, string>();
   const routes = new Map<string, string>();
   for (const [index, s] of segs.entries()) {
     const t = s.tags;
-    const offset = (n: number): number => (up.get(n) ?? 0) - (down.get(n) ?? 0);
+    const offset = (n: number): number => (s.tunnel ? 0 : (up.get(n) ?? 0) - (down.get(n) ?? 0));
     const [o0, o1] = [offset(s.first), offset(s.last)];
     const raised = !s.tunnel && !s.bridge && !down.has(s.first) && !down.has(s.last) && Math.max(o0, o1) > CARRY_FROM;
     if (raised) stats.raised++;
     const even = s.bridge || s.tunnel;
-    const z0 = s.bridge ? decks.get(s.first)! : ground(s.pts[0]!);
-    const z1 = s.bridge ? decks.get(s.last)! : ground(s.pts[s.pts.length - 1]!);
+    const own = s.tunnel ? tubes : s.bridge ? decks : undefined;
+    const z0 = own ? own.get(s.first)! : ground(s.pts[0]!);
+    const z1 = own ? own.get(s.last)! : ground(s.pts[s.pts.length - 1]!);
     const moved = (i: number): P => {
       const d = i === 0 ? shifted.get(s.first) : i === s.pts.length - 1 ? shifted.get(s.last) : undefined;
       return d ? [s.pts[i]![0] + d[0], s.pts[i]![1] + d[1]] : s.pts[i]!;

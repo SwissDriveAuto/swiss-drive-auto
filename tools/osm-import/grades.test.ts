@@ -384,3 +384,42 @@ test('ways as good as each other do not depend on the order of the roads', () =>
   const orders = (list: Row[]): Row[][] => (list.length < 2 ? [list] : list.flatMap((r, i) => orders(list.toSpliced(i, 1)).map((o) => [r, ...o])));
   for (const o of orders(rows)) for (const [k, h] of heights(o)) assert.ok(Math.abs(h - first.get(k)!) < 1e-6, `${h} and ${first.get(k)} at ${k}`);
 });
+
+/** A road into a hillside, a tunnel of two lines and the road behind it; the hill rises by 30 m within 60 m. */
+const TUNNEL = { kunstbaute: 'Tunnel' };
+const hillside: Ground = (e) => 100 + Math.max(0, Math.min(30, e / 2)) - Math.max(0, Math.min(30, (e - 340) / 2));
+
+test('a tunnel and the road into its mouth get the grade of their class', () => {
+  const depth = 7.8;
+  // the terrain has the far mouth 20 m higher than the near one, 60 m away, and nothing may move by more than 8 m
+  const ground: Ground = (e) => 100 + Math.max(0, Math.min(20, (e - 10) / 2.5));
+  const rows = [
+    row(onGround([-300, 0], [-130, 0], ground)), row([-130, 0, 100, 0, 0, 100 - depth]),
+    row([0, 0, 100 - depth, 30, 0, 108 - depth], TUNNEL), row([30, 0, 108 - depth, 60, 0, 120 - depth], TUNNEL),
+    row([60, 0, 120 - depth, 190, 0, 120]), row(onGround([190, 0], [500, 0], ground)),
+  ];
+  const out = lines(limitGrades(rows, [], ground));
+  for (const i of [1, 2, 3, 4]) assert.ok(steepest(out[i]!) < 0.21, `${steepest(out[i]!)} on line ${i}`);
+  for (let i = 1; i < out.length; i++) assert.equal(out[i]![2], out[i - 1]!.at(-1), 'the roads still meet');
+  // no road comes out of the ground at a mouth
+  assert.ok(out[2]![2]! <= 100 && out[3]!.at(-1)! <= 120);
+});
+
+test('a tunnel that is not too steep stays as it is, and so does one under flat ground', () => {
+  const rows = [row([-130, 0, 100, 0, 0, 92.2]), row([0, 0, 92.2, 40, 0, 92.2], TUNNEL), row([40, 0, 92.2, 170, 0, 100])];
+  limitGrades(rows, [], () => 100).forEach((r, i) => assert.equal(r, rows[i]));
+  // a road that is too steep before it does not lift it out of the ground
+  const steep = [row([-20, 0, 100, 0, 0, 92.2]), ...rows.slice(1), row(onGround([-300, 0], [-20, 0], () => 100))];
+  const out = lines(limitGrades(steep, [], () => 100));
+  assert.ok(out[1]![2]! <= 92.2 + 1e-6 && out[1]!.at(-1)! <= 92.2 + 1e-6, `${out[1]}`);
+});
+
+test('a mouth in a hillside rises towards the road in front of it', () => {
+  // the road in front has only 40 m to come down
+  const rows = [row(onGround([-300, 0], [-40, 0], hillside)), row([-40, 0, 100, 0, 0, 92.2]), row([0, 0, 92.2, 200, 0, 92.2], TUNNEL), row([200, 0, 92.2, 400, 0, 92.2], TUNNEL), row([400, 0, 92.2, 560, 0, 100])];
+  const out = lines(limitGrades(rows, [], hillside));
+  assert.ok(steepest(out[1]!) <= MAX_GRADE.main + 1e-6, `${steepest(out[1]!)}`);
+  assert.ok(out[2]![2]! > 92.3 && out[2]![2]! <= 100, `${out[2]![2]}`);
+  // a mouth that is joined to a Swiss tunnel keeps its height
+  assert.equal(lines(limitGrades(rows, [], hillside, (k) => k === keyOf(0, 0)))[2]![2], 92.2);
+});
