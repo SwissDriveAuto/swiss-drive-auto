@@ -10,12 +10,14 @@
  *   every mouth. The terrain materials discard what lies in the opening boxes
  *   of the portals nearest the camera (at most MAX_BOXES, within
  *   OPEN_RADIUS, and only where the tube is loaded, so a hole never shows the
- *   sky): one set of shared uniforms, updated each frame. The terrain's
+ *   sky), and the tubes behind a node where such an opening ends: one set of
+ *   shared uniforms, updated each frame. The terrain's
  *   collision ignores the same boxes, and no trees grow in them or in front
  *   of a head wall.
  * - **Collision** (a part named `tunnels`): the deck in the tubes and the
  *   collars is the ground; the walls, the arch and the head walls stop the
- *   walker, the car and the chase camera.
+ *   walker, the car and the chase camera. Tubes that meet are one space
+ *   (tunnel-joints.ts), for the picture and for the collision.
  */
 import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type Vector3 } from 'three';
 import { collarDeck, collarOf, collarSlab, insideOpening, MAX_OPEN, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
