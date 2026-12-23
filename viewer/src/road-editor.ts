@@ -323,7 +323,8 @@ export class RoadEditor implements MapOverlay {
       text.className = 'race-title';
       const places = this.graph ? changePlaces(this.graph, this.layer.frame.origin, c) : [];
       const name = places.map((p) => roadName(this.graph!, p.edge)).find(Boolean) ?? className(c.parts[0]!.cls);
-      const length = formatDistance(c.parts.reduce((sum, p) => sum + stretchLength(p), 0));
+      const m = Math.round(c.parts.reduce((sum, p) => sum + stretchLength(p), 0));
+      const length = m < 1000 ? `${m} m` : formatDistance(m);
       const facts = [styleText(c), length, ...(c.parts.every((p) => this.gone.has(p)) ? [t('edit.road.gone')] : [])];
       text.append(name || t('edit.road.class.road'), small(facts.join(' · ')));
       row.append(text, this.changeActions(c, true));
@@ -431,8 +432,10 @@ export class RoadEditor implements MapOverlay {
     }
     if (layer.undo.length) actions.append(button(t('edit.road.undo'), () => void this.commit(layer.undo.at(-1)!, 'undo'), this.saving));
     if (layer.redo.length) actions.append(button(t('edit.road.redo'), () => void this.commit(layer.redo.at(-1)!, 'redo'), this.saving));
-    if (this.clicked && this.graph) panel.append((this.box = this.clickedBox(this.clicked)));
-    if (actions.children.length) panel.append(actions);
+    if (this.clicked && this.graph) this.box = this.clickedBox(this.clicked);
+    const parts = [this.box, actions.children.length ? actions : undefined].filter((n) => !!n);
+    // the buttons stay beside the choice that they are for
+    panel.append(...(styling ? parts.reverse() : parts));
     if (!styling && !this.clicked) panel.append(...this.changeList());
     const notes = [
       layer.notice,
