@@ -20,14 +20,12 @@
  * what one sees from outside darkens with the night and shows in the headlights.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from 'three';
-import { BOX_SLAB, BOX_WALL, COLLAR_IN, collarOf, roofAt, sectionOutline, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { BOX_SLAB, BOX_WALL, COLLAR_IN, collarOf, sectionOutline, wallTopOf, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { HEADLIGHTS_GLSL, headlightUniforms, type NightUniforms } from './headlights.ts';
-import { coversIn, endWall, FLOOR, goesOn, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
+import { ARCH, coversIn, drawnRoof, endWall, FLOOR, goesOn, insideCover, meet, mouthOf, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
 
 /** Lamps along the crown every this many metres. */
 export const LAMP_SPACING = 12;
-/** Segments of the arch. */
-const ARCH = 10;
 /** The skirt beyond each wall: how far out and down, m. */
 const SKIRT_OUT = 1.6;
 const SKIRT_DOWN = 0.6;
@@ -265,11 +263,12 @@ export function portalGeometry(portals: readonly TunnelPortal[], others: (p: Tun
     const w = at(-collar);
     const top = w.y + sec.height + wallTopOf(p);
     const hw = sec.halfWidth;
+    const roof = drawnRoof(sec);
     const own: Cover = (x, z) => {
       const u = (x - w.x) * w.nx + (z - w.z) * w.nz;
-      return Math.abs(u) > hw ? undefined : [w.y - FLOOR, w.y + roofAt(sec, u)];
+      return Math.abs(u) > hw ? undefined : [w.y - FLOOR, w.y + roof(u)];
     };
-    const wall = wallPieces(w, [p.dx, p.dz], -hw - wing, hw + wing, () => w.y - 1.5, () => top, [own, ...covers]);
+    const wall = wallPieces(w, [p.dx, p.dz], -hw - wing, hw + wing, () => w.y - 1.5, () => top, [own, ...covers], sec);
     drawWalls(b, wall, w, TUBE_KIND.headWall);
     // its coping: a slab on top, 0.6 m deep into the hill
     const back = at(-collar + 0.6);

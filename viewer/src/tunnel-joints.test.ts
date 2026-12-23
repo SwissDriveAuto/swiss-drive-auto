@@ -5,8 +5,8 @@ import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { TUNNELS_FORMAT, tubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import { ROAD_LINES_FORMAT, type RoadCentreline, type RoadLinesFile } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
-import { joinTubes } from './tunnel-joints.ts';
-import { tubeGeometry } from './tunnel-mesh.ts';
+import { drawnRoof, joinTubes } from './tunnel-joints.ts';
+import { portalGeometry, tubeGeometry } from './tunnel-mesh.ts';
 import { Tunnels } from './tunnels.ts';
 
 const DECK = 500;
@@ -125,6 +125,27 @@ describe('plants at a tunnel', () => {
     assert.ok(tunnels.blocked(18, -28), 'where the ground is lower than the roof further in');
     assert.ok(!tunnels.blocked(25, -35), 'not on the hill over it');
     assert.ok(!tunnels.blocked(12, -5), 'not beside it');
+  });
+});
+
+describe('a head wall', () => {
+  it('has no slit around its mouth', () => {
+    for (const roof of [undefined, 2.4])
+      for (const width of [2.2, 6, 11]) {
+        const p: TunnelPortal = { x: 0, y: 300, z: 0, dx: 0, dz: -1, grade: 0, width, shoulder: 0.45, open: 20, openings: [], ...(roof ? { roof } : {}) };
+        const mesh = new Mesh(portalGeometry([p])!, new MeshBasicMaterial({ side: DoubleSide }));
+        const sec = tubeSection(width, 0.45, roof);
+        const ray = new Raycaster();
+        // straight at the wall, a hair outside of the mouth's edge, and just inside of it
+        for (let u = -sec.halfWidth - 0.6; u <= sec.halfWidth + 0.6; u += 0.013) {
+          const edge = Math.abs(u) <= sec.halfWidth ? drawnRoof(sec)(u) : 0.02;
+          ray.set(new Vector3(-u, 300 + edge + 0.02, 40), new Vector3(0, 0, -1));
+          assert.ok(ray.intersectObject(mesh).length, `closed at ${u.toFixed(2)}, ${edge.toFixed(2)} m high (${width} m)`);
+          if (Math.abs(u) > sec.halfWidth - 0.05) continue;
+          ray.set(new Vector3(-u, 300 + edge - 0.08, 40), new Vector3(0, 0, -1));
+          assert.equal(ray.intersectObject(mesh).length, 0, `open at ${u.toFixed(2)}, under ${edge.toFixed(2)} m (${width} m)`);
+        }
+      }
   });
 });
 

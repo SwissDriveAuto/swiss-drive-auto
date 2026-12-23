@@ -13,7 +13,7 @@
  * The mesh (tunnel-mesh.ts), the collision (tunnels.ts) and the deck under
  * the wheels (roadnet.ts) all use this, so what is drawn is what stops.
  */
-import { COLLAR_IN, collarOf, portalLocal, portalSection, roofAt, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { COLLAR_IN, collarOf, portalLocal, portalSection, sectionOutline, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { Extent } from './roadnet.ts';
 
@@ -25,6 +25,22 @@ export interface Station {
   nx: number;
   nz: number;
   s: number;
+}
+
+/** Segments of the arch, as it is drawn. */
+export const ARCH = 10;
+/** The roof over the deck by the lateral offset, as it is drawn (`roofAt` is the true arch, a little outside of its chords). */
+export function drawnRoof(sec: TubeSection): (u: number) => number {
+  // from the middle to the wall
+  const points = sectionOutline(sec, ARCH).filter(([u, h]) => u >= -1e-9 && h > 0);
+  return (u) => {
+    const x = Math.abs(u);
+    let k = 1;
+    while (k < points.length - 1 && points[k]![0] < x) k++;
+    const [a, b] = [points[k - 1]!, points[k]!];
+    const w = b[0] - a[0];
+    return w < 1e-9 ? b[1] : a[1] + (b[1] - a[1]) * Math.min(1, (x - a[0]) / w);
+  };
 }
 
 /** The floor lies this far under the deck (the road is drawn on it), m. */
@@ -124,6 +140,7 @@ function coverOf(sec: TubeSection, stations: readonly Station[]): Cover {
     const [xs, zs] = [a, c].map((s) => [s.x + s.nx * sec.halfWidth, s.x - s.nx * sec.halfWidth, s.z + s.nz * sec.halfWidth, s.z - s.nz * sec.halfWidth]).reduce<[number[], number[]]>((o, q) => [[...o[0], q[0]!, q[1]!], [...o[1], q[2]!, q[3]!]], [[], []]);
     return { a, c, box: { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) } };
   });
+  const roof = drawnRoof(sec);
   const of = (list: typeof parts): Cover => {
     const cover: Cover = (x, z) => {
       let best: [number, number] | undefined;
@@ -140,8 +157,8 @@ function coverOf(sec: TubeSection, stations: readonly Station[]): Cover {
         const u = ((x - a.x - (c.x - a.x) * t) * nx + (z - a.z - (c.z - a.z) * t) * nz) / (nx * nx + nz * nz);
         if (Math.abs(u) > sec.halfWidth) continue;
         const deck = a.y + (c.y - a.y) * t;
-        const roof = deck + roofAt(sec, u);
-        if (!best || roof > best[1]) best = [deck, roof];
+        const top = deck + roof(u);
+        if (!best || top > best[1]) best = [deck, top];
       }
       return best;
     };
@@ -235,11 +252,12 @@ export function insideCover(covers: readonly Cover[], x: number, y: number, z: n
  * The parts of an upright wall across a bore that no volume goes through. The
  * wall stands on the line p + n·u for u from `from` to `to`, from `foot(u)`
  * to `top(u)`; `covers` are asked `ahead` (the side it does not face), a
- * little behind it.
+ * little behind it. `arch`: a section whose roof the wall follows from corner
+ * to corner.
  */
 export function wallPieces(
   p: { x: number; y: number; z: number; nx: number; nz: number }, ahead: readonly [number, number],
-  from: number, to: number, foot: (u: number) => number, top: (u: number) => number, covers: readonly Cover[],
+  from: number, to: number, foot: (u: number) => number, top: (u: number) => number, covers: readonly Cover[], arch: TubeSection,
 ): WallPiece[] {
   const [ax, az] = ahead;
   const r0 = Math.hypot(p.nx, p.nz) * Math.max(-from, to) + 1;
@@ -261,37 +279,44 @@ export function wallPieces(
     return [[f, Math.max(f, Math.min(lo, t))], [Math.min(hi, t), t]];
   };
   const steps = Math.max(8, Math.ceil((to - from) / 0.6));
+  const samples = [...Array.from({ length: steps + 1 }, (_, k) => from + ((to - from) * k) / steps), ...sectionOutline(arch, ARCH).map(([u]) => u).filter((u) => u > from && u < to)].sort((a, b) => a - b);
   const cuts: number[] = [];
   const differ = (a: [number, number][], b: [number, number][]) => a.some((q, k) => Math.abs(q[0] - b[k]![0]) > 0.4 || Math.abs(q[1] - b[k]![1]) > 0.4);
   const out: WallPiece[] = [];
   const add = (u0: number, u1: number) => {
-    if (u1 - u0 < 1e-6) return;
-    const [a, b] = [left(u0 + (u1 - u0) * 1e-3), left(u1 - (u1 - u0) * 1e-3)];
+    const [a, b] = [left(u0 + (u1 - u0) * 0.01), left(u1 - (u1 - u0) * 0.01)];
     for (const k of [0, 1]) {
       if (a[k]![1] - a[k]![0] < ON_WALL * 1.2 && b[k]![1] - b[k]![0] < ON_WALL * 1.2) continue;
       out.push({ x0: p.x + p.nx * u0, z0: p.z + p.nz * u0, x1: p.x + p.nx * u1, z1: p.z + p.nz * u1, low: [a[k]![0], b[k]![0]], high: [a[k]![1], b[k]![1]], nx: -ax, nz: -az });
     }
   };
-  for (let k = 0; k <= steps; k++) {
-    const u = from + ((to - from) * k) / steps;
+  for (const [k, u] of samples.entries()) {
     if (k) {
-      // the edge of a volume between two samples
-      let [a, b] = [from + ((to - from) * (k - 1)) / steps, u];
-      const la = left(a);
-      if (differ(la, left(b))) {
-        for (let i = 0; i < 12; i++) {
+      // the edges of volumes between two samples
+      let from0 = samples[k - 1]!;
+      for (let n = 0; n < 6; n++) {
+        const la = left(from0);
+        if (!differ(la, left(u))) break;
+        let [a, b] = [from0, u];
+        for (let i = 0; i < 14; i++) {
           const m = (a + b) / 2;
           if (differ(la, left(m))) b = m;
           else a = m;
         }
-        cuts.push((a + b) / 2);
+        cuts.push(b);
+        from0 = b;
       }
     }
     cuts.push(u);
   }
-  for (let k = 0; k + 1 < cuts.length; k++) add(cuts[k]!, cuts[k + 1]!);
-  // a sliver between two bores that touch is no wall
-  return out.filter((w) => Math.hypot(w.x1 - w.x0, w.z1 - w.z0) > 0.02);
+  let last = cuts[0]!;
+  // (two cuts at the same corner are one)
+  for (const u of cuts)
+    if (u - last > 3e-3) {
+      add(last, u);
+      last = u;
+    }
+  return out;
 }
 
 /** Where a tube goes on past an end that nothing closes (its line ends there: at the edge of the loaded roads, or a dead end). */
@@ -309,19 +334,21 @@ export function goesOn(t: Tube, k: 0 | 1, collars: readonly Cover[]): boolean {
 /** The wall that closes an end of a tube where it meets other tubes or a mouth, as far as nothing (`others`) goes on behind it. */
 export function endWall(t: Tube, k: 0 | 1, others: readonly Cover[]): WallPiece[] {
   const at = t.stations[k ? t.stations.length - 1 : 0]!;
+  const roof = drawnRoof(t.sec);
   const l = Math.hypot(at.nx, at.nz) || 1;
   // out of the tube, square to its end
   const ahead: [number, number] = k ? [-at.nz / l, at.nx / l] : [at.nz / l, -at.nx / l];
-  return wallPieces(at, ahead, -t.sec.halfWidth, t.sec.halfWidth, () => at.y - FLOOR, (u) => at.y + roofAt(t.sec, u), others);
+  return wallPieces(at, ahead, -t.sec.halfWidth, t.sec.halfWidth, () => at.y - FLOOR, (u) => at.y + roof(u), others, t.sec);
 }
 
 /** The volume of a mouth's collar. */
 export function collarCover(p: TunnelPortal): Cover {
   const sec = portalSection(p);
   const [a0, a1] = [-collarOf(p), COLLAR_IN + (p.reach ?? 0)];
+  const roof = drawnRoof(sec);
   const cover: Cover = (x, z) => {
     const { a, u, deck } = portalLocal(p, x, z);
-    return a < a0 || a > a1 || Math.abs(u) > sec.halfWidth ? undefined : [deck, deck + roofAt(sec, u)];
+    return a < a0 || a > a1 || Math.abs(u) > sec.halfWidth ? undefined : [deck, deck + roof(u)];
   };
   const r = Math.hypot(Math.max(-a0, a1), sec.halfWidth);
   const own = { minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r };
@@ -342,8 +369,9 @@ export function mouthOf(p: TunnelPortal, others: readonly Cover[]): { sec: TubeS
   const [nx, nz] = leftOf(p.dx, p.dz);
   const at = (a: number): Station => ({ x: p.x + p.dx * a, y: p.y + p.grade * a, z: p.z + p.dz * a, nx, nz, s: a });
   const end = at(COLLAR_IN + (p.reach ?? 0));
+  const roof = drawnRoof(sec);
   // (nothing to go around until its tubes are loaded)
-  const inner = others.some((c) => c(end.x, end.z)) ? wallPieces(end, [p.dx, p.dz], -sec.halfWidth, sec.halfWidth, () => end.y - FLOOR, (u) => end.y + roofAt(sec, u), others) : [];
+  const inner = others.some((c) => c(end.x, end.z)) ? wallPieces(end, [p.dx, p.dz], -sec.halfWidth, sec.halfWidth, () => end.y - FLOOR, (u) => end.y + roof(u), others, sec) : [];
   return { sec, at, inner };
 }
 
