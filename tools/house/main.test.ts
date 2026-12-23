@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { run } from './main.ts';
 import { SAMPLE_HOME_XML } from './test-helpers.ts';
+import { testFolder } from '../lib/test-folder.ts';
 
 function cli(argv: string[]): { code: number; out: string } {
   const lines: string[] = [];
@@ -15,7 +15,7 @@ function cli(argv: string[]): { code: number; out: string } {
 
 describe('house CLI', () => {
   it('runs import-sh3d → validate → build', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'vt-house-'));
+    const dir = testFolder('vt-house-');
     const xml = fileURLToPath(SAMPLE_HOME_XML);
     const imp = cli(['import-sh3d', xml, '--out', dir, '--anchor', '2600000,1200000']);
     assert.equal(imp.code, 0, imp.out);
