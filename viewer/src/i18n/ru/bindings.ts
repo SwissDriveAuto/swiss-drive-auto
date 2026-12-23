@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'качество графики',
   'bindings.action.measure.label': 'Измерить частоту кадров за 30 s',
   'bindings.action.measure.short': 'измерить',
+  'bindings.action.record.label': 'Запись во время игры (частота кадров и маршрут)',
+  'bindings.action.record.short': 'запись',
   'bindings.action.stats.label': 'Показать / скрыть окно частоты кадров',
   'bindings.action.stats.short': 'окно частоты кадров',
   'bindings.action.coords.label': 'Показать / скрыть координаты',

@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'cilësia grafike',
   'bindings.action.measure.label': 'Mat kuadrot për sekondë për 30 s',
   'bindings.action.measure.short': 'mat',
+  'bindings.action.record.label': 'Regjistro gjatë lojës (kuadro për sekondë dhe itinerar)',
+  'bindings.action.record.short': 'regjistro',
   'bindings.action.stats.label': 'Shfaq / fshih kutinë e kuadrove për sekondë',
   'bindings.action.stats.short': 'kutia e kuadrove',
   'bindings.action.coords.label': 'Shfaq / fshih koordinatat',

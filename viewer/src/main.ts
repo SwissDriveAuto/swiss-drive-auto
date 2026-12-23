@@ -8,6 +8,9 @@
  * first active one), its neighbours joining as the player comes within `&reach=<m>` (default 10 km; `&neighbours=0`: the start block only;
  * `&release=<id>:<revision>,…`: those revisions only), without the house; without the local server (a static copy of
  * the built viewer) races are kept for the visit only.
+ *
+ * `?benchmark=run` (or `1`), `?benchmark=sweep` or `?benchmark=route:<id>` runs the benchmark once the game is ready
+ * (game.ts `GameHandle.benchmark`, viewer/README.md "Measuring the frame rate").
  */
 import { startGame, type GameHandle, type StartPoint } from './game.ts';
 import { urlOptions } from './settings.ts';
@@ -149,6 +152,12 @@ export async function boot(): Promise<GameHandle> {
       if ((window as { vt?: unknown }).vt === debug) delete (window as { vt?: unknown }).vt;
     });
   Object.assign(window, { vt: debug });
+  const bench = params.get('benchmark');
+  if (bench) {
+    const route = /^route:(.+)$/.exec(bench)?.[1];
+    // a failure is told in the game's note
+    handle.benchmark(route ? { kind: 'route', route } : { kind: bench === 'sweep' ? 'sweep' : 'run' }).catch(() => undefined);
+  }
   return handle;
 }
 

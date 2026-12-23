@@ -92,6 +92,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Mesiraziun da {seconds} s… resta quiet u va normalmain a pe.',
   'game.measure.desktop': 'Desktop {summary}; {calls} draw calls, {triangles} triangels',
   'game.measure.vr': 'VR {summary}; {calls} draw calls, {triangles} triangels (omadus egls)',
+  'game.bench.step': 'Benchmark: pass {step} da {count}. La pagina dals parameters al ferma.',
+  'game.bench.saved': 'Rapport dals maletgs memorisà en l’ordinatur da l’utilisader: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Rapport dals maletgs telechargià: {id}.json',
+  'game.bench.failed': 'Il benchmark è sa fermà: {reason}',
+  'game.bench.racing': 'Il benchmark na va betg durant ina cursa.',
+  'game.bench.notReady': 'Il gieu chargia anc.',
+  'game.record.on': 'Ils maletgs per secunda e tes itinerari vegnan registrads. Registrar anc ina giada ferma e memorisescha.',
+  'game.record.onKeys': 'Ils maletgs per secunda e tes itinerari vegnan registrads. {keys} ferma e memorisescha.',
 
   // the map
   'game.map.desktopOnly': 'La charta è disponibla mo sin il desktop',

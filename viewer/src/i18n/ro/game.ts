@@ -93,6 +93,14 @@ export const game: Messages<typeof en> = {
   'game.measure.start': 'Se măsoară {seconds} s… stai nemișcat sau mergi normal.',
   'game.measure.desktop': 'Desktop {summary}; {calls} apeluri de desenare, {triangles} triunghiuri',
   'game.measure.vr': 'VR {summary}; {calls} apeluri de desenare, {triangles} triunghiuri (ambii ochi)',
+  'game.bench.step': 'Benchmark: pasul {step} din {count}. Pagina de setări îl oprește.',
+  'game.bench.saved': 'Raportul cadrelor a fost salvat în dosarul utilizatorului: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Raportul cadrelor a fost descărcat: {id}.json',
+  'game.bench.failed': 'Benchmarkul s-a oprit: {reason}',
+  'game.bench.racing': 'Benchmarkul nu rulează în timpul unei curse.',
+  'game.bench.notReady': 'Jocul încă se încarcă.',
+  'game.record.on': 'Se înregistrează cadrele pe secundă și traseul tău. Înregistrează din nou ca să oprești și să salvezi.',
+  'game.record.onKeys': 'Se înregistrează cadrele pe secundă și traseul tău. {keys} oprește și salvează.',
 
   // the map
   'game.map.desktopOnly': 'Harta este disponibilă doar pe desktop',

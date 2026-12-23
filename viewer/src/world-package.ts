@@ -655,6 +655,7 @@ export class WorldStreamer implements Scenery {
   private readonly lights: StreetLights;
   private spills: TileSpill[] = [];
   private readonly grass: Grass;
+  private grassOn = true;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
   /** Counts terrain and land-cover tiles made ready or unloaded (the trees look again when it changes). */
@@ -1140,6 +1141,12 @@ export class WorldStreamer implements Scenery {
 
   private get plantsTrees(): boolean {
     return this.look === 'game' && this.treesOn;
+  }
+
+  /** The blades of grass around the camera (the benchmark's sweep switches them off for a step). */
+  set grassShown(on: boolean) {
+    this.grassOn = on;
+    if (!on) this.grass.clear();
   }
 
   /** Switches the trees on or off (off clears the planted ones). */
@@ -1680,7 +1687,7 @@ export class WorldStreamer implements Scenery {
       this.lights.setSpills(this.spillsNear());
       this.lights.update(this.camPos, this.opts.quality(), this.streetSource, now);
     } else this.lights.off();
-    if (this.look === 'game') this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
+    if (this.look === 'game' && this.grassOn) this.grass.update(this.camPos, this.opts.quality(), this.grassSource);
     this.unload(wanted, b);
     if (this.settleWaiters.length) {
       const done = this.settledCount(wanted);

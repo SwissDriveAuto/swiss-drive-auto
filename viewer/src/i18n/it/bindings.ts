@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'qualità grafica',
   'bindings.action.measure.label': 'Misura il frame rate per 30 s',
   'bindings.action.measure.short': 'misura',
+  'bindings.action.record.label': 'Registra mentre giochi (frame rate e percorso)',
+  'bindings.action.record.short': 'registra',
   'bindings.action.stats.label': 'Mostra / nascondi il riquadro del frame rate',
   'bindings.action.stats.short': 'riquadro frame rate',
   'bindings.action.coords.label': 'Mostra / nascondi le coordinate',

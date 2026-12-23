@@ -154,6 +154,7 @@ export const ACTIONS = [
   { id: 'ground', group: 'general', kind: 'button', keys: ['KeyY'] },
   { id: 'quality', group: 'general', kind: 'button', keys: ['KeyO'], pad: ['b11'], padModes: MODES },
   { id: 'measure', group: 'general', kind: 'button' },
+  { id: 'record', group: 'general', kind: 'button' },
   { id: 'stats', group: 'general', kind: 'button' },
   { id: 'coords', group: 'general', kind: 'button' },
   { id: 'address', group: 'general', kind: 'button' },

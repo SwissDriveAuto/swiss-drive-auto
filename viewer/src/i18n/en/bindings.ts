@@ -135,6 +135,8 @@ export const bindings = {
   'bindings.action.quality.short': 'graphics quality',
   'bindings.action.measure.label': 'Measure the frame rate for 30 s',
   'bindings.action.measure.short': 'measure',
+  'bindings.action.record.label': 'Record while playing (frame rate and route)',
+  'bindings.action.record.short': 'record',
   'bindings.action.stats.label': 'Show / hide the frame-rate box',
   'bindings.action.stats.short': 'frame-rate box',
   'bindings.action.coords.label': 'Show / hide the coordinates',

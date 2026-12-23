@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'Grafikqualität',
   'bindings.action.measure.label': 'Bildrate 30 s lang messen',
   'bindings.action.measure.short': 'messen',
+  'bindings.action.record.label': 'Beim Spielen aufzeichnen (Bildrate und Route)',
+  'bindings.action.record.short': 'aufzeichnen',
   'bindings.action.stats.label': 'Bildrate-Box ein- / ausblenden',
   'bindings.action.stats.short': 'Bildrate-Box',
   'bindings.action.coords.label': 'Koordinaten ein- / ausblenden',

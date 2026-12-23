@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'kvalitet grafike',
   'bindings.action.measure.label': 'Izmeri broj frejmova tokom 30 s',
   'bindings.action.measure.short': 'izmeri',
+  'bindings.action.record.label': 'Snimaj tokom igre (broj frejmova i ruta)',
+  'bindings.action.record.short': 'snimaj',
   'bindings.action.stats.label': 'Prikaži / sakrij okvir sa brojem frejmova',
   'bindings.action.stats.short': 'okvir frejmova',
   'bindings.action.coords.label': 'Prikaži / sakrij koordinate',

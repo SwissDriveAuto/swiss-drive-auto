@@ -90,6 +90,14 @@ export const game = {
   'game.measure.start': 'Measuring {seconds} s… keep still or walk normally.',
   'game.measure.desktop': 'Desktop {summary}; {calls} draw calls, {triangles} triangles',
   'game.measure.vr': 'VR {summary}; {calls} draw calls, {triangles} triangles (both eyes)',
+  'game.bench.step': 'Benchmark: step {step} of {count}. The settings page stops it.',
+  'game.bench.saved': 'Frame report saved in the user folder: benchmarks/{id}.json',
+  'game.bench.downloaded': 'Frame report downloaded: {id}.json',
+  'game.bench.failed': 'The benchmark stopped: {reason}',
+  'game.bench.racing': 'The benchmark does not run during a race.',
+  'game.bench.notReady': 'The game is still loading.',
+  'game.record.on': 'Recording the frame rate and your route. Record again to stop and save.',
+  'game.record.onKeys': 'Recording the frame rate and your route. {keys} stops and saves.',
 
   // the map
   'game.map.desktopOnly': 'The map is on the desktop only',

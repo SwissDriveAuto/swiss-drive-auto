@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'qualidade gráfica',
   'bindings.action.measure.label': 'Medir a taxa de fotogramas durante 30 s',
   'bindings.action.measure.short': 'medir',
+  'bindings.action.record.label': 'Gravar enquanto jogas (taxa de fotogramas e percurso)',
+  'bindings.action.record.short': 'gravar',
   'bindings.action.stats.label': 'Mostrar / esconder a caixa da taxa de fotogramas',
   'bindings.action.stats.short': 'caixa de fotogramas',
   'bindings.action.coords.label': 'Mostrar / esconder as coordenadas',

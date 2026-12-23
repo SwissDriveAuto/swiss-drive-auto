@@ -137,6 +137,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.quality.short': 'qualitad grafica',
   'bindings.action.measure.label': 'Mesirar ils maletgs per secunda durant 30 s',
   'bindings.action.measure.short': 'mesirar',
+  'bindings.action.record.label': 'Registrar durant il gieu (maletgs per secunda ed itinerari)',
+  'bindings.action.record.short': 'registrar',
   'bindings.action.stats.label': 'Mussar / zuppar la chascha dals maletgs per secunda',
   'bindings.action.stats.short': 'chascha da maletgs',
   'bindings.action.coords.label': 'Mussar / zuppar las coordinatas',

@@ -389,6 +389,8 @@ export class Graphics {
   private xr = false;
   /** Sun shadows allowed (the settings' switch); off drops them at every level. */
   private shadowsOn = true;
+  /** The clouds and the haze (the benchmark's sweep switches them off for a step). */
+  private hazeOn = true;
   private settings: QualitySettings;
   /** The light look shown (light-looks.ts); `apply` sets its values. */
   private look: LightLook = lightLook('sunny', false);
@@ -475,6 +477,13 @@ export class Graphics {
   setShadows(on: boolean): void {
     if (on === this.shadowsOn) return;
     this.shadowsOn = on;
+    this.apply();
+  }
+
+  /** Shows or hides the sky's clouds and the haze (at medium and high; the sky's colour stays). */
+  setHaze(on: boolean): void {
+    if (on === this.hazeOn) return;
+    this.hazeOn = on;
     this.apply();
   }
 
@@ -725,12 +734,13 @@ export class Graphics {
     const atmos = s.atmosphere;
     this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
     this.oldHemi.visible = this.oldSun.visible = !atmos;
-    this.hemi.visible = this.sun.visible = this.sky.visible = atmos;
+    this.hemi.visible = this.sun.visible = atmos;
+    this.sky.visible = atmos && this.hazeOn;
     this.showLook(atmos, q);
     const sq = this.square;
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
-    this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
+    this.uniforms.vtCloudShade.value = atmos && this.hazeOn ? CLOUD_SHADE : 0;
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (this.photos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
@@ -772,7 +782,7 @@ export class Graphics {
       this.oldFog.near = Math.min(range.near, flat.fogNear);
       this.oldFog.far = Math.min(range.far, flat.fogFar);
     }
-    this.scene.fog = atmos ? this.atmosFog : range ? this.oldFog : null;
+    this.scene.fog = atmos ? (this.hazeOn ? this.atmosFog : null) : range ? this.oldFog : null;
 
     const sky = this.sky.material.uniforms;
     const sun = srgb(a.sunColour);

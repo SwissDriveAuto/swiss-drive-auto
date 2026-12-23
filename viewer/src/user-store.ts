@@ -8,7 +8,7 @@
  * Every object is a JSON document of one collection with a slug id; each
  * collection has a validator (shared with the server) and a size limit.
  */
-import { checkBenchmark } from './benchmark-report.ts';
+import { checkBenchmark } from './benchmark-format.ts';
 import { checkGhost } from './ghost.ts';
 import { checkPlayers } from './players.ts';
 import { checkRace, checkResult, isSlug } from './race-model.ts';

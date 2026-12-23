@@ -19,7 +19,7 @@ describe('user-data entry', () => {
 
   it('imports no browser modules', () => {
     // the entry and what it pulls in must run in Node without a DOM: only these modules, value imports
-    const files = ['user-data.ts', 'user-store.ts', 'race-model.ts', 'ghost.ts', 'race-build.ts', 'removals.ts', 'ramp.ts', 'players.ts'];
+    const files = ['user-data.ts', 'user-store.ts', 'race-model.ts', 'ghost.ts', 'race-build.ts', 'removals.ts', 'ramp.ts', 'players.ts', 'benchmark-format.ts'];
     for (const f of files) {
       const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
       for (const m of src.matchAll(/^import (?!type )[^;]*from '([^']+)'/gm)) {
