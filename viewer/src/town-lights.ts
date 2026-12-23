@@ -128,16 +128,17 @@ export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<numbe
     if (!strength) continue;
     let left = a;
     let right = a;
-    let low = Infinity;
+    let feet = 0;
     let ground = Infinity;
     for (const v of [a, b, c]) {
       const lift = (facade[v * 4 + 1]! - facade[v * 4 + 2]!) * FACADE_UNIT;
-      low = Math.min(low, lift);
+      if (lift < 1) feet++;
       ground = Math.min(ground, position[v * 3 + 1]! - lift);
       if (facade[v * 4]! < facade[left * 4]!) left = v;
       if (facade[v * 4]! > facade[right * 4]!) right = v;
     }
-    if (low > 1) continue;
+    // (the triangle with the lower edge: the wall's other one has only a corner down there)
+    if (feet < 2) continue;
     const [ax, az, bx, bz] = [position[left * 3]!, position[left * 3 + 2]!, position[right * 3]!, position[right * 3 + 2]!];
     const length = Math.hypot(bx - ax, bz - az);
     // (short walls have no windows)
