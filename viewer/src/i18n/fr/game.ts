@@ -154,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (enregistré)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Les données de la carte n’ont pas pu être chargées ici (connexion perdue ?). Le véhicule attend ; le chargement réessaie tout seul.',
-  'game.dataWait.loading': 'Chargement des données de la carte ici… le véhicule attend.',
+  'game.dataWait.loading': 'Chargement de la carte devant toi… Le véhicule attend.',
+  'game.dataWait.block': 'Chargement de la carte devant toi : bloc {block}…',
+  'game.dataWait.slow': 'C’est plus long que d’habitude. Le véhicule attend ; la carte continue de se charger toute seule.',
+  'game.dataWait.offline': 'Connexion perdue ? Le véhicule attend ; le chargement de la carte reprend dès que la connexion revient.',
+  'game.dataWait.missing': 'Une partie de la carte manque ici. Tu peux continuer à rouler.',
 
   // the gamepad
   'game.pad.fallbackName': 'manette',

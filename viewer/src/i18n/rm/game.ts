@@ -154,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (registrà)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Las datas da la charta qua n\'han betg pudì vegnir chargiadas (colliaziun interrutta?). Il vehichel spetga; il chargiar vegn empruvà danovamain automaticamain.',
-  'game.dataWait.loading': 'Chargiar las datas da la charta qua… il vehichel spetga.',
+  'game.dataWait.loading': 'La charta davant tai vegn chargiada… Il vehichel spetga.',
+  'game.dataWait.block': 'La charta davant tai vegn chargiada: bloc {block}…',
+  'game.dataWait.slow': 'Quai dura pli ditg che usità. Il vehichel spetga; la charta chargia vinavant da sasez.',
+  'game.dataWait.offline': 'Colliaziun interrutta? Il vehichel spetga; la charta chargia vinavant uschespert che la colliaziun è enavos.',
+  'game.dataWait.missing': 'Qua manca ina part da la charta. Ti pos manischar vinavant.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

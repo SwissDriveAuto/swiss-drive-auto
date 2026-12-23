@@ -155,8 +155,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (înregistrat)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Datele hărții de aici nu au putut fi încărcate (conexiune pierdută?). Vehiculul așteaptă; încărcarea se reia automat.',
-  'game.dataWait.loading': 'Se încarcă datele hărții de aici… vehiculul așteaptă.',
+  'game.dataWait.loading': 'Se încarcă harta din față… Vehiculul așteaptă.',
+  'game.dataWait.block': 'Se încarcă harta din față: blocul {block}…',
+  'game.dataWait.slow': 'Durează mai mult decât de obicei. Vehiculul așteaptă; harta se încarcă în continuare singură.',
+  'game.dataWait.offline': 'Conexiune pierdută? Vehiculul așteaptă; harta se încarcă în continuare imediat ce revine conexiunea.',
+  'game.dataWait.missing': 'Aici lipsește o parte din hartă. Poți conduce mai departe.',
 
   // the gamepad
   'game.pad.fallbackName': 'gamepad',

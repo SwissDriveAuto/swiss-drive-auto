@@ -64,4 +64,6 @@ export interface RailsManifest {
   length: number;
   tunnel: number;
   stations: number;
+  /** In a package that also holds open data: the paths are of surveyed tracks only, so the layer is not under the ODbL. */
+  surveyed?: true;
 }

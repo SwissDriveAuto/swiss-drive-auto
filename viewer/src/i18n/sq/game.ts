@@ -154,8 +154,11 @@ export const game: Messages<typeof en> = {
   'game.sound.recorded': '{name} (i regjistruar)',
 
   // waiting for map data under the vehicle
-  'game.dataWait.failed': 'Të dhënat e hartës këtu nuk u ngarkuan (u ndërpre lidhja?). Mjeti pret; ngarkimi provohet sërish vetë.',
-  'game.dataWait.loading': 'Po ngarkohen të dhënat e hartës këtu… mjeti pret.',
+  'game.dataWait.loading': 'Po ngarkohet harta përpara… Mjeti pret.',
+  'game.dataWait.block': 'Po ngarkohet harta përpara: blloku {block}…',
+  'game.dataWait.slow': 'Po zgjat më shumë se zakonisht. Mjeti pret; harta vazhdon të ngarkohet vetë.',
+  'game.dataWait.offline': 'U ndërpre lidhja? Mjeti pret; harta vazhdon të ngarkohet sapo të kthehet lidhja.',
+  'game.dataWait.missing': 'Këtu mungon një pjesë e hartës. Mund të vazhdosh të ngasësh.',
 
   // the gamepad
   'game.pad.fallbackName': 'levë loje',
