@@ -200,6 +200,25 @@ From `./engine`:
 
 The same pure functions (no DOM) are the package export `./i18n`, for a server: e.g. mails in the language of a request (`acceptLanguages(header)` and `matchLocale`). How the engine's catalogs are organised and how a language is added: `viewer/src/i18n/README.md`.
 
+## The player's keys as text
+
+For a host's own hints ("M opens the map"), so that they stay right after the player changed a key:
+
+```ts
+import { controlText, readKeyboardLayout } from 'your-map-your-rules/engine';
+
+const layout = await readKeyboardLayout();
+const key = controlText('map', { storage: localStorage, layout }); // "M"
+const button = controlText('map', { storage: localStorage, gamepad: true }); // "View"
+if (key) hint.textContent = `${key} opens the map`;
+```
+
+- `controlText(action, { storage?, gamepad?, layout? })` gives the keys ("M", "W S / ↑ ↓" for an axis) or with `gamepad` the buttons ("RT − LT", "Menu (hold)" for one that is held). It gives `''` when the action has none, and for a name that is no action: leave the hint out.
+- It needs no running game, so a loading screen can call it before `startGame`. It reads the settings at each call from `storage`: give it what `startGame` gets as `settingsStorage`. Without it, or when the storage throws or holds something unreadable, it gives the default bindings. It does not know which `features` the game runs with.
+- `CONTROL_ACTIONS` lists the names (type `ControlAction`): for example `map`, `help`, `settings`, `drive` (get in and out), `fly`, `jump`, `forward`, `throttle`, `steer`, `handbrake`. A removed or renamed one is a breaking change.
+- **Keyboard layout.** The browser tells the layout's key names only asynchronously, and not every browser does (Chromium does). `readKeyboardLayout()` resolves with them, or undefined. Before it has resolved, or without `layout`, keys have their names on a US layout: a key that types Z on a Swiss or German keyboard is named "Y". Show the text first and write it again when the layout is there, as the example host does.
+- **Language.** The words ("Space", "Cross") are in the active language, which is English until `startGame` has loaded another one (the `loading` screen's calls come after that). For the player's language before `startGame`, `await useLocale(gameLocale(settingsStorage))` first, or `useLocale` of the `locale` you give to `startGame`.
+
 ## Slots
 
 | Slot | Spec | Where |
@@ -283,7 +302,7 @@ The API has the version in `package.json` (`ENGINE_API_VERSION` in code). Breaki
 
 ## The example host
 
-[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
+[`examples/custom-host/`](../examples/custom-host/) starts the game with a `MemoryUserStore` (races last for the visit), no imagery, no removals and no XR, and one plugin that adds a menu page (a profile, which its corner line also opens), a settings page listing the finishes, a "Hello" button per race, a line in each start panel, a box after a finish, a corner line, and logs every `raceFinished` to the console; it has a loading screen of its own (`loading`) that names the player's help key with `controlText`. Run it with `MAP_DIR=<world package or blocks folder> npm run example:dev` (port 5190; the world is served at `./map/` by the same middleware as the local app); `npm run example:build` builds it, and `npm run check` type-checks and builds it.
 
 ## Road styles
 

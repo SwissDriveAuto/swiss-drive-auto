@@ -232,5 +232,11 @@ export function renderDriveKeys(el: HTMLElement, b: Bindings, layout?: ReadonlyM
   el.append(pad);
 }
 
+/** The pad binding of an action for a hint: "RT", "Menu (hold)" for a long press; "" when unbound. */
+export function padHintText(b: Bindings, id: ActionId, both = false): string {
+  const text = padText(b, id, both);
+  return text && actionSpec(id).longPress ? t('game.hint.hold', { keys: text }) : text;
+}
+
 /** Keys of an action for a note ("F", "W/S"), or "(not bound)". */
 export const noteKeys = (b: Bindings, id: ActionId, layout?: ReadonlyMap<string, string>): string => keyText(b, id, layout) || t('bindings.notBound');
