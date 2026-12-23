@@ -200,7 +200,7 @@ export const settings = {
   'settings.option.bikeLook.label': 'Motorbike',
   'settings.option.bikeLook.note': 'the bike and its rider; only the look: both drive the same',
   'settings.option.bikeLook.choice.motocross': 'Motocross',
-  'settings.option.bikeLook.choice.naked': 'Red naked bike, rider with a Santa hat',
+  'settings.option.bikeLook.choice.naked': 'Naked bike, rider with a Santa hat',
   'settings.option.carPaint.label': 'Colour of the car',
   'settings.option.bikePaint.label': 'Colour of the motorbike',
   'settings.option.sound.label': 'Driving sound: engine, tyres and wind',

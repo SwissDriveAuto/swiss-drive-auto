@@ -206,7 +206,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Motor',
   'settings.option.bikeLook.note': 'motor i njegov vozač; menja se samo izgled: oba se voze isto',
   'settings.option.bikeLook.choice.motocross': 'Motokros',
-  'settings.option.bikeLook.choice.naked': 'Crveni naked motor, vozač sa kapom Deda Mraza',
+  'settings.option.bikeLook.choice.naked': 'Naked motor, vozač sa kapom Deda Mraza',
   'settings.option.carPaint.label': 'Boja auta',
   'settings.option.bikePaint.label': 'Boja motora',
   'settings.option.sound.label': 'Zvuk vožnje: motor, gume i vetar',

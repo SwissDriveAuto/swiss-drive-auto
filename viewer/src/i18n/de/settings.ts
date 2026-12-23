@@ -202,7 +202,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Motorrad',
   'settings.option.bikeLook.note': 'das Motorrad und wer es fährt; nur das Aussehen: beide fahren sich gleich',
   'settings.option.bikeLook.choice.motocross': 'Motocross',
-  'settings.option.bikeLook.choice.naked': 'Rotes Naked Bike, Fahrer mit Weihnachtsmütze',
+  'settings.option.bikeLook.choice.naked': 'Naked Bike, Fahrer mit Weihnachtsmütze',
   'settings.option.carPaint.label': 'Farbe des Autos',
   'settings.option.bikePaint.label': 'Farbe des Motorrads',
   'settings.option.sound.label': 'Fahrgeräusch: Motor, Reifen und Wind',

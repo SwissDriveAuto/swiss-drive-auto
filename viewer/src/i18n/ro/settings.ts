@@ -206,7 +206,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Motocicletă',
   'settings.option.bikeLook.note': 'motocicleta și pilotul ei; diferă doar aspectul: ambele se conduc la fel',
   'settings.option.bikeLook.choice.motocross': 'Motocros',
-  'settings.option.bikeLook.choice.naked': 'Naked roșie, pilot cu căciulă de Moș Crăciun',
+  'settings.option.bikeLook.choice.naked': 'Naked, pilot cu căciulă de Moș Crăciun',
   'settings.option.carPaint.label': 'Culoarea mașinii',
   'settings.option.bikePaint.label': 'Culoarea motocicletei',
   'settings.option.sound.label': 'Sunetul la condus: motor, anvelope și vânt',

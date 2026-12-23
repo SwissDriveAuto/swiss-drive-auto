@@ -202,7 +202,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Moto',
   'settings.option.bikeLook.note': 'la moto et son pilote ; seule l’apparence change : les deux se conduisent de la même façon',
   'settings.option.bikeLook.choice.motocross': 'Motocross',
-  'settings.option.bikeLook.choice.naked': 'Roadster rouge, pilote avec un bonnet de père Noël',
+  'settings.option.bikeLook.choice.naked': 'Roadster, pilote avec un bonnet de père Noël',
   'settings.option.carPaint.label': 'Couleur de la voiture',
   'settings.option.bikePaint.label': 'Couleur de la moto',
   'settings.option.sound.label': 'Son de conduite : moteur, pneus et vent',

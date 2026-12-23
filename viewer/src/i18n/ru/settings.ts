@@ -207,7 +207,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Мотоцикл',
   'settings.option.bikeLook.note': 'мотоцикл и его водитель; меняется только вид: оба едут одинаково',
   'settings.option.bikeLook.choice.motocross': 'Кроссовый',
-  'settings.option.bikeLook.choice.naked': 'Красный нейкед, водитель в шапке Деда Мороза',
+  'settings.option.bikeLook.choice.naked': 'Нейкед, водитель в шапке Деда Мороза',
   'settings.option.carPaint.label': 'Цвет машины',
   'settings.option.bikePaint.label': 'Цвет мотоцикла',
   'settings.option.sound.label': 'Звук при вождении: двигатель, шины и ветер',

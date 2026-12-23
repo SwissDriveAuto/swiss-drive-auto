@@ -202,7 +202,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Motosiklet',
   'settings.option.bikeLook.note': 'motosiklet ve sürücüsü; yalnızca görünüm değişir: ikisi de aynı sürülür',
   'settings.option.bikeLook.choice.motocross': 'Motokros',
-  'settings.option.bikeLook.choice.naked': 'Kırmızı naked motosiklet, Noel Baba şapkalı sürücü',
+  'settings.option.bikeLook.choice.naked': 'Naked motosiklet, Noel Baba şapkalı sürücü',
   'settings.option.carPaint.label': 'Arabanın rengi',
   'settings.option.bikePaint.label': 'Motosikletin rengi',
   'settings.option.sound.label': 'Sürüş sesi: motor, lastikler ve rüzgâr',

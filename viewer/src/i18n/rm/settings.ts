@@ -202,7 +202,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.bikeLook.label': 'Moto',
   'settings.option.bikeLook.note': 'la moto e ses manischunz; mo l’aspect mida: omaduas sa manischan tuttina',
   'settings.option.bikeLook.choice.motocross': 'Motocross',
-  'settings.option.bikeLook.choice.naked': 'Naked cotschna, manischunz cun chapitscha da Bab Nadal',
+  'settings.option.bikeLook.choice.naked': 'Naked, manischunz cun chapitscha da Bab Nadal',
   'settings.option.carPaint.label': 'Colur da l’auto',
   'settings.option.bikePaint.label': 'Colur da la moto',
   'settings.option.sound.label': 'Tun da manischar: motor, pneus e vent',
