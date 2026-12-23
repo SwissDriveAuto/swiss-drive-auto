@@ -229,6 +229,21 @@ test('download: two runs at once ask for the file once, and the marker holds the
   assert.deepEqual([await dayOf('XX'), await dayOf('YY')], ['2026-12-03', '2026-12-04']);
 });
 
+test('download: an older answer of the catalogue does not replace a newer extract', async (t) => {
+  const p = platform(await zipOf(await scratch(t), SHAPES));
+  const d = await downloader(t, p);
+  await d.run('2026-12-03T08:00:00Z');
+  const old = { zip: p.zip, updated: p.updated };
+  Object.assign(p, { zip: await zipOf(await scratch(t), SHAPES.slice(1)), updated: '2026-12-04T21:00:00Z' });
+  await d.run('2026-12-05T08:00:00Z');
+  const now = await d.entries();
+  Object.assign(p, old);
+  assert.deepEqual(await d.run('2026-12-06T08:00:00Z'), []);
+  assert.deepEqual(await d.entries(), now);
+  assert.equal(p.gets.length, 2);
+  assert.match(d.lines.at(-1)!, /on disk is newer/);
+});
+
 test('download: a file on disk without an entry is checked before it is recorded, not taken by its size', async (t) => {
   const p = platform(await zipOf(await scratch(t), SHAPES));
   const d = await downloader(t, p);

@@ -11,7 +11,7 @@ import { fetchJson, type FetchFn, type RetryOptions } from '../lib/http.ts';
 import { withLock, writeAtomic } from '../lib/lock.ts';
 import { SURVEY_COLLECTION } from '../lib/source-terms.ts';
 import { downloadFile, isComplete } from '../swisstopo-download/download.ts';
-import { readManifest, replaceEntries, toEntry } from '../swisstopo-download/manifest.ts';
+import { readManifest, replaceEntries, toEntry, type ManifestEntry } from '../swisstopo-download/manifest.ts';
 import type { PlannedFile } from '../swisstopo-download/plan.ts';
 import { STAC_ROOT, type StacItem } from '../swisstopo-download/stac.ts';
 import { checkExtract, openExtract, surveyEntries, surveyItem } from './source.ts';
@@ -98,6 +98,12 @@ async function downloadCanton(o: SurveyDownloadOptions, fetchFn: FetchFn, file: 
   const { log, swisstopoDir } = o;
   const known = surveyEntries((await readManifest(swisstopoDir))?.entries).find((e) => e.survey.canton === code);
   const have = `extract of ${file.itemDate.slice(0, 10)}, ${formatBytes(file.size)}`;
+  // the catalogue was read before the lock: another run may have been faster with a newer one
+  const isOlder = (than: ManifestEntry | undefined) => !!than && Date.parse(file.itemDate) < Date.parse(than.itemDate);
+  if (isOlder(known)) {
+    log(`${code}: ${have}: not used, the extract on disk is newer (${known!.itemDate.slice(0, 10)})`);
+    return 'done';
+  }
   const onDisk = await isComplete(swisstopoDir, file);
   if (onDisk && known?.survey.md5 === file.md5 && known.sha256) {
     log(`${code}: ${have}: on disk, unchanged`);
@@ -128,7 +134,8 @@ async function downloadCanton(o: SurveyDownloadOptions, fetchFn: FetchFn, file: 
   // the manifest names the file only when the cut can read it
   checkExtract(await openExtract(swisstopoDir, file.relPath, log));
   const downloaded = onDisk && last.md5 === file.md5 && last.day ? last.day : today;
-  await replaceEntries(swisstopoDir, [{ ...toEntry(file), survey: { canton: code, md5: file.md5, downloaded, terms } }], STAC_ROOT);
+  const entry = { ...toEntry(file), survey: { canton: code, md5: file.md5, downloaded, terms } };
+  await replaceEntries(swisstopoDir, (current) => (isOlder(surveyEntries(current).find((e) => e.survey.canton === code)) ? [] : [entry]), STAC_ROOT);
   log(`${code}: ${file.relPath}`);
   if (known && known.path !== file.relPath) log(`${code}: the older file is no longer used and may go: ${known.path}`);
   return 'done';

@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { withLock, writeAtomic, type LockOptions } from '../lib/lock.ts';
 import type { LocalFrame } from '../lib/tmerc.ts';
@@ -112,16 +112,36 @@ export function toEntry(f: PlannedFile): ManifestEntry {
 /** The previous manifest, kept by every write: the base when the manifest itself seems to be missing. */
 export const BACKUP_NAME = 'manifest.json.bak';
 
+async function locked<T>(dir: string, fn: () => Promise<T>, lock?: LockOptions): Promise<T> {
+  await mkdir(dir, { recursive: true });
+  return withLock(path.join(dir, `${MANIFEST_NAME}.lock`), `the manifest in ${dir}`, fn, lock);
+}
+
+/**
+ * The manifest, for a rebuild from the files on disk: one that cannot be read is set aside (never deleted). Read again
+ * under the lock, as another process may have repaired it since.
+ */
+export async function readOrSetAside(dir: string, log: (line: string) => void, retries?: number, waitMs?: number): Promise<Manifest | undefined> {
+  return locked(dir, async () => {
+    try {
+      return await readManifest(dir, retries, waitMs);
+    } catch (err) {
+      const aside = `${MANIFEST_NAME}.unreadable-${Date.now()}`;
+      await rename(path.join(dir, MANIFEST_NAME), path.join(dir, aside));
+      log(`${err instanceof Error ? err.message : String(err)}; set aside as ${aside}, rebuilding from the files on disk`);
+      return undefined;
+    }
+  });
+}
+
 /**
  * Changes the manifest: reads it, lets `change` make the new one and writes it, the previous one kept as the backup.
  * One process at a time (`manifest.json.lock`), so no writer drops the entries of another. Only for the change itself:
  * downloads and cuts are done before. When only the backup is left it is the base, and stays untouched.
  */
 export async function changeManifest(dir: string, change: (existing: Manifest | undefined) => Manifest | Promise<Manifest>, lock?: LockOptions): Promise<Manifest> {
-  await mkdir(dir, { recursive: true });
-  return withLock(
-    path.join(dir, `${MANIFEST_NAME}.lock`),
-    `the manifest in ${dir}`,
+  return locked(
+    dir,
     async () => {
       const current = await readManifest(dir);
       const manifest = await change(current ?? (await readManifest(dir, 4, 500, BACKUP_NAME)));

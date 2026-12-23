@@ -36,7 +36,7 @@ The Swiss cadastral survey (amtliche Vermessung) has what swissTLM3D lacks besid
 - `--canton <A,B>` names the cantons. With `--blocks`, `--around` or `--area` the command takes every canton that the blocks touch.
 - Without `--yes` it only says what it would download.
 - Only cantons with free data: a canton that needs an approval is refused when you name it, and left out when a block touches it.
-- **At most one download a day for each canton.** The platform allows no more, also after a failed one, so a download that fails before any data came is tried again the next day only. A canton whose file did not change is not downloaded again. A download that stopped goes on where it was, as long as the file is still the same.
+- **At most one download a day for each canton.** The platform allows no more, also after a failed one, so a download that fails before any data came is tried again the next day only. The day is the one just before the request, so do not start a download in the second around midnight. A canton whose file did not change is not downloaded again. A download that stopped goes on where it was, as long as the file is still the same.
 - Only one run at a time for each canton (`download.lock` in its folder).
 - The file is checked against the MD5 of the catalogue, unzipped, and its tables are checked. Only then does it get its entry in `swisstopo/manifest.json`, with the date of the extract, its SHA-256 and the terms page of the canton (`survey`).
 - It goes to `data/swisstopo/ch.geodienste.av/<canton>/`, with its date in the name. A newer file never replaces an older one. The command names the older one; you may delete it.
