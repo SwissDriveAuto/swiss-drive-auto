@@ -7,6 +7,7 @@
  * `groundFloorHeight`); `anchor.height_offset` is added to either.
  */
 import type { Manifest, Vec2 } from '../../tools/house/types.ts';
+import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import { groundFloorHeight, groundStats, samplePolygon, type Footprint, type GroundStats } from './footprint.ts';
 
 export interface Placement {
@@ -72,4 +73,13 @@ export function toWorld(p: Placement, x: number, y: number, z: number): { x: num
   const c = Math.cos(p.yaw);
   const s = Math.sin(p.yaw);
   return { x: p.x + x * c + z * s, y: p.y + y, z: p.z - x * s + z * c };
+}
+
+/** The inside of the placed house as a box: over the bounds of its lowest level, from just under its floor up to `top` (world height). */
+export function houseBox(fp: Pick<Footprint, 'outline' | 'floor'>, placement: Placement, top: number): OpeningBox {
+  const xs = fp.outline.map((p) => p[0]);
+  const zs = fp.outline.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const c = toWorld(placement, (x0 + x1) / 2, fp.floor, (z0 + z1) / 2);
+  return [c.x, c.z, Math.cos(placement.yaw), -Math.sin(placement.yaw), (x1 - x0) / 2, (z1 - z0) / 2, c.y, 0, 0.5, top - c.y];
 }

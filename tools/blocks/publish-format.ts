@@ -24,6 +24,18 @@ export interface IndexedFile {
   type: string;
 }
 
+/** A share-alike licence that covers whole layers of a block. */
+export interface LayerLicence {
+  /** SPDX id, e.g. "ODbL-1.0". */
+  licence: string;
+  /** The licence's text. */
+  url: string;
+  /** The published layers under it as a whole (package layers, e.g. "roads"). */
+  layers: string[];
+  /** The open tools that made these layers from the source data (ODbL 4.6: the method of the changes). */
+  tools: string;
+}
+
 /** Credits a client must show with the map, and the source datasets they cover. */
 export interface Credits {
   /** The text to show on screen, e.g. "© swisstopo". */
@@ -32,6 +44,8 @@ export interface Credits {
   datasets: { dataset: string; collection: string; dates: string[] }[];
   /** Where the datasets' terms of use are. */
   terms: string[];
+  /** The layers under a share-alike licence (those with OpenStreetMap data); absent when no published layer is. */
+  licences?: LayerLicence[];
 }
 
 /** `indexes/<block>/<revision>.json`: everything a client needs to stream one block revision. */

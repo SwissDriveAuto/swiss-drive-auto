@@ -18,10 +18,10 @@
  *   walker, the car and the chase camera.
  */
 import { Group, Vector4, type Material, type Mesh, type Vector3 } from 'three';
-import { collarDeck, HEAD_WALL_WING, insideMouth, insideOpening, mergeMouths, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, HEAD_WALL_WING, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, TUBE_COLLAR, TUNNELS_FORMAT, tubeSection, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { RoadNetwork } from './roadnet.ts';
+import type { RoadNetwork, Segment } from './roadnet.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
@@ -49,8 +49,8 @@ export interface TunnelUniforms {
   vtTunBounds: { value: Vector4 };
 }
 
-const FRAGMENT_HEAD = /* glsl */ `
-varying vec3 vtTunP;
+/** `vtInOpening(p)`: whether a world point lies in one of the boxes of `openingUniforms`. */
+export const OPENINGS_GLSL = /* glsl */ `
 uniform vec4 vtTunA[${MAX_BOXES}];
 uniform vec4 vtTunB[${MAX_BOXES}];
 uniform vec4 vtTunC[${MAX_BOXES}];
@@ -72,6 +72,45 @@ bool vtInOpening(vec3 p) {
   return false;
 }`;
 
+/** Uniforms for `OPENINGS_GLSL`, without boxes. */
+export const openingUniforms = (): TunnelUniforms => ({
+  vtTunA: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
+  vtTunB: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
+  vtTunC: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
+  vtTunN: { value: 0 },
+  vtTunBounds: { value: new Vector4(1, 1, -1, -1) },
+});
+
+/** Writes `boxes` (at most MAX_BOXES) into the uniforms. */
+export function setOpenings(u: TunnelUniforms, boxes: readonly OpeningBox[]): void {
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  boxes.forEach((b, i) => {
+    u.vtTunA.value[i]!.set(b[0], b[1], b[2], b[3]);
+    u.vtTunB.value[i]!.set(b[4], b[5], b[6], b[7]);
+    u.vtTunC.value[i]!.set(b[8], b[9], 0, 0);
+    const r = Math.hypot(b[4], b[5]);
+    x0 = Math.min(x0, b[0] - r);
+    z0 = Math.min(z0, b[1] - r);
+    x1 = Math.max(x1, b[0] + r);
+    z1 = Math.max(z1, b[1] + r);
+  });
+  u.vtTunN.value = boxes.length;
+  u.vtTunBounds.value.set(x0, z0, x1, z1);
+}
+
+/** A box around several segments of a tube may be this much wider and higher than the tube, m (it ends in the walls and the rock). */
+const BOX_SLACK = 0.3;
+
+/** How far (x, z) is from the box seen from above, about, m (0 inside). */
+export function boxDistance(b: OpeningBox, x: number, z: number): number {
+  const along = Math.abs((x - b[0]) * b[2] + (z - b[1]) * b[3]) - b[4];
+  const across = Math.abs((z - b[1]) * b[2] - (x - b[0]) * b[3]) - b[5];
+  return Math.max(along, across, 0);
+}
+
 interface Mouths {
   mesh: Mesh;
 }
@@ -89,13 +128,7 @@ export class Tunnels {
   private readonly mouths = new Map<string, Mouths>();
   /** The opening boxes in use (the shader's and the collision's). */
   private active: OpeningBox[] = [];
-  readonly uniforms: TunnelUniforms = {
-    vtTunA: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
-    vtTunB: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
-    vtTunC: { value: Array.from({ length: MAX_BOXES }, () => new Vector4()) },
-    vtTunN: { value: 0 },
-    vtTunBounds: { value: new Vector4(1, 1, -1, -1) },
-  };
+  readonly uniforms = openingUniforms();
 
   constructor(network: RoadNetwork) {
     this.network = network;
@@ -197,23 +230,7 @@ export class Tunnels {
       boxes.push(...p.openings);
     }
     this.active = boxes;
-    const u = this.uniforms;
-    let x0 = Infinity;
-    let z0 = Infinity;
-    let x1 = -Infinity;
-    let z1 = -Infinity;
-    boxes.forEach((b, i) => {
-      u.vtTunA.value[i]!.set(b[0], b[1], b[2], b[3]);
-      u.vtTunB.value[i]!.set(b[4], b[5], b[6], b[7]);
-      u.vtTunC.value[i]!.set(b[8], b[9], 0, 0);
-      const r = Math.hypot(b[4], b[5]);
-      x0 = Math.min(x0, b[0] - r);
-      z0 = Math.min(z0, b[1] - r);
-      x1 = Math.max(x1, b[0] + r);
-      z1 = Math.max(z1, b[1] + r);
-    });
-    u.vtTunN.value = boxes.length;
-    u.vtTunBounds.value.set(x0, z0, x1, z1);
+    setOpenings(this.uniforms, boxes);
     this.updateMouths(x, z);
   }
 
@@ -254,7 +271,7 @@ export class Tunnels {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vtTunP;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvtTunP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('void main() {', 'void main() {\n  if (vtInOpening(vtTunP)) discard;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vtTunP;${OPENINGS_GLSL}`).replace('void main() {', 'void main() {\n  if (vtInOpening(vtTunP)) discard;');
     };
     material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-tunnel-open`;
     material.needsUpdate = true;
@@ -264,6 +281,90 @@ export class Tunnels {
   hidesTerrain(x: number, h: number, z: number): boolean {
     for (const b of this.active) if (insideOpening(b, x, h, z)) return true;
     return false;
+  }
+
+  /**
+   * The inside of the tubes and collars within r of (x, z), as boxes, the
+   * nearest first: where no snow falls.
+   */
+  insides(x: number, z: number, r: number): OpeningBox[] {
+    const segments: Segment[] = [];
+    this.network.forEachNear(x, z, r, (s) => void (s.tunnel && s.length > 1e-6 && segments.push(s)));
+    const boxes = this.tubeBoxes(segments);
+    this.near(x, z, r + 30, (p) => {
+      if (p.closed) return;
+      const sec = tubeSection(p.width, p.shoulder);
+      const mid = ((p.reach ?? 0) + 0.5 - TUBE_COLLAR) / 2;
+      boxes.push([p.x + p.dx * mid, p.z + p.dz * mid, p.dx, p.dz, mid + TUBE_COLLAR, sec.halfWidth, p.y + p.grade * mid, p.grade, OPENING_BELOW, sec.height]);
+    });
+    return boxes
+      .map((box) => ({ box, d: boxDistance(box, x, z) }))
+      .filter((f) => f.d <= r)
+      .sort((a, b) => a.d - b.d)
+      .map((f) => f.box);
+  }
+
+  /** The tubes of `segments` as boxes: neighbours on a line share one as long as it stays within BOX_SLACK of their tube. */
+  private tubeBoxes(segments: Segment[]): OpeningBox[] {
+    segments.sort((a, b) => a.line - b.line || a.s0 - b.s0);
+    const boxes: OpeningBox[] = [];
+    let run: Segment[] = [];
+    let box: OpeningBox | undefined;
+    for (const s of segments) {
+      const last = run[run.length - 1];
+      if (last && last.line === s.line && last.bx === s.ax && last.bz === s.az) {
+        const longer = this.tubeBox([...run, s]);
+        if (longer) {
+          run.push(s);
+          box = longer;
+          continue;
+        }
+      }
+      if (box) boxes.push(box);
+      run = [s];
+      box = this.tubeBox(run);
+    }
+    if (box) boxes.push(box);
+    return boxes;
+  }
+
+  /**
+   * One box around the tube of consecutive segments, along the line between
+   * their ends; undefined when the tube bends or its deck curves too much for
+   * one (never for a single segment). It holds the walls' mitred corners, so
+   * nothing is left open on the outside of a bend; on the inside the box then
+   * reaches into the next segment's tube.
+   */
+  private tubeBox(run: readonly Segment[]): OpeningBox | undefined {
+    const first = run[0]!;
+    const last = run[run.length - 1]!;
+    const sec = first.tunnel!.section;
+    const chord = Math.hypot(last.bx - first.ax, last.bz - first.az);
+    if (chord < 1e-6) return undefined;
+    const dx = (last.bx - first.ax) / chord;
+    const dz = (last.bz - first.az) / chord;
+    const y0 = this.network.heightOn(first, 0);
+    const grade = (this.network.heightOn(last, 1) - y0) / chord;
+    // (a little longer than the line: no gap where lines meet without a mitre)
+    let a0 = -0.5;
+    let a1 = chord + 0.5;
+    let wide = sec.halfWidth;
+    let off = 0;
+    for (const s of run) {
+      if (s.tunnel!.section.halfWidth !== sec.halfWidth || s.tunnel!.section.height !== sec.height) return undefined;
+      for (const [x, z, m, t] of [[s.ax, s.az, s.ma, 0], [s.bx, s.bz, s.mb, 1]] as const) {
+        const a = (x - first.ax) * dx + (z - first.az) * dz;
+        const u = (z - first.az) * dx - (x - first.ax) * dz;
+        const da = Math.abs(m[0] * dx + m[1] * dz) * sec.halfWidth;
+        a0 = Math.min(a0, a - da);
+        a1 = Math.max(a1, a + da);
+        wide = Math.max(wide, Math.abs(u) + Math.abs(m[1] * dx - m[0] * dz) * sec.halfWidth);
+        off = Math.max(off, Math.abs(this.network.heightOn(s, t) - (y0 + grade * a)));
+      }
+    }
+    if (run.length > 1 && (wide > sec.halfWidth + BOX_SLACK || off > BOX_SLACK)) return undefined;
+    const mid = (a0 + a1) / 2;
+    return [first.ax + dx * mid, first.az + dz * mid, dx, dz, (a1 - a0) / 2, wide, y0 + grade * mid, grade, OPENING_BELOW, sec.height + off];
   }
 
   /** Whether no tree may grow at (x, z): in a portal's opening or in front of its head wall. */
