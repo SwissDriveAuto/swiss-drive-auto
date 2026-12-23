@@ -221,6 +221,20 @@ function smooth(matches: readonly LineMatch[]): void {
   }
 }
 
+/**
+ * One value for all pieces of a line: a package joined at the border has a line that leaves the country and comes back
+ * in several pieces with the same `uuid`, and the build reads one row for it. The piece with the most stations counts.
+ */
+function joinPieces(matches: readonly LineMatch[]): void {
+  const pieces = new Map<string, LineMatch[]>();
+  for (const m of matches) (pieces.get(m.line.uuid) ?? pieces.set(m.line.uuid, []).get(m.line.uuid)!).push(m);
+  for (const list of pieces.values()) {
+    if (list.length < 2) continue;
+    const [best] = list.filter((m) => m.value).sort((a, b) => b.stations * b.value!.share - a.stations * a.value!.share || b.stations - a.stations || a.value!.way - b.value!.way);
+    if (best) for (const m of list) m.value = best.value!;
+  }
+}
+
 export interface Matched {
   lines: LineMatch[];
   /** The roads for cars of OpenStreetMap, and how much of each a line found, m. */
@@ -241,6 +255,7 @@ export function matchRoads(map: LocalMap, rows: readonly Record<string, unknown>
     return [m];
   });
   smooth(lines);
+  joinPieces(lines);
   fitRoom(all, new Map(lines.flatMap((m) => (m.value ? [[m.line.uuid, m.value]] : []))));
   return {
     lines,

@@ -44,7 +44,7 @@ const TUNNEL_REACH = 10;
 /** A traffic light is moved at most this far back from its place, m (tools/map/world/objects.ts). */
 const LIGHT_REACH = 25;
 /** The road of an extract is read this far beyond the area, m. */
-const READ_MARGIN = ROADS_MARGIN + ATTRIBUTES_REACH;
+export const READ_MARGIN = ROADS_MARGIN + ATTRIBUTES_REACH;
 
 const cm = (v: number): number => Math.round(v * 100) / 100;
 /** The order of OpenStreetMap ids: nodes, then ways, by number. */
@@ -264,8 +264,10 @@ export function roadCutOf(map: LocalMap, rows: readonly Record<string, unknown>[
   };
   for (const { line, stations, found, value, beside } of lines) if (meets(rect, line.pts)) count('tlm', line.uuid, line.kind, line.length, found / stations, !!value?.lanes, !!beside);
   for (const { road, length, found } of roads) if (length && meets(rect, road.pts)) count('osm', `w${road.way}`, road.tags.highway!, length, found / length, !!laneCount(road.tags.lanes), false);
+  // (the pieces of one line have the same value: one row)
+  const values = new Set(lines.flatMap(({ line, value }) => (value && meets(wide, line.pts) ? [value] : [])));
   return {
-    rows: lines.flatMap(({ line, value }) => (value && meets(wide, line.pts) ? [value] : [])).sort((a, b) => (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0)),
+    rows: [...values].sort((a, b) => (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0)),
     classes: [...stats.values()].map((s) => ({ ...s, length: Math.round(s.length), foundLength: Math.round(s.foundLength), lanesLength: Math.round(s.lanesLength), besideLength: Math.round(s.besideLength) })).sort((a, b) => (`${a.side} ${a.kind}` < `${b.side} ${b.kind}` ? -1 : 1)),
     unmatched: unmatched.sort((a, b) => (`${a.side} ${a.id}` < `${b.side} ${b.id}` ? -1 : 1)),
   };

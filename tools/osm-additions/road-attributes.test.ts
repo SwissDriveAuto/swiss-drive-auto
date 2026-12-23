@@ -106,6 +106,14 @@ test('two roads at different heights that both get wider share the space between
   assert.deepEqual([got.a?.room, got.b?.room], [5.6, 5.6]);
 });
 
+test('the pieces of one line get one row, the value of the longest, with the least room of all', () => {
+  const link = { highway: 'motorway_link', oneway: 'yes' };
+  const map = osm({ 1: [{ ...link, lanes: '1' }, [[0, 0], [100, 0]]], 2: [{ ...link, lanes: '2' }, [[200, 0], [500, 0]]], 3: [link, [[60, 7], [0, 7]]] });
+  const rows = [row('a', [[200, 0], [500, 0]], RAMP), row('a', [[0, 0], [100, 0]], RAMP), row('back', [[60, 7], [0, 7]], RAMP)];
+  const rect = { minE: E, minN: N - 50, maxE: E + 500, maxN: N + 50 };
+  for (const order of [rows, [...rows].reverse()]) assert.deepEqual(roadCutOf(map, order, rect).rows.filter((r) => r.uuid === 'a').map((r) => [r.lanes, r.room]), [[2, 8]]);
+});
+
 test('no lanes for a ring, a path or a connector', () => {
   const map = osm({ 1: [{ highway: 'primary', lanes: '2' }, [[0, 0], [300, 0]]] });
   const pts: XY[] = [[0, 0], [300, 0]];
