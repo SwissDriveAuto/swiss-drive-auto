@@ -11,6 +11,8 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Polygon, Rect, Ring } from '../../lib/geometry.ts';
 import { featuresInRect, parseGpkg, type Polyline3 } from '../geopackage.ts';
 import { CONNECTOR_REACH, mergeConnectors, type MergeLine } from '../road-connectors.ts';
+import { roadRowsInRect } from '../road-rows.ts';
+import type { RoadWidth } from '../../survey/format.ts';
 import { clipPolyline, isConnector, isMotorwayAccess, roadSurface, roadWidth } from '../roads.ts';
 import type { Origin } from '../terrain.ts';
 import {
@@ -584,8 +586,8 @@ export const OPTIONAL = { optional: true };
 export const hasTables = (db: DatabaseSync, ...names: string[]) => names.every((n) => !!db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(n));
 
 /** The road lines of the graph in `rect` with their street names. */
-export function readGraphLines(gpkg: string, rect: Rect): GraphLine[] {
-  return graphLinesOf(featuresInRect(gpkg, ROADS, GRAPH_COLUMNS, rect, 'geom', OPTIONAL));
+export function readGraphLines(gpkg: string, rect: Rect, widths?: ReadonlyMap<string, RoadWidth>): GraphLine[] {
+  return graphLinesOf(roadRowsInRect(gpkg, GRAPH_COLUMNS, rect, { ...OPTIONAL, ...(widths ? { widths } : {}) }));
 }
 
 /** The columns `graphLinesOf` reads. */
@@ -632,9 +634,9 @@ export function readStops(gpkg: string, rect: Rect): RawPlace[] {
   return places;
 }
 
-export function readPlaces(gpkg: string, rect: Rect): { places: RawPlace[]; counts: Partial<Record<PlaceKind, number>> } {
+export function readPlaces(gpkg: string, rect: Rect, widths?: ReadonlyMap<string, RoadWidth>): { places: RawPlace[]; counts: Partial<Record<PlaceKind, number>> } {
   const places: RawPlace[] = [...readSettlements(gpkg, rect), ...readStops(gpkg, rect)];
-  places.push(...streetPlaces(readStreetLines(gpkg, rect)));
+  places.push(...streetPlaces(readStreetLines(gpkg, rect, widths)));
   const counts: Partial<Record<PlaceKind, number>> = {};
   for (const p of places) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
   return { places, counts };
@@ -663,13 +665,11 @@ export function streetsOfLines(db: DatabaseSync, wanted: ReadonlySet<unknown>): 
 }
 
 /** The named road lines in `rect` with their street (official street name and municipality). */
-function readStreetLines(gpkg: string, rect: Rect): { id: string; name: string; area?: string; points: Polyline3 }[] {
+function readStreetLines(gpkg: string, rect: Rect, widths?: ReadonlyMap<string, RoadWidth>): { id: string; name: string; area?: string; points: Polyline3 }[] {
   const db = new DatabaseSync(gpkg, { readOnly: true });
   try {
     if (!hasTables(db, ROADS, `rtree_${ROADS}_geom`, 'tlm_strassen_strassenname_strasse', 'tlm_strassen_strassenname')) return [];
-    const rows = db
-      .prepare(`SELECT t.uuid AS uuid, t.geom AS geom FROM "${ROADS}" t JOIN "rtree_${ROADS}_geom" r ON t.rowid = r.id WHERE r.minx <= ? AND r.maxx >= ? AND r.miny <= ? AND r.maxy >= ? AND t.strassenname IS NOT NULL`)
-      .all(rect.maxE, rect.minE, rect.maxN, rect.minN) as Record<string, unknown>[];
+    const rows = roadRowsInRect(gpkg, ['uuid', 'strassenname'], rect, { ...OPTIONAL, ...(widths ? { widths } : {}) }).filter((r) => r.strassenname !== null);
     const streets = streetsOfLines(db, new Set(rows.map((r) => r.uuid)));
     const out: { id: string; name: string; area?: string; points: Polyline3 }[] = [];
     for (const row of rows) {
@@ -684,7 +684,7 @@ function readStreetLines(gpkg: string, rect: Rect): { id: string; name: string; 
 }
 
 /** The features drawn on the map in `rect`: land cover, buildings, roads, railways, cable cars, streams. */
-export function readMapFeatures(gpkg: string, rect: Rect): MapFeature[] {
+export function readMapFeatures(gpkg: string, rect: Rect, widths?: ReadonlyMap<string, RoadWidth>): MapFeature[] {
   const out: MapFeature[] = [];
   const flat = (p: Polyline3): number[] => {
     const f: number[] = [];
@@ -703,7 +703,7 @@ export function readMapFeatures(gpkg: string, rect: Rect): MapFeature[] {
   // the connectors are merged into the roads they join; with any, the roads around the rectangle are read too, so its tiles draw a ramp at the edge like the next ones do
   const roads: (MergeLine & { cls: MapLineClass; minLevel: number })[] = [];
   const reach = { minE: rect.minE - CONNECTOR_REACH, minN: rect.minN - CONNECTOR_REACH, maxE: rect.maxE + CONNECTOR_REACH, maxN: rect.maxN + CONNECTOR_REACH };
-  const readRoadRows = (r: Rect) => featuresInRect(gpkg, ROADS, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung'], r, 'geom', OPTIONAL);
+  const readRoadRows = (r: Rect) => roadRowsInRect(gpkg, ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'befahrbarkeit', 'verkehrsbeschraenkung', 'verkehrsbedeutung'], r, { ...OPTIONAL, ...(widths ? { widths } : {}) });
   const around = readRoadRows(reach);
   const merging = around.some((r) => isConnector(r as unknown as NavRoadAttributes));
   for (const row of merging ? around : readRoadRows(rect)) {

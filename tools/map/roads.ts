@@ -212,7 +212,7 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
   const width = roadWidth(a);
   if (width === undefined) return 'other';
   const surface = roadSurface(a.belagsart, width);
-  // a roundabout on an expressway has its line in the middle of the ring
+  // (the ring of a roundabout is in the middle of its road when it gets here: road-rows.ts)
   const axisOffset = INNER_EDGE.has(a.objektart) && a.richtungsgetrennt === 'Wahr' && a.kreisel !== 'Wahr' ? width / 2 - 0.5 : 0;
   const line: Omit<RoadLine, 'points'> = { kind: a.objektart, surface, width, carried: !!a.kunstbaute && CARRIED.has(a.kunstbaute), markings: markingStyle(a, surface, width), axisOffset };
   const measured = a.uuid ? opts.widths?.get(a.uuid) : undefined;
@@ -275,12 +275,6 @@ export interface RoadsRead {
 export const ROAD_COLUMNS = ['objektart', 'belagsart', 'kunstbaute', 'richtungsgetrennt', 'kreisel', 'verkehrsbedeutung'] as const;
 /** The columns `roadsOf` reads where tunnels are kept: also the name (of the tunnel), and the id, which tells an imported road. */
 export const TUNNEL_COLUMNS = [...ROAD_COLUMNS, 'name', 'uuid'] as const;
-
-/** The road and path lines of a swissTLM3D GeoPackage whose bounding box meets `rect`. Names are read only for tunnels (`tunnels: true`). */
-export function readRoads(gpkg: string, rect: Rect, opts: ClassifyOptions = {}): RoadsRead {
-  const columns = [...(opts.tunnels ? TUNNEL_COLUMNS : ROAD_COLUMNS), ...(opts.widths ? ['uuid'] : [])];
-  return roadsOf(featuresInRect(gpkg, ROADS_TABLE, columns, rect, 'geom', { optional: !!opts.tunnels }), opts);
-}
 
 /**
  * How the OpenStreetMap import places its motorway lines, as the GeoPackage's

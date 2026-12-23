@@ -5,7 +5,8 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { zipSync } from 'fflate';
 import { parseGpkgLines } from './geopackage.ts';
-import { classifyRoad, clipPolyline, coverBuried, markingStyle, readRoads, roadSurface, type RoadLine } from './roads.ts';
+import { classifyRoad, clipPolyline, coverBuried, markingStyle, roadSurface, type RoadLine } from './roads.ts';
+import { readRoads } from './road-rows.ts';
 import { gpkgLine, writeRoadsGpkg } from './test-helpers.ts';
 import { extractFirstEntry } from './zip.ts';
 

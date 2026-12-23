@@ -16,6 +16,7 @@ import { pointInPolygon } from '../../house/geometry.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
 import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
+import { roadRowsInRect } from '../road-rows.ts';
 import { classifyRoad, ROAD_COLUMNS, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
 import type { CoverKind, RoadWidth } from '../../survey/format.ts';
@@ -447,6 +448,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   if (gpkg) {
     // tables missing from the GeoPackage give no rows
     const rows = (name: string, columns: string[], r: Rect) => featuresInRect(gpkg, name, columns, r, 'geom', { optional: true });
+    const roadRows = (columns: string[], r: Rect) => roadRowsInRect(gpkg, columns, r, { optional: true, ...(src.widths ? { widths: src.widths } : {}) });
     const paintAreas = (tables: typeof AREAS) => {
       for (const [name, classes] of Object.entries(tables))
         for (const row of rows(name, ['objektart'], q)) {
@@ -461,7 +463,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     if (src.pavements) {
       const { built, decks = [] } = src.pavements;
       const decided = src.pavements.decided ?? survey?.covered;
-      const roadsIn = (r: Rect) => rows('tlm_strassen_strasse', [...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], r).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
+      const roadsIn = (r: Rect) => roadRows([...ROAD_COLUMNS, 'verkehrsbeschraenkung', ...(src.widths ? ['uuid'] : [])], r).map((row) => ({ row, a: row as unknown as RoadAttributes & StreetAttributes }));
       // (all that decides about a place in the tile, so the tile beside it finds the same)
       const streets = roadsIn(pad(rect, PAVEMENT_REACH));
       // the line of one carriageway, or of a roundabout, has the other one, or the island, on its left
@@ -503,7 +505,7 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
     // the roads as the road layer draws them: tunnels left out, bridges drawn, carriageways moved from their line to their middle
     const roadsNear = (r: Rect): RoadLine[] => {
       const linesIn = (of: Rect): RoadLine[] =>
-        rows('tlm_strassen_strasse', [...ROAD_COLUMNS, ...(src.widths ? ['uuid'] : [])], of).flatMap((row) => {
+        roadRows([...ROAD_COLUMNS, ...(src.widths ? ['uuid'] : [])], of).flatMap((row) => {
           const c = row.geom instanceof Uint8Array ? classifyRoad(row as unknown as RoadAttributes, { tunnels: true, ...(src.widths ? { widths: src.widths } : {}) }) : 'other';
           return typeof c === 'string' ? [] : parseGpkg(row.geom as Uint8Array).lines.map((points) => ({ ...c, points }));
         });
