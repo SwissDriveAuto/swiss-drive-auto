@@ -8,7 +8,7 @@
  *   is loaded (they stream with the road network around the player).
  * - **Terrain opening:** the terrain is a height field, so the hill covers
  *   every mouth. The terrain materials discard what lies in the opening boxes
- *   of the portals nearest the camera (at most MAX_BOXES, within
+ *   of the portals near the camera (the nearest MAX_BOXES, within
  *   OPEN_RADIUS, and only where the tube is loaded, so a hole never shows the
  *   sky), and the tubes behind a node where such an opening ends: one set of
  *   shared uniforms, updated each frame. The terrain's
@@ -23,7 +23,7 @@ import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type 
 import { collarDeck, collarOf, collarSlab, insideOpening, MAX_OPEN, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { Extent, RoadNetwork, Segment } from './roadnet.ts';
+import type { Extent, Level, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
 import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, opensAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
 import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
@@ -278,22 +278,14 @@ export class Tunnels {
 
   /** Chooses the openings and builds or drops the mouths near the camera at (x, z). */
   update(x: number, z: number): void {
-    // the open portals near the camera whose tube is loaded, nearest first
-    const open: { p: TunnelPortal; d: number }[] = [];
+    // the boxes of the open portals whose tube is loaded, the nearest to the camera: a portal with many keeps its mouth, and the others theirs
+    const open: { b: OpeningBox; d: number }[] = [];
     this.near(x, z, OPEN_RADIUS, (p) => {
-      if (p.closed || !p.openings.length) return;
-      const d = Math.hypot(p.x - x, p.z - z);
-      if (d > OPEN_RADIUS) return;
+      if (p.closed || !p.openings.length || Math.hypot(p.x - x, p.z - z) > OPEN_RADIUS) return;
       // the tube a little way in (a hole without it would show the sky)
       if (!this.network.tubeAt(p.x + p.dx * 2, p.z + p.dz * 2, p.y + p.grade * 2 + 1)) return;
-      open.push({ p, d });
+      for (const b of p.openings) open.push({ b, d: boxDistance(b, x, z) });
     });
-    open.sort((a, b) => a.d - b.d);
-    const boxes: OpeningBox[] = [];
-    for (const { p } of open) {
-      if (boxes.length + p.openings.length > MAX_BOXES) break;
-      boxes.push(...p.openings);
-    }
     // ... and on into the tubes behind a node, where the ground runs through them
     for (const { opened, box } of this.tiles.values()) {
       if (!opened.length || !meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, OPEN_RADIUS)) continue;
@@ -303,9 +295,10 @@ export class Tunnels {
           o.boxes = openingsAlong(o.t, o.k, this.terrainAt);
           o.age = GROUND_AGE;
         }
-        if (boxes.length + o.boxes.length <= MAX_BOXES) boxes.push(...o.boxes);
+        for (const b of o.boxes) open.push({ b, d: boxDistance(b, x, z) });
       }
     }
+    const boxes = open.sort((a, b) => a.d - b.d).slice(0, MAX_BOXES).map((o) => o.b);
     this.active = boxes;
     setOpenings(this.uniforms, boxes);
     this.updateMouths(x, z);
@@ -490,11 +483,16 @@ export class Tunnels {
         take(this.roadOver(x, fromY, z));
         return best;
       },
-      pushOut: (bottom: Vector3, top: Vector3, radius: number) => {
+      pushOut: (bottom: Vector3, top: Vector3, radius: number, includeVertical = false) => {
         const x = (bottom.x + top.x) / 2;
         const z = (bottom.z + top.z) / 2;
         const lo = Math.min(bottom.y, top.y);
         const hi = Math.max(bottom.y, top.y);
+        // a head that comes up to a flat roof (a jump, standing up)
+        if (includeVertical) {
+          const roof = Math.max(this.network.flatRoofAt(x, z, lo) ?? -Infinity, this.flatCollar(x, z, lo)?.roof ?? -Infinity);
+          if (roof > lo - radius && roof < hi + radius) return { x: 0, z: 0 };
+        }
         // the walls stand in the ground under who is on a road over the tunnel
         const over = (deck: number, roadOnly: boolean) => this.network.coversTunnel(x, z, lo, this.terrainAt(x, z), deck, roadOnly);
         const portals: TunnelPortal[] = [];
@@ -518,7 +516,9 @@ export class Tunnels {
         // the way into a mouth is free of what belongs to the mouths beside it
         const into = ways.filter(({ way }) => inCover(way, x, z, lo, radius)).map(({ p }) => p);
         const wall = into.length ? undefined : this.network.tunnelPush(x, z, lo, hi, radius);
-        let push = wall && !over(wall.deck, false) ? { x: wall.x, z: wall.z } : undefined;
+        // (a box may stand out of the ground beside it: its wall stops who is not over the concrete, but nobody on a road over it)
+        const above = wall && (wall.slab === undefined || lo - radius >= wall.slab ? over(wall.deck, false) : over(wall.deck, true));
+        let push = wall && !above ? { x: wall.x, z: wall.z } : undefined;
         for (const p of portals) {
           if (!into.includes(p) && into.some((q) => sideBySide(p, q))) continue;
           const q = portalPush(p, x, z, lo, hi, radius);
@@ -527,6 +527,22 @@ export class Tunnels {
         return push;
       },
     };
+  }
+
+  /** The deck and the flat roof of a low tunnel's collar around (x, z), for something at height y over that deck. */
+  private flatCollar(x: number, z: number, y: number): { deck: number; roof: number } | undefined {
+    let best: { deck: number; roof: number } | undefined;
+    this.near(x, z, 100, (p) => {
+      const deck = p.roof === undefined ? undefined : collarDeck(p, x, z);
+      if (deck !== undefined && y > deck - 0.6 && (!best || deck + p.roof! > best.roof)) best = { deck, roof: deck + p.roof! };
+    });
+    return best;
+  }
+
+  /** The flat roof over a vehicle in a mouth's collar, where the tunnel's line has not started yet; undefined for one on the open level or on a road over it. */
+  collarRoofAt(x: number, z: number, y: number, level: Level | undefined): number | undefined {
+    const c = level === 'open' ? undefined : this.flatCollar(x, z, y);
+    return c && y < c.roof && !this.network.coversTunnel(x, z, y, this.terrainAt(x, z), c.deck, true) ? c.roof : undefined;
   }
 
   /** The name of the tunnel at (x, y, z) ("Tunnel" in the player's language when it has none), or undefined outside one. */

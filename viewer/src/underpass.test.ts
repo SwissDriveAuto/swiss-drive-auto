@@ -34,12 +34,13 @@ function setup(cover: number, carried = false, sink = 0, roof?: number) {
     openings: [[0, (HALF * s) / 2, 0, -s, HALF / 2, sec.halfWidth + 0.3, DECK, 0, OPENING_BELOW, sec.height + (roof === undefined ? OPENING_ABOVE : BOX_SLAB - 0.05)]],
   });
   const tunnels = new Tunnels(roads, terrain);
-  tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals: [portal(1), portal(-1)], lines: 1, length: 2 * HALF }]);
+  const portals = [portal(1), portal(-1)];
+  tunnels.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
   tunnels.addTile('t', { format: ROAD_LINES_FORMAT, version: 1, lines });
   tunnels.update(0, 0);
   const walls = tunnels.collision();
   const drive = (kind: VehicleKind) => {
-    const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: walls, cameraObstacles: walls });
+    const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: walls, cameraObstacles: walls, collarRoofAt: (x, z, y, level) => tunnels.collarRoofAt(x, z, y, level) });
     d.switchTo(kind);
     d.active = true;
     return d;
@@ -51,8 +52,8 @@ function setup(cover: number, carried = false, sink = 0, roof?: number) {
     const g = walls.groundAt(x, z, fromY, depth);
     return t === undefined ? g : g === undefined ? t : Math.max(t, g);
   };
-  const walker = () => new Walker({ groundAt: ground, pushOut: (a, b, r) => walls.pushOut(a, b, r) });
-  return { sec, top, terrain, roads, tunnels, drive, walker };
+  const walker = () => new Walker({ groundAt: ground, pushOut: (a, b, r, vertical) => walls.pushOut(a, b, r, vertical) });
+  return { sec, top, terrain, roads, portals, tunnels, drive, walker };
 }
 
 const gas = { throttle: 0.6, steer: 0, handbrake: false };
@@ -351,6 +352,63 @@ describe('the box of a low underpass', () => {
     v.place(0, z - 1, 0, slab);
     assert.ok(Math.abs(v.position.y - slab) < 0.1, `the car at ${(v.position.y - slab).toFixed(2)}`);
   });
+
+  it('stops a walker at the wall of a box that stands out of the ground beside it', () => {
+    const { portals, sec } = setup(2.8, false, 0, 2.5);
+    // away from the road over it, on ground 2.1 m over the deck; the slab's top is at 2.8 m
+    const h = DECK + 2.1;
+    const flat = new Tunnels(new RoadNetwork([line(5, [0, DECK, HALF, 0, DECK, -HALF], { tunnel: { roof: 2.5 } })]), () => h);
+    flat.setPortals([{ format: 'yourmap-tunnels', version: 1, portals, lines: 1, length: 2 * HALF }]);
+    flat.update(0, 0);
+    const walls = flat.collision();
+    const w = new Walker({
+      groundAt: (x, z, fromY, depth) => {
+        const g = walls.groundAt(x, z, fromY, depth);
+        const t = h <= fromY && h >= fromY - depth && !flat.hidesTerrain(x, h, z) ? h : undefined;
+        return t === undefined ? g : g === undefined ? t : Math.max(t, g);
+      },
+      pushOut: (a, b, r, vertical) => walls.pushOut(a, b, r, vertical),
+    });
+    w.teleport(8, h, 1);
+    for (let i = 0; i < 300; i++) w.step(1 / 60, -0.05, 0);
+    assert.ok(Math.abs(w.position.y - h) < 0.05, `on the ground (${(w.position.y - DECK).toFixed(2)} m over the deck)`);
+    assert.ok(w.position.x > sec.halfWidth + BOX_WALL, `at the wall (x ${w.position.x.toFixed(2)})`);
+  });
+
+  for (const [where, z] of [['the tunnel', 1], ['the collar', HALF + 1]] as const)
+    it(`stops the head of a walker who jumps under the flat roof of ${where}`, () => {
+      const { walker } = setup(2.8, false, 0, 1.8);
+      const w = walker();
+      w.teleport(0, DECK, z);
+      let high = 0;
+      for (let k = 0; k < 3; k++) {
+        w.jump();
+        for (let i = 0; i < 60; i++) {
+          w.step(1 / 60, 0, 0);
+          high = Math.max(high, w.position.y + w.height - DECK);
+        }
+      }
+      assert.ok(high > 1.62 && high <= 1.8, `the head at ${high.toFixed(2)} m`);
+      assert.ok(Math.abs(w.position.y - DECK) < 0.01);
+    });
+
+  for (const kind of ['car', 'bike'] as const)
+    it(`stops a ${kind} that jumps under the collar, before the tunnel's line starts`, () => {
+      const { drive } = setup(2.8, false, 0, 1.8);
+      const d = drive(kind);
+      const v = d.vehicle;
+      v.place(0, HALF + 1, 0, DECK);
+      for (let i = 0; i < 3; i++) d.update(1 / 60, { ...gas, throttle: 0 });
+      v.vy = 5;
+      v.grounded = false;
+      let high = 0;
+      for (let i = 0; i < 60; i++) {
+        d.update(1 / 60, { ...gas, throttle: 0 });
+        assert.ok(v.position.z > HALF, 'still under the collar');
+        high = Math.max(high, v.position.y - DECK);
+      }
+      assert.ok(high + 1.5 <= 1.81, `${high.toFixed(2)} m`);
+    });
 
   it('keeps who is beside its wall out, and who is inside in', () => {
     const { roads, tunnels, sec } = setup(2.8, false, 0, ROOF);

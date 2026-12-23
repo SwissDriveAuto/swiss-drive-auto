@@ -12,9 +12,9 @@
  * arch. Tunnel lines that meet, or whose portals are one mouth, are one
  * structure with one roof. Everything else keeps the arch.
  */
-import { BRIDGE_DECK, pointAt, profileAt, stationAt, type NetLine, type RoadNetwork } from './road-network.ts';
-import { ROAD_COVER, roadsOver, tunnelMouths, type RoadsOver } from './tunnel-portals.ts';
-import { BOX_SLAB, MAX_OPEN, mouthGroups, tubeSection } from './tunnels.ts';
+import { BRIDGE_DECK, pointAt, profileAt, stationAt, type NetLine, type P2, type RoadNetwork } from './road-network.ts';
+import { along, ROAD_COVER, roadsOver, tunnelMouths, type RoadOver, type RoadsOver } from './tunnel-portals.ts';
+import { BOX_SLAB, collarOf, MAX_OPEN, mouthGroups, tubeSection } from './tunnels.ts';
 
 /** A tunnel longer than this is never low, m (the ground is opened at most half as far from each end). */
 export const MAX_LOW = 2 * MAX_OPEN;
@@ -63,8 +63,11 @@ interface Cover {
   ground: number;
 }
 
-/** What lies over a tunnel's lines. */
-function coverOf(lines: readonly NetLine[], over: RoadsOver, heightAt: (e: number, n: number) => number): Cover {
+/** From a deck up to the surface of a road over it, or of a bridge as if its deck were as thin as a road, m. */
+const roomUnder = (o: RoadOver, deck: number) => o.h - deck - (o.line.carried ? BRIDGE_DECK - ROAD_COVER : 0);
+
+/** What lies over a tunnel's lines and over the collars of its open mouths, which reach out in front of them. */
+function coverOf(lines: readonly NetLine[], mouths: readonly { line: NetLine; atStart: boolean }[], over: RoadsOver, heightAt: (e: number, n: number) => number): Cover {
   let road = Infinity;
   let deep = false;
   let pierced = false;
@@ -76,6 +79,20 @@ function coverOf(lines: readonly NetLine[], over: RoadsOver, heightAt: (e: numbe
       const o = over(pointAt(l, s), profileAt(l.profile, s).h);
       if (o) crossing.add(o.line);
     }
+  for (const { line, atStart } of mouths) {
+    const hw = archOf(line).halfWidth;
+    const collar = [];
+    for (let s = -collarOf({ roof: 0 }); s < 0; s += STEP / 2) collar.push(along(line, atStart, s));
+    for (const { p, h } of collar) {
+      const o = over(p, h);
+      if (o) crossing.add(o.line);
+    }
+    for (const { p, d, h } of collar)
+      for (const u of [-1, -0.5, 0, 0.5, 1]) {
+        const o = over([p[0] - d[1] * u * hw, p[1] + d[0] * u * hw], h, crossing);
+        if (o) road = Math.min(road, roomUnder(o, h));
+      }
+  }
   for (const l of lines) {
     const arch = archOf(l);
     let run = 0;
@@ -87,7 +104,7 @@ function coverOf(lines: readonly NetLine[], over: RoadsOver, heightAt: (e: numbe
       for (const u of [-1, -0.5, 0, 0.5, 1]) {
         const o = over([c[0] + off[0] * u * arch.halfWidth, c[1] + off[1] * u * arch.halfWidth], deck, crossing);
         if (!o) continue;
-        const room = o.h - deck - (o.line.carried ? BRIDGE_DECK - ROAD_COVER : 0);
+        const room = roomUnder(o, deck);
         road = Math.min(road, room);
         if (room < arch.height + BOX_SLAB + ROAD_COVER) pierced = true;
       }
@@ -103,6 +120,11 @@ function coverOf(lines: readonly NetLine[], over: RoadsOver, heightAt: (e: numbe
   return { low: !deep || pierced, road, ground: ground[ground.length >> 1] ?? Infinity };
 }
 
+function reachesOut(l: NetLine, inside: (p: P2) => boolean): boolean {
+  for (let s = 0; s < l.length; s += STEP) if (!inside(pointAt(l, s))) return true;
+  return !inside(pointAt(l, l.length));
+}
+
 export interface RoofCounts {
   /** Tunnel lines with a flat roof. */
   low: number;
@@ -110,21 +132,28 @@ export interface RoofCounts {
   tight: number;
 }
 
-/** Gives the low tunnels of a network their flat roofs. The result does not depend on where the network ends, if that is at least MAX_LOW away. */
-export function fitRoofs(net: RoadNetwork, heightAt: (e: number, n: number) => number): RoofCounts {
+/**
+ * Gives the low tunnels of a network their flat roofs. The result does not
+ * depend on where the network ends, if that is at least MAX_LOW away.
+ * `inside`: a tunnel that reaches out of it keeps the arch, as another
+ * network, without flat roofs, draws the rest of it.
+ */
+export function fitRoofs(net: RoadNetwork, heightAt: (e: number, n: number) => number, inside?: (p: P2) => boolean): RoofCounts {
   const out: RoofCounts = { low: 0, tight: 0 };
   const found = structures(net);
   if (!found.length) return out;
   const over = roadsOver(net);
+  const mouths = tunnelMouths(net, heightAt);
   const covers = found.map(({ lines, cut }) => {
     const ls = lines.map((i) => net.lines[i]!);
     if (cut || ls.reduce((s, l) => s + l.length, 0) > MAX_LOW) return undefined;
-    const c = coverOf(ls, over, heightAt);
+    if (inside && ls.some((l) => reachesOut(l, inside))) return undefined;
+    const open = mouths.filter((m) => !m.at.closed && lines.includes(m.line)).map((m) => ({ line: net.lines[m.line]!, atStart: m.atStart }));
+    const c = coverOf(ls, open, over, heightAt);
     return c.low && Math.min(c.road, c.ground) < Infinity ? c : undefined;
   });
   const ofLine = new Map(found.flatMap(({ lines }, i) => lines.map((l) => [l, i] as const)));
   // tunnels side by side that share a mouth have one roof, or arches if one of them is not low
-  const mouths = tunnelMouths(net, heightAt);
   const same = found.map((_, i) => [i]);
   for (const group of mouthGroups(mouths.map((m) => m.at))) {
     const all = new Set(group.flatMap((k) => same[ofLine.get(mouths[k]!.line)!]!));

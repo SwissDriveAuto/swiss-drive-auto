@@ -805,11 +805,12 @@ export class RoadNetwork {
    * `hi`, `radius`) inside the tunnel tubes: undefined where it is clear of
    * the walls in some tube (tubes that meet, at junctions or forks, form one
    * space), else the smallest push back in from a wall it is within
-   * WALL_BAND of, with the height of that tube's deck. Away from every tube
+   * WALL_BAND of, with the height of that tube's deck and the top of its slab
+   * (a low tunnel's concrete box, else undefined). Away from every tube
    * (the open road, the rock) nothing.
    */
-  tunnelPush(x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number; deck: number } | undefined {
-    let push: { x: number; z: number; d: number; deck: number } | undefined;
+  tunnelPush(x: number, z: number, lo: number, hi: number, radius: number): { x: number; z: number; deck: number; slab?: number } | undefined {
+    let push: { x: number; z: number; d: number; deck: number; slab?: number } | undefined;
     let inside = false;
     this.forEachTube(x, z, radius, (s) => {
       if (inside) return;
@@ -838,9 +839,9 @@ export class RoadNetwork {
       const oz = s.ma[1] + (s.mb[1] - s.ma[1]) * at.t;
       const ol = Math.hypot(ox, oz) || 1;
       const k = (-Math.sign(at.u) * d) / ol;
-      push = { x: ox * k, z: oz * k, d, deck };
+      push = { x: ox * k, z: oz * k, d, deck, ...(sec.rise === 0 ? { slab: deck + sec.height + BOX_SLAB } : {}) };
     });
-    return inside || !push ? undefined : { x: push.x, z: push.z, deck: push.deck };
+    return inside || !push ? undefined : { x: push.x, z: push.z, deck: push.deck, ...(push.slab === undefined ? {} : { slab: push.slab }) };
   }
 
   /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined; patches at a height that `skip` refuses are left out. */

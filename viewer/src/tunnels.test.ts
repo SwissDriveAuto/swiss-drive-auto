@@ -62,6 +62,21 @@ describe('road tunnels in the viewer', () => {
     assert.equal(roads.tunnelPush(0, -(sec.halfWidth - 0.3), 548, 549, 0.9), undefined, 'on the ridge');
   });
 
+  it('opens the nearest boxes when a portal has more than the shader takes, and other portals too', () => {
+    const { tunnels, portals } = setup();
+    const [a, b] = portals.portals;
+    // one with 34 boxes of 2 m, and the other end of the tunnel
+    const many = Array.from({ length: MAX_BOXES + 2 }, (_, i): (typeof a & object)['openings'][number] => [a!.x + a!.dx * (2 * i + 1), a!.z, a!.dx, a!.dz, 1, 4, a!.y, 0, 1.5, 5]);
+    tunnels.setPortals([{ ...portals, portals: [{ ...a!, openings: many }, b!] }]);
+    const open = (x: number) => tunnels.hidesTerrain(x, 500.5, 0);
+    tunnels.update(a!.x - a!.dx * 20, a!.z);
+    assert.ok(open(a!.x + a!.dx), 'the mouth of the first');
+    tunnels.update(b!.x - b!.dx * 20, b!.z);
+    assert.ok(open(b!.x + b!.dx), 'the mouth of the other one');
+    tunnels.update(a!.x, a!.z + 5);
+    assert.ok(open(a!.x + a!.dx * 40));
+  });
+
   it('drives a car through the tunnel and out the other side, under the roof all the way', () => {
     const { roads, tunnels } = setup();
     const d = new Driving({ roads, terrainHeightAt: terrain, obstacles: tunnels.collision(), cameraObstacles: tunnels.collision() });

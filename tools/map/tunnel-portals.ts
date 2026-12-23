@@ -33,7 +33,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const r4 = (v: number) => Math.round(v * 10000) / 10000;
 
 /** Point and direction of a line at distance s from one end, measured into the line (s < 0: straight on beyond that end). */
-function along(line: NetLine, atStart: boolean, s: number): { p: P2; d: P2; h: number } {
+export function along(line: NetLine, atStart: boolean, s: number): { p: P2; d: P2; h: number } {
   const L = line.length;
   const at = atStart ? s : L - s;
   const clamped = Math.max(0, Math.min(L, at));
@@ -241,8 +241,41 @@ function chordOf(line: NetLine, atStart: boolean, s0: number, s1: number) {
   return { a, b, u, length, side, rise };
 }
 
-/** The boxes along a line from `from` to `to` (measured from one end), each along its chord. */
-function openingBoxes(line: NetLine, atStart: boolean, from: number, to: number, origin: Origin, sec: TubeSection): OpeningBox[] {
+/** Where a line turns by more than this (cosine of 15°), a piece of the opening of a low tunnel ends. */
+const PIECE_COS = 0.966;
+
+/** The distances from one end at which a line turns sharply. */
+function sharpBends(line: NetLine, atStart: boolean): number[] {
+  const out: number[] = [];
+  for (let i = 1; i + 1 < line.pts.length; i++) {
+    const [a, b, c] = [line.pts[i - 1]!, line.pts[i]!, line.pts[i + 1]!];
+    const [u, v]: P2[] = [[b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]];
+    if (u![0] * v![0] + u![1] * v![1] < PIECE_COS * Math.hypot(...u!) * Math.hypot(...v!)) out.push(atStart ? line.cum[i]! : line.length - line.cum[i]!);
+  }
+  return out.sort((p, q) => p - q);
+}
+
+/** The direction in which the tunnel goes on past one end of a tunnel line, where exactly one other tunnel line joins it there. */
+function onward(net: RoadNetwork, li: number, atStart: boolean): P2 | undefined {
+  const node = net.nodes[net.lines[li]!.nodes[atStart ? 0 : 1]];
+  if (node?.ends.length !== 2) return undefined;
+  const e = node.ends.find((o) => o.line !== li || o.atStart !== atStart);
+  const next = e && e.line >= 0 ? net.lines[e.line]! : undefined;
+  return next?.tunnel ? along(next, e!.atStart, 0).d : undefined;
+}
+
+const reverse = (d: P2 | undefined): P2 | undefined => d && [-d[0], -d[1]];
+
+/** How far a piece reaches past its end to the outer corner of the mitred box, where the tunnel turns from u to v: its far edge stays inside the next piece. */
+function mitre(u: P2, v: P2 | undefined, half: number): number {
+  if (!v) return 0;
+  const cos = Math.min(1, u[0] * v[0] + u[1] * v[1]);
+  // (over 60° the lines are not mitred)
+  return cos < 0.499 ? 0 : half * Math.sqrt((1 - cos) / (1 + cos));
+}
+
+/** The boxes along a line from `from` to `to` (measured from one end), each along its chord. `before`, `after`: the directions in which a low tunnel comes to its start and goes on past its end. */
+function openingBoxes(line: NetLine, atStart: boolean, from: number, to: number, origin: Origin, sec: TubeSection, before?: P2, after?: P2): OpeningBox[] {
   const out: OpeningBox[] = [];
   const add = ({ a, b, u, length }: ReturnType<typeof chordOf>, left: number, up: number, half: number, below: number, above: number) => {
     const c = toWorld(origin, (a.p[0] + b.p[0]) / 2 - u[1] * left, (a.p[1] + b.p[1]) / 2 + u[0] * left, (a.h + b.h) / 2 + up);
@@ -250,13 +283,23 @@ function openingBoxes(line: NetLine, atStart: boolean, from: number, to: number,
   };
   if (line.roof !== undefined) {
     // pieces as long as they stay in the concrete, each in the middle of its bend
+    const bends = sharpBends(line, atStart);
+    const pieces: ReturnType<typeof chordOf>[] = [];
     for (let s = from; s < to - 0.01; ) {
-      let step = Math.min(OPENING_PIECE, to - s);
+      let step = Math.min(OPENING_PIECE, to - s, (bends.find((b) => b > s + 0.01) ?? Infinity) - s);
       let c = chordOf(line, atStart, s, s + step);
       while (step > 2 && (c.side[1] - c.side[0] > 2 * BOX_BEND || c.rise[1] - c.rise[0] > 2 * BOX_BOW)) c = chordOf(line, atStart, s, s + (step = Math.max(2, step - 1)));
-      add(c, (c.side[0] + c.side[1]) / 2, (c.rise[0] + c.rise[1]) / 2, sec.halfWidth + BOX_SIDE, OPENING_BELOW, sec.height + BOX_ABOVE);
+      pieces.push(c);
       s += step;
     }
+    const half = sec.halfWidth + BOX_SIDE;
+    pieces.forEach((c, k) => {
+      // to the mitred corners outside of the bends
+      const [back, on] = [mitre(c.u, k ? pieces[k - 1]!.u : before, half), mitre(c.u, pieces[k + 1]?.u ?? after, half)];
+      const grade = (c.b.h - c.a.h) / c.length;
+      const end = (at: typeof c.a, by: number) => ({ ...at, p: [at.p[0] + c.u[0] * by, at.p[1] + c.u[1] * by] as P2, h: at.h + grade * by });
+      add({ ...c, a: end(c.a, -back), b: end(c.b, on), length: c.length + back + on }, (c.side[0] + c.side[1]) / 2, (c.rise[0] + c.rise[1]) / 2, half, OPENING_BELOW, sec.height + BOX_ABOVE);
+    });
     return out;
   }
   // pieces from the head wall (the collar's outer end) to the end of the opening; a bend in the line or its deck widens the box
@@ -314,11 +357,11 @@ export function tunnelPortals(net: RoadNetwork, opts: PortalOptions): TunnelsFil
     }
     const fullTop = line.roof === undefined ? HEAD_WALL_TOP : BOX_SLAB + BOX_PARAPET;
     const wallTop = closed ? fullTop : r2(wallTopAt(boxes, start, grade, sec, line));
-    const openings = closed ? [] : openingBoxes(line, atStart, -collarOf(line), open, opts.origin, sec);
+    const openings = closed ? [] : openingBoxes(line, atStart, -collarOf(line), open, opts.origin, sec, undefined, open < line.length ? along(line, atStart, open + 1).d : onward(net, li, !atStart));
     if (!closed && (atStart || !twoMouths.has(li)))
       for (const k of inner.get(li) ?? []) {
         const l = net.lines[k]!;
-        openings.push(...openingBoxes(l, true, 0, l.length, opts.origin, tubeSection(l.width, l.ext - l.hw, l.roof)));
+        openings.push(...openingBoxes(l, true, 0, l.length, opts.origin, tubeSection(l.width, l.ext - l.hw, l.roof), reverse(onward(net, k, true)), onward(net, k, false)));
       }
     portals.push({
       x: r2(at.x),
