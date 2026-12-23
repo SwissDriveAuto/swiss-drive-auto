@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 // The browser stitch (published-world.ts) over four blocks published from the synthetic corner map (tools/blocks/test-blocks.ts):
 // it must give what the local server's stitch (viewer/stitch.ts) gives for the same blocks, byte for byte.
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -564,6 +565,13 @@ test('the credits on screen: the start block alone, then also those of a joined 
   raw.sources.push({ dataset: 'OpenStreetMap buildings', collection: 'open-data', dates: ['2026'], tiles: 1 }, { dataset: 'OpenStreetMap and ESA WorldCover', collection: 'open-data', dates: ['2026'], tiles: 1 });
   raw.survey = { roads: [{ canton: 'TI', date: '2026-01-02' }] };
   raw.attribution = withSurveyCredits(currentCredits(`${raw.attribution}; ${OSM_CREDIT}; ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0)`), raw.survey);
+  // the file with OpenStreetMap data it was built from, which is published with it
+  const swisstopoDir = path.join(out, 'credits-data');
+  const source = 'ch.swisstopo.swisstlm3d/osm_0123456789ab.gpkg.zip';
+  await mkdir(path.dirname(path.join(swisstopoDir, source)), { recursive: true });
+  await writeFile(path.join(swisstopoDir, source), 'roads');
+  const record = [{ path: source, sha256: createHash('sha256').update('roads').digest('hex'), size: 5 }];
+  raw.osmFiles = Object.fromEntries(['terrain', 'ground', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels'].map((l) => [l, record]));
   await writeFile(file, JSON.stringify(raw));
   // an older block names no credit: its index does, and it opens
   for (const id of ['2608-1184', '2608-1200']) {
@@ -571,7 +579,7 @@ test('the credits on screen: the start block alone, then also those of a joined 
     const { attribution: _, ...rest } = JSON.parse(await readFile(old, 'utf8')) as WorldManifest;
     await writeFile(old, JSON.stringify(rest));
   }
-  await publishBlocks({ mapDir, blocks: corner.blocks, store: createLocalStore({ dir, secret: 't', urlPrefix: '/' }), publicCache: true, log: () => {} });
+  await publishBlocks({ mapDir, blocks: corner.blocks, swisstopoDir, store: createLocalStore({ dir, secret: 't', urlPrefix: '/' }), publicCache: true, log: () => {} });
   const w = await openWorld('2608-1184', { fetch: folderFetch(dir) });
   try {
     const own = w.credits;
@@ -583,6 +591,7 @@ test('the credits on screen: the start block alone, then also those of a joined 
     for (const page of [...own.terms, 'https://www.openstreetmap.org/copyright']) assert.ok(all.terms.includes(page), page);
     assert.ok(all.terms.some((t) => t.includes('ti.ch')));
     assert.equal(all.licences?.[0]?.licence, 'ODbL-1.0');
+    assert.deepEqual(all.licences[0].data?.map((d) => d.name), ['osm_0123456789ab.gpkg.zip']);
     // the manifest says the same, for a world whose source knows no credits
     assert.equal(w.stitch.manifest.attribution, all.attribution);
   } finally {

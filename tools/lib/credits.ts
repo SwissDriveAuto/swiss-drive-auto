@@ -26,7 +26,12 @@ export function mergeCredits(list: readonly Credits[]): Credits {
       const key = `${d.collection} ${d.dataset}`;
       datasets.set(key, { ...d, dates: [...new Set([...(datasets.get(key)?.dates ?? []), ...d.dates])].sort() });
     }
-    for (const l of c.licences ?? []) licences.set(l.licence, { ...l, layers: [...new Set([...(licences.get(l.licence)?.layers ?? []), ...l.layers])] });
+    for (const l of c.licences ?? []) {
+      const had = licences.get(l.licence);
+      // every file of each block, the shared ones once
+      const data = new Map([...(had?.data ?? []), ...(l.data ?? [])].map((d) => [`${d.sha256} ${d.name}`, d]));
+      licences.set(l.licence, { ...l, layers: [...new Set([...(had?.layers ?? []), ...l.layers])], ...(data.size ? { data: [...data.values()] } : {}) });
+    }
   }
   return {
     attribution: mergeAttributions(list.map((c) => c.attribution)),

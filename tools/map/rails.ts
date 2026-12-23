@@ -31,6 +31,8 @@ export interface RailLine {
 }
 
 export interface RailSource {
+  /** Some track or station read comes from an OpenStreetMap import. */
+  osm?: boolean;
   lines: RailLine[];
   stops: {
     name: string;
@@ -126,10 +128,13 @@ export function readRails(gpkg: string, rect: Rect, roadOpts: ClassifyOptions = 
     const own = (level ? beside : near).find((q) => !q.l.dual);
     stops.push({ name: r.name, ...(typeof r.dienststellen_nummer === 'number' ? { number: r.dienststellen_nummer } : {}), e, n, ...(own ? { narrow: own.l.narrow } : {}), ...(level ? { h } : {}) });
   }
+  // (the import writes no heights: a station without one is of OpenStreetMap too)
+  let osm = lines.some((l) => l.open);
+  for (const r of featuresInRect(gpkg, 'tlm_oev_haltestelle', ['objektart'], rect, 'geom', OPTIONAL)) if (r.objektart === 'Haltestelle Bahn' && r.geom instanceof Uint8Array && parseGpkg(r.geom).points.some((p) => p[2] === undefined)) osm = true;
   const platforms = featuresInRect(gpkg, 'tlm_bauten_verkehrsbaute_ply', ['objektart'], rect, 'geom', OPTIONAL).flatMap((r) => (r.objektart === 'Perron' && r.geom instanceof Uint8Array ? parseGpkg(r.geom).polygons : []));
   // (no railway, no crossings)
   const roads = lines.length ? readRoads(gpkg, rect, { ...roadOpts, tunnels: true }).lines.filter((r) => !r.connector) : [];
-  return { lines, stops, platforms, roads };
+  return { osm, lines, stops, platforms, roads };
 }
 
 /**
@@ -927,10 +932,10 @@ function countRails(file: RailsFile, drawn: readonly (readonly number[])[]): Rai
 }
 
 /** The rails of an area read from the GeoPackage. */
-export async function railsOf(gpkg: string, area: Rect, origin: Origin, opts: { inside?: (e: number, n: number) => boolean; roads?: ClassifyOptions; heights?: () => Promise<(e: number, n: number) => number>; surface?: RailSource['surface'] } = {}): Promise<{ file: RailsFile; counts: RailsCounts; skipped: number } | undefined> {
+export async function railsOf(gpkg: string, area: Rect, origin: Origin, opts: { inside?: (e: number, n: number) => boolean; roads?: ClassifyOptions; heights?: () => Promise<(e: number, n: number) => number>; surface?: RailSource['surface'] } = {}): Promise<{ file: RailsFile; counts: RailsCounts; skipped: number; osm: boolean } | undefined> {
   const src = readRails(gpkg, pad(area, RAILS_MARGIN), opts.roads);
   // (the terrain is read only for lines without heights)
   const { lines, skipped } = layOpenLines(src.lines, src.lines.some((l) => l.open) && opts.heights ? await opts.heights() : () => Number.NaN);
   const built = buildRails({ ...src, lines, ...(opts.surface ? { surface: opts.surface } : {}) }, area, origin, opts.inside);
-  return built && { ...built, skipped };
+  return built && { ...built, skipped, osm: !!src.osm };
 }

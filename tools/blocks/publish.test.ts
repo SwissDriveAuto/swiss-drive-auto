@@ -11,7 +11,7 @@ import { legacyFormatId } from '../lib/format-id.ts';
 import { PLACES_FORMAT } from '../map/world/nav-format.ts';
 import { COPERNICUS_DEM_CREDIT, OSM_CREDIT, sentinelCredit, WORLDCOVER_CREDIT } from '../lib/source-terms.ts';
 import { CATALOG_KEY, checkBlockIndex, checkCatalog, fileKey, indexKey, type Catalog } from './publish-format.ts';
-import { MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
+import { DEFAULT_LAYERS, MANIFEST_FIELDS, planBlock, PLACE_OVERVIEW_ORIGIN, placesInFrame, publishBlocks, publishPlaceOverview, sanitizeManifest, type PlaceOverview } from './publish.ts';
 
 /** A tiny fictional block (16 km grid, made-up numbers): two terrain tiles and one file per other layer. */
 const BLOCK = '2592-1200';
@@ -64,12 +64,29 @@ function writeBlock(mapDir: string, id: string, e: number, salt = ''): string {
   return dir;
 }
 
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+
+/** Source files of a data folder with OpenStreetMap data, as a build records them (fictional contents). */
+const ROADS_FILE = 'ch.swisstopo.swisstlm3d/osm_0123456789ab.gpkg.zip';
+const BUILDINGS_FILE = 'ch.swisstopo.swissbuildings3d_3_0/osm_buildings_2592-1200.citygml.zip';
+const ADDRESS_FILE = 'ch.swisstopo.amtliches-gebaeudeadressverzeichnis/osm_addresses.csv.zip';
+const ADDITIONS_FILE = 'org.openstreetmap.additions/2592-1200-0123456789ab.gpkg';
+const recorded = (...paths: string[]) => paths.map((p) => ({ path: p, sha256: sha(`data:${p}`), size: `data:${p}`.length }));
+const LAYER_KEYS = ['terrain', 'ground', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address'];
+/** The record of a border block: every layer from the roads and buildings, the address layer also from its file. */
+const BORDER_FILES = Object.fromEntries(LAYER_KEYS.map((l) => [l, recorded(ROADS_FILE, BUILDINGS_FILE, ...(l === 'address' ? [ADDRESS_FILE] : []))]));
+
 function setup() {
   const root = mkdtempSync(path.join(tmpdir(), 'publish-'));
   const mapDir = path.join(root, 'ch');
   writeBlock(mapDir, BLOCK, 2592000);
+  const swisstopoDir = path.join(root, 'swisstopo');
+  for (const p of [ROADS_FILE, BUILDINGS_FILE, ADDRESS_FILE, ADDITIONS_FILE]) {
+    mkdirSync(path.dirname(path.join(swisstopoDir, p)), { recursive: true });
+    writeFileSync(path.join(swisstopoDir, p), `data:${p}`);
+  }
   const store = createLocalStore({ dir: path.join(root, 'bucket'), secret: 's', urlPrefix: '/' });
-  return { root, mapDir, store };
+  return { root, mapDir, store, swisstopoDir };
 }
 
 /** Counts the puts of a store, and throws after `failAfter` of them. */
@@ -87,7 +104,6 @@ function counting(store: ObjectWriter, failAfter = Infinity) {
   return { store: wrapped, keys };
 }
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const catalogOf = async (store: ObjectWriter): Promise<Catalog | undefined> => {
   const b = await store.getBytes(CATALOG_KEY);
   return b && checkCatalog(JSON.parse(new TextDecoder().decode(b)));
@@ -145,7 +161,7 @@ test('sanitized manifest: current format id, no excluded layers, flags cleared, 
 
 test('every top-level field of a world manifest is classified', () => {
   // the fields of the test manifest are the full WorldManifest set: a new one must be added to MANIFEST_FIELDS
-  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'raceBuild', 'survey', 'objects', 'osm', 'rails').sort();
+  const fields = Object.keys(manifestOf(0)).concat('buildingsFar', 'raceBuild', 'survey', 'objects', 'osm', 'osmFiles', 'rails').sort();
   assert.deepEqual(Object.keys(MANIFEST_FIELDS).sort(), fields);
 });
 
@@ -350,9 +366,9 @@ const OPEN = ['Copernicus DEM GLO-30', 'Sentinel-2', 'OpenStreetMap buildings', 
 const MIXED_CREDITS = ['© swisstopo', OSM_CREDIT, COPERNICUS_DEM_CREDIT, WORLDCOVER_CREDIT, sentinelCredit(['2025', '2026'])].join('; ');
 
 test('a block across the border: the terms and credits of all its sources, its OpenStreetMap layers under the ODbL', async () => {
-  const { mapDir, store } = setup();
-  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS)));
-  const { credits } = (await publishBlocks({ mapDir, blocks: [BLOCK], store, layers: ['terrain', 'imagery', 'roads', 'map'], dryRun: true })).blocks[0]!;
+  const { mapDir, store, swisstopoDir } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.osmFiles = BORDER_FILES)));
+  const { credits } = (await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir, layers: ['terrain', 'imagery', 'roads', 'map'], dryRun: true })).blocks[0]!;
   assert.equal(credits.attribution, MIXED_CREDITS);
   // the names stay: the stamps of races compare them (stampDiffers)
   assert.deepEqual(credits.datasets.map((d) => d.dataset), ['swissALTI3D', 'swissTLM3D', ...OPEN.map((o) => o.dataset)]);
@@ -370,41 +386,41 @@ test('swisstopo data only: no licence entry, both forms of its credit kept as th
 });
 
 test('an older border block that does not name the source of its map is refused; its open terrain alone is under the ODbL', async () => {
-  const { mapDir } = setup();
+  const { mapDir, swisstopoDir } = setup();
   const layers = ['terrain', 'map'] as const;
-  editManifest(mapDir, (m) => (m.sources = [m.sources[0], OPEN[0]], (m.attribution = MIXED_CREDITS)));
-  await assert.rejects(planBlock(mapDir, BLOCK, layers), /2592-1200: .*not whether map holds OpenStreetMap data: build the block again/);
+  editManifest(mapDir, (m) => (m.sources = [m.sources[0], OPEN[0]], (m.attribution = MIXED_CREDITS), (m.osmFiles = BORDER_FILES)));
+  await assert.rejects(planBlock(mapDir, BLOCK, layers, swisstopoDir), /2592-1200: .*not whether map holds OpenStreetMap data: build the block again/);
   // the heights of the import are cleared with the buildings of OpenStreetMap
-  assert.deepEqual((await planBlock(mapDir, BLOCK, ['terrain'])).index.credits.licences?.map((l) => l.layers), [['terrain']]);
+  assert.deepEqual((await planBlock(mapDir, BLOCK, ['terrain'], swisstopoDir)).index.credits.licences?.map((l) => l.layers), [['terrain']]);
   // Swiss heights only, but the credits name OpenStreetMap
   editManifest(mapDir, (m) => (m.sources = [m.sources[0]]));
-  await assert.rejects(planBlock(mapDir, BLOCK, ['terrain']), /not whether the terrain holds/);
+  await assert.rejects(planBlock(mapDir, BLOCK, ['terrain'], swisstopoDir), /not whether the terrain holds/);
   // as a build of today writes it
   editManifest(mapDir, (m) => m.sources.push(OPEN[3]));
-  assert.deepEqual((await planBlock(mapDir, BLOCK, layers)).index.credits.licences?.map((l) => l.layers), [['terrain', 'map']]);
+  assert.deepEqual((await planBlock(mapDir, BLOCK, layers, swisstopoDir)).index.credits.licences?.map((l) => l.layers), [['terrain', 'map']]);
 });
 
 test('the Sentinel-2 credit names every year of the images; more years are fine', async () => {
-  const { mapDir } = setup();
-  editManifest(mapDir, (m) => (m.sources.push(...OPEN.map((o) => (o.dataset === 'Sentinel-2' ? { ...o, dates: ['2024', '2025'] } : o))), (m.attribution = MIXED_CREDITS)));
-  await assert.rejects(planBlock(mapDir, BLOCK), /lacks the credit of Sentinel-2/);
+  const { mapDir, swisstopoDir } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN.map((o) => (o.dataset === 'Sentinel-2' ? { ...o, dates: ['2024', '2025'] } : o))), (m.attribution = MIXED_CREDITS), (m.osmFiles = BORDER_FILES)));
+  await assert.rejects(planBlock(mapDir, BLOCK, DEFAULT_LAYERS, swisstopoDir), /lacks the credit of Sentinel-2/);
   editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS.replace('data 2025, 2026', 'data 2024, 2025, 2026')));
-  await planBlock(mapDir, BLOCK);
+  await planBlock(mapDir, BLOCK, DEFAULT_LAYERS, swisstopoDir);
 });
 
 test('the shorter credits of an earlier import are published in full; a missing credit or unknown source is refused', async () => {
-  const { mapDir } = setup();
+  const { mapDir, swisstopoDir } = setup();
   const old = '© swisstopo; © OpenStreetMap contributors (ODbL); Copernicus DEM © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved; ESA WorldCover 2021 © ESA WorldCover project (CC BY 4.0); Contains modified Copernicus Sentinel data 2025, 2026';
-  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = old)));
-  const plan = await planBlock(mapDir, BLOCK);
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = old), (m.osmFiles = BORDER_FILES)));
+  const plan = await planBlock(mapDir, BLOCK, DEFAULT_LAYERS, swisstopoDir);
   assert.equal(plan.index.credits.attribution, MIXED_CREDITS);
   assert.equal(JSON.parse(new TextDecoder().decode(plan.manifestBytes)).attribution, MIXED_CREDITS);
   assert.match(plan.manifestDiff.changed.join(), /attribution/);
   // WorldCover's own Sentinel line does not count for the imagery
   editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS.replace(`; ${sentinelCredit(['2025', '2026'])}`, '')));
-  await assert.rejects(planBlock(mapDir, BLOCK), /2592-1200: the manifest's attribution lacks the credit of Sentinel-2 /);
+  await assert.rejects(planBlock(mapDir, BLOCK, DEFAULT_LAYERS, swisstopoDir), /2592-1200: the manifest's attribution lacks the credit of Sentinel-2 /);
   editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS, m.sources.push({ dataset: 'Other heights', collection: 'open-data', dates: [], tiles: 1 })));
-  await assert.rejects(planBlock(mapDir, BLOCK), /2592-1200: no terms of use known for the source\(s\) Other heights \(open-data\)/);
+  await assert.rejects(planBlock(mapDir, BLOCK, DEFAULT_LAYERS, swisstopoDir), /2592-1200: no terms of use known for the source\(s\) Other heights \(open-data\)/);
 });
 
 test('the slash in the WorldCover credit is no local path, in the attribution only', () => {
@@ -446,12 +462,12 @@ test('cadastral survey: a canton without read terms stops the publish; a malform
 // ------------------------------------------------------------------ data added from OpenStreetMap
 
 test('street objects from OpenStreetMap: published with the credit and the terms, only their layer under the ODbL', async () => {
-  const { mapDir } = setup();
+  const { mapDir, swisstopoDir } = setup();
   mkdirSync(path.join(mapDir, BLOCK, 'objects'), { recursive: true });
   writeFileSync(path.join(mapDir, BLOCK, 'objects/0_0.json'), '{}');
   // (as the build writes it)
-  editManifest(mapDir, (m) => Object.assign(m, { objects: { level: 1, files: 'objects/{x}_{y}.json', tiles: [[0, 0, 0, 0, 3, 0]] }, osm: { objects: ['2026-02-03'] }, attribution: `© swisstopo; ${OSM_CREDIT}` }));
-  const plan = await planBlock(mapDir, BLOCK, ['terrain', 'ground', 'roads', 'objects']);
+  editManifest(mapDir, (m) => Object.assign(m, { objects: { level: 1, files: 'objects/{x}_{y}.json', tiles: [[0, 0, 0, 0, 3, 0]] }, osm: { objects: ['2026-02-03'] }, osmFiles: { objects: recorded(ADDITIONS_FILE) }, attribution: `© swisstopo; ${OSM_CREDIT}` }));
+  const plan = await planBlock(mapDir, BLOCK, ['terrain', 'ground', 'roads', 'objects'], swisstopoDir);
   assert.ok(plan.files.some((f) => f.path === 'objects/0_0.json'));
   const { credits } = plan.index;
   assert.equal(credits.attribution, `© swisstopo; ${OSM_CREDIT}`);
@@ -466,7 +482,7 @@ test('street objects from OpenStreetMap: published with the credit and the terms
   assert.deepEqual([m.osm, m.objects], [undefined, undefined]);
   // a lost credit comes back; a malformed record is refused
   editManifest(mapDir, (x) => (x.attribution = '© swisstopo'));
-  assert.equal((await planBlock(mapDir, BLOCK, ['terrain', 'objects'])).index.credits.attribution, `© swisstopo; ${OSM_CREDIT}`);
+  assert.equal((await planBlock(mapDir, BLOCK, ['terrain', 'objects'], swisstopoDir)).index.credits.attribution, `© swisstopo; ${OSM_CREDIT}`);
   // objects of unknown origin are not published: nothing would name their licence
   for (const osm of [undefined, { objects: [] }, { roads: ['2026-02-03'] }]) {
     editManifest(mapDir, (x) => (x.osm = osm));
@@ -480,11 +496,84 @@ test('street objects from OpenStreetMap: published with the credit and the terms
 });
 
 test('street objects in a block across the border: all layers of open data stay under the ODbL', async () => {
-  const { mapDir } = setup();
-  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.osm = { objects: ['2026-02-03'] })));
-  const { credits } = (await planBlock(mapDir, BLOCK, ['terrain', 'roads'])).index;
+  const { mapDir, swisstopoDir } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.osmFiles = BORDER_FILES), (m.osm = { objects: ['2026-02-03'] })));
+  const { credits } = (await planBlock(mapDir, BLOCK, ['terrain', 'roads'], swisstopoDir)).index;
   assert.equal(credits.attribution, MIXED_CREDITS);
   assert.deepEqual(credits.licences?.map((l) => l.layers), [['terrain', 'roads']]);
+});
+
+// ------------------------------------------------------------------ the data behind the ODbL layers
+
+const stored = async (store: ObjectWriter, d: { sha256: string; name: string }) => new TextDecoder().decode((await store.getBytes(fileKey(d.sha256, d.name)))!);
+
+test('a border block is published with the source files of its ODbL layers, named in the index', async () => {
+  const { mapDir, store, swisstopoDir } = setup();
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.osmFiles = BORDER_FILES)));
+  const result = (await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir })).blocks[0]!;
+  const index = checkBlockIndex(JSON.parse(new TextDecoder().decode((await store.getBytes(result.indexKey))!)));
+  const [odbl] = index.credits.licences!;
+  // not the address layer, so not its file
+  assert.deepEqual(odbl!.data!.map((d) => [d.name, d.type]), [['osm_0123456789ab.gpkg.zip', 'application/zip'], ['osm_buildings_2592-1200.citygml.zip', 'application/zip']]);
+  for (const d of odbl!.data!) assert.match(await stored(store, d), /^data:ch\.swisstopo\./);
+  assert.deepEqual(result.data.map((d) => d.new), [true, true]);
+  // the record with its paths stays on this computer
+  const manifest = new TextDecoder().decode((await store.getBytes(fileKey(index.manifest.sha256, 'manifest.json')))!);
+  assert.ok(!manifest.includes('osmFiles') && !JSON.stringify(index).includes('ch.swisstopo.swisstlm3d/'));
+  assert.equal((await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir })).blocks[0]!.uploaded, 0);
+  const withAddress = await planBlock(mapDir, BLOCK, [...DEFAULT_LAYERS, 'address'], swisstopoDir);
+  assert.ok(withAddress.data.some((d) => d.name === 'osm_addresses.csv.zip'));
+});
+
+test('the rail paths of a border block are under the ODbL with their file, unless their tracks are surveyed only', async () => {
+  const { mapDir, swisstopoDir } = setup();
+  mkdirSync(path.join(mapDir, BLOCK, 'rails'), { recursive: true });
+  writeFileSync(path.join(mapDir, BLOCK, 'rails/rails.json'), '{}');
+  const rails = { files: ['rails/rails.json'], paths: 1, length: 100, tunnel: 0, stations: 0 };
+  const layers = ['terrain', 'rails'] as const;
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.rails = rails), (m.osmFiles = BORDER_FILES)));
+  await assert.rejects(planBlock(mapDir, BLOCK, layers, swisstopoDir), /layer\(s\) rails were made from/);
+  editManifest(mapDir, (m) => (m.osmFiles = { ...BORDER_FILES, rails: recorded(ROADS_FILE) }));
+  const open = await planBlock(mapDir, BLOCK, layers, swisstopoDir);
+  assert.deepEqual(open.index.credits.licences?.map((l) => l.layers), [['terrain', 'rails']]);
+  assert.ok(open.data.some((d) => d.name === 'osm_0123456789ab.gpkg.zip'));
+  editManifest(mapDir, (m) => ((m.rails = { ...rails, surveyed: true }), (m.osmFiles = BORDER_FILES)));
+  assert.deepEqual((await planBlock(mapDir, BLOCK, layers, swisstopoDir)).index.credits.licences?.map((l) => l.layers), [['terrain']]);
+  // swisstopo data alone: no licence at all
+  editManifest(mapDir, (m) => ((m.sources = m.sources.slice(0, 2)), (m.attribution = '© swisstopo'), (m.rails = rails), delete m.osmFiles));
+  assert.equal((await planBlock(mapDir, BLOCK, layers)).index.credits.licences, undefined);
+});
+
+test('a block with OpenStreetMap objects is published with its additions file', async () => {
+  const { mapDir, store, swisstopoDir } = setup();
+  mkdirSync(path.join(mapDir, BLOCK, 'objects'), { recursive: true });
+  writeFileSync(path.join(mapDir, BLOCK, 'objects/0_0.json'), '{}');
+  editManifest(mapDir, (m) => Object.assign(m, { objects: { level: 1, files: 'objects/{x}_{y}.json', tiles: [[0, 0, 0, 0, 3, 0]] }, osm: { objects: ['2026-02-03'] }, osmFiles: { objects: recorded(ADDITIONS_FILE) }, attribution: `© swisstopo; ${OSM_CREDIT}` }));
+  const result = (await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir, layers: [...DEFAULT_LAYERS, 'objects'] })).blocks[0]!;
+  const [odbl] = result.credits.licences!;
+  assert.deepEqual([odbl!.layers, odbl!.data!.map((d) => [d.name, d.type])], [['objects'], [['2592-1200-0123456789ab.gpkg', 'application/geopackage+sqlite3']]]);
+  assert.equal(await stored(store, odbl!.data![0]!), `data:${ADDITIONS_FILE}`);
+  // without the layer nothing of the data folder leaves, and none is needed
+  assert.deepEqual((await planBlock(mapDir, BLOCK)).data, []);
+});
+
+test('an ODbL block is refused without its data: no record, no data folder, a changed or foreign file', async () => {
+  const { mapDir, store, swisstopoDir } = setup();
+  const publish = (dir: string | undefined = swisstopoDir) => publishBlocks({ mapDir, blocks: [BLOCK], store, ...(dir ? { swisstopoDir: dir } : {}), dryRun: true });
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS)));
+  await assert.rejects(publish(), /2592-1200: the manifest does not say which files the layer\(s\) .*terrain.* were made from.*build the block again/);
+  editManifest(mapDir, (m) => (m.osmFiles = { ...BORDER_FILES, map: [] }));
+  await assert.rejects(publish(), /layer\(s\) map were made from/);
+  editManifest(mapDir, (m) => (m.osmFiles = BORDER_FILES));
+  await assert.rejects(planBlock(mapDir, BLOCK), /name the data folder it was built from \(--data-dir/);
+  await assert.rejects(publish(path.join(swisstopoDir, 'elsewhere')), /is not in .* as the block was built from it/);
+  writeFileSync(path.join(swisstopoDir, ROADS_FILE), 'imported again');
+  await assert.rejects(publish(), /osm_0123456789ab\.gpkg\.zip is not in .* as the block was built from it/);
+  // only files with OpenStreetMap data may leave the data folder
+  for (const bad of ['manifest.json', '../ch/2592-1200/build-state.json', 'ch.swisstopo.swisstlm3d/swisstlm3d.gpkg.zip', 'org.openstreetmap.extract/osm_2592-1200_0123456789ab.osm.pbf']) {
+    editManifest(mapDir, (m) => (m.osmFiles = Object.fromEntries(LAYER_KEYS.map((l) => [l, recorded(bad)]))));
+    await assert.rejects(publish(), /is not a source file with OpenStreetMap data/, bad);
+  }
 });
 
 // ------------------------------------------------------------------ place overview
@@ -496,11 +585,11 @@ function writePlaces(mapDir: string, id: string, names: [town: string, station: 
 }
 
 test('place overview: the active blocks\' settlements and stations in the grid frame, rebuilt only when the active revisions change', async () => {
-  const { mapDir, store } = setup();
+  const { mapDir, store, swisstopoDir } = setup();
   writeBlock(mapDir, NEIGHBOUR, 2608000);
   writePlaces(mapDir, BLOCK, ['Musterdorf', 'Musterdorf Bahnhof']);
   writePlaces(mapDir, NEIGHBOUR, ['Beispielstadt', 'Beispielstadt Bahnhof']);
-  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir });
   const cat1 = (await catalogOf(store))!;
   assert.ok(cat1.places, 'the catalog names the overview');
   const read = async (c: Catalog) => JSON.parse(new TextDecoder().decode(await store.getBytes(fileKey(c.places!.sha256, 'places-overview.json')))) as PlaceOverview;
@@ -523,7 +612,7 @@ test('place overview: the active blocks\' settlements and stations in the grid f
   assert.deepEqual(again.keys, []);
 
   // a neighbour joins: a new overview with both
-  await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store });
+  await publishBlocks({ mapDir, blocks: [NEIGHBOUR], store, swisstopoDir });
   const cat2 = (await catalogOf(store))!;
   assert.notEqual(cat2.places!.sha256, cat1.places!.sha256);
   const o2 = await read(cat2);
@@ -532,17 +621,17 @@ test('place overview: the active blocks\' settlements and stations in the grid f
   assert.deepEqual([o2.attribution, o2.licences], [undefined, undefined]);
 
   // a block with OpenStreetMap places: the overview says its credit and licence
-  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS)));
-  await publishBlocks({ mapDir, blocks: [BLOCK], store });
+  editManifest(mapDir, (m) => (m.sources.push(...OPEN), (m.attribution = MIXED_CREDITS), (m.osmFiles = BORDER_FILES)));
+  await publishBlocks({ mapDir, blocks: [BLOCK], store, swisstopoDir });
   const o3 = await read((await catalogOf(store))!);
   assert.equal(o3.attribution, MIXED_CREDITS);
   assert.deepEqual(o3.licences, [{ licence: 'ODbL-1.0', url: 'https://opendatacommons.org/licenses/odbl/1-0/' }]);
   // every block that gives places is credited, also one without share-alike data
   editManifest(mapDir, (m) => (m.attribution = MIXED_CREDITS.replace('© swisstopo; ', '')), NEIGHBOUR);
   const open = MIXED_CREDITS.replace('© swisstopo; ', '');
-  editManifest(mapDir, (m) => (m.sources = [...OPEN]), NEIGHBOUR);
+  editManifest(mapDir, (m) => (m.sources = [...OPEN], (m.osmFiles = BORDER_FILES)), NEIGHBOUR);
   editManifest(mapDir, (m) => (m.sources = m.sources.slice(0, 2), (m.attribution = '© swisstopo')));
-  await publishBlocks({ mapDir, blocks: [BLOCK, NEIGHBOUR], store });
+  await publishBlocks({ mapDir, blocks: [BLOCK, NEIGHBOUR], store, swisstopoDir });
   const o4 = await read((await catalogOf(store))!);
   assert.equal(o4.attribution, `© swisstopo; ${open}`);
   assert.equal(o4.licences?.length, 1);
