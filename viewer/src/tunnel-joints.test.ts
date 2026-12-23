@@ -157,3 +157,10 @@ describe('two tubes in one mouth', () => {
     assert.ok(push(t, 4 + hw - 0.2, -5, 320)!.x < 0, 'its collar holds');
   });
 });
+
+describe('a hair of a bend', () => {
+  it('stops nobody where two tubes meet nearly straight', () => {
+    const { walls } = world([{ w: 7, deg: 0 }, { w: 7, deg: 180.4 }, { w: 5, deg: 270 }]);
+    for (let u = -3; u <= 3; u += 0.25) for (let z = -1.5; z <= 1.5; z += 0.01) assert.equal(walls.pushOut(new Vector3(u, DECK + 1.9, z), new Vector3(u, DECK + 1.9, z), 0.9), undefined, `at ${u}, ${z.toFixed(2)}`);
+  });
+});

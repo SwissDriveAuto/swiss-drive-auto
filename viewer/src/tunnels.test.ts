@@ -193,17 +193,21 @@ describe('road tunnels in the viewer', () => {
     const joined = tubeGeometry(joinTubes([line(7, 0, 100), line(3, 100, 200)]))!;
     const alone = tubeGeometry(joinTubes([line(7, 0, 100)]))!;
     assert.ok(joined.getIndex()!.count > alone.getIndex()!.count + 3 * 2 * 10, 'the joint adds quads');
-    // an equal tube there adds none
+    // an equal tube there leaves no wall across
     const same = tubeGeometry(joinTubes([line(7, 0, 100), line(7, 100, 200)]))!;
-    const sameAlone = tubeGeometry(joinTubes([line(7, 0, 100)]))!.getIndex()!.count + tubeGeometry(joinTubes([line(7, 100, 200)]))!.getIndex()!.count;
-    assert.equal(same.getIndex()!.count, sameAlone);
+    const at = same.getAttribute('position');
+    const tri = same.getIndex()!;
+    for (let t = 0; t < tri.count; t += 3) {
+      const xs = [0, 1, 2].map((k) => at.getX(tri.getX(t + k)));
+      assert.ok(Math.max(...xs) - Math.min(...xs) > 0.05, 'no triangle in a plane across the tube');
+    }
     // every joint triangle faces into the wide tube
     const pos = joined.getAttribute('position');
     const idx = joined.getIndex()!;
     let faced = 0;
     for (let t = 0; t < idx.count; t += 3) {
       const ps = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, idx.getX(t + k)));
-      if (!ps.every((p) => p.x > 99.99 && p.x < 100.01)) continue;
+      if (!ps.every((p) => p.x > 100 && p.x < 100.2)) continue;
       const n = ps[1]!.clone().sub(ps[0]!).cross(ps[2]!.clone().sub(ps[0]!));
       if (n.lengthSq() < 1e-9) continue;
       // the wide tube is the one at x < 100: the front faces −x

@@ -13,7 +13,7 @@
  * The mesh (tunnel-mesh.ts), the collision (tunnels.ts) and the deck under
  * the wheels (roadnet.ts) all use this, so what is drawn is what stops.
  */
-import { COLLAR_IN, collarOf, portalLocal, portalSection, roofAt, tubeSection, wingOf, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
+import { COLLAR_IN, collarOf, portalLocal, portalSection, roofAt, tubeSection, type TubeSection, type TunnelPortal } from '../../tools/map/tunnels.ts';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { Extent } from './roadnet.ts';
 
@@ -130,11 +130,12 @@ function coverOf(sec: TubeSection, stations: readonly Station[]): Cover {
     const cover: Cover = (x, z) => {
       let best: [number, number] | undefined;
       for (const { a, c, box } of list) {
-        if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ) continue;
+        if (x < box.minX - 1e-3 || x > box.maxX + 1e-3 || z < box.minZ - 1e-3 || z > box.maxZ + 1e-3) continue;
         // how far behind a's offset line, and before c's, the point is
         const da = (z - a.z) * a.nx - (x - a.x) * a.nz;
         const dc = (c.z - z) * c.nx - (c.x - x) * c.nz;
-        if (da < 0 || dc < 0 || da + dc < 1e-9) continue;
+        // (a hair more, so two tubes that share a mitre leave no slit)
+        if (da < -1e-3 || dc < -1e-3 || da + dc < 1e-9) continue;
         const t = da / (da + dc);
         const nx = a.nx + (c.nx - a.nx) * t;
         const nz = a.nz + (c.nz - a.nz) * t;
@@ -158,8 +159,9 @@ function coverOf(sec: TubeSection, stations: readonly Station[]): Cover {
 /** Line ends closer than this, in plan and in height, are one node of the road network, m. */
 const JOINT_PLAN = 0.3;
 const JOINT_HEIGHT = 0.5;
-/** Tubes that turn by less than this need no longer ends (radians); by more than MAX_TURN one does not go on as the other. */
-const MIN_TURN = 0.01;
+/** Tubes without a mitre overlap at least this much, m. */
+const OVERLAP = 0.1;
+/** A tube that turns by more than this does not go on as the other (radians). */
 const MAX_TURN = 1.75;
 
 /** The tubes of a file's tunnel lines, joined at the nodes where they meet. */
@@ -196,8 +198,8 @@ export function joinTubes(lines: readonly RoadCentreline[]): Tube[] {
       .filter((q) => Math.abs(q.turn) < MAX_TURN)
       .sort((a, b) => Math.abs(a.turn) - Math.abs(b.turn));
     const first = turns[0];
-    if (!first || Math.abs(first.turn) < MIN_TURN || turns.some((q) => q.turn * first.turn < 0)) continue;
-    const past = Math.max(e.t.sec.halfWidth, first.o.t.sec.halfWidth) * Math.tan(Math.min(Math.abs(first.turn), Math.PI / 2) / 2);
+    const open = !!first && turns.every((q) => q.turn * first.turn >= 0);
+    const past = Math.max(OVERLAP, open ? Math.max(e.t.sec.halfWidth, first.o.t.sec.halfWidth) * Math.tan(Math.min(Math.abs(first.turn), Math.PI / 2) / 2) : 0);
     e.t.past[e.k] = past;
     longer.push({ t: e.t, k: e.k, at: { ...e.at, x: e.at.x - e.dx * past, z: e.at.z - e.dz * past, s: e.at.s + (e.k ? past : -past) } });
   }
@@ -317,11 +319,11 @@ export function collarCover(p: TunnelPortal): Cover {
   return cover;
 }
 
-/** Whether (x, z) is in the open just in front of a mouth's head wall. */
+/** Whether (x, z) is just in front of a mouth, in line with it: who leaves the collar is held at its sides, not stopped by its edge. */
 export function beforeMouth(p: TunnelPortal, x: number, z: number): boolean {
   const { a, u } = portalLocal(p, x, z);
   const front = -collarOf(p) - a;
-  return front >= -1e-3 && front < 2 && Math.abs(u) < portalSection(p).halfWidth + wingOf(p) + 2;
+  return front >= -1e-3 && front < 2 && Math.abs(u) <= portalSection(p).halfWidth;
 }
 
 /** A mouth's collar: its section, its stations by the distance into the tunnel, and the wall at its inner end around the tubes that a merged mouth leads into (`others`). */
