@@ -181,7 +181,7 @@ export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: 
  * Stored settings are the differences from these, so the device's own default is never written, and a chosen quality
  * always is when it differs from it.
  */
-export const defaultOptions = (quality: Quality = DEFAULT_QUALITY): Readonly<Options> => ({ ...DEFAULT_OPTIONS, quality: QUALITIES.indexOf(quality) });
+export const defaultOptions = (quality: Quality = DEFAULT_QUALITY, phone = false): Readonly<Options> => ({ ...DEFAULT_OPTIONS, quality: QUALITIES.indexOf(quality), ...(phone ? { helpLevel: 0, showStats: false } : {}) });
 
 /** Ranges of the number options (the settings page's sliders); `colour`: a whole number 0xRRGGBB or `MODEL_COLOUR` (a colour picker); `id`: the id of a vehicle. */
 export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: number; step: number } | 'boolean' | 'colour' | 'id'>> = {

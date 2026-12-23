@@ -26,6 +26,16 @@ export const ICONS = {
   crossing: '<path d="M4 6v12M9.3 6v12M14.7 6v12M20 6v12" stroke-width="2.8" stroke-linecap="butt"/>',
   hide: '<path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/><path d="M4.5 19.5l15-15"/>',
   menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+  restart: '<path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"/><path d="M19.5 3v4.5H15"/>',
+  map: '<path d="M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>',
+  walk: '<circle cx="13" cy="4" r="1.8" fill="currentColor"/><path d="M12.5 8l-1 6 3.5 3 1 4.5M11.5 14l-1.5 4-3 3.5M12.5 8L9 9.5 7.5 13M12.5 8l2 3.5 3 1"/>',
+  car: '<path d="M4 16.5v-4l2-5.5h12l2 5.5v4z"/><path d="M4 12.5h16M6 16.5v2.5M18 16.5v2.5"/><path d="M7 14.5h1.5M15.5 14.5H17"/>',
+  bike: '<circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16l4-5h5.5l3.5 5M15 11l-1.5-4.5H17M8 9h4"/>',
+  exit: '<path d="M13 4.5H5.5v15H13"/><path d="M10 12h10.5M16.5 8l4 4-4 4"/>',
+  road: '<path d="M8 4.5L4.5 19.5M16 4.5l3.5 15"/><path d="M12 5v2.5M12 11v2.5M12 17v2.5"/>',
+  gas: '<path d="M6 12.5l6-6 6 6M6 18.5l6-6 6 6"/>',
+  brake: '<path d="M6 5.5l6 6 6-6M6 11.5l6 6 6-6"/>',
+  handbrake: '<circle cx="12" cy="12" r="7"/><path d="M10.2 15.5v-7h2.3a2 2 0 0 1 0 4.2h-2.3"/><path d="M3 6.5a10.5 10.5 0 0 0 0 11M21 6.5a10.5 10.5 0 0 1 0 11"/>',
   history: '<path d="M4.5 12a7.5 7.5 0 1 1 2.6 5.7"/><path d="M2 9.5l2.5 3 3-2.5"/><path d="M12 8v4.5l3 1.8"/>',
 } as const;
 

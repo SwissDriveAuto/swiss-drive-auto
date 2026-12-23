@@ -45,7 +45,7 @@ import { LocationHud } from './location-hud.ts';
 import { RoomTracker } from './rooms.ts';
 import { DesktopInput, MOUSE_SENSITIVITY, SnapTurn, XrInput, type Action } from './input.ts';
 import { HELD_CLASS, InputHold } from './input-hold.ts';
-import { GamepadInput, type PadMode, type PadOptions } from './gamepad.ts';
+import { GamepadInput, NO_PAD_INTENT, type PadMode, type PadOptions } from './gamepad.ts';
 import { keyChips, keyText, padChips, padText, type ActionId, type Bindings } from './bindings.ts';
 import { areasInFrame, checkOverview, OutlineLayer, outlineShapes } from './map-overview.ts';
 import { Navigation } from './navigation.ts';
@@ -81,7 +81,7 @@ import { VehicleList, type VehicleSource } from './vehicle-list.ts';
 import { DriveHud } from './drive-hud.ts';
 import { rampLean } from './bike.ts';
 import { WheelieMeter } from './bike-hud.ts';
-import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
+import { DEFAULT_QUALITY, DETAIL_OFF, deviceQuality, isPhone, nextQuality, parseQuality, QUALITIES, QUALITY_SETTINGS, type Quality } from './graphics.ts';
 import type { GroundLookId } from './world-package.ts';
 import { Graphics } from './lighting.ts';
 import { packageStamp, Races } from './races.ts';
@@ -110,6 +110,8 @@ import { Minimap, type MinimapLayers } from './minimap.ts';
 import { Compass } from './compass.ts';
 import { AddressTiles, describeLocation, headingOf, lv95Of, positionText, yawOf } from './location.ts';
 import { resolvePlaceLabel, TOWN_REACH, townNear } from './place-label.ts';
+import { TouchControls } from './touch-controls.ts';
+import { addTouch } from './touch-mapper.ts';
 import { Teleporter, type Arrival, type MoveMode, type PlaceQueries } from './teleport.ts';
 import { teleportWorld } from './teleport-world.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale, type EngineKey } from './locale.ts';
@@ -346,8 +348,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // ---------------------------------------------------------------- settings (before the renderer: its antialiasing, resolution and quality)
 
-  /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`); a saved or a visit's quality wins. */
-  const defaults = defaultOptions(deviceQuality({ coarsePointer: window.matchMedia('(pointer: coarse)').matches, width: window.screen.width, height: window.screen.height }));
+  /** The defaults here: a phone starts on the lowest quality (graphics.ts `deviceQuality`) and without the key help and the frame rate, which would fill its screen; what is saved, or a visit's quality, wins. */
+  const deviceScreen = { coarsePointer: window.matchMedia('(pointer: coarse)').matches, width: window.screen.width, height: window.screen.height };
+  const defaults = defaultOptions(deviceQuality(deviceScreen), isPhone(deviceScreen));
   /** Stored settings (the URL's options win over them for this visit, see settings.ts). */
   const storedSettings = loadSettings(settingsStorage, defaults);
   let settings: Settings = storedSettings.settings;
@@ -514,7 +517,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Key names of the keyboard layout, where the browser tells them (Chromium). */
   let keyLayout: ReadonlyMap<string, string> | undefined;
-  const keys = (id: ActionId) => noteKeys(settings.bindings, id, keyLayout);
+  const keys = (id: ActionId) => touch.sign(id) ?? noteKeys(settings.bindings, id, keyLayout);
   /** The keys of an action, '' when none is bound (for hints that leave it out). */
   const boundKeys = (id: ActionId) => keyText(settings.bindings, id, keyLayout);
   const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
@@ -539,6 +542,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const xrInput = new XrInput(onAction);
   /** Gamepad on the desktop; `visit.settings.invertY` makes pushing the right stick up look down (and other options, see settings.ts). */
   const gamepad = new GamepadInput((a) => onAction(a, 'pad'), padOptions(effectiveOptions(settings, urlSettings)), settings.bindings);
+  /** The controls on a touch screen. */
+  const touch = new TouchControls((a) => onAction(a), () => desktop.endTouch());
+  container.appendChild(touch.root);
+  /** What the gamepad and the touch controls want in this frame. */
+  let padIntent = NO_PAD_INTENT;
 
   /** The ground look of the settings last applied (see useSettings). */
   let storedGround = -1;
@@ -1280,7 +1288,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         teleport(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
       }
-      showHint(houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
+      showHint(touch.inUse ? t('game.touch.hint.fly') : houseReady ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }));
       if (houseError) hud.setNote(t('game.house.failed'));
     } else {
       const start = spawns[0]!;
@@ -1766,7 +1774,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         return { x: p.x, y: p.y, z: p.z, yaw: d ? d.yaw : desktop.yaw, driving: !!d, flying: !d && walker!.fly };
       },
       vehicle: () => (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))),
-      startKeys: () => ({ key: boundKeys('race-start').split(' / ')[0]!, pad: padText(settings.bindings, 'drive'), driver: boundKeys('race-driver').split(' / ')[0]! }),
+      // a finger taps the panel's buttons
+      startKeys: () => (touch.inUse ? { key: '', pad: '' } : { key: boundKeys('race-start').split(' / ')[0]!, pad: padText(settings.bindings, 'drive'), driver: boundKeys('race-driver').split(' / ')[0]! }),
       ...(players && playersDialog ? { driver: () => players.current, openPlayers: () => playersDialog.open() } : {}),
       editOnMap(id) {
         void r.edit(id).then(() => {
@@ -1778,6 +1787,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       },
       note: (text) => hud.setNote(text),
       hint(id) {
+        const sign = id === 'race-start' && touch.inUse ? t('races.prompt.start') : touch.sign(id);
+        if (sign) return sign;
         const b = settings.bindings;
         // at a start the pad's get-in button (Y) starts the race
         const pad = id === 'race-start' ? padText(b, 'drive') : gamepad.active ? padHintText(b, id) : '';
@@ -2316,6 +2327,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     // while driving, the mouse look turns the camera around the car
     desktop.yaw = desktop.pitch = 0;
     driveHud.visible = true;
+    if (touch.inUse) {
+      if (!tellVehicleProblem(d.kind, effectiveOptions(settings, urlSettings))) showHint(t('game.touch.hint.drive'));
+      return;
+    }
     const b = settings.bindings;
     const hint = (id: ActionId, text: EngineKey) => {
       const k = gamepad.active ? padText(b, id, true) : boundKeys(id);
@@ -2348,14 +2363,14 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     rig.position.copy(walker.position);
     rig.rotation.y = yaw;
     camera.rotation.set(0, 0, 0);
-    showHint(t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
+    showHint(touch.inUse ? t('game.touch.hint.foot') : t('game.hint.onFoot', { fly: keys('fly'), drive: keys('drive') }));
   }
 
   /** A frame of driving: the vehicle (unless `hold`: it waits for the map data under it, `waitForData`), then the camera, which follows it either way (the streaming loads around the camera). */
   function updateDriving(dt: number, now: number, hold = false): void {
     const d = driving!;
     const k = desktop;
-    const pad = gamepad.intent;
+    const pad = padIntent;
     const bike = d.kind === 'bike';
     if (!hold) {
       // keyboard and pad add up; the pad's triggers and stick stay analogue
@@ -2408,7 +2423,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
         autopilot = undefined;
         ride = new TrainRide(cab.train, (x, z) => worldPkg?.terrainHeightAt(x, z));
         desktop.yaw = desktop.pitch = 0;
-        hud.setNote(t('game.train.riding', { stop: keys('jump'), leave: keys('drive') }));
+        // no button on the screen stops the train; the one that gets off shows
+        if (touch.inUse) hud.setNote('');
+        else hud.setNote(t('game.train.riding', { stop: keys('jump'), leave: keys('drive') }));
       }
       return true;
     }
@@ -2447,7 +2464,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** A frame with a train: the camera follows it, and the world loads around it. */
   function updateRide(r: TrainRide, dt: number): void {
-    const pad = gamepad.intent;
+    const pad = padIntent;
     desktop.yaw -= desktop.value('turn') * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
     desktop.pitch = Math.max(-1.1, Math.min(0.2, desktop.pitch + desktop.value('look') * TURN_SPEED * 0.6 * dt + pad.look.y * PAD_PITCH * dt));
     const pose = r.camera(dt, desktop.yaw, desktop.pitch);
@@ -2660,7 +2677,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     let dy = 0;
     if (!wish) {
       // A/D and the left/right arrows turn; Q/E step sideways (default keys, see bindings.ts).
-      const pad = gamepad.intent;
+      const pad = padIntent;
       const turn = desktop.value('turn');
       desktop.yaw -= Math.sign(turn) * TURN_SPEED * dt + pad.look.x * PAD_TURN * dt;
       rig.rotation.y = desktop.yaw;
@@ -2759,7 +2776,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const mode: PadMode = driving?.active ? 'drive' : walker?.fly ? 'fly' : 'walk';
     desktop.mode = mode;
     desktop.layer = designer?.on ? 'design' : housePlacer?.on ? 'place' : undefined;
-    const change = gamepad.poll(mode, held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen, desktop.layer);
+    const covered = held || menu.isOpen || settingsPage.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || !!nav?.mapOpen;
+    const change = gamepad.poll(mode, covered, desktop.layer);
+    const run = races?.run?.run;
+    touch.update(
+      // an editor in the 3D view and the benchmark have no controls on a touch screen
+      covered || desktop.layer || bench.running
+        ? undefined
+        : { mode: ride ? 'ride' : mode, bike: (driving?.active ? driving.kind : chosenVehicle(effectiveOptions(settings, urlSettings))) === 'bike', roads: !!scenery?.hasRoads, map: !!nav, racing: !!run && run.state !== 'finished', finished: run?.state === 'finished' },
+      gamepad.active && !!gamepad.raw?.buttons.some((b) => b.pressed),
+    );
+    padIntent = addTouch(gamepad.intent, touch.intent);
     hideIdleCursor();
     if (change.activated) {
       container.classList.add('gamepad');
@@ -3034,6 +3061,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     const readsPad = !!walker && !renderer.xr.isPresenting;
     const padHeld = inputHold.padSilent(readsPad);
     if (readsPad) pollGamepad(padHeld);
+    else touch.update(undefined);
     /** A question or a dialog is over the map, the settings and the menu, and takes the gamepad. */
     const dialogOpen = confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen;
     settingsPage.update(performance.now(), padHeld || dialogOpen);
@@ -3247,6 +3275,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
     await renderer.xr.getSession()?.end().catch(() => undefined);
     desktop.dispose();
+    touch.dispose();
     confirmDialog.dispose();
     boardDialog.dispose();
     playersDialog?.dispose();
@@ -3370,6 +3399,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       /** Gamepad state: whether one is active, its name and this frame's intent (tests). */
       get gamepad() {
         return { active: gamepad.active, name: gamepad.name, intent: gamepad.intent };
+      },
+      /** The touch controls: whether they show, and what the fingers want (tests). */
+      get touch() {
+        return { shown: touch.shown, inUse: touch.inUse, intent: touch.intent };
       },
       /** Puts the car at (x, z) facing `yaw` (tests). */
       placeCar(x: number, z: number, yaw: number) {
