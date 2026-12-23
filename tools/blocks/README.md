@@ -10,7 +10,7 @@ npm run blocks -- build --blocks 2592-1200 --yes      # build into data/ch/2592-
 npm run blocks -- download --survey --canton TI --yes  # the cadastral survey of a canton (below)
 npm run blocks -- survey-cut --blocks 2592-1200 --yes  # cut it into one file per block
 npm run blocks -- build --blocks 2592-1200 --survey --yes  # build with what it says
-npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, traffic lights, benches … of OpenStreetMap (below)
+npm run blocks -- osm-cut --blocks 2592-1200 --yes     # crossings, lamps, parking, squares … of OpenStreetMap (below)
 npm run blocks -- build --blocks 2592-1200 --osm --yes  # build with them
 npm run blocks -- race-build --yes                    # the race build of blocks built before it existed (below)
 npm run blocks -- overview                            # rewrite viewer/public/ch-overview.json, ch-places.json and viewer/src/swiss-border.ts
