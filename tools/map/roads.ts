@@ -104,6 +104,8 @@ export type MarkingStyle = 'none' | 'centre-dashed' | 'centre-dashed-edges' | 'c
 
 /** Classes whose separated carriageways have their line on the inner edge (`RoadLine.axisOffset`): the two lines lie 1 to 5 m apart. */
 const INNER_EDGE = new Set(['Autobahn', 'Autostrasse']);
+/** Classes of streets and ramps whose separated carriageways have theirs there too (`RoadLine.leftEdge`). */
+const DIVIDED_STREETS = new Set(['3m Strasse', '4m Strasse', '6m Strasse', '8m Strasse', '10m Strasse', 'Ausfahrt', 'Einfahrt', 'Zufahrt', 'Raststaette']);
 
 export interface RoadLine {
   /** The swissTLM3D class (`objektart`). */
@@ -135,6 +137,8 @@ export interface RoadLine {
   connector?: boolean;
   /** A road of the OpenStreetMap import, which gives the roads near a bridge a grade of their own (road-heights.ts). */
   open?: boolean;
+  /** A road that comes from OpenStreetMap: of the import, or a newer one than the road of swissTLM3D. */
+  osm?: boolean;
   /**
    * How far the drawn road's centre lies to the right of the line, m. The
    * swissTLM3D line of a motorway's or an expressway's carriageway runs along
@@ -142,6 +146,14 @@ export interface RoadLine {
    * drawn to its right (road-shift.ts).
    */
   axisOffset: number;
+  /**
+   * One carriageway of a divided street: its line runs along its inner (left)
+   * edge too (measured in the cadastral survey of three cantons), and
+   * street-shift.ts puts it in the middle.
+   */
+  leftEdge?: boolean;
+  /** A piece of a roundabout. */
+  ring?: boolean;
   points: Polyline3;
 }
 
@@ -238,6 +250,8 @@ export function classifyRoad(a: RoadAttributes, opts: ClassifyOptions = {}): Omi
     if (lanes) line.lanes = lanes;
     line.markings = laneMarkings(line.markings, mapped, lanes, line.width);
   }
+  if (a.kreisel === 'Wahr') line.ring = true;
+  else if (surface === 'paved' && a.richtungsgetrennt === 'Wahr' && DIVIDED_STREETS.has(a.objektart)) line.leftEdge = true;
   if (tunnel) line.tunnel = true;
   if ((tunnel || (a.kunstbaute && COVERED[a.kunstbaute])) && a.richtungsgetrennt === 'Wahr') line.oneWay = true;
   if (isSurveyedMotorway(a)) line.motorway = true;
@@ -316,6 +330,9 @@ export function hasOldImportLines(gpkg: string): boolean {
   }
 }
 
+/** Whether a road is one of the OpenStreetMap import, which names its roads by their way. */
+export const isImported = (uuid: unknown): boolean => typeof uuid === 'string' && /^w\d/.test(uuid);
+
 /** The drawn lines of road rows (with at least `ROAD_COLUMNS` and `geom`), the tunnel mouths and what was left out. */
 export function roadsOf(rows: readonly Record<string, unknown>[], opts: ClassifyOptions = {}): RoadsRead {
   const out: RoadsRead = { lines: [], portals: [], features: rows.length, skipped: { tunnel: 0, other: 0 }, tunnels: 0 };
@@ -329,9 +346,10 @@ export function roadsOf(rows: readonly Record<string, unknown>[], opts: Classify
     }
     if (!(row.geom instanceof Uint8Array)) continue;
     if (c.tunnel) out.tunnels++;
-    // (the import names its roads by their OpenStreetMap way)
-    const open = typeof row.uuid === 'string' && /^w\d/.test(row.uuid);
-    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), points });
+    const open = isImported(row.uuid);
+    // (`osm<way>` is a road that a build with additions takes from OpenStreetMap instead of swissTLM3D)
+    const osm = open || (typeof row.uuid === 'string' && /^osm\d/.test(row.uuid));
+    for (const points of parseGpkgLines(row.geom)) out.lines.push({ ...c, ...(open ? { open } : {}), ...(osm ? { osm } : {}), points });
   }
   return out;
 }

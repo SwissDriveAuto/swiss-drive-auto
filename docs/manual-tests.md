@@ -145,6 +145,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | S2 | Try each surface, from asphalt to slabs. Close the map each time and look at the road. | Each surface looks real from near and from far. It does not flicker. |
 | S3 | Try each layout. Drive over the road. | The lines have the right place and width, also in bends. |
 | S4 | Press "Apply". Look at the place where the new style meets the old road. | The change looks tidy. |
+| S5 | In "Road styles", click roads that you know: a main road, a small street, a bridge, a tunnel. | The box says what they are in reality. It leaves out what the map does not know. |
+| S6 | Make two changes. Find one of them again without help and give it another surface. Do it on a phone too. | It is always clear what a click does. The panel leaves enough of the map free. |
+| S11 | Give a style to a motorway exit and to one direction of a divided town street, on a map with new roads and on an old one. | The style covers the whole road from edge to edge, and not the other direction. |
 
 ## L: Landscape and buildings
 
@@ -216,6 +219,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J10 | Drive a mountain road with sharp bends. | The road is smooth. The ground does not come through it. |
 | J11 | Look at the lines and the asphalt while you stand and while you drive. | They look worn and real. They do not flicker. |
 | J12 | Drive through a village and a town centre. | Roads have a believable width. Pavements lie beside the town streets, not beside forest roads. |
+| J13 | Drive both directions of a town street with a green strip or a wall between them, best on a slope. | Each direction is a road of its own, beside the strip. You feel no step, and you do not drive on the other direction. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 
@@ -280,7 +284,7 @@ You need a map with a strip of open data beyond the border: [Blocks across the S
 |---|---|---|
 | I1 | Settings, "World and display", "Language": choose a language that you speak well. Read all pages of the settings. | The texts sound natural and are right. They fit into their place. |
 | I2 | In this language, use the map, the race editor and drive a race. | The same. Also the short messages are clear. |
-| I3 | Press H three times, on foot and in the car. | You find a key quickly. The boxes do not hide what you need. |
+| I3 | Press H three times, on foot and in the car. Scroll the full help with the wheel. | You find a key quickly. The boxes do not hide what you need. |
 | I4 | Read the messages at the top right while you play. | You have time to read them. They do not disturb you. |
 | I5 | Open each panel in a small window (1280 × 720). | Nothing is cut or lies over other texts. |
 | I6 | Open the game on a phone (use the `Network` address). Open the settings with the button. | You can read all and use it with a finger. |
@@ -330,6 +334,8 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 
 For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm run viewer:dev -- --port 5180`. This shows the sample house. If you started it before, first build it again: `npm run house -- build examples/sample-house`. For your own house: [house schema and tools](house-schema.md).
 
+For H14 and H15, start with a map and the sample house: `USER_DIR=data/user-test-guide HOUSE_DIR=examples/sample-house MAP_DIR=data/ch MAP_START=2704-1088 npm run viewer:dev -- --port 5180`. Fly over an open field, press M, then "Edit map", "Your house".
+
 | No. | Do | You must see |
 |---|---|---|
 | H1 | Walk through all rooms and doors. | The rooms have the right size. You do not get stuck. |
@@ -345,6 +351,8 @@ For H1 to H5, start the game without a map: `USER_DIR=data/user-test-guide npm r
 | H11 | Look at the windows from inside and from outside. | Frames and glass look real. You can see through the glass. |
 | H12 | Look at the railings of the stairs, from below and from the upper floor. | They look real, stand on the steps and leave the way free. |
 | H13 | Fly around the roof. Look at its edges, and at the walls under it. | The walls end at the roof. No gaps, and no wall comes through the roof. |
+| H14 | Place the house by hand with the mouse and with the keys. Save it, load the page again, walk in. | The house goes where you want, in small steps. The ground and the trees follow. After the reload it stands at the same place. |
+| H15 | Do H14 with a gamepad. | You find every step in the panel. Moving and turning feel right. |
 
 If your house has furniture, look at it in H7 too: doors open when you come near, and you cannot walk through solid furniture.
 

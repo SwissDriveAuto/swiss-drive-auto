@@ -6,6 +6,8 @@ const TABS = ['settings.tab.driving', 'settings.tab.world', 'settings.tab.keys',
 
 test.describe('settings', () => {
   test('each option is kept for the next visit, and "Reset all" sets it back', async ({ game }) => {
+    // the longest test: each option of every page, one after the other
+    test.slow();
     await game.open(undefined, { quality: '' });
     // the options that only other options, keys or packs can change have no control of their own
     const changed: Partial<Record<keyof Options, unknown>> = {};

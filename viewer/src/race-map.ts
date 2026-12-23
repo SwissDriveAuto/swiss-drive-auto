@@ -1392,7 +1392,7 @@ export class RaceMap implements MapOverlay {
       if (e) return this.host.races.closeEditor(), true;
       if (this.picked && this.listShown) return this.closePicked(), true;
       if (this.listOpen && !this.host.races.racing) return this.toggleList(false), true;
-      if (this.host.roadEditor?.open && !this.host.races.racing) return this.host.roadEditor.close(), true;
+      if (!this.host.races.racing && this.host.roadEditor?.key(ev)) return true;
       return false;
     }
     if (!e) return false;

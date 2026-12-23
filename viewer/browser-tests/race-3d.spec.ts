@@ -70,7 +70,11 @@ async function atTree(game: Game): Promise<() => Promise<number>> {
   const trunks = () => game.vt((vt) => vt.trunksNear(30, 40, 3).length);
   await game.vt((vt) => vt.teleport(22, vt.village.terrainHeightAt(22, 40), 40));
   await expect.poll(trunks).toBe(1);
-  await game.vt((vt) => vt.setView(-Math.PI / 2));
+  // a key picks the tree with the camera: wait until a picture was drawn with the new view
+  await game.vt(async (vt) => {
+    vt.setView(-Math.PI / 2);
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+  });
   return trunks;
 }
 

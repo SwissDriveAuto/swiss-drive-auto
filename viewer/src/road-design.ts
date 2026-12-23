@@ -123,7 +123,18 @@ export function changePath(g: NavGraph, o: Origin, changes: readonly RoadChange[
 }
 
 /** Whether this engine can draw the style (a newer one may have saved a surface or marking it does not have). */
-const drawable = (c: RoadChange): c is StyleChange => isStyleChange(c) && !!layouts[c.layout] && !!surfaces[c.surface] && !!markings[c.paint];
+export const drawable = (c: RoadChange): c is StyleChange => isStyleChange(c) && !!layouts[c.layout] && !!surfaces[c.surface] && !!markings[c.paint];
+
+/** Where a change lies on the graph, the pieces of all its stretches in order. */
+export const changePlaces = (g: NavGraph, o: Origin, c: StyleChange): Found[] => c.parts.flatMap((part) => placeOf(g, o, part));
+
+/** The change that shows at a point of a road: the latest one there. */
+export function changeAt(g: NavGraph, o: Origin, changes: readonly RoadChange[], at: Pick<Snap, 'edge' | 'along'>): StyleChange | undefined {
+  return changes.findLast((c): c is StyleChange => drawable(c) && changePlaces(g, o, c).some((f) => f.edge === at.edge && f.lo <= at.along && f.hi >= at.along));
+}
+
+/** The changes with another style for one of them; its stretches and its place in the order stay. */
+export const restyle = (changes: readonly RoadChange[], id: string, { layout, surface, paint }: Style): RoadChange[] => changes.map((c) => (c.id === id && isStyleChange(c) ? { ...c, layout, surface, paint } : c));
 
 /** The changes on the roads of today. */
 export interface Laid {
