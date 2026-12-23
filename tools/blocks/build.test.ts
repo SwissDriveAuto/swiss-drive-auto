@@ -5,7 +5,7 @@ import type { SwisstopoFiles } from '../map/sources.ts';
 import { gridFor } from '../map/world/quadtree.ts';
 import { blockBuildOptions, blockLayers, blockOrigin, filesRect } from './build.ts';
 
-const NO_FILES: SwisstopoFiles = { terrain: [], imagery: [], buildings: [], roads: [], addresses: [], boundaries: [], heightsNational: [] };
+const NO_FILES: SwisstopoFiles = { terrain: [], imagery: [], buildings: [], roads: [], addresses: [], boundaries: [], heightsNational: [], additions: [] };
 const B = parseBlockId('2592-1200');
 
 test('a block builds as one root tile of the world grid, origin at its centre', () => {

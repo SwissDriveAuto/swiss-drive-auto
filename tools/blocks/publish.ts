@@ -13,11 +13,11 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { CELL_SIZE, BLOCK_SIZE, parseBlockId } from '../lib/blocks.ts';
 import { isFormat } from '../lib/format-id.ts';
+import { creditsIn, mergeAttributions } from '../lib/credits.ts';
+import { currentCredits, lacksOpenRoads, OPEN_DATA_COLLECTION, OSM_CREDIT, osmDatasets, surveyDatasets, termsOf, withOsmCredit, withSurveyCredits, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
 import { packageFile } from '../lib/package-path.ts';
-import { mergeAttributions } from '../lib/credits.ts';
-import { currentCredits, lacksOpenRoads, surveyDatasets, termsOf, withSurveyCredits, WORLDCOVER_CREDIT, type SourceTerms } from '../lib/source-terms.ts';
 import { contentTypeFor, immutableCacheControl, type ObjectWriter } from '../storage/types.ts';
-import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type SurveyRecord, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
+import { TILE_FLAG_GROUND, TILE_FLAG_IMAGERY_HIGH, TILE_FLAG_IMAGERY_LOW, WORLD_FORMAT, type OsmRecord, type SurveyRecord, type WorldLayer, type WorldManifest } from '../map/world/types.ts';
 import { BLOCK_INDEX_FORMAT, BLOCK_INDEX_VERSION, CATALOG_FORMAT, CATALOG_KEY, CATALOG_VERSION, checkBlockIndex, checkCatalog, fileKey, indexKey, type BlockIndex, type Catalog, type Credits, type IndexedFile, type LayerLicence } from './publish-format.ts';
 import { publishedRaceBuild } from '../map/world/race-build.ts';
 import { PLACES_FORMAT, type PlacesFile } from '../map/world/nav-format.ts';
@@ -26,10 +26,10 @@ import { buildPlaceOverview, PLACE_OVERVIEW_PATH, type PlaceOverview, type Place
 export { buildPlaceOverview, OVERVIEW_PLACE_KINDS, PLACE_OVERVIEW_ORIGIN, PLACE_OVERVIEW_PATH, placesInFrame, type PlaceOverview } from './place-overview.ts';
 
 /** The layers of a world package a publish can include (manifest keys). */
-export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address'] as const;
+export const LAYERS = ['terrain', 'ground', 'imagery', 'buildings', 'buildingsFar', 'roads', 'roadLines', 'map', 'tunnels', 'address', 'objects'] as const;
 export type Layer = (typeof LAYERS)[number];
-/** Published unless asked otherwise: everything except the aerial imagery and the address layer. */
-export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address');
+/** Published unless asked otherwise: everything except the aerial imagery, the address layer and the street objects of OpenStreetMap (#58). */
+export const DEFAULT_LAYERS: readonly Layer[] = LAYERS.filter((l) => l !== 'imagery' && l !== 'address' && l !== 'objects');
 
 /**
  * Every top-level field of a world manifest and what the publisher does with
@@ -52,6 +52,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   sources: 'keep', // race stamps are made from it; credits
   attribution: 'keep',
   survey: 'keep', // the layers not published are taken out (publishedSurvey); terms and credits
+  osm: 'keep', // as the survey (publishedOsm); terms, credit and licence
   terrain: 'layer',
   ground: 'layer',
   imagery: 'layer',
@@ -62,6 +63,7 @@ export const MANIFEST_FIELDS: Readonly<Record<string, 'keep' | 'layer' | 'drop'>
   map: 'layer',
   tunnels: 'layer',
   address: 'layer',
+  objects: 'layer',
   raceBuild: 'keep', // the groups of layers not published are taken out; race results name it
 };
 
@@ -125,6 +127,13 @@ function publishedSurvey(raw: unknown, layers: readonly Layer[]): SurveyRecord |
   return kept.length ? Object.fromEntries(kept) : undefined;
 }
 
+/** The record of the OpenStreetMap data in the published layers; a layer this publisher does not know keeps its entry. */
+function publishedOsm(raw: unknown, layers: readonly Layer[]): OsmRecord | undefined {
+  if (!isObject(raw) || !Object.values(raw).every((l) => Array.isArray(l) && l.every((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))) throw new Error('manifest: "osm" is not a list of dates per layer');
+  const kept = Object.entries(raw as OsmRecord).filter(([layer]) => layers.includes(layer as Layer) || !LAYERS.includes(layer as Layer));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
 /**
  * The manifest as published: only classified fields, layers not published
  * removed, the imagery flags of terrain tiles cleared without the imagery.
@@ -156,6 +165,18 @@ export function sanitizeManifest(raw: unknown, layers: readonly Layer[]): { mani
     const attribution = typeof out.attribution === 'string' ? out.attribution : '© swisstopo';
     const credits = withSurveyCredits(attribution, survey);
     if (credits !== attribution) changed.push('attribution: the credits of the cadastral survey added');
+    out.attribution = credits;
+  }
+  if (out.osm !== undefined) {
+    const osm = publishedOsm(out.osm, layers);
+    if (JSON.stringify(osm) !== JSON.stringify(out.osm)) changed.push('osm: the layers not published taken out');
+    if (osm) out.osm = osm;
+    else delete out.osm;
+    const attribution = typeof out.attribution === 'string' ? out.attribution : '© swisstopo';
+    // without the data its credit would be wrong, unless a source of the package is made of OpenStreetMap itself
+    const others = Array.isArray(out.sources) && (out.sources as WorldManifest['sources']).some((s) => s.collection === OPEN_DATA_COLLECTION);
+    const credits = osm || others ? withOsmCredit(attribution, osm) : creditsIn(attribution).filter((c) => c !== OSM_CREDIT).join('; ');
+    if (credits !== attribution) changed.push(`attribution: the credit of OpenStreetMap ${osm ? 'added' : 'taken out'}`);
     out.attribution = credits;
   }
   if (typeof out.attribution === 'string') {
@@ -204,7 +225,7 @@ export function manifestFiles(m: WorldManifest): Map<Layer, string[]> {
     const sets = [['low', TILE_FLAG_IMAGERY_LOW], ['high', TILE_FLAG_IMAGERY_HIGH]] as const;
     out.set('imagery', sets.flatMap(([set, flag]) => tiles.filter((t) => t[5] & flag).map(([level, x, y]) => fill(m.imagery!.files, { set, level, x, y }))));
   }
-  for (const k of ['buildings', 'buildingsFar', 'roads', 'roadLines'] as const) if (m[k]) out.set(k, layerFiles(m[k]));
+  for (const k of ['buildings', 'buildingsFar', 'roads', 'roadLines', 'objects'] as const) if (m[k]) out.set(k, layerFiles(m[k]));
   if (m.map) out.set('map', [...m.map.levels.flatMap((l) => l.tiles.map(([x, y]) => fill(l.files, { x, y }))), m.map.graph, m.map.places, ...(m.map.border ?? [])]);
   if (m.tunnels) out.set('tunnels', [...m.tunnels.files]);
   if (m.address) out.set('address', m.address.tiles.map(([x, y]) => fill(m.address!.files, { x, y })));
@@ -227,27 +248,33 @@ const LOCAL_FILES: Record<string, string> = { 'build-state.json': 'build state (
  * The share-alike licences of the published layers. A layer that holds any data of such a source is under its licence as
  * a whole. In a block with OpenStreetMap roads or buildings that is every layer but the aerial imagery: the terrain is
  * fitted to the roads and cleared of the buildings, the tunnels follow the roads, and the ground, the map and the
- * address line are made from both.
+ * address line are made from both. OpenStreetMap data added to a block of other sources (`osm` of the manifest) puts
+ * only the layers named there under it.
  */
-export function layerLicences(sources: readonly SourceTerms[], published: readonly Layer[]): LayerLicence[] {
-  const layers = published.filter((l) => l !== 'imagery');
-  const licences = new Map(sources.flatMap((s) => (s.shareAlike ? [[s.shareAlike.licence, s.shareAlike] as const] : [])));
-  return layers.length ? [...licences.values()].map((l) => ({ ...l, layers: [...layers], tools: TOOLS_URL })) : [];
+export function layerLicences(sources: readonly SourceTerms[], published: readonly Layer[], osm?: OsmRecord): LayerLicence[] {
+  const all = published.filter((l) => l !== 'imagery');
+  const added = published.filter((l) => Object.hasOwn(osm ?? {}, l));
+  const licences = new Map<string, LayerLicence>();
+  for (const [list, layers] of [[sources, all], [osmDatasets(osm).flatMap((d) => termsOf(d)!), added]] as const)
+    for (const { shareAlike: l } of list) if (l && layers.length && !licences.has(l.licence)) licences.set(l.licence, { ...l, layers: [...layers], tools: TOOLS_URL });
+  return [...licences.values()];
 }
 
 /** The credits of a block's index: every source must have known terms and its credit in the manifest's attribution. */
 function creditsOf(m: WorldManifest, published: readonly Layer[]): Credits {
-  const datasets = [...(m.sources ?? []).map((s) => ({ dataset: s.dataset, collection: s.collection, dates: [...s.dates] })), ...surveyDatasets(m.survey)];
+  const datasets = [...(m.sources ?? []).map((s) => ({ dataset: s.dataset, collection: s.collection, dates: [...s.dates] })), ...surveyDatasets(m.survey), ...osmDatasets(m.osm)];
   const unknown = datasets.filter((d) => !termsOf(d));
   if (unknown.length) throw new Error(`no terms of use known for the source(s) ${unknown.map((d) => `${d.dataset} (${d.collection})`).join(', ')}: read them and add them to tools/lib/source-terms.ts`);
   const sources = [...new Set(datasets.flatMap((d) => termsOf(d)!))];
+  // the sources the whole package is made from, without the data added to single layers
+  const own = [...new Set((m.sources ?? []).flatMap((d) => termsOf(d)!))];
   const attribution = m.attribution || '© swisstopo';
   // the layers made from the roads file, whose source an older build may have left out; and no source that says share-alike by itself
   const fromRoads = published.filter((l) => ['ground', 'roads', 'roadLines', 'map', 'tunnels', 'address'].includes(l));
-  if (lacksOpenRoads(m) && (fromRoads.length || !sources.some((s) => s.shareAlike))) throw new Error(`the manifest names open data or OpenStreetMap, but not whether ${fromRoads.join(', ') || 'the terrain'} holds OpenStreetMap data: build the block again (npm run blocks -- build), which writes its sources anew`);
+  if (lacksOpenRoads(m) && (fromRoads.length || !own.some((s) => s.shareAlike))) throw new Error(`the manifest names open data or OpenStreetMap, but not whether ${fromRoads.join(', ') || 'the terrain'} holds OpenStreetMap data: build the block again (npm run blocks -- build), which writes its sources anew`);
   const uncredited = [...new Set(datasets.flatMap((d) => termsOf(d)!.filter((s) => !s.credited(attribution, d.dates))))];
   if (uncredited.length) throw new Error(`the manifest's attribution lacks the credit of ${uncredited.map((s) => `${s.name} ("${s.credit}")`).join(', ')}: import the open data again (npm run osm:import) and build the block again`);
-  const licences = layerLicences(sources, published);
+  const licences = layerLicences(own, published, m.osm);
   return { attribution, datasets, terms: [...new Set(sources.flatMap((s) => s.terms))], ...(licences.length ? { licences } : {}) };
 }
 

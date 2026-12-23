@@ -53,7 +53,7 @@ export function filesRect(b: Block): Rect {
 }
 
 /** The world build options of one block. */
-export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
+export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
   return {
     files: o.files,
     origin: blockOrigin(o.block),
@@ -61,6 +61,7 @@ export function blockBuildOptions(o: { block: Block; cells: string[]; files: Swi
     region: o.cells,
     out: path.join(o.mapDir, o.block.id),
     layers: blockLayers(o.aerial),
+    ...(o.osm ? { osm: true } : {}),
     ...(o.jobs !== undefined ? { jobs: o.jobs } : {}),
     ...(o.dryRun ? { dryRun: true } : {}),
     ...(o.log ? { log: o.log } : {}),
@@ -77,7 +78,7 @@ export async function readBlockState(dir: string): Promise<BlockState | undefine
 }
 
 /** Builds the selected blocks one after the other; returns the ids that failed. */
-export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
+export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
   const failed: string[] = [];
   for (const [i, s] of selected.entries()) {
     const dir = path.join(o.mapDir, s.block.id);
@@ -91,7 +92,12 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
       failed.push(s.block.id);
       continue;
     }
-    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
+    if (o.osm && files.additions.every((a) => a.rect.minE !== s.block.e || a.rect.minN !== s.block.n) && !files.open) {
+      o.log(`block ${s.block.id}: no OpenStreetMap additions, skipped (npm run blocks -- osm-cut first, or build without --osm)`);
+      failed.push(s.block.id);
+      continue;
+    }
+    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.osm ? { osm: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
     if (o.dryRun) continue;
     if (res.run.failed.length || res.run.left > 0) {
       failed.push(s.block.id);

@@ -15,6 +15,7 @@
  *   colours, plus the boxes for the far tiles (cache).
  * - `roads-tile`: the road mesh and the centreline file of one road tile.
  * - `far`: one far-building tile of boxes.
+ * - `objects`: the crossings, lamps and other single objects of one road tile (objects.ts).
  * - `ground`: the land-cover image of one terrain tile (ground.ts).
  * - `nav`: the road graph and the place index of the whole area (navmap.ts).
  * - `border`: the national border of the whole area, for the minimap.
@@ -27,7 +28,7 @@
  *   shards for the road tiles outside the region; `address-national` the
  *   location line's tiles along them.
  */
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { pad, pointsBox, type Rect } from '../../lib/geometry.ts';
@@ -46,14 +47,18 @@ import { buildRoadNetwork, fitTerrainToRoads, ownHeights, skirtDepths, type NetL
 import { CONNECTOR_REACH } from '../road-connectors.ts';
 import { STRUCTURE_REACH } from '../road-heights.ts';
 import { SHIFT_REACH, SPLIT_REACH } from '../road-shift.ts';
-import { clipPolyline, coverBuried, readRoads, roadsOf } from '../roads.ts';
+import { clipPolyline, coverBuried, readRoads, ROADS_TABLE, roadsOf } from '../roads.ts';
 import type { RasterTile, SourceFile } from '../sources.ts';
 import { TerrainPosts, type Origin } from '../terrain.ts';
 import type { BuildingExtras } from '../types.ts';
 import { inRects, tunnelPortals } from '../tunnel-portals.ts';
 import { extractFirstEntry } from '../zip.ts';
 import { gzipSync } from 'node:zlib';
+import { ADDITIONS_MARGIN, readObjects } from '../../osm-additions/format.ts';
+import { featuresInRect, parseGpkg, parseGpkgLines } from '../geopackage.ts';
 import { groundTile } from './ground.ts';
+import { placeObjects } from './objects.ts';
+import { OBJECTS_FILES, OBJECTS_FORMAT, OBJECTS_VERSION, type ObjectsFile } from './objects-format.ts';
 import { encodeGround } from './ground-format.ts';
 import { applyFill, fillHoles, readFill, writeFill, type FillField } from './fill.ts';
 import { Mosaic } from './mosaic.ts';
@@ -108,6 +113,7 @@ export type JobDef =
   | { kind: 'border' }
   | { kind: 'map'; id: string; rect: Rect; grid: { originE: number; originN: number }; national?: boolean }
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
+  | { kind: 'objects'; id: string; rect: Rect; shard: string; additions: { file: string; date: string }[] }
   | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; boxes: string[] };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
@@ -191,6 +197,8 @@ export async function runJob(def: JobDef, ctx: JobContext): Promise<JobResult> {
       return farJob(def, ctx);
     case 'ground':
       return groundJob(def, ctx);
+    case 'objects':
+      return objectsJob(def, ctx);
     case 'nav':
       return navJob(def, ctx);
     case 'address':
@@ -925,6 +933,36 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     minY: Math.min(...b.map((x) => x.min[1])),
     maxY: Math.max(...b.map((x) => x.max[1])),
   };
+}
+
+// ------------------------------------------------------------------ objects
+
+/** What a tile's lines and buildings are read around it, m: farther than an object is moved. */
+const OBJECTS_REACH = ADDITIONS_MARGIN + 10;
+
+async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobContext): Promise<JobResult> {
+  const file = OBJECTS_FILES.replace('{x}_{y}', def.id);
+  const around = pad(def.rect, ADDITIONS_MARGIN);
+  // (areas overlap by their margins)
+  const mapped = new Map(def.additions.flatMap((a) => readObjects(a.file, around)).map((o) => [`${o.kind} ${o.osm}`, o]));
+  const objects = [...mapped.values()];
+  const dates = [...new Set(def.additions.map((a) => a.date))].sort();
+  const gpkg = objects.length && ctx.roadsFile ? await extractFirstEntry(ctx.roadsFile.file) : undefined;
+  const named = new Set(objects.flatMap((o) => o.uuid ?? []));
+  const sources = new Map<string, [number, number][][]>();
+  if (gpkg && named.size)
+    for (const row of featuresInRect(gpkg, ROADS_TABLE, ['uuid'], pad(def.rect, OBJECTS_REACH)) as { uuid: string; geom: Uint8Array }[])
+      if (named.has(row.uuid)) sources.set(row.uuid, parseGpkgLines(row.geom).map((l) => Array.from({ length: l.length / 3 }, (_, i) => [l[i * 3]!, l[i * 3 + 1]!])));
+  const buildings = gpkg ? featuresInRect(gpkg, 'tlm_bauten_gebaeude_footprint', [], pad(def.rect, OBJECTS_REACH), 'geom', { optional: true }).flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons) : [];
+  const r = placeObjects({ rect: def.rect, origin: ctx.origin, objects, lines: (await loadShards([def.shard])).lines, sources, buildings });
+  if (!r.objects.length) {
+    // one from an earlier build
+    await rm(path.join(ctx.out, file), { force: true });
+    return { files: [], bytes: 0, objects: 0, counts: r.counts, dates };
+  }
+  const json = JSON.stringify({ format: OBJECTS_FORMAT, version: OBJECTS_VERSION, objects: r.objects } satisfies ObjectsFile);
+  await put(path.join(ctx.out, file), json);
+  return { files: [file], bytes: Buffer.byteLength(json), objects: r.objects.length, minY: 0, maxY: 0, counts: r.counts, dates };
 }
 
 // ------------------------------------------------------------------ far buildings
