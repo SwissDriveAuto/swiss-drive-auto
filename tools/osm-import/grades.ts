@@ -19,6 +19,9 @@
  *    as far as that allows, and the road under it down by what is still
  *    missing (the map build digs its cutting). Both take the roads they meet
  *    with them, at the same grade.
+ * 4. **One surface:** bridges of one layer whose lanes touch (a fork, the lanes
+ *    of a customs yard) keep nearly the same height where they run side by side
+ *    or cross without a node, so a car can change from one to the other.
  */
 import type { Row } from './features.ts';
 import { keyOf } from './joins.ts';
@@ -40,6 +43,12 @@ const TOLERANCE = 0.01;
 const STEEPER = 200;
 /** A line is straight in height when no point lies further from it than this, m. */
 const STRAIGHT = 0.01;
+/** Bridges of one layer whose centre lines are this near are one surface, m, unless their heights are further apart than `ONE_LEVEL` m. */
+const BESIDE = 7;
+const ONE_LEVEL = 3;
+/** The cross slope of such a surface, and the spacing of the points where it is held, m. */
+const CROSS_SLOPE = 0.05;
+const BESIDE_STEP = 5;
 const CELL = 100;
 
 type P = readonly [number, number];
@@ -65,17 +74,20 @@ class Net {
   /** Per stretch the most the height may change along it, and its length, m. */
   readonly most: number[] = [];
   readonly length: number[] = [];
+  /** The links that are no stretches of road but hold two roads side by side at one height. */
+  readonly ties = new Set<number>();
 
   point(z: number): number {
     this.links.push([]);
     return this.z.push(z) - 1;
   }
 
-  join(a: number, b: number, length: number, grade: number): void {
+  join(a: number, b: number, length: number, grade: number): number {
     const link = this.most.push(length * grade) - 1;
     this.length.push(length);
     this.links[a]!.push({ to: b, link });
     this.links[b]!.push({ to: a, link });
+    return link;
   }
 
   /**
@@ -160,6 +172,8 @@ interface Road {
   own: boolean;
   /** Where it runs under a bridge, m along it (roads on the ground only). */
   under: number[];
+  /** It lies beside another bridge (`besides`), and has a point every `BESIDE_STEP` m for it. */
+  beside?: boolean;
 }
 
 const lengthOf = (r: Road): number => r.at.at(-1)!;
@@ -197,6 +211,63 @@ function follow(r: Road, ground: Ground): void {
   r.at = lengthsOf(r.line);
 }
 
+/** Two points of bridges side by side (their numbers on the lines), and the most their heights may differ, m. */
+interface Beside {
+  a: Road;
+  i: number;
+  b: Road;
+  j: number;
+  length: number;
+  most: number;
+}
+
+/** The points of bridges and ramps of one layer that lie side by side; their lines get the points for it. */
+function besides(roads: readonly Road[]): Beside[] {
+  const sampled = roads.map(({ line }) => {
+    const out: number[] = [];
+    for (let i = 0; i + 3 < line.length; i += 3) {
+      const [a, b] = [line.slice(i, i + 3), line.slice(i + 3, i + 6)];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) / BESIDE_STEP));
+      for (let k = 0; k < steps; k++) out.push(...a.map((v, c) => v + ((b[c]! - v) * k) / steps));
+    }
+    return [...out, ...line.slice(-3)];
+  });
+  const cell = (v: number): number => Math.floor(v / (BESIDE + BESIDE_STEP));
+  const grid = new Map<string, [number, number][]>();
+  sampled.forEach((l, r) => {
+    for (let i = 0; i < l.length; i += 3) {
+      const k = `${cell(l[i]!)},${cell(l[i + 1]!)}`;
+      grid.set(k, [...(grid.get(k) ?? []), [r, i / 3]]);
+    }
+  });
+  const out: Beside[] = [];
+  sampled.forEach((l, r) => {
+    for (let i = 0; i < l.length; i += 3) {
+      const [e, n, h] = [l[i]!, l[i + 1]!, l[i + 2]!];
+      const [from, to] = [Math.max(0, i - 3), Math.min(l.length - 3, i + 3)];
+      const [de, dn] = [l[to]! - l[from]!, l[to + 1]! - l[from + 1]!];
+      const d = Math.hypot(de, dn) || 1;
+      for (let x = cell(e) - 1; x <= cell(e) + 1; x++)
+        for (let y = cell(n) - 1; y <= cell(n) + 1; y++)
+          for (const [q, j] of grid.get(`${x},${y}`) ?? []) {
+            if (q === r || (roads[q]!.row.layer ?? 0) !== (roads[r]!.row.layer ?? 0)) continue;
+            const o = sampled[q]!.slice(j * 3, j * 3 + 3);
+            const along = Math.abs((o[0]! - e) * de + (o[1]! - n) * dn) / d;
+            const side = Math.abs((o[0]! - e) * dn - (o[1]! - n) * de) / d;
+            // (in line after a shared node it is the next stretch of the same road)
+            if (along > BESIDE_STEP / 2 || side > BESIDE || (side < 1 && roads[q]!.ends.some((k) => roads[r]!.ends.includes(k))) || Math.abs(o[2]! - h) > ONE_LEVEL) continue;
+            out.push({ a: roads[r]!, i: i / 3, b: roads[q]!, j, length: Math.max(TOLERANCE, Math.hypot(along, side)), most: side * CROSS_SLOPE + along * Math.max(maxGrade(roads[r]!.row), maxGrade(roads[q]!.row)) });
+          }
+    }
+  });
+  for (const r of new Set(out.flatMap(({ a, b }) => [a, b]))) {
+    r.line = sampled[roads.indexOf(r)]!;
+    r.at = lengthsOf(r.line);
+    r.beside = true;
+  }
+  return out;
+}
+
 /**
  * The road rows with the bridges, and the roads near and under them, no
  * steeper than `maxGrade`. `rails`: the railway rows a bridge must clear.
@@ -216,6 +287,8 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
   const crossed = crossings([...roads.values()], rails);
   for (const { lower, sLower } of crossed) if (lower && !lower.own) lower.under.push(sLower);
   for (const r of roads.values()) if (r.under.length) follow(r, ground);
+
+  const pairs = besides([...roads.values()].filter((r) => r.own));
 
   // ---- the distance of the nodes along the roads from the next bridge or ramp, or from where they are under one
   const roadsAt = new Map<string, Road[]>();
@@ -256,7 +329,7 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
       }
       return p;
     };
-    const straight = r.own && isStraight(r);
+    const straight = r.own && !r.beside && isStraight(r);
     const inner = straight ? [] : at.slice(1, -1).map((s, k) => {
       const p = net.point(line[k * 3 + 5]!);
       const away = Math.min((near.get(ends[0]) ?? Infinity) + s, (near.get(ends[1]) ?? Infinity) + whole - s, ...r.under.map((u) => Math.abs(u - s)));
@@ -268,6 +341,7 @@ export function limitGrades(rows: readonly Row[], rails: readonly Row[], ground:
     pointsOf.set(r, { points, at: stations });
     for (let k = 1; k < points.length; k++) net.join(points[k - 1]!, points[k]!, Math.max(TOLERANCE, stations[k]! - stations[k - 1]!), maxGrade(r.row));
   }
+  for (const { a, i, b, j, length, most } of pairs) net.ties.add(net.join(pointsOf.get(a)!.points[i]!, pointsOf.get(b)!.points[j]!, length, most / length));
   /** How low and how high each point may go. */
   const bound = (move: number): Map<number, number> => new Map(net.z.map((v, p) => [p, pins.has(p) ? v : v + move]));
   const [lowest, highest] = [bound(-MOST_MOVE), bound(MOST_MOVE)];
@@ -325,6 +399,14 @@ function steeper(net: Net, lowest: ReadonlyMap<number, number>, highest: Readonl
     const rise = height - highest.get(q)!;
     // (a way that an earlier pair made steeper already is looked at again in the next pass)
     if (links.reduce((s, l) => s + net.most[l]!, 0) >= rise - 1e-6) continue;
+    // two roads side by side come apart before a road gets steeper
+    const ties = links.filter((l) => net.ties.has(l));
+    if (ties.length) {
+      const more = (rise - links.reduce((s, l) => s + net.most[l]!, 0)) / ties.length + 1e-6;
+      for (const l of ties) net.most[l] = net.most[l]! + more;
+      found = true;
+      continue;
+    }
     // the flattest stretches first, up to the one grade that is enough
     links.sort((a, b) => net.most[a]! / net.length[a]! - net.most[b]! / net.length[b]!);
     let [length, left] = [0, rise - links.reduce((s, l) => s + net.most[l]!, 0)];

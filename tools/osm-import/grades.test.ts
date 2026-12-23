@@ -90,3 +90,34 @@ test('between two heights that cannot change a road is evenly as steep as it mus
   assert.deepEqual([a[2], b.at(-1)], [0, 10]);
   assert.ok(Math.abs(a.at(-1)! - 2.5) < 0.01, `${a.at(-1)}`);
 });
+
+/** The height of a line where it is nearest to a place. */
+const heightAt = (l: readonly number[], e: number, n: number): number => {
+  let [least, h] = [Infinity, NaN];
+  for (let i = 0; i < l.length; i += 3) if (Math.hypot(l[i]! - e, l[i + 1]! - n) < least) [least, h] = [Math.hypot(l[i]! - e, l[i + 1]! - n), l[i + 2]!];
+  return h;
+};
+
+test('two bridges of one layer that cross without a node have one height there', () => {
+  // the lanes of a customs yard on one wide bridge; one of them starts 2 m higher
+  const ground: Ground = () => 90;
+  const rows = [row([0, 0, 100, 100, 0, 100], { ...MOTORWAY, ...BRIDGE }), row([0, -20, 102, 100, 20, 102], { ...MOTORWAY, ...BRIDGE })];
+  const [a, b] = limitGrades(rows, [], ground).map((r) => r.line!) as [number[], number[]];
+  assert.ok(Math.abs(heightAt(a, 50, 0) - heightAt(b, 50, 0)) < 0.2, `${heightAt(a, 50, 0)} and ${heightAt(b, 50, 0)}`);
+  assert.ok(steepest(a) <= MAX_GRADE.motorway + 1e-6 && steepest(b) <= MAX_GRADE.motorway + 1e-6);
+  // over each other, they stay as they are
+  const over = [rows[0]!, { ...rows[1]!, layer: 2, line: [0, -20, 106, 100, 20, 106] }];
+  limitGrades(over, [], ground).forEach((r, i) => assert.equal(r, over[i]));
+});
+
+test('an exit leaves a motorway bridge at the height of the motorway', () => {
+  // the motorway goes down to a fixed height, the exit goes up over a road; they part slowly
+  const ground: Ground = () => 94;
+  const motorway = row([0, 0, 101, 60, 0, 98], { ...MOTORWAY, ...BRIDGE });
+  const exit = row([0, 0, 101, 60, 20, 103], { ...MOTORWAY, objektart: 'Ausfahrt', ...BRIDGE });
+  const [a, b] = limitGrades([motorway, exit], [], ground, (node) => node === keyOf(0, 0) || node === keyOf(60, 0)).map((r) => r.line!) as [number[], number[]];
+  // 15 m from the fork the exit is 5 m beside the motorway
+  assert.ok(Math.abs(heightAt(a, 15, 0) - heightAt(b, 15, 5)) < 0.4, `${heightAt(a, 15, 0)} and ${heightAt(b, 15, 5)}`);
+  assert.deepEqual([a[2], a.at(-1)], [101, 98]);
+  assert.ok(steepest(b) <= MAX_GRADE.motorway + 1e-6);
+});
