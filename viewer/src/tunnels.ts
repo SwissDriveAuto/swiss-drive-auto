@@ -10,20 +10,23 @@
  *   every mouth. The terrain materials discard what lies in the opening boxes
  *   of the portals near the camera (the nearest MAX_BOXES, within
  *   OPEN_RADIUS, and only where the tube is loaded, so a hole never shows the
- *   sky): one set of shared uniforms, updated each frame. The terrain's
+ *   sky), and the tubes behind a node where such an opening ends: one set of
+ *   shared uniforms, updated each frame. The terrain's
  *   collision ignores the same boxes, and no trees grow in them or in front
  *   of a head wall.
  * - **Collision** (a part named `tunnels`): the deck in the tubes and the
  *   collars is the ground; the walls, the arch and the head walls stop the
- *   walker, the car and the chase camera.
+ *   walker, the car and the chase camera. Tubes that meet are one space
+ *   (tunnel-joints.ts), for the picture and for the collision.
  */
 import { Group, Vector4, type Material, type Mesh, type MeshBasicMaterial, type Vector3 } from 'three';
-import { collarDeck, collarOf, collarSlab, insideMouth, insideOpening, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
+import { collarDeck, collarOf, collarSlab, insideOpening, MAX_OPEN, mergeMouths, OPENING_BELOW, portalLocal, portalPush, portalSection, TUNNELS_FORMAT, wingOf, type OpeningBox, type TunnelPortal, type TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { RoadLinesFile } from '../../tools/map/types.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { Level, RoadNetwork, Segment } from './roadnet.ts';
+import type { Extent, Level, RoadNetwork, Segment } from './roadnet.ts';
 import type { NightUniforms } from './headlights.ts';
-import { portalGeometry, tubeGeometry, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
+import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, opensAt, spacePush, type Cover, type Tube } from './tunnel-joints.ts';
+import { portalSteps, tubeSteps, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
 
@@ -33,7 +36,17 @@ export const MAX_BOXES = 32;
 export const OPEN_RADIUS = 2000;
 /** Collars and head walls are built within this distance of the camera (and dropped beyond 1.5 times it), m. */
 const MOUTH_RADIUS = 2500;
+/** Tubes nearer than this are built before the mouths, m. */
+const NEAR_TUBES = 500;
 const CELL = 1000;
+/** The ground in the tubes behind a mouth is looked at again after this many updates. */
+const GROUND_AGE = 60;
+/** Nothing grows this near to an opening in the ground, m. */
+const ROOTS = 1;
+/** Whether two mouths open to the same side (not towards each other over a gap between two tunnels). */
+const sideBySide = (p: TunnelPortal, q: TunnelPortal) => p.dx * q.dx + p.dz * q.dz > 0;
+/** Tubes and mouths this near to a mouth can be one bore with it, m. */
+const NEAR_MOUTH = 40;
 
 /** Checks a parsed tunnels file. */
 export function checkTunnels(json: unknown): TunnelsFile {
@@ -112,8 +125,26 @@ export function boxDistance(b: OpeningBox, x: number, z: number): number {
   return Math.max(along, across, 0);
 }
 
-interface Mouths {
-  mesh: Mesh;
+/** A mesh, and the work on the one that replaces it (the old one stays until then). */
+interface Built {
+  mesh?: Mesh;
+  build?: ReturnType<typeof tubeSteps>;
+}
+
+interface Mouths extends Built {
+  /** A tile beside them came or went: built again near the camera. */
+  stale: boolean;
+}
+
+/** The tubes of a loaded centreline tile. */
+interface Tile extends Built {
+  tubes: Tube[];
+  /** What lies past the tubes' ends that have neither a mouth nor another tube. */
+  onward: Cover[];
+  /** The tubes that a mouth's opening ends at though the ground may go on in them, and the openings along them. */
+  opened: { t: Tube; k: 0 | 1; boxes: OpeningBox[]; age: number }[];
+  /** Bounds of its tubes, world x/z. */
+  box: Extent;
 }
 
 export class Tunnels {
@@ -123,9 +154,7 @@ export class Tunnels {
   private portals: TunnelPortal[] = [];
   /** Portal indices per CELL m cell of their position. */
   private readonly grid = new Map<string, number[]>();
-  private readonly tubes = new Map<string, Mesh>();
-  /** The loaded centreline tiles, to build their tubes again when the portals arrive. */
-  private readonly files = new Map<string, RoadLinesFile>();
+  private readonly tiles = new Map<string, Tile>();
   private readonly mouths = new Map<string, Mouths>();
   /** The opening boxes in use (the shader's and the collision's). */
   private active: OpeningBox[] = [];
@@ -149,10 +178,7 @@ export class Tunnels {
     this.portals = mergeMouths(files.flatMap((f) => f.portals));
     this.grid.clear();
     // mouths built from the old portals (a joined block's portal may merge with one shown): built again near the camera
-    for (const m of this.mouths.values()) {
-      m.mesh.removeFromParent();
-      m.mesh.geometry.dispose();
-    }
+    for (const m of this.mouths.values()) this.dropMesh(m);
     this.mouths.clear();
     this.portals.forEach((p, i) => {
       const k = this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
@@ -160,8 +186,8 @@ export class Tunnels {
       if (list) list.push(i);
       else this.grid.set(k, [i]);
     });
-    // the tubes next to a merged mouth depend on the portals: build the loaded ones again
-    if (this.portals.some((p) => p.reach)) for (const [id, file] of this.files) this.buildTile(id, file);
+    // the tubes next to a mouth depend on the portals: build the loaded ones again
+    for (const t of this.tiles.values()) this.buildTile(t);
   }
 
   get portalCount(): number {
@@ -182,46 +208,89 @@ export class Tunnels {
 
   /** The tubes of a loaded road centreline tile. */
   addTile(id: string, file: RoadLinesFile): void {
-    this.files.set(id, file);
-    this.buildTile(id, file);
+    this.removeTile(id);
+    const tubes = joinTubes(file.lines);
+    if (!tubes.length) return;
+    const boxes = tubes.map((t) => t.box);
+    const tile: Tile = { tubes, onward: [], opened: [], box: { minX: Math.min(...boxes.map((b) => b.minX)), maxX: Math.max(...boxes.map((b) => b.maxX)), minZ: Math.min(...boxes.map((b) => b.minZ)), maxZ: Math.max(...boxes.map((b) => b.maxZ)) } };
+    this.tiles.set(id, tile);
+    this.buildTile(tile);
+    this.dropMouths(tile.box);
   }
 
-  /** The tile's tubes, without the walls the collar of a merged mouth encloses. */
-  private buildTile(id: string, file: RoadLinesFile): void {
-    this.removeMesh(id);
-    const g = tubeGeometry(file.lines, (x, y, z) => this.inMouth(x, y, z));
-    if (!g) return;
-    const m = tunnelMesh(g, this.material, `tunnels/${id}`);
-    this.tubes.set(id, m);
-    this.root.add(m);
+  /** The tile's tubes, without the walls that the collar of a mouth encloses. */
+  private buildTile(tile: Tile): void {
+    const collars: Cover[] = [];
+    const { minX, maxX, minZ, maxZ } = tile.box;
+    for (const p of this.portals) if (!p.closed && p.x > minX - NEAR_MOUTH && p.x < maxX + NEAR_MOUTH && p.z > minZ - NEAR_MOUTH && p.z < maxZ + NEAR_MOUTH) collars.push(collarCover(p));
+    tile.onward = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (goesOn(t, k, collars) ? [] : openEnd(t, k))));
+    const boxes: OpeningBox[] = [];
+    for (const p of this.portals) if (!p.closed && Math.abs(p.x - (minX + maxX) / 2) < (maxX - minX) / 2 + MAX_OPEN && Math.abs(p.z - (minZ + maxZ) / 2) < (maxZ - minZ) / 2 + MAX_OPEN) boxes.push(...p.openings);
+    tile.opened = tile.tubes.flatMap((t) => ([0, 1] as const).flatMap((k) => (opensAt(t, k, boxes) ? { t, k, boxes: [], age: 0 } : [])));
+    tile.build = tubeSteps(tile.tubes, collars);
   }
 
-  /** Whether a point lies inside the collar of a merged mouth near it. */
-  private inMouth(x: number, y: number, z: number): boolean {
-    let hit = false;
-    this.near(x, z, 60, (p) => {
-      if (!hit && p.reach && insideMouth(p, x, y, z)) hit = true;
-    });
-    return hit;
+  /** Goes on with a mesh until `until` (performance.now), and shows it when it is done. */
+  private work(part: Built, name: string, until: number): void {
+    while (part.build && performance.now() < until) {
+      const r = part.build.next();
+      if (!r.done) continue;
+      this.dropMesh(part);
+      if (!r.value) return;
+      part.mesh = tunnelMesh(r.value, this.material, name);
+      this.root.add(part.mesh);
+    }
   }
 
   removeTile(id: string): void {
-    this.files.delete(id);
-    this.removeMesh(id);
+    const tile = this.tiles.get(id);
+    if (!tile) return;
+    this.dropMesh(tile);
+    this.tiles.delete(id);
+    this.dropMouths(tile.box);
   }
 
-  private removeMesh(id: string): void {
-    const m = this.tubes.get(id);
-    if (!m) return;
-    m.removeFromParent();
-    m.geometry.dispose();
-    this.tubes.delete(id);
+  private dropMesh(part: Built): void {
+    part.mesh?.removeFromParent();
+    part.mesh?.geometry.dispose();
+    delete part.mesh;
+    delete part.build;
+  }
+
+  /** Mouths next to a tile that came or went are built again near the camera: their walls leave its tubes open. */
+  private dropMouths(box: Extent): void {
+    for (const [k, m] of this.mouths) {
+      if (!this.grid.get(k)?.some((i) => {
+        const p = this.portals[i]!;
+        return p.x > box.minX - NEAR_MOUTH && p.x < box.maxX + NEAR_MOUTH && p.z > box.minZ - NEAR_MOUTH && p.z < box.maxZ + NEAR_MOUTH;
+      })) continue;
+      m.stale = true;
+    }
+  }
+
+  /** The other bores at a mouth: the loaded tubes, and the collars of the mouths beside it. */
+  private boresAt(p: TunnelPortal): Cover[] {
+    const out: Cover[] = [];
+    for (const { tubes, box } of this.tiles.values()) {
+      if (p.x < box.minX - NEAR_MOUTH || p.x > box.maxX + NEAR_MOUTH || p.z < box.minZ - NEAR_MOUTH || p.z > box.maxZ + NEAR_MOUTH) continue;
+      for (const t of tubes) if (t.stations.some((s, i) => Math.hypot(s.x - p.x, s.z - p.z) < NEAR_MOUTH + (t.stations[i + 1] ?? s).s - s.s)) out.push(t.cover);
+    }
+    return [...out, ...this.mouthsBeside(p).map((q) => collarCover(q))];
+  }
+
+  private mouthsBeside(p: TunnelPortal): TunnelPortal[] {
+    const out: TunnelPortal[] = [];
+    this.near(p.x, p.z, NEAR_MOUTH, (q) => {
+      if (q !== p && !q.closed && Math.hypot(q.x - p.x, q.z - p.z) < NEAR_MOUTH) out.push(q);
+    });
+    return out;
   }
 
   // ---------------------------------------------------------------- per frame
 
-  /** Chooses the openings and builds or drops the mouths near the camera at (x, z). */
-  update(x: number, z: number): void {
+  /** Chooses the openings and builds the tubes and the mouths near the camera at (x, z), for about `budgetMs` at a time. */
+  update(x: number, z: number, budgetMs = Infinity): void {
+    const until = performance.now() + budgetMs;
     // the boxes of the open portals whose tube is loaded, the nearest to the camera: a portal with many keeps its mouth, and the others theirs
     const open: { b: OpeningBox; d: number }[] = [];
     this.near(x, z, OPEN_RADIUS, (p) => {
@@ -230,32 +299,53 @@ export class Tunnels {
       if (!this.network.tubeAt(p.x + p.dx * 2, p.z + p.dz * 2, p.y + p.grade * 2 + 1)) return;
       for (const b of p.openings) open.push({ b, d: boxDistance(b, x, z) });
     });
+    // ... and on into the tubes behind a node, where the ground runs through them
+    for (const { opened, box } of this.tiles.values()) {
+      if (!opened.length || !meet(box, { minX: x, maxX: x, minZ: z, maxZ: z }, OPEN_RADIUS)) continue;
+      for (const o of opened) {
+        // (finer terrain may have come)
+        if (o.age-- <= 0) {
+          o.boxes = openingsAlong(o.t, o.k, this.terrainAt);
+          o.age = GROUND_AGE;
+        }
+        for (const b of o.boxes) open.push({ b, d: boxDistance(b, x, z) });
+      }
+    }
     const boxes = open.sort((a, b) => a.d - b.d).slice(0, MAX_BOXES).map((o) => o.b);
     this.active = boxes;
     setOpenings(this.uniforms, boxes);
-    this.updateMouths(x, z);
+    // the tubes around the camera first, then the mouths, then the tubes farther away
+    const todo = [...this.tiles].flatMap(([id, tile]) => (tile.build ? { id, tile, far: Math.max(tile.box.minX - x, x - tile.box.maxX, tile.box.minZ - z, z - tile.box.maxZ, 0) } : [])).sort((a, b) => a.far - b.far);
+    for (const { id, tile, far } of todo) if (far < NEAR_TUBES) this.work(tile, `tunnels/${id}`, until);
+    this.updateMouths(x, z, until);
+    for (const { id, tile } of todo) this.work(tile, `tunnels/${id}`, until);
   }
 
-  private updateMouths(x: number, z: number): void {
+  private updateMouths(x: number, z: number, until: number): void {
     const want = new Set<string>();
     for (let cx = Math.floor((x - MOUTH_RADIUS) / CELL); cx <= Math.floor((x + MOUTH_RADIUS) / CELL); cx++)
       for (let cz = Math.floor((z - MOUTH_RADIUS) / CELL); cz <= Math.floor((z + MOUTH_RADIUS) / CELL); cz++) {
         const k = this.key(cx, cz);
         if (!this.grid.has(k)) continue;
         want.add(k);
-        if (this.mouths.has(k)) continue;
-        const g = portalGeometry(this.grid.get(k)!.map((i) => this.portals[i]!));
-        if (!g) continue;
-        const mesh = tunnelMesh(g, this.material, `tunnels/portals/${k}`);
-        this.root.add(mesh);
-        this.mouths.set(k, { mesh });
+        let m = this.mouths.get(k);
+        if (!m) this.mouths.set(k, (m = { stale: true }));
+        if (m.stale && performance.now() < until) {
+          m.stale = false;
+          const portals = this.grid.get(k)!.map((i) => this.portals[i]!);
+          m.build = portalSteps(
+            portals,
+            (p) => this.boresAt(p),
+            (p) => this.mouthsBeside(p).filter((q) => sideBySide(p, q)).map((q) => collarCover(q, true)),
+          );
+        }
+        this.work(m, `tunnels/portals/${k}`, until);
       }
     for (const [k, m] of this.mouths) {
       const [cx, cz] = k.split(',').map(Number) as [number, number];
       const far = Math.max(Math.abs((cx + 0.5) * CELL - x), Math.abs((cz + 0.5) * CELL - z)) > MOUTH_RADIUS * 1.5;
       if (want.has(k) || !far) continue;
-      m.mesh.removeFromParent();
-      m.mesh.geometry.dispose();
+      this.dropMesh(m);
       this.mouths.delete(k);
     }
   }
@@ -300,7 +390,7 @@ export class Tunnels {
    */
   insides(x: number, z: number, r: number): OpeningBox[] {
     const segments: Segment[] = [];
-    this.network.forEachNear(x, z, r, (s) => void (s.tunnel && s.length > 1e-6 && segments.push(s)));
+    this.network.forEachTube(x, z, r, (s) => void (s.length > 1e-6 && segments.push(s)));
     const boxes = this.tubeBoxes(segments);
     this.near(x, z, r + 30, (p) => {
       if (p.closed) return;
@@ -380,14 +470,33 @@ export class Tunnels {
 
   /** Whether no tree may grow at (x, z): in a portal's opening or in front of its head wall. */
   blocked(x: number, z: number): boolean {
-    let hit = false;
+    // where the ground runs through a bore
+    const ground = this.terrainAt(x, z);
+    let hit = ground !== undefined && !!this.network.tubeAt(x, z, ground);
     this.near(x, z, 150, (p) => {
       if (hit || p.closed) return;
       const { a, u } = portalLocal(p, x, z);
       const hw = portalSection(p).halfWidth;
       if (a >= -collarOf(p) - 6 && a <= p.open + 2 && Math.abs(u) <= hw + wingOf(p) + 2) hit = true;
+      // the opening of a tunnel that bends goes on beside that strip
+      else hit = ground !== undefined && p.openings.some((b) => insideOpening([b[0], b[1], b[2], b[3], b[4] + ROOTS, b[5] + ROOTS, b[6], b[7], b[8], b[9]], x, ground, z));
     });
     return hit;
+  }
+
+  /** Where trees planted before a road tile was there may stand in its tubes: for each tube its bounds, and whether a tree there is `blocked`. */
+  growth(id: string): { box: Extent; blocked: (x: number, z: number) => boolean }[] {
+    return (this.tiles.get(id)?.tubes ?? []).map((t) => ({ box: t.box, blocked: (x, z) => !!t.cover(x, z) && this.blocked(x, z) }));
+  }
+
+  /** The same for the mouths of a file set after them. */
+  growthAt(file: TunnelsFile): { box: Extent; blocked: (x: number, z: number) => boolean }[] {
+    return file.portals
+      .filter((p) => !p.closed)
+      .map((p) => {
+        const r = Math.min(150, p.open + portalSection(p).halfWidth + wingOf(p) + 10);
+        return { box: { minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r }, blocked: (x, z) => this.blocked(x, z) };
+      });
   }
 
   // ---------------------------------------------------------------- collision and names
@@ -421,14 +530,35 @@ export class Tunnels {
         }
         // the walls stand in the ground under who is on a road over the tunnel
         const over = (deck: number, roadOnly: boolean) => this.network.coversTunnel(x, z, lo, this.terrainAt(x, z), deck, roadOnly);
-        const wall = this.network.tunnelPush(x, z, lo, hi, radius);
+        const portals: TunnelPortal[] = [];
+        this.near(x, z, 100, (p) => void (!p.closed && portals.push(p)));
+        // in the tubes and collars, which are one space: held by the walls around all of it
+        const rooms: Cover[] = [];
+        const onward: Cover[] = [];
+        const here = { minX: x, maxX: x, minZ: z, maxZ: z };
+        for (const { tubes, onward: ends, box } of this.tiles.values()) {
+          if (!meet(box, here, radius)) continue;
+          for (const t of tubes) if (meet(t.box, here, radius)) rooms.push(t.cover);
+          onward.push(...ends);
+        }
+        const ways = portals.filter((p) => Math.hypot(p.x - x, p.z - z) < NEAR_MOUTH).map((p) => ({ p, way: collarCover(p, true) }));
+        for (const { p } of ways) rooms.push(collarCover(p));
+        const free = (px: number, pz: number) => ways.some(({ way }) => inCover(way, px, pz, lo, radius)) || onward.some((o) => !!o(px, pz));
+        const held = rooms.length ? spacePush(rooms, x, z, lo, hi, radius, free) : 'outside';
+        if (held !== 'outside') return held && !over(held.deck, false) ? { x: held.x, z: held.z } : undefined;
+        // beside them, or in front of a mouth
+        const larger = (a: { x: number; z: number } | undefined, b: { x: number; z: number } | undefined) => (!a || (b && Math.hypot(b.x, b.z) > Math.hypot(a.x, a.z)) ? b : a);
+        // the way into a mouth is free of what belongs to the mouths beside it
+        const into = ways.filter(({ way }) => inCover(way, x, z, lo, radius)).map(({ p }) => p);
+        const wall = into.length ? undefined : this.network.tunnelPush(x, z, lo, hi, radius);
         // (a box may stand out of the ground beside it: its wall stops who is not over the concrete, but nobody on a road over it)
-        const free = wall && (wall.slab === undefined || lo - radius >= wall.slab ? over(wall.deck, false) : over(wall.deck, true));
-        let push: { x: number; z: number } | undefined = wall && !free ? { x: wall.x, z: wall.z } : undefined;
-        this.near(x, z, 100, (p) => {
+        const above = wall && (wall.slab === undefined || lo - radius >= wall.slab ? over(wall.deck, false) : over(wall.deck, true));
+        let push = wall && !above ? { x: wall.x, z: wall.z } : undefined;
+        for (const p of portals) {
+          if (!into.includes(p) && into.some((q) => sideBySide(p, q))) continue;
           const q = portalPush(p, x, z, lo, hi, radius);
-          if (q && !over(portalLocal(p, x, z).deck, true) && (!push || Math.hypot(q.x, q.z) > Math.hypot(push.x, push.z))) push = q;
-        });
+          if (q && !over(portalLocal(p, x, z).deck, true)) push = larger(push, q);
+        }
         return push;
       },
     };
@@ -457,13 +587,12 @@ export class Tunnels {
   }
 
   stats(): string {
-    return `tunnels: ${this.portals.length} portals, ${this.active.length} boxes open, ${this.tubes.size} tube tiles, ${this.mouths.size} mouth cells`;
+    return `tunnels: ${this.portals.length} portals, ${this.active.length} boxes open, ${this.tiles.size} tube tiles, ${this.mouths.size} mouth cells`;
   }
 
   dispose(): void {
-    for (const id of [...this.tubes.keys()]) this.removeTile(id);
-    this.files.clear();
-    for (const m of this.mouths.values()) m.mesh.geometry.dispose();
+    for (const id of [...this.tiles.keys()]) this.removeTile(id);
+    for (const m of this.mouths.values()) m.mesh?.geometry.dispose();
     this.mouths.clear();
     this.material.dispose();
   }
