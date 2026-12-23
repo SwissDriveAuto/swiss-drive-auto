@@ -43,9 +43,35 @@ function hasTwoLanes(l: RoadLine): boolean {
   return l.widthSource === undefined || l.width >= ONE_LANE;
 }
 
+/** A bore whose lanes OpenStreetMap does not count has those of the road of the same class and width that leads into it or goes on from it: the tunnel is no place where a lane begins. Along a chain of such lines too. */
+function countBores(lines: readonly RoadLine[]): void {
+  const key = (l: RoadLine, end: 0 | 1) => l.points.slice(end ? -3 : 0, end ? -1 : 2).map((v) => Math.round(v * 10)).join();
+  const isCarriageway = (l: RoadLine) => l.axisOffset !== 0 && l.surface === 'paved' && l.markings !== 'motorway';
+  const open = new Set(lines.filter((l) => l.tunnel && l.oneWay && isCarriageway(l) && !l.lanes));
+  if (!open.size) return;
+  const at = new Map<string, RoadLine[]>();
+  for (const l of lines) if (isCarriageway(l)) for (const end of [0, 1] as const) at.set(key(l, end), [...(at.get(key(l, end)) ?? []), l]);
+  for (let found = true; found; ) {
+    found = false;
+    for (const l of open) {
+      const next = ([0, 1] as const).flatMap((end) => {
+        const [o, ...more] = at.get(key(l, end))!.filter((q) => q !== l);
+        // (the bore of the other direction, or the other half of a road that splits, begins or ends at the same node too)
+        return o?.lanes && !more.length && key(o, end ? 0 : 1) === key(l, end) && !(o.lanes[0] && o.lanes[1]) && o.kind === l.kind && Math.abs(o.width - l.width) < 0.05 ? [o] : [];
+      })[0];
+      if (!next) continue;
+      l.lanes = next.lanes!;
+      l.markings = next.markings;
+      open.delete(l);
+      found = true;
+    }
+  }
+}
+
 /** Gives the tunnel lines (after `coverBuried`) their lanes and walls. Returns how many it widened, and how many are the bore of a carriageway. */
 export function layTunnelLanes(lines: RoadLine[]): { widened: number; bores: number } {
   const out = { widened: 0, bores: 0 };
+  countBores(lines);
   for (const l of lines) {
     if (l.tunnel && l.axisOffset !== 0) {
       l.walkway = BORE_WALKWAY;

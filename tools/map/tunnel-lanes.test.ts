@@ -117,6 +117,15 @@ describe('the two bores of a motorway', () => {
     assert.ok(Math.abs(half(-50, 300) - 4.95) < 0.01);
   });
 
+  it('have the lanes of the road in front of them where nobody counted theirs', () => {
+    const way = (points: number[][], over: Partial<RoadLine>) => fixtureRoad(points, { kind: 'Autostrasse', width: 9, axisOffset: 4, markings: 'lanes-edges', ...over });
+    const bore = { tunnel: true, oneWay: true };
+    const lines = [way([[0, 0], [100, 0]], bore), way([[100, 0], [200, 0]], bore), way([[200, 0], [300, 0]], { lanes: [1, 0], markings: 'edges' }), way([[0, 0], [100, -40]], bore), way([[100, -40], [200, -40]], { width: 11, lanes: [3, 0] })];
+    layTunnelLanes(lines);
+    assert.deepEqual(lines.map((l) => l.lanes), [[1, 0], [1, 0], [1, 0], undefined, [3, 0]]);
+    assert.deepEqual(lines.slice(0, 2).map((l) => l.markings), ['edges', 'edges']);
+  });
+
   it('keep their walls at the verge behind the place where a tunnel for both directions splits into them', () => {
     const tunnel = (points: number[][], over: Partial<RoadLine>) => fixtureRoad(points.map(([e, n]) => [e!, n!, 500]), { kind: 'Autostrasse', width: 9, tunnel: true, ...over });
     const lines = [tunnel([[-100, 0], [0, 0]], {}), tunnel([[0, 0], [40, 5], [100, 5]], { axisOffset: 4, oneWay: true }), tunnel([[0, 0], [40, -5], [100, -5]], { axisOffset: 4, oneWay: true })];
