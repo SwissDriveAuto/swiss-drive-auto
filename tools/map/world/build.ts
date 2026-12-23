@@ -620,7 +620,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const roadsSurvey = tlm && (layers.has('terrain') || layers.has('roads')) ? survey?.roads : (state.jobs.roads?.result.survey as SurveyRecord[string] | undefined);
   for (const j of jobs) {
     const from = j.kind === 'ground' ? survey?.roads : j.id === 'roads' || j.deps.includes('roads') ? roadsSurvey : undefined;
-    if (from) j.notes = { survey: from };
+    if (from) j.notes = { ...j.notes, survey: from };
   }
 
   const preview = previewJobs(jobs, state, out);
