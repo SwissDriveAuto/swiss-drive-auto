@@ -89,3 +89,50 @@ test('a failed read of the road graph is tried again when the world grows; a gro
   await nav.load();
   assert.ok(routeLength(nav)! > 900, `planned again on the grown roads: ${routeLength(nav)}`);
 });
+
+test('a road graph says which roads it has: the world as it was when its reading began, also when a later reading fails', async () => {
+  let fail = false;
+  // the world's squares are 1 km wide, one after the other
+  let squares = 1;
+  let open: (() => void) | undefined;
+  const source = {
+    fetch: async (file: string) => {
+      if (file !== map.graph) return json(places);
+      if (fail) throw new Error('no connection');
+      if (open === undefined) return json(small);
+      await new Promise<void>((r) => (open = r));
+      return json(grown);
+    },
+  } as TileSource;
+  const heard: ((x: number, z: number) => boolean)[] = [];
+  const nav = new Navigation({
+    ...host(source),
+    coverage: () => {
+      const now = squares;
+      return (x) => x < now * 1000;
+    },
+    onGraph: (_, covers) => heard.push(covers),
+  });
+  await nav.load();
+  squares = 2;
+  assert.deepEqual([heard[0]!(500, 0), heard[0]!(1500, 0)], [true, false], 'the ground of the second square is there, its roads are not');
+  const error = console.error;
+  console.error = () => {};
+  try {
+    fail = true;
+    nav.setWorld(map, NO_CREDITS);
+    await nav.load();
+  } finally {
+    console.error = error;
+  }
+  assert.equal(heard.length, 1, 'the old graph stays, with what it covers');
+  fail = false;
+  open = () => {};
+  nav.setWorld(map, NO_CREDITS);
+  const read = nav.load();
+  await new Promise((r) => setTimeout(r, 0));
+  squares = 3;
+  open();
+  await read;
+  assert.deepEqual([heard[1]!(1500, 0), heard[1]!(2500, 0)], [true, false], 'not the square that joined during the reading');
+});
