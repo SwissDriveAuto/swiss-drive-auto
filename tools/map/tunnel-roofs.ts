@@ -90,7 +90,8 @@ function coverOf(lines: readonly NetLine[], mouths: readonly { line: NetLine; at
     for (const { p, d, h } of collar)
       for (const u of [-1, -0.5, 0, 0.5, 1]) {
         const o = over([p[0] - d[1] * u * hw, p[1] + d[0] * u * hw], h, crossing);
-        if (o) road = Math.min(road, roomUnder(o, h));
+        // (one too low for any roof would only make the whole tunnel lower, and the collar would still reach into it)
+        if (o && roomUnder(o, h) >= LEAST_ROOM + BOX_SLAB + ROAD_COVER) road = Math.min(road, roomUnder(o, h));
       }
   }
   for (const l of lines) {
