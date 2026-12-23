@@ -15,6 +15,9 @@
  *   (road-connectors.ts). A ramp shares the edge of its carriageway on a
  *   taper, a line of its own that lies on the carriageway's surface; its
  *   start is a join of one end (square, no cap, nothing trimmed).
+ * - **Overlaps:** a ramp that still covers the edge of the road it joins, or
+ *   of another ramp of the same junction, stays on that road's surface until
+ *   the two part (road-overlaps.ts).
  * - **Junctions:** the ribbons meeting at a junction are trimmed back to
  *   where their edges meet the neighbouring ribbon's edge, and the hole is
  *   filled with one patch polygon (arm ends, the corner points between arms,

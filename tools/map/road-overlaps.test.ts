@@ -106,10 +106,10 @@ describe('roads that overlap where they join', () => {
   });
 
   it('gives two ramps that leave a junction side by side one surface', () => {
-    // both end on a street; they lean to opposite sides, as the ground does
+    // both end on a street; the hillside is steeper than a road leans
     const [a, b]: P[][] = [[[0, 0, 500], [60, 2, 500], [140, 2.5, 500], [300, 40, 500]], [[0, 0, 500], [60, -2, 500], [140, -2.5, 500], [300, -40, 500]]];
-    const roof = (_e: number, n: number): number => 500 - 0.04 * Math.abs(n - N);
-    const n = net([feature('6m Strasse', [[0, -200, 500], [0, 0, 500]]), feature('6m Strasse', [[0, 0, 500], [0, 200, 500]]), feature('Ausfahrt', a!), feature('Einfahrt', b!)], roof);
+    const hillside = (e: number, n: number): number => 500 + 0.15 * (n - N) * Math.min(1, Math.max(0, (e - E) / 40));
+    const n = net([feature('6m Strasse', [[0, -200, 500], [0, 0, 500]]), feature('6m Strasse', [[0, 0, 500], [0, 200, 500]]), feature('Ausfahrt', a!), feature('Einfahrt', b!)], hillside);
     const { worst, places } = steps(n, 'Einfahrt', 'Ausfahrt');
     assert.ok(places > 60, `they overlap (${places})`);
     assert.ok(worst < 0.1, `a step of ${worst.toFixed(2)} m`);
@@ -117,9 +117,9 @@ describe('roads that overlap where they join', () => {
 
   it('does not touch streets that leave a junction side by side', () => {
     const arms = (kind: string): RoadFeature[] => [feature('6m Strasse', [[0, -200, 500], [0, 0, 500]]), feature('6m Strasse', [[0, 0, 500], [0, 200, 500]]), feature(kind, [[0, 0, 500], [140, 2.5, 500], [300, 40, 500]]), feature('4m Strasse', [[0, 0, 500], [140, -2.5, 500], [300, -40, 500]])];
-    const roof = (_e: number, n: number): number => 500 - 0.04 * Math.abs(n - N);
-    const [street, ramp] = [steps(net(arms('6m Strasse'), roof), '4m Strasse', '6m Strasse').worst, steps(net(arms('Ausfahrt'), roof), '4m Strasse', 'Ausfahrt').worst];
-    assert.ok(street > 0.06 && ramp < 0.03, `${street.toFixed(2)} and ${ramp.toFixed(2)}`);
+    const hillside = (e: number, n: number): number => 500 + 0.15 * (n - N) * Math.min(1, Math.max(0, (e - E) / 40));
+    const [street, ramp] = [steps(net(arms('6m Strasse'), hillside), '4m Strasse', '6m Strasse').worst, steps(net(arms('Ausfahrt'), hillside), '4m Strasse', 'Ausfahrt').worst];
+    assert.ok(street > 0.2 && ramp < 0.1, `${street.toFixed(2)} and ${ramp.toFixed(2)}`);
   });
 
   it('gives the same heights in the networks of two blocks', () => {
