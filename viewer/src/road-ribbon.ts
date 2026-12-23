@@ -16,27 +16,63 @@ interface Group {
   maxZ: number;
 }
 
+/** A station of a ribbon: the point at a lateral coordinate (left positive), and half its width. */
+interface Station {
+  at: (u: number) => Point;
+  half: number;
+}
+
 /** Graph lines have been simplified by 1 m and rounded to decimetres. Never use
  * a nearest vertex or a triangle centroid (both can be on another carriageway).
  * Require both stations and the direction of their chord to agree uniquely. */
 const tolerance = 1.12;
-function match(g: NavGraph, a: Point, b: Point, tunnel: boolean, motorwayDirection: number) {
-  const len = Math.hypot(b.x - a.x, b.z - a.z);
-  if (!len) return;
-  const ends = g.projections(b.x, b.z, tolerance);
-  const candidates = [];
-  for (const p of g.projections(a.x, a.z, tolerance)) {
-    const q = ends.find((s) => s.edge === p.edge);
-    if (!q || Boolean(g.flags[p.edge]! & NAV_FLAG.tunnel) !== tunnel) continue;
-    const delta = q.along - p.along;
-    const motorway = NAV_CLASSES[g.cls[p.edge]!] === 'motorway' && !!(g.flags[p.edge]! & NAV_FLAG.oneway);
-    if (motorwayDirection ? !motorway || delta * motorwayDirection <= 0 : motorway) continue;
-    if (Math.abs(delta) < 0.8 * len || Math.abs(delta) > 1.2 * len) continue;
-    const [x, z] = g.pointAt(p.edge, (p.along + q.along) / 2);
-    if (Math.hypot(x - (a.x + b.x) / 2, z - (a.z + b.z) / 2) > tolerance) continue;
-    candidates.push({ edge: p.edge, a: p.along, b: q.along });
-  }
-  return candidates.length === 1 ? candidates[0] : undefined;
+/** The graph line of a separated carriageway runs this far inside its left edge (tools/map/road-shift.ts), m. */
+const INNER_EDGE = 0.5;
+/** The drawn width of an expressway's carriageway (`ROAD_WIDTHS` in tools/map/roads.ts), m. */
+const EXPRESSWAY_WIDTH = 9;
+
+/**
+ * The graph edge under a ribbon between two stations. A motorway's or an
+ * expressway's carriageway lies to the right of its line; where it comes back
+ * to the line before another road, and in packages built before expressways
+ * were moved, less far or not at all. `along`: the ribbon's sense from a to b
+ * (1 in the line's direction).
+ */
+function match(g: NavGraph, a: Station, b: Station, tunnel: boolean, style: number, along: number) {
+  const motorway = isMotorway(style);
+  const carriageway = (edge: number, name: 'motorway' | 'expressway'): boolean => NAV_CLASSES[g.cls[edge]!] === name && !!(g.flags[edge]! & NAV_FLAG.oneway);
+  const inner = a.half - INNER_EDGE;
+  const find = (u: number, radius: number, fits: (edge: number, delta: number) => boolean, beside = false) => {
+    const [pa, pb] = [a.at(u), b.at(u)];
+    const len = Math.hypot(pb.x - pa.x, pb.z - pa.z);
+    if (!len) return;
+    // how far to the left of the station's middle a point of a line lies
+    const left = (s: Station, p: Point): number => {
+      const [o, l] = [s.at(0), s.at(1)];
+      return (p.x - o.x) * (l.x - o.x) + (p.z - o.z) * (l.z - o.z);
+    };
+    const ends = g.projections(pb.x, pb.z, radius);
+    const candidates = [];
+    for (const p of g.projections(pa.x, pa.z, radius)) {
+      const q = ends.find((s) => s.edge === p.edge);
+      if (!q || Boolean(g.flags[p.edge]! & NAV_FLAG.tunnel) !== tunnel) continue;
+      const delta = q.along - p.along;
+      if (!fits(p.edge, delta) || Math.abs(delta) < 0.8 * len || Math.abs(delta) > 1.2 * len) continue;
+      if (beside) {
+        const [ua, ub] = [left(a, p), left(b, q)];
+        if (Math.min(ua, ub) < -tolerance || Math.max(ua, ub) > inner + tolerance || Math.abs(ua - ub) > tolerance) continue;
+      } else {
+        const [x, z] = g.pointAt(p.edge, (p.along + q.along) / 2);
+        if (Math.hypot(x - (pa.x + pb.x) / 2, z - (pa.z + pb.z) / 2) > tolerance) continue;
+      }
+      candidates.push({ edge: p.edge, a: p.along, b: q.along });
+    }
+    return candidates.length === 1 ? candidates[0] : undefined;
+  };
+  const own = (edge: number, delta: number): boolean => carriageway(edge, motorway ? 'motorway' : 'expressway') && delta * along > 0;
+  const middle = () => find(0, tolerance, (edge) => !carriageway(edge, 'motorway'));
+  if (!isDivided(style, a.half)) return middle();
+  return find(inner, tolerance, own) ?? (motorway ? undefined : middle()) ?? find(0, inner + tolerance, own, true);
 }
 
 // Clip at graph distances in the original triangles, interpolating position,
@@ -63,6 +99,8 @@ const styleOf = (code: number): number => Math.floor((code % ROAD_TUNNEL_CODE) /
 /** A strip over a ribbon's edge where roads merge: it takes the road's surface, but no markings. */
 const isOpening = (style: number): boolean => style === ROAD_STYLE_CODES.opening || style === ROAD_STYLE_CODES['opening-motorway'];
 const isMotorway = (style: number): boolean => style === ROAD_STYLE_CODES.motorway || style === ROAD_STYLE_CODES['opening-motorway'];
+/** Whether a ribbon may be a carriageway beside its line: a motorway's, or by its lines and width an expressway's. */
+const isDivided = (style: number, half: number): boolean => isMotorway(style) || (half >= EXPRESSWAY_WIDTH / 2 && (style === ROAD_STYLE_CODES['lanes-edges'] || style === ROAD_STYLE_CODES.opening));
 
 export class RibbonDesign {
   readonly groups = new Map<number, Group>();
@@ -103,40 +141,47 @@ export class RibbonDesign {
     const { min, max } = source.boundingBox!;
     const local = [...this.groups.values()].filter((g) => g.maxX >= min.x && g.minX <= max.x && g.maxZ >= min.z && g.minZ <= max.z);
     if (!local.length) return;
-    const near = ({ x, z }: Point) => local.some((g) => x >= g.minX && x <= g.maxX && z >= g.minZ && z <= g.maxZ);
+    // the line of a carriageway lies up to half a width beside its middle
+    const near = (s: Station) => {
+      const { x, z } = s.at(0);
+      return local.some((g) => x >= g.minX - s.half && x <= g.maxX + s.half && z >= g.minZ - s.half && z <= g.maxZ + s.half);
+    };
     // road-mesh.ts emits left then right at each station, including chunk cuts.
-    const centres = new Map<number, Point>();
+    const stations = new Map<number, Station>();
     for (let i = 0; i + 1 < pos.count; i++) {
       const code = style.getY(i);
       const [u, u1] = [uv.getX(i), uv.getX(i + 1)];
       const opening = isOpening(styleOf(code));
-      if (code !== style.getY(i + 1) || uv.getY(i) !== uv.getY(i + 1) || centres.has(i)) continue;
+      if (code !== style.getY(i + 1) || uv.getY(i) !== uv.getY(i + 1) || stations.has(i)) continue;
       if (opening ? u <= u1 : u <= 0 || u !== -u1 || styleOf(code) >= ROAD_STYLE_CODES.junction) continue;
-      // Divided motorway graph lines run near the inner edge. Reverse the package
-      // builder's shift to the right using the mitred left vector of this station.
       const half = opening ? style.getX(i) - 1 - ROAD_SHOULDERS.paved : style.getX(i);
-      const line = isMotorway(styleOf(code)) ? half - 0.5 : 0;
-      // the point of the station at that lateral offset, from its two vertices
-      const t = (line - u1) / (u - u1);
-      const centre = { x: pos.getX(i + 1) + t * (pos.getX(i) - pos.getX(i + 1)), z: pos.getZ(i + 1) + t * (pos.getZ(i) - pos.getZ(i + 1)) };
-      centres.set(i, centre);
-      centres.set(i + 1, centre);
+      // the point of the station at a lateral coordinate, from its two vertices (mitred)
+      const at = (v: number): Point => {
+        const t = (v - u1) / (u - u1);
+        return { x: pos.getX(i + 1) + t * (pos.getX(i) - pos.getX(i + 1)), z: pos.getZ(i + 1) + t * (pos.getZ(i) - pos.getZ(i + 1)) };
+      };
+      const station = { at, half };
+      stations.set(i, station);
+      stations.set(i + 1, station);
     }
     const changed = new Map<number, { poly: Vertex[]; spans: Span[] }>();
     for (let j = 0; j < index.count; j += 3) {
       const ids = [index.getX(j), index.getX(j + 1), index.getX(j + 2)];
-      const a = centres.get(ids[0]!);
+      const a = stations.get(ids[0]!);
       if (!a || !near(a)) continue;
-      const other = ids.find((i) => centres.get(i) !== a) ?? -1;
-      const b = centres.get(other);
-      if (!b || !near(b) || ids.some((i) => centres.get(i) !== a && centres.get(i) !== b)) continue;
+      const other = ids.find((i) => stations.get(i) !== a) ?? -1;
+      const b = stations.get(other);
+      if (!b || !near(b) || ids.some((i) => stations.get(i) !== a && stations.get(i) !== b)) continue;
       const code = style.getY(ids[0]!);
-      const motorway = isMotorway(styleOf(code));
-      const hit = match(this.graph, a, b, code >= ROAD_TUNNEL_CODE, motorway ? Math.sign(uv.getY(other) - uv.getY(ids[0]!)) : 0);
+      const hit = match(this.graph, a, b, code >= ROAD_TUNNEL_CODE, styleOf(code), Math.sign(uv.getY(other) - uv.getY(ids[0]!)));
       if (!hit) {
         // A bounding box may contain unrelated roads or a sub-millimetre
         // terminal sliver. Only report uncertainty near an actual edit.
-        const nearby = this.graph.projections((a.x + b.x) / 2, (a.z + b.z) / 2, tolerance);
+        const divided = isDivided(styleOf(code), a.half) ? [a.half - INNER_EDGE] : [];
+        const nearby = (isMotorway(styleOf(code)) ? divided : [0, ...divided]).flatMap((u) => {
+          const [p, q] = [a.at(u), b.at(u)];
+          return this.graph.projections((p.x + q.x) / 2, (p.z + q.z) / 2, tolerance);
+        });
         if (nearby.some((p) => this.groups.get(p.edge)?.spans.some((s) => s.lo <= p.along && p.along <= s.hi))) this.skipped = true;
         continue;
       }
@@ -146,7 +191,7 @@ export class RibbonDesign {
       const opening = isOpening(styleOf(code));
       if (!opening && spans.some((s) => s.paint && hw * 2 < (s.paint === 6 ? 9 : s.paint === 5 ? 6 : s.paint === 4 ? 3 : 5))) this.narrow = true;
       const poly = ids.map((i) => ({
-        d: centres.get(i) === a ? hit.a : hit.b,
+        d: stations.get(i) === a ? hit.a : hit.b,
         values: [pos.getX(i), pos.getY(i), pos.getZ(i), normal.getX(i), normal.getY(i), normal.getZ(i), uv.getX(i), uv.getY(i), hw, style.getY(i)],
       }));
       changed.set(j, { poly, spans: opening ? spans.map((s) => ({ ...s, paint: 0 })) : spans });
