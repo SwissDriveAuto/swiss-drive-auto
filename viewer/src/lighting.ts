@@ -632,6 +632,7 @@ export class Graphics {
       shadow.normalBias = (NORMAL_BIAS_TEXELS * s.shadowNear) / s.shadowMapSize;
     }
   }
+
   /** Sets every light, colour and distance of the light look. */
   private showLook(atmos: boolean, q: Quality): void {
     const { flat, atmosphere: a, mirror, water, flakes } = this.look;
