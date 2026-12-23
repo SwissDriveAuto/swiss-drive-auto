@@ -7,6 +7,7 @@ import { fromArrayBuffer } from 'geotiff';
 import type { MultiPolygon } from '../lib/geometry.ts';
 import { featuresInRect, parseGpkg } from '../map/geopackage.ts';
 import type { Tables } from './features.ts';
+import { MAX_GRADE } from './grades.ts';
 import { hasOldImportLines } from '../map/roads.ts';
 import { heightTiff, writeGeoPackage } from './package.ts';
 import { Border, filledHeights, joinGeoPackage, mostlyOutside, nearOutside, rowsOutside, stripCells } from './strip.ts';
@@ -83,9 +84,10 @@ test('the joined file holds the Swiss side with its names and the open data outs
     const file = path.join(dir, 'joined.gpkg');
     const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
     // rectangles that overlap copy a feature once
-    const stats = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border, () => 1);
+    const { roads: written, ...stats } = joinGeoPackage(file, tlm, [rect, { ...rect, minE: 2608500 }], open, border, () => 1);
     assert.equal(hasOldImportLines(file), false);
     assert.deepEqual(stats, { swiss: 1, open: 3, cut: 1, left: 1, joined: 1, doubles: 0, loose: 0 });
+    assert.equal(written.length, 1);
     const roads = featuresInRect(file, 'tlm_strassen_strasse', ['uuid', 'stufe', 'extra'], rect);
     assert.deepEqual(roads.map((r) => [r.uuid, r.stufe, r.extra]), [['in', '1', null], ['w1', null, 'x']]);
     // both end at the border itself
@@ -144,4 +146,32 @@ test('the ground is kept one cell into the country, for the bridges that land th
   assert.equal(nearOutside(border, 2609, 1202), true);
   assert.equal(nearOutside(border, 2608, 1202), true);
   assert.equal(nearOutside(border, 2607, 1202), false);
+});
+
+test('a steep bridge at the border starts at the height of the Swiss road and gets the grade of its class', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'strip-'));
+  try {
+    const values = { objektart: '6m Strasse', belagsart: 'Hart', kunstbaute: 'Keine', verkehrsbedeutung: 'Durchgangsstrasse' };
+    const tlm = path.join(dir, 'tlm.gpkg');
+    writeGeoPackage(tlm, { tlm_strassen_strasse: [{ values: { uuid: 'in', ...values }, line: flat([2608000, 1202000, 100], [2609500, 1202000, 100]) }] });
+    // the terrain beyond the border shows a bank of 12 m under the bridge
+    const ground = (e: number): number => 100 + 12 * Math.max(0, Math.min(1, (e - 2609500) / 40));
+    const beyond = Array.from({ length: 47 }, (_, i): [number, number, number] => [2609540 + i * 10, 1202000, 112]);
+    const open: Tables = { tlm_strassen_strasse: [
+      { values: { uuid: 'bridge', ...values, kunstbaute: 'Bruecke' }, line: flat([2609500, 1202000, 100], [2609540, 1202000, 112]), layer: 1 },
+      { values: { uuid: 'road', ...values }, line: flat(...beyond), layer: 0 },
+    ] };
+    const file = path.join(dir, 'joined.gpkg');
+    const rect = { minE: 2607000, minN: 1200000, maxE: 2612000, maxN: 1204000 };
+    const { roads } = joinGeoPackage(file, tlm, [rect], open, border, ground);
+    const lines = new Map(featuresInRect(file, 'tlm_strassen_strasse', ['uuid'], rect).map((r) => [r.uuid, parseGpkg(r.geom as Uint8Array).lines[0]!]));
+    const bridge = lines.get('bridge')!;
+    assert.ok(Math.abs(bridge[2]! - 100) < 0.01, `${bridge[2]}`);
+    assert.ok((bridge.at(-1)! - bridge[2]!) / 40 <= MAX_GRADE.main + 0.001, `${bridge.at(-1)}`);
+    assert.ok(Math.abs(lines.get('road')![2]! - bridge.at(-1)!) < 0.01);
+    assert.deepEqual(roads.map((r) => r.values.uuid), ['bridge', 'road']);
+    assert.ok(Math.abs(roads[0]!.line!.at(-1)! - bridge.at(-1)!) < 0.01, 'the roads it gives back have the final heights');
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
