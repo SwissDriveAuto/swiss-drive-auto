@@ -154,17 +154,21 @@ const NIGHT = {
   /** × the display colours of the sky, the haze, the clouds and the flakes. */
   sky: [0.085, 0.108, 0.17],
   /** × the display colours of the sun and of the light from the sky and the ground. */
-  moonlight: [0.66, 0.8, 1],
+  moonlight: [0.76, 0.86, 1],
   /** × the strengths of the lights. */
-  sun: 0.085,
-  fill: 0.075,
+  sun: 0.17,
+  fill: 0.18,
+  /** The same for the flat light, which has no tone mapping to deepen the dark. */
+  flat: 0.06,
+  /** × how opaque a flake is: outside the headlights it is a dark speck. */
+  flakes: 0.55,
   /** × the glow around the sun. */
   glow: 0.3,
   /** × the linear colours that panes, paint and water mirror. */
-  mirror: [0.012, 0.018, 0.04],
+  mirror: [0.012, 0.018, 0.034],
   /** The moon stands on the sun's bearing, so its shadows fall where those in the aerial imagery lie, but low enough to be seen while driving. */
   elevation: 27,
-  lights: { unlit: [0.05, 0.066, 0.1], headlights: [1, 0.94, 0.82], rooms: [0.62, 0.5, 0.36], tunnels: [0.62, 0.55, 0.42], marks: [0.7, 0.7, 0.7] },
+  lights: { unlit: [0.085, 0.1, 0.13], headlights: [1, 0.94, 0.82], rooms: [0.62, 0.5, 0.36], tunnels: [0.52, 0.49, 0.42], marks: [0.7, 0.7, 0.7] },
 } as const;
 
 const times = (a: Triple, b: Triple): Triple => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
@@ -180,7 +184,7 @@ function nightOf(day: LightLook): LightLook {
   const hemiGround = tint(a.hemiGround, moonlight);
   const hemi = a.hemi * NIGHT.fill;
   return {
-    flat: { ...flat, sky: tint(flat.sky, sky), hemiSky: tint(flat.hemiSky, moonlight), hemiGround: tint(flat.hemiGround, moonlight), hemi: flat.hemi * NIGHT.fill, sun: flat.sun * NIGHT.sun },
+    flat: { ...flat, sky: tint(flat.sky, sky), hemiSky: tint(flat.hemiSky, moonlight), hemiGround: tint(flat.hemiGround, moonlight), hemi: flat.hemi * NIGHT.flat, sun: flat.sun * NIGHT.flat },
     atmosphere: {
       ...a,
       zenith: tint(a.zenith, sky),
@@ -201,7 +205,7 @@ function nightOf(day: LightLook): LightLook {
     },
     mirror: { low: times(day.mirror.low, mirror), high: times(day.mirror.high, mirror), cloud: times(day.mirror.cloud, mirror), land: mirror },
     water: { low: times(day.water.low, mirror), high: times(day.water.high, mirror), sun: times(day.water.sun, moonlight).map((v) => v * NIGHT.sun) as unknown as Triple },
-    ...(day.flakes ? { flakes: { ...day.flakes, colour: tint(day.flakes.colour, sky) } } : {}),
+    ...(day.flakes ? { flakes: { colour: tint(day.flakes.colour, sky), opacity: day.flakes.opacity * NIGHT.flakes } } : {}),
     night: { ...NIGHT.lights, stars: a.sunDisc },
   };
 }

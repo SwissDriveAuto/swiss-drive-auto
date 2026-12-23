@@ -295,21 +295,22 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
       varying vec3 vDir;
       ${CLOUD_GLSL}
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-      // at most one star in each cell of a grid around the eye, mostly faint ones; none is smaller than a pixel, so they do not flicker
+      // at most one star in each cell of a grid on a cube around the eye, mostly faint ones; none is smaller than a pixel, so they do not flicker
       vec3 starlight(vec3 d, float pixel) {
-        vec3 cell = floor(d * 60.0);
-        float seed = hash(cell);
-        if (seed < 0.8) return vec3(0.0);
-        vec3 star = normalize((cell + 0.5 + 0.5 * (vec3(hash(cell + 3.1), hash(cell + 7.7), hash(cell + 13.3)) - 0.5)) / 60.0);
+        vec3 a = abs(d);
+        vec3 q = a.y > a.x && a.y > a.z ? vec3(d.xz / a.y, sign(d.y)) : a.x > a.z ? vec3(d.yz / a.x, 3.0 * sign(d.x)) : vec3(d.xy / a.z, 5.0 * sign(d.z));
+        vec3 cell = vec3(floor(q.xy * 45.0), q.z);
+        if (hash(cell) < 0.62) return vec3(0.0);
+        vec2 star = (cell.xy + 0.15 + 0.7 * vec2(hash(cell + 3.1), hash(cell + 7.7))) / 45.0;
         float bright = hash(cell + 21.9);
-        bright = 0.12 + 0.88 * bright * bright * bright * bright * bright;
-        float size = max(pixel, 0.0007) * (0.75 + 0.5 * bright);
-        float away = length(d - star) / size;
+        bright *= bright;
+        bright = 0.1 + 0.9 * bright * bright * bright;
+        float away = length(q.xy - star) / (max(pixel, 0.0009) * (0.6 + 0.35 * bright));
         return mix(vec3(1.0, 0.86, 0.7), vec3(0.76, 0.86, 1.0), hash(cell + 31.3)) * bright * exp(-away * away);
       }
       void main() {
         vec3 d = normalize(vDir);
-        float pixel = length(fwidth(d));
+        float pixel = 0.7 * length(fwidth(d));
         // below the horizon the haze colour, which is also the fog and edge colour
         vec3 c = mix(horizon, zenith, pow(max(d.y, 0.0), 0.5));
         float s = max(dot(d, sunDir), 0.0);

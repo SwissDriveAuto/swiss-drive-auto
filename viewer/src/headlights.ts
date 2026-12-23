@@ -118,7 +118,7 @@ vec3 vtHeadBeam(vec3 p) {
   float wide = exp(-1.7 * a * a - 25.0 * above * above) * 2.4 / (1.0 + d * d * 0.003);
   float r = d / vtHeadReach;
   float off = b + 0.012;
-  float beam = exp(-45.0 * a * a - 90.0 * off * off) * 3.4 / (1.0 + 7.0 * r * r);
+  float beam = exp(-45.0 * a * a - 90.0 * off * off) * 2.8 / (1.0 + 5.0 * r * r);
   float end = 1.0 - r * r;
   return vtHeadColour * ((wide + beam) * end * end * smoothstep(0.02, 0.4, q.z));
 }
@@ -127,7 +127,7 @@ vec3 vtHeadlights(vec3 p, vec3 n) {
   vec3 light = vtHeadBeam(p);
   if (light.r <= 0.0) return light;
   float to = dot(n, normalize(vtHeadPos - p));
-  return light * smoothstep(-0.12, 0.0, to) * (0.4 + 0.6 * max(to, 0.0));
+  return light * smoothstep(-0.12, 0.0, to) * (0.45 + 0.4 * max(to, 0.0));
 }`;
 
 /** The uniforms of the night, shared by every material of one game. */
